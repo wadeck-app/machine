@@ -39,11 +39,17 @@ The recipient verifies the admin signature against its pinned admin key, `to` eq
 
 | Call | Scope | Answer |
 |---|---|---|
-| `PUT /api/machines/{uuid}/inbox/{id}` | A (full access) only | `204`; same bytes again `204`; same `id` with other bytes `409 id_conflict`; `body.to` must equal `{uuid}` and `body.id` must equal `{id}` (`400` otherwise); id is 22 characters base64url; request at most 32 KiB, document at most 16 KiB |
+| `PUT /api/machines/{uuid}/inbox/{id}` | A (full access) only | `204`; same bytes again `204`; same `id` with other bytes `409 id_conflict`; `body.to` must equal `{uuid}` and `body.id` must equal `{id}` (`400` otherwise); id is 22 characters base64url; request at most 32 KiB, document at most 16 KiB; optional header `X-Inbox-Kind` (see below) |
 | `GET /api/machines/{uuid}/inbox` | M of the token that owns `uuid`, or A | `200 { documents: [ { id, document, storedAt } ], more, next }`; oldest first, at most 32 per call, the client loops with `next`; another token gets `403` (no oracle on unknown uuids) |
-| `DELETE /api/machines/{uuid}/inbox/{id}` | M owner, or A | `204`, also for an unknown id (idempotent) |
+| `DELETE /api/machines/{uuid}/inbox/{id}` | M owner, or A | `204`, also for an unknown id (idempotent); optional header `X-Inbox-Outcome` (see below) |
 | `DELETE /api/machines/{uuid}` | A only | removes the address record, the owner binding and the inbox; used by `admin revoke` and by token rotation |
 | `POST /api/machines/{uuid}/heartbeat` | M | `200 { inbox: { count } }` (changed from `204`): the daemon reads the inbox only when `count > 0` |
+
+Inbox journal hints (poc-node b8712cb, optional headers, content is never sent; a relay without the journal does not read them):
+
+- `X-Inbox-Kind` on every admin PUT (`relayClient.putInboxDocument`, the single PUT helper): the `body.kind` of the document (peer, policy, revocation, notice-recipients, self-registration, aliases). The relay accepts 1-32 characters among letters, digits, space and `_ . -`; the client asserts it and refuses with a cause before any request, never a `400 invalid_header` from the relay.
+- `X-Inbox-Outcome` on the DELETE of `inboxLoop` (`installed`, `rejected` or `superseded`; the relay records a delete by a non-owner as removed by admin whatever is sent). `installed`: applied. `superseded`: nothing changed because the content or a newer serial/version was already in force (`already-installed`, a replayed handled id, `policy refused (rollback|stale-base)`, `registration refused (not-newer)`). `rejected`: failed verification, or refused for any other reason. Documents kept in the inbox (not yet valid, waiting predecessor, unopenable) are not deleted, so carry no outcome. Other deleters (`admin` tools) send none.
+- `fakeRelay` records both headers and answers `400 invalid_header` like the relay.
 
 Limits: 256 documents and 16 KiB each per inbox, a global cap of 64 MiB for all inboxes; `429 too_many_documents` (one inbox full, the message names the uuid not draining) and `429 relay_inbox_full` (global); retention 30 days from `storedAt`, swept hourly and at read. Writes are audited as `machine_inbox_put` (uuid, id, size, never the document). One file per document on the relay, so address writes stay small.
 

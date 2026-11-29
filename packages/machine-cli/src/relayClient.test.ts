@@ -713,6 +713,51 @@ describe('inbox (documents distributed through the relay)', () => {
     expect(r.requests.find((q) => q.method === 'PUT' && q.path.endsWith(`/inbox/${idOf(1)}`))?.authorization).toBe(`Bearer ${r.adminToken}`);
   });
 
+  describe('the inbox journal hints (poc-node b8712cb): X-Inbox-Kind on PUT, X-Inbox-Outcome on DELETE', () => {
+    // Every kind of machine-core DOCUMENT_KINDS, as the document says it in body.kind.
+    it.each(['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases'])('the PUT of a %s document carries X-Inbox-Kind with that kind', async (kind) => {
+      const { relay: r, admin } = await clients();
+      const document = { ...doc(1), body: { ...doc(1).body, kind } };
+      await admin.putInboxDocument(TO, document);
+      expect(r.requests.filter((q) => q.method === 'PUT' && q.path.endsWith(`/inbox/${idOf(1)}`)).map((q) => q.inboxKind)).toEqual([kind]);
+    });
+
+    it.each([undefined, '', 'bad/kind', 'x'.repeat(33), 42])('a document whose kind is %j is refused before any request, with the cause and the fix', async (kind) => {
+      const { relay: r, admin } = await clients();
+      const document = { ...doc(1), body: { ...doc(1).body, kind } };
+      const before = r.requests.length;
+      await expect(admin.putInboxDocument(TO, document as never)).rejects.toThrow(/X-Inbox-Kind.*machine-core buildDocument/s);
+      expect(r.requests.length).toBe(before);
+    });
+
+    it.each(['installed', 'rejected', 'superseded'] as const)('the DELETE with the outcome %s carries X-Inbox-Outcome', async (outcome) => {
+      const { relay: r, machine, admin } = await clients();
+      r.setOwner(TO, r.token);
+      await admin.putInboxDocument(TO, doc(1));
+      await machine.deleteInboxDocument(TO, idOf(1), outcome);
+      expect(r.requests.filter((q) => q.method === 'DELETE').map((q) => q.inboxOutcome)).toEqual([outcome]);
+      expect(r.inbox(TO)).toHaveLength(0);
+    });
+
+    it('a DELETE without an outcome sends no header (older callers, the admin tools)', async () => {
+      const { relay: r, machine, admin } = await clients();
+      r.setOwner(TO, r.token);
+      await admin.putInboxDocument(TO, doc(1));
+      await machine.deleteInboxDocument(TO, idOf(1));
+      expect(r.requests.filter((q) => q.method === 'DELETE').map((q) => q.inboxOutcome)).toEqual([undefined]);
+    });
+
+    it('an outcome the relay does not know is refused before any request, naming the allowed values', async () => {
+      const { relay: r, machine, admin } = await clients();
+      r.setOwner(TO, r.token);
+      await admin.putInboxDocument(TO, doc(1));
+      const before = r.requests.length;
+      await expect(machine.deleteInboxDocument(TO, idOf(1), 'handled' as never)).rejects.toThrow(/X-Inbox-Outcome.*installed, rejected, superseded/s);
+      expect(r.requests.length).toBe(before);
+      expect(r.inbox(TO)).toHaveLength(1);
+    });
+  });
+
   it('the same document again is accepted (idempotent), another one under the same id is id_conflict', async () => {
     const { admin } = await clients();
     await admin.putInboxDocument(TO, doc(1));

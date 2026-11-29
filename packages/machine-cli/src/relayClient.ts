@@ -1,3 +1,4 @@
+import { DOCUMENT_KINDS } from '@wadeck-app/machine-core';
 import { adminLoginFix, fullPairingFix, MACHINE_ADMIN_RELAY_COMMIT } from './adminAccess.js';
 // Client of the relay API (relay-api.md v0.2 + pairing claim). The relay is untrusted: this client only moves opaque
 // documents. The token is held in a closure and is never part of an error message, a log line or a returned value.
@@ -148,6 +149,16 @@ export interface InboxEntry {
   storedAt: number;
 }
 
+/**
+ * What the machine did with an inbox document, sent as `X-Inbox-Outcome` on the DELETE that acknowledges it (poc-node b8712cb, inbox journal of the
+ * console). Content is never sent. A relay older than b8712cb has no such header and does not read it.
+ */
+export const INBOX_OUTCOMES = ['installed', 'rejected', 'superseded'] as const;
+export type InboxOutcome = (typeof INBOX_OUTCOMES)[number];
+
+/** What the relay accepts in `X-Inbox-Kind` (poc-node b8712cb): 1-32 characters, letters, digits, space and `_ . -`. Anything else is `400 invalid_header`. */
+const INBOX_KIND_PATTERN = /^[A-Za-z0-9 _.-]{1,32}$/;
+
 export type CandidacyDecision = { decision: 'approve'; approval: unknown } | { decision: 'reject' };
 
 /** The relay URL as the user typed it, validated: https, except plain http on loopback (tests, local relay). No trailing slash. */
@@ -224,12 +235,16 @@ export interface RelayClient {
   putRecord(uuid: string, record: SignedAddressRecord, etag?: string): Promise<{ etag: string }>;
   /** `inboxCount` is the number of documents waiting for this machine, or undefined when the relay does not report it (not updated to distribution.md). */
   heartbeat(uuid: string): Promise<{ inboxCount: number | undefined }>;
-  /** Admin only (machine-admin scope or full access). The same bytes again are accepted; other bytes under the same id are `id_conflict`. */
+  /**
+   * Admin only (machine-admin scope or full access). The same bytes again are accepted; other bytes under the same id are `id_conflict`.
+   * The document kind (`body.kind`: peer, policy, revocation, notice-recipients, self-registration, aliases) goes in `X-Inbox-Kind`, a hint for the relay
+   * console; a kind the relay would refuse is stopped here, before any request.
+   */
   putInboxDocument(uuid: string, document: { body: { id: string } }): Promise<void>;
   /** Every document waiting for `uuid`, oldest first (the loop over `more` and `next` is done here), at most `max` of them when given. The owner of the uuid, or the admin. */
   listInbox(uuid: string, max?: number): Promise<InboxEntry[]>;
-  /** Idempotent: an unknown id is not an error. */
-  deleteInboxDocument(uuid: string, id: string): Promise<void>;
+  /** Idempotent: an unknown id is not an error. `outcome` (what the machine did with the document) goes in `X-Inbox-Outcome`; absent: no header. */
+  deleteInboxDocument(uuid: string, id: string, outcome?: InboxOutcome): Promise<void>;
   /** Admin only: removes the address record, the owner binding and the inbox of `uuid`. A machine the relay does not know is not an error. */
   deleteMachine(uuid: string): Promise<void>;
   getMachines(): Promise<MachineEntry[]>;
@@ -428,6 +443,8 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
       message = `the relay ${baseUrl} refused a document of this size (body_too_large)${detail}: a request is at most 32 KiB and a document at most 16 KiB; a policy this big must be split or reduced`;
     } else if (c.inbox && status === 400 && (code === 'invalid_cursor' || code === 'invalid_id')) {
       message = `the relay ${baseUrl} refused the inbox request (${code})${detail}: the relay and this machine disagree on the inbox format, tell the relay owner and update machine`;
+    } else if (c.inbox && status === 400 && code === 'invalid_header') {
+      message = `the relay ${baseUrl} refused a hint header of the inbox request (invalid_header)${detail}: the relay and this machine disagree on X-Inbox-Kind / X-Inbox-Outcome, tell the relay owner and update machine`;
     } else if (c.inbox && status === 404) {
       message = `the relay ${baseUrl} answered 404 for the inbox of machine ${c.inbox.uuid}${detail}: the relay may not be updated to the distribution contract (distribution.md), tell the relay owner`;
     } else if (status === 429) {
@@ -641,7 +658,15 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
       if (typeof payload !== 'object' || payload === null || Object.keys(payload).join() !== 'sealed' || typeof payload.sealed !== 'string') {
         throw new Error(`document ${id} has an envelope version 2 but its payload is not one sealed blob ({ sealed }): nothing was sent. Build it with machine-core buildDocument`);
       }
-      await call({ method: 'PUT', path: `/api/machines/${uuidPath(uuid)}/inbox/${idPath(id)}`, body: document, inbox: { uuid: uuid.toLowerCase(), id } });
+      // Our kind names (DOCUMENT_KINDS) already satisfy the charset of the relay; this is the assertion, so that a new kind or a corrupted document is
+      // stopped here with its cause instead of being refused by the relay as 400 invalid_header.
+      const kind = (document as { body: { kind?: unknown } }).body.kind;
+      if (typeof kind !== 'string' || !INBOX_KIND_PATTERN.test(kind)) {
+        throw new Error(
+          `document ${id} has an invalid kind (${JSON.stringify(kind)}): it is sent to the relay as X-Inbox-Kind, which accepts 1-32 characters among letters, digits, space and "_ . -". Nothing was sent. Build the document with machine-core buildDocument (kinds: ${DOCUMENT_KINDS.join(', ')})`,
+        );
+      }
+      await call({ method: 'PUT', path: `/api/machines/${uuidPath(uuid)}/inbox/${idPath(id)}`, body: document, headers: { 'X-Inbox-Kind': kind }, inbox: { uuid: uuid.toLowerCase(), id } });
     },
 
     async listInbox(uuid, max) {
@@ -670,8 +695,11 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
       throw malformed('the inbox list (it never ends)');
     },
 
-    async deleteInboxDocument(uuid, id) {
-      await call({ method: 'DELETE', path: `/api/machines/${uuidPath(uuid)}/inbox/${idPath(id)}`, inbox: { uuid: uuid.toLowerCase(), id } });
+    async deleteInboxDocument(uuid, id, outcome) {
+      if (outcome !== undefined && !(INBOX_OUTCOMES as readonly string[]).includes(outcome)) {
+        throw new Error(`inbox outcome ${JSON.stringify(outcome)} is not one the relay accepts in X-Inbox-Outcome (${INBOX_OUTCOMES.join(', ')}): nothing was sent and the document ${id} stays in the inbox. This is a bug of machine, report it`);
+      }
+      await call({ method: 'DELETE', path: `/api/machines/${uuidPath(uuid)}/inbox/${idPath(id)}`, ...(outcome !== undefined ? { headers: { 'X-Inbox-Outcome': outcome } } : {}), inbox: { uuid: uuid.toLowerCase(), id } });
     },
 
     async deleteMachine(uuid) {

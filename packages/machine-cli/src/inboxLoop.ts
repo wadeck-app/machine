@@ -5,7 +5,7 @@ import { writeFileAtomic } from './fsutil.js';
 import type { MachineIdentity } from './identity.js';
 import { createDocumentApplier, safe } from './documentApply.js';
 import { pollDelayMs } from './noPolicy.js';
-import { RelayError, type InboxEntry, type RelayClient } from './relayClient.js';
+import { RelayError, type InboxEntry, type InboxOutcome, type RelayClient } from './relayClient.js';
 
 // The receiving side of distribution.md. The daemon sends a heartbeat every 60 s; when the relay says documents are waiting (and
 // once at start) it reads the inbox, verifies every document against the PINNED admin key and the loaded network (revocation-aware),
@@ -160,6 +160,13 @@ const isCanonicalId = (id: unknown): id is string => typeof id === 'string' && /
 
 type Outcome = 'installed' | 'waiting' | 'other';
 
+/**
+ * A verified document this machine refuses for good is `rejected`, except when what refused it is the replace-newer rule (an older policy version, a
+ * registration that is not newer): that one was made obsolete by something already installed, which the console shows as `superseded`.
+ */
+const OBSOLETE_REFUSAL = /^(policy|registration) refused \((rollback|stale-base|not-newer)\)/;
+const refusalOutcome = (reason: string, message: string): InboxOutcome => (reason === 'install-refused' && OBSOLETE_REFUSAL.test(message) ? 'superseded' : 'rejected');
+
 export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
   const heartbeatMs = o.heartbeatMs ?? HEARTBEAT_MS;
   const timer: InboxTimer = o.timer ?? {
@@ -218,9 +225,10 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
     }
   };
 
-  const acknowledge = async (id: string): Promise<void> => {
+  /** `outcome` is what this machine did with the document (X-Inbox-Outcome, a hint for the relay console): never its content. */
+  const acknowledge = async (id: string, outcome: InboxOutcome): Promise<void> => {
     try {
-      await o.client.deleteInboxDocument(selfUuid, id);
+      await o.client.deleteInboxDocument(selfUuid, id, outcome);
     } catch (e) {
       failed(`document ${safe(id)} was handled but could not be deleted from the inbox: ${(e as Error).message}`);
     }
@@ -232,16 +240,16 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
   /** A document that could not be verified (or is not what the relay says it is): deleted, counted, never remembered or audited one by one. */
   const dropUnverified = async (id: string | undefined, reason: string): Promise<void> => {
     unverified.set(reason, (unverified.get(reason) ?? 0) + 1);
-    if (id !== undefined) await acknowledge(id);
+    if (id !== undefined) await acknowledge(id, 'rejected');
   };
 
   /** A verified document of the admin that this machine refuses for good: audited (once), deleted, NOT remembered (the admin may send it again). */
-  const refuse = async (id: string, kind: string, reason: string, detail: string): Promise<void> => {
+  const refuse = async (id: string, kind: string, reason: string, detail: string, outcome: InboxOutcome): Promise<void> => {
     if (said.add(`refused:${id}:${reason}`)) {
       o.log(`inbox: document ${id} (${kind}) REFUSED: ${reason}: ${safe(detail)}`);
       if (!record({ event: 'document-rejected', kind, id, reason, detail: safe(detail) })) return;
     }
-    await acknowledge(id);
+    await acknowledge(id, outcome);
   };
 
   /** Kept in the inbox, examined again at every round; recorded once. */
@@ -269,7 +277,8 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
     }
     if (handled.has(entry.id)) {
       sayOnce(`replay:${entry.id}`, `inbox: document ${entry.id} was already installed (replayed by the relay): skipped and acknowledged without installing it again`);
-      await acknowledge(entry.id);
+      // Its effect is already in force: nothing to install, nothing wrong with it.
+      await acknowledge(entry.id, 'superseded');
       return 'other';
     }
     // The verification and the installation are the same code as for a document delivered directly by a peer (documentApply.ts).
@@ -300,7 +309,7 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
         );
         return 'waiting';
       case 'refused':
-        await refuse(entry.id, result.kind, result.reason, result.message);
+        await refuse(entry.id, result.kind, result.reason, result.message, refusalOutcome(result.reason, result.message));
         return 'other';
       case 'error':
         // Anything else is trouble of this machine (disk, unreadable files): the document is neither deleted nor remembered.
@@ -312,7 +321,8 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
         if (!record({ event: 'document-accepted', kind: result.kind, id: entry.id, ...(reason ? { reason } : {}) })) return 'other';
         handled.add(entry.id);
         o.log(`inbox: document ${entry.id} (${result.kind}) accepted${reason ? ` (${reason})` : ''}`);
-        await acknowledge(entry.id);
+        // Nothing changed because that very content (or a newer serial or version) was already in force: the document was made obsolete, not applied.
+        await acknowledge(entry.id, result.status === 'already-installed' ? 'superseded' : 'installed');
         return 'installed';
       }
     }

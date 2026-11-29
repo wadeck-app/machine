@@ -90,7 +90,7 @@ export interface FakeRelay {
   /** The first token delivered by a machine-admin device login (throws when none was delivered). */
   readonly machineAdminToken: string;
   /** Every request received: method, path and the Authorization header. */
-  requests: { method: string; path: string; authorization: string | undefined; body: unknown }[];
+  requests: { method: string; path: string; authorization: string | undefined; body: unknown; inboxKind: string | undefined; inboxOutcome: string | undefined }[];
   candidacies: Map<string, Record<string, unknown> & { status: string }>;
   /** Device logins by deviceCode (a secret in real life: tests read it here to check that it is never printed). */
   deviceLogins: Map<string, FakeDeviceLogin>;
@@ -135,6 +135,10 @@ export interface FakeRelay {
 /** The scope gate of the real relay (poc-node scopes.js `denyMessage`): 403, a free text in `error`, no code, no `message`. */
 const gateText = (method: string, path: string): string =>
   `This token is limited to the scope machine and cannot call ${method} ${path}: that endpoint needs a full-access token. Use a token of the right scope, or ask the person who runs the relay for a full-access token.`;
+
+// poc-node b8712cb: what the relay accepts in the optional headers of the inbox journal (anything else is 400 invalid_header).
+const INBOX_KIND_PATTERN = /^[A-Za-z0-9 _.-]{1,32}$/;
+const INBOX_OUTCOMES: readonly string[] = ['installed', 'rejected', 'superseded'];
 
 const CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ23456789';
 /** A code that looks like a user code and is not `not`. */
@@ -238,7 +242,11 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     const path = (req.url ?? '').split('?')[0] as string;
     const method = req.method ?? 'GET';
     const authorization = req.headers.authorization;
-    requests.push({ method, path, authorization, body });
+    // The optional hint headers of the inbox journal (poc-node b8712cb), recorded as received: tests prove what the daemon sends.
+    const headerOf = (name: string): string | undefined => (typeof req.headers[name] === 'string' ? (req.headers[name] as string) : undefined);
+    const inboxKind = headerOf('x-inbox-kind');
+    const inboxOutcome = headerOf('x-inbox-outcome');
+    requests.push({ method, path, authorization, body, inboxKind, inboxOutcome });
 
     const forcedAt = forced.findIndex((f) => path.startsWith(f.prefix) && (f.method === undefined || f.method === method));
     if (forcedAt !== -1) {
@@ -410,6 +418,7 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
       if (method === 'PUT' && id !== undefined) {
         if (!admin) return gateDenied(res, method, path);
         if (!ID_PATTERN.test(id)) return err(res, 400, 'invalid_id', 'id must be 22 characters of base64url');
+        if (inboxKind !== undefined && !INBOX_KIND_PATTERN.test(inboxKind)) return err(res, 400, 'invalid_header', 'X-Inbox-Kind must be 1-32 characters: letters, digits, spaces and "_ . -", or leave the header out.');
         const document = body as { body?: { to?: unknown; id?: unknown } } | undefined;
         if (document?.body?.to !== uuid || document?.body?.id !== id) return err(res, 400, 'invalid_body', 'body.to and body.id must equal the path');
         if (Buffer.byteLength(raw) > 32 * 1024) return err(res, 413, 'body_too_large', 'a request is at most 32 KiB');
@@ -438,6 +447,7 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
         return send(res, 200, { success: true, documents: page.map(({ id: docId, document, storedAt }) => ({ id: docId, document, storedAt: iso(storedAt) })), more, next: more ? (page.at(-1) as FakeInboxDocument).id : null });
       }
       if (method === 'DELETE' && id !== undefined) {
+        if (inboxOutcome !== undefined && !INBOX_OUTCOMES.includes(inboxOutcome)) return err(res, 400, 'invalid_header', `X-Inbox-Outcome must be one of: ${INBOX_OUTCOMES.join(', ')}, or leave the header out.`);
         inboxes.get(uuid)?.delete(id);
         return send(res, 204);
       }

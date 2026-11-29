@@ -1102,3 +1102,111 @@ describe('the inbox loop: notice-recipients documents (request-notices.md)', () 
     expect(relay.inbox(uuidOf('laptop'))).toHaveLength(0);
   });
 });
+
+// poc-node b8712cb: the acknowledgement says what the machine did with the document (X-Inbox-Outcome: installed | rejected | superseded), never what it contained.
+describe('the inbox loop: the outcome sent with every acknowledgement', () => {
+  /** The outcome header of every DELETE the machine itself made (the admin client of `enroll` deletes without one). */
+  const machineDeletes = () => relay.requests.filter((q) => q.method === 'DELETE' && q.path.includes('/inbox/') && q.authorization === `Bearer ${relay.token}`);
+  const outcomes = () => machineDeletes().map((q) => q.inboxOutcome);
+  const sealedList = async (serial: number, recipients: string[]) => {
+    const key = await unlockAdminKey(adminDir, pass);
+    const signed = signNoticeRecipients({ v: 1, adminKeyId: readAdminPin(adminDir).adminKeyId, serial, issuedAt: serial, recipients }, key.privateKeyPkcs8);
+    return sealedFor('laptop', { kind: 'notice-recipients', to: uuidOf('laptop'), id: documentId(`outcome list ${serial}`), issuedAt: nowSeconds(), expiresAt: nowSeconds() + 1000, payload: signed as unknown as Json }, key.privateKeyPkcs8);
+  };
+
+  it('a document that was applied: installed', async () => {
+    await enroll('laptop');
+    await enroll('server');
+    const { loop } = loopFor('laptop');
+    await loop.ready;
+    expect(machineNames('laptop')).toEqual(['server']);
+    expect(outcomes()).toEqual(['installed']);
+  });
+
+  it('a document that fails verification (signed by another key): rejected', async () => {
+    await enroll('laptop');
+    await enroll('server');
+    const stranger = generateSigningKeyPair();
+    const stolen = relay.inbox(uuidOf('laptop'))[0]?.document as SignedDocument;
+    const forged = sealedFor('laptop', { kind: 'peer', to: uuidOf('laptop'), id: documentId('forged outcome'), issuedAt: stolen.body.issuedAt, expiresAt: stolen.body.expiresAt, payload: payloadOf(stolen, 'laptop') }, stranger.privateKeyPkcs8);
+    await adminClient().deleteInboxDocument(uuidOf('laptop'), stolen.body.id);
+    await adminClient().putInboxDocument(uuidOf('laptop'), forged);
+    const { loop } = loopFor('laptop');
+    await loop.ready;
+    expect(outcomes()).toEqual(['rejected']);
+  });
+
+  it('a verified document the machine refuses for good (a list signed inside by another key): rejected', async () => {
+    const stranger = generateSigningKeyPair();
+    const key = await unlockAdminKey(adminDir, pass);
+    const forged = signNoticeRecipients({ v: 1, adminKeyId: readAdminPin(adminDir).adminKeyId, serial: 3000, issuedAt: 3000, recipients: [uuidOf('server')] }, stranger.privateKeyPkcs8);
+    await adminClient().putInboxDocument(uuidOf('laptop'), sealedFor('laptop', { kind: 'notice-recipients', to: uuidOf('laptop'), id: documentId('forged list outcome'), issuedAt: nowSeconds(), expiresAt: nowSeconds() + 1000, payload: forged as unknown as Json }, key.privateKeyPkcs8));
+    const { loop } = loopFor('laptop');
+    await loop.ready;
+    expect(outcomes()).toEqual(['rejected']);
+  });
+
+  it('a list older than the one held (replace-newer rule): superseded', async () => {
+    await adminClient().putInboxDocument(uuidOf('laptop'), await sealedList(2000, [uuidOf('desktop')]));
+    const { loop } = loopFor('laptop');
+    await loop.ready;
+    await adminClient().putInboxDocument(uuidOf('laptop'), await sealedList(1000, [uuidOf('server')]));
+    await loop.runOnce();
+    expect(outcomes()).toEqual(['installed', 'superseded']);
+  });
+
+  it('an old policy replayed under a new id (refused as a rollback), and the current one again: both superseded', async () => {
+    await enroll('laptop');
+    const draft = (version: number) => {
+      const file = join(root, `outcome-draft-${version}.json`);
+      writeFileSync(file, JSON.stringify({ v: 1, target: uuidOf('laptop'), version, baseVersion: version - 1, defaults: [{ shell: 'sh', command: `echo v${version}` }], peers: {} }));
+      return file;
+    };
+    // sign-policy also sends the list of notice recipients: the policy is picked by its kind.
+    const policyInInbox = () => relay.inbox(uuidOf('laptop')).map((d) => d.document as SignedDocument).find((d) => d.body.kind === 'policy') as SignedDocument;
+    await ok(adminDir, ['admin', 'sign-policy', draft(1), '--out', join(root, 'op1.json')], pass);
+    const v1 = policyInInbox();
+    const { loop } = loopFor('laptop');
+    await loop.ready;
+    await ok(adminDir, ['admin', 'sign-policy', draft(2), '--out', join(root, 'op2.json')], pass);
+    const v2 = policyInInbox();
+    await loop.runOnce();
+    expect(loadNetwork(dirOf('laptop'), nowSeconds()).policy?.version).toBe(2);
+    const policyIds = new Set([v1.body.id, v2.body.id]);
+    const policyOutcomes = () => machineDeletes().filter((q) => policyIds.has(q.path.slice(-22))).map((q) => q.inboxOutcome);
+    expect(policyOutcomes()).toEqual(['installed', 'installed']);
+    const key = await unlockAdminKey(adminDir, pass);
+    const again = (source: SignedDocument, label: string) =>
+      sealedFor('laptop', { kind: 'policy', to: uuidOf('laptop'), id: documentId(label), issuedAt: source.body.issuedAt, expiresAt: source.body.expiresAt, payload: payloadOf(source, 'laptop') }, key.privateKeyPkcs8);
+    const v1Again = again(v1, 'v1 outcome again');
+    const v2Again = again(v2, 'v2 outcome again');
+    await adminClient().putInboxDocument(uuidOf('laptop'), v1Again);
+    await loop.runOnce();
+    await adminClient().putInboxDocument(uuidOf('laptop'), v2Again);
+    await loop.runOnce();
+    const outcomeOf = (id: string) => machineDeletes().find((q) => q.path.endsWith(id))?.inboxOutcome;
+    expect(outcomeOf(v1Again.body.id)).toBe('superseded');
+    expect(outcomeOf(v2Again.body.id)).toBe('superseded');
+  });
+
+  it('a document replayed after it was installed: superseded (its effect is already in force)', async () => {
+    await enroll('laptop');
+    await enroll('server');
+    const peerDocument = relay.inbox(uuidOf('laptop'))[0]?.document as SignedDocument;
+    const { loop } = loopFor('laptop');
+    await loop.ready;
+    await adminClient().putInboxDocument(uuidOf('laptop'), peerDocument);
+    await loop.runOnce();
+    expect(outcomes()).toEqual(['installed', 'superseded']);
+  });
+
+  it('a document that stays in the inbox (not valid yet) is not acknowledged at all', async () => {
+    await enroll('laptop');
+    await enroll('server');
+    clockOverride = nowSeconds() - 100_000;
+    const { loop } = loopFor('laptop');
+    await loop.ready;
+    expect(relay.inbox(uuidOf('laptop'))).toHaveLength(1);
+    expect(machineDeletes()).toEqual([]);
+  });
+});

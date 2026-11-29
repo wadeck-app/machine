@@ -340,6 +340,51 @@ describe('fake relay: presence and inbox as the real relay answers', () => {
     expect(page.body).toMatchObject({ success: true, more: false, next: null });
     expect(((page.body.documents as { storedAt: unknown }[])[0] as { storedAt: unknown }).storedAt).toMatch(isoPattern);
   });
+
+  // poc-node b8712cb: optional hint headers of the inbox journal. The double refuses what the real relay refuses (400 invalid_header), so a test
+  // that passes proves the daemon never sends an invalid one.
+  describe('X-Inbox-Kind on PUT and X-Inbox-Outcome on DELETE (400 invalid_header like the real relay)', () => {
+    const id = 'a'.repeat(22);
+    const document = { body: { v: 2, kind: 'peer', id, to: uuidN(1), payload: { sealed: 'AAAA' } }, signature: 's' };
+    const put = (headers: Record<string, string>) =>
+      fetch(`${relay?.url}/api/machines/${uuidN(1)}/inbox/${id}`, { method: 'PUT', headers: { authorization: `Bearer ${relay?.adminToken}`, 'content-type': 'application/json', ...headers }, body: JSON.stringify(document) });
+    const del = (headers: Record<string, string>) => fetch(`${relay?.url}/api/machines/${uuidN(1)}/inbox/${id}`, { method: 'DELETE', headers: { authorization: `Bearer ${relay?.adminToken}`, ...headers } });
+
+    it.each(['peer', 'self-registration', 'notice-recipients', 'a b_c.d-e', 'x'.repeat(32)])('accepts the kind %j and records it', async (kind) => {
+      relay = await startFakeRelay();
+      expect((await put({ 'x-inbox-kind': kind })).status).toBe(204);
+      expect(relay.requests.at(-1)?.inboxKind).toBe(kind);
+    });
+
+    it.each(['', 'x'.repeat(33), 'bad/kind', 'café', 'a:b'])('refuses the kind %j with 400 invalid_header, nothing is stored', async (kind) => {
+      relay = await startFakeRelay();
+      const r = await put({ 'x-inbox-kind': kind });
+      expect(r.status).toBe(400);
+      expect(((await r.json()) as { error: string }).error).toBe('invalid_header');
+      expect(relay.inbox(uuidN(1))).toHaveLength(0);
+    });
+
+    it('a PUT without the header is accepted and records no kind', async () => {
+      relay = await startFakeRelay();
+      expect((await put({})).status).toBe(204);
+      expect(relay.requests.at(-1)?.inboxKind).toBeUndefined();
+    });
+
+    it.each(['installed', 'rejected', 'superseded'])('accepts the outcome %s and records it', async (outcome) => {
+      relay = await startFakeRelay();
+      expect((await del({ 'x-inbox-outcome': outcome })).status).toBe(204);
+      expect(relay.requests.at(-1)?.inboxOutcome).toBe(outcome);
+    });
+
+    it.each(['', 'handled', 'INSTALLED', 'removed_by_admin'])('refuses the outcome %j with 400 invalid_header, the document stays', async (outcome) => {
+      relay = await startFakeRelay();
+      await put({});
+      const r = await del({ 'x-inbox-outcome': outcome });
+      expect(r.status).toBe(400);
+      expect(((await r.json()) as { error: string }).error).toBe('invalid_header');
+      expect(relay.inbox(uuidN(1))).toHaveLength(1);
+    });
+  });
 });
 
 // The machine-admin scope of the relay (poc-node 78fe5b2, relay-api.md): the machine calls plus the admin calls of the machine network, nothing on tokens.
