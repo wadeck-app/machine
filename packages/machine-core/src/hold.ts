@@ -4,6 +4,7 @@
 // argument (epoch seconds).
 
 import type { CallerAsk } from './callerAsk.js';
+import type { InputDeclaration } from './inputDeclaration.js';
 import { inputDigest } from './stdinInput.js';
 import type { WaitingRenewal } from './requests.js';
 
@@ -123,6 +124,8 @@ export interface Hold {
   ask?: CallerAsk;
   /** The request carries a payload for stdin (decision 114): its size and hash. The bytes are in the table, in memory only (`inputOf`). */
   input?: { bytes: number; sha256: string };
+  /** The rule the CALLER declared for that payload (validated by the target): what the owner's suggested allow command is built from, never the payload. */
+  inputDecl?: InputDeclaration;
 }
 
 export interface HoldLimits {
@@ -154,7 +157,7 @@ export class HoldTable {
     this.limits = typeof limits === 'function' ? limits : () => limits;
   }
 
-  admit(input: { id: string; peer: string; shell: string; command: string; now: number; requestedSeconds: number; capSeconds: number; renewal?: WaitingRenewal; ask?: CallerAsk; input?: Uint8Array }): AdmitResult {
+  admit(input: { id: string; peer: string; shell: string; command: string; now: number; requestedSeconds: number; capSeconds: number; renewal?: WaitingRenewal; ask?: CallerAsk; input?: Uint8Array; inputDecl?: InputDeclaration }): AdmitResult {
     const limits = this.limits();
     const perPeer = limits.perPeer ?? DEFAULT_HELD_PER_PEER;
     const perMachine = limits.perMachine ?? DEFAULT_HELD_PER_MACHINE;
@@ -185,6 +188,7 @@ export class HoldTable {
       ...(input.renewal !== undefined ? { renewal: input.renewal } : {}),
       ...(input.ask !== undefined ? { ask: input.ask } : {}),
       ...(input.input !== undefined ? { input: inputDigest(input.input) } : {}),
+      ...(input.inputDecl !== undefined ? { inputDecl: input.inputDecl } : {}),
     };
     this.holds.set(hold.id, hold);
     if (input.input !== undefined) {

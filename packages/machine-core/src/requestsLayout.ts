@@ -1,4 +1,6 @@
 import { askRisk, askSummary, type CallerAsk } from './callerAsk.js';
+import { describeInput } from './inputDeclaration.js';
+import { declarationFlags } from './stdinInput.js';
 import type { StoredNotice } from './requestNotice.js';
 import { allowCommand, describeHistory, type HistoryEntry, type PendingGroup, type WaitingRequest } from './requests.js';
 import type { PolicyMode } from './policy.js';
@@ -180,19 +182,23 @@ function inputLines(rows: WaitingRequest[]): string[] {
     }
     const id = row.id.slice(0, 8);
     lines.push(fit(`  stdin of ${id}: ${row.input.bytes} bytes, sha256 ${row.input.sha256.slice(0, 16)}...`));
+    if (row.inputDecl !== undefined) {
+      lines.push(fit(`  declared by the caller: ${describeInput(row.inputDecl)}`));
+      // not cut: the families are what the owner copies
+      lines.push(`  add to the allow command: ${declarationFlags(row.inputDecl)}`);
+    } else {
+      lines.push(fit('  no input rule declared by the caller (an older caller or log line): write --stdin text|json --stdin-chars <families> yourself (machine admin allow --help)'));
+    }
     if (row.inputPreview === undefined) {
       lines.push(fit('  the payload is kept in the memory of the daemon that holds the request (lost with it): ask there with `machine requests`, it is not in the audit log'));
       continue;
     }
     lines.push(fit(`    ${ascii(row.inputPreview.text)}${row.inputPreview.cut ? ' [cut: the first 4 KiB]' : ''}`));
-    if (row.inputPreview.suggestion !== undefined) {
-      lines.push(fit(`  add to the allow command: ${row.inputPreview.suggestion} (smallest families that cover it)`));
-    }
   }
   return lines;
 }
 
-function allowLines(rows: Array<Pick<WaitingRequest, 'shell' | 'command' | 'ask' | 'inputPreview'>>, input: RequestsLayoutInput): string[] {
+function allowLines(rows: Array<Pick<WaitingRequest, 'shell' | 'command' | 'ask' | 'inputDecl'>>, input: RequestsLayoutInput): string[] {
   const { machine, full } = input;
   if (full) {
     return rows.map((r) => `  allow: ${allowCommand(r, machine)}`);

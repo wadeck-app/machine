@@ -98,7 +98,7 @@ Commands:
                                      left on this machine; version, when it was signed here) and a line saying the installed list is asked there with
                                      \`machine policy allow --list\`; for this machine the installed policy and its mode. Read-only, no passphrase
   alias list | set <alias> <ref> | rm <alias>
-  run <machine> [--address <host:port>] [--wake | --no-wake] [--shell cmd|ps|bash|sh] [--stdin <file|->] [--no-wait | --wait <10s..60m> | --on-refusal wait|fail] [--times <n> | --for <duration>|permanent] [--why <text>] -- <command...>
+  run <machine> [--address <host:port>] [--wake | --no-wake] [--shell cmd|ps|bash|sh] [--stdin <file|-> [--stdin-format text|json --stdin-chars <families> [--stdin-max <n>k]]] [--no-wait | --wait <10s..60m> | --on-refusal wait|fail] [--times <n> | --for <duration>|permanent] [--why <text>] -- <command...>
                                      run one allowed command on a peer. Without --address the addresses come from
                                      the relay (the signed address record of the peer, verified against its
                                      registration), tried in order with 3 s each; --address overrides it and is the
@@ -119,6 +119,11 @@ Commands:
                                      --stdin <file|-> sends that file (or the standard input of this command, '-') to the STDIN of the command, at most 512 KiB: it is data, never
                                      part of the command line, the environment or a log (the audit log keeps its size and SHA-256). The target accepts it only when the
                                      allow entry declares it (admin allow --stdin text|json --stdin-chars <families>), else it is refused (refused:input-not-allowed).
+                                     WHEN THE COMMAND IS NOT ALLOWED YET you declare the input as a RULE: --stdin-format text|json --stdin-chars <families> [--stdin-max <n>k]
+                                     (same families as \`machine admin allow --help\`; default maximum 64k, at most 512k; json implies the json family). The declaration is signed
+                                     with the request, validated by the target, and your payload must satisfy it; a held request shows that rule (never one derived from the
+                                     payload) and the allow command it suggests is built from it. Without it a payload for a command that is not allowed yet is refused
+                                     (refused:input-declaration-missing), never held. A command already allowed needs no declaration; one you pass must stay inside the entry.
                                      A target older than this feature refuses it (target-too-old, nothing runs). Works with --json, --no-wait, --no-wake and --shell
                                      --times <n> (1 to 10000), --for <duration>|permanent (30m, 2h, 7d, at most 365d; never with --times) and --why <text> (printable
                                      ASCII, 200 characters) tell the OWNER of a held request what you would like: they pre-fill its Allow and are shown as
@@ -417,7 +422,7 @@ no connection) are 255 with the reason on stderr.
 \`run --json\` prints exactly ONE document for every outcome (exit codes unchanged). A command that ran: type "result", code, message, id, exitCode (RAW, null when
 timed out or cut), stdout, stderr, timedOut, truncated, outputNotUtf8, decodedFrom (only when converted from a code page), durationMs. A refusal or a failure of machine:
 type "refused" or "error", code, message, exitCode null, empty output. Stable codes: ok, refused:not-allowed, refused:input-not-allowed, refused:input-too-large,
-refused:input-chars, refused:input-format, refused:other, unreachable, timeout, denied, target-too-old, unknown-machine, usage, failed (shape pinned by tests).
+refused:input-chars, refused:input-format, refused:other, unreachable, timeout, denied, target-too-old, unknown-machine, usage, failed, refused:input-declaration-missing (shape pinned by tests).
 `;
 
 /** The revoked machines of `machine status`, apart from the peers: not trusted here, each with the uuid that names it for `forget-relay-record`. */
@@ -504,6 +509,7 @@ function parse(argv: string[]): Parsed {
     else if (a === '--peer') out.peer = valueOf('--peer');
     else if (a === '--why') out.why = valueOf('--why');
     else if (a === '--stdin') out.stdin = valueOf('--stdin');
+    else if (a === '--stdin-format') out.stdinFormat = valueOf('--stdin-format');
     else if (a === '--stdin-max') out.stdinMax = valueOf('--stdin-max');
     else if (a === '--stdin-chars') out.stdinChars = valueOf('--stdin-chars');
     else if (a === '--times' || a === '--for' || a === '--until' || a === '--index') {
@@ -651,8 +657,11 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   if (args.stdin !== undefined && command !== 'run' && !allowCommand) {
     return fail('--stdin only applies to `machine run` (--stdin <file|->: the payload for the stdin of the command) and to `machine admin allow` / `machine policy allow` (--stdin text|json: the input the entry accepts)', EXIT.usage);
   }
-  if ((args.stdinMax !== undefined || args.stdinChars !== undefined) && !(allowCommand && args.stdin !== undefined)) {
-    return fail('--stdin-max and --stdin-chars declare the input of an entry: they only apply to `machine admin allow` and `machine policy allow` together with --stdin text|json (for example `machine admin allow <machine> --stdin json --stdin-chars letters+digits+space -- <command>`)', EXIT.usage);
+  if (args.stdinFormat !== undefined && command !== 'run') {
+    return fail('--stdin-format only applies to `machine run` (with --stdin <file|->: the rule you declare for your payload, with --stdin-chars and --stdin-max); the format of an allow entry is `--stdin text|json` of `machine admin allow` and `machine policy allow`', EXIT.usage);
+  }
+  if ((args.stdinMax !== undefined || args.stdinChars !== undefined) && !(allowCommand && args.stdin !== undefined) && command !== 'run') {
+    return fail('--stdin-max and --stdin-chars declare the input of an entry: they only apply to `machine admin allow` and `machine policy allow` together with --stdin text|json, and to `machine run` (with --stdin <file|-> and --stdin-format: the rule you declare for your payload) (for example `machine admin allow <machine> --stdin json --stdin-chars letters+digits+space -- <command>`)', EXIT.usage);
   }
   if (allowCommand && args.stdin !== undefined && (args.list || args.remove)) {
     return fail('--stdin declares the input of an entry you allow: it cannot be combined with --list or --remove', EXIT.usage);

@@ -1,6 +1,8 @@
 import { verifyAuditChain } from './audit.js';
 import { askAllowFlags, parseCallerAsk, type CallerAsk } from './callerAsk.js';
+import { assertInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import type { Renewal } from './policy.js';
+import { declarationFlags } from './stdinInput.js';
 
 // Reader of the audit log of a machine (T-07, T-21): what the peers asked and what became of it. Pure: it takes the lines of the
 // log and the answers of the current policy, and reads no file. The chain is verified first; what follows a break is shown flagged
@@ -93,11 +95,13 @@ export interface WaitingRequest {
   ask?: CallerAsk;
   /** The request carries a payload for stdin (decision 114): size and SHA-256, from the audit line (never the content). */
   input?: { bytes: number; sha256: string };
+  /** The rule the CALLER declared for that payload (from the audit line, validated by the target): the suggested allow command is built from it, never from the payload. */
+  inputDecl?: InputDeclaration;
   /**
-   * Added by the CLI of the machine that holds the request, from the memory of its daemon (never from the log): the payload escaped (T-42), and the smallest
-   * declaration that covers it, as flags for the owner to edit. Absent when the daemon does not answer or no longer holds the request.
+   * Added by the CLI of the machine that holds the request, from the memory of its daemon (never from the log): the payload escaped (T-42) for the owner to read
+   * against the declared rule. Absent when the daemon does not answer or no longer holds the request.
    */
-  inputPreview?: { text: string; cut: boolean; suggestion?: string };
+  inputPreview?: { text: string; cut: boolean };
 }
 
 export interface HistoryEntry {
@@ -200,6 +204,19 @@ function kindOf(event: string): HistoryKind {
 }
 
 /** The size and hash of a held payload read from an audit line: strict, undefined when it is not exactly that. */
+/** The declaration of a held line: valid or dropped (an edited line), the request is still listed. */
+function parseHeldDeclaration(raw: unknown): InputDeclaration | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  try {
+    assertInputDeclaration(raw, 'the audit log');
+    return raw;
+  } catch {
+    return undefined;
+  }
+}
+
 function parseHeldInput(raw: unknown): { bytes: number; sha256: string } | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return undefined;
@@ -270,7 +287,8 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
         // An ask that is not valid (an edited line) is dropped, the request is still listed: the target wrote only valid ones.
         const asked = entry['ask'] === undefined ? undefined : parseCallerAsk(entry['ask']);
         const input = parseHeldInput(entry['input']);
-        heldById.set(id, { id, peer, ...nameOf(peer), shell, command, since: at, deadline, ...(renewal !== undefined ? { renewal } : {}), ...(asked?.ok === true ? { ask: asked.ask } : {}), ...(input !== undefined ? { input } : {}) });
+        const inputDecl = input === undefined ? undefined : parseHeldDeclaration(entry['inputDecl']);
+        heldById.set(id, { id, peer, ...nameOf(peer), shell, command, since: at, deadline, ...(renewal !== undefined ? { renewal } : {}), ...(asked?.ok === true ? { ask: asked.ask } : {}), ...(input !== undefined ? { input } : {}), ...(inputDecl !== undefined ? { inputDecl } : {}) });
       } else skipped += 1;
     }
     if (verified && event === 'hold-ended' && id !== undefined) {
@@ -384,15 +402,15 @@ export function shellQuote(command: string): string {
  * The command that allows a pending request: `machine admin allow <machine> ...` (mode admin, run on the admin machine) or
  * `machine policy allow ...` (mode local, run ON that machine).
  */
-export function allowCommand(group: Pick<PendingGroup, 'shell' | 'command'> & { renewal?: WaitingRenewal; ask?: CallerAsk; inputPreview?: { suggestion?: string } }, machine: { name: string; policyMode: 'admin' | 'local' }): string {
+export function allowCommand(group: Pick<PendingGroup, 'shell' | 'command'> & { renewal?: WaitingRenewal; ask?: CallerAsk; inputDecl?: InputDeclaration }, machine: { name: string; policyMode: 'admin' | 'local' }): string {
   const { renewal } = group;
   // A renewal replaces the entry that exists: its text (the template of a typed entry), `--renew` (the counter starts again even with the same limits)
   // and the limits it had (an expired entry cannot give its duration back: the owner writes it).
   // The ask of the caller is a SUGGESTION in the command the owner edits and runs (`--times n` / `--for d`; permanent adds nothing); it wins over the previous limits of a renewal.
   const asked = askAllowFlags(group.ask);
   const limits = asked !== '' ? asked : renewal === undefined ? '' : renewal.maxCalls !== undefined && renewal.reason === 'exhausted' ? ` --times ${renewal.maxCalls}` : ' --for <duration>';
-  // The payload of a held request: the smallest declaration that covers it is a SUGGESTION in the command the owner edits and runs (D1).
-  const stdin = group.inputPreview?.suggestion !== undefined ? ` ${group.inputPreview.suggestion}` : '';
+  // The rule the CALLER declared for its payload is a SUGGESTION in the command the owner edits and runs: verbatim, never derived from the payload (D-stdin-caller-declared).
+  const stdin = group.inputDecl !== undefined ? ` ${declarationFlags(group.inputDecl)}` : '';
   const tail = `${renewal === undefined ? '' : '--renew '}--shell ${group.shell}${limits}${stdin} -- ${shellQuote(renewal === undefined ? group.command : renewal.entry)}`;
   return machine.policyMode === 'local' ? `machine policy allow ${tail}` : `machine admin allow ${machine.name} ${tail}`;
 }

@@ -112,18 +112,18 @@ export interface InputFlags {
 }
 
 /** What `--stdin <format> [--stdin-max <n>k] --stdin-chars <families>` mean. `added`: families added because the format needs them (said to the owner). */
-export function parseInputDeclaration(flags: InputFlags): { declaration: InputDeclaration; added: InputCharName[] } {
+export function parseInputDeclaration(flags: InputFlags, formatFlag: string = '--stdin'): { declaration: InputDeclaration; added: InputCharName[] } {
   if (!(INPUT_FORMATS as readonly string[]).includes(flags.format)) {
-    throw new InputDeclarationError(`--stdin "${flags.format}": the format is text or json (xml is not built)`);
+    throw new InputDeclarationError(`${formatFlag} "${flags.format}": the format is text or json (xml is not built)`);
   }
   const format = flags.format as InputFormat;
   if (flags.chars === undefined) {
-    throw new InputDeclarationError('--stdin needs --stdin-chars <families>: the characters the payload may contain are a whitelist you choose, there is no implicit set (letters+digits+space is a start; utf8-text allows any text; the list: machine admin allow --help)');
+    throw new InputDeclarationError(`${formatFlag} needs --stdin-chars <families>: the characters the payload may contain are a whitelist you choose, there is no implicit set (letters+digits+space is a start; utf8-text allows any text; the list: machine admin allow --help)`);
   }
   const chars = parseInputChars(flags.chars);
   const added: InputCharName[] = [];
   if (format === 'text' && chars.includes('json')) {
-    throw new InputDeclarationError('--stdin-chars: the json family belongs to --stdin json (it implies the structure characters and the payload must parse as JSON): use --stdin json, or name the characters you need (dquote, brace-open, ...)');
+    throw new InputDeclarationError(`--stdin-chars: the json family belongs to ${formatFlag} json (it implies the structure characters and the payload must parse as JSON): use ${formatFlag} json, or name the characters you need (dquote, brace-open, ...)`);
   }
   let list: InputCharName[] = chars;
   if (format === 'json' && !chars.includes('json')) {

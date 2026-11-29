@@ -256,50 +256,33 @@ export function displayInput(payload: Uint8Array, limit: number = INPUT_DISPLAY_
   return { text: out, ...digest, cut };
 }
 
+const sizeText = (bytes: number): string => (bytes % 1024 === 0 ? `${bytes / 1024} KiB` : `${bytes} bytes`);
+
 /**
- * The smallest declaration that covers an example payload (D1: the held payload is the example the owner builds the entry from): the format
- * (json when it passes the JSON checks, else text) and the families it uses, each character named. A character with no name needs
- * `utf8-text`. Undefined when the bytes are not text this feature would ever accept. A proposal for the owner to edit, never applied by itself.
+ * The flags of `machine admin allow` that say a declaration, built from the declaration VERBATIM (D-stdin-caller-declared: the rule the caller declared, never derived
+ * from a payload). `--stdin-max` only when it is not the default; in k when it is a whole number of KiB.
  */
-export function suggestInput(payload: Uint8Array): { format: 'text' | 'json'; chars: InputCharName[]; maxBytes?: number } | undefined {
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(payload);
-  } catch {
-    return undefined;
-  }
-  let isJson = false;
-  if (text.length > 0 && scanJson(text) === undefined) {
-    try {
-      JSON.parse(text);
-      isJson = true;
-    } catch {
-      isJson = false;
-    }
-  }
-  const used = new Set<string>();
-  for (const ch of text) {
-    if (alwaysRefused(ch)) {
-      return undefined;
-    }
-    used.add(isJson && JSON_STRUCTURE.has(ch) ? 'json' : familyFor(ch));
-  }
-  if (isJson) {
-    used.add('json');
-  }
-  const wholeText = used.has('utf8-text');
-  const chars = INPUT_CHAR_NAMES.filter((n) => (wholeText ? n === 'utf8-text' || n === 'json' : used.has(n)) && (n !== 'json' || isJson));
-  // Above the default maximum the entry needs its own: otherwise the allowed payload is refused input-too-large and the hold ends (L5).
-  const maxBytes = payload.length > INPUT_DEFAULT_MAX_BYTES ? Math.min(Math.ceil(payload.length / 1024) * 1024, INPUT_MAX_BYTES_CEILING) : undefined;
-  return { format: isJson ? 'json' : 'text', chars: chars.length === 0 ? ['space'] : chars, ...(maxBytes !== undefined ? { maxBytes } : {}) };
+export function declarationFlags(d: InputDeclaration): string {
+  const max = d.maxBytes === INPUT_DEFAULT_MAX_BYTES ? '' : ` --stdin-max ${d.maxBytes % 1024 === 0 ? `${d.maxBytes / 1024}k` : String(d.maxBytes)}`;
+  return `--stdin ${d.format}${max} --stdin-chars ${d.chars.join('+')}`;
 }
 
-/** The flags of `machine admin allow` that suggestInput proposes (`--stdin`, `--stdin-max` when the payload is above the default, `--stdin-chars`); undefined when there is no suggestion. */
-export function suggestInputFlags(payload: Uint8Array): string | undefined {
-  const s = suggestInput(payload);
-  if (s === undefined) {
-    return undefined;
+/**
+ * Why the declaration of a caller is not inside the declaration of the entry that allows the command (undefined when it is): same format, at most the entry's maximum,
+ * every family allowed by the entry (`utf8-text` of the entry allows them all). The text names families and sizes, never a payload.
+ */
+export function declarationCoverProblem(entry: InputDeclaration, declared: InputDeclaration): string | undefined {
+  if (entry.format !== declared.format) {
+    return `the declared format is ${declared.format} but the entry accepts ${entry.format}`;
   }
-  const max = s.maxBytes !== undefined ? ` --stdin-max ${s.maxBytes / 1024}k` : '';
-  return `--stdin ${s.format}${max} --stdin-chars ${s.chars.join('+')}`;
+  if (declared.maxBytes > entry.maxBytes) {
+    return `the declared maximum is ${sizeText(declared.maxBytes)} but the entry accepts at most ${sizeText(entry.maxBytes)}`;
+  }
+  if (!entry.chars.includes('utf8-text')) {
+    const outside = declared.chars.filter((c) => !entry.chars.includes(c));
+    if (outside.length > 0) {
+      return `the declared families ${outside.join('+')} are not allowed by the entry (it allows ${entry.chars.join('+')})`;
+    }
+  }
+  return undefined;
 }

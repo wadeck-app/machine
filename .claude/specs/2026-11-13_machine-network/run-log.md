@@ -101,6 +101,7 @@ Since decision 114 (D5) `machine run --json` prints exactly ONE document on stdo
 | `refused:input-too-large` | refused | above the maximum of the entry (the message names it), or above the 512 KiB ceiling (refused here, nothing sent) |
 | `refused:input-chars` | refused | a character outside the declared union, or never accepted |
 | `refused:input-format` | refused | not UTF-8, not JSON, too deep, duplicate or forbidden key, or the payload does not match the signed size and hash |
+| `refused:input-declaration-missing` | refused | the command is not allowed yet, a payload was sent and `--stdin-format`, `--stdin-chars` were not given: add them (`--stdin-max` optional); never held. Appended after `failed` (codes are never reordered) |
 | `refused:other` | refused | any other refusal (`busy`, `rate-limited`, `peer-revoked`, hold limits...): see `reason` |
 | `denied` | refused | the owner of the target denied a held request |
 | `target-too-old` | refused | an input was sent and the target refused the signed body as malformed: it does not know stdin, or the request is damaged (the protocol carries no version of the target: the text says both, fail closed, nothing ran) |

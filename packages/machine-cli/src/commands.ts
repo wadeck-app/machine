@@ -1,5 +1,5 @@
 import { dismissStoredNotices } from './noticesStore.js';
-import { aliasConflicts, displayInput, isUuid, suggestInputFlags, resolveMachineRef, type HoldTable, type MachineEntry, type PolicyMode, type Resolution } from '@wadeck-app/machine-core';
+import { aliasConflicts, displayInput, isUuid, resolveMachineRef, type HoldTable, type MachineEntry, type PolicyMode, type Resolution } from '@wadeck-app/machine-core';
 import { AliasConflictError, NoSuchAliasError, NotInitializedError } from './errors.js';
 import { readMachine, type MachineIdentity } from './identity.js';
 import { loadNetwork, readRevocationSeen, revocationState, revokedMachines, type RevokedMachine } from './network.js';
@@ -344,19 +344,18 @@ export function makeCommands(configDir: string, version: string | (() => string)
     },
 
     /**
-     * The payloads of the requests held right now (decision 114, D1), escaped for the owner's screen, with the smallest declaration that covers each. Only the daemon holds them
+     * The payloads of the requests held right now (decision 114, D1), escaped for the owner's screen (the rule to allow comes from the caller's declaration, shown by the requests listing, never from the payload). Only the daemon holds them
      * (memory only): run in-process there is none. Read-only, local, nothing is signed or sent.
      */
-    heldInputs(): { ok: true; inputs: Record<string, { text: string; cut: boolean; suggestion?: string }> } {
-      const inputs: Record<string, { text: string; cut: boolean; suggestion?: string }> = {};
+    heldInputs(): { ok: true; inputs: Record<string, { text: string; cut: boolean }> } {
+      const inputs: Record<string, { text: string; cut: boolean }> = {};
       for (const hold of holds?.list() ?? []) {
         const payload = holds?.inputOf(hold.id);
         if (payload === undefined) {
           continue;
         }
         const shown = displayInput(payload);
-        const suggestion = suggestInputFlags(payload);
-        inputs[hold.id] = { text: shown.text, cut: shown.cut, ...(suggestion !== undefined ? { suggestion } : {}) };
+        inputs[hold.id] = { text: shown.text, cut: shown.cut };
       }
       return { ok: true, inputs };
     },

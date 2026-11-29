@@ -113,6 +113,76 @@ describe('machine run --stdin', () => {
   });
 });
 
+// D-stdin-caller-declared: the caller declares the input as a rule when the command is not allowed yet; the entry still decides.
+describe('machine run --stdin-format/--stdin-chars/--stdin-max', () => {
+  const DECL = ['--stdin-format', 'json', '--stdin-chars', 'letters+digits+space+punct', '--stdin-max', '1k'];
+  const body = (text: string) => ({ readStdin: async () => Buffer.from(text) });
+
+  it('a command already allowed works with NO declaration (unchanged)', async () => {
+    const r = await run(['--stdin', '-'], ['task', 'remote-call'], body('{"op":"get"}'));
+    expect(r.code, r.err).toBe(0);
+  });
+
+  it('a command already allowed accepts a consistent declaration', async () => {
+    const r = await run(['--stdin', '-', ...DECL], ['task', 'remote-call'], body('{"op":"get"}'));
+    expect(r.code, r.err).toBe(0);
+    expect(runs).toHaveLength(1);
+  });
+
+  it('not allowed, a payload and no declaration: refused:input-declaration-missing, exit 255, the exact flags are named, the payload never printed', async () => {
+    const r = await run(['--stdin', '-'], ['not', 'listed'], body('{"token":"SECRETTOKENxyz"}'));
+    expect(r.code).toBe(255);
+    const d = doc(r.out);
+    expect(d).toMatchObject({ type: 'refused', code: 'refused:input-declaration-missing', reason: 'input-declaration-missing', exitCode: null });
+    expect(r.err).toContain('--stdin-format <text|json> --stdin-chars <families> [--stdin-max <n>k]');
+    expect(r.err).toContain('machine admin allow --help');
+    expect(r.out + r.err).not.toContain('SECRETTOKEN');
+    expect(runs).toHaveLength(0);
+  });
+
+  it('not allowed, with a declaration: the plain not-allowed refusal (the declaration is valid, nothing is held with --no-wait)', async () => {
+    const r = await run(['--stdin', '-', ...DECL], ['not', 'listed'], body('{"op":"get"}'));
+    expect(doc(r.out)).toMatchObject({ code: 'refused:not-allowed' });
+  });
+
+  it('the payload must satisfy its own declaration: refused:input-chars although the entry would accept it', async () => {
+    const r = await run(['--stdin', '-', '--stdin-format', 'json', '--stdin-chars', 'letters+space'], ['task', 'remote-call'], body('{"n":12}'));
+    expect(r.code).toBe(255);
+    expect(doc(r.out)).toMatchObject({ code: 'refused:input-chars' });
+    expect(runs).toHaveLength(0);
+  });
+
+  it('a declaration the entry does not cover: refused:input-not-allowed naming the mismatch, no payload', async () => {
+    const r = await run(['--stdin', '-', '--stdin-format', 'json', '--stdin-chars', 'letters+space', '--stdin-max', '8k'], ['task', 'remote-call'], body('{"op":"SECRETTOKENxyz"}'));
+    expect(doc(r.out)).toMatchObject({ code: 'refused:input-not-allowed' });
+    expect(r.err).toMatch(/8 KiB.*4 KiB/);
+    expect(r.out + r.err).not.toContain('SECRETTOKEN');
+  });
+
+  it.each([
+    ['--stdin-format without --stdin', ['--stdin-format', 'json', '--stdin-chars', 'letters'], /--stdin <file\|->/],
+    ['--stdin-chars without --stdin-format', ['--stdin', '-', '--stdin-chars', 'letters'], /--stdin-format/],
+    ['--stdin-max without --stdin-format', ['--stdin', '-', '--stdin-max', '8k'], /--stdin-format/],
+    ['--stdin-format without --stdin-chars', ['--stdin', '-', '--stdin-format', 'json'], /--stdin-chars/],
+    ['an unknown format', ['--stdin', '-', '--stdin-format', 'xml', '--stdin-chars', 'letters'], /text or json/],
+    ['an unknown family', ['--stdin', '-', '--stdin-format', 'text', '--stdin-chars', 'nope'], /not a family/],
+    ['a maximum above 512k', ['--stdin', '-', '--stdin-format', 'text', '--stdin-chars', 'letters', '--stdin-max', '513k'], /512k/],
+    ['the json family with the text format', ['--stdin', '-', '--stdin-format', 'text', '--stdin-chars', 'letters+json'], /--stdin-format json/],
+  ])('%s is a usage error and nothing is sent', async (_name, flags, message) => {
+    const r = await run(flags, ['task', 'remote-call'], body('{}'));
+    expect(doc(r.out)).toMatchObject({ code: 'usage' });
+    expect(r.err).toMatch(message);
+    expect(runs).toHaveLength(0);
+  });
+
+  it('--stdin-format is a flag of `machine run` only', async () => {
+    const r = await cli(a, ['allowed', 'laptop', '--stdin-format', 'json']);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('--stdin-format');
+    expect(r.err).toContain('machine run');
+  });
+});
+
 describe('machine run --json: every outcome is exactly one document with a stable code', () => {
   it('a command that ran: the answer of the peer plus code and message (full shape)', async () => {
     const r = await run([], ['plain', 'command']);

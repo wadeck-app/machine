@@ -51,8 +51,8 @@ async function waitingId(): Promise<string> {
 }
 
 describe('machine requests shows the payload of a held request', () => {
-  it('escaped, with size, hash and the smallest declaration; the run goes on once an Allow declares the input', async () => {
-    const pending = cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--wait', '10s', '--stdin', '-', '--json', '--', 'task remote-call'], undefined, { allowLoopbackPeers: true, readStdin: async () => Buffer.from(PAYLOAD) });
+  it('escaped, with size, hash and the rule declared by the caller; the run goes on once an Allow declares the input', async () => {
+    const pending = cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--wait', '10s', '--stdin', '-', '--stdin-format', 'json', '--stdin-chars', 'letters+digits+space+punct', '--stdin-max', '4k', '--json', '--', 'task remote-call'], undefined, { allowLoopbackPeers: true, readStdin: async () => Buffer.from(PAYLOAD) });
     const id = await waitingId();
     const listing = await cli(b, ['requests']);
     expect(listing.out).toMatch(/WAITING NOW/);
@@ -60,11 +60,14 @@ describe('machine requests shows the payload of a held request', () => {
     // the line feed is shown as an escape (the escaping of bidi and control characters is tested in machine-core)
     expect(listing.out).toContain('\\n');
     expect(listing.out).toContain('"op": "get"');
-    // the smallest families that cover it: a JSON document of words
-    expect(listing.out).toMatch(/--stdin [a-z]+ --stdin-chars/);
+    // the rule the CALLER declared, verbatim (the payload has no digit and no punctuation family of its own: it is not derived from it)
+    expect(listing.out).toContain('--stdin json --stdin-max 4k --stdin-chars letters+digits+space+punct+json');
+    expect(listing.out).toContain('declared by the caller');
     // the JSON of the listing carries the preview too
-    const json = JSON.parse((await cli(b, ['requests', '--json'])).out) as { summary: { waiting: Array<{ input?: { bytes: number }; inputPreview?: { text: string } }> } };
+    const json = JSON.parse((await cli(b, ['requests', '--json'])).out) as { summary: { waiting: Array<{ input?: { bytes: number }; inputDecl?: { format: string; chars: string[] }; inputPreview?: { text: string; suggestion?: string } }> } };
     expect(json.summary.waiting[0]?.input?.bytes).toBe(Buffer.byteLength(PAYLOAD));
+    expect(json.summary.waiting[0]?.inputDecl).toMatchObject({ format: 'json', chars: ['letters', 'digits', 'space', 'punct', 'json'] });
+    expect(json.summary.waiting[0]?.inputPreview?.suggestion).toBeUndefined();
     expect(json.summary.waiting[0]?.inputPreview?.text).toContain('\\n');
 
     // The Allow: the entry declares the input (version 3), signed on the admin machine, installed on the target.
@@ -89,7 +92,7 @@ describe('machine requests shows the payload of a held request', () => {
   });
 
   it('a Deny ends the hold: the payload is gone from the listing', async () => {
-    const pending = cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--wait', '10s', '--stdin', '-', '--', 'task remote-call'], undefined, { allowLoopbackPeers: true, readStdin: async () => Buffer.from('{}') });
+    const pending = cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--wait', '10s', '--stdin', '-', '--stdin-format', 'json', '--stdin-chars', 'space', '--', 'task remote-call'], undefined, { allowLoopbackPeers: true, readStdin: async () => Buffer.from('{}') });
     const id = await waitingId();
     expect((await cli(b, ['requests', '--deny', id.slice(0, 8)])).code).toBe(0);
     expect((await pending).code).toBe(255);
@@ -98,19 +101,20 @@ describe('machine requests shows the payload of a held request', () => {
 });
 
 describe('a held payload above the default maximum', () => {
-  it('the suggested allow command carries --stdin-max for it, and the owner sees only a preview of the payload (L5)', async () => {
+  it('the suggested allow command carries the --stdin-max the caller declared, and the owner sees only a preview of the payload (L5)', async () => {
     const big = Buffer.from('a'.repeat(70 * 1024));
-    const pending = cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--wait', '10s', '--stdin', '-', '--json', '--', 'task remote-call'], undefined, { allowLoopbackPeers: true, readStdin: async () => big });
+    const pending = cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--wait', '10s', '--stdin', '-', '--stdin-format', 'text', '--stdin-chars', 'letters', '--stdin-max', '100k', '--json', '--', 'task remote-call'], undefined, { allowLoopbackPeers: true, readStdin: async () => big });
     pending.catch(() => undefined);
     // if the run ended instead of being held, say how (its refusal is the diagnosis)
     const ended = await Promise.race([pending, waitingId().then(() => undefined)]);
     if (ended !== undefined) throw new Error(`the run ended instead of being held: ${ended.out} ${ended.err}`);
-    const json = JSON.parse((await cli(b, ['requests', '--json'])).out) as { summary: { waiting: Array<{ inputPreview?: { text: string; cut: boolean; suggestion?: string } }> } };
+    const json = JSON.parse((await cli(b, ['requests', '--json'])).out) as { summary: { waiting: Array<{ inputPreview?: { text: string; cut: boolean } }> } };
     const preview = json.summary.waiting[0]?.inputPreview;
-    expect(preview?.suggestion).toBe('--stdin text --stdin-max 70k --stdin-chars letters');
     expect(preview?.cut).toBe(true);
     expect(preview?.text.length).toBe(4096);
     const listing = await cli(b, ['requests']);
-    expect(listing.out).toContain('--stdin text --stdin-max 70k --stdin-chars letters');
+    // the maximum is the one the caller declared (100k), not the size of the payload (70k)
+    expect(listing.out).toContain('--stdin text --stdin-max 100k --stdin-chars letters');
+    expect(listing.out).not.toContain('--stdin-max 70k');
   });
 });

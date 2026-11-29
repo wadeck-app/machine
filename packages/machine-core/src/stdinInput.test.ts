@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InputDeclaration } from './inputDeclaration.js';
-import { INPUT_MAX_JSON_DEPTH, checkInputPayload, displayInput, inputDigest, suggestInput, suggestInputFlags } from './stdinInput.js';
+import { INPUT_MAX_JSON_DEPTH, checkInputPayload, displayInput, inputDigest } from './stdinInput.js';
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 const text = (chars: string[], maxBytes = 1000): InputDeclaration => ({ format: 'text', maxBytes, chars: chars as InputDeclaration['chars'] });
@@ -183,30 +183,6 @@ describe('displayInput (escaped display of a held payload, T-42)', () => {
   });
 });
 
-describe('suggestInput (the smallest declaration that covers an example payload: the owner edits and signs)', () => {
-  it('a JSON document of words and numbers: json, and only the families it uses', () => {
-    const s = suggestInput(enc('{"op": "get", "id": 12}'));
-    expect(s).toEqual({ format: 'json', chars: ['letters', 'digits', 'space', 'json'] });
-  });
-  it('plain text with a semicolon and an apostrophe: text, the characters named one by one', () => {
-    expect(suggestInput(enc("it's a; b"))).toEqual({ format: 'text', chars: ['letters', 'space', 'squote', 'semicolon'] });
-  });
-  it('a character outside the table of names needs utf8-text, which then stands alone', () => {
-    expect(suggestInput(enc('prix: 5 €'))).toEqual({ format: 'text', chars: ['utf8-text'] });
-  });
-  it('a payload that is not text at all has no suggestion (the owner sees the escaped bytes and decides)', () => {
-    expect(suggestInput(new Uint8Array([0xff, 0x00]))).toBeUndefined();
-    expect(suggestInput(enc('a\u0000b'))).toBeUndefined();
-  });
-  it('the suggestion accepts its own payload', () => {
-    for (const sample of ['{"a":[1,2,"x y"]}', "it's a; b", 'prix €']) {
-      const s = suggestInput(enc(sample));
-      if (s === undefined) throw new Error('no suggestion');
-      expect(checkInputPayload(enc(sample), { ...s, maxBytes: 1000 }).ok, sample).toBe(true);
-    }
-  });
-});
-
 // R4 / hard rule 8: a refusal never carries a fragment of the payload (V8 quotes an excerpt of the source in its JSON errors).
 describe('refusal messages never hold a fragment of the payload', () => {
   const SECRET = 'SECRETTOKENxyz';
@@ -240,29 +216,5 @@ describe('refusal messages never hold a fragment of the payload', () => {
     const r = refusal(enc('{"a":{"b":1,"b":2}}'), json(['letters', 'digits']));
     expect(r.message).toContain('a key appears twice in one object at depth 2');
     expect(r.message).not.toContain('"b"');
-  });
-});
-
-describe('suggestInputFlags (the held payload decides the maximum too)', () => {
-  const big = (n: number): Uint8Array => new Uint8Array(n).fill(0x61);
-  it('a payload within the 64 KiB default adds no --stdin-max', () => {
-    expect(suggestInputFlags(big(64 * 1024))).toBe('--stdin text --stdin-chars letters');
-  });
-  it('a payload above the default asks for its size, rounded up to the next k', () => {
-    expect(suggestInputFlags(big(64 * 1024 + 1))).toBe('--stdin text --stdin-max 65k --stdin-chars letters');
-    expect(suggestInputFlags(big(100 * 1024))).toBe('--stdin text --stdin-max 100k --stdin-chars letters');
-  });
-  it('is bounded by the ceiling of 512k', () => {
-    expect(suggestInputFlags(big(512 * 1024))).toBe('--stdin text --stdin-max 512k --stdin-chars letters');
-  });
-  it('the suggested maximum accepts the payload', () => {
-    const p = big(70 * 1024 + 5);
-    expect(suggestInput(p)?.maxBytes).toBe(71 * 1024);
-    const s = suggestInput(p);
-    if (s === undefined || s.maxBytes === undefined) throw new Error('no suggestion');
-    expect(checkInputPayload(p, { format: s.format, chars: s.chars, maxBytes: s.maxBytes }).ok).toBe(true);
-  });
-  it('no suggestion for bytes that are not text', () => {
-    expect(suggestInputFlags(new Uint8Array([0xff]))).toBeUndefined();
   });
 });

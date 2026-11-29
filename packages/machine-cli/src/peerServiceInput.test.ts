@@ -81,8 +81,8 @@ async function world(entries: PolicyEntry[]) {
     closers.push(() => s.close());
     return s;
   };
-  const run = async (session: PeerSession, input: Uint8Array | undefined, over: { command?: string; waitSeconds?: number } = {}): Promise<PeerAnswer> =>
-    runOnPeer(session, { identity: a, source: A, target: B, shell: SHELL as 'cmd', command: over.command ?? COMMAND, now: now.value, ...(input !== undefined ? { input } : {}), ...(over.waitSeconds !== undefined ? { waitSeconds: over.waitSeconds } : {}) });
+  const run = async (session: PeerSession, input: Uint8Array | undefined, over: { command?: string; waitSeconds?: number; decl?: InputDeclaration } = {}): Promise<PeerAnswer> =>
+    runOnPeer(session, { identity: a, source: A, target: B, shell: SHELL as 'cmd', command: over.command ?? COMMAND, now: now.value, ...(input !== undefined ? { input } : {}), ...(over.waitSeconds !== undefined ? { waitSeconds: over.waitSeconds } : {}), ...(over.decl !== undefined ? { inputDecl: over.decl } : {}) });
   /** A frame built by hand: the signed digest and the bytes that travel can differ. */
   const sendRaw = async (session: PeerSession, signedFor: Uint8Array | undefined, travels: Uint8Array | undefined): Promise<PeerAnswer> => {
     const body = newRequest({ source: A, target: B, shell: SHELL as 'cmd', command: COMMAND, now: now.value, ...(signedFor !== undefined ? { input: inputDigest(signedFor) } : {}) });
@@ -211,7 +211,7 @@ describe('an entry that declares no input', () => {
   it('a command that is not listed stays not-listed whatever it carries', async () => {
     const w = await world([entry(JSON_INPUT)]);
     const s = await w.connect();
-    expect(await w.run(s, enc('{}'), { command: 'other thing' })).toMatchObject({ type: 'refused', reason: 'not-listed' });
+    expect(await w.run(s, enc('{}'), { command: 'other thing', decl: JSON_INPUT })).toMatchObject({ type: 'refused', reason: 'not-listed' });
   });
 });
 
@@ -253,7 +253,7 @@ describe('a held request keeps its payload in memory only', () => {
     const w = await world([entry(undefined, 'something else')]);
     const s = await w.connect();
     const payload = enc('{"op":"get"}');
-    const pending = w.run(s, payload, { waitSeconds: 600 });
+    const pending = w.run(s, payload, { waitSeconds: 600, decl: JSON_INPUT });
     await until('the hold', () => w.table.list().length === 1);
     const hold = w.table.list()[0] as { id: string; input?: { bytes: number; sha256: string } };
     expect(hold.input).toEqual(inputDigest(payload));
@@ -270,7 +270,7 @@ describe('a held request keeps its payload in memory only', () => {
   it('an Allow that lists the command WITHOUT an input declaration refuses the held payload (input-not-allowed), nothing runs, the bytes are gone', async () => {
     const w = await world([entry(undefined, 'something else')]);
     const s = await w.connect();
-    const pending = w.run(s, enc('{"op":"get"}'), { waitSeconds: 600 });
+    const pending = w.run(s, enc('{"op":"get"}'), { waitSeconds: 600, decl: JSON_INPUT });
     await until('the hold', () => w.table.list().length === 1);
     const id = (w.table.list()[0] as { id: string }).id;
     w.setPolicy([entry(undefined)]);
@@ -283,11 +283,103 @@ describe('a held request keeps its payload in memory only', () => {
   it('a Deny drops the payload with the hold', async () => {
     const w = await world([entry(undefined, 'something else')]);
     const s = await w.connect();
-    const pending = w.run(s, enc('{}'), { waitSeconds: 600 });
+    const pending = w.run(s, enc('{}'), { waitSeconds: 600, decl: JSON_INPUT });
     await until('the hold', () => w.table.list().length === 1);
     const id = (w.table.list()[0] as { id: string }).id;
     w.table.deny(id, 'no');
     expect(await pending).toMatchObject({ type: 'refused', reason: 'denied' });
     expect(w.table.inputOf(id)).toBeUndefined();
+  });
+});
+
+// D-stdin-caller-declared: the caller declares the input as a RULE; the held request and the suggested allow command come from it, never from the payload.
+describe('the caller declares the input as a rule', () => {
+  const payload = enc('{"op":"get"}');
+  const DECL: InputDeclaration = { format: 'json', maxBytes: 1024, chars: ['letters', 'space', 'punct', 'json'] };
+
+  it('not allowed yet: the declaration is held with the request and audited (the payload is not), the Allow releases the payload', async () => {
+    const w = await world([entry(undefined, 'something else')]);
+    const s = await w.connect();
+    const pending = w.run(s, payload, { waitSeconds: 600, decl: DECL });
+    await until('the hold', () => w.table.list().length === 1);
+    const hold = w.table.list()[0] as { id: string; inputDecl?: InputDeclaration };
+    expect(hold.inputDecl).toEqual(DECL);
+    const held = w.audit.find((e) => e.event === 'held');
+    expect(held).toMatchObject({ inputDecl: DECL, input: inputDigest(payload) });
+    expect(JSON.stringify(w.audit)).not.toContain('"op"');
+    w.setPolicy([entry(JSON_INPUT)]);
+    expect(await pending).toMatchObject({ type: 'result' });
+    expect(Buffer.from(w.runs[0]?.stdin as Uint8Array).equals(Buffer.from(payload))).toBe(true);
+  });
+
+  it.each([
+    ['with a wait', { waitSeconds: 600 }],
+    ['without a wait', {}],
+  ])('not allowed, a payload and no declaration (%s): refused input-declaration-missing, never held, the flags are named, no payload in the text', async (_n, over) => {
+    const w = await world([entry(undefined, 'something else')]);
+    const s = await w.connect();
+    const r = (await w.run(s, enc('{"secret":"SECRETTOKENxyz"}'), over)) as { type: string; reason: string; message: string };
+    expect(r).toMatchObject({ type: 'refused', reason: 'input-declaration-missing' });
+    expect(r.message).toContain('--stdin-format <text|json> --stdin-chars <families> [--stdin-max <n>k]');
+    expect(r.message).toContain('machine admin allow --help');
+    expect(r.message).not.toContain('SECRETTOKEN');
+    expect(w.table.list()).toHaveLength(0);
+    expect(w.runs).toHaveLength(0);
+    expect(JSON.stringify(w.audit)).not.toContain('SECRETTOKEN');
+  });
+
+  it('already allowed and the entry covers the payload: no declaration needed (unchanged)', async () => {
+    const w = await world([entry(JSON_INPUT)]);
+    const s = await w.connect();
+    expect(await w.run(s, payload)).toMatchObject({ type: 'result' });
+  });
+
+  it('allowed, with a declaration the entry covers: runs', async () => {
+    const w = await world([entry(JSON_INPUT)]);
+    const s = await w.connect();
+    expect(await w.run(s, payload, { decl: DECL })).toMatchObject({ type: 'result' });
+  });
+
+  it('allowed, with a declaration the entry does not cover: input-not-allowed naming the mismatch, nothing of the payload', async () => {
+    const w = await world([entry(JSON_INPUT)]);
+    const s = await w.connect();
+    const wide: InputDeclaration = { ...DECL, maxBytes: 8192 };
+    const r = (await w.run(s, enc('{"k":"SECRETTOKENxyz"}'), { decl: wide })) as { reason: string; message: string };
+    expect(r).toMatchObject({ type: 'refused', reason: 'input-not-allowed' });
+    expect(r.message).toMatch(/8 KiB.*4 KiB/);
+    expect(r.message).not.toContain('SECRETTOKEN');
+    expect(w.runs).toHaveLength(0);
+    expect(w.counts.size).toBe(0);
+  });
+
+  it('allowed without an input and a declaration: input-not-allowed (the entry decides)', async () => {
+    const w = await world([entry(undefined)]);
+    const s = await w.connect();
+    expect(await w.run(s, payload, { decl: DECL })).toMatchObject({ type: 'refused', reason: 'input-not-allowed' });
+  });
+
+  it.each([
+    ['chars', enc('{"n":12}'), 'input-chars'],
+    ['format', enc('{"n": oops}'), 'input-format'],
+    ['size', enc('{"op":"' + 'a'.repeat(1100) + '"}'), 'input-too-large'],
+  ])('the payload must satisfy its OWN declaration (%s): refused %s even when the entry would accept it, never held', async (_n, bytes, reason) => {
+    const allowed = await world([entry(JSON_INPUT)]);
+    const s1 = await allowed.connect();
+    expect(await allowed.run(s1, bytes, { decl: DECL })).toMatchObject({ type: 'refused', reason });
+    expect(allowed.runs).toHaveLength(0);
+    const notYet = await world([entry(undefined, 'something else')]);
+    const s2 = await notYet.connect();
+    expect(await notYet.run(s2, bytes, { decl: DECL, waitSeconds: 600 })).toMatchObject({ type: 'refused', reason });
+    expect(notYet.table.list()).toHaveLength(0);
+  });
+
+  it('a declaration that is not valid is refused with the fix, before anything is held', async () => {
+    const w = await world([entry(undefined, 'something else')]);
+    const s = await w.connect();
+    const bad = { format: 'json', maxBytes: 1024, chars: ['letters', 'nope'] } as unknown as InputDeclaration;
+    const r = (await w.run(s, payload, { decl: bad, waitSeconds: 600 })) as { reason: string; message: string };
+    expect(r).toMatchObject({ type: 'refused', reason: 'bad-input-declaration' });
+    expect(r.message).toMatch(/--stdin-chars/);
+    expect(w.table.list()).toHaveLength(0);
   });
 });

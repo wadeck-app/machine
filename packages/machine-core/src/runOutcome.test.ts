@@ -20,6 +20,7 @@ describe('the codes are a closed, stable list', () => {
       'unknown-machine',
       'usage',
       'failed',
+      'refused:input-declaration-missing',
     ]);
   });
 });

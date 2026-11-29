@@ -74,11 +74,11 @@ describe('the Requests summary and layout show a held payload', () => {
 
   it('shows the escaped payload, its size and hash, and the declaration to allow it', () => {
     const digest = inputDigest(payload);
-    const text = layoutRequests(layoutInput([waiting({ input: digest, inputPreview: { text: '{"op":"get"}\\n', cut: false, suggestion: '--stdin json --stdin-chars letters+digits+space' } })])).join('\n');
+    const text = layoutRequests(layoutInput([waiting({ input: digest, inputPreview: { text: '{"op":"get"}\\n', cut: false }, inputDecl: { format: 'json', maxBytes: 64 * 1024, chars: ['letters', 'digits', 'space', 'json'] } })])).join('\n');
     expect(text).toContain(`stdin of abcdef12: ${digest.bytes} bytes, sha256 ${digest.sha256.slice(0, 16)}`);
     expect(text).toContain('{"op":"get"}\\n');
     expect(text).toContain('machine admin allow thinkcentre');
-    expect(text).toContain('--stdin json --stdin-chars letters+digits+space');
+    expect(text).toContain('--stdin json --stdin-chars letters+digits+space+json');
     expect(text.split('\n').every((l) => /^[\x20-\x7e]*$/.test(l))).toBe(true);
   });
   it('says so when the daemon was not asked or does not hold the payload any more (size and hash only)', () => {

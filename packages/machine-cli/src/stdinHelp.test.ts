@@ -21,6 +21,17 @@ describe('help', () => {
     expect(r.out).toMatch(/stdin of the command/i);
   });
 
+  it('the `run <machine>` entry lists the caller declaration, and the help says when it is needed and the new code', async () => {
+    const r = await cliRaw(NOWHERE, ['run', '--help']);
+    const entry = r.out.split('\n').find((l) => l.trimStart().startsWith('run <machine>')) ?? '';
+    expect(entry).toContain('--stdin-format text|json');
+    expect(entry).toContain('--stdin-chars <families>');
+    expect(entry).toContain('--stdin-max <n>k');
+    expect(r.out).toContain('refused:input-declaration-missing');
+    expect(r.out).toMatch(/not allowed yet/i);
+    expect(r.out).toContain('machine admin allow --help');
+  });
+
   it('`machine admin allow --help` names every family and the whole-text family, the size and the format', async () => {
     const r = await cliRaw(NOWHERE, ['admin', 'allow', '--help']);
     expect(r.code).toBe(0);
@@ -40,7 +51,7 @@ describe('help', () => {
   it('the global help describes --json: one document for every outcome, and the codes', async () => {
     const r = await cliRaw(NOWHERE, ['--help']);
     expect(r.out).toMatch(/one document|ONE document/);
-    for (const code of ['refused:not-allowed', 'refused:input-not-allowed', 'refused:input-too-large', 'refused:input-chars', 'refused:input-format', 'unreachable', 'timeout', 'denied', 'target-too-old', 'unknown-machine', 'usage']) expect(r.out, code).toContain(code);
+    for (const code of ['refused:not-allowed', 'refused:input-not-allowed', 'refused:input-too-large', 'refused:input-chars', 'refused:input-format', 'refused:input-declaration-missing', 'unreachable', 'timeout', 'denied', 'target-too-old', 'unknown-machine', 'usage']) expect(r.out, code).toContain(code);
   });
 });
 

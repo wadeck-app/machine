@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { decodeBase64urlStrict, verifyBytes } from './keys.js';
 import { signingInput } from './canonical.js';
 import { parseCallerAsk, type CallerAsk } from './callerAsk.js';
-import { INPUT_MAX_BYTES_CEILING } from './inputDeclaration.js';
+import { INPUT_MAX_BYTES_CEILING, assertInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import { SHELLS, commandTextProblem, type Shell } from './policy.js';
 import { isUuid } from './reference.js';
 import { signDocument } from './signed.js';
@@ -36,6 +36,12 @@ export interface RequestBody {
    * eleventh key); an older target refuses the shape as malformed, so it never ignores an input (fail closed). The payload itself is NOT signed: its hash is.
    */
   input?: { bytes: number; sha256: string };
+  /**
+   * The input declared by the CALLER as a rule (`machine run --stdin-format/--stdin-chars/--stdin-max`, D-stdin-caller-declared): inside the signed body, only with an `input`
+   * (a twelfth key at most). UNTRUSTED: the target validates it like an entry declaration, the payload must satisfy it, and the held request and the suggested allow command
+   * come from it. An older target refuses the shape as malformed (fail closed).
+   */
+  inputDecl?: InputDeclaration;
 }
 
 export interface SignedRequest {
@@ -43,7 +49,7 @@ export interface SignedRequest {
   signature: string;
 }
 
-export function newRequest(input: { source: string; target: string; shell: Shell; command: string; now: number; lifetimeSeconds?: number; ask?: CallerAsk; input?: { bytes: number; sha256: string } }): RequestBody {
+export function newRequest(input: { source: string; target: string; shell: Shell; command: string; now: number; lifetimeSeconds?: number; ask?: CallerAsk; input?: { bytes: number; sha256: string }; inputDecl?: InputDeclaration }): RequestBody {
   return {
     v: 1,
     id: randomUUID(),
@@ -56,6 +62,7 @@ export function newRequest(input: { source: string; target: string; shell: Shell
     expiresAt: input.now + (input.lifetimeSeconds ?? DEFAULT_REQUEST_LIFETIME_SECONDS),
     ...(input.ask !== undefined ? { ask: input.ask } : {}),
     ...(input.input !== undefined ? { input: { bytes: input.input.bytes, sha256: input.input.sha256 } } : {}),
+    ...(input.inputDecl !== undefined ? { inputDecl: { format: input.inputDecl.format, maxBytes: input.inputDecl.maxBytes, chars: [...input.inputDecl.chars] } } : {}),
   };
 }
 
@@ -63,7 +70,7 @@ export function signRequest(body: RequestBody, privateKeyPkcs8: Uint8Array): Sig
   return { body, signature: signDocument(REQUEST_DOMAIN, body as never, privateKeyPkcs8) };
 }
 
-export type RequestFailure = 'malformed' | 'bad-signature' | 'wrong-target' | 'bad-ask' | 'lifetime-too-long' | 'not-yet-valid' | 'expired';
+export type RequestFailure = 'malformed' | 'bad-signature' | 'wrong-target' | 'bad-ask' | 'bad-input-declaration' | 'lifetime-too-long' | 'not-yet-valid' | 'expired';
 export type RequestResult = { ok: true; body: RequestBody } | { ok: false; reason: RequestFailure; message: string };
 
 export interface VerifyRequestContext {
@@ -95,7 +102,7 @@ function wellFormed(signed: unknown): signed is SignedRequest {
   if (typeof b.shell !== 'string' || !(SHELLS as readonly string[]).includes(b.shell)) return false;
   if (typeof b.command !== 'string' || commandTextProblem(b.command) !== undefined) return false;
   if (!Number.isSafeInteger(b.issuedAt) || !Number.isSafeInteger(b.expiresAt) || (b.expiresAt as number) <= (b.issuedAt as number)) return false;
-  // The ask and the input are optional keys (9 to 11 in all); the content of the ask is checked after the signature (a refusal with the fix, not a generic malformed).
+  // The ask and the input are optional keys (9 to 12 in all); the content of the ask is checked after the signature (a refusal with the fix, not a generic malformed).
   let keys = 9;
   if ('ask' in b) {
     if (typeof b.ask !== 'object' || b.ask === null || Array.isArray(b.ask)) return false;
@@ -106,6 +113,11 @@ function wellFormed(signed: unknown): signed is SignedRequest {
     if (typeof i !== 'object' || i === null || Array.isArray(i) || Object.keys(i).length !== 2) return false;
     if (!Number.isSafeInteger(i.bytes) || (i.bytes as number) < 0 || (i.bytes as number) > INPUT_MAX_BYTES_CEILING) return false;
     if (typeof i.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(i.sha256)) return false;
+    keys += 1;
+  }
+  // A declaration without a payload declares nothing; its content is checked after the signature (a refusal with the fix, not a generic malformed).
+  if ('inputDecl' in b) {
+    if (!('input' in b) || typeof b.inputDecl !== 'object' || b.inputDecl === null || Array.isArray(b.inputDecl)) return false;
     keys += 1;
   }
   return Object.keys(b).length === keys;
@@ -127,6 +139,13 @@ export function verifyRequest(signed: unknown, ctx: VerifyRequestContext): Reque
     const asked = parseCallerAsk(body.ask);
     if (!asked.ok) {
       return { ok: false, reason: 'bad-ask', message: `request refused: ${asked.message}; fix the --times, --for or --why of \`machine run\` (nothing was held, nothing ran; the target never clamps what a caller asks)` };
+    }
+  }
+  if (body.inputDecl !== undefined) {
+    try {
+      assertInputDeclaration(body.inputDecl, 'the request');
+    } catch (e) {
+      return { ok: false, reason: 'bad-input-declaration', message: `request refused: the input declared by the caller is not valid (${(e as Error).message}); fix the --stdin-format, --stdin-chars or --stdin-max of \`machine run\` (nothing was held, nothing ran)` };
     }
   }
   if (body.target !== ctx.selfUuid) {

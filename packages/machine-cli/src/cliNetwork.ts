@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { askFromFlags, InputDeclarationError, DEFAULT_WAIT_NOTICE_DELAY_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, resolveRunShell, resolveRunWait, type RunWait, type Shell } from '@wadeck-app/machine-core';
+import { askFromFlags, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, resolveRunShell, resolveRunWait, type RunWait, type Shell } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
 import { whenText } from './humanTime.js';
@@ -604,7 +604,7 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   const fail = ctx.fail;
   const ref = rest[0];
   if (ref === undefined || rest.length > 1 || args.passthrough.length === 0) {
-    return usageFail('usage: machine run <machine> [--address <host:port>] [--shell cmd|ps|bash|sh] [--stdin <file|->] [--no-wait | --wait <10s..60m> | --on-refusal wait|fail] [--times <n> | --for <duration>|permanent] [--why <text>] -- <command...>');
+    return usageFail('usage: machine run <machine> [--address <host:port>] [--shell cmd|ps|bash|sh] [--stdin <file|-> [--stdin-format text|json --stdin-chars <families> [--stdin-max <n>k]]] [--no-wait | --wait <10s..60m> | --on-refusal wait|fail] [--times <n> | --for <duration>|permanent] [--why <text>] -- <command...>');
   }
   // What to do when the target does not allow the command yet: flags, then the machine setting, then the built-in default (wait 10m). A bad flag, a contradiction and a damaged setting are refused before anything is read or sent.
   let wait: RunWait;
@@ -634,6 +634,26 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   }
   const command = args.passthrough.join(' ');
 
+  // The rule the CALLER declares for its payload (D-stdin-caller-declared): optional when the command is already allowed, needed when it is not. Validated here with the parser of
+  // `machine admin allow` before anything is read or sent; the target validates it again (it is untrusted input there).
+  let declared: InputDeclaration | undefined;
+  if (args.stdinFormat !== undefined || args.stdinChars !== undefined || args.stdinMax !== undefined) {
+    if (args.stdin === undefined) {
+      return usageFail('--stdin-format, --stdin-chars and --stdin-max declare the rule of the payload you send: add --stdin <file|-> (the payload), or remove them');
+    }
+    if (args.stdinFormat === undefined) {
+      return usageFail('--stdin-chars and --stdin-max belong to a declaration: add --stdin-format <text|json> (the declaration is the format, the characters --stdin-chars <families> and optionally --stdin-max <n>k)');
+    }
+    if (args.stdinChars === undefined) {
+      return usageFail('--stdin-format needs --stdin-chars <families>: the characters your payload may contain are a whitelist you choose, there is no implicit set (letters+digits+space is a start; utf8-text allows any text; the list: machine admin allow --help)');
+    }
+    try {
+      declared = parseInputDeclaration({ format: args.stdinFormat, chars: args.stdinChars, ...(args.stdinMax !== undefined ? { max: args.stdinMax } : {}) }, '--stdin-format').declaration;
+    } catch (e) {
+      if (e instanceof InputDeclarationError) return usageFail(`${e.message}. Nothing was sent`);
+      throw e;
+    }
+  }
   // The payload for the stdin of the command (decision 114): read before anything is connected, so a missing file or a terminal costs nothing.
   let payload: Buffer | undefined;
   if (args.stdin !== undefined) {
@@ -700,6 +720,7 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
       now: epochSeconds(),
       ...(asked.ask !== undefined ? { ask: asked.ask } : {}),
       ...(payload !== undefined ? { input: payload } : {}),
+      ...(payload !== undefined && declared !== undefined ? { inputDecl: declared } : {}),
       ...(waitSeconds !== undefined
         ? {
             waitSeconds,

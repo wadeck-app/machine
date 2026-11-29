@@ -120,7 +120,7 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
   if (args.history !== true && summary.waiting.some((w) => w.input !== undefined)) {
     try {
       const client = createDaemonClient({ configDir, commands: makeCommands(configDir, appVersion) });
-      const held = (await client.send('heldInputs', {})) as { inputs?: Record<string, { text: string; cut: boolean; suggestion?: string }> };
+      const held = (await client.send('heldInputs', {})) as { inputs?: Record<string, { text: string; cut: boolean }> };
       summary.waiting = summary.waiting.map((w) => (held.inputs?.[w.id] !== undefined ? { ...w, inputPreview: held.inputs[w.id] as NonNullable<typeof w.inputPreview> } : w));
     } catch (e) {
       io.stderr(`[warn] the payload of a held request could not be read from the daemon (${(e as Error).message}): only its size and hash are shown\n`);

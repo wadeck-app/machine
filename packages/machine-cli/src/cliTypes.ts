@@ -92,6 +92,8 @@ export interface Parsed {
   /** `admin allow` / `policy allow`: `--stdin-max <n>k` (default 64k, at most 512k) and `--stdin-chars <families>` (the whitelist union, mandatory with --stdin). */
   stdinMax?: string;
   stdinChars?: string;
+  /** `machine run --stdin-format text|json`: the rule the CALLER declares for its payload (with --stdin-chars and --stdin-max), needed when the command is not allowed yet (D-stdin-caller-declared). */
+  stdinFormat?: string;
   /** `machine run --why <text>`: why the caller asks, shown to the owner as the caller's words (validated by machine-core askFromFlags). */
   why?: string;
   /** `admin allow --remove` / `policy allow --remove`: the number shown by `machine allowed` instead of the command. Text, validated by the command. */

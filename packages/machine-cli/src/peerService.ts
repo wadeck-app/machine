@@ -23,6 +23,7 @@ import {
   authorize,
   INPUT_MAX_BYTES_CEILING,
   checkInputPayload,
+  declarationCoverProblem,
   inputDigest,
   renewalNote,
   type CallerAsk,
@@ -68,6 +69,10 @@ const HOLDABLE_REASONS: readonly string[] = ['not-listed', 'no-policy', 'expired
 /** What the owner is told of a refusal that was answered without a hold (`--no-wait`): the command is not on the list. An used-up entry is a known one, not news. */
 const NOTIFIED_REASONS: readonly string[] = ['not-listed', 'no-policy'];
 
+/** What a caller reads when it sent a payload to a command that is not allowed yet and declared no rule for it (no payload content, the exact flags). */
+export const MISSING_DECLARATION_MESSAGE =
+  'this command is not allowed yet and the request carries an input without a declared rule: a held request shows its owner the rule to allow, and that rule comes from you, never from the payload. Add --stdin-format <text|json> --stdin-chars <families> [--stdin-max <n>k] to `machine run` (the families: `machine admin allow --help`); nothing was held, nothing ran';
+
 /** The base64 text of the payload on the frame: strict (canonical) so that one payload has one spelling. Undefined when it is not base64. */
 function decodeInputFrame(text: string): Uint8Array | undefined {
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) {
@@ -78,7 +83,7 @@ function decodeInputFrame(text: string): Uint8Array | undefined {
 }
 
 /** The refusal that tells the caller why the payload was not accepted: what the entry (the one the caller's command matched) declares, checked in the order of the spec. */
-function inputRefusal(entry: { input?: InputDeclaration }, payload: Uint8Array | undefined): { reason: string; message: string; detail?: string } | undefined {
+function inputRefusal(entry: { input?: InputDeclaration }, payload: Uint8Array | undefined, declared?: InputDeclaration): { reason: string; message: string; detail?: string } | undefined {
   if (payload === undefined) {
     return undefined;
   }
@@ -87,6 +92,11 @@ function inputRefusal(entry: { input?: InputDeclaration }, payload: Uint8Array |
       reason: 'input-not-allowed',
       message: 'this command is allowed without an input: its entry declares none, so no payload is accepted (the owner of this machine declares it with `machine admin allow <machine> ... --stdin text|json --stdin-chars <families> -- <command>`; the families are listed by `machine admin allow --help`)',
     };
+  }
+  // The declaration of the caller is untrusted input: it may only narrow what the entry accepts, else the request names the mismatch (no payload content).
+  const mismatch = declared === undefined ? undefined : declarationCoverProblem(entry.input, declared);
+  if (mismatch !== undefined) {
+    return { reason: 'input-not-allowed', message: `the input rule declared by the caller is not covered by the entry that allows this command: ${mismatch}; declare a rule inside it (--stdin-format, --stdin-chars, --stdin-max of \`machine run\`), or ask the owner to widen the entry (\`machine admin allow --help\`)` };
   }
   const checked = checkInputPayload(payload, entry.input);
   return checked.ok ? undefined : { reason: checked.reason, message: checked.message, detail: checked.message };
@@ -512,14 +522,14 @@ class PeerService {
    * request once an entry signed under hard rule 4 matches, or the final refusal. The caller sends nothing meanwhile: the pending read of
    * the session tells a disconnect, and is handed back to the serve loop afterwards.
    */
-  private async hold(session: PeerSession, carrier: Carrier, request: { id: string; shell: string; command: string; ask?: CallerAsk; input?: Uint8Array }, waitSeconds: number, holds: HoldDeps, check: () => Step, first: Extract<Step, { ok: false }>): Promise<HoldOutcome> {
+  private async hold(session: PeerSession, carrier: Carrier, request: { id: string; shell: string; command: string; ask?: CallerAsk; input?: Uint8Array; inputDecl?: InputDeclaration }, waitSeconds: number, holds: HoldDeps, check: () => Step, first: Extract<Step, { ok: false }>): Promise<HoldOutcome> {
     const { deps } = this;
     const { table } = holds;
     const { id, shell, command, ask } = request;
     const { renewal } = first;
     // What the audit log and the notices may say of the payload: its size and hash (R4). The bytes live in the hold table and nowhere else.
     const inputLog: Record<string, Json> = request.input !== undefined ? { input: { ...inputDigest(request.input) } } : {};
-    const admitted = table.admit({ id, peer: session.peerId, shell, command, now: deps.now(), requestedSeconds: waitSeconds, capSeconds: holds.capSeconds ?? DEFAULT_TARGET_WAIT_CAP_SECONDS, ...(renewal !== undefined ? { renewal } : {}), ...(ask !== undefined ? { ask } : {}), ...(request.input !== undefined ? { input: request.input } : {}) });
+    const admitted = table.admit({ id, peer: session.peerId, shell, command, now: deps.now(), requestedSeconds: waitSeconds, capSeconds: holds.capSeconds ?? DEFAULT_TARGET_WAIT_CAP_SECONDS, ...(renewal !== undefined ? { renewal } : {}), ...(ask !== undefined ? { ask } : {}), ...(request.input !== undefined ? { input: request.input } : {}), ...(request.inputDecl !== undefined ? { inputDecl: request.inputDecl } : {}) });
     if (!admitted.ok) {
       return { kind: 'answer', answer: this.refuse(session, id, admitted.reason, admitted.message, { shell, command, ...inputLog }) };
     }
@@ -531,7 +541,7 @@ class PeerService {
     const info: HeldInfo = { waitSeconds: hold.waitSeconds, requestedSeconds: hold.requestedSeconds, capped: hold.capped };
     // No audit, no hold: `machine requests` lists the waiting requests from this entry.
     try {
-      this.recordStrict({ event: 'held', source: session.peerId, id, shell, command, deadline: hold.deadline, waitSeconds: hold.waitSeconds, requestedSeconds: hold.requestedSeconds, capped: hold.capped, ...(renewal !== undefined ? { renewal: renewal as unknown as Json } : {}), ...(ask !== undefined ? { ask: ask as unknown as Json } : {}), ...inputLog });
+      this.recordStrict({ event: 'held', source: session.peerId, id, shell, command, deadline: hold.deadline, waitSeconds: hold.waitSeconds, requestedSeconds: hold.requestedSeconds, capped: hold.capped, ...(renewal !== undefined ? { renewal: renewal as unknown as Json } : {}), ...(ask !== undefined ? { ask: ask as unknown as Json } : {}), ...inputLog, ...(request.inputDecl !== undefined ? { inputDecl: request.inputDecl as unknown as Json } : {}) });
     } catch (e) {
       table.end(id);
       this.problem(`cannot write the audit log (${(e as Error).message}): requests are not held until it works again`);
@@ -958,6 +968,15 @@ class PeerService {
       }
     }
 
+    // The declaration of the caller (D-stdin-caller-declared): the payload must satisfy its OWN rule first, whatever the policy says (a request whose payload breaks the rule
+    // it declares is never held and never run). The declaration is untrusted: it only narrows, the entry still decides below.
+    if (payload !== undefined && body.inputDecl !== undefined) {
+      const own = checkInputPayload(payload, body.inputDecl);
+      if (!own.ok) {
+        return this.refuse(session, body.id, own.reason, `the input does not satisfy the rule declared with it (--stdin-format, --stdin-chars, --stdin-max): ${own.message}`, { shell: body.shell, command: body.command, ...inputLog, detail: own.message });
+      }
+    }
+
     const platform = deps.platform ?? (process.platform === 'win32' ? 'windows' : 'posix');
     // The shell and the command are recorded (they passed verifyRequest: known shell, 1 to 2048 printable ASCII): `machine requests` lists them.
     // The same check runs again after a hold: an Allow is only a new policy, never a decision of this function.
@@ -970,7 +989,7 @@ class PeerService {
       const result = authorize(policy, body.source, { shell: body.shell, command: body.command }, deps.now(), (key) => deps.usage.count(key), policyMode, deps.self.name, platform);
       if (result.allowed) {
         // The entry that matched decides what the payload may be: refused here, before the call is counted or audited as accepted, and again after a hold.
-        const refusedInput = inputRefusal(result.entry, payload);
+        const refusedInput = inputRefusal(result.entry, payload, body.inputDecl);
         if (refusedInput !== undefined) {
           return { ok: false, reason: refusedInput.reason, message: refusedInput.message, logged: { shell: body.shell, command: body.command, ...inputLog, ...(refusedInput.detail !== undefined ? { detail: refusedInput.detail } : {}) } };
         }
@@ -991,11 +1010,16 @@ class PeerService {
       };
     };
     let step = check();
+    // Not allowed yet, with a payload and no declared rule: it cannot be held (the owner would be asked to allow an input nobody described) and the target never derives the
+    // rule from the payload (D-stdin-caller-declared). The text names the flags to add.
+    if (!step.ok && payload !== undefined && body.inputDecl === undefined && HOLDABLE_REASONS.includes(step.reason) && (step.allowedShells === undefined || step.allowedShells.length === 0)) {
+      return this.refuse(session, body.id, 'input-declaration-missing', MISSING_DECLARATION_MESSAGE, step.logged);
+    }
     // Set when the request was held and then allowed: the end of the hold is announced once the command started (or could not).
     let announce: Announce | undefined;
     // The same command is allowed under another shell: the caller used the wrong one, and no Allow of this one is expected: not held.
     if (!step.ok && waitSeconds !== undefined && deps.holds !== undefined && HOLDABLE_REASONS.includes(step.reason) && (step.allowedShells === undefined || step.allowedShells.length === 0)) {
-      const outcome = await this.hold(session, carrier, { id: body.id, shell: body.shell, command: body.command, ...(body.ask !== undefined ? { ask: body.ask } : {}), ...(payload !== undefined ? { input: payload } : {}) }, waitSeconds, deps.holds, check, step);
+      const outcome = await this.hold(session, carrier, { id: body.id, shell: body.shell, command: body.command, ...(body.ask !== undefined ? { ask: body.ask } : {}), ...(payload !== undefined ? { input: payload } : {}), ...(body.inputDecl !== undefined ? { inputDecl: body.inputDecl } : {}) }, waitSeconds, deps.holds, check, step);
       if (outcome.kind === 'dropped') {
         return undefined;
       }
@@ -1121,6 +1145,8 @@ export interface RunOnPeerInput {
   waitSeconds?: number;
   /** The payload for the stdin of the command (stdin-input.md): its size and SHA-256 go in the signed body, its bytes in the frame (base64). */
   input?: Uint8Array;
+  /** The rule the caller declares for that payload (D-stdin-caller-declared): in the signed body, validated by the target; needs `input`. */
+  inputDecl?: InputDeclaration;
   /** While a wait is pending: called every `everyMs` with the seconds left of the wait asked for. */
   progress?: { everyMs: number; onTick: (secondsLeft: number) => void };
   /** Called once when no answer came within `afterMs`: the request is held, or the command is slow. A quick answer never calls it. */
@@ -1133,7 +1159,7 @@ export async function runOnPeer(session: PeerSession, input: RunOnPeerInput): Pr
     throw new Error(`the input is ${input.input.length} bytes: the protocol carries at most ${INPUT_MAX_BYTES_CEILING / 1024} KiB (${INPUT_MAX_BYTES_CEILING} bytes) on stdin; send less, nothing was sent`);
   }
   const timeoutMs = input.timeoutMs ?? holdAnswerTimeoutMs(input.waitSeconds ?? 0, DEFAULT_TIMEOUT_MS);
-  const body = newRequest({ source: input.source, target: input.target, shell: input.shell, command: input.command, now: input.now, ...(input.ask !== undefined ? { ask: input.ask } : {}), ...(input.input !== undefined ? { input: inputDigest(input.input) } : {}) });
+  const body = newRequest({ source: input.source, target: input.target, shell: input.shell, command: input.command, now: input.now, ...(input.ask !== undefined ? { ask: input.ask } : {}), ...(input.input !== undefined ? { input: inputDigest(input.input) } : {}), ...(input.inputDecl !== undefined ? { inputDecl: input.inputDecl } : {}) });
   session.send({ type: 'run', request: signRequest(body, input.identity.privateKeyPkcs8), ...(input.waitSeconds !== undefined ? { waitSeconds: input.waitSeconds } : {}), ...(input.input !== undefined ? { input: Buffer.from(input.input).toString('base64') } : {}) });
   const startedAt = Date.now();
   let ticker: NodeJS.Timeout | undefined;
