@@ -14,5 +14,6 @@
     "noEmit": true,
     "types": ["vitest/globals", "node", "@testing-library/jest-dom"]
   },
-  "include": ["src", "scripts", "tailwind.config.ts", "vitest.config.ts"]
+  "include": ["src", "scripts", "tailwind.config.ts", "vitest.config.ts"],
+  "exclude": ["src/**/*.stories.tsx"]
 }

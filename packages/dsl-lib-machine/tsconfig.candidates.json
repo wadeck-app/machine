@@ -1,0 +1,17 @@
+{
+	// Typechecks the dsl-view candidates (components, tests, stories) the way dsl-ui will see them: against the dsl-view sources of
+	// dsl-ui and the Storybook types of the dsl-view checkout, which this repository does not install.
+	// Run: npm run typecheck:candidates. The normal tsconfig.json leaves the stories out. The candidate tests run in the normal vitest run.
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		// The dsl-view sources are not written for this repository's noUncheckedIndexedAccess.
+		"noUncheckedIndexedAccess": false,
+		"paths": {
+			"@wadeck-app/dsl-ui": ["../../../dsl-view/packages/dsl-ui/src/index.ts"],
+			"@dsl-ui/*": ["../../../dsl-view/packages/dsl-ui/src/*"],
+			"@storybook/react": ["../../../dsl-view/node_modules/@storybook/react/dist/index.d.ts"]
+		}
+	},
+	"include": ["src/globals.d.ts", "src/dsl-view-candidates"],
+	"exclude": []
+}
