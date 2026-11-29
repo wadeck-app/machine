@@ -18,16 +18,41 @@ Builds on: decision 33 (direct machine-to-machine), decision 86 (`deliver-docume
 
 ### Decision (proposed)
 
-Any trusted, non-revoked peer MAY act as a carrier: it keeps documents it cannot use itself, and hands them to their addressee when it meets it. A carrier gets no authority: it moves bytes that stand on the admin signature and are sealed to the addressee.
+Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below): it keeps documents it cannot use itself, and hands them to their addressee or to another carrier when it meets them. A carrier gets no authority: it moves bytes that stand on the admin signature and are sealed to the addressee.
+
+### Model (user requirement, 2026-11-29): every node is a replica, only the addressee decides what it has received
+
+- Every trusted peer stores every admin-signed document it sees, whatever the addressee (within the bounds below), and offers it to anyone it meets. Not only the admin machine, not only after a failed direct delivery.
+- Only the addressee knows what it installed (its `inbox-state.json`). A carrier's knowledge of that is a hint that saves bandwidth, never a decision.
+- Arrival order is not guaranteed and must not matter: the final state of an addressee is the same for every order of arrival (policy version, revocations grow only and win, aliases and self-registration by serial, `peer` documents idempotent by id). A property test shuffles the arrivals.
+- Approval can happen on any machine that holds the admin key (decision 23): that machine is the origin of the documents of that approval and nothing else makes it special afterwards.
+
+### Convergence by inventory exchange (replaces "carry-pull for these machines")
+
+- After `hello`, each side sends `carry-have`: per addressee uuid the ids it holds and the ids it knows installed (bounded lists). The other side answers with `carry-put` for what the first lacks, for the first side itself (it is the addressee: priority) and for addressees the first side may carry.
+- Installed hints are `carry-ack { id, to, outcome }` signed with the identity key of the addressee: a hostile peer cannot make carriers drop a document early. A carrier that sees an ack deletes its copy and forwards the ack like a document.
+- A carrier stores a document for an addressee it does not know yet (D enrolled while it slept): the check is the admin signature, `to` shape, expiry and size, not its directory. Documents for unknown addressees are evicted first when the quota is full. Delivery to that addressee still waits for the carrier to learn the addressee's address (peer document or address hint).
+
+### Scenarios (each is a test with in-process daemons and a controllable clock; no relay unless stated)
+
+| # | Story | Expected end state |
+|---|---|---|
+| S-1 | A, B, C known. C asleep. A and B sleep. C wakes. D enrolls through C, C approves (documents for A, B, D). C sleeps. A wakes, then B wakes; A and B never meet C again | A holds C's documents for A and B, installs its own, hands B's to B. B installs the peer document for D. A, B, D trust each other |
+| S-2 | S-1 with B waking BEFORE A (A asleep, C asleep) | B has nothing until it meets A or C; B converges when A wakes. No document is lost, no wrong state in between |
+| S-3 | S-1, then C revokes D while A is asleep, B awake with a stale `peer` document for D | Revocation wins over the older peer document whatever the order (B installs both in any order: revoked) |
+| S-4 | Same document reaches A directly, through B and through the relay inbox | Installed once, the two others are `already-installed`; carriers delete after the signed ack |
+| S-5 | A hostile peer replays an old policy, drops documents, forges an ack | Old policy refused by version, dropped documents arrive from another carrier or the relay, a forged ack is rejected (identity signature) |
+| S-6 | No relay configured at all, S-1 | Same end state as S-1 |
+| S-7 | Property test: any permutation and duplication of the arrivals of S-1 and S-3 | Same final state for every addressee |
 
 ### Delivery through a carrier
 
 - New frames after the existing `hello` (same session rules: after the handshake and pair proof, one parse path, strict fields, fixed messages):
-  - `carry-put { document }`: "keep this for `to`". Sent by the admin machine when direct delivery to the addressee failed (in addition to the relay inbox, never instead when a relay is configured), or by a carrier to another carrier.
-  - `carry-pull { for: [uuid] }`: "give me what you hold for these machines" (a machine asks for itself; a carrier meeting a machine hands over what it holds for that machine without being asked, at the end of the hello exchange).
-  - `carry-ack { id, outcome }`: from the addressee, so every carrier of that id can delete it.
+  - `carry-have`: the inventory described in "Convergence" above (replaces a pull by addressee).
+  - `carry-put { document }`: "keep this for `to`". Sent by whoever holds it: the origin of the approval (in addition to the relay inbox, never instead when a relay is configured) or any carrier.
+  - `carry-ack { id, to, outcome }`: signed by the addressee identity key, so every carrier of that id can delete it.
 - The addressee applies the document with the shared applier (`createDocumentApplier`, the code of the inbox loop and of `deliver-document`): pinned admin key, `to`, expiry, kind, id, replace-newer rules of decisions 44, 116. Nothing new is trusted.
-- A carrier stores a document only after the same shape and signature checks (admin key, `to` is a trusted non-revoked machine it knows, `expiresAt` not passed, at most 30 days of life). It cannot open `sealed`, so it cannot check the payload: that stays the addressee's job.
+- A carrier stores a document only after the same shape and signature checks (admin key, `to` well-formed, `expiresAt` not passed, at most 30 days of life). It cannot open `sealed`, so it cannot check the payload: that stays the addressee's job.
 - Same id as the relay copy: the addressee's `inbox-state.json` makes the second arrival `already-installed`, and a re-delivery is harmless (revocations only grow, policies need a higher version).
 
 ### What a carrier can and cannot do
@@ -48,10 +73,10 @@ Any trusted, non-revoked peer MAY act as a carrier: it keeps documents it cannot
 | Documents held in total | 256, 4 MiB | a laptop is not a mailbox (P-4) |
 | Size of one document | 16 KiB (the relay cap) | a document that fits the relay fits a carrier |
 | Life | `expiresAt`, at most 30 days from `storedAt` | same as the relay |
-| Addressees | only machines in the carrier's own directory (trusted, not revoked) | no storage for unknown uuids; a revoked addressee's documents are deleted |
+| Addressees | any uuid on a validly signed document; unknown addressees are evicted first; a document for an addressee the carrier knows as revoked is deleted | a machine enrolled while the carrier slept must still be served (S-1) |
 | Replace-newer | per (addressee, kind) keep the highest `issuedAt` for `policy`, `revocation`, `aliases`, `self-registration`; `peer` documents cannot be matched to a subject (sealed): keep by count, oldest `issuedAt` evicted first | a carrier sees only the envelope; revocation lists already carry the whole set |
 | `carry-put` rate | 30 per peer per minute, audited once per minute when hit (same shape as `MAX_DELIVERS_PER_MINUTE`) | flood guard, T-34 |
-| Handover | at most 32 documents per `carry-pull`, one pull and one handover per session | no loop between two carriers |
+| Handover | at most 32 documents per `carry-have` answer, one inventory and one handover per session | no loop between two carriers |
 | Drop on proof | carrier deletes a document when the addressee acks it (or any peer proves the id was installed) or when it expires | storage does not grow with time |
 
 ### Address hints between peers
@@ -75,8 +100,8 @@ Any trusted, non-revoked peer MAY act as a carrier: it keeps documents it cannot
 ### Test plan (TDD, P-7)
 
 - machine-core, pure: shape and signature check of a carried document; replace-newer per (addressee, kind); every bound (count, size, total, expiry, unknown addressee, revoked addressee); unsigned hint rules; a carried document opens only for its addressee.
-- Negative: altered body, wrong admin key, `to` not this addressee, expired, version 1 plaintext envelope, id not canonical, duplicate id with other bytes, flood past the rate limit, oversized frame, `carry-pull` before `hello`.
-- Two real in-process daemons plus a third as carrier: A signs, B offline, A hands to carrier C, B connects to C and installs; B acks and C deletes; the relay copy then arrives as `already-installed`.
+- Negative: altered body, wrong admin key, `to` not this addressee, expired, version 1 plaintext envelope, id not canonical, duplicate id with other bytes, flood past the rate limit, oversized frame, `carry-have` before `hello`, forged or unsigned `carry-ack`.
+- The scenarios S-1 to S-7 above, plus: two real in-process daemons plus a third as carrier: A signs, B offline, A hands to carrier C, B connects to C and installs; B acks and C deletes; the relay copy then arrives as `already-installed`.
 - Same, with no relay configured (the relay-free path), and with a relay that lies (drops the inbox): convergence still happens.
 - Revocation: a carried revocation installs, closes sessions, and a carrier deletes documents for the revoked addressee.
 - Audit: each `carry-put`, hand-over, drop and refusal writes one line, never a payload.
