@@ -34,7 +34,9 @@ const nameOf = (body: unknown): string | undefined => {
  * The routes of one scenario, `seed` being its initial state (a seed JSON). `clock` returns the epoch seconds of "now": the seed is moved to it once (ages stay as
  * written in the seed) and then advances with it. Every call builds a new state: the closure of `create()` of the scenario, so Reset starts again.
  */
-export function candidaciesRoutes(seed: CandidaciesState, clock: () => number): MockRoutes {
+export function candidaciesRoutes(seed: CandidaciesState, clock: () => number, options: { readonly writeDelayMs?: number } = {}): MockRoutes {
+  // Only approve and approve-distribute (the signature and the delivery) are slowed by `writeDelayMs`, to look at the busy lines of the dialog.
+  const SLOW_MS = options.writeDelayMs ?? WRITE_MS;
   let state = rebase(seed, Math.floor(clock()));
   let last = Math.floor(clock());
   // The relay login started from the page (adminLoginMock.ts): kept here, not in the seed, because it is what the user does, not where the scenario starts.
@@ -65,9 +67,9 @@ export function candidaciesRoutes(seed: CandidaciesState, clock: () => number): 
     [key('GET /candidacies')]: () => run((s) => listCandidacies(s), READ_MS),
     [key('GET /admin-key')]: () => run((s) => adminKey(s), READ_MS),
     [key('GET /approve-context/:uuid')]: (req) => run((s) => approveContext(s, req.params['uuid'] ?? ''), READ_MS),
-    [key('POST /candidacies/:id/approve')]: (req) => run((s) => approveCandidacy(s, req.params['id'] ?? '', req.body as ApproveRequest), WRITE_MS),
+    [key('POST /candidacies/:id/approve')]: (req) => run((s) => approveCandidacy(s, req.params['id'] ?? '', req.body as ApproveRequest), SLOW_MS),
     [key('POST /candidacies/:id/reject')]: (req) => run((s) => rejectCandidacy(s, req.params['id'] ?? '', nameOf(req.body)), WRITE_MS),
-    [key('POST /approve-distribute')]: (req) => run((s) => distribute(s, req.body as DistributeRequest), WRITE_MS),
+    [key('POST /approve-distribute')]: (req) => run((s) => distribute(s, req.body as DistributeRequest), SLOW_MS),
     [key('POST /delivery-retry')]: (req) => run((s) => retryDelivery(s, req.body), WRITE_MS),
     // The count of the Requests tab (the shell reads it whatever page is faked): a fake 0, never the real backend.
     [key('GET /requests')]: () => ({ status: 200, body: { count: 0 } }),

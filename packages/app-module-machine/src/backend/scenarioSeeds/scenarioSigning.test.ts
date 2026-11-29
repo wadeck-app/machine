@@ -66,7 +66,7 @@ describe('the throwaway admin key of the scenarios', () => {
 
   it('every scenario where something can be signed publishes the passphrase in its hint, and none still says placeholder', () => {
     const signable = SCENARIOS.filter((s) => !['empty', 'relay-error-503', 'relay-unreachable-502', 'internal-error-500', 'pending-with-problems', 'candidate-expired', 'approval-codes-recallable', 'only-this-machine'].includes(s.id));
-    expect(signable.length).toBe(20);
+    expect(signable.length).toBe(21);
     for (const s of signable) expect(s.hint, s.id).toContain(`passphrase ${PASSPHRASE}`);
     for (const s of SCENARIOS) expect(s.hint, s.id).not.toMatch(/placeholder/i);
   });
@@ -150,7 +150,8 @@ describe('Revoke, by the real code of the page, with the published passphrase', 
     ['revoke-delivered', 'delivered', ['delivered']],
     ['revoke-partial', 'delivered', ['inbox']],
     ['revoke-failed', 'partial', ['failed']],
-    ['relay-unreachable', 'partial', ['failed', 'failed']],
+    // The revoked machine is never in the list of the machines told (phase A, UX review 7): when the relay could not remove it, its name is `notRemoved`.
+    ['relay-unreachable', 'partial', ['failed']],
   ] as const)('%s: reaches the result with the per-machine lines', async (name, status, states) => {
     const { rig, row, context } = await open(name);
     const result = await signAndRevoke(rig.api as never, context, PASSPHRASE, NOW, {});

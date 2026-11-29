@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { ButtonAction, Dialog, DialogFooter, FieldReadOnly, FieldSecret, HorizontalStack, Notice, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import { ButtonAction, Dialog, FieldReadOnly, FieldSecret, Notice, Spinner, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { hintHelpText } from '../lib/passphraseHint.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
@@ -29,12 +29,14 @@ export interface ConfirmSignModalProps {
   confirmLabel: string;
   /** `danger` for an action that destroys something (a revocation): the red button, not the primary one. Default `primary`. */
   confirmVariant?: 'primary' | 'danger';
-  /** True while the signature is made: the buttons are disabled. */
+  /** True while the signature is made or the documents are sent: the form is replaced by one status line and the buttons are disabled (the confirm button keeps its label). */
   busy?: boolean;
-  /** What the disabled confirm button says while `busy` (default "Signing..."). */
+  /** The short status line shown while `busy` (default "Signing..."). Never a long sentence. */
   busyLabel?: string;
-  /** A side column INSIDE the dialog (the timeline of an approval), so the progress stays visible while the dialog hides the page. Absent: no column. */
-  aside?: React.ReactNode;
+  /** True: the confirm button is off (a value that cannot be signed: the caller says why next to the field). Default false. */
+  confirmDisabled?: boolean;
+  /** What the secondary button says when a passphrase is asked (default "Cancel"; "Close" for a form that only closes). */
+  cancelLabel?: string;
   /** The last failure, shown in the dialog with the way to proceed. */
   error?: string | null;
   /** Extra controls under the notes (the lifetime choice of the Allow dialog). They are not part of the passphrase form. */
@@ -69,8 +71,19 @@ function shownMessage(message: string): string {
   return WRONG_PASSPHRASE.test(message) ? `Nothing was signed. Retype the passphrase. Detail: ${message}` : message;
 }
 
-export function ConfirmSignModal({ title, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', aside, error = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel }: ConfirmSignModalProps) {
+// The form the footer submit button belongs to (HTML `form` attribute): one signing dialog is open at a time.
+const FORM_ID = 'confirm-sign-form';
+
+export function ConfirmSignModal({ title, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel }: ConfirmSignModalProps) {
   const passphrase = useRef<FieldSecretHandle>(null);
+  // The height of the form, kept while busy: the form is replaced by ONE status line, and a shorter dialog would move the footer buttons.
+  const body = useRef<HTMLDivElement>(null);
+  const formHeight = useRef(0);
+  useLayoutEffect(() => {
+    if (!busy && body.current !== null) {
+      formHeight.current = body.current.offsetHeight;
+    }
+  });
   const [localError, setLocalError] = React.useState<string | null>(null);
   // Set when another field took the focus for a problem: the effect below must not pull it back to the passphrase.
   const focusTaken = useRef(false);
@@ -131,45 +144,54 @@ export function ConfirmSignModal({ title, details, warning, notes = [], confirmL
     }
   }, [shown, busy]);
   const content = (
-    <div>
-      <VerticalStack gap="gap-3">
-        {details.map(d => (
-          <FieldReadOnly key={d.label} label={d.label} value={d.value} mono />
-        ))}
-        {notes.map((n, i) => (
-          <Notice key={i} variant="default" label={n} />
-        ))}
-        {children}
-        {needsPassphrase && warning !== '' && <Notice variant="warning" label={warning} />}
-        <form onSubmit={submit}>
-          <VerticalStack gap="gap-3">
-            {needsPassphrase && unlocked && <UnlockedKeyBar />}
-            {needsPassphrase && !unlocked && (
-              <>
-                {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
-                {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
-                <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
-                {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read by take() and cleared at once. */}
-                <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" disabled={busy} />
-                {!askEveryTime && <KeepUnlockedSelect busy={busy} />}
-              </>
-            )}
-            {/* The alert about the passphrase has its place reserved (two lines): when it appears the buttons below do not jump, which would move them under the pointer. */}
-            {needsPassphrase ? (
-              <div data-testid="alert-slot" className="min-h-16">
-                {shown !== null && <Notice variant="danger" label={shownMessage(shown)} />}
-              </div>
-            ) : (
-              shown !== null && <Notice variant="danger" label={shownMessage(shown)} />
-            )}
-            <DialogFooter>
-              {/* Cancel is the default focus (autoFocus): Enter without thinking must never sign. */}
-              <ButtonAction label={needsPassphrase ? 'Cancel' : 'Close'} variant="secondary" onClick={onCancel} disabled={busy} autoFocus={autoFocusCancel || !needsPassphrase} />
-              {needsPassphrase && <ButtonAction type="submit" label={busy ? busyLabel : confirmLabel} variant={confirmVariant} disabled={busy} />}
-            </DialogFooter>
-          </VerticalStack>
-        </form>
-      </VerticalStack>
+    <div ref={body} data-testid="sign-body" style={busy && formHeight.current > 0 ? { minHeight: `${formHeight.current}px` } : undefined}>
+    <VerticalStack gap="gap-3">
+      {/* While busy the form is replaced by ONE status line. The fields stay MOUNTED (plain `hidden`, not unmounted): the caller took the passphrase already, and the focus effect above refocuses the field after an error. */}
+      {busy && (
+        <div data-testid="busy-line">
+          <Spinner size="sm" label={busyLabel} />
+        </div>
+      )}
+      <div hidden={busy}>
+        <VerticalStack gap="gap-3">
+          {details.map(d => (
+            <FieldReadOnly key={d.label} label={d.label} value={d.value} mono />
+          ))}
+          {notes.map((n, i) => (
+            <Notice key={i} variant="default" label={n} />
+          ))}
+          {children}
+          {needsPassphrase && warning !== '' && <Notice variant="warning" label={warning} />}
+        </VerticalStack>
+      </div>
+      <form id={FORM_ID} onSubmit={submit}>
+        <VerticalStack gap="gap-3">
+          <div hidden={busy}>
+            <VerticalStack gap="gap-3">
+              {needsPassphrase && unlocked && <UnlockedKeyBar />}
+              {needsPassphrase && !unlocked && (
+                <>
+                  {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
+                  {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
+                  <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
+                  {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read by take() and cleared at once. */}
+                  <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" disabled={busy} />
+                  {!askEveryTime && <KeepUnlockedSelect busy={busy} />}
+                </>
+              )}
+              {/* The alert about the passphrase has its place reserved (two lines): when it appears the buttons below do not jump, which would move them under the pointer. */}
+              {needsPassphrase ? (
+                <div data-testid="alert-slot" className="min-h-16">
+                  {shown !== null && <Notice variant="danger" label={shownMessage(shown)} />}
+                </div>
+              ) : (
+                shown !== null && <Notice variant="danger" label={shownMessage(shown)} />
+              )}
+            </VerticalStack>
+          </div>
+        </VerticalStack>
+      </form>
+    </VerticalStack>
     </div>
   );
   return (
@@ -179,7 +201,15 @@ export function ConfirmSignModal({ title, details, warning, notes = [], confirmL
       key={needsPassphrase ? 'asks' : 'informs'}
       open
       title={title}
-      size={aside === undefined ? 'lg' : 'xl'}
+      size="lg"
+      // The footer bar of the Dialog (themed divider); the submit button belongs to the form through its `form` attribute, so Enter in the passphrase field still signs.
+      actions={
+        <>
+          {/* Cancel is the default focus (autoFocus): Enter without thinking must never sign. */}
+          <ButtonAction label={needsPassphrase ? cancelLabel : 'Close'} variant="secondary" onClick={onCancel} disabled={busy} autoFocus={autoFocusCancel || !needsPassphrase} />
+          {needsPassphrase && <ButtonAction type="submit" form={FORM_ID} label={confirmLabel} variant={confirmVariant} disabled={busy || confirmDisabled} />}
+        </>
+      }
       // Escape, the cross and the backdrop ask to close: not while the signature is made (the buttons are off too).
       onOpenChange={(open) => {
         if (!open && !busy) {
@@ -187,14 +217,7 @@ export function ConfirmSignModal({ title, details, warning, notes = [], confirmL
         }
       }}
     >
-      {aside === undefined ? (
-        content
-      ) : (
-        <HorizontalStack gap="gap-4" align="items-start" itemSizes={['fixed', 'flex']}>
-          <div data-part="aside">{aside}</div>
-          {content}
-        </HorizontalStack>
-      )}
+      {content}
     </Dialog>
   );
 }

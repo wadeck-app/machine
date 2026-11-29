@@ -79,7 +79,6 @@ const tableRow = (name: string): HTMLElement => within(screen.getByRole('table')
 // The timeline of the PAGE (the one behind the dialog, when it is open).
 const statusOf = (title: string): string | null => screen.getAllByText(title)[0]?.closest('li')?.getAttribute('data-status') ?? null;
 // The timeline INSIDE the open dialog.
-const statusInDialog = (title: string): string | null => within(screen.getByRole('dialog')).getByText(title).closest('li')?.getAttribute('data-status') ?? null;
 
 describe('the table', () => {
   it('lists the candidacies; Approve is offered where the candidacy can be approved, Reject where the relay can take a decision', () => {
@@ -195,9 +194,9 @@ describe('Approve', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign and approve' }));
     await screen.findByLabelText('Security code', {}, { timeout: 20_000 });
     expect([statusOf('Details checked'), statusOf('Passphrase and signature'), statusOf('Documents distributed'), statusOf('Security code compared')]).toEqual(['done', 'done', 'done', 'current']);
-    // The same timeline is INSIDE the dialog (the page behind it is hidden by the backdrop), in the same state; the document step says who waits in the inbox.
-    expect([statusInDialog('Details checked'), statusInDialog('Passphrase and signature'), statusInDialog('Documents distributed'), statusInDialog('Security code compared')]).toEqual(['done', 'done', 'done', 'current']);
-    expect(within(screen.getByRole('dialog')).getByText(/1 waiting in the relay inbox/)).toBeInTheDocument();
+    // The dialog has NO timeline of its own: the page one (behind the dialog) is the only progress display, and it says who waits in the inbox.
+    expect(within(screen.getByRole('dialog')).queryByText('Documents distributed')).toBeNull();
+    expect(screen.getByText(/1 waiting in the relay inbox/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     // The list catches up with the relay: the approved candidacy leaves the pending ones.

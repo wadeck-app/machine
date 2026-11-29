@@ -48,6 +48,8 @@ interface CandidaciesScenario {
   label: string;
   hint: string;
   seed: CandidaciesState;
+  /** Delay of the approve and distribute routes (a slow scenario); default: the small write delay. */
+  writeDelayMs?: number;
 }
 
 const candidacies: CandidaciesScenario[] = [
@@ -102,6 +104,13 @@ const candidacies: CandidaciesScenario[] = [
     label: 'Approval: network aliases held',
     hint: `The admin machine holds a signed list of network aliases: the approval also seals it, as it is, to mac-m2 (the machine approved), and the machines list is the same as for the delivered result. ${SIGN}`,
     seed: approveResultWithAliases as CandidaciesState,
+  },
+  {
+    id: 'approve-slow-sign',
+    label: 'Approval: slow signature and delivery',
+    hint: `As the delivered result, but the approval and the delivery answer after 10 seconds each: look at the "Signing" and "Sending the documents" lines of the dialog. ${SIGN}`,
+    seed: approveResultDelivered as CandidaciesState,
+    writeDelayMs: 10_000,
   },
   {
     id: 'approval-codes-recallable',
@@ -168,17 +177,17 @@ const machines: MachinesScenario[] = [
   {
     id: 'alias-set',
     label: 'Aliases: set (a local alias wins)',
-    hint: `Aliases (row action): the network list holds tc for mac-m2 and work for thinkcentre, while this machine has the local alias tc for thinkcentre (warning: the local one wins here). Add an alias, delivered directly. ${SIGN}`,
+    hint: `Aliases (row action): the network list holds tc for mac-m2 and work for thinkcentre, while this machine has the local alias tc for thinkcentre (the Machines table says it is this machine only). Open Aliases on thinkcentre and add an alias (try My Box!), delivered directly. ${SIGN}`,
   },
   {
     id: 'alias-remove',
     label: 'Aliases: remove',
-    hint: `Aliases: Remove box or work; each removal is its own passphrase and its own result. ${SIGN}`,
+    hint: `Aliases: open Aliases on the machine that has box or work and press Remove; the removal dialog holds its own passphrase and its own result. ${SIGN}`,
   },
   {
     id: 'alias-conflict',
     label: 'Aliases: refusals and a conflict',
-    hint: `Aliases: no network alias yet and the local alias tc (thinkcentre). Add thinkcentre (refused: a machine name), think-centre (refused: a lookalike), then tc for mac-m2 (accepted, with the warning that the local alias wins). ${SIGN}`,
+    hint: `Aliases: no network alias yet and the local alias tc (thinkcentre). Open Aliases on mac-m2 and type thinkcentre (refused: a machine name), think-centre (refused: a lookalike), then tc (accepted, with the warning that the local alias wins). ${SIGN}`,
   },
   {
     id: 'alias-partial',
@@ -194,7 +203,7 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     hint: s.hint,
     pages: ['/candidacies'],
     // A fresh state at every call: picking the scenario again, or Reset, starts again from the seed.
-    create: () => ({ routes: candidaciesRoutes(s.seed, () => Date.now() / 1000) }),
+    create: () => ({ routes: candidaciesRoutes(s.seed, () => Date.now() / 1000, s.writeDelayMs === undefined ? {} : { writeDelayMs: s.writeDelayMs }) }),
   })),
   ...machines.map((s) => ({
     id: s.id,

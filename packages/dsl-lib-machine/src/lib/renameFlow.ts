@@ -86,6 +86,9 @@ export type RenamePreview =
 /** The longest name a machine may have (machine-core `machineNameProblem`). */
 export const MAX_NAME_LENGTH = 32;
 
+/** The rule of a machine name and of an alias, said once under the field (what `normalizeMachineName` does). */
+export const NAME_RULE = 'Lowercase letters, digits and hyphens, at most 32 characters. Capitals become lowercase, accents are dropped, any other character becomes a hyphen.';
+
 /**
  * True when making `typed` a valid name cut its end at 32 characters. The steps are those of `normalizeMachineName` before its cut (machine-webcrypto reference.ts: accents
  * removed, lowercase, every other run a single hyphen, hyphens trimmed); a test keeps the two in step.
@@ -106,8 +109,11 @@ function isCapped(typed: string): boolean {
  */
 function wordedForDialog(context: RenameContext, message: string, typed: string): string {
   const known = [context.aliases[typed], context.networkAliases[typed]].filter((u): u is string => u !== undefined);
-  return nameShortIds(message, context.machines, known);
+  return capitalized(nameShortIds(message, context.machines, known));
 }
+
+/** The core words its refusals in lower case (a log line); under a field a sentence starts with a capital. */
+const capitalized = (message: string): string => message.charAt(0).toUpperCase() + message.slice(1);
 
 /** The plan the CLI makes (`buildRenamedRegistration`), run on the context: what the new name will be, or why it is refused (cause and fix). Signs nothing. */
 export function previewRename(context: RenameContext, typed: string, now: number): RenamePreview {
@@ -116,7 +122,7 @@ export function previewRename(context: RenameContext, typed: string, now: number
   }
   const normalized = normalizeMachineName(typed);
   if (!normalized.ok) {
-    return { ok: false, message: `invalid new name ${JSON.stringify(typed)}: it has no letter or digit to build a machine name from. Use letters, digits and hyphens, for example: mac-m2` };
+    return { ok: false, message: `Invalid new name ${JSON.stringify(typed)}: it has no letter or digit to build a machine name from. Use letters, digits and hyphens, for example: mac-m2` };
   }
   const planned = buildRenamedRegistration({
     uuid: context.machine.uuid,

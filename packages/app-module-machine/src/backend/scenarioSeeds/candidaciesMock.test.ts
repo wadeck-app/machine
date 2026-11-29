@@ -178,6 +178,16 @@ describe('the routes of the Candidacies page', () => {
     expect(call(routes, 'POST /candidacies/:id/approve', { id: c.id }, approveBody(c)).delayMs).toBeGreaterThan(0);
   });
 
+  // approve-slow-sign: the signature and the delivery routes answer late so the busy lines of the dialog (signing, sending) can be seen and photographed.
+  it('a slow write delay makes approve and approve-distribute answer after that delay, the other routes keep their own', () => {
+    const routes = candidaciesRoutes(seed('approve-result-delivered'), () => CLOCK_START, { writeDelayMs: 10_000 });
+    const c = first('approve-result-delivered');
+    expect(call(routes, 'POST /candidacies/:id/approve', { id: c.id }, approveBody(c)).delayMs).toBe(10_000);
+    expect(call(routes, 'POST /approve-distribute', {}, { random: c.random }).delayMs).toBe(10_000);
+    expect(call(routes, 'GET /candidacies').delayMs).toBeLessThan(1000);
+    expect(call(routes, 'POST /candidacies/:id/reject', { id: c.id }).delayMs).toBeLessThan(1000);
+  });
+
   it('two instances of the same seed do not share their state (Reset starts again)', () => {
     const a = make('one-pending');
     const b = make('one-pending');

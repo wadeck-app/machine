@@ -1,14 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Collapsible, FieldReadOnly, FieldText, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { FieldText, Notice, Text } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
-import { loadRenameContext, previewRename, RETRY_SAME_NAME_NOTE, signAndRename, type RenameContext, type RenameResult, type RenameRow } from '../lib/renameFlow.js';
-import { CommandNotice } from './CommandNotice.js';
+import { loadRenameContext, NAME_RULE, previewRename, RETRY_SAME_NAME_NOTE, signAndRename, type RenameContext, type RenameResult, type RenameRow } from '../lib/renameFlow.js';
+import { outcomeOf } from '../lib/deliveryOutcome.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
-import { DeliveryList } from './DeliveryList.js';
+import { OutcomeDialog } from './OutcomeDialog.js';
 
 // The confirmation of ONE rename (admin-ui.md, "Rename and aliases from the page"): what `machine admin rename <machine> <new-name>` does, with the admin passphrase and the
 // unlocked key living ONLY in this page. The passphrase is asked at EVERY rename (ConfirmSignModal `askEveryTime`), taken once, and used for one unlock that signs the
-// re-issued registration and the documents. A name the CLI would refuse is said under the field BEFORE the passphrase is asked. Nothing secret is kept or sent.
+// re-issued registration and the documents. A name the CLI would refuse is said under the field BEFORE the passphrase is asked, and the button is off then. Nothing secret
+// is kept or sent.
 
 type Phase =
   | { kind: 'loading' }
@@ -25,12 +26,12 @@ export interface RenameMachineDialogProps {
   onRenamed: (newName: string) => void;
 }
 
-const day = (epoch: number): string => new Date(epoch * 1000).toISOString().slice(0, 10);
-
 export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMachineDialogProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [typed, setTyped] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // The signature is made and the key is locked: what follows is the daemon and the relay ("Sending the documents...").
+  const [sending, setSending] = useState(false);
   const mounted = useRef(true);
   const nameField = useRef<HTMLInputElement>(null);
   // The name field takes the focus when the form first appears, not again after a failed signature (the passphrase takes it then).
@@ -70,6 +71,7 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
   const title = `Rename ${row.name}?`;
 
   // What is wrong with the name, told together with an empty passphrase when the person presses the button (and the focus goes to the name).
+  // Only nothing typed reaches here: a typed name that is refused has the button off.
   const nameProblem = (): { message: string; focus: () => void } | null => {
     if (preview === undefined || preview.ok) {
       return null;
@@ -93,8 +95,15 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
       return;
     }
     setError(null);
+    setSending(false);
     setPhase({ kind: 'signing', context: ctx, hint });
-    signAndRename(api, ctx, typed, passphrase, Math.floor(Date.now() / 1000)).then(
+    signAndRename(api, ctx, typed, passphrase, Math.floor(Date.now() / 1000), {
+      onSigned: () => {
+        if (mounted.current) {
+          setSending(true);
+        }
+      },
+    }).then(
       (result) => {
         passphrase = '';
         // The daemon trusts the new name: the page list catches up now, behind the dialog.
@@ -133,20 +142,19 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
             }
           };
     return (
-      <ConfirmSignModal title={`${oldName} renamed to ${newName}`} details={[]} warning="" needsPassphrase={false} confirmLabel="" onConfirm={() => undefined} onCancel={onClose}>
-        <CommandNotice label={distribution.headline} variant={distribution.tone} />
-        <DeliveryList
-          machines={distribution.machines}
-          text={distribution.text}
-          {...(distribution.status === 'partial' ? { retryCommand: distribution.retryCommand, retryNote: RETRY_SAME_NAME_NOTE } : {})}
-          {...(onRetry === undefined ? {} : { onRetry })}
-        />
-      </ConfirmSignModal>
+      <OutcomeDialog
+        title={`${oldName} renamed to ${newName}`}
+        outcome={outcomeOf(distribution, onRetry !== undefined, RETRY_SAME_NAME_NOTE)}
+        text={distribution.text}
+        retryCommand={distribution.retryCommand}
+        commandNote={RETRY_SAME_NAME_NOTE}
+        {...(onRetry === undefined ? {} : { onRetry })}
+        onClose={onClose}
+      />
     );
   }
 
-  const { context: ctx, hint } = phase;
-  const informed = [ctx.machine.name, ...ctx.others.map((r) => r.body.name)];
+  const { hint } = phase;
   const newName = preview?.ok === true ? preview.name : undefined;
   const fieldError = preview !== undefined && !preview.ok && preview.message !== '' ? preview.message : undefined;
   return (
@@ -154,9 +162,11 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
       title={title}
       details={[]}
       warning=""
-      confirmLabel="Sign and rename"
+      confirmLabel={newName === undefined ? 'Sign and rename' : `Sign and rename to ${newName}`}
+      // Something typed that cannot be signed (nothing left after the cleaning, the current name, a name the core refuses): the reason is under the field.
+      confirmDisabled={fieldError !== undefined}
       busy={phase.kind === 'signing'}
-      busyLabel="Signing and telling the machines..."
+      busyLabel={sending ? 'Sending the documents...' : 'Signing...'}
       error={error}
       hint={hint ?? null}
       askEveryTime
@@ -165,13 +175,12 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
       onConfirm={confirm}
       onCancel={onClose}
     >
-      {/* Each message stays under 140 characters: the Notice of dsl-ui offers "Show more" above that, even when three lines hide nothing. */}
-      <Notice variant="default" label={`Renames ${row.name}: only its name changes (same uuid, same key, same expiry).`} />
-      <Text size="sm" tone="muted" text={ctx.others.length === 0 ? `${row.name} is told its new name.` : `${ctx.others.map((r) => r.body.name).join(', ')} and ${row.name} are told.`} />
+      {/* Plain text, not a Notice: it is a help line, and a Notice of this length offers a "Show more" that hides nothing. */}
+      <Text size="sm" text={`Renames ${row.name}: only its name changes. References by the old name stop working: use the new name, the uuid or an alias.`} />
       <FieldText
         ref={nameField}
         label="New name"
-        description="Lowercase letters, digits and hyphens, at most 32 characters. A name that is not valid as typed is made valid."
+        description={NAME_RULE}
         name="machine-new-name"
         autoComplete="off"
         maxLength={64}
@@ -183,24 +192,8 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
         }}
         {...(fieldError === undefined ? {} : { error: fieldError })}
       />
-      {preview?.ok === true && <Notice variant="info" label={`Will be renamed: ${row.name} -> ${preview.name}${preview.normalized ? ` (typed "${typed}", made valid).` : '.'}`} />}
+      {newName !== undefined && <Text size="sm" text={`Will be saved as: ${newName}${typed === newName ? '' : ` (you typed "${typed}")`}`} />}
       {preview?.ok === true && preview.capped && <Notice variant="warning" label="A name has at most 32 characters: the end of what you typed was cut." />}
-      <Collapsible title="Details">
-        <VerticalStack gap="gap-2">
-          {[
-            { label: 'Name', value: `${row.name} -> ${newName ?? '(type the new name)'}` },
-            { label: 'Uuid', value: row.uuid },
-            { label: 'Identity key', value: ctx.machine.keyId },
-            { label: 'Serial', value: `${ctx.machine.serial} -> ${preview?.ok === true ? preview.serial : ctx.machine.serial + 1}` },
-            { label: 'Registration', value: `expires ${day(ctx.current.body.validTo)}, unchanged: a rename never extends it` },
-            { label: 'Told', value: informed.join(', ') },
-            { label: 'Keeps working', value: 'policies, local aliases, connection settings and notice recipients: they follow the machine by its uuid' },
-            { label: 'Stops working', value: `references by the old name ("${row.name}"): use the new name, the uuid or an alias` },
-          ].map((r) => (
-            <FieldReadOnly key={r.label} label={r.label} value={r.value} mono wrap="words" />
-          ))}
-        </VerticalStack>
-      </Collapsible>
     </ConfirmSignModal>
   );
 }

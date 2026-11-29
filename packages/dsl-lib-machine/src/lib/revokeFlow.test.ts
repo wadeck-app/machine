@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
+import { outcomeOf } from './deliveryOutcome.js';
 import { loadRevokeContext, signAndRevoke, type RevokeContext, type RevokeRow } from './revokeFlow.js';
 
 // Revoke from the page without React: context (after the PIN), then ONE unlock that signs the revocation list and the documents for the peers that stay trusted, the
@@ -160,7 +161,7 @@ describe('signAndRevoke: one passphrase, one unlock, the key locked before the n
   it('delivered: the headline says the machine is revoked and how the others were told, the structure is the one of the daemon, the raw text loses its repeated lines', async () => {
     const answer = answerOf({ text: { out: '[ok] a\n[info] sealed\n', err: '[info] sealed\n' }, machines: [DELIVERED_SERVER] });
     const result = await signAndRevoke(stubApi({ post: answer }), context(), PASSPHRASE, NOW);
-    expect(result.distribution).toMatchObject({ status: 'delivered', tone: 'success', waiting: 0, machines: [DELIVERED_SERVER], headline: 'Documents delivered to 1 machine.' });
+    expect(result.distribution).toMatchObject({ status: 'delivered', waiting: 0, machines: [DELIVERED_SERVER], said: '' });
     expect(result.distribution.text).toBe('[ok] a\n[info] sealed');
   });
 
@@ -170,8 +171,8 @@ describe('signAndRevoke: one passphrase, one unlock, the key locked before the n
     expect(result.distribution.status).toBe('partial');
     expect(result.distribution.text).toContain('relay down');
     expect(result.distribution.retryCommand).toBe(RETRY);
-    expect(result.distribution.headline).not.toContain('machine admin distribute');
-    expect(result.distribution.tone).toBe('danger');
+    expect(outcomeOf(result.distribution, true).tone).toBe('danger');
+    expect(outcomeOf(result.distribution, true).sentence).not.toContain('machine admin distribute');
   });
 
   it('a partial delivery can be retried without the passphrase: the daemon route gets the uuid only, the new report replaces the old one', async () => {
@@ -181,9 +182,16 @@ describe('signAndRevoke: one passphrase, one unlock, the key locked before the n
     const api = { ...base, post: async (path: string, body: unknown) => (path === '/delivery-retry' ? (sent.push({ path, body }), answerOf({ machines: [DELIVERED_SERVER] })) : base.post(path, body)) };
     const result = await signAndRevoke(api, context(), PASSPHRASE, NOW);
     expect(result.retryDelivery).toBeTypeOf('function');
-    const again = await (result.retryDelivery as () => Promise<{ status: string; headline: string }>)();
+    const again = await (result.retryDelivery as () => Promise<{ status: string }>)();
     expect(sent).toEqual([{ path: '/delivery-retry', body: { uuid: REVOKED.uuid } }]);
-    expect(again).toMatchObject({ status: 'delivered', headline: 'Documents delivered to 1 machine.' });
+    expect(again).toMatchObject({ status: 'delivered' });
+  });
+
+  it('the revoked machine that could not be removed from the relay is named in `notRemoved`, not listed among the machines told', async () => {
+    const stuck = { uuid: REVOKED.uuid, name: 'laptop', state: 'failed', code: 'not-stored', reason: 'still in the relay', next: `run \`${RETRY}\`` };
+    const result = await signAndRevoke(stubApi({ post: answerOf({ failed: true, machines: [DELIVERED_SERVER, stuck] }) }), context(), PASSPHRASE, NOW);
+    expect(result.distribution).toMatchObject({ status: 'partial', notRemoved: 'laptop', machines: [DELIVERED_SERVER] });
+    expect(outcomeOf(result.distribution, true).sentence).toContain('"laptop" was not removed from the relay');
   });
 
   it('delivered: nothing to retry', async () => {
@@ -193,7 +201,7 @@ describe('signAndRevoke: one passphrase, one unlock, the key locked before the n
 
   it('no other peer: one line, no machine', async () => {
     const result = await signAndRevoke(stubApi({ post: answerOf({ machines: [], text: { out: '[ok] no other peer to inform\n', err: '' } }) }), context({ recipients: [] }), PASSPHRASE, NOW);
-    expect(result.distribution).toMatchObject({ status: 'none', tone: 'success', machines: [], headline: 'No other machine to tell.' });
+    expect(result.distribution).toMatchObject({ status: 'none', machines: [], said: '' });
   });
 
   it('an answer without the list of machines (an older daemon or module) is loud: the revocation may be installed, the page says how to check and what to run', async () => {

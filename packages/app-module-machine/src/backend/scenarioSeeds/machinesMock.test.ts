@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readAdminKeyHint } from '../../../../dsl-lib-machine/src/lib/allowFlow.js';
-import { describeDelivery } from '../../../../dsl-lib-machine/src/lib/approvalResult.js';
+import { describeOutcome } from '../../../../dsl-lib-machine/src/lib/deliveryOutcome.js';
 import { loadRevokeContext } from '../../../../dsl-lib-machine/src/lib/revokeFlow.js';
 import { machinesRoutes } from '../../commons/machinesMock.js';
 import { MACHINES_SEED_NAMES, machinesSeed, type MachinesSeedName } from '../../commons/machinesSeeds.js';
@@ -170,13 +170,13 @@ describe('the routes of the Machines page', () => {
     expect([out.failed, out.machines.map((m) => [m.name, m.state])]).toEqual([false, [['thinkcentre', 'delivered']]]);
     expect(out.text.err).toBe('');
     expect(out.text.out).toContain('thinkcentre');
-    expect(describeDelivery('delivered', out.machines).tone).toBe('success');
+    expect(describeOutcome({ status: 'delivered', machines: out.machines, retry: false }).tone).toBe('plain');
   });
 
   it('revoke-partial: the peer that stays is offline, its document waits in the relay inbox, nothing failed', () => {
     const out = call(make('revoke-partial'), 'POST /revoke', {}, apply(MAC)).body as RevokeApplyAnswer;
     expect([out.failed, out.machines.map((m) => [m.name, m.state, m.code])]).toEqual([false, [['thinkcentre', 'inbox', 'unreachable']]]);
-    expect(describeDelivery('delivered', out.machines).headline).toContain('wait');
+    expect(describeOutcome({ status: 'delivered', machines: out.machines, retry: false }).sentence).toContain('waiting');
   });
 
   it('revoke-failed: the relay refuses the documents, the revocation stands, the retry command is in the report', () => {

@@ -137,7 +137,7 @@ describe('Revoke', () => {
     expect(confirm.className).toMatch(/(^| )bg-danger( |$)/);
   });
 
-  it('opens the confirmation of that row (PIN first, module header on every call): one line of what it does, the facts folded, the passphrase field with the key hint as help text; Cancel signs nothing', async () => {
+  it('opens the confirmation of that row (PIN first, module header on every call): one help sentence, the passphrase field from the first render with the key hint as help text, no Details; Cancel signs nothing', async () => {
     render(<MachinesTable rows={ROWS} />);
     await userEvent.click(screen.getByRole('button', { name: 'Revoke laptop' }));
     const dialog = await screen.findByRole('dialog');
@@ -145,15 +145,10 @@ describe('Revoke', () => {
     expect(elevate).toHaveBeenCalledTimes(1);
     const field = await screen.findByLabelText('Admin passphrase');
     expect(dialog).toHaveTextContent(/Revokes laptop: this machine stops trusting it now, and server will be told/);
-    // Details are folded: the uuid is not on screen until opened.
-    expect(within(dialog).queryByText(LAPTOP.uuid)).toBeNull();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
-    expect(within(dialog).getByText(LAPTOP.uuid)).toBeInTheDocument();
-    expect(within(dialog).getByText(keyId(LAPTOP.identity.publicKey))).toBeInTheDocument();
-    // The standard FieldReadOnly with `wrap: words` (dsl-ui 419): one `code` per row that breaks between words; no custom description list, no override of the break class.
-    expect(dialog.querySelectorAll('code.break-words')).toHaveLength(6);
-    expect(dialog.querySelector('dl')).toBeNull();
-    expect(dialog.querySelector('.break-normal')).toBeNull();
+    // No Details: the uuid, the key and the serial are shown nowhere else in the dialog (the confirmation is one sentence and the passphrase).
+    expect(within(dialog).queryByRole('button', { name: /details/i })).toBeNull();
+    expect(dialog.textContent).not.toContain(LAPTOP.uuid);
+    expect(dialog.querySelectorAll('p')).toHaveLength(1);
     // The hint is the standard help text of the field (under it, described by it), never a custom box.
     expect(document.getElementById(field.getAttribute('aria-describedby') ?? 'none')).toHaveTextContent('Hint: the street of my first school');
     // Asked at every revocation: no "Keep unlocked for".
@@ -164,7 +159,7 @@ describe('Revoke', () => {
     expect(calls.every((c) => c.headers?.['x-machine-module'] === '1')).toBe(true);
   });
 
-  it('signs in the page and posts exactly the list and the documents: no passphrase or key leaves it; the result is one headline, one line per machine, the raw report folded; the list is refreshed', async () => {
+  it('signs in the page and posts exactly the list and the documents: no passphrase or key leaves it; the result is one plain sentence, no list and no details; the list is refreshed', async () => {
     const onRefresh = vi.fn(async () => undefined);
     render(<MachinesTable rows={ROWS} onRefresh={onRefresh} />);
     await userEvent.click(screen.getByRole('button', { name: 'Revoke laptop' }));
@@ -175,15 +170,12 @@ describe('Revoke', () => {
     const post = calls.find((c) => c.url === 'POST /api/modules/machine/revoke');
     expect(Object.keys(post?.body as object).sort()).toEqual(['documents', 'noticeRecipients', 'signed', 'uuid']);
     expect(JSON.stringify(calls.map((c) => c.body))).not.toContain(PASSPHRASE);
-    // The headline, then one line per machine with its state and its next action.
-    expect(within(dialog).getByText('Documents wait in the relay inbox of 1 machine.')).toBeInTheDocument();
-    const lines = within(dialog).getByRole('list', { name: 'Machines told' });
-    expect(within(lines).getByText('Waiting in the relay inbox')).toBeInTheDocument();
-    expect(within(lines).getByText('server')).toBeInTheDocument();
-    // The raw report is folded.
+    // One plain sentence: the machine whose documents wait in the relay inbox is named in it, not listed; nothing needs attention, so no list and no details.
+    expect(within(dialog).getByText(/server has the documents waiting in the relay inbox \(no direct connection when sent/)).toBeInTheDocument();
+    expect(dialog.textContent).not.toMatch(/offline|when it is back/i);
+    expect(within(dialog).queryByRole('list')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /details/i })).toBeNull();
     expect(within(dialog).queryByText(/stored by the relay for 1 machine/)).toBeNull();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
-    expect(within(dialog).getByText(/stored by the relay for 1 machine/)).toBeInTheDocument();
     // The list catches up with the daemon: the machine leaves the trusted ones.
     expect(onRefresh).toHaveBeenCalledWith('machines');
     expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
@@ -202,19 +194,18 @@ describe('Revoke', () => {
     return screen.findByRole('dialog', { name: 'laptop revoked' }, { timeout: 20_000 });
   };
 
-  it('a partial delivery: the headline says how many were not told (no command), the report is folded (UX review 5), Retry delivery is offered, the command is folded and said once', async () => {
+  it('a partial delivery: ONE danger Notice, the machine and what to do in one line (no command), the report is folded, Retry delivery is offered, the command is in the details and said once', async () => {
     answers.revoke = partial();
     const dialog = await revokeAndSign();
-    expect(within(dialog).getByText('Documents NOT delivered to 1 machine.')).toBeInTheDocument();
-    expect(within(dialog).getByText('Failed')).toBeInTheDocument();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('No machine took the documents; server did not get the documents.');
+    expect(within(dialog).getByRole('listitem')).toHaveTextContent('server: was not told: documents not stored. Use "Retry delivery".');
     expect(within(dialog).queryByText(/relay down/)).toBeNull();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Show details' }));
     expect(within(dialog).getByText(/relay down/)).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
-    // Said ONCE, and only when the person opens the folded section: not in the headline, the machine row or the open report.
-    expect(dialog.textContent).not.toContain(RETRY);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Run it in a terminal instead' }));
+    // Said ONCE, in the details only (the raw report holds it between backticks in a pre, the terminal section is the one element).
     expect(within(dialog).getAllByText(RETRY)).toHaveLength(1);
+    expect(within(dialog).getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
   }, 60_000);
 
   it('Retry delivery sends the uuid ONLY to the daemon route (no passphrase, no key read again) and shows the new report', async () => {
@@ -223,7 +214,7 @@ describe('Revoke', () => {
     const dialog = await revokeAndSign();
     const before = calls.length;
     await userEvent.click(within(dialog).getByRole('button', { name: 'Retry delivery' }));
-    expect(await within(dialog).findByText('Documents delivered to 1 machine.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('server took the documents.')).toBeInTheDocument();
     expect(calls.slice(before)).toEqual([{ url: 'POST /api/modules/machine/delivery-retry', body: { uuid: LAPTOP.uuid }, headers: { 'x-machine-module': '1' } }]);
     expect(within(dialog).queryByRole('button', { name: 'Retry delivery' })).toBeNull();
   }, 60_000);
@@ -287,7 +278,7 @@ describe('Revoke', () => {
 describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6, 1)', () => {
   const LONG_NAME = 'thinkcentre-workstation-office-2nd-floor-building-B-with-a-very-long-hostname-example';
   const LONG_ALIAS = 'alias-'.repeat(10);
-  const LONG_ALIASES = `tc (local), ${LONG_ALIAS} (network), ${LONG_ALIAS}-2 (network), second-floor-machine (network)`;
+  const LONG_ALIASES = `tc (this machine only), ${LONG_ALIAS}, ${LONG_ALIAS}-2, second-floor-machine`;
   const ROW: MachineTableRow = { ...ROWS[2]!, name: LONG_NAME, aliasesText: LONG_ALIASES, reachable: 'directly reachable' };
 
   it('the alias of these tests is 60 characters', () => {
@@ -304,20 +295,45 @@ describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6,
     expect(within(row).getByRole('button', { name: `Revoke ${LONG_NAME}` }).closest('td')?.className).toMatch(/whitespace-nowrap/);
     await userEvent.click(within(row).getByRole('button', { name: /expand row/i }));
     expect(screen.getByText(new RegExp(`name: ${LONG_NAME}`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`aliases: tc [(]local[)], ${LONG_ALIAS}`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`aliases: tc [(]this machine only[)], ${LONG_ALIAS}`))).toBeInTheDocument();
   });
 
-  it('the Aliases cell shows the FIRST alias (cut at a fixed width, whole text as tooltip) and "+N" for the others; the whole list is the tooltip of the cell and in the row details', async () => {
+  it('the Aliases cell shows the FIRST alias (cut at a fixed width) with its "(this machine only)" mark and "+N" for the others; the tooltip is the whole list and the note, the whole list is in the row details', async () => {
     render(<MachinesTable rows={[ROWS[0]!, ROW]} />);
     const row = tableRow(LONG_NAME);
-    const first = within(row).getByText('tc (local)');
+    const first = within(row).getByText('tc');
     expect(first.className).toMatch(/ truncate |^truncate | truncate$/);
     expect(first.className).toMatch(/max-w-/);
+    expect(within(row).getByText('(this machine only)')).toBeInTheDocument();
     expect(within(row).getByText('+3')).toBeInTheDocument();
     expect(within(row).queryByText(new RegExp(LONG_ALIAS))).toBeNull();
-    expect(within(row).getByText('+3').closest('span[title]')).toHaveAttribute('title', LONG_ALIASES);
+    const title = within(row).getByText('+3').closest('span[title]')?.getAttribute('title') ?? '';
+    expect(title).toContain(LONG_ALIASES);
+    expect(title).toContain('Not shared with the network: only this machine knows it.');
     await userEvent.click(within(row).getByRole('button', { name: /expand row/i }));
-    expect(screen.getByText(/second-floor-machine [(]network[)]/)).toBeInTheDocument();
+    expect(screen.getByText(/second-floor-machine/)).toBeInTheDocument();
+  });
+
+  // Browser review (UX review 7): at 1024 px the mark beside the alias pushed Revoke out of the table (sideways scroll); the mark is on its own line under the alias.
+  it('the "(this machine only)" mark is on a line of its own under the alias, never beside it (the actions must stay in view at 1024 px)', () => {
+    render(<MachinesTable rows={[ROWS[0]!, { ...ROWS[1]!, aliasesText: 'tc (this machine only), work' }]} />);
+    const row = tableRow('laptop');
+    const mark = within(row).getByText('(this machine only)');
+    const alias = within(row).getByText('tc');
+    expect(mark.parentElement).not.toBe(alias.closest('span.flex'));
+    expect(mark.parentElement?.className).toContain('flex-col');
+    // Narrow enough to wrap into two lines: the table must fit 720 px (the actions are not pushed out).
+    expect(mark.className).toContain('max-w-24');
+  });
+
+  it('a network alias is plain; a local alias of this machine only is the exception, with the tooltip that says it is not shared', () => {
+    render(<MachinesTable rows={[ROWS[0]!, { ...ROWS[1]!, aliasesText: 'box' }, { ...ROWS[2]!, aliasesText: 'tc (this machine only)' }]} />);
+    const plain = within(tableRow('laptop')).getByText('box');
+    expect(plain.closest('span[title]')).toHaveAttribute('title', 'box');
+    expect(within(tableRow('laptop')).queryByText('(this machine only)')).toBeNull();
+    const only = within(tableRow('server')).getByText('(this machine only)');
+    expect(only.closest('span[title]')).toHaveAttribute('title', 'Not shared with the network: only this machine knows it.');
+    expect(within(tableRow('server')).getByText('tc')).toBeInTheDocument();
   });
 
   it('a first alias of 60 characters is cut too: the cell never takes more than its width', () => {

@@ -14,7 +14,7 @@ export interface ApprovalProgress {
   selfApproval: boolean;
   /** The delivery report: absent while it runs (or before it starts). */
   delivery?: 'delivered' | 'partial' | 'failed' | 'none';
-  /** How many machines hold their documents in the relay inbox (offline, say): delivered counts them, the step says how many wait. */
+  /** How many machines hold their documents in the relay inbox (no direct connection when sent): delivered counts them, the step says how many wait. */
   waiting?: number;
   /** The candidate was enrolled before (revoked here earlier): its admin key is already pinned, it prints no security code and there is nothing to compare. */
   noCode?: boolean;
@@ -72,7 +72,7 @@ export function overlayApproval(steps: TimelineStep[], progress: ApprovalProgres
         if (waiting === 0) {
           return { ...step, status: 'done' };
         }
-        return { ...step, status: 'done', description: `${waiting} waiting in the relay inbox: ${waiting === 1 ? 'it installs them when it is back' : 'they install them when they are back'}.` };
+        return { ...step, status: 'done', description: `${waiting} waiting in the relay inbox: ${waiting === 1 ? 'it installs them at its next check' : 'they install them at their next check'}.` };
       }
       if (progress.delivery === 'partial' || progress.delivery === 'failed') {
         return { ...step, status: 'current', description: 'Not delivered to every machine: the result says what to run.' };

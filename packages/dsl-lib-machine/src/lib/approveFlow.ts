@@ -1,7 +1,8 @@
 import { buildApproval, buildDistribution, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import type { SignedAliases, SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
-import { dedupeReport, describeDelivery, type DeliveryMachine, type DeliverySummary } from './approvalResult.js';
+import { dedupeReport, type DeliveryMachine } from './approvalResult.js';
+import { isWaiting, type DistributionLike } from './deliveryOutcome.js';
 import { postDeliveryRetry, readDeliveryAnswer, type DeliveryAnswer } from './deliveryRetry.js';
 import { proveCandidacy } from './candidacyProof.js';
 
@@ -130,15 +131,15 @@ export async function checkApprovable(row: ApproveRow, context: ApproveContext):
   return { finalCode: proof.finalCode, warnings, peersToInform: context.others.map((r) => ({ uuid: r.body.uuid, name: r.body.name })), selfApproval, noCode: context.candidate.revokedSerial !== undefined };
 }
 
-export interface ApproveDistribution extends DeliverySummary {
+export interface ApproveDistribution extends DistributionLike {
   /** `delivered`: every machine took its document or the relay inbox holds it for it. `partial`: the daemon delivered what it could and names the rest. `failed`: the daemon could not be asked. `none`: nobody to inform. */
   status: 'delivered' | 'partial' | 'failed' | 'none';
-  /** The raw report in the words of the CLI (the "Details"), without the lines it repeats; for `partial` and `failed` it names the exact retry command. */
+  /** The raw report in the words of the CLI (behind "Show details"), without the lines it repeats; for `partial` and `failed` it names the exact retry command. */
   text: string;
   /** One entry per machine told: state, cause code, one short reason, one next action (empty when `none` or `failed`). */
   machines: DeliveryMachine[];
-  /** `machine admin distribute <uuid>`: the terminal way to finish the job (it asks the admin passphrase). Said once, folded, never in the headline. */
-  retryCommand: string;
+  /** The machines whose documents wait in the relay inbox (no direct connection when sent). */
+  waiting: number;
 }
 
 export interface ApproveResult {
@@ -160,7 +161,8 @@ export interface ApproveHooks {
   onApproved?: (finalCode: string) => void;
 }
 
-const VALID_FOR_DAYS = 365;
+/** The days an approval is valid for: the default of `machine admin approve` (`--days`). Then the other machines stop trusting the machine until it is approved again. */
+export const VALID_FOR_DAYS = 365;
 
 /** `machine admin distribute <uuid>`: finishes what a failed or partial delivery left. */
 const retryCommand = (uuid: string): string => `machine admin distribute ${uuid}`;
@@ -223,7 +225,7 @@ async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: Ap
   hooks.onApproved?.(built.finalCode);
 
   if (documents === undefined) {
-    return { finalCode: built.finalCode, message, distribution: { status: 'none', text: 'No other machine to inform: this is the first machine of the network.', machines: [], retryCommand: retryCommand(uuid), ...describeDelivery('none', []) } };
+    return { finalCode: built.finalCode, message, distribution: { status: 'none', text: 'No other machine to inform: this is the first machine of the network.', machines: [], said: 'No other machine to tell: this is the first machine of the network.', waiting: 0, retryCommand: retryCommand(uuid) } };
   }
   const buildNotes = documents.failures.map((f) => `[error] ${f.toName} (${f.toUuid}): ${f.kind} document not built: ${f.message}`);
   const body = { candidateUuid: uuid, documents: documents.documents, noticeRecipients: documents.noticeRecipients };
@@ -241,8 +243,9 @@ async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: Ap
         status: 'failed',
         text: `[error] the other machines were NOT told about "${row.name}": ${(e as Error).message}\n[warn] the approval stands: nothing was undone. Retry the delivery, or run the terminal command: it is safe to run again`,
         machines: [],
+        said: '',
+        waiting: 0,
         retryCommand: retry,
-        ...describeDelivery('failed', []),
       };
     }
   };
@@ -266,7 +269,7 @@ function distributionOf(answer: DeliveryAnswer, buildNotes: string[], retry: str
   const stands = buildNotes.length > 0 && !answer.failed ? ['[warn] the approval stands: nothing was undone. A document could not be built in this page: only the terminal command can send it; it is safe to run again'] : [];
   const lines = [answer.text.out.trimEnd(), ...buildNotes, answer.text.err.trimEnd(), ...stands].filter((l) => l !== '');
   const status = failed ? 'partial' : 'delivered';
-  return { status, text: dedupeReport(lines.join('\n')), machines: answer.machines, retryCommand: retry, ...describeDelivery(status, answer.machines) };
+  return { status, text: dedupeReport(lines.join('\n')), machines: answer.machines, said: '', waiting: answer.machines.filter(isWaiting).length, retryCommand: retry };
 }
 
 /**

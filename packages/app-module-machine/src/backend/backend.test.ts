@@ -166,9 +166,9 @@ describe('GET /machines', () => {
     });
     const out = await call(routes(), 'GET /machines');
     expect(out.body.machines.map((m: { name: string; aliasesText: string }) => [m.name, m.aliasesText])).toEqual([
-      ['alpha', 'home (network)'],
-      ['beta', 'b (local), bee (network)'],
-      ['gamma', 'g'],
+      ['alpha', 'home'],
+      ['beta', 'b (this machine only), bee'],
+      ['gamma', 'g (this machine only)'],
       ['delta', ''],
     ]);
   });

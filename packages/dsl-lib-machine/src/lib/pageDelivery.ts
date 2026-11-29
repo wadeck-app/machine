@@ -1,17 +1,17 @@
-import { dedupeReport, describeDelivery, isDeliveryMachine, type DeliveryMachine, type DeliverySummary } from './approvalResult.js';
+import { dedupeReport, isDeliveryMachine, type DeliveryMachine } from './approvalResult.js';
+import { isWaiting, type DistributionLike } from './deliveryOutcome.js';
 import type { DeliveryAnswer } from './deliveryRetry.js';
 
-// What the dialogs of the actions that send documents after a signature (rename, network aliases) show of the delivery: one headline, one line per machine, the raw report
-// folded, the terminal command folded. Same words and same structure as the revocation (lib/revokeFlow.ts); only the sentence in front of the headline differs.
+// What the dialogs of the actions that send documents after a signature (rename, network aliases) keep of the delivery: the sentence of what was done, the machines as the
+// daemon answered, the raw report. What the dialog SAYS of it is lib/deliveryOutcome.ts (same words and same structure as approve and revoke).
 
-export interface PageDistribution extends DeliverySummary {
+export interface PageDistribution extends DistributionLike {
   /** `delivered`: every machine took its document or the relay inbox holds it. `partial`: the daemon delivered what it could and names the rest. `none`: nobody to tell. */
   status: 'delivered' | 'partial' | 'none';
-  /** The raw report in the words of the CLI (the "Details"), without the lines it repeats; for `partial` it names the exact retry command. */
+  /** The raw report in the words of the CLI (behind "Show details"), without the lines it repeats; for `partial` it names the exact retry command. */
   text: string;
-  machines: DeliveryMachine[];
-  /** The terminal command that finishes the job (it asks the admin passphrase). Said once, folded, never in the headline. */
-  retryCommand: string;
+  /** The machines whose documents wait in the relay inbox (no direct connection when sent). */
+  waiting: number;
 }
 
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -22,7 +22,7 @@ export function hasDeliveryShape(answer: unknown): answer is Record<string, unkn
 }
 
 /**
- * The report of the daemon as a dialog shows it. `said` is the sentence in front of the headline (what was done), `buildNotes` the documents the page could not build
+ * The report of the daemon as a dialog keeps it. `said` is the sentence in front of the outcome (what was done), `buildNotes` the documents the page could not build
  * (they stay failures: only a signature can make them).
  */
 export function distributionOf(answer: DeliveryAnswer, said: string, retry: string, buildNotes: string[], standsNote: string): PageDistribution {
@@ -31,10 +31,9 @@ export function distributionOf(answer: DeliveryAnswer, said: string, retry: stri
   const lines = [answer.text.out.trimEnd(), ...buildNotes, answer.text.err.trimEnd(), ...stands].filter((l) => l !== '');
   const text = dedupeReport(lines.join('\n'));
   const failed = answer.failed || buildNotes.length > 0;
+  const waiting = machines.filter(isWaiting).length;
   if (machines.length === 0 && !failed) {
-    return { status: 'none', text, machines, headline: said, tone: 'success', waiting: 0, retryCommand: retry };
+    return { status: 'none', text, machines, said, waiting: 0, retryCommand: retry };
   }
-  const status = failed ? 'partial' : 'delivered';
-  const summary = describeDelivery(status, machines);
-  return { status, text, machines, headline: `${said} ${summary.headline}`, tone: summary.tone, waiting: summary.waiting, retryCommand: retry };
+  return { status: failed ? 'partial' : 'delivered', text, machines, said, waiting, retryCommand: retry };
 }

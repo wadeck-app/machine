@@ -25,6 +25,7 @@ const CANDIDACY_SEEDS = [
   'approve-result-partial',
   'approve-result-failed',
   'approve-result-with-aliases',
+  'approve-slow-sign',
   'approval-codes-recallable',
   'candidate-expired',
 ];

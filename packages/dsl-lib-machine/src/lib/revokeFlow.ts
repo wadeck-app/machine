@@ -1,7 +1,8 @@
 import { buildRevocation, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import type { RevocationEntry, SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
-import { dedupeReport, describeDelivery, isDeliveryMachine, type DeliveryMachine, type DeliverySummary } from './approvalResult.js';
+import { dedupeReport, isDeliveryMachine, type DeliveryMachine } from './approvalResult.js';
+import { isWaiting, type DistributionLike } from './deliveryOutcome.js';
 import { postDeliveryRetry, type DeliveryAnswer } from './deliveryRetry.js';
 
 // Revoke from the page without React (admin-ui.md, "Revoke from the page"; threat-model.md). What `machine admin revoke <machine>` does, with the admin passphrase and the
@@ -60,13 +61,15 @@ export async function loadRevokeContext(api: AllowApi, row: RevokeRow): Promise<
   return asContext(await api.get(`/revoke-context/${encodeURIComponent(row.uuid)}`));
 }
 
-export interface RevokeDistribution extends DeliverySummary {
+export interface RevokeDistribution extends DistributionLike {
   /** `delivered`: every peer took its document or the relay inbox holds it. `partial`: the daemon delivered what it could and names the rest. `none`: nobody to tell. */
   status: 'delivered' | 'partial' | 'none';
-  /** The raw report in the words of the CLI (the "Details"), without the lines it repeats; for `partial` it names the exact retry command. */
+  /** The raw report in the words of the CLI (behind "Show details"), without the lines it repeats; for `partial` it names the exact retry command. */
   text: string;
-  /** One entry per peer told, plus the revoked machine when it could not be removed from the relay (empty when `none`). */
+  /** One entry per peer told (empty when `none`). The revoked machine is never in it: when it could not be removed from the relay its name is `notRemoved`. */
   machines: DeliveryMachine[];
+  /** The peers whose documents wait in the relay inbox (no direct connection when sent). */
+  waiting: number;
   /** `machine admin distribute <uuid>`: the terminal way to finish the job (it asks the admin passphrase). Said once, folded, never in the headline. */
   retryCommand: string;
 }
@@ -147,15 +150,13 @@ function distributionOf(answer: DeliveryAnswer, revoked: { uuid: string; name: s
 
   // The revoked machine is not told anything: it is in the list only when it could not be removed from the relay.
   const told = machines.filter((m) => m.uuid !== revoked.uuid);
-  const notRemoved = machines.some((m) => m.uuid === revoked.uuid && m.state === 'failed');
-  if (told.length === 0 && !failed && !notRemoved) {
-    return { status: 'none', text, machines, headline: 'No other machine to tell.', tone: 'success', waiting: 0, retryCommand: retry };
+  const notRemoved = machines.some((m) => m.uuid === revoked.uuid && m.state === 'failed') ? { notRemoved: revoked.name } : {};
+  const waiting = told.filter(isWaiting).length;
+  if (told.length === 0 && !failed && notRemoved.notRemoved === undefined) {
+    return { status: 'none', text, machines: told, said: '', waiting: 0, retryCommand: retry };
   }
   if (told.length === 0) {
-    return { status: 'partial', text, machines, headline: `"${revoked.name}" was not removed from the relay.`, tone: 'warning', waiting: 0, retryCommand: retry };
+    return { status: 'partial', text, machines: told, said: '', waiting: 0, retryCommand: retry, ...notRemoved };
   }
-  const status = failed ? 'partial' : 'delivered';
-  const summary = describeDelivery(status, told);
-  const headline = notRemoved ? `${summary.headline} "${revoked.name}" was not removed from the relay.` : summary.headline;
-  return { status, text, machines, headline, tone: notRemoved && summary.tone === 'success' ? 'warning' : summary.tone, waiting: summary.waiting, retryCommand: retry };
+  return { status: failed ? 'partial' : 'delivered', text, machines: told, said: '', waiting, retryCommand: retry, ...notRemoved };
 }

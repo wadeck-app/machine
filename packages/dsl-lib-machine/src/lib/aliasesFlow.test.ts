@@ -14,6 +14,7 @@ import {
 import { signAliases } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
+import { outcomeOf } from './deliveryOutcome.js';
 import { ALIASES_SUBJECT_UUID, loadAliasesContext, previewAliasChange, signAndChangeAlias, type AliasesContext } from './aliasesFlow.js';
 import type { AllowApi } from './allowFlow.js';
 
@@ -209,8 +210,7 @@ describe('signAndChangeAlias: one passphrase, one unlock, the key locked before 
 
   it('delivered or waiting in the inbox: the headline says what was done and how the machines were told; no retry', async () => {
     const result = await signAndChangeAlias(stubApi(), context(), SET_BOX, PASSPHRASE, NOW);
-    expect(result.distribution).toMatchObject({ status: 'delivered', tone: 'success' });
-    expect(result.distribution.headline).toMatch(/^Network alias "box" now points to "laptop"\. Documents delivered to 1 machine, 1 waits in the relay inbox\.$/);
+    expect(result.distribution).toMatchObject({ status: 'delivered', said: 'Network alias "box" now points to "laptop".', waiting: 1 });
     expect(result.retryDelivery).toBeUndefined();
     expect(result.entries).toEqual([{ alias: 'box', uuid: LAPTOP.uuid, name: 'laptop' }]);
   });
@@ -221,7 +221,7 @@ describe('signAndChangeAlias: one passphrase, one unlock, the key locked before 
     const api = { ...base, post: async (path: string, body: unknown) => (path === '/delivery-retry' ? (sent.push({ path, body }), answerOf({ machines: DELIVERED })) : base.post(path, body)) };
     const result = await signAndChangeAlias(api, context(), SET_BOX, PASSPHRASE, NOW);
     expect(result.distribution).toMatchObject({ status: 'partial', retryCommand: RETRY });
-    expect(result.distribution.headline).not.toContain('machine admin alias send');
+    expect(outcomeOf(result.distribution, true).sentence).not.toContain('machine admin alias send');
     const again = await (result.retryDelivery as () => Promise<{ status: string }>)();
     expect(sent).toEqual([{ path: '/delivery-retry', body: { uuid: NETWORK_ALIASES_SUBJECT_UUID } }]);
     expect(again.status).toBe('delivered');
@@ -230,7 +230,7 @@ describe('signAndChangeAlias: one passphrase, one unlock, the key locked before 
   it('removal headline; no machine to tell: only the sentence', async () => {
     const base = context({ current: listOf([{ alias: 'box', uuid: LAPTOP.uuid }]), recipients: [] });
     const result = await signAndChangeAlias(stubApi({ post: answerOf({ machines: [], entries: [], text: { out: '', err: '' } }) }), base, { action: 'rm', alias: 'box' }, PASSPHRASE, NOW);
-    expect(result.distribution).toMatchObject({ status: 'none', headline: 'Network alias "box" removed.' });
+    expect(result.distribution).toMatchObject({ status: 'none', said: 'Network alias "box" removed.' });
   });
 
   it('an answer without the list of machines is loud: the list may be installed, the page says how to check and what to run', async () => {

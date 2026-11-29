@@ -43,6 +43,7 @@ Routes: `GET /candidacies`, `GET /approve-context/:uuid`, `GET /admin-key`, `POS
 | `relay-unreachable-502` | relay down: 502 |
 | `approve-result-delivered` / `-partial` / `-failed` | planned delivery after an approval: both direct / one in the relay inbox / both failed with the retry command; no stored network aliases |
 | `approve-result-with-aliases` | as `-delivered`, and the admin machine holds a signed list of network aliases: the approval also seals it, as it is, to mac-m2 (the context carries `aliases`) |
+| `approve-slow-sign` | as `-delivered`, but `POST /candidacies/:id/approve` and `POST /approve-distribute` answer after 10 s each (`candidaciesRoutes(seed, clock, { writeDelayMs })`): the dialog shows its busy line ("Sending the documents...") for about 20 s |
 | `approval-codes-recallable` | mac-m2 approved 4 min ago, its code shown again; a 2 days old reminder; the last two steps read "Not recorded by this page" |
 | `candidate-expired` | posted 20 min ago, expired for 5: cannot be decided |
 
@@ -55,26 +56,32 @@ Routes: `GET /candidacies`, `GET /approve-context/:uuid`, `GET /admin-key`, `POS
 
 ## Machines scenarios (`/`)
 
-Routes: `GET /machines`, `GET /revoke-context/:uuid`, `GET /rename-context/:uuid`, `GET /aliases-context`, `GET /admin-key`, `POST /revoke`, `POST /rename`, `POST /aliases`, `POST /delivery-retry`, plus the tab counts of the manifest (`GET /requests`, `GET /candidacies`: a fake `{ count: 0 }`; the Candidacies scenarios answer `GET /requests` the same way), so the shell logs no 404 for "indicator of menu:machine/..." (only the error scenarios fail their own count, on purpose). The Aliases column lists local and network aliases (`tc (local), work (network)`; a label a local alias shadows is the local one), and shows an alias as soon as it is added.
+Routes: `GET /machines`, `GET /revoke-context/:uuid`, `GET /rename-context/:uuid`, `GET /aliases-context`, `GET /admin-key`, `POST /revoke`, `POST /rename`, `POST /aliases`, `POST /delivery-retry`, plus the tab counts of the manifest (`GET /requests`, `GET /candidacies`: a fake `{ count: 0 }`; the Candidacies scenarios answer `GET /requests` the same way), so the shell logs no 404 for "indicator of menu:machine/..." (only the error scenarios fail their own count, on purpose). The Aliases column lists every alias plain (`box, work`: all are network aliases); only a local alias that exists on this machine only is marked (`tc (this machine only)`, a label a local alias shadows is the local one), and an alias shows as soon as it is added.
 
 | Id | Shows |
 |---|---|
 | `only-this-machine` | one row, no Revoke |
 | `two-trusted-peers` | thinkcentre reachable directly, mac-m2 not; notice columns |
 | `peer-revoked-earlier` | mac-m2 revoked (serial 3) and absent; revoking thinkcentre has nobody to tell |
-| `revoke-delivered` / `-partial` / `-failed` | planned delivery after revoking mac-m2: direct / relay inbox (offline) / relay refuses, retry command |
+| `revoke-delivered` / `-partial` / `-failed` | planned delivery after revoking mac-m2: direct / relay inbox (no direct connection when sent) / relay refuses, Retry delivery |
 | `relay-unreachable` | relay down: thinkcentre not told AND mac-m2 not removed from the relay |
 | `rename-delivered` | Rename mac-m2: thinkcentre and the renamed machine take the documents directly; refused names to try: `thinkcentre` (taken), `think-centre` (lookalike), `tc` (local alias) |
-| `rename-partial` | thinkcentre delivered, the renamed machine failed: headline, one line per machine, Retry delivery (then the relay inbox) |
-| `rename-failed` | the relay refuses everything: both failed, command folded, Retry delivery |
-| `alias-set` | network list `tc` -> mac-m2 and `work` -> thinkcentre, while the local alias `tc` -> thinkcentre wins here (warning); add an alias |
-| `alias-remove` | list `box`, `work`: Remove each (own passphrase, own result) |
-| `alias-conflict` | no network alias, local `tc`: `thinkcentre` and `think-centre` refused before the passphrase, `tc` for mac-m2 accepted with the local-wins warning |
-| `alias-partial` | thinkcentre delivered, mac-m2 failed; Retry delivery goes through the reserved uuid of the aliases |
+| `rename-partial` | thinkcentre delivered, the renamed machine failed: one warning outcome, one line for the machine that failed, Retry delivery (then the relay inbox) |
+| `rename-failed` | the relay refuses everything: one danger outcome, both machines listed, Show details, Retry delivery |
+| `alias-set` | network list `tc` -> mac-m2 and `work` -> thinkcentre, while the local alias `tc` -> thinkcentre wins here: the Machines table marks it `(this machine only)`; open Aliases on thinkcentre and save `My Box!` (saved as `my-box`) |
+| `alias-remove` | aliases `box` (mac-m2), `work`: Remove each (own confirmation dialog with the passphrase, own result) |
+| `alias-conflict` | no network alias, local `tc`: `thinkcentre` and `think-centre` refused under the field (Save alias disabled), `tc` for mac-m2 accepted with the local-wins warning |
+| `alias-partial` | thinkcentre delivered, mac-m2 failed: warning outcome, one line, Retry delivery through the reserved uuid of the aliases |
 
 Revoke removes the peer from the next `GET /machines` and adds it to the held list; revoking it again is a 409.
 
 Rename replaces the registration of the peer (name, serial + 1) in the next `GET /machines`; a stale serial or a taken name is a 422. Aliases keep the list the page signed (exactly one alias added or removed, a higher serial, else 422 / 409). The seeded lists are `scenarioSeeds/machines-aliases.json`, signed by the scenario key (`WRITE_SEEDS=1 npm test --workspace=packages/app-module-machine -- machinesActionsMock`): the page verifies the held list before it signs the next. The retry of the aliases is kept under the reserved uuid `00000000-0000-4000-8000-0000000a11a5` (machine-core `NETWORK_ALIASES_SUBJECT_UUID`, allowed by the privacy scan).
+
+## Browser check
+
+Status 2026-11-29 (UX review 7, `admin-ui.md`): every scenario above that opens a dialog was opened in a headless browser at 1280 and 1024 px (dark theme): approve (form, busy, delivered, partial, failed, revoked earlier, kept codes), revoke (form, three results, relay unreachable), rename (form, typed `My Mac_M2!`, refused names, three results), aliases (form, typed, conflicts, remove confirmation, results, Machines column). Not shown by any scenario: a delivery refused by the peer (`refused` with a cause) and the "Signing..." line (too short to catch); both are covered by unit tests.
+
+Run: build the bundle once (`BUNDLE_VERSION=0.0.0-local npm run bundle --workspace=packages/app-module-machine`), then `npx app-core-cli dev . --port <n> --no-tray --no-update --ab-tests --scenarios --watch` from `packages/app-module-machine`. `--watch` rebuilds the module's `src/` and the linked `dsl-lib-machine` code when a file of `src/` is touched, but not its CSS: run `npm run css --workspace=@wadeck-app/dsl-lib-machine` after adding a utility class.
 
 ## Limits
 

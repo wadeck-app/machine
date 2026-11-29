@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { decryptAdminKey, verifyAliases, verifyRegistration, type AdminKeyEnvelope, type SignedAliases } from '@wadeck-app/machine-core';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { checkApprovable, loadApproveContext } from '../../../../dsl-lib-machine/src/lib/approveFlow.js';
-import { describeDelivery } from '../../../../dsl-lib-machine/src/lib/approvalResult.js';
+import { describeOutcome } from '../../../../dsl-lib-machine/src/lib/deliveryOutcome.js';
 import {
   adminKey,
   approveCandidacy,
@@ -210,21 +210,22 @@ describe('the approval context, checked by the REAL code of the page', () => {
 });
 
 describe('the delivery answers, checked by the REAL code of the page', () => {
-  const plans: Array<[string, 'delivered' | 'partial' | 'failed', string, string]> = [
-    ['approve-result-delivered', 'delivered', 'success', 'Documents delivered to 2 machines.'],
-    ['approve-result-partial', 'partial', 'success', 'Documents delivered to 1 machine, 1 waits in the relay inbox.'],
-    ['approve-result-failed', 'failed', 'danger', 'Documents NOT delivered to 2 machines.'],
+  const plans: Array<[string, 'delivered' | 'partial' | 'failed', string, RegExp]> = [
+    ['approve-result-delivered', 'delivered', 'plain', /^All 2 machines took the documents\.$/],
+    ['approve-result-partial', 'partial', 'plain', /^1 machine took the documents; \S+ has the documents waiting in the relay inbox/],
+    ['approve-result-failed', 'failed', 'danger', /^No machine took the documents; .+ did not get the documents\.$/],
   ];
 
-  it.each(plans)('%s: the route hands it through, and the page summary is the one of the scenario', async (name, plan, tone, headline) => {
+  it.each(plans)('%s: the route hands it through, and the page summary is the one of the scenario', async (name, plan, tone, sentence) => {
     const state = readSeed(name);
     const uuid = state.candidacies[0]?.uuid as string;
     const answer = state.distributions[uuid] as DistributeAnswer;
     real = await startReal({ now: NOW, relay: relayOf(state, name), daemon: { approveDistribute: answer } });
     const body = { candidateUuid: uuid, documents: [], noticeRecipients: null };
     expect(json((await real.call('POST /approve-distribute', { body })).body)).toEqual(json(answer));
-    const summary = describeDelivery(answer.failed ? 'partial' : 'delivered', answer.machines);
-    expect([summary.tone, summary.headline]).toEqual([tone, headline]);
+    const summary = describeOutcome({ status: answer.failed ? 'partial' : 'delivered', machines: answer.machines, retry: false });
+    expect(summary.tone).toBe(tone);
+    expect(summary.sentence).toMatch(sentence);
     expect(answer.machines.map((m) => m.state)).toEqual(plan === 'delivered' ? ['delivered', 'delivered'] : plan === 'partial' ? ['inbox', 'delivered'] : ['failed', 'failed']);
     expect(answer.failed).toBe(plan === 'failed');
     expect(answer.text.err).toBe(plan === 'failed' ? answer.text.err : '');

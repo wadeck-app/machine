@@ -2,6 +2,7 @@ import { encryptAdminKey, generateSigningKeyPair, keyId, signAliases, signRegist
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ALIASES_SUBJECT_UUID } from '../lib/aliasesFlow.js';
 import { MachinesTable, type MachineTableRow } from './MachinesTable.js';
 
 // Rename and Aliases from the Machines page, as a user drives them: the row actions, the dialog of each (PIN, the plan said before the passphrase, the passphrase typed now,
@@ -139,7 +140,7 @@ describe('Rename', () => {
     expect(dialog).toHaveTextContent(/already used by machine "server".*pick another name/);
     await userEvent.clear(field);
     await userEvent.type(field, 'My Box');
-    expect(dialog).toHaveTextContent('Will be renamed: laptop -> my-box (typed "My Box", made valid).');
+    expect(dialog).toHaveTextContent('Will be saved as: my-box (you typed "My Box")');
     expect(screen.queryByLabelText('Keep unlocked for')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -148,52 +149,51 @@ describe('Rename', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Rename laptop' })).toHaveFocus());
   });
 
-  it('confirming with a refused name signs nothing and says so; the details say what keeps and what stops working', async () => {
+  it('a refused name turns the primary button off with the reason under the field: nothing can be signed, nothing is posted', async () => {
     render(<MachinesTable rows={ROWS} />);
     await userEvent.click(screen.getByRole('button', { name: 'Rename laptop' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(await screen.findByLabelText('New name'), 'server');
     await userEvent.type(screen.getByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Sign and rename' }));
-    expect(await within(dialog).findByText(/Nothing was signed\./)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Sign and rename' })).toBeDisabled();
+    expect(dialog).toHaveTextContent(/already used by machine "server"/);
     expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
-    expect(dialog).toHaveTextContent(/Keeps working/);
-    expect(dialog).toHaveTextContent(/Stops working/);
   });
 
-  it('signs in the page and posts exactly the registration and the documents: no passphrase leaves it; the result is one headline and one line per machine; the list is refreshed', async () => {
+  it('signs in the page and posts exactly the registration and the documents: no passphrase leaves it; the result is one plain sentence; the list is refreshed', async () => {
     const onRefresh = vi.fn(async () => undefined);
     render(<MachinesTable rows={ROWS} onRefresh={onRefresh} />);
     await userEvent.click(screen.getByRole('button', { name: 'Rename laptop' }));
     await userEvent.type(await screen.findByLabelText('New name'), 'box');
     await userEvent.type(screen.getByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Sign and rename' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and rename to box' }));
     const dialog = await screen.findByRole('dialog', { name: 'laptop renamed to box' }, { timeout: 20_000 });
     const post = calls.find((c) => c.url === 'POST /api/modules/machine/rename');
     expect(Object.keys(post?.body as object).sort()).toEqual(['documents', 'noticeRecipients', 'signed', 'uuid']);
     expect(JSON.stringify(calls.map((c) => c.body))).not.toContain(PASSPHRASE);
-    expect(within(dialog).getByText(/"laptop" is now "box"\. Documents wait in the relay inbox of 1 machine\./)).toBeInTheDocument();
-    expect(within(within(dialog).getByRole('list', { name: 'Machines told' })).getByText('server')).toBeInTheDocument();
+    expect(within(dialog).getByText(/"laptop" is now "box"\. server has the documents waiting in the relay inbox \(no direct connection when sent/)).toBeInTheDocument();
+    // Nothing needs attention: no list, no details.
+    expect(within(dialog).queryByRole('list')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /details/i })).toBeNull();
     expect(onRefresh).toHaveBeenCalledWith('machines');
     expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
   }, 60_000);
 
-  it('a partial delivery: Retry delivery is offered (no passphrase, the uuid only), the command is folded and said once; after the retry the headline is the delivered one', async () => {
+  it('a partial delivery: Retry delivery is offered (no passphrase, the uuid only), the command is in the details and said once; after the retry the sentence is the delivered one', async () => {
     state.renameAnswer = { ok: true, subject: { uuid: LAPTOP.uuid, name: 'box' }, retry: RENAME_RETRY, ...delivery({ failed: true, text: { out: '', err: '[error] server (x): peer document not stored: relay down\n' }, machines: [FAILED] }) };
     state.retry = { ok: true, retry: RENAME_RETRY, ...delivery({ machines: [DELIVERED] }) };
     render(<MachinesTable rows={ROWS} onRefresh={vi.fn(async () => undefined)} />);
     await userEvent.click(screen.getByRole('button', { name: 'Rename laptop' }));
     await userEvent.type(await screen.findByLabelText('New name'), 'box');
     await userEvent.type(screen.getByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Sign and rename' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and rename to box' }));
     const dialog = await screen.findByRole('dialog', { name: 'laptop renamed to box' }, { timeout: 20_000 });
     // The raw report is folded (UX review 5): the machine line and the buttons come first.
     expect(within(dialog).queryByText(/relay down/)).toBeNull();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Show details' }));
     expect(within(dialog).getByText(/relay down/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Retry delivery' }));
-    await waitFor(() => expect(within(dialog).getByText(/Documents delivered to 1 machine\./)).toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).getByText('"laptop" is now "box". server took the documents.')).toBeInTheDocument());
     const retry = calls.find((c) => c.url === 'POST /api/modules/machine/delivery-retry');
     expect(retry?.body).toEqual({ uuid: LAPTOP.uuid });
     expect(within(dialog).queryByRole('button', { name: 'Retry delivery' })).toBeNull();
@@ -209,89 +209,6 @@ describe('Rename', () => {
   });
 });
 
-describe('Aliases', () => {
-  const openAliases = async (row = 'laptop') => {
-    await userEvent.click(screen.getByRole('button', { name: `Aliases ${row}` }));
-    return screen.findByRole('dialog', { name: 'Network aliases' });
-  };
-
-  it('lists the current network aliases with the machine each points to, shows a local alias that wins, and prefills the target with the row machine', async () => {
-    state.aliasesContext = aliasesContext({ localAliases: { srv: LAPTOP.uuid } });
-    render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases('laptop');
-    expect(elevate).toHaveBeenCalledTimes(1);
-    const list = await within(dialog).findByRole('list', { name: 'Network aliases' });
-    expect(within(list).getByText('srv')).toBeInTheDocument();
-    expect(within(list).getByText('server')).toBeInTheDocument();
-    expect(dialog).toHaveTextContent(/"srv" is a network alias of server.*local alias of laptop.*the local alias wins on this machine/);
-    expect(within(dialog).getByLabelText('Points to')).toHaveValue(LAPTOP.uuid);
-    expect(dialog).toHaveTextContent('1 of the 64 aliases the network can hold');
-  });
-
-  it('an alias the CLI would refuse is said under the field before the passphrase; nothing is posted', async () => {
-    render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases('laptop');
-    await userEvent.type(await within(dialog).findByLabelText('Alias'), 'server');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Add alias' }));
-    expect(dialog).toHaveTextContent(/already the name of machine "server"/);
-    expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
-  });
-
-  it('adds an alias: the confirmation names the change, the passphrase is typed now, the whole list and the documents are posted, the result has the headline and the lines; Back shows the reloaded list', async () => {
-    render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases('laptop');
-    await userEvent.type(await within(dialog).findByLabelText('Alias'), 'box');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Add alias' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Set alias box?' });
-    expect(confirm).toHaveTextContent(/box.*laptop/);
-    expect(screen.queryByLabelText('Keep unlocked for')).toBeNull();
-    await userEvent.type(screen.getByLabelText('Admin passphrase'), PASSPHRASE);
-    state.aliasesContext = aliasesContext({ current: listOf([{ alias: 'box', uuid: LAPTOP.uuid }, { alias: 'srv', uuid: SERVER.uuid }]) });
-    await userEvent.click(screen.getByRole('button', { name: 'Sign and add' }));
-    const result = await screen.findByRole('dialog', { name: 'Network alias box set' }, { timeout: 20_000 });
-    const post = calls.find((c) => c.url === 'POST /api/modules/machine/aliases');
-    expect(Object.keys(post?.body as object).sort()).toEqual(['documents', 'signed']);
-    expect(JSON.stringify(calls.map((c) => c.body))).not.toContain(PASSPHRASE);
-    expect(within(result).getByText(/Network alias "box" now points to "laptop"\. Documents wait in the relay inbox of 1 machine\./)).toBeInTheDocument();
-    await userEvent.click(within(result).getByRole('button', { name: 'Back to the aliases' }));
-    const back = await screen.findByRole('dialog', { name: 'Network aliases' });
-    const list = await within(back).findByRole('list', { name: 'Network aliases' });
-    expect(within(list).getByText('box')).toBeInTheDocument();
-    // The alias that was added is not typed again by mistake: the field is empty.
-    expect(within(back).getByLabelText('Alias')).toHaveValue('');
-  }, 60_000);
-
-  it('removes an alias: its own confirmation and its own passphrase', async () => {
-    render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases('laptop');
-    await userEvent.click(await within(dialog).findByRole('button', { name: 'Remove alias srv' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Remove alias srv?' });
-    await userEvent.type(within(confirm).getByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Sign and remove' }));
-    await screen.findByRole('dialog', { name: 'Network alias srv removed' }, { timeout: 20_000 });
-    const post = calls.find((c) => c.url === 'POST /api/modules/machine/aliases');
-    expect((post?.body as { signed: { body: { entries: unknown[] } } }).signed.body.entries).toEqual([]);
-  }, 60_000);
-
-  it('Cancel on the confirmation goes back to the list without signing', async () => {
-    render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases('laptop');
-    await userEvent.click(await within(dialog).findByRole('button', { name: 'Remove alias srv' }));
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Remove alias srv?' })).getByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByRole('dialog', { name: 'Network aliases' })).toBeInTheDocument();
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
-  });
-
-  it('a daemon that refuses the context says why, with Close only; the focus goes back to the Aliases button', async () => {
-    state.aliasesContext = new Error('this machine has no admin key: run this page on the admin machine');
-    render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases('laptop');
-    expect(await within(dialog).findByText(/no admin key/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Aliases laptop' })).toHaveFocus());
-  });
-});
 
 // UX review 5 ------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -316,18 +233,60 @@ describe('Rename (UX review 5)', () => {
     const dialog = await openRename();
     const field = await screen.findByLabelText('New name');
     await userEvent.type(field, 'box');
-    expect(dialog).toHaveTextContent('Will be renamed: laptop -> box');
-    expect(dialog).not.toHaveTextContent('made valid).');
+    expect(dialog).toHaveTextContent('Will be saved as: box');
+    expect(dialog).not.toHaveTextContent('you typed');
     await userEvent.clear(field);
-    await userEvent.type(field, 'My Box');
-    expect(dialog).toHaveTextContent('Will be renamed: laptop -> my-box (typed "My Box", made valid).');
+    await userEvent.type(field, 'My Mac_M2!');
+    expect(dialog).toHaveTextContent('Will be saved as: my-mac-m2 (you typed "My Mac_M2!")');
+    // The confirm button names the normalised name.
+    expect(within(dialog).getByRole('button', { name: 'Sign and rename to my-mac-m2' })).toBeEnabled();
+  });
+
+  it('the live line is plain text right under the field, nothing typed: no line, the primary is enabled and says "Sign and rename"', async () => {
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openRename();
+    const field = await screen.findByLabelText('New name');
+    expect(dialog).not.toHaveTextContent('Will be saved as');
+    expect(within(dialog).getByRole('button', { name: 'Sign and rename' })).toBeEnabled();
+    await userEvent.type(field, 'box');
+    const line = within(dialog).getByText(/^Will be saved as: /);
+    expect(line.closest('[role="alert"], [role="status"]')).toBeNull();
+    expect(line.className).not.toMatch(/bg-|text-success|text-danger/);
+  });
+
+  it('the field says the concrete rule; the form is one help sentence, the field, the passphrase and one primary button: no Details, no Told/Keeps working, no uuid', async () => {
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openRename();
+    await screen.findByLabelText('New name');
+    expect(dialog).toHaveTextContent('Lowercase letters, digits and hyphens, at most 32 characters. Capitals become lowercase, accents are dropped, any other character becomes a hyphen.');
+    expect(within(dialog).getByLabelText('Admin passphrase')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /details/i })).toBeNull();
+    expect(dialog).not.toHaveTextContent(/Keeps working|Stops working|Told|Identity key|Registration|Serial/);
+    expect(dialog.textContent).not.toContain(LAPTOP.uuid);
+    expect(dialog).toHaveTextContent(/references by the old name stop working|refers? to it by the old name stop/i);
+    // Exactly Cancel and one primary.
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent).filter((t) => /^(Cancel|Sign)/.test(t ?? ''))).toEqual(['Cancel', 'Sign and rename']);
+  });
+
+  it('a typed value that normalises to nothing, or to the current name, turns the primary off with the reason under the field', async () => {
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openRename();
+    const field = await screen.findByLabelText('New name');
+    await userEvent.type(field, '---');
+    expect(dialog).toHaveTextContent(/no letter or digit/);
+    expect(within(dialog).getByRole('button', { name: 'Sign and rename' })).toBeDisabled();
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Laptop');
+    expect(dialog).toHaveTextContent(/nothing to change/);
+    expect(within(dialog).getByRole('button', { name: 'Sign and rename' })).toBeDisabled();
+    expect(dialog).not.toHaveTextContent('Will be saved as');
   });
 
   it('says the 32 characters cap instead of cutting silently', async () => {
     render(<MachinesTable rows={ROWS} />);
     const dialog = await openRename();
     await userEvent.type(await screen.findByLabelText('New name'), 'a-machine-name-that-is-far-longer-than-thirty-two-characters');
-    expect(dialog).toHaveTextContent('Will be renamed: laptop -> a-machine-name-that-is-far-longe');
+    expect(dialog).toHaveTextContent('Will be saved as: a-machine-name-that-is-far-longe');
     expect(dialog).toHaveTextContent('A name has at most 32 characters: the end of what you typed was cut.');
   });
 
@@ -348,7 +307,7 @@ describe('Rename (UX review 5)', () => {
     render(<MachinesTable rows={ROWS} />);
     const dialog = await openRename();
     await userEvent.type(await screen.findByLabelText('New name'), 'box');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and rename' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and rename to box' }));
     const alert = await within(dialog).findByRole('alert');
     expect(alert).toHaveTextContent('Enter the admin passphrase to sign. Nothing was signed.');
     expect(alert).not.toHaveTextContent(/Type the new name/);
@@ -363,36 +322,20 @@ describe('Rename (UX review 5)', () => {
     expect(dialog.textContent).not.toMatch(/\([0-9a-f]{8}\)/);
   });
 
-  it('the Details are folded, wrap at spaces (never "f/ollow"), and say what keeps and stops working', async () => {
-    render(<MachinesTable rows={ROWS} />);
-    const dialog = await openRename();
-    await screen.findByLabelText('New name');
-    const toggle = within(dialog).getByRole('button', { name: 'Details' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await userEvent.click(toggle);
-    expect(dialog).toHaveTextContent(/Keeps working/);
-    expect(dialog.innerHTML).not.toMatch(/break-all/);
-    // The standard FieldReadOnly with `wrap: words` (dsl-ui 419): one `code` per row that breaks between words; no custom description list, no override of the break class.
-    expect(dialog.querySelectorAll('code.break-words')).toHaveLength(8);
-    expect(dialog.querySelector('dl')).toBeNull();
-    expect(dialog.querySelector('.break-normal')).toBeNull();
-    noShowMore(dialog);
-  });
-
-  it('the page says why the same name twice is the terminal command: the documents are sent again, nothing is renamed; Retry delivery comes first and Details are folded', async () => {
+  it('the page says why the same name twice is the terminal command: the documents are sent again, nothing is renamed; Retry delivery is the primary action and the command is in the folded details', async () => {
     state.renameAnswer = { ok: true, subject: { uuid: LAPTOP.uuid, name: 'box' }, retry: RENAME_RETRY, ...delivery({ failed: true, text: { out: '', err: '[error] server (x): peer document not stored: relay down\n' }, machines: [FAILED] }) };
     render(<MachinesTable rows={ROWS} onRefresh={vi.fn(async () => undefined)} />);
     await openRename();
     await userEvent.type(await screen.findByLabelText('New name'), 'box');
     await userEvent.type(screen.getByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Sign and rename' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and rename to box' }));
     const dialog = await screen.findByRole('dialog', { name: 'laptop renamed to box' }, { timeout: 20_000 });
-    expect(within(dialog).getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(dialog).getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false');
     expect(within(dialog).getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Run it in a terminal instead' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Show details' }));
     expect(within(dialog).getByText(RENAME_RETRY)).toBeInTheDocument();
     expect(dialog).toHaveTextContent(/the same name twice is how .*machine admin rename.* sends the documents again; nothing is renamed/);
-    expect(dialog).toHaveTextContent(/If it says the daemon holds nothing to send [(]it restarted[)], run the command below/);
+    expect(dialog).toHaveTextContent(/If Retry delivery says the daemon holds nothing to send [(]it restarted[)], run this on this machine, in a terminal/);
   }, 60_000);
 
 
@@ -401,7 +344,7 @@ describe('Rename (UX review 5)', () => {
     await openRename();
     await userEvent.type(await screen.findByLabelText('New name'), 'box');
     await userEvent.type(screen.getByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Sign and rename' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and rename to box' }));
     return screen.findByRole('dialog', { name: 'laptop renamed to box' }, { timeout: 20_000 });
   };
 
@@ -434,91 +377,204 @@ describe('Rename (UX review 5)', () => {
   });
 });
 
-describe('Aliases (UX review 5)', () => {
+
+// Aliases of a machine (UX review 7): one form (help sentence, one alias field, passphrase, [Close] [Save alias]), the aliases of THAT machine as a plain list with a Remove each
+// (a small dialog that holds the passphrase), the shared result skeleton, Close only.
+describe('Aliases of a machine (UX review 7)', () => {
+  const LAP_ALIAS = [{ alias: 'lap', uuid: LAPTOP.uuid }, { alias: 'srv', uuid: SERVER.uuid }];
   const openAliases = async (row = 'laptop') => {
     await userEvent.click(screen.getByRole('button', { name: `Aliases ${row}` }));
-    return screen.findByRole('dialog', { name: 'Network aliases' });
+    return screen.findByRole('dialog', { name: `Aliases of ${row}` });
   };
+  const typeAlias = async (dialog: HTMLElement, value: string) => {
+    await userEvent.type(await within(dialog).findByLabelText('Alias'), value);
+  };
+  const saveButton = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: 'Save alias' });
 
-  it('explains the count: "of the 64 aliases the network can hold"', async () => {
+  it('the form: title with the machine, one help sentence naming it, NO target dropdown, NO counter, the passphrase present from the first render, [Close] [Save alias] with Save off', async () => {
     render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases();
-    await within(dialog).findByRole('list', { name: 'Network aliases' });
-    expect(dialog).toHaveTextContent('1 of the 64 aliases the network can hold');
-  });
-
-  it('the list texts never offer a "Show more" that shows nothing (the intro is plain text, a conflict is one sentence and the command under it)', async () => {
-    state.aliasesContext = aliasesContext({ localAliases: { srv: LAPTOP.uuid } });
-    render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases();
-    await within(dialog).findByRole('list', { name: 'Network aliases' });
+    const dialog = await openAliases('laptop');
+    expect(elevate).toHaveBeenCalledTimes(1);
+    await within(dialog).findByLabelText('Alias');
+    expect(within(dialog).getByLabelText('Admin passphrase')).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Points to')).toBeNull();
+    expect(within(dialog).queryByRole('combobox')).toBeNull();
+    expect(dialog).toHaveTextContent(/means laptop on every machine/);
+    expect(dialog).not.toHaveTextContent(/of the 64 aliases/);
+    expect(dialog).toHaveTextContent('Lowercase letters, digits and hyphens, at most 32 characters. Capitals become lowercase, accents are dropped, any other character becomes a hyphen.');
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(saveButton(dialog)).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: /details/i })).toBeNull();
     noShowMore(dialog);
-    // The command is monospace, without backticks.
-    expect(dialog.textContent).not.toContain('`');
-    expect(within(dialog).getByText('machine alias rm srv')).toBeInTheDocument();
   });
 
-  it('the confirmation of "box" tells no conflict about another alias (tc): only the conflicts of the alias being set', async () => {
-    state.aliasesContext = aliasesContext({ current: listOf([{ alias: 'tc', uuid: SERVER.uuid }]), localAliases: { tc: LAPTOP.uuid } });
+  it('a machine without alias: "No network alias yet: add one below." is a normal help line (small text), not heading size', async () => {
+    state.aliasesContext = aliasesContext({ current: listOf([{ alias: 'srv', uuid: SERVER.uuid }]) });
     render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases();
-    await userEvent.type(await within(dialog).findByLabelText('Alias'), 'box');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Add alias' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Set alias box?' });
-    expect(confirm.textContent).not.toMatch(/"tc"/);
-    expect(confirm.textContent).not.toMatch(/local alias wins/);
-    noShowMore(confirm);
+    const dialog = await openAliases('laptop');
+    const line = await within(dialog).findByText('No network alias yet: add one below.');
+    expect(line.className).toMatch(/text-sm/);
+    expect(within(dialog).queryByRole('list')).toBeNull();
   });
 
-  it('the confirmation of an alias that a local alias shadows tells that conflict, with the command in monospace', async () => {
-    state.aliasesContext = aliasesContext({ localAliases: { box: SERVER.uuid } });
+  it('lists only the aliases of THIS machine, plain, with a Remove each (the aliases of the other machines are not listed)', async () => {
+    state.aliasesContext = aliasesContext({ current: listOf(LAP_ALIAS) });
     render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases();
-    await userEvent.type(await within(dialog).findByLabelText('Alias'), 'box');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Add alias' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Set alias box?' });
-    expect(confirm).toHaveTextContent('"box" is also a local alias of server: the local alias wins on this machine.');
-    expect(within(confirm).getByText('machine alias rm box')).toBeInTheDocument();
-    expect(confirm.textContent).not.toContain('`');
+    const dialog = await openAliases('laptop');
+    const list = await within(dialog).findByRole('list', { name: 'Aliases of laptop' });
+    expect(within(list).getByText('lap')).toBeInTheDocument();
+    expect(within(list).queryByText('srv')).toBeNull();
+    expect(within(list).getByRole('button', { name: 'Remove alias lap' })).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('No network alias yet');
   });
 
-  it('Add and Remove follow one pattern: "Sign and add" and "Sign and remove", like "Sign and rename"', async () => {
+  it('the live line: "Will be saved as: <normalised>" with what was typed when it differs; Save alias is on only for a valid new alias', async () => {
     render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases();
-    await userEvent.type(await within(dialog).findByLabelText('Alias'), 'box');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Add alias' }));
-    const add = await screen.findByRole('dialog', { name: 'Set alias box?' });
-    expect(within(add).getByRole('button', { name: 'Sign and add' })).toBeInTheDocument();
-    await userEvent.click(within(add).getByRole('button', { name: 'Cancel' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove alias srv' }));
-    const remove = await screen.findByRole('dialog', { name: 'Remove alias srv?' });
-    expect(within(remove).getByRole('button', { name: 'Sign and remove' })).toBeInTheDocument();
+    const dialog = await openAliases('laptop');
+    await typeAlias(dialog, 'My Box!');
+    expect(dialog).toHaveTextContent('Will be saved as: my-box (you typed "My Box!")');
+    expect(saveButton(dialog)).toBeEnabled();
   });
 
-  it('the Details of the confirmation are folded and never break a word', async () => {
+  it('a refused alias (a machine name) is said under the field, Save is off, nothing is posted', async () => {
     render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases();
-    await userEvent.type(await within(dialog).findByLabelText('Alias'), 'box');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Add alias' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Set alias box?' });
-    const toggle = within(confirm).getByRole('button', { name: 'Details' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await userEvent.click(toggle);
-    expect(confirm.innerHTML).not.toMatch(/break-all/);
-    // The standard FieldReadOnly with `wrap: words` (dsl-ui 419): one `code` per row that breaks between words; no custom description list, no override of the break class.
-    expect(confirm.querySelectorAll('code.break-words')).toHaveLength(4);
-    expect(confirm.querySelector('dl')).toBeNull();
-    expect(confirm.querySelector('.break-normal')).toBeNull();
+    const dialog = await openAliases('laptop');
+    await typeAlias(dialog, 'server');
+    expect(dialog).toHaveTextContent(/already the name of machine "server"/);
+    expect(dialog).not.toHaveTextContent('Will be saved as');
+    expect(saveButton(dialog)).toBeDisabled();
+    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
   });
 
-  it('a refusal names the machine (no truncated uuid), under the field', async () => {
-    state.aliasesContext = aliasesContext({ current: listOf([{ alias: 'box', uuid: SERVER.uuid }]) });
+  it('an alias that already points to this machine: said under the field, Save is off; one that points to another machine names it without a truncated uuid', async () => {
+    state.aliasesContext = aliasesContext({ current: listOf([{ alias: 'box', uuid: SERVER.uuid }, { alias: 'lap', uuid: LAPTOP.uuid }]) });
     render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases();
-    await userEvent.type(await within(dialog).findByLabelText('Alias'), 'box');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Add alias' }));
+    const dialog = await openAliases('laptop');
+    const field = await within(dialog).findByLabelText('Alias');
+    await userEvent.type(field, 'lap');
+    expect(dialog).toHaveTextContent(/already points to laptop: nothing to change/);
+    expect(saveButton(dialog)).toBeDisabled();
+    await userEvent.clear(field);
+    await userEvent.type(field, 'box');
     const refusal = within(dialog).getByText(/already points to machine/).textContent ?? '';
     expect(refusal).toContain('already points to machine "server"');
     expect(refusal).not.toMatch(/\([0-9a-f]{8}\)/);
+    expect(saveButton(dialog)).toBeDisabled();
+  });
+
+  it('at the limit: the error under the field says the 64, there is no counter anywhere', async () => {
+    const full = Array.from({ length: 64 }, (_v, i) => ({ alias: `a${String(i + 1).padStart(2, "0")}`, uuid: SERVER.uuid }));
+    state.aliasesContext = aliasesContext({ current: listOf(full) });
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openAliases('laptop');
+    await typeAlias(dialog, 'box');
+    expect(dialog).toHaveTextContent(/limit is 64/);
+    expect(dialog).not.toHaveTextContent(/of the 64/);
+    expect(saveButton(dialog)).toBeDisabled();
+  });
+
+  it('a local alias that points elsewhere is one short warning, only for the alias being typed, with the command in code', async () => {
+    state.aliasesContext = aliasesContext({ localAliases: { box: SERVER.uuid, srv: LAPTOP.uuid } });
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openAliases('laptop');
+    // The standing clash of "srv" does not change what is being signed: not told.
+    await within(dialog).findByLabelText('Alias');
+    expect(dialog).not.toHaveTextContent(/"srv"/);
+    await typeAlias(dialog, 'box');
+    expect(dialog).toHaveTextContent('"box" is also a local alias of server: the local alias wins on this machine.');
+    expect(within(dialog).getByText('machine alias rm box')).toBeInTheDocument();
+    expect(dialog.textContent).not.toContain('`');
+    expect(saveButton(dialog)).toBeEnabled();
+    noShowMore(dialog);
+  });
+
+  it('saves in ONE step: alias and passphrase in the same form, one signature, the whole list and the documents are posted, the result is the shared skeleton with Close only', async () => {
+    render(<MachinesTable rows={ROWS} onRefresh={vi.fn(async () => undefined)} />);
+    const dialog = await openAliases('laptop');
+    await typeAlias(dialog, 'box');
+    await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), PASSPHRASE);
+    expect(screen.queryByLabelText('Keep unlocked for')).toBeNull();
+    await userEvent.click(saveButton(dialog));
+    const result = await screen.findByRole('dialog', { name: 'Network alias box set' }, { timeout: 20_000 });
+    const posts = calls.filter((c) => c.url === 'POST /api/modules/machine/aliases');
+    expect(posts).toHaveLength(1);
+    expect(Object.keys(posts[0]?.body as object).sort()).toEqual(['documents', 'signed']);
+    expect(JSON.stringify(calls.map((c) => c.body))).not.toContain(PASSPHRASE);
+    expect(within(result).getByText(/Network alias "box" now points to "laptop"\. server has the documents waiting in the relay inbox/)).toBeInTheDocument();
+    expect(within(result).queryByRole('button', { name: /Back to the aliases/ })).toBeNull();
+    expect(within(result).queryByLabelText('Admin passphrase')).toBeNull();
+    await userEvent.click(within(result).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }, 60_000);
+
+  it('a wrong passphrase: said with the fix, the form stays (alias kept, passphrase field emptied and focused), nothing posted', async () => {
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openAliases('laptop');
+    await typeAlias(dialog, 'box');
+    await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), 'not the passphrase');
+    await userEvent.click(saveButton(dialog));
+    const alert = await within(dialog).findByRole('alert', undefined, { timeout: 20_000 });
+    expect(alert).toHaveTextContent(/Nothing was signed\. Retype the passphrase/);
+    expect(within(dialog).getByLabelText('Alias')).toHaveValue('box');
+    expect(within(dialog).getByLabelText('Admin passphrase')).toHaveValue('');
+    await waitFor(() => expect(within(dialog).getByLabelText('Admin passphrase')).toHaveFocus());
+    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+  }, 60_000);
+
+  it('an empty passphrase on a valid alias: said, nothing signed', async () => {
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openAliases('laptop');
+    await typeAlias(dialog, 'box');
+    await userEvent.click(saveButton(dialog));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Enter the admin passphrase to sign. Nothing was signed.');
+    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+  });
+
+  it('Remove opens a SMALL dialog with the passphrase in it (one step, "Sign and remove"); its own result; Cancel goes back to the form without signing', async () => {
+    state.aliasesContext = aliasesContext({ current: listOf(LAP_ALIAS) });
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openAliases('laptop');
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Remove alias lap' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Remove alias lap?' });
+    expect(within(confirm).getByLabelText('Admin passphrase')).toBeInTheDocument();
+    expect(within(confirm).queryByLabelText('Alias')).toBeNull();
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('dialog', { name: 'Aliases of laptop' })).toBeInTheDocument();
+    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove alias lap' }));
+    const again = await screen.findByRole('dialog', { name: 'Remove alias lap?' });
+    await userEvent.type(within(again).getByLabelText('Admin passphrase'), PASSPHRASE);
+    await userEvent.click(within(again).getByRole('button', { name: 'Sign and remove' }));
+    const result = await screen.findByRole('dialog', { name: 'Network alias lap removed' }, { timeout: 20_000 });
+    const post = calls.find((c) => c.url === 'POST /api/modules/machine/aliases');
+    expect((post?.body as { signed: { body: { entries: Array<{ alias: string }> } } }).signed.body.entries.map((e) => e.alias)).toEqual(['srv']);
+    expect(within(result).queryByRole('button', { name: /Back to the aliases/ })).toBeNull();
+  }, 60_000);
+
+  it('a partial delivery: the attention line, Retry delivery without the passphrase through the reserved uuid, then the delivered sentence', async () => {
+    state.aliasesAnswer = { ok: true, serial: NOW, entries: [], changed: true, retry: ALIASES_RETRY, ...delivery({ failed: true, text: { out: '', err: '[error] server (x): peer document not stored: relay down\n' }, machines: [FAILED] }) };
+    state.retry = { ok: true, retry: ALIASES_RETRY, ...delivery({ machines: [DELIVERED] }) };
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openAliases('laptop');
+    await typeAlias(dialog, 'box');
+    await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), PASSPHRASE);
+    await userEvent.click(saveButton(dialog));
+    const result = await screen.findByRole('dialog', { name: 'Network alias box set' }, { timeout: 20_000 });
+    expect(within(result).getByRole('list', { name: 'Machines that need attention' })).toHaveTextContent('server');
+    await userEvent.click(within(result).getByRole('button', { name: 'Retry delivery' }));
+    await waitFor(() => expect(within(result).getByText('Network alias "box" now points to "laptop". server took the documents.')).toBeInTheDocument());
+    expect(calls.find((c) => c.url === 'POST /api/modules/machine/delivery-retry')?.body).toEqual({ uuid: ALIASES_SUBJECT_UUID });
+  }, 60_000);
+
+  it('a daemon that refuses the context says why, with Close only; the focus goes back to the Aliases button', async () => {
+    state.aliasesContext = new Error('this machine has no admin key: run this page on the admin machine');
+    render(<MachinesTable rows={ROWS} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Aliases laptop' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/no admin key/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Aliases laptop' })).toHaveFocus());
   });
 });

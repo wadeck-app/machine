@@ -27,7 +27,8 @@ describe('the buttons that sign say "Sign and <verb>"', () => {
     }
     const shown = labels.filter((l) => l !== '');
     expect(shown.length).toBeGreaterThanOrEqual(8);
-    for (const l of shown) expect(l).toMatch(/^Sign and [a-z]/);
+    // The one exception: the aliases form says "Save alias" (UX review 7: the verb is the alias being saved, the passphrase is in the same form).
+    for (const l of shown) expect(l).toMatch(/^(Sign and [a-z]|Save alias$)/);
   });
 
   it('the inline Allow form uses the same label', () => {

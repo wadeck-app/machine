@@ -18,6 +18,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
+import { outcomeOf } from './deliveryOutcome.js';
 import { checkApprovable, loadApproveContext, recordApprovalCode, signAndApprove, type ApproveContext, type ApproveRow } from './approveFlow.js';
 
 // The approval from the page without React: context (after the PIN), the checks that need no passphrase, then ONE unlock that signs the approval and the
@@ -277,7 +278,7 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
     expect(result.distribution.text).not.toContain('machine admin distribute');
     expect(result.distribution.retryCommand).toBe(`machine admin distribute ${CANDIDATE.uuid}`);
     expect(result.distribution.text).toMatch(/approval stands/);
-    expect(result.distribution).toMatchObject({ tone: 'danger', machines: [], waiting: 0, headline: 'The other machines were NOT told.', retryCommand: `machine admin distribute ${CANDIDATE.uuid}` });
+    expect(result.distribution).toMatchObject({ status: 'failed', machines: [], waiting: 0, said: '', retryCommand: `machine admin distribute ${CANDIDATE.uuid}` });
   });
 
   it('a delivery that partly failed keeps the report of the daemon and says so', async () => {
@@ -286,13 +287,13 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
     expect(result.distribution.status).toBe('partial');
     expect(result.distribution.text).toContain('relay down');
     expect(result.distribution.machines).toEqual([FAILED_SERVER, INBOX_LAPTOP]);
-    expect(result.distribution).toMatchObject({ tone: 'warning', waiting: 1, headline: 'Documents wait in the relay inbox of 1 machine, 1 NOT told.', retryCommand: `machine admin distribute ${CANDIDATE.uuid}` });
+    expect(result.distribution).toMatchObject({ waiting: 1, retryCommand: `machine admin distribute ${CANDIDATE.uuid}` });
   });
 
-  it('the structure of the daemon answer is what the page shows: a headline, a tone, the machines, how many wait in the inbox; the raw text is kept for the Details, without repeated lines', async () => {
+  it('the structure of the daemon answer is what the page shows: the machines, how many wait in the inbox; the raw text is kept for the Details, without repeated lines', async () => {
     const answer = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] a\n[info] sealed\n', err: '[info] sealed\n' }, machines: [DELIVERED_SERVER, INBOX_LAPTOP], retry: `machine admin distribute ${CANDIDATE.uuid}` };
     const result = await signAndApprove(stubApi({ post: { '/approve-distribute': answer } }), context(), row(), PASSPHRASE, NOW, {});
-    expect(result.distribution).toMatchObject({ status: 'delivered', tone: 'success', waiting: 1, headline: 'Documents delivered to 1 machine, 1 waits in the relay inbox.', machines: [DELIVERED_SERVER, INBOX_LAPTOP] });
+    expect(result.distribution).toMatchObject({ status: 'delivered', waiting: 1, machines: [DELIVERED_SERVER, INBOX_LAPTOP] });
     expect(result.distribution.text).toBe('[ok] a\n[info] sealed');
   });
 
@@ -302,7 +303,7 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
     expect(result.distribution.status).toBe('failed');
     expect(result.distribution.text).toMatch(/unexpected answer.*update the machine module/s);
     expect(result.distribution.retryCommand).toBe(`machine admin distribute ${CANDIDATE.uuid}`);
-    expect(result.distribution.headline).not.toContain('machine admin distribute');
+    expect(outcomeOf(result.distribution, true).sentence).not.toContain('machine admin distribute');
   });
 
   describe('retryDelivery: the same documents again, no passphrase (UX review 4, e)', () => {
@@ -316,7 +317,7 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
     const before = api.sent.length;
     const again = await (result.retryDelivery as () => Promise<unknown>)();
     expect(api.sent.slice(before)).toEqual([{ method: 'POST', path: '/delivery-retry', body: { uuid: CANDIDATE.uuid } }]);
-    expect(again).toMatchObject({ status: 'delivered', tone: 'success', machines: [DELIVERED_SERVER, INBOX_LAPTOP], retryCommand: `machine admin distribute ${CANDIDATE.uuid}` });
+    expect(again).toMatchObject({ status: 'delivered', machines: [DELIVERED_SERVER, INBOX_LAPTOP], retryCommand: `machine admin distribute ${CANDIDATE.uuid}` });
   });
 
   it('a retry that still fails stays partial with the new report, and can be asked again', async () => {
@@ -377,7 +378,7 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
     const result = await signAndApprove(api, context({ others: [] }), self, PASSPHRASE, NOW, {});
     expect(api.sent.map((s) => `${s.method} ${s.path}`)).toEqual(['GET /admin-key', 'POST /candidacies/cand-1/approve']);
     expect((api.sent[1]?.body as { adminImport: unknown }).adminImport).toBeNull();
-    expect(result.distribution).toMatchObject({ status: 'none', tone: 'success', machines: [], waiting: 0, headline: 'No other machine to tell: this is the first machine of the network.' });
+    expect(result.distribution).toMatchObject({ status: 'none', machines: [], waiting: 0, said: 'No other machine to tell: this is the first machine of the network.' });
   });
 });
 

@@ -202,7 +202,7 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
           }}
         />
       )}
-      {selected !== null && <ApproveCandidacyDialog row={selected} api={api.current} onClose={close} onProgress={track} {...(steps === undefined ? {} : { steps })} />}
+      {selected !== null && <ApproveCandidacyDialog row={selected} api={api.current} onClose={close} onProgress={track} />}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
+import { outcomeOf } from './deliveryOutcome.js';
 import { loadRenameContext, previewRename, signAndRename, type RenameContext, type RenameRow } from './renameFlow.js';
 
 // Rename from the page without React: context (after the PIN), a live preview of the new name, then ONE unlock that signs the re-issued registration and the documents
@@ -125,7 +126,7 @@ describe('previewRename: what the dialog says before the passphrase', () => {
     expect((p as { message: string }).message).toMatch(/no letter or digit/);
   });
   it('the same name, a name taken, a lookalike and a local alias of another machine are refused with the fix', () => {
-    expect((previewRename(context(), 'laptop', NOW) as { message: string }).message).toMatch(/nothing to change/);
+    expect((previewRename(context(), 'laptop', NOW) as { message: string }).message).toMatch(/Nothing to change|nothing to change/i);
     expect((previewRename(context(), 'server', NOW) as { message: string }).message).toMatch(/already used by machine "server".*pick another name/);
     expect((previewRename(context(), 'ser-ver', NOW) as { message: string }).message).toMatch(/only by hyphens/);
     expect((previewRename(context({ aliases: { box: PEER.uuid } }), 'box', NOW) as { message: string }).message).toMatch(/local alias.*machine alias rm box/);
@@ -190,7 +191,7 @@ describe('signAndRename: one passphrase, one unlock, the key locked before the n
 
   it('delivered: the headline says the new name and how the others were told', async () => {
     const result = await signAndRename(stubApi({ post: answerOf({ machines: [DELIVERED] }) }), context(), 'box', PASSPHRASE, NOW);
-    expect(result.distribution).toMatchObject({ status: 'delivered', tone: 'success', machines: [DELIVERED], headline: '"laptop" is now "box". Documents delivered to 1 machine.' });
+    expect(result.distribution).toMatchObject({ status: 'delivered', machines: [DELIVERED], said: '"laptop" is now "box".' });
     expect(result.retryDelivery).toBeUndefined();
   });
 
@@ -200,17 +201,18 @@ describe('signAndRename: one passphrase, one unlock, the key locked before the n
     const base = stubApi({ post: first });
     const api = { ...base, post: async (path: string, body: unknown) => (path === '/delivery-retry' ? (sent.push({ path, body }), answerOf({ machines: [DELIVERED] })) : base.post(path, body)) };
     const result = await signAndRename(api, context(), 'box', PASSPHRASE, NOW);
-    expect(result.distribution).toMatchObject({ status: 'partial', tone: 'danger', retryCommand: RETRY });
+    expect(result.distribution).toMatchObject({ status: 'partial', retryCommand: RETRY });
+    expect(outcomeOf(result.distribution, true).tone).toBe('danger');
     expect(result.distribution.text).toContain('relay down');
-    expect(result.distribution.headline).not.toContain('machine admin rename');
-    const again = await (result.retryDelivery as () => Promise<{ status: string; headline: string }>)();
+    expect(outcomeOf(result.distribution, true).sentence).not.toContain('machine admin rename');
+    const again = await (result.retryDelivery as () => Promise<{ status: string }>)();
     expect(sent).toEqual([{ path: '/delivery-retry', body: { uuid: LAPTOP.uuid } }]);
     expect(again.status).toBe('delivered');
   });
 
   it('no machine to tell: the rename alone is the headline', async () => {
     const result = await signAndRename(stubApi({ post: answerOf({ machines: [], text: { out: '', err: '' } }) }), context({ others: [] }), 'box', PASSPHRASE, NOW);
-    expect(result.distribution).toMatchObject({ status: 'none', headline: '"laptop" is now "box".' });
+    expect(result.distribution).toMatchObject({ status: 'none', said: '"laptop" is now "box".' });
   });
 
   it('an answer without the list of machines is loud: the rename may be installed, the page says how to check and what to run', async () => {
@@ -233,7 +235,7 @@ describe('previewRename (UX review 5)', () => {
   });
   it('a refusal names the machine, never ends with a truncated uuid, and says the real command to remove an alias', () => {
     const msg = (p: ReturnType<typeof previewRename>): string => (p as { message: string }).message;
-    expect(msg(previewRename(context(), 'server', NOW))).toBe('the name "server" is already used by machine "server": pick another name, or rename that machine first');
+    expect(msg(previewRename(context(), 'server', NOW))).toBe('The name "server" is already used by machine "server": pick another name, or rename that machine first');
     const local = msg(previewRename(context({ aliases: { box: PEER.uuid } }), 'box', NOW));
     expect(local).toContain('a local alias of another machine "server"');
     expect(local).not.toMatch(/\([0-9a-f]{8}\)/);
@@ -242,5 +244,15 @@ describe('previewRename (UX review 5)', () => {
     const network = msg(previewRename(context({ networkAliases: { box: PEER.uuid } }), 'box', NOW));
     expect(network).toContain('a network alias of another machine "server"');
     expect(network).toContain('`machine admin alias rm box`');
+  });
+});
+
+// Browser review (UX review 7): a refusal shown under the field starts with a capital, whatever the core's own sentence starts with.
+describe('previewRename: a refusal starts with a capital letter', () => {
+  it.each(['server', 'ser-ver', '---'])('%s', (typed) => {
+    const p = previewRename(context(), typed, NOW) as { ok: boolean; message: string };
+    expect(p.ok).toBe(false);
+    expect(p.message.charAt(0)).toBe(p.message.charAt(0).toUpperCase());
+    expect(p.message.charAt(0)).toMatch(/[A-Z]/);
   });
 });

@@ -150,25 +150,83 @@ describe('askEveryTime: no unlock window (approve from the page)', () => {
   });
 });
 
-describe('the aside and the busy label of the signing dialog', () => {
-  it('an aside (the timeline of the approval) is shown INSIDE the dialog, before the content, so it stays visible while the dialog is open', () => {
-    render(<ConfirmSignModal {...base} aside={<ol aria-label="Progress"><li>step</li></ol>} />);
-    const dialog = screen.getByRole('dialog');
-    const aside = screen.getByLabelText('Progress');
-    expect(dialog).toContainElement(aside);
-    expect(aside.compareDocumentPosition(screen.getByText('desktop')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('no aside: the dialog has no side column', () => {
+describe('the busy state of the signing dialog (admin-ui.md, "Approve flow UX fixes")', () => {
+  it('has no side column: the progress of an approval is the timeline of the page, never a second one in the dialog', () => {
     render(<ConfirmSignModal {...base} />);
     expect(screen.getByRole('dialog').querySelector('[data-part="aside"]')).toBeNull();
   });
 
-  it('the busy button says what is happening (default "Signing...")', () => {
-    const { rerender } = render(<ConfirmSignModal {...base} busy />);
-    expect(screen.getByRole('button', { name: 'Signing...' })).toBeDisabled();
-    rerender(<ConfirmSignModal {...base} busy busyLabel="Telling the other machines..." />);
-    expect(screen.getByRole('button', { name: 'Telling the other machines...' })).toBeDisabled();
+  it('while busy the passphrase field is not shown, a short status line says what happens, and the buttons are off', () => {
+    const { rerender } = render(<ConfirmSignModal {...base} />);
+    expect(screen.getByLabelText('Admin passphrase')).toBeVisible();
+    rerender(<ConfirmSignModal {...base} busy />);
+    expect(screen.getByLabelText('Admin passphrase')).not.toBeVisible();
+    expect(screen.getByRole('status', { name: 'Signing...' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    rerender(<ConfirmSignModal {...base} busy busyLabel="Sending the documents..." />);
+    expect(screen.getByRole('status', { name: 'Sending the documents...' })).toBeInTheDocument();
+  });
+
+  it('the confirm button keeps its own label while busy (same width, no long sentence in it)', () => {
+    const { rerender } = render(<ConfirmSignModal {...base} busy busyLabel="Signing and telling the other machines..." />);
+    expect(screen.getByRole('button', { name: 'Sign and allow' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Signing/ })).toBeNull();
+    rerender(<ConfirmSignModal {...base} />);
+    expect(screen.getByRole('button', { name: 'Sign and allow' })).toBeEnabled();
+  });
+
+  // Browser review (UX review 7): replacing the form by one line shrank the dialog and moved the footer buttons up by 85 px; the body keeps the height the form had.
+  it('while busy the body keeps the height the form had, so the footer buttons do not jump', () => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 180 });
+    try {
+      const { rerender } = render(<ConfirmSignModal {...base} />);
+      expect(screen.getByTestId('sign-body').style.minHeight).toBe('');
+      rerender(<ConfirmSignModal {...base} busy />);
+      expect(screen.getByTestId('sign-body').style.minHeight).toBe('180px');
+      rerender(<ConfirmSignModal {...base} />);
+      expect(screen.getByTestId('sign-body').style.minHeight).toBe('');
+    } finally {
+      if (original !== undefined) {
+        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', original);
+      } else {
+        delete (HTMLElement.prototype as unknown as Record<string, unknown>)['offsetHeight'];
+      }
+    }
+  });
+
+  it('the passphrase field is in the form from the first render and ONE click on the confirm button signs: no intermediate step', async () => {
+    const onConfirm = vi.fn();
+    render(<ConfirmSignModal {...base} onConfirm={onConfirm} />);
+    await userEvent.type(screen.getByLabelText('Admin passphrase'), 'secret words');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect((onConfirm.mock.calls[0]?.[0] as () => string | null)()).toBe('secret words');
+  });
+
+  it('while busy the field and the children stay MOUNTED, only hidden (the caller took the passphrase already and the focus effect refocuses the field after an error)', () => {
+    const { rerender } = render(<ConfirmSignModal {...base}><p>extra control</p></ConfirmSignModal>);
+    rerender(<ConfirmSignModal {...base} busy><p>extra control</p></ConfirmSignModal>);
+    const field = screen.getByLabelText('Admin passphrase');
+    expect(field.closest('[hidden]')).not.toBeNull();
+    expect(screen.getByText('extra control').closest('[hidden]')).not.toBeNull();
+    expect(screen.getByText('extra control')).not.toBeVisible();
+    // Exactly ONE status line, with the spinner: no second sentence anywhere.
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+  });
+
+  it('confirmDisabled switches the confirm button off (a value that cannot be signed), the form stays', () => {
+    render(<ConfirmSignModal {...base} confirmDisabled />);
+    expect(screen.getByRole('button', { name: 'Sign and allow' })).toBeDisabled();
+    expect(screen.getByLabelText('Admin passphrase')).toBeVisible();
+  });
+
+  it('cancelLabel renames the secondary button (a form that only closes, like the aliases, says Close); it defaults to Cancel', () => {
+    const { rerender } = render(<ConfirmSignModal {...base} />);
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    rerender(<ConfirmSignModal {...base} cancelLabel="Close" />);
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 });
 
@@ -202,11 +260,25 @@ describe('the standard dialog of the design system hosts the signing form', () =
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
   });
 
-  it('the footer submit button submits the form: Enter in the passphrase field confirms', async () => {
+  // The buttons sit in the footer bar of the Dialog (themed divider), outside the form: the HTML `form` attribute ties the submit button to it, which is what makes Enter in the
+  // passphrase field sign in a browser (jsdom's implicit submission ignores a button outside the form: Enter was checked in the real browser, see admin-ui.md UX review 7).
+  it('the submit button of the footer bar belongs to the form of the passphrase field, and a click on it confirms', async () => {
     const onConfirm = vi.fn();
     render(<ConfirmSignModal {...base} onConfirm={onConfirm} />);
-    await userEvent.type(screen.getByLabelText('Admin passphrase'), 'secret words{Enter}');
+    const submit = screen.getByRole('button', { name: base.confirmLabel });
+    const field = screen.getByLabelText('Admin passphrase');
+    expect(submit).toHaveAttribute('type', 'submit');
+    expect((submit as HTMLButtonElement).form).not.toBeNull();
+    expect((submit as HTMLButtonElement).form).toBe(field.closest('form'));
+    await userEvent.type(field, 'secret words');
+    await userEvent.click(submit);
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('the footer divider is the one of the Dialog bar (a themed border colour), not a bare border-t', () => {
+    render(<ConfirmSignModal {...base} />);
+    const bar = screen.getByRole('button', { name: 'Cancel' }).parentElement as HTMLElement;
+    expect(bar.className).toContain('border-border');
   });
 });
 

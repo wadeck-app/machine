@@ -1,26 +1,28 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ButtonAction, Collapsible, FieldReadOnly, FieldSelect, FieldText, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { MAX_ALIASES } from '@wadeck-app/machine-webcrypto';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ButtonAction, FieldText, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { loadAliasesContext, previewAliasChange, signAndChangeAlias, type AliasChange, type AliasesContext, type AliasesResult, type AliasPreview } from '../lib/aliasesFlow.js';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
+import { outcomeOf } from '../lib/deliveryOutcome.js';
+import { NAME_RULE } from '../lib/renameFlow.js';
 import { CommandNotice } from './CommandNotice.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
-import { DeliveryList } from './DeliveryList.js';
+import { OutcomeDialog } from './OutcomeDialog.js';
 
-// The network aliases (decision 116; admin-ui.md, "Rename and aliases from the page"): the admin-signed labels that mean the same machine on every machine of the network.
-// One dialog: the list (what is in force), an add form, a Remove per alias. EACH change is its own signature: a confirmation names it, the admin passphrase is asked now
-// (`askEveryTime`), taken once, and used for one unlock that signs the whole new list and the documents; it is never kept or sent. The plan the CLI makes is run on the
-// context first, so a refused alias is said under the field BEFORE the passphrase is asked. An alias is a label for a human, never a right.
+// The network aliases of ONE machine (decision 116; admin-ui.md, "Rename and aliases from the page"): the admin-signed labels that mean the same machine on every machine of
+// the network. One form: the aliases the machine has, one alias field, the passphrase, [Close] [Save alias]. EACH change is its own signature, in the same dialog: the admin
+// passphrase is asked now (`askEveryTime`), taken once, and used for one unlock that signs the whole new list and the documents; it is never kept or sent. Removing one opens
+// a small dialog that holds its own passphrase field. The plan the CLI makes is run on the context first, so a refused alias is said under the field and Save is off. An alias
+// is a label for a human, never a right.
 
 type Phase =
   | { kind: 'loading' }
   | { kind: 'refused'; message: string }
-  | { kind: 'list'; context: AliasesContext; hint: string | undefined }
-  | { kind: 'confirm'; context: AliasesContext; hint: string | undefined; change: AliasChange; preview: Extract<AliasPreview, { ok: true }>; busy: boolean }
-  | { kind: 'done'; context: AliasesContext; hint: string | undefined; result: AliasesResult };
+  | { kind: 'form'; context: AliasesContext; hint: string | undefined }
+  | { kind: 'remove'; context: AliasesContext; hint: string | undefined; change: AliasChange; preview: Extract<AliasPreview, { ok: true }> }
+  | { kind: 'done'; result: AliasesResult };
 
 export interface AliasesDialogProps {
-  /** The machine of the row that opened the dialog: it is the preselected target of a new alias. */
+  /** The machine of the row that opened the dialog: the aliases listed and added are its own. */
   row: { uuid: string; name: string };
   api: AllowApi;
   onClose: () => void;
@@ -28,43 +30,90 @@ export interface AliasesDialogProps {
   onChanged: () => void;
 }
 
-const short = (uuid: string): string => uuid.slice(0, 8);
-
 export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [alias, setAlias] = useState('');
-  const [target, setTarget] = useState(row.uuid);
-  const [addError, setAddError] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  // The signature is made: the form is replaced by one status line ("Signing...", then "Sending the documents...").
+  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   const mounted = useRef(true);
-
-  // The context is read after the PIN, the hint of the key right after it (a damaged key file stops here, with its fix). Used at the start and after a change.
-  const load = async (): Promise<void> => {
-    setPhase({ kind: 'loading' });
-    try {
-      const context = await loadAliasesContext(api);
-      const hint = await readAdminKeyHint(api);
-      if (mounted.current) {
-        setPhase({ kind: 'list', context, hint });
-      }
-    } catch (e) {
-      if (mounted.current) {
-        setPhase({ kind: 'refused', message: (e as Error).message });
-      }
-    }
-  };
+  const field = useRef<HTMLInputElement>(null);
+  const focused = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
-    void load();
+    (async () => {
+      try {
+        const context = await loadAliasesContext(api);
+        // The hint of the key is stored in clear: read it now, so it is on screen before the passphrase is typed (a damaged key file stops here, with its fix).
+        const hint = await readAdminKeyHint(api);
+        if (mounted.current) {
+          setPhase({ kind: 'form', context, hint });
+        }
+      } catch (e) {
+        if (mounted.current) {
+          setPhase({ kind: 'refused', message: (e as Error).message });
+        }
+      }
+    })();
     return () => {
       mounted.current = false;
     };
-    // The dialog is mounted for one row: `load` reads only `api`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
 
-  const title = 'Network aliases';
+  useEffect(() => {
+    if (phase.kind === 'form' && !focused.current) {
+      focused.current = true;
+      field.current?.focus();
+    }
+  }, [phase.kind]);
+
+  const context = phase.kind === 'form' ? phase.context : undefined;
+  const typed = alias.trim();
+  const preview = useMemo(() => (context === undefined || typed === '' ? undefined : previewAliasChange(context, { action: 'set', alias: typed, uuid: row.uuid })), [context, typed, row.uuid]);
+
+  const title = `Aliases of ${row.name}`;
+  const nameOf = (ctx: AliasesContext, uuid: string): string => ctx.machines.find((m) => m.uuid === uuid)?.name ?? uuid.slice(0, 8);
+
+  const sign = (ctx: AliasesContext, change: AliasChange, back: Phase, take: () => string | null) => {
+    // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.
+    let passphrase = take();
+    if (passphrase === null) {
+      setError('The admin passphrase is asked at every change: type it. Nothing was signed.');
+      return;
+    }
+    setError(null);
+    setSending(false);
+    setBusy(true);
+    signAndChangeAlias(api, ctx, change, passphrase, Math.floor(Date.now() / 1000), {
+      onSigned: () => {
+        if (mounted.current) {
+          setSending(true);
+        }
+      },
+    }).then(
+      (result) => {
+        passphrase = '';
+        // The daemon kept the list: the page list catches up now, behind the dialog.
+        onChanged();
+        if (mounted.current) {
+          // The alias that was just saved must not stay typed.
+          setAlias('');
+          setBusy(false);
+          setPhase({ kind: 'done', result });
+        }
+      },
+      (e: unknown) => {
+        passphrase = '';
+        if (mounted.current) {
+          setError((e as Error).message);
+          setBusy(false);
+          setPhase(back);
+        }
+      },
+    );
+  };
 
   if (phase.kind === 'loading') {
     return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" onConfirm={() => undefined} onCancel={onClose} notes={['Reading the network aliases...']} />;
@@ -72,8 +121,6 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
   if (phase.kind === 'refused') {
     return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={phase.message} onConfirm={() => undefined} onCancel={onClose} />;
   }
-
-  const nameOf = (context: AliasesContext, uuid: string): string => context.machines.find((m) => m.uuid === uuid)?.name ?? short(uuid);
 
   if (phase.kind === 'done') {
     const { result } = phase;
@@ -85,184 +132,128 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
         : async () => {
             const next = await retryDelivery();
             if (mounted.current) {
-              setPhase({ ...phase, result: { ...result, distribution: next } });
+              setPhase({ kind: 'done', result: { ...result, distribution: next } });
             }
           };
     return (
-      <ConfirmSignModal title={`Network alias ${result.alias} ${result.action === 'set' ? 'set' : 'removed'}`} details={[]} warning="" needsPassphrase={false} confirmLabel="" onConfirm={() => undefined} onCancel={onClose}>
-        <CommandNotice label={distribution.headline} variant={distribution.tone} />
-        <DeliveryList machines={distribution.machines} text={distribution.text} {...(distribution.status === 'partial' ? { retryCommand: distribution.retryCommand } : {})} {...(onRetry === undefined ? {} : { onRetry })} />
-        <div>
-          <ButtonAction label="Back to the aliases" variant="secondary" size="sm" onClick={() => void load()} />
-        </div>
-      </ConfirmSignModal>
+      <OutcomeDialog
+        title={`Network alias ${result.alias} ${result.action === 'set' ? 'set' : 'removed'}`}
+        outcome={outcomeOf(distribution, onRetry !== undefined)}
+        text={distribution.text}
+        retryCommand={distribution.retryCommand}
+        {...(onRetry === undefined ? {} : { onRetry })}
+        onClose={onClose}
+      />
     );
   }
 
-  if (phase.kind === 'confirm') {
-    const { context, hint, change, preview } = phase;
-    const told = context.recipients.map((r) => r.body.name);
-    const pointsTo = change.action === 'set' ? nameOf(context, change.uuid) : nameOf(context, context.current?.body.entries.find((e) => e.alias === preview.alias)?.uuid ?? '');
-    const confirm = (take: () => string | null) => {
-      // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.
-      let passphrase = take();
-      if (passphrase === null) {
-        setError('The admin passphrase is asked at every change: type it. Nothing was signed.');
-        return;
-      }
-      setError(null);
-      setPhase({ ...phase, busy: true });
-      signAndChangeAlias(api, context, change, passphrase, Math.floor(Date.now() / 1000)).then(
-        (result) => {
-          passphrase = '';
-          // The daemon kept the list: the page list catches up now, behind the dialog.
-          onChanged();
-          if (mounted.current) {
-            // The alias that was just added must not stay typed: the next Add would send the same one again.
-            if (change.action === 'set') {
-              setAlias('');
-            }
-            setPhase({ kind: 'done', context, hint, result });
-          }
-        },
-        (e: unknown) => {
-          passphrase = '';
-          if (mounted.current) {
-            setError((e as Error).message);
-            setPhase({ ...phase, busy: false });
-          }
-        },
-      );
-    };
+  if (phase.kind === 'remove') {
+    const { context: ctx, hint, change, preview: removal } = phase;
+    const told = ctx.recipients.map((r) => r.body.name);
+    const pointsTo = nameOf(ctx, ctx.current?.body.entries.find((e) => e.alias === removal.alias)?.uuid ?? '');
     return (
       <ConfirmSignModal
-        title={`${change.action === 'set' ? 'Set' : 'Remove'} alias ${preview.alias}?`}
+        title={`Remove alias ${removal.alias}?`}
         details={[]}
         warning=""
-        confirmLabel={change.action === 'set' ? 'Sign and add' : 'Sign and remove'}
-        busy={phase.busy}
-        busyLabel="Signing and telling the other machines..."
+        confirmLabel="Sign and remove"
+        busy={busy}
+        busyLabel={sending ? 'Sending the documents...' : 'Signing...'}
         error={error}
         hint={hint ?? null}
         askEveryTime
-        onConfirm={confirm}
+        onConfirm={(take) => sign(ctx, change, phase, take)}
         onCancel={() => {
           setError(null);
-          setPhase({ kind: 'list', context, hint });
+          setPhase({ kind: 'form', context: ctx, hint });
         }}
       >
-        {/* Each message stays under 140 characters (the Notice of dsl-ui offers "Show more" above that, even when it hides nothing): who is told is a line of its own. */}
-        <Notice variant="default" label={change.action === 'set' ? `On every machine of the network, "${preview.alias}" will mean ${pointsTo}.` : `"${preview.alias}" (${pointsTo}) will no longer be a network alias.`} />
-        <Text size="sm" tone="muted" text={told.length === 0 ? 'There is no other machine to tell.' : `${told.join(', ')} will be told.`} />
-        {/* Only the conflicts of THIS alias (previewAliasChange): the command is monospace under its sentence. */}
-        {preview.conflicts.map((c) => (
-          <CommandNotice key={c.alias} variant="warning" label={`"${c.alias}" is also a local alias of ${nameOf(context, c.local)}: the local alias wins on this machine. Remove it with \`machine alias rm ${c.alias}\` to follow the network alias.`} />
-        ))}
-        <Collapsible title="Details">
-          <VerticalStack gap="gap-2">
-            {[
-              { label: 'Alias', value: preview.alias },
-              { label: 'Points to', value: pointsTo },
-              { label: 'After', value: `${preview.entries.length} network ${preview.entries.length === 1 ? 'alias' : 'aliases'}, signed as one list and sent to every other trusted machine as a sealed document` },
-              { label: 'Told', value: told.length === 0 ? 'nobody' : told.join(', ') },
-            ].map((r) => (
-              <FieldReadOnly key={r.label} label={r.label} value={r.value} mono wrap="words" />
-            ))}
-          </VerticalStack>
-        </Collapsible>
+        <Text size="sm" text={`"${removal.alias}" will no longer mean ${pointsTo} on any machine${told.length === 0 ? '.' : `: ${told.join(', ')} will be told.`}`} />
       </ConfirmSignModal>
     );
   }
 
-  const { context, hint } = phase;
-  const entries = context.current?.body.entries ?? [];
-  const network = Object.fromEntries(entries.map((e) => [e.alias, e.uuid]));
-  const standing = Object.entries(context.localAliases).filter(([a, u]) => network[a] !== undefined && network[a].toLowerCase() !== u.toLowerCase());
-  const full = entries.length >= MAX_ALIASES;
-  const options = context.machines.map((m) => ({ value: m.uuid, label: m.uuid === context.adminMachine.uuid ? `${m.name} (this machine)` : m.name }));
+  const { context: ctx, hint } = phase;
+  const entries = (ctx.current?.body.entries ?? []).filter((e) => e.uuid === row.uuid);
+  // Something typed that cannot be saved: the reason is under the field and Save is off.
+  const problem = preview === undefined ? undefined : !preview.ok ? `${preview.message}.` : !preview.changed ? `"${preview.alias}" already points to ${row.name}: nothing to change.` : undefined;
+  const savable = preview?.ok === true && preview.changed;
+  const conflicts = preview?.ok === true && preview.changed ? preview.conflicts : [];
 
-  const add = (): void => {
-    const change: AliasChange = { action: 'set', alias: alias.trim(), uuid: target };
-    if (change.alias === '') {
-      setAddError('Type the alias first (letters, digits and hyphens, for example: box). Nothing was signed.');
+  const save = (take: () => string | null): void => {
+    if (preview?.ok !== true || !preview.changed) {
       return;
     }
-    const preview = previewAliasChange(context, change);
-    if (!preview.ok) {
-      setAddError(`${preview.message}. Nothing was signed.`);
-      return;
-    }
-    if (!preview.changed) {
-      setAddError(`"${preview.alias}" already points to ${nameOf(context, target)}: nothing to change.`);
-      return;
-    }
-    setAddError(undefined);
-    setError(null);
-    setPhase({ kind: 'confirm', context, hint, change, preview, busy: false });
+    sign(ctx, { action: 'set', alias: typed, uuid: row.uuid }, phase, take);
   };
 
   const remove = (aliasName: string): void => {
     const change: AliasChange = { action: 'rm', alias: aliasName };
-    const preview = previewAliasChange(context, change);
-    if (!preview.ok) {
-      setAddError(`${preview.message}. Nothing was signed.`);
+    const planned = previewAliasChange(ctx, change);
+    if (!planned.ok) {
+      setError(`${planned.message}. Nothing was signed.`);
       return;
     }
-    setAddError(undefined);
     setError(null);
-    setPhase({ kind: 'confirm', context, hint, change, preview, busy: false });
+    setPhase({ kind: 'remove', context: ctx, hint, change, preview: planned });
   };
 
   return (
-    <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" onConfirm={() => undefined} onCancel={onClose}>
+    <ConfirmSignModal
+      title={title}
+      details={[]}
+      warning=""
+      confirmLabel="Save alias"
+      cancelLabel="Close"
+      confirmDisabled={!savable}
+      busy={busy}
+      busyLabel={sending ? 'Sending the documents...' : 'Signing...'}
+      error={error}
+      hint={hint ?? null}
+      askEveryTime
+      autoFocusCancel={false}
+      onConfirm={save}
+      onCancel={onClose}
+    >
       {/* Plain text, not a Notice: it is a help line, and a Notice of this length offers a "Show more" that hides nothing. */}
-      <Text size="sm" tone="muted" text="A network alias is a label every machine reads the same way (box means the same machine everywhere). It is never a right: it only decides which machine a name means. Each change is its own signature." />
-      {standing.map(([a, u]) => (
-        <CommandNotice key={a} variant="warning" label={`"${a}" is a network alias of ${nameOf(context, network[a] as string)} and a local alias of ${nameOf(context, u)}: the local alias wins on this machine. Remove it with \`machine alias rm ${a}\` to follow the network alias.`} />
-      ))}
-      <VerticalStack gap="gap-2">
-        <Text size="sm" tone="muted" text={`${entries.length} of the ${MAX_ALIASES} aliases the network can hold`} />
-        {entries.length === 0 ? (
-          <Text text="No network alias yet: add one below." />
-        ) : (
-          <ul aria-label="Network aliases" className="flex list-none flex-col gap-2 p-0 text-sm">
-            {entries.map((e) => (
-              <li key={e.alias} className="flex items-center justify-between gap-3">
-                <span className="min-w-0 flex-1">
-                  <Text mono text={e.alias} /> points to <Text mono text={nameOf(context, e.uuid)} /> <Text tone="muted" mono text={`(${short(e.uuid)})`} />
-                </span>
-                <span className="shrink-0">
-                  <ButtonAction label="Remove" ariaLabel={`Remove alias ${e.alias}`} variant="danger-outline" size="xs" onClick={() => remove(e.alias)} />
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </VerticalStack>
-      {full ? (
-        <Notice variant="warning" label={`There are already ${MAX_ALIASES} network aliases, the limit: remove one before adding another.`} />
+      <Text size="sm" text={`A network alias means ${row.name} on every machine of the network. It is never a right: it only decides which machine a name means.`} />
+      {entries.length === 0 ? (
+        <Text size="sm" tone="muted" text="No network alias yet: add one below." />
       ) : (
-        <VerticalStack gap="gap-2">
-          <FieldText
-            label="Alias"
-            description="Letters, digits and hyphens, for example: box. An alias that is not valid as typed is made valid."
-            name="machine-network-alias"
-            autoComplete="off"
-            maxLength={64}
-            value={alias}
-            onChange={(v) => {
-              setAlias(v);
-              setAddError(undefined);
-            }}
-            {...(addError === undefined ? {} : { error: addError })}
-          />
-          <FieldSelect label="Points to" value={target} onChange={setTarget} options={options} />
-          <div>
-            <ButtonAction label="Add alias" variant="primary" size="sm" onClick={add} />
-          </div>
-        </VerticalStack>
+        <ul aria-label={`Aliases of ${row.name}`} className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+          {entries.map((e) => (
+            <li key={e.alias} className="flex items-center justify-between gap-3">
+              <span className="min-w-0 flex-1">
+                <Text mono text={e.alias} />
+              </span>
+              <span className="shrink-0">
+                <ButtonAction label="Remove" ariaLabel={`Remove alias ${e.alias}`} variant="danger-outline" size="xs" onClick={() => remove(e.alias)} />
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
-      {full && addError !== undefined && <Notice variant="danger" label={addError} />}
+      <VerticalStack gap="gap-2">
+        <FieldText
+          ref={field}
+          label="Alias"
+          description={NAME_RULE}
+          name="machine-network-alias"
+          autoComplete="off"
+          maxLength={64}
+          value={alias}
+          onChange={(v) => {
+            setAlias(v);
+            setError(null);
+          }}
+          {...(problem === undefined ? {} : { error: problem })}
+        />
+        {preview?.ok === true && preview.changed && <Text size="sm" text={`Will be saved as: ${preview.alias}${typed === preview.alias ? '' : ` (you typed "${typed}")`}`} />}
+        {/* Only the conflicts of THIS alias (previewAliasChange): the command is monospace under its sentence. */}
+        {conflicts.map((c) => (
+          <CommandNotice key={c.alias} variant="warning" label={`"${c.alias}" is also a local alias of ${nameOf(ctx, c.local)}: the local alias wins on this machine. Remove it with \`machine alias rm ${c.alias}\` to follow the network alias.`} />
+        ))}
+      </VerticalStack>
     </ConfirmSignModal>
   );
 }

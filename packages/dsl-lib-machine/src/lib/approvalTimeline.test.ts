@@ -43,7 +43,7 @@ describe('overlayApproval', () => {
     const out = overlayApproval(server(), progress({ signed: true, approved: true, delivery: 'delivered', waiting: 1 }));
     const step = out.find((s) => s.id === 'distributed');
     expect(step?.status).toBe('done');
-    expect(step?.description).toBe('1 waiting in the relay inbox: it installs them when it is back.');
+    expect(step?.description).toBe('1 waiting in the relay inbox: it installs them at its next check.');
   });
 
   it('nobody waiting: the distributed step has no extra line', () => {
