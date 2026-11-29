@@ -19,7 +19,13 @@ const NOTHING_TO_DO = /^nothing to do.?$/i;
  * (the terminal is for when the daemon holds nothing to send again), so the two never contradict each other (UX review 5).
  */
 const SAID_BELOW = 'the terminal command (under "Run it in a terminal instead")';
-const SAID_BELOW_WITH_RETRY = 'Retry delivery (or, only if Retry delivery says nothing is kept, the terminal command under "Run it in a terminal instead")';
+const SAID_BELOW_WITH_RETRY = 'Retry delivery (or, if it says nothing is kept, the terminal command under "Run it in a terminal instead")';
+
+/** The reason is a part of the line only when it says more than the badge ("Waiting in the relay inbox" and "waiting in the relay inbox" side by side said it twice: UX review 6, 8). */
+function addsToBadge(reason: string, label: string): boolean {
+  const r = reason.trim().toLowerCase();
+  return r !== '' && !label.toLowerCase().includes(r);
+}
 
 /** A next action is a line only when it says something: not the bare "nothing to do", not a command the headline already gave. */
 function shownNext(next: string, said: string | undefined): boolean {
@@ -50,6 +56,10 @@ export interface DeliveryListProps {
    */
   onRetry?: () => Promise<void>;
 }
+
+/** Two short sentences beside the button (UX review 6, 6): what it does, and when the terminal command below is the way. Without a command there is no "below". */
+const RETRY_HELP = 'Retry delivery sends the documents again.';
+const RETRY_HELP_WITH_COMMAND = `${RETRY_HELP} If it says the daemon holds nothing to send (it restarted), run the command below.`;
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -98,7 +108,7 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
               <span className="flex flex-wrap items-center gap-2">
                 <Badge label={STATE_LABEL[m.state]} variant={STATE_VARIANT[m.state]} tone="subtle" size="sm" />
                 <Text mono text={m.name} />
-                <Text tone="muted" text={m.reason} />
+                {addsToBadge(m.reason, STATE_LABEL[m.state]) && <Text tone="muted" text={m.reason} />}
               </span>
               {shownNext(m.next, said ?? retryCommand) && (
                 <span>
@@ -112,7 +122,7 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
       {onRetry !== undefined && (
         <HorizontalStack gap="gap-2" align="items-center" wrap>
           <ButtonAction label="Retry delivery" variant="primary" size="sm" loading={retrying} disabled={retrying} onClick={() => void retry()} />
-          <Text tone="muted" size="sm" text="Sends the documents again. No passphrase needed: nothing is signed again." />
+          <Text tone="muted" size="sm" text={retryCommand !== undefined && retryCommand !== '' ? RETRY_HELP_WITH_COMMAND : RETRY_HELP} />
         </HorizontalStack>
       )}
       {problem !== undefined && <Notice variant="danger" label={problem} />}
@@ -127,7 +137,7 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
               text={
                 onRetry === undefined
                   ? 'On this machine, in a terminal (it asks the admin passphrase; safe to run again):'
-                  : 'Only when Retry delivery says the daemon holds nothing to send again (it restarted since): on this machine, in a terminal (it asks the admin passphrase; safe to run again):'
+                  : 'On this machine, in a terminal. It asks the admin passphrase and is safe to run again:'
               }
             />
             {/* `break-words`: the command breaks only when it is longer than the line (a long uuid), never because it could. */}

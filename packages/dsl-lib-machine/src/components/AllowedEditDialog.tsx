@@ -205,7 +205,7 @@ export function AllowedEditDialog({ machine, rows, action, api, saferMode, onClo
           ? `${rows.length === 1 ? 'This command stops' : 'These commands stop'} being allowed on ${name}: peers that run ${rows.length === 1 ? 'it' : 'them'} are refused (or held for your answer) from then on. A deletion only restricts, and only the admin passphrase can sign it.`
           : `This changes how long ${rows.length === 1 ? 'this command is' : 'these commands are'} allowed on ${name} for every peer that may run ${rows.length === 1 ? 'it' : 'them'}${words === null ? '' : `: ${words}`}. Only the admin passphrase can sign it.`
       }
-      confirmLabel={action === 'delete' ? 'Delete and sign' : 'Change lifetime and sign'}
+      confirmLabel={action === 'delete' ? 'Sign and delete' : 'Sign and change lifetime'}
       busy={busy}
       error={error}
       hint={phase.hint ?? null}

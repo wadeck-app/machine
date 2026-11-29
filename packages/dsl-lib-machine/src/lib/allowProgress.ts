@@ -1,7 +1,7 @@
 import type { AllowResult } from './allowFlow.js';
 import { deliverySummary, type DeliverySummary } from './deliverySummary.js';
 
-// The progress after "Allow and sign" (decision 86), without React. Every step is driven by a REAL event, never by the clock:
+// The progress after "Sign and allow" (decision 86), without React. Every step is driven by a REAL event, never by the clock:
 //   1. Signed                 the signature is made in this page.
 //   2. Delivered directly / Stored on the relay / Installed here     the answer of the daemon about the delivery (what path was used and why).
 //   3. <machine> installs the policy     done at once when the target acknowledged the installation (direct delivery), else waiting.
@@ -44,7 +44,7 @@ export interface ProgressRecord {
   machineName: string;
   /** A caller waits for the request (steps 3 and 4 follow the hold); false: the request was only listed as refused, nobody waits. */
   held: boolean;
-  /** Epoch milliseconds of the click on "Allow and sign". */
+  /** Epoch milliseconds of the click on "Sign and allow". */
   startedAt: number;
   signed: boolean;
   /** What the signature covers, when the Allow came from a card that knows it (the one-click Allow). */

@@ -17,16 +17,16 @@ import type { DistributeAnswer, ErrorBody, SignedRegistrationWire } from '../../
 // Builds the SEEDS (the initial states of the Candidacies mock) from deterministic FAKE material, and runs the REAL backend routes against a fake relay and a fake
 // daemon so the seeds can be compared with what the backend really answers. Nothing here is a real key, uuid, address or token of any network:
 //  - keys come from the seed bytes below (a key made of one repeated byte is obviously not random), the private halves are never written to a seed;
-//  - uuids are 00000000-0000-4000-8000-00000000000N; addresses are in the documentation ranges 192.0.2.0/24 and 198.51.100.0/24.
+//  - uuids are 11111111-1111-4111-8111-111111111111 and so on for 2 and 3 (each machine has its own first eight characters, which the core uses to name a machine); addresses are in the documentation ranges 192.0.2.0/24 and 198.51.100.0/24.
 
 /** 2026-11-28T10:00:00Z. The mock moves every date with `rebase`. */
 export const NOW = Date.UTC(2026, 10, 28, 10, 0, 0) / 1000;
 export const FIXTURE_CONFIG_DIR = '/home/user/.config/machine';
 
 export const UUID = {
-  midgard2: '00000000-0000-4000-8000-000000000001',
-  thinkcentre: '00000000-0000-4000-8000-000000000002',
-  macM2: '00000000-0000-4000-8000-000000000003',
+  midgard2: '11111111-1111-4111-8111-111111111111',
+  thinkcentre: '22222222-2222-4222-8222-222222222222',
+  macM2: '33333333-3333-4333-8333-333333333333',
 } as const;
 
 const PKCS8_ED25519_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');

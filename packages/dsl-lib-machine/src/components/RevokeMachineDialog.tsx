@@ -118,7 +118,8 @@ export function RevokeMachineDialog({ row, api, onClose, onRevoked }: RevokeMach
       title={title}
       details={[]}
       warning=""
-      confirmLabel="Revoke and sign"
+      confirmLabel="Sign and revoke"
+      confirmVariant="danger"
       busy={phase.kind === 'signing'}
       busyLabel="Signing and telling the other machines..."
       error={error}

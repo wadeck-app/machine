@@ -186,7 +186,7 @@ export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', 
       ]}
       notes={notes}
       warning={renewal !== undefined ? renewalWarningText(machine.name, renewal.entry, words ?? 'for the lifetime you enter') : warningText(machine.name, row.peerText, words ?? 'for the lifetime you enter')}
-      confirmLabel="Allow and sign"
+      confirmLabel="Sign and allow"
       busy={phase.kind === 'signing'}
       error={error}
       hint={hint ?? null}

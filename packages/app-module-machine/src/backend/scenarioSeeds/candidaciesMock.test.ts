@@ -24,7 +24,7 @@ const call = (routes: MockRoutes, key: string, params: Record<string, string> = 
 const list = (routes: MockRoutes): CandidaciesAnswer => call(routes, 'GET /candidacies').body as CandidaciesAnswer;
 const approveBody = (c: RelayCandidacy): ApproveRequest => ({
   approval: { v: 2, random: c.random, sealed: 'c2VhbGVk' },
-  adminImport: { registration: { body: { uuid: c.uuid }, signature: 'x' }, sealedPairSecret: 'c2VhbGVk', adminUuid: '00000000-0000-4000-8000-000000000001', candidateUuid: c.uuid, random: c.random },
+  adminImport: { registration: { body: { uuid: c.uuid }, signature: 'x' }, sealedPairSecret: 'c2VhbGVk', adminUuid: '11111111-1111-4111-8111-111111111111', candidateUuid: c.uuid, random: c.random },
 });
 const first = (name: string): RelayCandidacy => seed(name).candidacies[0] as RelayCandidacy;
 

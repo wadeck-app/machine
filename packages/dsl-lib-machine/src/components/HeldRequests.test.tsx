@@ -356,7 +356,7 @@ describe('Allow', () => {
     expect(within(dialog).getByText('allowed once')).toBeInTheDocument();
     expect(dialog).toHaveTextContent(/for ONE call/);
     await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
     await posted();
     const post = calls.find((c) => c.url === 'POST /api/modules/machine/allow');
     const policy = (post?.body as { policy: SignedPolicy }).policy;
@@ -385,14 +385,14 @@ describe('Allow', () => {
     await userEvent.type(within(dialog).getByLabelText(/Number of calls/), '0');
     expect(await within(dialog).findByText(/whole number from 1 to 10000/)).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
     expect((await within(dialog).findAllByRole('alert')).map((a) => a.textContent).join(' ')).toMatch(/Nothing was signed/);
     expect(calls.some((c) => c.url === 'POST /api/modules/machine/allow')).toBe(false);
     expect(within(dialog).getByLabelText('Admin passphrase')).toHaveValue(PASSPHRASE);
     await userEvent.clear(within(dialog).getByLabelText(/Number of calls/));
     await userEvent.type(within(dialog).getByLabelText(/Number of calls/), '3');
     expect(within(dialog).getByText('allowed 3 times')).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
     await posted();
     const policy = (calls.find((c) => c.url === 'POST /api/modules/machine/allow')?.body as { policy: SignedPolicy }).policy;
     expect(policy.body.defaults).toEqual([{ shell: 'sh', command: 'ls', limits: { maxCalls: 3 } }]);
@@ -403,7 +403,7 @@ describe('Allow', () => {
     render(<HeldRequests rows={ROWS} allow={ALLOW} onRefresh={onRefresh} />);
     await userEvent.click(allowBtn('ls'));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await posted();
     const post = calls.find((c) => c.url === 'POST /api/modules/machine/allow');
     expect(Object.keys(post?.body as object)).toEqual(['policy']);
@@ -506,7 +506,7 @@ describe('the progress after Allow (decision 86)', () => {
     render(<HeldRequests rows={rows} allow={ALLOW} {...extra} />);
     await userEvent.click(allowBtn('ls'));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
   }
 
   it('the dialog closes itself as soon as the signing is submitted and never shows the progress; the card does, from the first second', async () => {
@@ -552,7 +552,7 @@ describe('the progress after Allow (decision 86)', () => {
     render(<HeldRequests rows={ROWS} allow={ALLOW} />);
     await userEvent.click(allowBtn('ls'));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), 'not the passphrase');
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await closeDone();
     const card = itemOf('ls');
     expect(await within(card).findByText('Signing failed', undefined, { timeout: 20_000 })).toBeInTheDocument();
@@ -560,7 +560,7 @@ describe('the progress after Allow (decision 86)', () => {
     expect(calls.some((c) => c.url === 'POST /api/modules/machine/allow')).toBe(false);
     await userEvent.click(within(card).getByRole('button', { name: 'Allow again' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await closeDone();
     expect(await within(itemOf('ls')).findByText('Waiting for the release', undefined, { timeout: 20_000 })).toBeInTheDocument();
     expect(within(itemOf('ls')).queryByText('Signing failed')).toBeNull();
@@ -620,7 +620,7 @@ describe('the progress after Allow (decision 86)', () => {
     const view = render(<HeldRequests rows={ROWS} allow={ALLOW} />);
     await userEvent.click(allowBtn('ls'));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await closeDone();
     view.rerender(<HeldRequests rows={[ROWS[1] as HeldRequestRow]} allow={ALLOW} />);
     expect(within(itemOf('ls')).getByRole('progressbar')).toBeInTheDocument();

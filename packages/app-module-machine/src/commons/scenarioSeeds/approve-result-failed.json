@@ -3,7 +3,7 @@
   "relayError": null,
   "adminKeyFile": "{\"v\":2,\"publicKey\":\"vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU\",\"hint\":\"scenario key, trusted by nothing: its passphrase is in the scenario hint\",\"kdf\":{\"name\":\"pbkdf2-sha256\",\"iterations\":600000,\"salt\":\"Lp2olVXgLwcZIDqCMmUuNw\"},\"cipher\":{\"name\":\"aes-256-gcm\",\"iv\":\"GoGY3WA5PsbWx83o\"},\"ciphertext\":\"Qc6SBfH7H--t7Lyq9DawBNF5vvoE0t46Dk89MZ-phsul0iQR4pdJrH4Tfkn6zJPBui6lF_FGaPLaodfRbpf0mw\"}",
   "admin": {
-    "uuid": "00000000-0000-4000-8000-000000000001",
+    "uuid": "11111111-1111-4111-8111-111111111111",
     "name": "midgard2",
     "identityPublicKey": "7TI0snbUztpX1ZutFPuvWnc8DzGMmZ3jpg1TxaWzTAU",
     "publicKey": "vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
@@ -13,7 +13,7 @@
     {
       "body": {
         "v": 1,
-        "uuid": "00000000-0000-4000-8000-000000000002",
+        "uuid": "22222222-2222-4222-8222-222222222222",
         "name": "thinkcentre",
         "identityPublicKey": "VRVPQgZepaG-oFRjgmviaE65LfksEAAnqrquV8pVQgc",
         "serial": 1,
@@ -21,7 +21,7 @@
         "validTo": 2111220000,
         "adminKeyId": "730a5edc28c2f8daf2d9dce3a01d5f20"
       },
-      "signature": "5ixwa_kth0xspkJYpx5DgZ0oDXUP_RYJsK7h5gastV2ldWDVDnXmISaa27CSPkn9x5qKFRkdaIRopSLEEJhqDQ"
+      "signature": "rCIFA20Fawk3P-uayyWypywcAj3lRUE8OIR67IGE6dto8fHUjQhcb3gCL1N0jAERtmTn3QTqrvkmCZ220DbTDQ"
     }
   ],
   "revoked": {},
@@ -31,7 +31,7 @@
       "name": "mac-m2",
       "hostname": "mac-m2.lan",
       "observedIp": "192.0.2.10",
-      "uuid": "00000000-0000-4000-8000-000000000003",
+      "uuid": "33333333-3333-4333-8333-333333333333",
       "createdAt": 1795859760,
       "expiresAt": 1795860660,
       "status": "pending",
@@ -72,10 +72,10 @@
     }
   ],
   "distributions": {
-    "00000000-0000-4000-8000-000000000003": {
+    "33333333-3333-4333-8333-333333333333": {
       "ok": true,
       "subject": {
-        "uuid": "00000000-0000-4000-8000-000000000003",
+        "uuid": "33333333-3333-4333-8333-333333333333",
         "name": "mac-m2"
       },
       "failed": true,
@@ -84,13 +84,13 @@
         "alreadyThere": 0,
         "failures": [
           {
-            "toUuid": "00000000-0000-4000-8000-000000000002",
+            "toUuid": "22222222-2222-4222-8222-222222222222",
             "toName": "thinkcentre",
             "kind": "peer",
             "message": "the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry"
           },
           {
-            "toUuid": "00000000-0000-4000-8000-000000000003",
+            "toUuid": "33333333-3333-4333-8333-333333333333",
             "toName": "mac-m2",
             "kind": "peer",
             "message": "the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry"
@@ -104,27 +104,27 @@
       },
       "text": {
         "out": "",
-        "err": "[error] thinkcentre (00000000-0000-4000-8000-000000000002): peer document not stored: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n[error] mac-m2 (00000000-0000-4000-8000-000000000003): peer document not stored: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n[error] the relay or the admin token cannot be used: the remaining documents were not attempted\n[warn] the approval stands: nothing was undone. The machines above do not know it yet (they learn it when the document reaches them). Run `machine admin distribute 00000000-0000-4000-8000-000000000003` to send what is missing; it is safe to run again\n"
+        "err": "[error] thinkcentre (22222222-2222-4222-8222-222222222222): peer document not stored: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n[error] mac-m2 (33333333-3333-4333-8333-333333333333): peer document not stored: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n[error] the relay or the admin token cannot be used: the remaining documents were not attempted\n[warn] the approval stands: nothing was undone. The machines above do not know it yet (they learn it when the document reaches them). Run `machine admin distribute 33333333-3333-4333-8333-333333333333` to send what is missing; it is safe to run again\n"
       },
       "machines": [
         {
-          "uuid": "00000000-0000-4000-8000-000000000002",
+          "uuid": "22222222-2222-4222-8222-222222222222",
           "name": "thinkcentre",
           "state": "failed",
           "code": "not-stored",
           "reason": "documents not stored",
-          "next": "run `machine admin distribute 00000000-0000-4000-8000-000000000003`"
+          "next": "run `machine admin distribute 33333333-3333-4333-8333-333333333333`"
         },
         {
-          "uuid": "00000000-0000-4000-8000-000000000003",
+          "uuid": "33333333-3333-4333-8333-333333333333",
           "name": "mac-m2",
           "state": "failed",
           "code": "not-stored",
           "reason": "documents not stored",
-          "next": "run `machine admin distribute 00000000-0000-4000-8000-000000000003`"
+          "next": "run `machine admin distribute 33333333-3333-4333-8333-333333333333`"
         }
       ],
-      "retry": "machine admin distribute 00000000-0000-4000-8000-000000000003"
+      "retry": "machine admin distribute 33333333-3333-4333-8333-333333333333"
     }
   }
 }

@@ -166,6 +166,28 @@ describe('case 2, not configured: no admin relay token', () => {
     expect(screen.queryByRole('button', { name: 'Log in to the relay' })).toBeNull();
   });
 
+  it('while the login waits for the relay console, Cancel is the only button (no Retry); Retry is back when the wait is cancelled (UX review 6, 7)', async () => {
+    const user = setup();
+    const api = fakeApi({ states: [{ ok: true, state: 'idle' }, WAITING], cancel: { ok: true, state: 'idle' } });
+    render(<SourceFailureNotice source="candidacies" error={{ message: NO_TOKEN, status: 503 }} onRefresh={async () => undefined} api={api} pollMs={500} />);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Log in to the relay' }));
+    await screen.findByText('ADMN-7K42');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('a wait that ends in a failure brings Retry back with Try again', async () => {
+    const user = setup();
+    const api = fakeApi({ states: [{ ok: true, state: 'idle' }, WAITING, { ok: true, state: 'failed', message: 'the request was denied in the relay console: nothing was stored' }] });
+    render(<SourceFailureNotice source="candidacies" error={{ message: NO_TOKEN, status: 503 }} onRefresh={async () => undefined} api={api} pollMs={20} />);
+    await user.click(await screen.findByRole('button', { name: 'Log in to the relay' }));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
   it('follows the wait: when the admin confirmed, it says the token is saved and reloads the sources (once)', async () => {
     const user = setup();
     const onRefresh = vi.fn(async () => undefined);

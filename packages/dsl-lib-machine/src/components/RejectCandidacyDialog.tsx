@@ -17,7 +17,7 @@ export interface RejectCandidacyDialogProps {
 export function RejectCandidacyDialog({ name, onConfirm, onCancel }: RejectCandidacyDialogProps) {
   return (
     <Dialog open title={`Reject ${name}?`} size="md" onOpenChange={(open) => (open ? undefined : onCancel())}>
-      <p className="m-0 text-sm">
+      <p className="m-0 mb-4 text-sm">
         <CodeText text={`${name} is refused and must post a new candidacy to ask again (\`machine join --resume\` on it).`} />
       </p>
       <DialogFooter>

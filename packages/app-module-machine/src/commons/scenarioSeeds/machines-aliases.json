@@ -8,15 +8,15 @@
       "entries": [
         {
           "alias": "tc",
-          "uuid": "00000000-0000-4000-8000-000000000003"
+          "uuid": "33333333-3333-4333-8333-333333333333"
         },
         {
           "alias": "work",
-          "uuid": "00000000-0000-4000-8000-000000000002"
+          "uuid": "22222222-2222-4222-8222-222222222222"
         }
       ]
     },
-    "signature": "SiShtXBwS5PUCOQ0NtnQQR1HRawx5Jp7hzBQfKUd2ZvzCkY34_TuYNwccBffRVBBYZMH-MzWIU1DuAjGp3dcDQ"
+    "signature": "5uG3B1y_ynDjJ5Ey9K43EB5Mfthf_O5O4lMlD_kETetEsDnW9LH61Rp4tjEk72wb2Ocj9_P92kg7kLgzme6hAQ"
   },
   "alias-remove": {
     "body": {
@@ -27,14 +27,14 @@
       "entries": [
         {
           "alias": "box",
-          "uuid": "00000000-0000-4000-8000-000000000003"
+          "uuid": "33333333-3333-4333-8333-333333333333"
         },
         {
           "alias": "work",
-          "uuid": "00000000-0000-4000-8000-000000000002"
+          "uuid": "22222222-2222-4222-8222-222222222222"
         }
       ]
     },
-    "signature": "ShuuyMl4JSbl5lVmv8JdGw79npONom-bg4IuFrUGkrozf_9ojlqAEwtRJeUxrg0Ge3j10ESq-pKiHuQF1YlcBA"
+    "signature": "eT5a01Xr2ywICkuhFDtAF29fs-wqDxNlP8I6l34hXt2IOSUMhglDyKWiR_ttPX0x3kafkKyyLfZHSmuIHcClAw"
   }
 }

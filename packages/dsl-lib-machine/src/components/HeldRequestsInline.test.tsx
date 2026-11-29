@@ -100,7 +100,7 @@ const expectNoPassphrase = () => {
 };
 
 describe('inline Allow of one request', () => {
-  it('LOCKED: Allow expands a compact form INSIDE the card (no dialog): the key hint, Keep unlocked for, the passphrase, Allow and sign, Cancel; the lifetime stays the select of the row', async () => {
+  it('LOCKED: Allow expands a compact form INSIDE the card (no dialog): the key hint, Keep unlocked for, the passphrase, Sign and allow, Cancel; the lifetime stays the select of the row', async () => {
     keyFileText = hintedKeyFile;
     render_([LS, DF]);
     await userEvent.click(allowBtn('make df'));
@@ -116,7 +116,7 @@ describe('inline Allow of one request', () => {
     expect(document.getElementById(passphrase.getAttribute('aria-describedby') ?? 'none')).toHaveTextContent('Hint: the street of my first school');
     // The widening sentence is not in the way: it is in Details.
     expect(within(item).queryByText(/Widens rights/)).toBeNull();
-    expect(within(item).getByRole('button', { name: 'Allow and sign' })).toBeEnabled();
+    expect(within(item).getByRole('button', { name: 'Sign and allow' })).toBeEnabled();
     expect(within(item).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     // The other card is untouched.
     expect(within(itemOf('make ls')).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
@@ -160,7 +160,7 @@ describe('inline Allow of one request', () => {
     render_([LS, DF], onRefresh);
     await userEvent.click(allowBtn('make ls'));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     await posted(1);
     const body = posts()[0] as { policy: SignedPolicy };
@@ -177,7 +177,7 @@ describe('inline Allow of one request', () => {
     render_([LS]);
     await userEvent.click(allowBtn('make ls'));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), 'definitely not the passphrase 123');
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     const alert = await within(itemOf('make ls')).findByRole('alert', undefined, { timeout: 20_000 });
     expect(alert).toHaveTextContent(/wrong passphrase or damaged key file/);
     expect(alert).not.toHaveTextContent('definitely not');
@@ -188,7 +188,7 @@ describe('inline Allow of one request', () => {
     expect(field).toHaveValue('');
     expect(field).toBeEnabled();
     await userEvent.type(field, PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await posted(1);
     expectNoPassphrase();
   }, 120_000);
@@ -197,7 +197,7 @@ describe('inline Allow of one request', () => {
     render_([LS]);
     await userEvent.click(allowBtn('make ls'));
     await screen.findByLabelText('Admin passphrase');
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     expect(await within(itemOf('make ls')).findByRole('alert')).toHaveTextContent('Enter the admin passphrase to sign. Nothing was signed.');
     expect(keyReads()).toBe(1);
   });
@@ -207,7 +207,7 @@ describe('inline Allow of one request', () => {
     render_([LS]);
     await userEvent.click(allowBtn('make ls'));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await posted(1);
     expect(await within(itemOf('make ls')).findByText(/reload the page and allow it again/, undefined, { timeout: 20_000 })).toBeInTheDocument();
     expect(within(itemOf('make ls')).getByRole('button', { name: 'Allow again' })).toBeInTheDocument();
@@ -255,7 +255,7 @@ describe('selecting several requests (inline)', () => {
     expect(elevate).toHaveBeenCalledTimes(1);
     expect(keyReads()).toBe(1);
     await userEvent.type(field, PASSPHRASE);
-    await userEvent.click(within(bar).getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(within(bar).getByRole('button', { name: 'Sign and allow' }));
     await posted(1);
     expect(posts()[0]?.policy.body.defaults).toEqual([
       { shell: 'sh', command: 'make ls', limits: { maxCalls: 1 } },
@@ -284,7 +284,7 @@ describe('selecting several requests (inline)', () => {
     await userEvent.type(await within(bar).findByLabelText('Admin passphrase'), PASSPHRASE);
     // The selection spans two machines: the bar says what is signed.
     expect(bar).toHaveTextContent('2 machines, 2 policies, one passphrase');
-    await userEvent.click(within(bar).getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(within(bar).getByRole('button', { name: 'Sign and allow' }));
     await posted(2);
     const byTarget = new Map(posts().map((p) => [p.policy.body.target, p]));
     expect(byTarget.get(SELF)?.policy.body.defaults.map((e) => e.command)).toEqual(['make ls']);
@@ -307,7 +307,7 @@ describe('selecting several requests (inline)', () => {
     await select('make ls', 1);
     await userEvent.click(screen.getByRole('button', { name: 'Allow 2 selected' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await posted(1);
     expect(posts()[0]?.policy.body.defaults).toEqual([{ shell: 'sh', command: 'make ls', limits: { maxCalls: 1 } }]);
     expect(await screen.findAllByRole('progressbar')).toHaveLength(2);
@@ -335,7 +335,7 @@ describe('selecting several requests (inline)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow 2 selected' }));
     const bar = screen.getByRole('region', { name: 'Allow selected requests' });
     await userEvent.type(await within(bar).findByLabelText('Admin passphrase'), 'definitely not the passphrase 123');
-    await userEvent.click(within(bar).getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(within(bar).getByRole('button', { name: 'Sign and allow' }));
     expect(await within(bar).findByRole('alert', undefined, { timeout: 20_000 })).toHaveTextContent(/wrong passphrase or damaged key file/);
     expect(posts()).toHaveLength(0);
     expect(screen.getByRole('checkbox', { name: 'Select make ls' })).toBeChecked();
@@ -353,7 +353,7 @@ describe('selecting several requests (inline)', () => {
     await select('hostname');
     await userEvent.click(screen.getByRole('button', { name: 'Allow 2 selected' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await posted(2);
     expect(await within(itemOf('hostname')).findByText(/the relay refused the inbox document/, undefined, { timeout: 20_000 })).toBeInTheDocument();
     expect(await within(itemOf('make ls')).findByRole('progressbar')).toBeInTheDocument();
@@ -404,7 +404,7 @@ describe('ONE-CLICK Allow, admin key unlocked (inline style)', () => {
     await posted(1);
     expect(posts()[0]?.policy.body.defaults).toEqual([{ shell: 'sh', command: 'make ls', limits: { maxCalls: 1 } }]);
     expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Allow and sign' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign and allow' })).toBeNull();
     expect(keyReads()).toBe(0);
     expect(await within(itemOf('make ls')).findByRole('progressbar')).toBeInTheDocument();
     // What was signed stays visible: one line in the progress line, the full summary in Details.
@@ -630,7 +630,7 @@ describe('the card is short', () => {
     const item = itemOf('orch stop');
     expect(within(item).getAllByTestId('held-status')).toHaveLength(1);
     expect((item.textContent ?? '').length).toBeLessThan(330);
-    for (const gone of [/Allow and sign/, /How long is it allowed/, /Renews /, /Admin key unlocked/, /Widens rights/, /nothing is applied until you sign/, /The command runs once/]) {
+    for (const gone of [/Sign and allow/, /How long is it allowed/, /Renews /, /Admin key unlocked/, /Widens rights/, /nothing is applied until you sign/, /The command runs once/]) {
       expect(item.textContent).not.toMatch(gone);
     }
     // The controls are ONE row: the select, Allow and Deny share a parent.

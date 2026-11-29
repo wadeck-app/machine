@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOLD_POLL_MS, HOLD_TIMEOUT_MS, elapsedText, initialProgress, noConfirmationMessage, percentOf, reduceProgress, startHoldPolling, stepsOf, summaryOf, type HoldPollAnswer, type ProgressRecord } from './allowProgress.js';
 
-// The progress after "Allow and sign" (decision 86): every step is driven by a REAL event (the signature, the answer of the daemon about the delivery, the
+// The progress after "Sign and allow" (decision 86): every step is driven by a REAL event (the signature, the answer of the daemon about the delivery, the
 // end of the hold that the target reported). A success is never shown without the end of the hold.
 
 const T0 = 1_000_000;

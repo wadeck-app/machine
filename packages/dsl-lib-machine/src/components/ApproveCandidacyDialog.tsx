@@ -195,7 +195,7 @@ export function ApproveCandidacyDialog({ row, api, onClose, onProgress, steps }:
       title={title}
       details={[]}
       warning=""
-      confirmLabel="Approve and sign"
+      confirmLabel="Sign and approve"
       busy={phase.kind === 'signing'}
       busyLabel={delivering ? 'Telling the other machines...' : 'Signing...'}
       error={error}

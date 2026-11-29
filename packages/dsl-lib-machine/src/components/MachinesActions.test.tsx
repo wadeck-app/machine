@@ -392,7 +392,7 @@ describe('Rename (UX review 5)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Run it in a terminal instead' }));
     expect(within(dialog).getByText(RENAME_RETRY)).toBeInTheDocument();
     expect(dialog).toHaveTextContent(/the same name twice is how .*machine admin rename.* sends the documents again; nothing is renamed/);
-    expect(dialog).toHaveTextContent(/Only when Retry delivery says/);
+    expect(dialog).toHaveTextContent(/If it says the daemon holds nothing to send [(]it restarted[)], run the command below/);
   }, 60_000);
 
 

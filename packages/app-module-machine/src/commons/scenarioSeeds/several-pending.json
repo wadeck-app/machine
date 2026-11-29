@@ -3,7 +3,7 @@
   "relayError": null,
   "adminKeyFile": "{\"v\":2,\"publicKey\":\"vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU\",\"hint\":\"scenario key, trusted by nothing: its passphrase is in the scenario hint\",\"kdf\":{\"name\":\"pbkdf2-sha256\",\"iterations\":600000,\"salt\":\"Lp2olVXgLwcZIDqCMmUuNw\"},\"cipher\":{\"name\":\"aes-256-gcm\",\"iv\":\"GoGY3WA5PsbWx83o\"},\"ciphertext\":\"Qc6SBfH7H--t7Lyq9DawBNF5vvoE0t46Dk89MZ-phsul0iQR4pdJrH4Tfkn6zJPBui6lF_FGaPLaodfRbpf0mw\"}",
   "admin": {
-    "uuid": "00000000-0000-4000-8000-000000000001",
+    "uuid": "11111111-1111-4111-8111-111111111111",
     "name": "midgard2",
     "identityPublicKey": "7TI0snbUztpX1ZutFPuvWnc8DzGMmZ3jpg1TxaWzTAU",
     "publicKey": "vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
@@ -17,7 +17,7 @@
       "name": "thinkcentre",
       "hostname": "thinkcentre.lan",
       "observedIp": "198.51.100.20",
-      "uuid": "00000000-0000-4000-8000-000000000002",
+      "uuid": "22222222-2222-4222-8222-222222222222",
       "createdAt": 1795859700,
       "expiresAt": 1795860600,
       "status": "pending",
@@ -34,7 +34,7 @@
       "name": "mac-m2",
       "hostname": "mac-m2.lan",
       "observedIp": "192.0.2.10",
-      "uuid": "00000000-0000-4000-8000-000000000003",
+      "uuid": "33333333-3333-4333-8333-333333333333",
       "createdAt": 1795859280,
       "expiresAt": 1795860180,
       "status": "pending",
@@ -75,10 +75,10 @@
     }
   ],
   "distributions": {
-    "00000000-0000-4000-8000-000000000003": {
+    "33333333-3333-4333-8333-333333333333": {
       "ok": true,
       "subject": {
-        "uuid": "00000000-0000-4000-8000-000000000003",
+        "uuid": "33333333-3333-4333-8333-333333333333",
         "name": "mac-m2"
       },
       "failed": false,
@@ -90,7 +90,7 @@
         "machines": 1,
         "direct": [
           {
-            "toUuid": "00000000-0000-4000-8000-000000000003",
+            "toUuid": "33333333-3333-4333-8333-333333333333",
             "toName": "mac-m2",
             "kind": "peer",
             "outcome": "installed",
@@ -108,7 +108,7 @@
       },
       "machines": [
         {
-          "uuid": "00000000-0000-4000-8000-000000000003",
+          "uuid": "33333333-3333-4333-8333-333333333333",
           "name": "mac-m2",
           "state": "delivered",
           "code": "direct",
@@ -116,12 +116,12 @@
           "next": "nothing to do"
         }
       ],
-      "retry": "machine admin distribute 00000000-0000-4000-8000-000000000003"
+      "retry": "machine admin distribute 33333333-3333-4333-8333-333333333333"
     },
-    "00000000-0000-4000-8000-000000000002": {
+    "22222222-2222-4222-8222-222222222222": {
       "ok": true,
       "subject": {
-        "uuid": "00000000-0000-4000-8000-000000000002",
+        "uuid": "22222222-2222-4222-8222-222222222222",
         "name": "thinkcentre"
       },
       "failed": false,
@@ -133,7 +133,7 @@
         "machines": 1,
         "direct": [
           {
-            "toUuid": "00000000-0000-4000-8000-000000000002",
+            "toUuid": "22222222-2222-4222-8222-222222222222",
             "toName": "thinkcentre",
             "kind": "peer",
             "outcome": "installed",
@@ -151,7 +151,7 @@
       },
       "machines": [
         {
-          "uuid": "00000000-0000-4000-8000-000000000002",
+          "uuid": "22222222-2222-4222-8222-222222222222",
           "name": "thinkcentre",
           "state": "delivered",
           "code": "direct",
@@ -159,7 +159,7 @@
           "next": "nothing to do"
         }
       ],
-      "retry": "machine admin distribute 00000000-0000-4000-8000-000000000002"
+      "retry": "machine admin distribute 22222222-2222-4222-8222-222222222222"
     }
   }
 }

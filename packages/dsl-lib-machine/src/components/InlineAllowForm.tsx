@@ -7,7 +7,7 @@ import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { hintHelpText } from '../lib/passphraseHint.js';
 import { useAdminKey } from './useAdminKey.js';
 
-// The form of an Allow made in place (no modal): the lifetime, the key hint, the admin passphrase, one warning line, Allow and sign / Cancel. It is NOT a
+// The form of an Allow made in place (no modal): the lifetime, the key hint, the admin passphrase, one warning line, Sign and allow / Cancel. It is NOT a
 // registry component (a view can never wire it): the passphrase it reads can only go to the code that renders it.
 //
 // Like ConfirmSignModal, the passphrase lives in the input element only: `onSubmit` receives `take`, which returns it ONCE and empties the field.
@@ -112,7 +112,7 @@ export function InlineAllowForm({ label, warning, hint, defaultKind = 'once', de
       {shown !== null && <Notice variant="danger" label={shown} />}
       <div className="flex justify-end gap-2">
         <ButtonAction label={cancelLabel} variant="secondary" size="sm" onClick={onCancel} disabled={busy} />
-        <ButtonAction type="submit" label={busy ? 'Signing...' : 'Allow and sign'} variant="primary" size="sm" disabled={busy} />
+        <ButtonAction type="submit" label={busy ? 'Signing...' : 'Sign and allow'} variant="primary" size="sm" disabled={busy} />
       </div>
     </form>
   );

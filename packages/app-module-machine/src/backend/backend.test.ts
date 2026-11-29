@@ -449,7 +449,8 @@ describe('GET /candidacies', () => {
     const out = await call(routes(), 'GET /candidacies');
     const [a, b] = out.body.candidacies;
     expect(a.rebind).toBe(true);
-    expect(a.bindingText).toContain('(revoked token)');
+    expect(a.bindingText).toContain('a revoked token');
+    expect(a.bindingText).not.toContain('(revoked token)');
     expect(a.statusText).toContain('bound');
     expect(b.rebind).toBe(true);
     expect(b.bindingText).toContain('did not say');

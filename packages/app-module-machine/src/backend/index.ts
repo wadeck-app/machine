@@ -1,5 +1,6 @@
 // violations-suppress: ts/no-barrel-index app-core requires the backend entry of an app-module to be src/backend/index.ts (app-core-cli check)
 import { aliasesCellText } from '../commons/aliasCell.js';
+import { boundTokenText } from '../commons/boundToken.js';
 import { ageText, isCandidacyId, listCandidacies, rejectCandidacy, RelayNotConfiguredError, RelayRequestError, type CandidacyListView } from './candidacies.js';
 import { listApprovalCodes, type RecordedApproval } from './approvalCodes.js';
 import { candidacyTimeline } from './candidacyTimeline.js';
@@ -322,7 +323,7 @@ async function reachabilityColumns(dir: string): Promise<{ decorate: <R extends 
 function candidacyRow(view: CandidacyListView, nowSeconds: number): CandidacyListView & { ageText: string; bindingText: string; statusText: string; canDecide: boolean; canApprove: boolean } {
   let binding: string;
   if (view.rebind) {
-    const which = view.boundTokenLabel !== undefined ? `the token labelled "${view.boundTokenLabel}"` : 'another token (the relay did not say which)';
+    const which = boundTokenText(view.boundTokenLabel);
     binding = `The uuid is already bound to ${which}; approving replaces that binding.${view.bindingNote !== undefined ? ` Note: ${view.bindingNote}.` : ''}`;
   } else if (view.uuidBound === true) {
     binding = 'The uuid is already bound to the same token as this candidacy: a re-approval, nothing is rebound.';

@@ -116,17 +116,24 @@ describe('Retry delivery first, the terminal only when the daemon holds nothing 
     await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     const report = screen.getByText(/relay down/).closest('pre') as HTMLElement;
     expect(report.textContent).toMatch(/Retry delivery/);
-    expect(report.textContent).toMatch(/only if Retry delivery says/);
+    expect(report.textContent).toMatch(/if it says nothing is kept/);
     expect(report.textContent).not.toMatch(/Run the terminal command/);
     expect(report.textContent).not.toContain(RETRY);
   });
 
-  it('the folded terminal section says when to use it: after Retry delivery says nothing is kept (the daemon restarted)', async () => {
+  it('the paragraph of the button is two short sentences that say when to use the terminal command (Retry delivery says the daemon holds nothing: it restarted); the folded section does not repeat it (UX review 6, 6)', async () => {
     render(<DeliveryList machines={[failedMachine]} text={REPORT} retryCommand={RETRY} onRetry={vi.fn(async () => undefined)} />);
+    expect(screen.getByText('Retry delivery sends the documents again. If it says the daemon holds nothing to send (it restarted), run the command below.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Run it in a terminal instead' }));
     const section = screen.getByText(RETRY).closest('div')?.parentElement as HTMLElement;
-    expect(section.textContent).toMatch(/Only when Retry delivery says/);
-    expect(section.textContent).toMatch(/restarted/);
+    expect(section.textContent).not.toMatch(/Retry delivery/);
+    expect(section.textContent).toMatch(/admin passphrase/);
+  });
+
+  it('with Retry delivery but no terminal command the paragraph is the first sentence only: no "command below" that is not there', () => {
+    render(<DeliveryList machines={[failedMachine]} text={REPORT} onRetry={vi.fn(async () => undefined)} />);
+    expect(screen.getByText('Retry delivery sends the documents again.')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/command below/);
   });
 
   it('without Retry delivery the terminal command is THE way: no mention of a button that is not there', async () => {
@@ -137,7 +144,7 @@ describe('Retry delivery first, the terminal only when the daemon holds nothing 
     expect(report.textContent).toMatch(/Run the terminal command/);
     expect(report.textContent).not.toMatch(/Retry delivery/);
     await userEvent.click(screen.getByRole('button', { name: 'Run it in a terminal instead' }));
-    expect(document.body.textContent).not.toMatch(/Only when Retry delivery says/);
+    expect(document.body.textContent).not.toMatch(/Retry delivery says/);
   });
 
   it('a note about the command (why the same name twice) is shown with the command, in one clause', async () => {
@@ -146,5 +153,19 @@ describe('Retry delivery first, the terminal only when the daemon holds nothing 
     expect(document.body.textContent).not.toContain('given twice');
     await userEvent.click(screen.getByRole('button', { name: 'Run it in a terminal instead' }));
     expect(screen.getByText(/given twice on purpose/)).toBeInTheDocument();
+  });
+});
+
+describe('one state, said once (UX review 6, 8)', () => {
+  it('a machine that waits in the relay inbox has the badge and NOT the same words again as its reason', () => {
+    render(<DeliveryList machines={[m({ state: 'inbox', code: 'inbox', reason: 'waiting in the relay inbox', next: 'installs by itself at its next check, nothing to do' })]} text="" />);
+    const item = screen.getByRole('listitem');
+    expect(item.textContent?.toLowerCase().split('waiting in the relay inbox').length).toBe(2);
+    expect(item).toHaveTextContent('installs by itself at its next check, nothing to do');
+  });
+
+  it('a reason that says more than the badge is kept', () => {
+    render(<DeliveryList machines={[m({ state: 'inbox', code: 'unreachable', reason: 'offline', next: 'nothing to do' })]} text="" />);
+    expect(screen.getByRole('listitem')).toHaveTextContent('offline');
   });
 });

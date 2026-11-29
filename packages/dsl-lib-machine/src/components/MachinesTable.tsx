@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ButtonAction, DataTable, Markdown, type TableColumn } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
+import { aliasesSummary } from '../lib/aliasesSummary.js';
 import { splitHeadline } from '../lib/statusHeadline.js';
 import { CellText } from './CellText.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
@@ -39,16 +40,28 @@ export interface MachinesTableProps {
   onRefresh?: (source?: string) => Promise<void>;
 }
 
-// Four columns, then one narrow column for the action: whatever the text, Revoke stays in view (no sideways scroll, UX review 4). The name and the aliases are one line cut
-// at a fixed width (the whole text is the tooltip and in the row details); Reachable is the column that gives way: its short headline wraps at its spaces, never in a word.
-// The UUID (36 characters), "Receives notices" and "Notice list held" are in the row details: as columns they made the table scroll sideways.
+// Four columns, then one narrow column for the action: whatever the text, the actions stay in view (no sideways scroll, UX reviews 4 and 6). Every cell is ONE line cut at a
+// fixed width (the whole text is the tooltip and in the row details): the name, the FIRST alias with "+N" for the others (a machine with several 60-character aliases took the
+// room of the actions), and the Reachable headline (it wrapped into three lines when the table was squeezed). The UUID (36 characters), "Receives notices" and "Notice list held"
+// are in the row details: as columns they made the table scroll sideways.
 const EXPANSION = { $type: 'MachineDetails' };
+
+function AliasesCell({ text }: { text: string }) {
+  const { first, more } = aliasesSummary(text);
+  return (
+    <span className="flex items-center gap-1" title={text === '' ? undefined : text}>
+      <CellText text={first} width="max-w-24" />
+      {more > 0 && <span className="shrink-0 text-xs text-muted">{`+${more}`}</span>}
+    </span>
+  );
+}
+
 const COLUMNS_BASE: Array<TableColumn<MachineTableRow>> = [
-  { key: 'name', label: 'Name', nowrap: true, render: (r) => <CellText text={r.name} width="max-w-40" /> },
+  { key: 'name', label: 'Name', nowrap: true, render: (r) => <CellText text={r.name} width="max-w-32" /> },
   { key: 'role', label: 'Role', nowrap: true, render: (r) => r.role },
-  { key: 'aliasesText', label: 'Aliases', nowrap: true, render: (r) => <CellText text={r.aliasesText ?? ''} width="max-w-40" /> },
-  // A headline that wraps at its spaces; the daemon's whole sentence is in the row details.
-  { key: 'reachable', label: 'Reachable', wrap: 'words', render: (r) => splitHeadline(r.reachable ?? '').headline },
+  { key: 'aliasesText', label: 'Aliases', nowrap: true, render: (r) => <AliasesCell text={r.aliasesText ?? ''} /> },
+  // A short headline on one line; the daemon's whole sentence is in the row details.
+  { key: 'reachable', label: 'Reachable', nowrap: true, render: (r) => <CellText text={splitHeadline(r.reachable ?? '').headline} width="max-w-40" /> },
 ];
 
 // The row details: the whole name and aliases (the cells are cut), the uuid, the whole reachability sentence when the cell shows only its headline, and the notice columns

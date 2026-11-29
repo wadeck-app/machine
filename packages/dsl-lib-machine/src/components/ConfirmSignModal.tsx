@@ -25,7 +25,10 @@ export interface ConfirmSignModalProps {
   warning: string;
   /** Free text under the details (version change, who is not affected ...). */
   notes?: string[];
+  /** What the confirm button says: "Sign and <verb>" (one pattern for every dialog that signs). */
   confirmLabel: string;
+  /** `danger` for an action that destroys something (a revocation): the red button, not the primary one. Default `primary`. */
+  confirmVariant?: 'primary' | 'danger';
   /** True while the signature is made: the buttons are disabled. */
   busy?: boolean;
   /** What the disabled confirm button says while `busy` (default "Signing..."). */
@@ -66,7 +69,7 @@ function shownMessage(message: string): string {
   return WRONG_PASSPHRASE.test(message) ? `Nothing was signed. Retype the passphrase. Detail: ${message}` : message;
 }
 
-export function ConfirmSignModal({ title, details, warning, notes = [], confirmLabel, busy = false, busyLabel = 'Signing...', aside, error = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel }: ConfirmSignModalProps) {
+export function ConfirmSignModal({ title, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', aside, error = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel }: ConfirmSignModalProps) {
   const passphrase = useRef<FieldSecretHandle>(null);
   const [localError, setLocalError] = React.useState<string | null>(null);
   // Set when another field took the focus for a problem: the effect below must not pull it back to the passphrase.
@@ -162,7 +165,7 @@ export function ConfirmSignModal({ title, details, warning, notes = [], confirmL
             <DialogFooter>
               {/* Cancel is the default focus (autoFocus): Enter without thinking must never sign. */}
               <ButtonAction label={needsPassphrase ? 'Cancel' : 'Close'} variant="secondary" onClick={onCancel} disabled={busy} autoFocus={autoFocusCancel || !needsPassphrase} />
-              {needsPassphrase && <ButtonAction type="submit" label={busy ? busyLabel : confirmLabel} variant="primary" disabled={busy} />}
+              {needsPassphrase && <ButtonAction type="submit" label={busy ? busyLabel : confirmLabel} variant={confirmVariant} disabled={busy} />}
             </DialogFooter>
           </VerticalStack>
         </form>

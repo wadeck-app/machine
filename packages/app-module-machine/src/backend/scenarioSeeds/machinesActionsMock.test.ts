@@ -14,9 +14,9 @@ import { ALLOWED_SCENARIO_KEY_STRINGS, KEYS, buildMachinesAliases } from './seed
 // Rename and network aliases on the Machines page, on mock data: the routes of the pure state machine (src/commons/machinesState.ts), the refusals of the daemon in its
 // words, the delivery each scenario plans and the retry. The page's own signing code runs on these routes in scenarioSigning.test.ts.
 
-const ADMIN = '00000000-0000-4000-8000-000000000001';
-const THINK = '00000000-0000-4000-8000-000000000002';
-const MAC = '00000000-0000-4000-8000-000000000003';
+const ADMIN = '11111111-1111-4111-8111-111111111111';
+const THINK = '22222222-2222-4222-8222-222222222222';
+const MAC = '33333333-3333-4333-8333-333333333333';
 const full = (key: string): string => `${key.split(' ')[0]} ${MODULE_PREFIX}${key.slice(key.indexOf(' ') + 1)}`;
 const make = (name: MachinesSeedName): MockRoutes => machinesRoutes(machinesSeed(name));
 const call = (routes: MockRoutes, key: string, params: Record<string, string> = {}, body?: unknown): MockResponse => {

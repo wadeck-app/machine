@@ -11,9 +11,9 @@ import type { ErrorBody } from '../../commons/routeContracts.js';
 // The routes of the Machines page on mock data (the dev-only scenarios): the pure state machine of src/commons/machinesState.ts behind four routes. The page's own code
 // (loadRevokeContext, readAdminKeyHint, describeDelivery) is run on the answers, so a drift between the mock and the page fails here.
 
-const ADMIN = '00000000-0000-4000-8000-000000000001';
-const THINK = '00000000-0000-4000-8000-000000000002';
-const MAC = '00000000-0000-4000-8000-000000000003';
+const ADMIN = '11111111-1111-4111-8111-111111111111';
+const THINK = '22222222-2222-4222-8222-222222222222';
+const MAC = '33333333-3333-4333-8333-333333333333';
 
 // What the page says when this machine is alone on the network.
 const NEXT_STEP = 'No other machine yet. Run `machine join` on the new machine, then approve it on the Candidacies page.';

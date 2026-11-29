@@ -21,7 +21,7 @@ describe('InlineAllowForm', () => {
     expect(document.getElementById(helpId ?? 'none')).toHaveTextContent('Hint: a hint');
     expect(screen.queryByTestId('passphrase-hint')).toBeNull();
     await userEvent.type(screen.getByLabelText('Admin passphrase'), 'abc def');
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     expect((onSubmit.mock.calls[0]?.[1] as () => string | null)()).toBe('abc def');
   });
 
@@ -35,7 +35,7 @@ describe('InlineAllowForm', () => {
     expect(screen.getByTestId('lifetime-picker')).toBeInTheDocument();
     // The chip of the page header says it once: the form does not repeat it.
     expect(screen.queryByText(/unlocked/i)).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect((onSubmit.mock.calls[0]?.[1] as () => string | null)()).toBeNull();
   });
@@ -53,7 +53,7 @@ describe('InlineAllowForm', () => {
   it('an empty passphrase is still refused when locked', async () => {
     const onSubmit = vi.fn();
     render(<InlineAllowForm {...props} onSubmit={onSubmit} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent(/Enter the admin passphrase/);
   });

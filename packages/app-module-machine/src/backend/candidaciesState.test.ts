@@ -20,9 +20,9 @@ import type { ApproveRequest, CandidaciesAnswer, ErrorBody } from '../commons/ro
 // proved in src/backend/scenarioSeeds/seeds.test.ts; here the transitions are proved on a small hand-made state.
 
 const NOW = 1_795_860_000;
-const ADMIN = '00000000-0000-4000-8000-000000000001';
-const PEER = '00000000-0000-4000-8000-000000000002';
-const CAND = '00000000-0000-4000-8000-000000000003';
+const ADMIN = '11111111-1111-4111-8111-111111111111';
+const PEER = '22222222-2222-4222-8222-222222222222';
+const CAND = '33333333-3333-4333-8333-333333333333';
 const RANDOM = 'AQEBAQEBAQEBAQEBAQEBAQ';
 const KEY = 'AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM';
 
@@ -114,7 +114,7 @@ describe('list', () => {
   it('a binding to another token is a rebind and the row says it', () => {
     const row = list(base({ candidacies: [candidacy({ uuidBound: true, boundTokenLabel: '(revoked token)', boundToCandidateToken: false })] })).candidacies[0];
     expect(row).toMatchObject({ rebind: true, statusText: 'Warning: uuid already bound to a token' });
-    expect(row?.bindingText).toContain('The uuid is already bound to the token labelled "(revoked token)"; approving replaces that binding.');
+    expect(row?.bindingText).toContain('The uuid is already bound to a revoked token; approving replaces that binding.');
   });
 
   it('a relay error answers the error body for the list', () => {

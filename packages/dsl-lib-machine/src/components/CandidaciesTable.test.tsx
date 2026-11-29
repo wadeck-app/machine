@@ -192,7 +192,7 @@ describe('Approve', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Approve laptop' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
     expect([statusOf('Details checked'), statusOf('Passphrase and signature')]).toEqual(['current', 'todo']);
-    await userEvent.click(screen.getByRole('button', { name: 'Approve and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and approve' }));
     await screen.findByLabelText('Security code', {}, { timeout: 20_000 });
     expect([statusOf('Details checked'), statusOf('Passphrase and signature'), statusOf('Documents distributed'), statusOf('Security code compared')]).toEqual(['done', 'done', 'done', 'current']);
     // The same timeline is INSIDE the dialog (the page behind it is hidden by the backdrop), in the same state; the document step says who waits in the inbox.
@@ -209,7 +209,7 @@ describe('Approve', () => {
     render(<CandidaciesTable rows={[rowOf('c1', A)]} timeline={TIMELINE} onAction={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Approve laptop' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), 'not the passphrase');
-    await userEvent.click(screen.getByRole('button', { name: 'Approve and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and approve' }));
     await screen.findByRole('alert', {}, { timeout: 20_000 });
     expect([statusOf('Details checked'), statusOf('Passphrase and signature')]).toEqual(['current', 'todo']);
   }, 60_000);

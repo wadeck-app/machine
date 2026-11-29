@@ -65,3 +65,16 @@ describe('machines view: Rename and Aliases (UX review 5)', () => {
     expect(text).not.toContain('`');
   });
 });
+
+describe('machines view: the two help lines are two lines (UX review 6, 2)', () => {
+  it('the presence note and the note about this machine row are in ONE vertical stack: two Text atoms side by side ran together (the missing space after "relay view.")', () => {
+    const at = yaml.indexOf('text: $sources.machines.presenceNote');
+    const stackAt = yaml.lastIndexOf('- $type: VerticalStack', at);
+    expect(stackAt, 'the presence note is not inside a VerticalStack').toBeGreaterThan(-1);
+    const end = yaml.indexOf('\n  - $type:', stackAt + 1);
+    const stack = yaml.slice(stackAt, end === -1 ? undefined : end);
+    expect(stack).toContain('text: $sources.machines.presenceNote');
+    expect(stack).toMatch(/no Rename or Revoke/);
+    expect(stack).toMatch(/gap: gap-1/);
+  });
+});

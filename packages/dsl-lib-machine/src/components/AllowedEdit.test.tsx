@@ -211,7 +211,7 @@ describe('delete one row', () => {
     await opened();
     await user.click(screen.getByRole('button', { name: 'Delete echo c' }));
     await screen.findByRole('dialog');
-    await user.click(await screen.findByRole('button', { name: 'Delete and sign' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     const { policy } = posted();
     expect(Object.keys(posted())).toEqual(['policy']);
@@ -229,7 +229,7 @@ describe('delete one row', () => {
     const reads = () => calls.filter((c) => c.url === 'GET /api/modules/machine/allowed').length;
     expect(reads()).toBe(1);
     await user.click(screen.getByRole('button', { name: 'Delete echo c' }));
-    await user.click(await screen.findByRole('button', { name: 'Delete and sign' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
     const line = within(await screen.findByRole('group', { name: 'Last change' })).getByRole('status');
     expect(line).toHaveTextContent('Signed version 5 for desktop');
     expect(line).toHaveTextContent('Installed on desktop (this machine)');
@@ -244,7 +244,7 @@ describe('delete one row', () => {
     await user.click(screen.getByRole('button', { name: 'Delete echo c' }));
     await screen.findByRole('dialog');
     await user.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await user.click(screen.getByRole('button', { name: 'Delete and sign' }));
+    await user.click(screen.getByRole('button', { name: 'Sign and delete' }));
     await waitFor(() => expect(posts()).toHaveLength(1), { timeout: 8000 });
     expect(defaultsOf(posted().policy)).toEqual(['echo a', 'echo b', 'echo d']);
     expect(JSON.stringify(calls)).not.toContain(PASSPHRASE);
@@ -256,7 +256,7 @@ describe('delete one row', () => {
     render(<Host />);
     await opened();
     await user.click(screen.getByRole('button', { name: 'Delete peer two' }));
-    await user.click(await screen.findByRole('button', { name: 'Delete and sign' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posted().policy.body.peers[PEER]?.map((e) => e.command)).toEqual(['peer one']);
     expect(defaultsOf(posted().policy)).toEqual(['echo a', 'echo b', 'echo c', 'echo d']);
@@ -270,7 +270,7 @@ describe('delete one row', () => {
     await opened();
     await user.click(screen.getByRole('tab', { name: /^laptop/ }));
     await user.click(await screen.findByRole('button', { name: 'Delete df -h' }));
-    await user.click(await screen.findByRole('button', { name: 'Delete and sign' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     const body = posts()[0]?.body as { policy: SignedPolicy; document?: unknown };
     expect(body.policy.body).toMatchObject({ target: LAPTOP, version: 3, baseVersion: 2 });
@@ -291,7 +291,7 @@ describe('change the lifetime', () => {
     await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'permanent');
     expect(await within(d).findByText(/2 calls.*->.*permanent/s)).toBeInTheDocument();
     expect(within(d).getByRole('note')).toHaveTextContent(/Widens rights/);
-    await user.click(within(d).getByRole('button', { name: 'Change lifetime and sign' }));
+    await user.click(within(d).getByRole('button', { name: 'Sign and change lifetime' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posted().policy.body.defaults[1]).toEqual({ shell: 'sh', command: 'echo b' });
     expect(posted().policy.body).toMatchObject({ version: 5, baseVersion: 4 });
@@ -308,7 +308,7 @@ describe('change the lifetime', () => {
     expect(await within(d).findByText(/permanent.*->.*1 call/s)).toBeInTheDocument();
     expect(within(d).queryByRole('note')).toBeNull();
     expect(within(d).getByText(/counter starts again/)).toBeInTheDocument();
-    await user.click(within(d).getByRole('button', { name: 'Change lifetime and sign' }));
+    await user.click(within(d).getByRole('button', { name: 'Sign and change lifetime' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posted().policy.body.defaults[0]).toEqual({ shell: 'sh', command: 'echo a', limits: { maxCalls: 1, renewals: 1 } });
     expect(posted().policy.body.v).toBe(2);
@@ -322,7 +322,7 @@ describe('change the lifetime', () => {
     await user.click(screen.getByRole('button', { name: 'Change lifetime of echo a' }));
     const d = await screen.findByRole('dialog');
     await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'custom');
-    await user.click(within(d).getByRole('button', { name: 'Change lifetime and sign' }));
+    await user.click(within(d).getByRole('button', { name: 'Sign and change lifetime' }));
     expect(await within(d).findByText(/Enter a duration/)).toBeInTheDocument();
     expect(posts()).toEqual([]);
   });
@@ -336,11 +336,11 @@ describe('change the lifetime', () => {
     await user.click(screen.getByRole('button', { name: 'Change lifetime of echo b' }));
     const d = await screen.findByRole('dialog');
     await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'permanent');
-    await user.click(within(d).getByRole('button', { name: 'Change lifetime and sign' }));
+    await user.click(within(d).getByRole('button', { name: 'Sign and change lifetime' }));
     expect(await within(d).findByText(/Safer mode is on/)).toBeInTheDocument();
     expect(posts()).toEqual([]);
     await user.click(within(d).getByRole('checkbox', { name: /I understand/ }));
-    await user.click(within(d).getByRole('button', { name: 'Change lifetime and sign' }));
+    await user.click(within(d).getByRole('button', { name: 'Sign and change lifetime' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
   });
 
@@ -353,7 +353,7 @@ describe('change the lifetime', () => {
     const d = await screen.findByRole('dialog');
     await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'permanent');
     expect(within(d).queryByRole('checkbox', { name: /I understand/ })).toBeNull();
-    await user.click(within(d).getByRole('button', { name: 'Change lifetime and sign' }));
+    await user.click(within(d).getByRole('button', { name: 'Sign and change lifetime' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
   });
 });
@@ -382,7 +382,7 @@ describe('batch editing with the shared table', () => {
       expect.stringContaining('sh echo c'),
       expect.stringContaining('sh peer one (own list of thinkcentre)'),
     ]);
-    await user.click(await within(d).findByRole('button', { name: 'Delete and sign' }));
+    await user.click(await within(d).findByRole('button', { name: 'Sign and delete' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(defaultsOf(posted().policy)).toEqual(['echo b', 'echo d']);
     expect(posted().policy.body.peers[PEER]?.map((e) => e.command)).toEqual(['peer two']);
@@ -398,7 +398,7 @@ describe('batch editing with the shared table', () => {
     await user.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Change lifetime' }));
     const d = await screen.findByRole('dialog');
     await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'once');
-    await user.click(await within(d).findByRole('button', { name: 'Change lifetime and sign' }));
+    await user.click(await within(d).findByRole('button', { name: 'Sign and change lifetime' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posted().policy.body.defaults.map((e) => e.limits?.maxCalls)).toEqual([1, 2, undefined, 1]);
   });
@@ -483,7 +483,7 @@ describe('failures say the cause and the fix', () => {
     const d = await screen.findByRole('dialog');
     expect(await within(d).findByText(/changed since this page was read.*version 4.*version 6/s)).toBeInTheDocument();
     expect(within(d).getByText(/Refresh the page/)).toBeInTheDocument();
-    expect(within(d).queryByRole('button', { name: 'Delete and sign' })).toBeNull();
+    expect(within(d).queryByRole('button', { name: 'Sign and delete' })).toBeNull();
     expect(posts()).toEqual([]);
   });
 
@@ -494,7 +494,7 @@ describe('failures say the cause and the fix', () => {
     render(<Host />);
     await opened();
     await user.click(screen.getByRole('button', { name: 'Delete echo c' }));
-    await user.click(await screen.findByRole('button', { name: 'Delete and sign' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
     expect(await within(dialog()).findByText(/reload the page/)).toBeInTheDocument();
   });
 
@@ -507,7 +507,7 @@ describe('failures say the cause and the fix', () => {
     await opened();
     await user.click(screen.getByRole('tab', { name: /^laptop/ }));
     await user.click(await screen.findByRole('button', { name: 'Delete df -h' }));
-    await user.click(await screen.findByRole('button', { name: 'Delete and sign' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
     const line = within(await screen.findByRole('group', { name: 'Last change' })).getByRole('alert');
     expect(line).toHaveTextContent('Signed version 3 for laptop');
     expect(line).toHaveTextContent('machine admin distribute --policy C:/cfg/policies/33.json');
@@ -522,7 +522,7 @@ describe('failures say the cause and the fix', () => {
     render(<Host />);
     await opened();
     await user.click(screen.getByRole('button', { name: 'Delete echo c' }));
-    await user.click(await screen.findByRole('button', { name: 'Delete and sign' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
     expect(await within(dialog()).findByText(/admin key is locked/)).toBeInTheDocument();
     expect(posts()).toEqual([]);
     vi.restoreAllMocks();

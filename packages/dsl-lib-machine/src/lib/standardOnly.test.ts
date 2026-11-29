@@ -57,11 +57,10 @@ describe('the module uses the standard components only', () => {
     expect(present).toEqual([]);
   });
 
-  // The columns whose cell is a sentence or a command say `wrap: 'words'` (the nowrap, truncated and fixed-width ones never break).
+  // The columns whose cell is a sentence or a command say `wrap: 'words'` (the nowrap, truncated and fixed-width ones never break: the Reachable headline of the Machines table is one cut line since UX review 6).
   it.each([
     ['ActivityLog.tsx', "key: 'command'"],
     ['CandidaciesTable.tsx', "key: 'statusText'"],
-    ['MachinesTable.tsx', "key: 'reachable'"],
   ])('%s: the column %s breaks between words by the standard prop', (file, column) => {
     const line = component(file).split('\n').find((l) => l.includes(column));
     expect(line, `${file} has no column ${column}`).toBeDefined();

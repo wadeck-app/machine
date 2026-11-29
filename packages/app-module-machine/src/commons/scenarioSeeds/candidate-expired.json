@@ -3,7 +3,7 @@
   "relayError": null,
   "adminKeyFile": "{\"v\":2,\"publicKey\":\"vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU\",\"hint\":\"scenario key, trusted by nothing: its passphrase is in the scenario hint\",\"kdf\":{\"name\":\"pbkdf2-sha256\",\"iterations\":600000,\"salt\":\"Lp2olVXgLwcZIDqCMmUuNw\"},\"cipher\":{\"name\":\"aes-256-gcm\",\"iv\":\"GoGY3WA5PsbWx83o\"},\"ciphertext\":\"Qc6SBfH7H--t7Lyq9DawBNF5vvoE0t46Dk89MZ-phsul0iQR4pdJrH4Tfkn6zJPBui6lF_FGaPLaodfRbpf0mw\"}",
   "admin": {
-    "uuid": "00000000-0000-4000-8000-000000000001",
+    "uuid": "11111111-1111-4111-8111-111111111111",
     "name": "midgard2",
     "identityPublicKey": "7TI0snbUztpX1ZutFPuvWnc8DzGMmZ3jpg1TxaWzTAU",
     "publicKey": "vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
@@ -17,7 +17,7 @@
       "name": "mac-m2",
       "hostname": "mac-m2.lan",
       "observedIp": "192.0.2.10",
-      "uuid": "00000000-0000-4000-8000-000000000003",
+      "uuid": "33333333-3333-4333-8333-333333333333",
       "createdAt": 1795858800,
       "expiresAt": 1795859700,
       "status": "pending",

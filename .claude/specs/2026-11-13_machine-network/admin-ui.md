@@ -249,3 +249,14 @@ Layout of the notice and the login card at 1024 px; the PIN dialog on Start; the
 - Messages of the core that end in `(33333333)` or `machine 33333333` name the machine instead (`lib/machineIds.ts`; a prefix several machines share stays untouched unless the quoted name or the context says which). `machine alias remove` (machine-webcrypto wording, not a CLI verb) is shown as `machine alias rm`: local aliases are removed with `machine alias rm`, network aliases with `machine admin alias rm`.
 - Machines: the Aliases cell marks the origin when the row has a network alias (`aliasCell.ts`, from the daemon list `aliases` + `networkAliases`; this machine's row too); the subtitle says Revoke, Rename and Aliases sign here and a muted line says why this machine's row has no Rename or Revoke.
 - Not ours: the primary button contrast (4.44:1) comes from the app-core accent (`--color-primary-solid`, dsl-ui `theme.css`), the module sets no accent; the shell toast belongs to app-core.
+
+## UX review 6 fixes (2026-11-29)
+
+- Machines table at 1024 px: every cell is one cut line (`CellText`): name (`max-w-32`), the FIRST alias (`max-w-24`) plus `+N` for the others (`lib/aliasesSummary.ts`), the Reachable headline (`max-w-40`, no wrap). The whole text is the tooltip and a line of the row details. Actions stay reachable with several 60-character aliases. Browser check pending: widths are computed, not measured.
+- The two help lines under the title are one `VerticalStack` (side by side they ran together).
+- One label pattern for every dialog that signs: "Sign and <verb>" (allow, approve, revoke, rename, add, remove, delete, change lifetime, load). `ConfirmSignModal` takes `confirmVariant`; Revoke uses `danger`.
+- Retry delivery help is two sentences beside the button; the folded terminal section no longer repeats the condition. A delivery line drops the reason when the badge already says it ("Waiting in the relay inbox").
+- Login wait: Cancel only, no Retry, until the wait ends or fails.
+- A uuid bound to the relay placeholder "(revoked token)" reads "a revoked token", not a quoted label. Reject dialog sentence has room above the footer divider.
+- Fixture machines have distinct short ids (`11111111-...`, `22222222-...`, `33333333-...`); seeds regenerated with `WRITE_SEEDS=1`.
+- Known terminal-only path: a local alias that conflicts with a network alias is removed with `machine alias rm`, not from the page, because local aliases live in the CLI config of each machine, not in the admin-signed list the page edits.

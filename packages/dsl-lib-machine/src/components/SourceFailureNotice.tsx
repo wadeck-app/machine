@@ -37,6 +37,8 @@ export function SourceFailureNotice({ source, subject, error, onRefresh, api, po
   const [checked, setChecked] = useState<string | undefined>(undefined);
   const [retryProblem, setRetryProblem] = useState<string | undefined>(undefined);
   const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | undefined>(undefined);
+  // While the login waits for the relay console, Cancel is the only action: a Retry next to it would reload sources that cannot load until the wait ends (UX review 6, 7).
+  const [loginWaits, setLoginWaits] = useState(false);
 
   const copy = async (text: string, done: string): Promise<void> => {
     try {
@@ -69,9 +71,9 @@ export function SourceFailureNotice({ source, subject, error, onRefresh, api, po
   return (
     <VerticalStack gap="gap-2">
       <CommandNotice variant={NOTICE_VARIANT[view.tone]} label={view.headline} />
-      {view.canLogin && <AdminLoginPanel what={what} onRefresh={onRefresh} api={api} pollMs={pollMs} />}
+      {view.canLogin && <AdminLoginPanel what={what} onRefresh={onRefresh} api={api} pollMs={pollMs} onWaiting={setLoginWaits} />}
       <HorizontalStack gap="gap-2" align="items-center" wrap>
-        {onRefresh !== undefined && <ButtonAction label="Retry" variant="secondary" size="xs" loading={retrying} onClick={() => void retry()} />}
+        {onRefresh !== undefined && !loginWaits && <ButtonAction label="Retry" variant="secondary" size="xs" loading={retrying} onClick={() => void retry()} />}
         {isError && <ButtonAction label="Copy details" variant="neutral" size="xs" onClick={() => void copy(view.copyText, 'Details copied.')} />}
         {commandOutside && <ButtonAction label="Copy command" variant="neutral" size="xs" onClick={() => void copy(view.command as string, 'Command copied.')} />}
       </HorizontalStack>
@@ -126,7 +128,7 @@ const phaseOf = (state: AdminLoginState): Login => {
  * `machine admin login` from the page: the button asks the PIN, the daemon starts the login with the relay and answers the code; the admin compares it in the relay
  * console and confirms there (nothing is typed here); the panel follows the wait and reloads the sources when the token is saved.
  */
-function AdminLoginPanel({ what, onRefresh, api, pollMs }: { what: string; onRefresh: SourceFailureNoticeProps['onRefresh']; api: AllowApi | undefined; pollMs: number }) {
+function AdminLoginPanel({ what, onRefresh, api, pollMs, onWaiting }: { what: string; onRefresh: SourceFailureNoticeProps['onRefresh']; api: AllowApi | undefined; pollMs: number; onWaiting: (waiting: boolean) => void }) {
   const shell = useRef<AllowApi | null>(null);
   shell.current ??= api ?? shellAllowApi();
   const backend = api ?? shell.current;
@@ -152,6 +154,10 @@ function AdminLoginPanel({ what, onRefresh, api, pollMs }: { what: string; onRef
 
   // While it waits: read the state of the daemon until the admin confirmed, denied or let it expire.
   const waiting = login.phase === 'waiting';
+  useEffect(() => {
+    onWaiting(waiting);
+    return () => onWaiting(false);
+  }, [waiting, onWaiting]);
   useEffect(() => {
     if (!waiting) return undefined;
     let alive = true;

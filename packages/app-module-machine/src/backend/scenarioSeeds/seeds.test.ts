@@ -187,7 +187,7 @@ describe('the approval context, checked by the REAL code of the page', () => {
   it('a candidacy with problems is refused by the real checks of the page, with the problem named', async () => {
     const state = readSeed('pending-with-problems');
     const row = (listCandidacies(state).answer.body as CandidaciesAnswer).candidacies[0];
-    const context = approveContext(state, '00000000-0000-4000-8000-000000000002').answer.body;
+    const context = approveContext(state, '22222222-2222-4222-8222-222222222222').answer.body;
     await expect(checkApprovable(row as never, context as never)).rejects.toThrow(/carries no uuid/);
   });
 });

@@ -16,6 +16,7 @@ import type {
   TimelineStepRow,
 } from './routeContracts.js';
 import { nothingRetained, retriedAnswer, retryUuid } from './deliveryRetryMock.js';
+import { boundTokenText } from './boundToken.js';
 
 // The pure state machine of the Candidacies page: what the relay and the daemon of the admin machine hold, and what every route of the page answers from it. No
 // React, no Node API, no import of another package (the mock of the page runs it in the browser). Every function takes the state and returns a NEW state with the
@@ -120,7 +121,7 @@ function rowOf(c: RelayCandidacy, now: number): CandidacyRow {
   const ageSeconds = Math.max(0, now - c.createdAt);
   let binding: string;
   if (rebind) {
-    const which = c.boundTokenLabel !== undefined ? `the token labelled "${c.boundTokenLabel}"` : 'another token (the relay did not say which)';
+    const which = boundTokenText(c.boundTokenLabel);
     binding = `The uuid is already bound to ${which}; approving replaces that binding.${bindingNote !== undefined ? ` Note: ${bindingNote}.` : ''}`;
   } else if (c.uuidBound === true) {
     binding = 'The uuid is already bound to the same token as this candidacy: a re-approval, nothing is rebound.';

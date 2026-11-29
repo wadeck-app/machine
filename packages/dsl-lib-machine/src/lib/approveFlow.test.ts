@@ -151,6 +151,14 @@ describe('checkApprovable: everything that needs no passphrase', () => {
     expect(out.warnings.join('\n')).toMatch(/old laptop.*replaces/s);
   });
 
+  it('the relay placeholder label of a revoked token is worded as "a revoked token", never as a label in awkward quotes (UX review 6, 9)', async () => {
+    const out = await checkApprovable(row({ rebind: true, bindingNote: undefined, boundTokenLabel: '(revoked token)' }), context());
+    const text = out.warnings.join(' ');
+    expect(text).toContain('already bound to a revoked token: approving replaces that binding.');
+    expect(text).not.toContain('(revoked token)');
+    expect(text).not.toContain('labelled');
+  });
+
   it('the admin machine renewing ITSELF while it has peers is refused (the peers could not be informed from the page): the CLI command is named', async () => {
     const self = row({ name: ADMIN_MACHINE.name, uuid: ADMIN_MACHINE.uuid, identityPublicKey: ADMIN_MACHINE.identity.publicKey, code: candidacyCode(ADMIN_MACHINE.identity.publicKey, RANDOM) });
     await expect(checkApprovable(self, context())).rejects.toThrow(/machine admin approve cand-1/);

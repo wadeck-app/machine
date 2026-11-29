@@ -130,6 +130,13 @@ describe('the table', () => {
 });
 
 describe('Revoke', () => {
+  it('the confirm button of a revocation is the DANGER button, not the primary orange (UX review 6, 5), and says "Sign and revoke"', async () => {
+    render(<MachinesTable rows={ROWS} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke laptop' }));
+    const confirm = await screen.findByRole('button', { name: 'Sign and revoke' });
+    expect(confirm.className).toMatch(/(^| )bg-danger( |$)/);
+  });
+
   it('opens the confirmation of that row (PIN first, module header on every call): one line of what it does, the facts folded, the passphrase field with the key hint as help text; Cancel signs nothing', async () => {
     render(<MachinesTable rows={ROWS} />);
     await userEvent.click(screen.getByRole('button', { name: 'Revoke laptop' }));
@@ -163,7 +170,7 @@ describe('Revoke', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Revoke laptop' }));
     const field = await screen.findByLabelText('Admin passphrase');
     await userEvent.type(field, PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Revoke and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and revoke' }));
     const dialog = await screen.findByRole('dialog', { name: 'laptop revoked' }, { timeout: 20_000 });
     const post = calls.find((c) => c.url === 'POST /api/modules/machine/revoke');
     expect(Object.keys(post?.body as object).sort()).toEqual(['documents', 'noticeRecipients', 'signed', 'uuid']);
@@ -191,7 +198,7 @@ describe('Revoke', () => {
     render(<MachinesTable rows={ROWS} onRefresh={vi.fn(async () => undefined)} />);
     await userEvent.click(screen.getByRole('button', { name: 'Revoke laptop' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Revoke and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and revoke' }));
     return screen.findByRole('dialog', { name: 'laptop revoked' }, { timeout: 20_000 });
   };
 
@@ -226,7 +233,7 @@ describe('Revoke', () => {
     render(<MachinesTable rows={ROWS} onRefresh={onRefresh} />);
     await userEvent.click(screen.getByRole('button', { name: 'Revoke laptop' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), 'not the passphrase');
-    await userEvent.click(screen.getByRole('button', { name: 'Revoke and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and revoke' }));
     expect(await screen.findByRole('alert', {}, { timeout: 20_000 })).toBeInTheDocument();
     expect(screen.getByLabelText('Admin passphrase')).toHaveValue('');
     expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
@@ -237,7 +244,7 @@ describe('Revoke', () => {
     render(<MachinesTable rows={ROWS} />);
     await userEvent.click(screen.getByRole('button', { name: 'Revoke laptop' }));
     await screen.findByLabelText('Admin passphrase');
-    await userEvent.click(screen.getByRole('button', { name: 'Revoke and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and revoke' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Enter the admin passphrase/);
     expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
   });
@@ -248,7 +255,7 @@ describe('Revoke', () => {
     render(<MachinesTable rows={ROWS} onRefresh={onRefresh} />);
     await userEvent.click(screen.getByRole('button', { name: 'Revoke laptop' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Revoke and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and revoke' }));
     expect(await screen.findByRole('alert', {}, { timeout: 20_000 })).toHaveTextContent(/reload the page and revoke again/);
     expect(onRefresh).not.toHaveBeenCalled();
   }, 60_000);
@@ -270,41 +277,71 @@ describe('Revoke', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Revoke laptop' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
     expect(screen.getByRole('dialog')).toHaveTextContent(/no other machine to tell/);
-    await userEvent.click(screen.getByRole('button', { name: 'Revoke and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and revoke' }));
     const dialog = await screen.findByRole('dialog', { name: 'laptop revoked' }, { timeout: 20_000 });
     expect(within(dialog).getByText('No other machine to tell.')).toBeInTheDocument();
     expect(within(dialog).queryByRole('list', { name: 'Machines told' })).toBeNull();
   }, 60_000);
 });
 
-describe('long names and aliases never hide Revoke (UX review 4, a)', () => {
+describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6, 1)', () => {
   const LONG_NAME = 'thinkcentre-workstation-office-2nd-floor-building-B-with-a-very-long-hostname-example';
-  const LONG_ALIASES = 'tc, think, office-workstation, second-floor-machine, tc-long-alias-example, another-long-alias';
+  const LONG_ALIAS = 'alias-'.repeat(10);
+  const LONG_ALIASES = `tc (local), ${LONG_ALIAS} (network), ${LONG_ALIAS}-2 (network), second-floor-machine (network)`;
   const ROW: MachineTableRow = { ...ROWS[2]!, name: LONG_NAME, aliasesText: LONG_ALIASES, reachable: 'directly reachable' };
 
-  it('the name and the aliases are one line cut at a fixed width with the whole text as tooltip; the whole text is in the row details; Revoke stays in the row', async () => {
+  it('the alias of these tests is 60 characters', () => {
+    expect(LONG_ALIAS).toHaveLength(60);
+  });
+
+  it('the name is one line cut at a fixed width with the whole text as tooltip; the whole text is in the row details; Revoke stays in the row', async () => {
     render(<MachinesTable rows={[ROWS[0]!, ROW]} />);
     const row = tableRow(LONG_NAME);
-    for (const text of [LONG_NAME, LONG_ALIASES]) {
-      const cell = within(row).getByText(text);
-      expect(cell.className).toMatch(/ truncate |^truncate | truncate$/);
-      expect(cell.className).toMatch(/max-w-/);
-      expect(cell).toHaveAttribute('title', text);
-    }
+    const cell = within(row).getByText(LONG_NAME);
+    expect(cell.className).toMatch(/ truncate |^truncate | truncate$/);
+    expect(cell.className).toMatch(/max-w-/);
+    expect(cell).toHaveAttribute('title', LONG_NAME);
     expect(within(row).getByRole('button', { name: `Revoke ${LONG_NAME}` }).closest('td')?.className).toMatch(/whitespace-nowrap/);
     await userEvent.click(within(row).getByRole('button', { name: /expand row/i }));
     expect(screen.getByText(new RegExp(`name: ${LONG_NAME}`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`aliases: ${LONG_ALIASES}`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`aliases: tc [(]local[)], ${LONG_ALIAS}`))).toBeInTheDocument();
   });
 
-  it('the Reachable headline wraps at its spaces only (it gives way before the action does) and never in the middle of a word', () => {
+  it('the Aliases cell shows the FIRST alias (cut at a fixed width, whole text as tooltip) and "+N" for the others; the whole list is the tooltip of the cell and in the row details', async () => {
+    render(<MachinesTable rows={[ROWS[0]!, ROW]} />);
+    const row = tableRow(LONG_NAME);
+    const first = within(row).getByText('tc (local)');
+    expect(first.className).toMatch(/ truncate |^truncate | truncate$/);
+    expect(first.className).toMatch(/max-w-/);
+    expect(within(row).getByText('+3')).toBeInTheDocument();
+    expect(within(row).queryByText(new RegExp(LONG_ALIAS))).toBeNull();
+    expect(within(row).getByText('+3').closest('span[title]')).toHaveAttribute('title', LONG_ALIASES);
+    await userEvent.click(within(row).getByRole('button', { name: /expand row/i }));
+    expect(screen.getByText(/second-floor-machine [(]network[)]/)).toBeInTheDocument();
+  });
+
+  it('a first alias of 60 characters is cut too: the cell never takes more than its width', () => {
+    render(<MachinesTable rows={[ROWS[0]!, { ...ROW, aliasesText: `${LONG_ALIAS}, other` }]} />);
+    const first = within(tableRow(LONG_NAME)).getByText(LONG_ALIAS);
+    expect(first.className).toMatch(/ truncate |^truncate | truncate$/);
+    expect(first.className).toMatch(/max-w-/);
+    expect(within(tableRow(LONG_NAME)).getByText('+1')).toBeInTheDocument();
+  });
+
+  it('the Aliases cell is nowrap and a single alias has no "+N"', () => {
+    render(<MachinesTable rows={[ROWS[0]!, ROWS[1]!]} />);
+    const cell = within(tableRow('laptop')).getByText('lap').closest('td') as HTMLElement;
+    expect(cell.className).toMatch(/whitespace-nowrap/);
+    expect(within(tableRow('laptop')).queryByText(/^[+][0-9]/)).toBeNull();
+  });
+
+  it('the Reachable headline is one line (no 3-line "not / reachable / now"): nowrap, cut at its width with the headline as tooltip; the actions column is nowrap too', () => {
     render(<MachinesTable rows={[ROWS[0]!, ROW]} />);
     const text = within(tableRow(LONG_NAME)).getByText('directly reachable');
-    // The column is `wrap: words` of the DataTable: the cell itself breaks between words, no wrapper element overrides it.
-    expect(text.tagName).toBe('TD');
-    expect(text.className).toMatch(/break-words/);
-    expect(text.className).not.toMatch(/break-all|whitespace-nowrap/);
-    expect(text.querySelector('span')).toBeNull();
+    expect(text.className).toMatch(/ truncate |^truncate | truncate$/);
+    expect(text.className).toMatch(/max-w-/);
+    expect(text.closest('td')?.className).toMatch(/whitespace-nowrap/);
+    expect(text).toHaveAttribute('title', 'directly reachable');
   });
 
   it('a machine with no alias has no empty "aliases:" line in the row details', async () => {
@@ -317,10 +354,10 @@ describe('long names and aliases never hide Revoke (UX review 4, a)', () => {
 describe('the Reachable column and the failed load (UX review)', () => {
   const ROW: MachineTableRow = { ...ROWS[2]!, reachable: 'not reachable now: documents go through the relay inbox' };
 
-  it('the Reachable cell is a short headline that wraps at its spaces only; the whole sentence is in the row details', async () => {
+  it('the Reachable cell is a short headline on one line; the whole sentence is in the row details', async () => {
     render(<MachinesTable rows={[ROWS[0]!, ROW]} />);
     const cell = within(tableRow('server')).getByText('not reachable now').closest('td') as HTMLElement;
-    expect(cell.className).not.toMatch(/whitespace-nowrap/);
+    expect(cell.className).toMatch(/whitespace-nowrap/);
     expect(cell).not.toHaveTextContent('relay inbox');
     await userEvent.click(within(tableRow('server')).getByRole('button', { name: /expand row/i }));
     expect(screen.getByText(/documents go through the relay inbox/)).toBeInTheDocument();

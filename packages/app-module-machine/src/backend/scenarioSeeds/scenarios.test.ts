@@ -31,7 +31,7 @@ const CANDIDACY_SEEDS = [
 const CANDIDACY_ROUTES = [
   'GET /api/modules/machine/candidacies',
   'GET /api/modules/machine/admin-key',
-  'GET /api/modules/machine/approve-context/00000000-0000-4000-8000-000000000003',
+  'GET /api/modules/machine/approve-context/33333333-3333-4333-8333-333333333333',
   'POST /api/modules/machine/candidacies/cand-mac-m2-01/approve',
   'POST /api/modules/machine/candidacies/cand-mac-m2-01/reject',
   'POST /api/modules/machine/approve-distribute',
@@ -44,7 +44,7 @@ const CANDIDACY_ROUTES = [
 const MACHINES_ROUTES = [
   'GET /api/modules/machine/machines',
   'GET /api/modules/machine/admin-key',
-  'GET /api/modules/machine/revoke-context/00000000-0000-4000-8000-000000000003',
+  'GET /api/modules/machine/revoke-context/33333333-3333-4333-8333-333333333333',
   'POST /api/modules/machine/revoke',
   'POST /api/modules/machine/delivery-retry',
 ];

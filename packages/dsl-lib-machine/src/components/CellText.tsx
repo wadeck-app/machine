@@ -5,7 +5,7 @@ import React from 'react';
 // characters takes the same room as one of 12 and the actions column keeps its place whatever the text.
 
 /** The widths (Tailwind scale) the tables use: at 1024 px the Machines and Candidacies rows still fit with their actions. */
-export type CellWidth = 'max-w-32' | 'max-w-40';
+export type CellWidth = 'max-w-24' | 'max-w-32' | 'max-w-40';
 
 export interface CellTextProps {
   text: string;

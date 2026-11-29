@@ -6,7 +6,7 @@ import { ConfirmSignModal } from './ConfirmSignModal.js';
 
 // The passphrase hint (decision 57): stored in clear in the key file, shown BEFORE the passphrase is typed, never a secret.
 
-const base = { title: 'Allow?', details: [{ label: 'Machine', value: 'desktop' }], warning: 'careful', confirmLabel: 'Allow and sign', onConfirm: vi.fn(), onCancel: vi.fn() };
+const base = { title: 'Allow?', details: [{ label: 'Machine', value: 'desktop' }], warning: 'careful', confirmLabel: 'Sign and allow', onConfirm: vi.fn(), onCancel: vi.fn() };
 
 describe('the passphrase hint of the signing dialog', () => {
   it('is the helpText of the passphrase field (the standard small text UNDER the field, in aria-describedby), shown before anything is typed, no custom box', () => {
@@ -55,12 +55,21 @@ describe('the held admin key in the signing dialog (decision 92)', () => {
     return { privateKey: {} as CryptoKey, publicKeyRaw: new Uint8Array(32), publicKey: 'p', keyId: 'k'.repeat(32), lock: () => { locked = true; }, isLocked: () => locked };
   };
 
+  it('the confirm button is the primary one by default and the danger one when the action destroys something (UX review 6, 5)', () => {
+    const { rerender } = render(<ConfirmSignModal {...base} />);
+    expect(screen.getByRole('button', { name: 'Sign and allow' }).className).toContain('color-primary-solid');
+    rerender(<ConfirmSignModal {...base} confirmVariant="danger" />);
+    const danger = screen.getByRole('button', { name: 'Sign and allow' });
+    expect(danger.className).toMatch(/(^| )bg-danger( |$)/);
+    expect(danger.className).not.toMatch(/color-primary-solid/);
+  });
+
   it('locked: the passphrase field and "Keep unlocked for" (5 min by default) are shown, and take() gives the typed passphrase', async () => {
     const onConfirm = vi.fn();
     render(<ConfirmSignModal {...base} onConfirm={onConfirm} />);
     expect((screen.getByLabelText('Keep unlocked for') as HTMLSelectElement).value).toBe('5');
     await userEvent.type(screen.getByLabelText('Admin passphrase'), 'secret words');
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     const take = onConfirm.mock.calls[0]?.[0] as () => string | null;
     expect(take()).toBe('secret words');
   });
@@ -75,7 +84,7 @@ describe('the held admin key in the signing dialog (decision 92)', () => {
     expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
     expect(screen.queryByTestId('passphrase-hint')).toBeNull();
     expect(screen.getByText(/Admin key unlocked, locks in 5:00/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect((onConfirm.mock.calls[0]?.[0] as () => string | null)()).toBeNull();
   });
@@ -122,7 +131,7 @@ describe('askEveryTime: no unlock window (approve from the page)', () => {
     expect(screen.getByLabelText('Admin passphrase')).toBeInTheDocument();
     expect(screen.queryByLabelText('Keep unlocked for')).toBeNull();
     expect(screen.queryByText(/Admin key unlocked/)).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     // Nothing typed: nothing is confirmed, never a null passphrase.
     expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('Enter the admin passphrase');
@@ -133,7 +142,7 @@ describe('askEveryTime: no unlock window (approve from the page)', () => {
     render(<ConfirmSignModal {...base} askEveryTime onConfirm={onConfirm} />);
     const field = screen.getByLabelText('Admin passphrase') as HTMLInputElement;
     await userEvent.type(field, 'secret words');
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     const take = onConfirm.mock.calls[0]?.[0] as () => string | null;
     expect(field.value).toBe('secret words');
     expect(take()).toBe('secret words');
@@ -171,7 +180,7 @@ describe('the standard dialog of the design system hosts the signing form', () =
     expect(screen.getByTestId('dialog-backdrop')).toContainElement(dialog);
     expect(dialog).toContainElement(screen.getByRole('button', { name: 'Close dialog' }));
     expect(dialog).toContainElement(screen.getByLabelText('Admin passphrase'));
-    expect(dialog).toContainElement(screen.getByRole('button', { name: 'Allow and sign' }));
+    expect(dialog).toContainElement(screen.getByRole('button', { name: 'Sign and allow' }));
   });
 
   it('Escape and the cross ask to cancel, but not while the signature is made', async () => {
@@ -227,7 +236,7 @@ describe('a wrong passphrase and the focus (UX review)', () => {
 
   it('an empty passphrase also puts the focus back in the field', async () => {
     render(<ConfirmSignModal {...base} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Enter the admin passphrase to sign. Nothing was signed.');
     expect(screen.getByLabelText('Admin passphrase')).toHaveFocus();
   });
@@ -235,7 +244,7 @@ describe('a wrong passphrase and the focus (UX review)', () => {
   it('when the dialog becomes informational (the result view) the focus moves to Close, never to the page body', async () => {
     const { rerender } = render(<ConfirmSignModal {...base} />);
     // The person pressed the confirm button: the focus is on it, and it is gone in the result view.
-    screen.getByRole('button', { name: 'Allow and sign' }).focus();
+    screen.getByRole('button', { name: 'Sign and allow' }).focus();
     rerender(<ConfirmSignModal {...base} title="laptop approved" needsPassphrase={false} />);
     const close = screen.getByRole('button', { name: 'Close' });
     await waitFor(() => expect(close).toHaveFocus());

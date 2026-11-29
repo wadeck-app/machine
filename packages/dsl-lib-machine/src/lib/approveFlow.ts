@@ -117,7 +117,8 @@ export async function checkApprovable(row: ApproveRow, context: ApproveContext):
     warnings.push(`This machine was REVOKED here earlier (serial ${context.candidate.revokedSerial}): approving it enrolls it again.`);
   }
   if (row.rebind) {
-    const which = row.boundTokenLabel !== undefined ? `the token labelled "${row.boundTokenLabel}"` : 'another token (the relay did not say which)';
+    // The relay's placeholder for a revoked token is not a label: it read as an error when quoted as one (UX review 6, 9).
+    const which = row.boundTokenLabel === undefined ? 'another token (the relay did not say which)' : row.boundTokenLabel === '(revoked token)' ? 'a revoked token' : `the token labelled "${row.boundTokenLabel}"`;
     warnings.push(`The relay says this uuid is already bound to ${which}: approving replaces that binding.${row.bindingNote !== undefined ? ` Note: ${row.bindingNote}.` : ''}`);
   }
   return { finalCode: proof.finalCode, warnings, peersToInform: context.others.map((r) => ({ uuid: r.body.uuid, name: r.body.name })), selfApproval, noCode: context.candidate.revokedSerial !== undefined };

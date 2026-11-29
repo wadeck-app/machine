@@ -118,7 +118,7 @@ const setup = (api: AllowApi, props: { row?: ApproveRow; steps?: TimelineStep[];
 
 const approve = async (passphrase = PASSPHRASE): Promise<void> => {
   await userEvent.type(await screen.findByLabelText('Admin passphrase'), passphrase);
-  await userEvent.click(screen.getByRole('button', { name: 'Approve and sign' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Sign and approve' }));
 };
 
 // The elements whose whole text is `text`, not inside the raw report (the "Details" of the result is a <pre>).

@@ -168,7 +168,7 @@ describe('signing in the page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
     const input = await screen.findByLabelText('Admin passphrase');
     await userEvent.type(input, PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     const post = calls.find((c) => c.url === 'POST /api/modules/machine/allow');
@@ -198,7 +198,7 @@ describe('signing in the page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     const input = await screen.findByLabelText('Admin passphrase');
     await userEvent.type(input, 'definitely not the passphrase 123');
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     const alert = await screen.findByRole('alert', {}, { timeout: 20_000 });
     expect(alert).toHaveTextContent('wrong passphrase or damaged key file');
     expect(alert.textContent).not.toContain('definitely not the passphrase 123');
@@ -211,7 +211,7 @@ describe('signing in the page', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     await screen.findByLabelText('Admin passphrase');
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter the admin passphrase');
     expect(calls.filter((c) => c.url.includes('admin-key'))).toHaveLength(1);
     expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
@@ -222,7 +222,7 @@ describe('signing in the page', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     expect(await screen.findByRole('alert', {}, { timeout: 20_000 })).toHaveTextContent(/reload the page and allow it again/);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(rowOf('ls')).toBeInTheDocument();
@@ -235,7 +235,7 @@ describe('signing in the page', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     const body = calls.find((c) => c.url.startsWith('POST'))?.body as { policy: unknown; document: unknown };
     expect(Object.keys(body).sort()).toEqual(['document', 'policy']);
@@ -252,7 +252,7 @@ describe('signing in the page', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     const status = await screen.findByRole('status');
     expect(status).toHaveTextContent('Delivered directly to desktop (installed, 0.4 s)');
@@ -271,7 +271,7 @@ describe('the admin key kept in the page (decision 92)', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
       await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
       expect(screen.getByLabelText('Keep unlocked for')).toHaveValue('5');
-      await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
       expect(screen.queryByText('df -h')).toBeNull();
 
@@ -282,7 +282,7 @@ describe('the admin key kept in the page (decision 92)', () => {
       expect(within(dialog).queryByLabelText('Admin passphrase')).toBeNull();
       expect(within(dialog).getByText('ls')).toBeInTheDocument();
       expect(within(dialog).getAllByText('desktop').length).toBeGreaterThan(0);
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Allow and sign' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 5000 });
       const posts = calls.filter((c) => c.url === 'POST /api/modules/machine/allow').map((c) => (c.body as { policy: SignedPolicy }).policy);
       expect(posts).toHaveLength(2);
@@ -310,7 +310,7 @@ describe('the admin key kept in the page (decision 92)', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     expect(await screen.findByLabelText('Admin passphrase')).toBeInTheDocument();
@@ -321,7 +321,7 @@ describe('the admin key kept in the page (decision 92)', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow and sign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     await screen.findByText(/Admin key unlocked/);
