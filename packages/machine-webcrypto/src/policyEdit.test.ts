@@ -90,7 +90,7 @@ describe('nextPolicyBody (copy of machine-core policyEdit.ts)', () => {
         }
         return '';
       };
-      for (const bad of [{ shell: 'sh', command: 'echo a > out' }, { shell: 'sh', template: 'orch logs' }, { shell: 'sh', command: 'orch logs <j:name>' }] as PolicyEntry[]) {
+      for (const bad of [{ shell: 'sh', command: 'echo <oops>' }, { shell: 'sh', template: 'orch logs' }, { shell: 'sh', command: 'orch logs <j:name>' }] as PolicyEntry[]) {
         const core = messageOf(() => coreNext(undefined, ctx, { kind: 'allow', entry: bad }));
         expect(core).not.toBe('');
         expect(messageOf(() => nextPolicyBody(undefined, ctx, { kind: 'allow', entry: bad }))).toBe(core);
@@ -162,6 +162,19 @@ describe('nextPolicyBody (copy of machine-core policyEdit.ts)', () => {
       const change: PolicyChange = rand() < 0.5 ? { kind: 'allow', entry: entry(pick(shells), `cmd${Math.floor(rand() * 5)}`), ...forPeer } : { kind: 'remove', command: `cmd${Math.floor(rand() * 5)}`, ...(rand() < 0.5 ? { shell: pick(shells) } : {}), ...forPeer };
       expect(nextPolicyBody(current, ctx, change), JSON.stringify({ current, change })).toEqual(coreNext(current, ctx, change));
     }
+  });
+
+  it('an exact entry with a redirection is signed like machine-core does, and an incomplete placeholder shape is refused with the same plain words', () => {
+    const line = 'npm ls -g --depth=0 2>&1 | grep -i queue';
+    expect(nextPolicyBody(undefined, ctx, { kind: 'allow', entry: entry('sh', line) })).toEqual(coreNext(undefined, ctx, { kind: 'allow', entry: entry('sh', line) }));
+    const messageOf = (run: () => unknown): string => { try { run(); } catch (e) { return (e as Error).message; } return ''; };
+    for (const command of ['task run <n:int(1,5)', 'echo <oops>', 'task run <n:int(1,5)>']) {
+      const change: PolicyChange = { kind: 'allow', entry: entry('sh', command) };
+      const text = messageOf(() => nextPolicyBody(undefined, ctx, change));
+      expect(text, command).not.toBe('');
+      expect(text, command).toBe(messageOf(() => coreNext(undefined, ctx, change)));
+    }
+    expect(messageOf(() => nextPolicyBody(undefined, ctx, { kind: 'allow', entry: entry('sh', 'echo <oops>') }))).toMatch(/looks like a typed parameter but is not complete/);
   });
 
   it('refuses a current policy written for another machine, with machine-core wording', () => {

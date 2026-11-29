@@ -6,7 +6,8 @@ import { canonicalType, checkValue, parseTypeSpec, sampleValues, TemplateError, 
 //   fixed word          orch, --tail, -n                     (whitelist of characters below)
 //   placeholder         <n:int(1,500)>                       (the whole token)
 //   prefix placeholder  --tail=<n:int(1,500)>                (a fixed word, `=`, then one placeholder)
-// Every angle bracket must belong to a complete placeholder: otherwise the entry is refused, never read as an exact one.
+// A text is typed only when it holds a placeholder shape (`<label:` or `<name>`, see `placeholderShape`): then it must parse completely, otherwise it
+// is refused in plain words, never read as an exact one. Any other text is exact, a lone `<` or `>` (shell redirection) included.
 
 export const MAX_TEXT = 2048;
 export const MAX_PLACEHOLDERS = 8;
@@ -43,30 +44,56 @@ const allIn = (text: string, allowed: string): boolean => {
   return true;
 };
 
-/** True when the text holds an angle bracket: then it must parse as a typed entry. */
+/** True when the text holds an angle bracket (a typed token holds one only inside a placeholder). */
 export const hasAngleBracket = (text: string): boolean => text.includes('<') || text.includes('>');
 
-/**
- * True when the text holds the shape `<...:...>` of a placeholder. A version 1 policy (exact entries only) must not hold one: a reader that
- * knows typed entries would otherwise read as exact what its signer may have meant as typed.
- */
-export function looksLikePlaceholder(text: string): boolean {
+/** The start of an attempt at a placeholder: `<label:` (not `<C:\`, a drive letter of a redirection) or `<name>`, or `<:`. */
+const ATTEMPT = /^(?:<[A-Za-z0-9_]+(?::(?!\\)|>)|<:)/;
+
+/** The first space-separated word that starts a placeholder shape at some `<` (the word runs from that `<`), or undefined. */
+function attemptIn(text: string): string | undefined {
+  for (let open = text.indexOf('<'); open >= 0; open = text.indexOf('<', open + 1)) {
+    const word = text.slice(open).split(' ')[0] as string;
+    if (ATTEMPT.test(word)) {
+      return word;
+    }
+  }
+  return undefined;
+}
+
+/** The text from a `<` to the next `>` when that text holds a colon (the shape `<...:...>`, possibly with spaces), or undefined. */
+function oldShapeIn(text: string): string | undefined {
   let from = 0;
   for (;;) {
     const open = text.indexOf('<', from);
     if (open < 0) {
-      return false;
+      return undefined;
     }
     const close = text.indexOf('>', open + 1);
     if (close < 0) {
-      return false;
+      return undefined;
     }
     if (text.slice(open + 1, close).includes(':')) {
-      return true;
+      return text.slice(open, close + 1);
     }
     from = open + 1;
   }
 }
+
+/**
+ * True when the text holds the shape `<...:...>` of a placeholder. A version 1 policy (exact entries only) must not hold one: a reader that
+ * knows typed entries would otherwise read as exact what its signer may have meant as typed. This is the rule of every build that loads
+ * a policy, so a new exact entry must satisfy it too.
+ */
+export const looksLikePlaceholder = (text: string): boolean => oldShapeIn(text) !== undefined;
+
+/**
+ * The first fragment that looks like an attempt at a placeholder (`<label:...`, `<name>`, or the `<...:...>` shape of `looksLikePlaceholder`), or
+ * undefined. A text without such a fragment is exact whatever else it holds, a lone `<` or `>` included.
+ */
+export const placeholderShape = (text: string): string | undefined => attemptIn(text) ?? oldShapeIn(text);
+
+const NOT_COMPLETE_HELP = 'write <label:type> (see machine admin allow --help). A command that holds this text itself cannot be allowed: it would be read as a typed parameter';
 
 function parsePlaceholder(text: string, at: number, shell: EntryShell, prefix?: string): Token {
   const where = `token ${at + 1}`;
@@ -121,6 +148,19 @@ function maxValueLength(spec: TypeSpec): number {
   }
 }
 
+/** A token that holds an angle bracket: a whole placeholder, or a flag prefix, `=`, then one placeholder. */
+function parseAngleToken(part: string, i: number, shell: EntryShell): Token {
+  if (part.startsWith('<')) {
+    return parsePlaceholder(part, i, shell);
+  }
+  const eq = part.indexOf('=<');
+  const prefix = eq < 0 ? '' : part.slice(0, eq);
+  if (eq < 0 || !allIn(prefix, FIXED_CHARS) || (shell === 'ps' && prefix.includes('@'))) {
+    throw new TemplateError(`token ${i + 1} is not a complete placeholder: a flag prefix is a fixed word, then =, then one complete placeholder (--lines=<n:int(1,500)>)`);
+  }
+  return parsePlaceholder(part.slice(eq + 1), i, shell, `${prefix}=`);
+}
+
 /** Parses a typed entry. Throws a TemplateError naming the token and the fix. Use `parseEntryText` when the text may be exact. */
 export function parseTemplate(text: string, shell: EntryShell): Template {
   if (text.length === 0) {
@@ -139,7 +179,7 @@ export function parseTemplate(text: string, shell: EntryShell): Template {
     }
     if (!hasAngleBracket(part)) {
       if (!allIn(part, FIXED_CHARS)) {
-        throw new TemplateError(`${where} is not a valid fixed word: use only letters, digits and . _ / : @ + - (a typed entry is made of fixed words and <label:type> placeholders)`);
+        throw new TemplateError(`${where} (${JSON.stringify(part)}) is not a valid fixed word: use only letters, digits and . _ / : @ + - (a typed entry is made of fixed words and <label:type> placeholders)`);
       }
       if (shell === 'ps' && part.includes('@')) {
         throw new TemplateError(`${where}: an entry for the ps shell cannot hold @ (PowerShell reads it as a splat)`);
@@ -151,23 +191,13 @@ export function parseTemplate(text: string, shell: EntryShell): Template {
     if (i === 0) {
       throw new TemplateError('the program (first word) must be a fixed word: a placeholder cannot stand for it');
     }
-    let token: Token;
-    if (part.startsWith('<')) {
-      token = parsePlaceholder(part, i, shell);
-    } else {
-      const eq = part.indexOf('=<');
-      const prefix = eq < 0 ? '' : part.slice(0, eq);
-      if (eq < 0 || !allIn(prefix, FIXED_CHARS) || (shell === 'ps' && prefix.includes('@'))) {
-        throw new TemplateError(`${where} is not a complete placeholder: a flag prefix is a fixed word, then =, then one complete placeholder (--lines=<n:int(1,500)>)`);
-      }
-      token = parsePlaceholder(part.slice(eq + 1), i, shell, `${prefix}=`);
-    }
+    const token = parseAngleToken(part, i, shell);
     tokens.push(token);
     finalLength += (token.kind === 'placeholder' ? (token.prefix?.length ?? 0) + maxValueLength(token.spec) : 0);
   });
   const placeholders = tokens.filter((t) => t.kind === 'placeholder').length;
   if (placeholders === 0) {
-    throw new TemplateError('the entry holds no placeholder: write it as an exact entry (no angle bracket)');
+    throw new TemplateError('the entry holds no placeholder: write it as an exact entry (a command without any <label:type> placeholder)');
   }
   if (placeholders > MAX_PLACEHOLDERS) {
     throw new TemplateError(`an entry holds at most ${MAX_PLACEHOLDERS} placeholders (found ${placeholders})`);
@@ -179,20 +209,44 @@ export function parseTemplate(text: string, shell: EntryShell): Template {
 }
 
 /**
- * The entry text of a signing request: exact when it holds no angle bracket, else it must parse completely as a typed entry
- * (an angle bracket that is not part of a complete placeholder is refused, it is never kept as an exact entry).
+ * The entry text of a signing request: exact when it has no placeholder shape (whatever else it holds, `2>&1`, `>` or `<` included), else it
+ * must parse completely as a typed entry. A placeholder shape that is not complete is refused in plain words, it is never kept as an exact entry.
  */
 export function parseEntryText(text: string, shell: EntryShell): EntryText {
-  if (!hasAngleBracket(text)) {
+  const shape = placeholderShape(text);
+  if (shape === undefined) {
     return { kind: 'exact', command: text };
   }
   try {
     return { kind: 'typed', template: parseTemplate(text, shell) };
   } catch (e) {
-    if (e instanceof TemplateError) {
-      throw new TemplateError(`${e.detail}. An angle bracket must belong to a complete placeholder <label:type>; to allow a command that needs one, there is no exact form (it would be read as a placeholder)`);
+    if (!(e instanceof TemplateError)) {
+      throw e;
     }
-    throw e;
+    const words = text.split(' ');
+    // An incomplete placeholder wins over any other cause: it is what the owner meant as a placeholder.
+    for (let i = 1; i < words.length; i++) {
+      const word = words[i] as string;
+      if (attemptIn(word) === undefined) {
+        continue;
+      }
+      try {
+        parseAngleToken(word, i, shell);
+      } catch (inner) {
+        if (inner instanceof TemplateError) {
+          throw new TemplateError(`the text ${word} looks like a typed parameter but is not complete: ${NOT_COMPLETE_HELP} (${inner.detail})`);
+        }
+        throw inner;
+      }
+    }
+    // No placeholder shape inside one word (a shape that spans words, `<C:\a >out`): nothing to fix inside a word.
+    if (!words.some((w) => attemptIn(w) !== undefined)) {
+      throw new TemplateError(`the text ${shape} looks like a typed parameter but is not complete: ${NOT_COMPLETE_HELP}`);
+    }
+    // Every placeholder is complete: another word cannot be part of a typed entry. A word with a lone angle bracket (`2>&1`, `>`) is named as such.
+    const stray = words.findIndex((w) => attemptIn(w) === undefined && w.length > 0 && !allIn(w, FIXED_CHARS));
+    const cause = stray < 0 ? e.detail : `token ${stray + 1} (${JSON.stringify(words[stray])}) is not a valid fixed word: use only letters, digits and . _ / : @ + -`;
+    throw new TemplateError(`${cause}. A typed entry holds only fixed words and <label:type> placeholders (see machine admin allow --help): remove the other text, or allow the exact command without any <label:type> placeholder`);
   }
 }
 

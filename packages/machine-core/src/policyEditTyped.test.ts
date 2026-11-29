@@ -30,7 +30,20 @@ describe('entryFromText: the entry of a signing request', () => {
     expect(entryFromText('uptime', 'sh', { maxCalls: 3 })).toEqual({ shell: 'sh', command: 'uptime', limits: { maxCalls: 3 } });
   });
   it('refuses a malformed placeholder instead of keeping it as an exact entry', () => {
-    for (const text of ['orch logs <j', 'echo a > out', 'orch <j:frob>', 'a  b <j:name>']) expect(() => entryFromText(text, 'sh'), text).toThrow(TemplateError);
+    for (const text of ['orch logs <j:', 'echo <oops>', 'orch <j:frob>', 'a  b <j:name>']) expect(() => entryFromText(text, 'sh'), text).toThrow(TemplateError);
+  });
+  it('a redirection is part of an exact entry: 2>&1, >, <', () => {
+    const line = 'command -v queue; npm ls -g --depth=0 2>&1 | grep -i -E \'queue|orchestrator\'';
+    expect(entryFromText(line, 'sh')).toEqual({ shell: 'sh', command: line });
+    expect(entryFromText('echo a > out', 'sh')).toEqual({ shell: 'sh', command: 'echo a > out' });
+    expect(entryFromText('cat < in', 'sh', { maxCalls: 1 })).toEqual({ shell: 'sh', command: 'cat < in', limits: { maxCalls: 1 } });
+  });
+  it('the edit of the policy signs the exact entry with a redirection and stays version 1', () => {
+    const line = 'npm ls -g --depth=0 2>&1 | grep -i queue';
+    const edit = changed(undefined, { kind: 'allow', entry: E('sh', line) });
+    expect(edit.body.v).toBe(1);
+    expect(edit.body.defaults).toEqual([E('sh', line)]);
+    expect(() => assertPolicyBody(edit.body)).not.toThrow();
   });
 });
 
@@ -58,7 +71,7 @@ describe('policy version: v2 only when a typed entry exists', () => {
   });
 
   it('refuses to sign an entry whose text is not valid, naming the cause', () => {
-    expect(() => nextPolicyBody(undefined, ctx, { kind: 'allow', entry: { shell: 'sh', command: 'echo a > out' } })).toThrow(TemplateError);
+    expect(() => nextPolicyBody(undefined, ctx, { kind: 'allow', entry: { shell: 'sh', command: 'echo <j:' } })).toThrow(/looks like a typed parameter but is not complete/);
     expect(() => nextPolicyBody(undefined, ctx, { kind: 'allow', entry: { shell: 'sh', template: 'orch logs' } })).toThrow(/no placeholder/);
     expect(() => nextPolicyBody(undefined, ctx, { kind: 'allow', entry: { shell: 'sh', command: 'orch logs <j:name>' } })).toThrow(TemplateError);
   });

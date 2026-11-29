@@ -269,3 +269,13 @@ describe('summarizeRequests: waiting (held requests, hold-for-approval)', () => 
     expect(text[1]).toContain('denied');
   });
 });
+
+describe('allowCommand for a held command with a shell redirection', () => {
+  const line = 'command -v queue; queue --version; npm ls -g --depth=0 2>&1 | grep -i -E \'queue|orchestrator\'';
+  it('suggests the whole text in double quotes, and that text is a signable exact entry', async () => {
+    const { entryFromText } = await import('./policyEdit.js');
+    const suggestion = allowCommand({ shell: 'sh', command: line }, { name: 'thinkcentre', policyMode: 'admin' });
+    expect(suggestion).toBe(`machine admin allow thinkcentre --shell sh -- "${line}"`);
+    expect(entryFromText(line, 'sh')).toEqual({ shell: 'sh', command: line });
+  });
+});

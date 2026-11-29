@@ -39,6 +39,16 @@ describe('policy body v2: the format', () => {
     expect(() => assertPolicyBody(body([exact('cmd', 'dir > out.txt')], { v: 1 }))).not.toThrow();
   });
 
+  it('an exact entry with a shell redirection (2>&1, >, <) stays a v1 entry that loads, and only the identical text runs', () => {
+    const line = 'command -v queue; queue --version; npm ls -g --depth=0 2>&1 | grep -i -E \'queue|orchestrator\'';
+    const b = body([exact('sh', line)], { v: 1 });
+    expect(() => assertPolicyBody(b)).not.toThrow();
+    expect(asked(b, 'sh', line).allowed).toBe(true);
+    expect(asked(b, 'sh', line.replace('2>&1', '2>&2')).allowed).toBe(false);
+    expect(asked(b, 'sh', line.replace(' 2>&1', '')).allowed).toBe(false);
+    expect(asked(b, 'sh', `${line} `).allowed).toBe(false);
+  });
+
   it('a v1-only reader refuses v2 loudly and names `machine cli update`', () => {
     expect(() => assertPolicyBody(body([typed('sh', 'ls <n:int(1,5)>')]), { readsUpTo: 1 })).toThrow(/version 2.*machine cli update/);
   });

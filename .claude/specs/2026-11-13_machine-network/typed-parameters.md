@@ -22,7 +22,8 @@ An entry is a shell plus a command text of space-separated tokens. A token is ex
 | flag prefix + placeholder | `--tail=<n:int(1,500)>` | prefix is a fixed word ending in `=`, then one placeholder |
 
 Parsing:
-- Placeholders are parsed before splitting. Any entry that contains `<` or `>` must parse completely, otherwise it is refused at signing, at load and at match (F3). No malformed placeholder ever becomes an exact entry.
+- Exact or typed (decision 121): a text is typed only when it holds a placeholder shape, an exact entry otherwise, whatever it holds (`2>&1`, `>`, `<`, `;`, `|`, quotes). Shape: `<label:` (not `<C:` + backslash, a drive letter), `<name>`, `<:`, or the old `<...:...>` span (what v1 loaders refuse). A text with a shape must parse completely as typed, otherwise it is refused in plain words: `the text <x:y looks like a typed parameter but is not complete: write <label:type> (see machine admin allow --help)`. No malformed placeholder ever becomes an exact entry (F3).
+- A typed entry keeps the fixed-word whitelist: `task run <n:int(1,5)> 2>&1` is refused naming the word (`token 4 ("2>&1") is not a valid fixed word`) and the fix (remove it, or allow the exact command without any placeholder). Not widened: a redirection in a typed entry would make one entry stand for many shell effects.
 - Double, leading or trailing spaces make an empty token and are refused. Token counts must be equal (F8).
 - The first token (program) and every flag are fixed words. A placeholder never stands for them. Enum members and any `root=` value pass the fixed-word charset and the value rules (F8).
 - At most 8 placeholders and 2048 characters per entry text and per final command line.
@@ -161,7 +162,7 @@ Built: `packages/machine-core` `typedParams.ts` (types, whitelists), `template.t
 
 Decisions taken while building (flag them to the user):
 - A v2 body holds exact entries (`command`) and typed entries (`template`) side by side; an entry has exactly one of the two fields. A v1 body cannot hold `template`.
-- A new exact entry whose text holds `<` or `>` is refused at signing (it must parse as a typed entry). A body already signed keeps loading when an exact command has plain angle brackets (a legacy redirection); it is refused only when the command has the `<...:...>` shape of a placeholder. Strict refusal of every legacy `<` or `>` at load was not done: it would turn an installed policy into a refused one.
+- SUPERSEDED by decision 121 (2026-11-29): a new exact entry may hold `<` or `>` (redirections) and stays a v1 entry; older daemons load it because they refuse only the `<...:...>` span, which signing also refuses. Only a placeholder shape that is not complete is refused. Strict refusal of every legacy `<` or `>` at load was never done: it would turn an installed policy into a refused one. Known gap: `type <C:/x` (forward slash after a drive letter) reads as a placeholder shape and cannot be allowed.
 - `--remove` of a text held under several shells no longer removes them all: it refuses and lists them with their number (`--index <n>` removes one, `--shell` narrows). This changes the behaviour of v1 policies too.
 - A caller sees the same `not-listed` wording for a wrong value as for no entry; `expired` and `exhausted` keep naming the request and the limit of the entry that matched (a caller who sent a value that matches learns that a rule exists for it).
 - The platform used for reserved device names is the one of the machine that runs the command (`deps.platform`, default the process platform); without it `authorize` answers strictly (`windows`). The examples printed before signing assume `windows` for `cmd`/`ps` and `posix` for `sh`/`bash`.

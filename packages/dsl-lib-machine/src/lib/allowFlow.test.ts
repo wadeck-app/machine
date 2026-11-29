@@ -107,6 +107,19 @@ describe('prepareAllow (what the confirmation shows, before any passphrase)', ()
     await expect(prepareAllow(context(), { shell: SHELL, command: 'echo é' }, NOW)).rejects.toThrow(/printable ASCII/);
   });
 
+  it('allows a held command with a shell redirection as an exact entry (the Requests page Allow), policy version 1', async () => {
+    const command = "command -v queue; queue --version; npm ls -g --depth=0 2>&1 | grep -i -E 'queue|orchestrator'";
+    const prepared = await prepareAllow(context(), { shell: SHELL, command }, NOW);
+    expect(prepared).toMatchObject({ changed: true, toVersion: 1, added: [{ shell: SHELL, command }] });
+    expect(prepared.changed && prepared.body.v).toBe(1);
+  });
+
+  it('a held command that looks like an incomplete placeholder is refused in plain words, never as "token N is not a valid fixed word"', async () => {
+    const message = await prepareAllow(context(), { shell: SHELL, command: 'task run <n:int(1,5)' }, NOW).then(() => '', (e: Error) => e.message);
+    expect(message).toMatch(/the text <n:int\(1,5\) looks like a typed parameter but is not complete: write <label:type> \(see machine admin allow --help\)/);
+    expect(message).not.toMatch(/valid fixed word/);
+  });
+
   it('refuses a shell that is not one of cmd, ps, bash, sh', async () => {
     await expect(prepareAllow(context(), { shell: 'zsh', command: 'ls' }, NOW)).rejects.toThrow(/shell must be one of/);
   });

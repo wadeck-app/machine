@@ -101,6 +101,20 @@ describe('a typed entry', () => {
     expect(r.out).toMatch(/Then: machine run laptop --shell sh -- orch logs job1 --tail 1|machine run laptop/);
   });
 
+  it('a command with a redirection (2>&1) is allowed as an EXACT entry, shown in the question, version 1, no typed summary', async () => {
+    await twoMachines();
+    const line = 'command -v queue; queue --version; npm ls -g --depth=0 2>&1 | grep -i -E \'queue|orchestrator\'';
+    const r = await allow([], line, 'p1.json');
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('2>&1');
+    expect(r.out).not.toContain('Typed entry');
+    const signed = read(join(root, 'p1.json'));
+    expect(signed.body.v).toBe(1);
+    expect(signed.body.defaults).toEqual([{ shell: 'sh', command: line }]);
+    const installed = await cli(b, ['policy', 'install', join(root, 'p1.json')]);
+    expect(installed.code, installed.err).toBe(0);
+  });
+
   it('an exact-only policy stays version 1, and no typed summary is printed', async () => {
     await twoMachines();
     const r = await allow([], 'uptime', 'p1.json');
@@ -111,10 +125,11 @@ describe('a typed entry', () => {
   });
 
   it.each([
-    ['orch logs <job', /complete placeholder/],
+    ['orch logs <job:', /looks like a typed parameter but is not complete/],
     ['orch logs <j:frob>', /unknown type/],
     ['orch logs <n:int(5,1)>', /min must not exceed max/],
-    ['echo a > out', /angle bracket/],
+    ['echo <x:y z>', /the text <x:y looks like a typed parameter but is not complete/],
+    ['task run <n:int(1,5)> 2>&1', /"2>&1".*exact command without any <label:type>/],
     ['orch  logs <j:name>', /empty/],
   ])('refuses %j before anything is asked, naming the cause, saying nothing was signed', async (text, cause) => {
     await twoMachines();

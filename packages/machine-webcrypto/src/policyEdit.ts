@@ -1,7 +1,7 @@
 import type { Limits, PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { inputEqual } from './inputDeclaration.js';
 import { limitsEqual } from './lifetime.js';
-import { canonicalEntry, hasAngleBracket, parseEntryText, parseTemplate, type EntryText } from './template.js';
+import { canonicalEntry, parseEntryText, parseTemplate, type EntryText } from './template.js';
 import { TemplateError } from './typedParams.js';
 
 // What `machine admin allow` does before and after the passphrase, for the page: the next version of a policy (a COPY of machine-core policyEdit.ts,
@@ -89,8 +89,9 @@ function assertSignable(entry: PolicyEntry): void {
     return;
   }
   const command = entry.command as string;
-  if (hasAngleBracket(command)) {
-    throw new TemplateError(`an exact entry cannot hold an angle bracket (${JSON.stringify(command)}): ${parseEntryText(command, entry.shell).kind === 'typed' ? 'write it as a typed entry (template)' : 'remove it'}`);
+  // An incomplete placeholder shape throws its own plain message here; a complete placeholder would be read as typed by every reader.
+  if (parseEntryText(command, entry.shell).kind === 'typed') {
+    throw new TemplateError(`an exact entry cannot hold a <label:type> placeholder (${JSON.stringify(command)}): a reader would take it as a typed entry; write it as a typed entry (template)`);
   }
 }
 

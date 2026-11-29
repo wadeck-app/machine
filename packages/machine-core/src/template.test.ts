@@ -104,11 +104,45 @@ describe('parseEntryText: exact or typed', () => {
     const e = parseEntryText('task show <id:hexid(8)>', 'sh');
     expect(e.kind).toBe('typed');
   });
-  it.each(['echo a > out', 'cat < in', 'orch <x', 'a >b', 'x <n:int(1,2)', '<>'])('refuses %j: an angle bracket must belong to a complete placeholder', (text) => {
-    expect(() => parseEntryText(text, 'sh')).toThrow(TemplateError);
+  // A text is typed only when it holds a <label:type> placeholder; any other text, a shell redirection included, is an exact entry.
+  it.each([
+    'echo a > out',
+    'cat < in',
+    'orch <x',
+    'a >b',
+    '<>',
+    'npm ls -g --depth=0 2>&1 | grep -i -E \'queue|orchestrator\'',
+    'command -v queue; queue --version; npm ls -g --depth=0 2>&1 | grep -i -E \'queue|orchestrator\'',
+    'sort <input.txt >out.txt 2>&1',
+    'type <C:\\dir\\f.txt',
+    'echo a >> log 2>>err',
+  ])('%j is an exact entry, byte for byte', (text) => {
+    expect(parseEntryText(text, 'sh')).toEqual({ kind: 'exact', command: text });
   });
-  it('names the way out for a redirection', () => {
-    expect(() => parseEntryText('echo a > out', 'sh')).toThrow(/angle bracket|placeholder/i);
+  it.each(['x <n:int(1,2)', 'x <n:', 'x <n:int(1,2>', 'x <name>', 'x <:int>', 'x <a:<b:int>>', 'x <n: int(1,2)>', 'x <n:int(1,2)>y', 'x --f=<n:int(1,2)', 'echo <x:y z>'])(
+    'refuses %j in plain words: it looks like a typed parameter but is not complete',
+    (text) => {
+      expect(() => parseEntryText(text, 'sh')).toThrow(TemplateError);
+      expect(() => parseEntryText(text, 'sh')).toThrow(/looks like a typed parameter but is not complete: write <label:type> \(see machine admin allow --help\)/);
+      expect(() => parseEntryText(text, 'sh')).not.toThrow(/valid fixed word/);
+    },
+  );
+  it('names the incomplete text itself', () => {
+    expect(() => parseEntryText('echo <x:y z>', 'sh')).toThrow(/the text <x:y looks like a typed parameter/);
+  });
+  it('a placeholder next to a redirection is refused with the fix, never as "token N" alone', () => {
+    for (const text of ['task run <n:int(1,5)> 2>&1', 'task run <n:int(1,5)> > out', 'task run <n:int(1,5)> ; id']) {
+      expect(() => parseEntryText(text, 'sh'), text).toThrow(/is not a valid fixed word.*typed entry holds only fixed words.*exact command without any <label:type>/s);
+      expect(() => parseEntryText(text, 'sh'), text).not.toThrow(/looks like a typed parameter/);
+    }
+    expect(() => parseEntryText('task run <n:int(1,5)> 2>&1', 'sh')).toThrow(/"2>&1"/);
+  });
+  it('a complete placeholder with only fixed words stays typed', () => {
+    expect(parseEntryText('task run <n:int(1,5)> --json', 'sh').kind).toBe('typed');
+  });
+  it('a redirection shape that old readers would take for a placeholder is refused in plain words (a v1 reader refuses it at load)', () => {
+    expect(looksLikePlaceholder('type <C:\\a >out')).toBe(true);
+    expect(() => parseEntryText('type <C:\\a >out', 'cmd')).toThrow(/looks like a typed parameter but is not complete/);
   });
 });
 

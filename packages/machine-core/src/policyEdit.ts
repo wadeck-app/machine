@@ -1,7 +1,7 @@
 import { policyBodyVersion, entryText, isTyped, type Limits, type PolicyBody, type PolicyEntry, type Shell } from './policy.js';
 import { inputEqual } from './inputDeclaration.js';
 import { limitsEqual } from './lifetime.js';
-import { canonicalEntry, hasAngleBracket, parseEntryText, parseTemplate, type EntryText } from './template.js';
+import { canonicalEntry, parseEntryText, parseTemplate, type EntryText } from './template.js';
 import { TemplateError } from './typedParams.js';
 
 // Pure edit of a policy (no I/O, no signature): `machine admin allow` and `machine policy allow` build the next version from the current
@@ -77,8 +77,9 @@ function assertSignable(entry: PolicyEntry): void {
     parseTemplate(entry.template, entry.shell);
     return;
   }
-  if (hasAngleBracket(entry.command)) {
-    throw new TemplateError(`an exact entry cannot hold an angle bracket (${JSON.stringify(entry.command)}): ${parseEntryText(entry.command, entry.shell).kind === 'typed' ? 'write it as a typed entry (template)' : 'remove it'}`);
+  // An incomplete placeholder shape throws its own plain message here; a complete placeholder would be read as typed by every reader.
+  if (parseEntryText(entry.command, entry.shell).kind === 'typed') {
+    throw new TemplateError(`an exact entry cannot hold a <label:type> placeholder (${JSON.stringify(entry.command)}): a reader would take it as a typed entry; write it as a typed entry (template)`);
   }
 }
 

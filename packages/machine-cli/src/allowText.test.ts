@@ -30,8 +30,12 @@ describe('buildAllowEntry: the entry of a signing request', () => {
     expect(buildAllowEntry('ls', 'sh', { for: '2h' }, NOW)).toEqual({ shell: 'sh', command: 'ls', limits: { expiresAt: NOW + 7200 } });
   });
   it('names the cause and the fix of a text that does not parse, and says nothing was signed', () => {
-    expect(() => buildAllowEntry('orch logs <j', 'sh', {}, NOW)).toThrow(/complete placeholder.*Nothing was signed/s);
-    expect(() => buildAllowEntry('echo a > out', 'sh', {}, NOW)).toThrow(/angle bracket.*Nothing was signed/s);
+    expect(() => buildAllowEntry('orch logs <j:', 'sh', {}, NOW)).toThrow(/looks like a typed parameter but is not complete.*Nothing was signed/s);
+    expect(() => buildAllowEntry('echo <x:y z>', 'sh', {}, NOW)).toThrow(/the text <x:y looks like a typed parameter but is not complete.*Nothing was signed/s);
+  });
+  it('a redirection is allowed as an exact entry', () => {
+    expect(buildAllowEntry('npm ls -g 2>&1 | grep q', 'sh', {}, NOW)).toEqual({ shell: 'sh', command: 'npm ls -g 2>&1 | grep q' });
+    expect(() => buildAllowEntry('task run <n:int(1,5)> 2>&1', 'sh', {}, NOW)).toThrow(/"2>&1".*exact command without any <label:type>.*Nothing was signed/s);
   });
   it('names the flag of a lifetime that does not parse', () => {
     expect(() => buildAllowEntry('ls', 'sh', { times: '0' }, NOW)).toThrow(/--times.*Nothing was signed/s);

@@ -328,6 +328,20 @@ describe('selecting several requests (inline)', () => {
     expect(screen.getByRole('checkbox', { name: 'Select make ls' })).toBeChecked();
   });
 
+  it('a command that looks like an incomplete placeholder is refused in plain words (never "token N is not a valid fixed word"), before the passphrase', async () => {
+    const bad = row('9999bbbb', 'task run <n:int(1,5)');
+    render_([LS, bad]);
+    await select('make ls');
+    await select(bad.command);
+    await userEvent.click(screen.getByRole('button', { name: 'Allow 2 selected' }));
+    const bar = screen.getByRole('region', { name: 'Allow selected requests' });
+    const alert = await within(bar).findByRole('alert');
+    expect(alert).toHaveTextContent(/on "desktop".*the text <n:int\(1,5\) looks like a typed parameter but is not complete: write <label:type> \(see machine admin allow --help\)/s);
+    expect(alert).not.toHaveTextContent(/valid fixed word/);
+    expect(within(bar).queryByLabelText('Admin passphrase')).toBeNull();
+    expect(posts()).toHaveLength(0);
+  });
+
   it('a wrong passphrase keeps the selection and the form, with the cause; nothing is posted', async () => {
     render_([LS, DF]);
     await select('make ls');

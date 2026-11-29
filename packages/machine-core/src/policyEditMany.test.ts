@@ -79,7 +79,7 @@ describe('nextPolicyBodyMany: one policy version carrying several entries', () =
 
   it('an entry refused by the typed grammar throws and nothing is built: the others are not signed either', () => {
     const bad: PolicyEntry = { shell: 'sh', command: 'echo <oops>' };
-    expect(() => nextPolicyBodyMany(current(), ctx, [exact('echo a'), bad])).toThrow(/angle bracket/);
+    expect(() => nextPolicyBodyMany(current(), ctx, [exact('echo a'), bad])).toThrow(/looks like a typed parameter but is not complete/);
   });
 
   it('refuses more entries than a list can hold, with the numbers and the fix', () => {
