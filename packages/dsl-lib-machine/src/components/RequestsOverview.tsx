@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
 import { ButtonAction, FieldSelect, Notice } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
@@ -112,6 +113,19 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const noticeHeld = useMemo<HeldRequestRow[]>(() => noticeRows.held.map((r) => ({ ...r, fetchedAtMs: noticesFetchedAt })), [noticeRows, noticesFetchedAt]);
   const expiredRows = useMemo(() => mergeExpired({ expired, filter }), [expired, filter]);
   const rows = useMemo(() => [...ownRows, ...remoteRows, ...noticeHeld].sort((a, b) => a.secondsLeft - b.secondsLeft), [ownRows, remoteRows, noticeHeld]);
+
+  // The figure next to "Requests" in the side menu: what waits for the admin's answer (held and refused) on EVERY machine this page lists, whatever the machine filter. The shell reads
+  // the local route only, so the pulled lists of the other machines reach the menu through this page. The lists a pull got stay listed when the key locks (the page says when they were
+  // loaded), and the figure keeps matching what is listed. When the page goes away the indicator is cleared and the shell shows the count of the local route again.
+  const allNotices = useMemo(() => (filter === ALL ? noticeRows : mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, filter: ALL, allowAvailable: allow?.available === true })), [filter, noticeRows, notices, self?.uuid, loadedMachines, allow?.available]);
+  const waitingCount =
+    held.length +
+    pending.length +
+    (loaded?.outcomes ?? []).reduce((n, o) => (o.ok ? n + o.page.waiting.length + o.page.pending.length : n), 0) +
+    allNotices.held.length +
+    allNotices.refused.reduce((n, s) => n + s.rows.length, 0);
+  // A failed read of this machine's requests sets nothing (never an invented 0): the shell keeps its own count.
+  useEntryIndicator('machine/requests', sourceErrors?.['requests'] !== undefined || self === undefined ? undefined : { count: waitingCount });
 
   const options = [{ value: ALL, label: 'All machines' }, ...(self !== undefined ? [{ value: self.uuid, label: `${self.name} (this machine)` }] : []), ...peers.map((p) => ({ value: p.uuid, label: p.name }))];
 

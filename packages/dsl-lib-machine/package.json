@@ -14,6 +14,7 @@
     "test": "vitest run --bail=1"
   },
   "dependencies": {
+    "@wadeck-app/app-core-sdk": "latest",
     "@wadeck-app/dsl-renderer": "latest",
     "@wadeck-app/dsl-ui": "latest",
     "@wadeck-app/machine-webcrypto": "*",

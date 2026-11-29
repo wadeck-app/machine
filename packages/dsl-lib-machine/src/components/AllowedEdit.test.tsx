@@ -371,17 +371,20 @@ describe('batch editing with the shared table', () => {
     render(<Host />);
     await opened();
     await select(user, 'default|sh|echo a', 'default|sh|echo c', `${PEER}|sh|peer one`);
-    const bar = screen.getByRole('toolbar', { name: 'Batch actions' });
-    expect(bar).toHaveTextContent('3 selected');
-    await user.click(within(bar).getByRole('button', { name: 'Delete selected' }));
+    const bar = await screen.findByRole('toolbar', { name: 'Batch actions' });
+    await waitFor(() => expect(bar).toHaveTextContent('3 selected'));
+    await user.click(await within(bar).findByRole('button', { name: 'Delete selected' }));
     const d = await screen.findByRole('dialog');
-    expect(within(d).getByRole('heading')).toHaveTextContent('Delete 3 allowed commands on desktop?');
+    // The content of the dialog is rendered after the dialog itself opens (same cause as the Cancel button, commit 5ef505a): wait for what the person sees, never read it at once.
+    await waitFor(() => expect(within(d).getByRole('heading')).toHaveTextContent('Delete 3 allowed commands on desktop?'));
     // One read-only field per command (the standard FieldReadOnly), in the order of the selection.
-    expect(['Command 1', 'Command 2', 'Command 3'].map((label) => within(d).getByText(label).closest('div')?.parentElement?.textContent)).toEqual([
-      expect.stringContaining('sh echo a'),
-      expect.stringContaining('sh echo c'),
-      expect.stringContaining('sh peer one (own list of thinkcentre)'),
-    ]);
+    await waitFor(() =>
+      expect(['Command 1', 'Command 2', 'Command 3'].map((label) => within(d).getByText(label).closest('div')?.parentElement?.textContent)).toEqual([
+        expect.stringContaining('sh echo a'),
+        expect.stringContaining('sh echo c'),
+        expect.stringContaining('sh peer one (own list of thinkcentre)'),
+      ]),
+    );
     await user.click(await within(d).findByRole('button', { name: 'Sign and delete' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(defaultsOf(posted().policy)).toEqual(['echo b', 'echo d']);

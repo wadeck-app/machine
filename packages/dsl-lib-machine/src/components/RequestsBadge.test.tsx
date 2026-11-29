@@ -1,0 +1,142 @@
+import { encryptAdminKey, generateSigningKeyPair } from '@wadeck-app/machine-core';
+import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { adminKeyHolder } from '../lib/adminKeyHolder.js';
+import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
+
+// The figure next to "Requests" in the side menu (the shell's entry indicator "machine/requests"): the requests waiting for the admin's answer on every machine the page
+// lists, as soon as the page knows them. The shell reads the local route only; the pulled lists of the other machines exist only in this page, so the page sets the figure.
+
+const SELF = '22222222-2222-4222-8222-222222222222';
+const LAPTOP = '33333333-3333-4333-8333-333333333333';
+const THINK = '11111111-1111-4111-8111-111111111111';
+const PASSPHRASE = 'correct horse battery staple 7391';
+const admin = generateSigningKeyPair();
+const keyFile = JSON.stringify(encryptAdminKey(admin, PASSPHRASE));
+const MACHINES = [
+  { uuid: SELF, name: 'midgard2', self: true },
+  { uuid: THINK, name: 'thinkcentre' },
+  { uuid: LAPTOP, name: 'laptop' },
+];
+const ALLOW = { available: true, machine: { uuid: SELF, name: 'midgard2' }, note: '' };
+const heldRow = (id: string, command: string) => ({ id, peerText: 'x', peer: SELF, shell: 'sh', command, secondsLeft: 540, askedText: '10 s ago', countText: 'waiting now', nextCommand: 'x', nextWhere: '' });
+const refusedRow = (command: string) => ({ peerText: 'x', peer: SELF, shell: 'sh', command, countText: '1 time', firstSeenText: '1 h ago', lastSeenText: '1 h ago', nextCommand: 'x', nextWhere: '' });
+const pageOf = (uuid: string, name: string, waiting: unknown[], pending: unknown[]) => ({
+  machine: { uuid, name },
+  policyMode: 'admin',
+  allow: { available: true, machine: { uuid, name }, note: '' },
+  count: waiting.length + pending.length,
+  waiting,
+  denyNote: '',
+  pending,
+  pendingTotal: pending.length,
+  chainOk: true,
+  chainText: '',
+  notes: [],
+});
+
+// Last indicator set for the entry (undefined: never set; null: cleared).
+let indicator: { count?: number } | null | undefined;
+const onEvent = (e: Event) => {
+  const detail = (e as CustomEvent<{ id: string; indicator: { count?: number } | null }>).detail;
+  if (detail.id === 'machine/requests') {
+    indicator = detail.indicator;
+  }
+};
+
+beforeEach(() => {
+  indicator = undefined;
+  window.addEventListener('app-core:entry-indicator', onEvent);
+  adminKeyHolder.reset();
+  const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
+    if (url === 'POST /api/modules/machine/requests/remote') {
+      const machine = (body as { machine: string }).machine;
+      // thinkcentre: 2 held and 1 refused; laptop: nothing held and 2 refused.
+      return machine === THINK ? pageOf(THINK, 'thinkcentre', [heldRow('bbbb2222-0000-4000-8000-000000000000', 'hostname'), heldRow('cccc3333-0000-4000-8000-000000000000', 'uptime')], [refusedRow('df')]) : pageOf(LAPTOP, 'laptop', [], [refusedRow('ls'), refusedRow('pwd')]);
+    }
+    throw new Error(`unexpected call ${url}`);
+  };
+  Object.defineProperty(globalThis, '__APP_CORE_SHELL__', { value: { elevate: vi.fn(async () => undefined), fetcher }, configurable: true, writable: true });
+});
+afterEach(() => {
+  window.removeEventListener('app-core:entry-indicator', onEvent);
+  Reflect.deleteProperty(globalThis, '__appCoreEntryIndicators');
+  adminKeyHolder.reset();
+  Reflect.deleteProperty(globalThis, '__APP_CORE_SHELL__');
+});
+
+// This machine: 1 held and 1 refused.
+const props = (over: Partial<RequestsOverviewProps> = {}): RequestsOverviewProps => ({
+  self: { uuid: SELF, name: 'midgard2' },
+  machines: MACHINES,
+  held: [heldRow('aaaa1111-0000-4000-8000-000000000000', 'ls')],
+  pending: [refusedRow('ver')],
+  allow: ALLOW,
+  remote: { available: true, note: '' },
+  ...over,
+});
+
+async function unlockHolder(): Promise<void> {
+  adminKeyHolder.hold(await unlockAdminKey(keyFile, PASSPHRASE, { extractable: false }));
+}
+
+describe('the figure of the Requests entry of the side menu', () => {
+  it('key locked: counts what is known, this machine (1 held, 1 refused)', async () => {
+    render(<RequestsOverview {...props()} />);
+    await waitFor(() => expect(indicator).toEqual({ count: 2 }));
+  });
+
+  it('key unlocked: follows the pulled lists, held and refused of EVERY machine (2 here + 3 thinkcentre + 2 laptop = 7)', async () => {
+    await unlockHolder();
+    render(<RequestsOverview {...props()} />);
+    await screen.findByRole('listitem', { name: 'Held request hostname' });
+    await waitFor(() => expect(indicator).toEqual({ count: 7 }));
+  });
+
+  it('from the local count to the pulled one when the key unlocks, without a reload', async () => {
+    render(<RequestsOverview {...props()} />);
+    await waitFor(() => expect(indicator).toEqual({ count: 2 }));
+    await unlockHolder();
+    act(() => undefined);
+    await waitFor(() => expect(indicator).toEqual({ count: 7 }));
+  });
+
+  it('the machine filter of the page does not change the figure', async () => {
+    await unlockHolder();
+    render(<RequestsOverview {...props()} />);
+    await waitFor(() => expect(indicator).toEqual({ count: 7 }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Machine' }), THINK);
+    expect(screen.queryByRole('listitem', { name: 'Held request ls' })).toBeNull();
+    expect(indicator).toEqual({ count: 7 });
+  });
+
+  it('the key locks: the page keeps listing what the last pull got, and the figure keeps matching the list (no number the page does not show)', async () => {
+    await unlockHolder();
+    render(<RequestsOverview {...props()} />);
+    await waitFor(() => expect(indicator).toEqual({ count: 7 }));
+    act(() => adminKeyHolder.lock());
+    expect(await screen.findByText(/Unlock to refresh/)).toBeInTheDocument();
+    expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
+    expect(indicator).toEqual({ count: 7 });
+  });
+
+  it('a page that leaves clears its figure, the shell goes back to the count of the local route', async () => {
+    const { unmount } = render(<RequestsOverview {...props()} />);
+    await waitFor(() => expect(indicator).toEqual({ count: 2 }));
+    unmount();
+    expect(indicator).toBeNull();
+  });
+
+  it('nothing waiting anywhere: 0, not a missing figure', async () => {
+    render(<RequestsOverview {...props({ held: [], pending: [] })} />);
+    await waitFor(() => expect(indicator).toEqual({ count: 0 }));
+  });
+
+  it('a source that failed (this machine unknown) sets no figure: the shell keeps the count of the local route, the page does not invent a 0', async () => {
+    render(<RequestsOverview {...props({ self: undefined, held: undefined, pending: undefined, sourceErrors: { requests: { message: 'boom', status: 500 } } })} />);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(indicator ?? null).toBeNull();
+  });
+});
