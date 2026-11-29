@@ -76,7 +76,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 | Size of one document | 16 KiB (the relay cap) | a document that fits the relay fits a carrier |
 | Life | `expiresAt`, at most 30 days from `storedAt` | same as the relay |
 | Addressees | any uuid on a validly signed document; unknown addressees are evicted first; a document for an addressee the carrier knows as revoked is deleted | a machine enrolled while the carrier slept must still be served (S-1) |
-| Replace-newer | per (addressee, kind) keep the highest `issuedAt` for `policy`, `revocation`, `aliases`, `self-registration`; `peer` documents cannot be matched to a subject (sealed): keep by count, oldest `issuedAt` evicted first | a carrier sees only the envelope; revocation lists already carry the whole set |
+| Bound per kind | per (addressee, kind) keep at most N documents by count, oldest `issuedAt` evicted first; NO replace-newer by `issuedAt` (unsafe: policy version, serials and revocation entries are inside the seal and a carrier cannot order them; see replication-algorithm.md F2) | a carrier sees only the envelope; revocation lists already carry the whole set |
 | `carry-put` rate | 30 per peer per minute, audited once per minute when hit (same shape as `MAX_DELIVERS_PER_MINUTE`) | flood guard, T-34 |
 | Handover | at most 32 documents per `carry-have` answer, one inventory and one handover per session | no loop between two carriers |
 | Drop on proof | carrier deletes a document when the addressee acks it (or any peer proves the id was installed) or when it expires | storage does not grow with time |
@@ -94,7 +94,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 | A carrier holds a stale document for 30 days | Client-side version rules make it harmless; it can delay convergence only |
 | Convergence needs a meeting: two machines never online together with a carrier still wait for the relay | Stated, not hidden: `machine status` names documents held for others and for how long |
 | Metadata: a carrier learns who is addressed and when | Same disclosure as the relay inbox (T-25), now to the user's own machines |
-| A stolen identity key becomes a carrier (it can store and drop) | A revoked machine's sessions are closed and its documents deleted; a thief of a live machine can only delay |
+| A stolen identity key becomes a carrier (it can store and drop) | A revoked machine's sessions are closed (carriers do not purge its documents: a later re-registration has a higher serial hidden in the seal, F5); a thief of a live machine can only delay |
 | Disk quota abuse | Bounds above; storage is separate from `inbox-state.json` and never touches policy or identity files |
 | Hard rule 1 (parser surface) | New frames parsed only after the full handshake, fixed fields, no allocation proportional to input beyond the 16 KiB cap; a new threat row (T-76, to write with the code) |
 | Old builds | `unknown-message`, the sender falls back to the relay inbox (as decision 86) |
@@ -105,7 +105,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 - Negative: altered body, wrong admin key, `to` not this addressee, expired, version 1 plaintext envelope, id not canonical, duplicate id with other bytes, flood past the rate limit, oversized frame, `carry-have` before `hello`, forged or unsigned `carry-ack`.
 - The scenarios S-1 to S-7 above, plus: two real in-process daemons plus a third as carrier: A signs, B offline, A hands to carrier C, B connects to C and installs; B acks and C deletes; the relay copy then arrives as `already-installed`.
 - Same, with no relay configured (the relay-free path), and with a relay that lies (drops the inbox): convergence still happens.
-- Revocation: a carried revocation installs, closes sessions, and a carrier deletes documents for the revoked addressee.
+- Revocation: a carried revocation installs, closes sessions (carriers keep the documents of a revoked addressee until expiry, F5).
 - Audit: each `carry-put`, hand-over, drop and refusal writes one line, never a payload.
 - `npm run test:relay` unchanged: the relay path must still pass with the carrier code present.
 
