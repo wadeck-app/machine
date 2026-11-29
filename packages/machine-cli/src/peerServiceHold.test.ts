@@ -63,6 +63,7 @@ async function world(over: { holds?: HoldTable; capSeconds?: number; noHolds?: b
   const ends: Array<{ id: string; outcome: string; failure?: { reason: string; message: string } }> = [];
   const notified: Array<{ id: string; outcome: string }> = [];
   const helds: unknown[] = [];
+  const refusedNotices: unknown[] = [];
   const table = over.holds ?? new HoldTable();
   let policy: PolicyBody | undefined;
   const setPolicy = (entries: PolicyEntry[]) => {
@@ -106,7 +107,7 @@ async function world(over: { holds?: HoldTable; capSeconds?: number; noHolds?: b
         runs.push(o);
         return okResult();
       }),
-    notifier: { held: (n) => void helds.push(n), refused: () => undefined, ended: (id, outcome) => void notified.push({ id, outcome }), whenIdle: async () => undefined, close: () => undefined },
+    notifier: { held: (n) => void helds.push(n), refused: (n) => void refusedNotices.push(n), ended: (id, outcome) => void notified.push({ id, outcome }), whenIdle: async () => undefined, close: () => undefined },
     onProblem: () => undefined,
     ...(over.noHolds ? {} : { holds: { table, pollMs: 3, onEnded: (id, outcome, failure) => void ends.push({ id, outcome, ...(failure !== undefined ? { failure } : {}) }),...(over.capSeconds !== undefined ? { capSeconds: over.capSeconds } : {}) } }),
   };
@@ -122,7 +123,7 @@ async function world(over: { holds?: HoldTable; capSeconds?: number; noHolds?: b
     session.send({ type: 'run', request: signRequest(body, a.privateKeyPkcs8), ...(waitSeconds !== undefined ? { waitSeconds } : {}) });
     return body.id;
   };
-  return { a, audit, runs, now, state, table, setPolicy, connect, send, usage, ends, notified, helds };
+  return { a, audit, runs, now, state, table, setPolicy, connect, send, usage, ends, notified, helds, refusedNotices };
 }
 
 const answerOf = async (session: PeerSession): Promise<PeerAnswer> => (await session.next()) as PeerAnswer;
@@ -606,5 +607,52 @@ describe('hold of a request whose entry is exhausted or expired (renewal)', () =
     w.setPolicy([entry({ maxCalls: 1 })]);
     await new Promise((r) => setTimeout(r, 40));
     expect(w.runs).toHaveLength(1);
+  });
+});
+
+// Decision 123: a command text that no Allow can ever write is refused at once, never held, never announced.
+describe('a command that can never be allowed', () => {
+  it.each([
+    ['with the default wait', 600],
+    ['with --no-wait', undefined],
+  ])('is refused at once %s: not held, no notice, the caller is told what and where', async (_name, wait) => {
+    const w = await world();
+    const s = await w.connect();
+    const id = w.send(s, 'echo hello <name> now', wait);
+    const answer = (await answerOf(s)) as { type: string; id?: string; reason: string; message: string };
+    expect(answer).toMatchObject({ type: 'refused', id, reason: 'cannot-be-allowed' });
+    expect(Object.keys(answer).sort()).toEqual(['id', 'message', 'reason', 'type']);
+    expect(answer.message).toMatch(/word 3 \(character 12\) "<name>"/);
+    expect(answer.message).toMatch(/Nothing was held/);
+    expect(w.table.list()).toHaveLength(0);
+    expect(w.helds).toHaveLength(0);
+    expect(w.refusedNotices).toHaveLength(0);
+    expect(w.audit.events()).toEqual(['refused']);
+    expect(w.audit.entries[0]).toMatchObject({ event: 'refused', reason: 'cannot-be-allowed', command: 'echo hello <name> now' });
+    expect(w.runs).toHaveLength(0);
+  });
+
+  it('does not use up a hold slot', async () => {
+    const w = await world({ holds: new HoldTable({ perPeer: 1 }) });
+    const s1 = await w.connect();
+    const s2 = await w.connect();
+    w.send(s1, 'echo <x:y', 600);
+    expect(await answerOf(s1)).toMatchObject({ reason: 'cannot-be-allowed' });
+    w.send(s2, 'echo later', 600);
+    await until('the hold', () => w.table.list().length === 1);
+  });
+
+  it('a redirection is allowable text (decision 121): still held', async () => {
+    const w = await world();
+    const s = await w.connect();
+    w.send(s, 'echo later 2>&1', 600);
+    await until('the hold', () => w.table.list().length === 1);
+  });
+
+  it('a command that is already allowed is not looked at: it runs', async () => {
+    const w = await world();
+    const s = await w.connect();
+    w.send(s, 'echo listed', 600);
+    expect(await answerOf(s)).toMatchObject({ type: 'result' });
   });
 });

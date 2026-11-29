@@ -1,7 +1,7 @@
-import { policyBodyVersion, entryText, isTyped, type Limits, type PolicyBody, type PolicyEntry, type Shell } from './policy.js';
+import { commandTextProblem, policyBodyVersion, entryText, isTyped, type Limits, type PolicyBody, type PolicyEntry, type Shell } from './policy.js';
 import { inputEqual } from './inputDeclaration.js';
 import { limitsEqual } from './lifetime.js';
-import { canonicalEntry, parseEntryText, parseTemplate, type EntryText } from './template.js';
+import { canonicalEntry, parseEntryText, parseTemplate, placeholderShape, type EntryText } from './template.js';
 import { TemplateError } from './typedParams.js';
 
 // Pure edit of a policy (no I/O, no signature): `machine admin allow` and `machine policy allow` build the next version from the current
@@ -80,6 +80,51 @@ function assertSignable(entry: PolicyEntry): void {
   // An incomplete placeholder shape throws its own plain message here; a complete placeholder would be read as typed by every reader.
   if (parseEntryText(entry.command, entry.shell).kind === 'typed') {
     throw new TemplateError(`an exact entry cannot hold a <label:type> placeholder (${JSON.stringify(entry.command)}): a reader would take it as a typed entry; write it as a typed entry (template)`);
+  }
+}
+
+/** A command text that no Allow can ever write, with where the problem is and the words for its caller (decision 123). */
+export interface UnallowableCommand {
+  /** The text that makes it unallowable (cut at 40 characters), or the empty string when the problem is the length or the characters of the whole text. */
+  fragment: string;
+  /** 1-based character of the fragment in the command, 0 when there is no fragment. */
+  position: number;
+  /** 1-based space-separated word of the fragment, 0 when there is no fragment. */
+  word: number;
+  message: string;
+}
+
+const FRAGMENT_SHOWN = 40;
+
+/**
+ * Why the Allow of the admin refuses this command text whatever the admin does, or undefined. It runs the very checks of an Allow of the exact command
+ * (`commandTextProblem`, then `assertSignable`), so the target and the Allow cannot disagree; only the admin's state (key, passphrase) is not looked at.
+ */
+export function unallowableCommand(shell: Shell, command: string): UnallowableCommand | undefined {
+  const textProblem = commandTextProblem(command);
+  if (textProblem !== undefined) {
+    return { fragment: '', position: 0, word: 0, message: `this command can never be allowed (${textProblem}): nothing was held and nobody was asked; change the command` };
+  }
+  try {
+    assertSignable({ shell, command });
+    return undefined;
+  } catch (e) {
+    if (!(e instanceof TemplateError)) {
+      throw e;
+    }
+    const shape = placeholderShape(command);
+    if (shape === undefined) {
+      return { fragment: '', position: 0, word: 0, message: `this command can never be allowed (${e.detail}): nothing was held and nobody was asked; change the command` };
+    }
+    const at = command.indexOf(shape);
+    const shown = shape.length > FRAGMENT_SHOWN ? `${shape.slice(0, FRAGMENT_SHOWN)}...` : shape;
+    const word = command.slice(0, at).split(' ').length;
+    const message =
+      `this command can never be allowed: word ${word} (character ${at + 1}) ${JSON.stringify(shown)} is an angle bracket text that is read as a typed parameter <label:type>, ` +
+      'so no exact entry can hold it. Nothing was held and nobody was asked. Change the command so that it has no such angle bracket text (quoting does not hide it: the text is read as written; ' +
+      'put the command in a script file on the target and run the script, whose own command line the admin can allow). If you meant a parameter, send its value instead and ask the admin ' +
+      'for a typed entry (machine admin allow --help)';
+    return { fragment: shown, position: at + 1, word, message };
   }
 }
 

@@ -26,6 +26,7 @@ import {
   declarationCoverProblem,
   inputDigest,
   renewalNote,
+  unallowableCommand,
   type CallerAsk,
   type InputDeclaration,
   type WaitingRenewal,
@@ -1018,6 +1019,14 @@ class PeerService {
       };
     };
     let step = check();
+    // A command text that no Allow can ever write (decision 123) is answered at once, whatever the wait: holding it would only tell its caller after the owner tried Allow.
+    // Not held, no notice to the owner (nothing for him to decide), no payload in the audit line. The check is the one of the Allow (`unallowableCommand`).
+    if (!step.ok && HOLDABLE_REASONS.includes(step.reason) && (step.allowedShells === undefined || step.allowedShells.length === 0)) {
+      const never = unallowableCommand(body.shell as Shell, body.command);
+      if (never !== undefined) {
+        return this.refuse(session, body.id, 'cannot-be-allowed', never.message, { shell: body.shell, command: body.command, ...inputLog, ...(never.word > 0 ? { detail: `word ${never.word}, character ${never.position}` } : {}) });
+      }
+    }
     // Not allowed yet, with a payload and no declared rule: it cannot be held (the owner would be asked to allow an input nobody described) and the target never derives the
     // rule from the payload (D-stdin-caller-declared). The text names the flags to add.
     if (!step.ok && payload !== undefined && body.inputDecl === undefined && HOLDABLE_REASONS.includes(step.reason) && (step.allowedShells === undefined || step.allowedShells.length === 0)) {

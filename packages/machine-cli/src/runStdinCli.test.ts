@@ -140,6 +140,22 @@ describe('machine run --stdin-format/--stdin-chars/--stdin-max', () => {
     expect(runs).toHaveLength(0);
   });
 
+  it('a command that can never be allowed (decision 123): refused:cannot-be-allowed at once, even with a payload and no declaration, never held, the message names the text', async () => {
+    const r = await run(['--stdin', '-'], ['echo', '<name>'], body('{"token":"SECRETTOKENxyz"}'));
+    expect(r.code).toBe(255);
+    expect(doc(r.out)).toMatchObject({ type: 'refused', code: 'refused:cannot-be-allowed', reason: 'cannot-be-allowed', exitCode: null });
+    expect(r.err).toMatch(/refused by laptop: cannot-be-allowed: this command can never be allowed: word 2 \(character 6\) "<name>"/);
+    expect(r.out + r.err).not.toContain('SECRETTOKEN');
+    expect(runs).toHaveLength(0);
+  });
+
+  it('with the default wait the same command is refused at once too: the caller is not left waiting', async () => {
+    const r = await cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--no-wake', '--', 'echo', '<name>'], undefined, { allowLoopbackPeers: true });
+    expect(r.code).toBe(255);
+    expect(r.err).toMatch(/refused by laptop: cannot-be-allowed: .*"<name>"/);
+    expect(r.err).not.toMatch(/waiting up to|did not hold/);
+  });
+
   it('not allowed, with a declaration: the plain not-allowed refusal (the declaration is valid, nothing is held with --no-wait)', async () => {
     const r = await run(['--stdin', '-', ...DECL], ['not', 'listed'], body('{"op":"get"}'));
     expect(doc(r.out)).toMatchObject({ code: 'refused:not-allowed' });

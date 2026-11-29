@@ -420,7 +420,7 @@ no connection) are 255 with the reason on stderr.
 \`run --json\` prints exactly ONE document for every outcome (exit codes unchanged). A command that ran: type "result", code, message, id, exitCode (RAW, null when
 timed out or cut), stdout, stderr, timedOut, truncated, outputNotUtf8, decodedFrom (only when converted from a code page), durationMs. A refusal or a failure of machine:
 type "refused" or "error", code, message, exitCode null, empty output. Stable codes: ok, refused:not-allowed, refused:input-not-allowed, refused:input-too-large,
-refused:input-chars, refused:input-format, refused:other, unreachable, timeout, denied, target-too-old, unknown-machine, usage, failed, refused:input-declaration-missing (shape pinned by tests).
+refused:input-chars, refused:input-format, refused:other, unreachable, timeout, denied, target-too-old, unknown-machine, usage, failed, refused:input-declaration-missing, refused:cannot-be-allowed (shape pinned by tests).
 `;
 
 /** The revoked machines of `machine status`, apart from the peers: not trusted here, each with the uuid that names it for `forget-relay-record`. */

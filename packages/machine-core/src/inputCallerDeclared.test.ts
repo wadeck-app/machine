@@ -159,8 +159,8 @@ describe('the Requests summary and layout use the declared rule, never the paylo
 });
 
 describe('run --json code for a declaration that is missing', () => {
-  it('appends refused:input-declaration-missing at the end of the stable list', () => {
-    expect(RUN_CODES.at(-1)).toBe('refused:input-declaration-missing');
+  it('keeps refused:input-declaration-missing right after failed (refused:cannot-be-allowed is appended after it)', () => {
+    expect(RUN_CODES.at(-2)).toBe('refused:input-declaration-missing');
   });
   it('maps the reason input-declaration-missing', () => {
     expect(refusalDocument({ type: 'refused', reason: 'input-declaration-missing', message: 'm' }, 't', { sentInput: true })).toMatchObject({ code: 'refused:input-declaration-missing' });

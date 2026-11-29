@@ -21,6 +21,7 @@ describe('the codes are a closed, stable list', () => {
       'usage',
       'failed',
       'refused:input-declaration-missing',
+      'refused:cannot-be-allowed',
     ]);
   });
 });
@@ -55,6 +56,7 @@ describe('refusalDocument: what the target refused, by stable code', () => {
     ['input-too-large', 'refused:input-too-large'],
     ['input-chars', 'refused:input-chars'],
     ['input-format', 'refused:input-format'],
+    ['cannot-be-allowed', 'refused:cannot-be-allowed'],
     ['denied', 'denied'],
     ['busy', 'refused:other'],
     ['rate-limited', 'refused:other'],
