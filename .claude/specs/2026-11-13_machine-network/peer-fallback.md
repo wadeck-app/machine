@@ -3,6 +3,8 @@
 **Status:** PROPOSED (decision 118). Nothing is built. Part 1 is a design ready to review; Part 2 is NOT DECIDED, owner decision required.
 **Idea (user, 2026-11-29):** the relay is used only when the machines already known cannot be reached. If one machine of the network is known and reachable, the network works without the relay.
 
+Replication algorithm study (strategies compared, measured cost, findings F1-F9, open questions): [replication-algorithm.md](replication-algorithm.md).
+
 Builds on: decision 33 (direct machine-to-machine), decision 86 (`deliver-document`), decisions 115-117 (rename, network aliases), revocation catch-up (distribution.md, "Revocation reach"), hard rules 1, 4, 5, 11 (threat-model.md).
 
 ## What exists today (facts)
