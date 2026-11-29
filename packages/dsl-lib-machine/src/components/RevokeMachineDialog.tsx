@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Text } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
 import { loadRevokeContext, signAndRevoke, type RevokeContext, type RevokeResult, type RevokeRow } from '../lib/revokeFlow.js';
-import { outcomeOf } from '../lib/deliveryOutcome.js';
+import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { OutcomeDialog } from './OutcomeDialog.js';
 
@@ -104,7 +104,7 @@ export function RevokeMachineDialog({ row, api, onClose, onRevoked }: RevokeMach
   if (phase.kind === 'done') {
     const { distribution } = phase.result;
     const retryDelivery = phase.result.retryDelivery;
-    const onRetry = retryDelivery === undefined || distribution.status !== 'partial'
+    const onRetry = retryDelivery === undefined || !canRetryFromPage(distribution)
       ? undefined
       : async () => {
           const next = await retryDelivery();

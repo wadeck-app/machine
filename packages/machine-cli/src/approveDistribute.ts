@@ -212,7 +212,7 @@ export async function approveDistribute(
     }
     const sent = await deliverItem(sender, report, item);
     go = sent.go;
-    if (!sent.stored) remaining.push(item);
+    if (!sent.stored || sent.refused) remaining.push(item);
   }
   // A document the page could not build (an expired registration, say) is not silence: the machine is named, with the way to send it from the terminal.
   const notSent: DistributionFailure[] = [];

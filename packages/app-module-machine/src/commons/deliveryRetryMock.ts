@@ -6,6 +6,9 @@ import type { DeliveryMachineWire, DistributeAnswer, ErrorBody, RouteAnswer } fr
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+/** The codes of a machine that ANSWERED with a refusal: the daemon keeps its documents for the retry (machine-cli `deliveryRetry.ts`, `REFUSAL_CODES`). */
+export const REFUSAL_CODES: ReadonlySet<string> = new Set(['refused', 'peer-too-old', 'unexpected-answer']);
+
 /** Same text as the module backend (`RETRY_RULE`). */
 export const RETRY_RULE = 'expected exactly {"uuid": "<uuid of the machine the approval or the revocation was about>"}, nothing else: reload the page and try again';
 
@@ -36,7 +39,15 @@ export function retriedAnswer(planned: { subject: { uuid: string; name: string }
   const stored = planned.machines.filter((m) => m.state === 'failed' && m.uuid !== exclude);
   const machines = planned.machines
     .filter((m) => m.uuid !== exclude)
-    .map((m): DeliveryMachineWire => (m.state === 'failed' ? { ...m, state: 'inbox', code: 'inbox', reason: 'waiting in the relay inbox', next: 'installs by itself at its next check, nothing to do' } : m));
+    .map((m): DeliveryMachineWire => {
+      if (m.state === 'failed') return { ...m, state: 'inbox', code: 'inbox', reason: 'waiting in the relay inbox', next: 'installs by itself at its next check, nothing to do' };
+      // MOCK: the machine was updated meanwhile, the same documents go straight to it.
+      if (m.state === 'inbox' && REFUSAL_CODES.has(m.code)) {
+        const { cause: _cause, ...rest } = m;
+        return { ...rest, state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do' };
+      }
+      return m;
+    });
   return {
     ok: true,
     subject: planned.subject,

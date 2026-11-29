@@ -215,7 +215,7 @@ describe('plaintext documents (envelope version 1) are refused', () => {
     const s = setup();
     const doc = signRaw(s, { ...build(s, 'policy').body, v: 3 });
     const result = verifyDocument(doc, s.ctx());
-    expect(result).toMatchObject({ ok: false, reason: 'malformed', message: expect.stringMatching(/version 3/) });
+    expect(result).toMatchObject({ ok: false, reason: 'unknown-version', message: expect.stringMatching(/version 3/) });
   });
 });
 

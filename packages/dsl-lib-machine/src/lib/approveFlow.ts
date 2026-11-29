@@ -2,7 +2,7 @@ import { buildApproval, buildDistribution, unlockAdminKey } from '@wadeck-app/ma
 import type { SignedAliases, SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
 import { dedupeReport, type DeliveryMachine } from './approvalResult.js';
-import { isWaiting, type DistributionLike } from './deliveryOutcome.js';
+import { canRetryFromPage, isWaiting, type DistributionLike } from './deliveryOutcome.js';
 import { postDeliveryRetry, readDeliveryAnswer, type DeliveryAnswer } from './deliveryRetry.js';
 import { proveCandidacy } from './candidacyProof.js';
 
@@ -250,7 +250,7 @@ async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: Ap
     }
   };
   const distribution = await deliver();
-  if (distribution.status === 'delivered') {
+  if (!canRetryFromPage(distribution)) {
     return { finalCode: built.finalCode, message, distribution };
   }
   // `failed`: the daemon never held the documents, the page sends them again. `partial`: the daemon holds what is left (in memory) and sends it again.

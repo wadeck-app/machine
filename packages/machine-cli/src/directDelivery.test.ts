@@ -92,6 +92,18 @@ describe('direct delivery', () => {
     expect(w.sessions[0]?.closed).toBe(true);
   });
 
+  it('a target that does not know the kind (unknown-kind) is too old: the cause names the machine, the kind and the update', async () => {
+    const w = make({ answer: async () => ({ type: 'refused', reason: 'unknown-kind', message: 'document refused: this machine runs a build that does not know the document kind "policy" (it was sent by a newer machine): run `machine cli update` on this machine' }) });
+    const r = await w.delivery(TO, DOC);
+    expect(r).toMatchObject({ ok: false, code: 'peer-too-old', cause: expect.stringMatching(/thinkcentre runs a build that does not know the document kind policy.*machine cli update` on thinkcentre/) });
+  });
+
+  it('an unverified answer carries the hint that an older build gives the same answer', async () => {
+    const w = make({ answer: async () => ({ type: 'refused', reason: 'unverified', message: "the document is not a valid document of this machine's admin (malformed): it was altered, signed by another key, or is not a document" }) });
+    const r = await w.delivery(TO, DOC);
+    expect(r).toMatchObject({ ok: false, code: 'refused', cause: expect.stringMatching(/(unverified).*if thinkcentre runs an older build, run `machine cli update` there/) });
+  });
+
   it('an older build (unknown-message) says to update it', async () => {
     const w = make({ answer: async () => ({ type: 'refused', reason: 'unknown-message', message: 'this machine only understands {"type":"run"} requests' }) });
     expect(await w.delivery(TO, DOC)).toMatchObject({ ok: false, code: 'peer-too-old', cause: expect.stringMatching(/older build.*machine cli update/) });

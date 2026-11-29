@@ -16,7 +16,7 @@ import type {
   SignedRegistrationWire,
   TimelineStepRow,
 } from './routeContracts.js';
-import { nothingRetained, retriedAnswer, retryUuid } from './deliveryRetryMock.js';
+import { nothingRetained, REFUSAL_CODES, retriedAnswer, retryUuid } from './deliveryRetryMock.js';
 import { boundTokenText } from './boundToken.js';
 
 // The pure state machine of the Candidacies page: what the relay and the daemon of the admin machine hold, and what every route of the page answers from it. No
@@ -391,7 +391,8 @@ export function distribute(state: CandidaciesState, body: DistributeRequest): St
   if (planned === undefined) return refuse(502, 'mock_no_delivery', `the mock scenario plans no delivery for machine ${candidateUuid}: add its answer to "distributions" of the seed`);
   // The daemon keeps the documents of a delivery that failed (in memory) for the retry; a delivery that did not fail leaves nothing.
   const { [candidateUuid]: _forgotten, ...others } = state.retained ?? {};
-  const retained = planned.failed ? { ...others, [candidateUuid]: true as const } : others;
+  // A machine that ANSWERED with a refusal (older build) is kept too: the same documents go straight to it once it is updated.
+  const retained = planned.failed || planned.machines.some((m) => m.state === 'inbox' && REFUSAL_CODES.has(m.code)) ? { ...others, [candidateUuid]: true as const } : others;
   return { state: { ...state, retained }, answer: ok(planned) };
 }
 

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ButtonAction, FieldText, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { loadAliasesContext, previewAliasChange, signAndChangeAlias, type AliasChange, type AliasesContext, type AliasesResult, type AliasPreview } from '../lib/aliasesFlow.js';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
-import { outcomeOf } from '../lib/deliveryOutcome.js';
+import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { NAME_RULE } from '../lib/renameFlow.js';
 import { CommandNotice } from './CommandNotice.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
@@ -127,7 +127,7 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
     const { distribution } = result;
     const retryDelivery = result.retryDelivery;
     const onRetry =
-      retryDelivery === undefined || distribution.status !== 'partial'
+      retryDelivery === undefined || !canRetryFromPage(distribution)
         ? undefined
         : async () => {
             const next = await retryDelivery();

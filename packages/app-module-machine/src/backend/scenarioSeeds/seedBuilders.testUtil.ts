@@ -9,6 +9,7 @@ import { makeTempDir, removeTempDir } from '../tempDir.testUtil.js';
 import { candidacyTimeline } from '../candidacyTimeline.js';
 import { errorBody } from '../errorBody.js';
 // Test-only reach into machine-cli (the module never imports it): the delivery text and per-machine states of the seeds come from the REAL functions of the CLI.
+import { PEER_TOO_OLD_KIND_MESSAGE } from '../../../../machine-cli/src/directDelivery.js';
 import { deliveryMachines } from '../../../../machine-cli/src/deliveryMachines.js';
 import { emptyReport, formatDistribution, type DistributionReport, type Recipient } from '../../../../machine-cli/src/distribute.js';
 import type { CandidaciesState, RelayCandidacy } from '../../commons/candidaciesState.js';
@@ -231,7 +232,7 @@ const emptyState = (): CandidaciesState => ({
   distributions: {},
 });
 
-export type DeliveryPlan = 'delivered' | 'partial' | 'failed';
+export type DeliveryPlan = 'delivered' | 'partial' | 'failed' | 'refused';
 
 /**
  * The answer of `approveDistribute` for approving `subject` while `others` are trusted. The report is hand-built (its counts are an approximation of a real run); the
@@ -249,8 +250,15 @@ export function distributionAnswer(plan: DeliveryPlan, subject: { uuid: string; 
   report.noticeDirectNames = [];
   for (const to of told) {
     const waits = plan === 'partial' && to.uuid !== subject.uuid;
+    // The other machines run a build that predates a document kind: they answer a refusal, the document waits in the relay inbox (the real cause text of the sender).
+    const tooOld = plan === 'refused' && to.uuid !== subject.uuid;
     if (plan === 'failed') {
       report.failures.push({ toUuid: to.uuid, toName: to.name, kind: 'peer', id: undefined, message: 'the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry' });
+    } else if (tooOld) {
+      report.delivered += 2;
+      report.noticeLists = (report.noticeLists ?? 0) + 1;
+      report.noticeNames = [...(report.noticeNames ?? []), to.name];
+      report.fallbacks.push({ toUuid: to.uuid, toName: to.name, kind: 'peer', code: 'peer-too-old', cause: PEER_TOO_OLD_KIND_MESSAGE(to.name, 'aliases'), ms: 140 });
     } else if (waits) {
       report.delivered += 2;
       report.noticeLists = (report.noticeLists ?? 0) + 1;
@@ -311,7 +319,7 @@ export async function buildSeeds(): Promise<Record<string, CandidaciesState>> {
   // route cannot be made to throw on purpose from here, so seeds.test.ts proves the shape (errorBody) and failureKinds.test.ts proves the real routes answer 500 `internal`.
   seeds['internal-error-500'] = { ...emptyState(), relayError: errorBody(500, 'internal', "Cannot read properties of undefined (reading 'toLowerCase')") };
 
-  for (const [name, plan] of [['approve-result-delivered', 'delivered'], ['approve-result-partial', 'partial'], ['approve-result-failed', 'failed']] as const) {
+  for (const [name, plan] of [['approve-result-delivered', 'delivered'], ['approve-result-partial', 'partial'], ['approve-result-failed', 'failed'], ['approve-result-refused', 'refused']] as const) {
     const pending = mac(4 * 60);
     seeds[name] = { ...emptyState(), trusted: [thinkTrusted], candidacies: [pending], distributions: { [UUID.macM2]: distributionAnswer(plan, MACHINE_OF(pending), [thinkPeer]) } };
   }

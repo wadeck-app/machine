@@ -277,7 +277,7 @@ describe('verifyDocument: tampering and addressing', () => {
     ]) {
       const result = verifyDocument(signRaw(s, rawBody(s, over)), s.ctx());
       expect(result.ok, JSON.stringify(over)).toBe(false);
-      if (!result.ok) expect(['malformed', 'expired']).toContain(result.reason);
+      if (!result.ok) expect(['malformed', 'expired', 'unknown-kind', 'unknown-version']).toContain(result.reason);
     }
   });
 
@@ -442,5 +442,38 @@ describe('derivePairSecretV2 (deterministic signature, no raw seed needed)', () 
     expect(() => derivePairSecretV2(s.admin.privateKeyPkcs8, { uuid: 'nope', serial: 1 }, b)).toThrow(/uuid/);
     expect(() => derivePairSecretV2(s.admin.privateKeyPkcs8, { uuid: PEER, serial: 0 }, b)).toThrow(/serial/);
     expect(() => derivePairSecretV2(s.admin.privateKeyPkcs8, a, a)).toThrow(/itself/);
+  });
+});
+
+describe('verifyDocument: a kind or a version this build does not know (a newer sender)', () => {
+  it('a document of the admin with an unknown kind is refused as unknown-kind, naming the kind and the fix, never the payload', () => {
+    const s = setup();
+    const result = verifyDocument(signRaw(s, rawBody(s, { kind: 'quotas' })), s.ctx());
+    expect(result).toMatchObject({ ok: false, reason: 'unknown-kind', signed: true });
+    const message = (result as { message: string }).message;
+    expect(message).toContain('quotas');
+    expect(message).toContain('machine cli update');
+    expect(message).toContain('newer machine');
+    expect(message).not.toContain('sealed');
+  });
+
+  it('an unknown kind that the admin did NOT sign stays unverified (bad-signature): nothing is claimed about a newer sender', () => {
+    const s = setup();
+    const doc = signRaw(s, rawBody(s, { kind: 'quotas' }));
+    const forged = { ...doc, signature: 'AAAA' } as unknown as SignedDocument;
+    expect(verifyDocument(forged, s.ctx())).toMatchObject({ ok: false, reason: 'bad-signature', signed: false });
+  });
+
+  it('an unknown kind is shown truncated and quoted, whatever the sender put in it', () => {
+    const s = setup();
+    const result = verifyDocument(signRaw(s, rawBody(s, { kind: `x${'y'.repeat(300)}\nSECRET` })), s.ctx());
+    const message = (result as { message: string }).message;
+    expect(message.length).toBeLessThan(400);
+    expect(message).not.toContain('\n');
+  });
+
+  it('an unknown envelope version is told as unknown-version (unsigned: its signature domain is unknown)', () => {
+    const s = setup();
+    expect(verifyDocument(signRaw(s, rawBody(s, { v: 3 })), s.ctx())).toMatchObject({ ok: false, reason: 'unknown-version', signed: false });
   });
 });

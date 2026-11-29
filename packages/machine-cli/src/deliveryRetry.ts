@@ -3,7 +3,7 @@ import { isUuid, verifyDocumentEnvelope, type SignedDocument, type SignedNoticeR
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { missingAdminTokenMessage } from './adminApprove.js';
 import type { ApproveDistributeAnswer } from './approveDistribute.js';
-import type { DirectDelivery } from './directDelivery.js';
+import type { DirectCode, DirectDelivery } from './directDelivery.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
 import { adminRelayAccess, emptyReport, formatDistribution, put, putNoticeDocument, removeRevokedFromRelay, type DeliveryContext, type DistributionFailure, type DistributionReport, type Recipient } from './distribute.js';
 import { NotInitializedError } from './errors.js';
@@ -68,14 +68,22 @@ export function keepForRetry(
   store.set(key, { ...entry, settled: machines.filter((m) => m.state !== 'failed') });
 }
 
-/** Sends one retained document and tells whether it was stored (a failure was added to the report) and whether the rest may be attempted. */
-export async function deliverItem(sender: DeliveryContext, report: DistributionReport, item: RetainedItem): Promise<{ go: boolean; stored: boolean }> {
+/** The target ANSWERED and said no (or could not read the document): the relay inbox holds a copy, but the machine will not install it until it is fixed or updated. */
+const REFUSAL_CODES = new Set<DirectCode>(['refused', 'peer-too-old', 'unexpected-answer']);
+
+/**
+ * Sends one retained document and tells whether it was stored (a failure was added to the report), whether the target refused it directly (`refused`: it stays kept, so the
+ * same document can go straight to the machine once it is updated) and whether the rest may be attempted. Keep the item when `!stored || refused`.
+ */
+export async function deliverItem(sender: DeliveryContext, report: DistributionReport, item: RetainedItem): Promise<{ go: boolean; stored: boolean; refused: boolean }> {
   const before = report.failures.length;
+  const fallbacksBefore = report.fallbacks?.length ?? 0;
   const go =
     item.kind === 'notice-recipients'
       ? await putNoticeDocument(sender, report, item.to, item.noticeList, () => item.document)
       : await put(sender, report, item.to, item.kind, () => item.document);
-  return { go, stored: report.failures.length === before };
+  const refused = (report.fallbacks ?? []).slice(fallbacksBefore).some((f) => REFUSAL_CODES.has(f.code));
+  return { go, stored: report.failures.length === before, refused };
 }
 
 export type RetryDeliveryAnswer = ApproveDistributeAnswer;
@@ -142,7 +150,7 @@ export async function retryDelivery(
     }
     const sent = await deliverItem(sender, report, item);
     go = sent.go;
-    if (!sent.stored) remaining.push(item);
+    if (!sent.stored || sent.refused) remaining.push(item);
   }
   // The removal of the revoked machine follows the documents, as in the first run: only when the relay is usable.
   let removal: Recipient | undefined;

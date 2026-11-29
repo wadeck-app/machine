@@ -203,6 +203,29 @@ describe('retained deliveries after an approval from the page', () => {
     expect(stateOf(second, 'laptop')).toMatchObject({ state: 'inbox' });
   });
 
+  it('a machine that REFUSED the documents (older build) keeps them for a retry: still refused with its cause, then delivered directly once it took them', async () => {
+    await enroll('laptop');
+    const run = await pageApprovesServer();
+    const laptopUuid = uuidOf('laptop');
+    const cause = 'laptop runs a build that does not know the document kind peer: run `machine cli update` on laptop';
+    const old: DirectDelivery = async (to) => (to.uuid === laptopUuid ? { ok: false, code: 'peer-too-old', cause, ms: 1 } : { ok: true, outcome: 'installed', ms: 1 });
+    const first = okAnswer(await approveDistribute(adminDir, run.payload, nowSeconds(), { client: realClient(), direct: old }));
+    expect(first.failed).toBe(false);
+    expect(stateOf(first, 'laptop')).toMatchObject({ state: 'inbox', code: 'peer-too-old', cause });
+    expect(retainedDelivery(adminDir, uuidOf('server'))?.items.every((i) => i.to.uuid === laptopUuid)).toBe(true);
+
+    // Still too old: the same cause, the documents are kept for the next try.
+    const again = retried(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds(), { client: realClient(), direct: old }));
+    expect(stateOf(again, 'laptop')).toMatchObject({ state: 'inbox', code: 'peer-too-old', cause });
+    expect(retainedDelivery(adminDir, uuidOf('server'))).toBeDefined();
+
+    // Updated: the same documents go straight to it, and nothing is kept any more.
+    const updated: DirectDelivery = async () => ({ ok: true, outcome: 'installed', ms: 1 });
+    const done = retried(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds(), { client: realClient(), direct: updated }));
+    expect(stateOf(done, 'laptop')).toMatchObject({ state: 'delivered', code: 'direct' });
+    expect(retainedDelivery(adminDir, uuidOf('server'))).toBeUndefined();
+  });
+
   it('a retry that still fails reports the machine failed, keeps the documents, and a later retry can finish', async () => {
     await enroll('laptop');
     const run = await pageApprovesServer();

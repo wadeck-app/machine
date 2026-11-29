@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FieldText, Notice, Text } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
 import { loadRenameContext, NAME_RULE, previewRename, RETRY_SAME_NAME_NOTE, signAndRename, type RenameContext, type RenameResult, type RenameRow } from '../lib/renameFlow.js';
-import { outcomeOf } from '../lib/deliveryOutcome.js';
+import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { OutcomeDialog } from './OutcomeDialog.js';
 
@@ -133,7 +133,7 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
     const { distribution, oldName, newName } = phase.result;
     const retryDelivery = phase.result.retryDelivery;
     const onRetry =
-      retryDelivery === undefined || distribution.status !== 'partial'
+      retryDelivery === undefined || !canRetryFromPage(distribution)
         ? undefined
         : async () => {
             const next = await retryDelivery();

@@ -6,6 +6,7 @@ import { machinesSeed, type MachinesSeedName } from './machinesSeeds.js';
 import approvalCodesRecallable from './scenarioSeeds/approval-codes-recallable.json';
 import approveResultDelivered from './scenarioSeeds/approve-result-delivered.json';
 import approveResultFailed from './scenarioSeeds/approve-result-failed.json';
+import approveResultRefused from './scenarioSeeds/approve-result-refused.json';
 import approveResultPartial from './scenarioSeeds/approve-result-partial.json';
 import approveResultWithAliases from './scenarioSeeds/approve-result-with-aliases.json';
 import candidateExpired from './scenarioSeeds/candidate-expired.json';
@@ -98,6 +99,12 @@ const candidacies: CandidaciesScenario[] = [
     label: 'Approval: delivery failed',
     hint: `Planned delivery: the relay refuses the documents, both machines failed and the retry command is shown. ${SIGN}`,
     seed: approveResultFailed as CandidaciesState,
+  },
+  {
+    id: 'approve-result-refused',
+    label: 'Approval: a machine runs an older build',
+    hint: `Planned delivery: mac-m2 takes the documents directly, thinkcentre refuses them because its build is older (the cause is on its line). Press "Retry delivery" in the result: the same documents go straight to it, as after "machine cli update" there. ${SIGN}`,
+    seed: approveResultRefused as CandidaciesState,
   },
   {
     id: 'approve-result-with-aliases',

@@ -146,6 +146,8 @@ export interface DeliveryMachineWire {
   state: DeliveryState;
   code: string;
   reason: string;
+  /** The cause when the machine ANSWERED with a refusal (refused, older build, incompatible answer) or a document was not stored: one line, 200 characters at most. */
+  cause?: string;
   next: string;
 }
 

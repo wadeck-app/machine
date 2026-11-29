@@ -1,6 +1,7 @@
 import { aliasConflicts, buildAliases, planAliasChange, unlockAdminKey, type AliasChange, type AliasConflict, type AliasEntry, type SignedAliases } from '@wadeck-app/machine-webcrypto';
 import type { SignedRegistration } from '@wadeck-app/machine-core';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
+import { canRetryFromPage } from './deliveryOutcome.js';
 import { postDeliveryRetry } from './deliveryRetry.js';
 import { nameShortIds } from './machineIds.js';
 import { distributionOf, hasDeliveryShape, isObject, type PageDistribution } from './pageDelivery.js';
@@ -144,7 +145,7 @@ async function signAndChangeAliasNow(api: AllowApi, context: AliasesContext, cha
   const distribution = distributionOf({ failed: answer.failed, text: answer.text, machines: answer.machines, retry }, said, retry, buildNotes, standsNote);
   const entries = built.entries.map((e) => ({ alias: e.alias, uuid: e.uuid, name: context.machines.find((m) => m.uuid === e.uuid)?.name }));
   const base = { action: change.action, alias: built.alias, entries: entries.map((e) => (e.name === undefined ? { alias: e.alias, uuid: e.uuid } : { alias: e.alias, uuid: e.uuid, name: e.name })) };
-  if (distribution.status !== 'partial') {
+  if (!canRetryFromPage(distribution)) {
     return { ...base, distribution };
   }
   // The daemon holds what is left (in memory) and sends it again; the passphrase is not asked again.

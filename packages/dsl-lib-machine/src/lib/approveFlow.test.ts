@@ -341,6 +341,17 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
     expect(again.status).toBe('delivered');
   });
 
+  it('a machine that REFUSED (older build) is not a failed delivery, but the retry stays offered, and its cause is kept', async () => {
+    const cause = 'laptop runs a build that does not know the document kind aliases: run machine cli update on laptop';
+    const refused = { ...INBOX_LAPTOP, code: 'peer-too-old', reason: 'runs an older build', cause };
+    const api = stubApi({ post: { '/approve-distribute': { ...RETRIED, machines: [DELIVERED_SERVER, refused] }, '/delivery-retry': RETRIED } });
+    const result = await signAndApprove(api, context(), row(), PASSPHRASE, NOW, {});
+    expect(result.distribution.status).toBe('delivered');
+    expect(result.distribution.machines[1]).toMatchObject({ code: 'peer-too-old', cause });
+    expect(result.retryDelivery).toBeTypeOf('function');
+    expect((await (result.retryDelivery as () => Promise<{ status: string }>)()).status).toBe('delivered');
+  });
+
   it('delivered or nobody to tell: there is nothing to retry', async () => {
     const delivered = await signAndApprove(stubApi(), context(), row(), PASSPHRASE, NOW, {});
     expect(delivered.retryDelivery).toBeUndefined();

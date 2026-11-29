@@ -2,7 +2,7 @@ import { buildRevocation, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import type { RevocationEntry, SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
 import { dedupeReport, isDeliveryMachine, type DeliveryMachine } from './approvalResult.js';
-import { isWaiting, type DistributionLike } from './deliveryOutcome.js';
+import { canRetryFromPage, isWaiting, type DistributionLike } from './deliveryOutcome.js';
 import { postDeliveryRetry, type DeliveryAnswer } from './deliveryRetry.js';
 
 // Revoke from the page without React (admin-ui.md, "Revoke from the page"; threat-model.md). What `machine admin revoke <machine>` does, with the admin passphrase and the
@@ -133,7 +133,7 @@ async function signAndRevokeNow(api: AllowApi, context: RevokeContext, passphras
   }
   const buildNotes = built.failures.map((f) => `[error] ${f.toName} (${f.toUuid}): ${f.kind} document not built: ${f.message}`);
   const distribution = distributionOf({ failed: answer['failed'], text: { out: answer['text']['out'], err: answer['text']['err'] }, machines: answer['machines'], retry: typeof answer['retry'] === 'string' ? answer['retry'] : retry }, revoked, retry, buildNotes);
-  if (distribution.status !== 'partial') {
+  if (!canRetryFromPage(distribution)) {
     return { name: revoked.name, distribution };
   }
   // The daemon holds what is left (in memory) and sends it again; the passphrase is not asked again.

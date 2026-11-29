@@ -107,6 +107,8 @@ describe('deliver-document (decision 86)', () => {
     [{ status: 'refused', reason: 'install-refused', kind: 'policy', id: 'x', message: 'policy refused (rollback): older' }, 'install-refused', /rollback/],
     [{ status: 'refused', reason: 'wrong-recipient', kind: 'policy', id: 'x', message: 'addressed to another' }, 'wrong-recipient', /addressed/],
     [{ status: 'unverified', reason: 'bad-signature', kind: 'policy', id: 'x' }, 'unverified', /bad-signature/],
+    [{ status: 'refused', reason: 'unknown-kind', kind: 'aliases', id: 'x', message: 'document refused: this machine runs a build that does not know the document kind "aliases" (it was sent by a newer machine): run `machine cli update` on this machine' }, 'unknown-kind', /machine cli update/],
+    [{ status: 'unverified', reason: 'unknown-version', kind: 'policy', id: 'x' }, 'unknown-version', /envelope version.*machine cli update/],
     [{ status: 'not-enrolled' }, 'not-enrolled', /admin key/],
     [{ status: 'blocked', reason: 'invalid-admin-key', message: 'the pinned key is broken' }, 'invalid-admin-key', /broken/],
     [{ status: 'deferred', reason: 'not-yet-valid', kind: 'policy', id: 'x', message: 'dated in the future' }, 'not-yet-valid', /future/],

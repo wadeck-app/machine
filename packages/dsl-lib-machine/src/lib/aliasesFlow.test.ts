@@ -227,6 +227,17 @@ describe('signAndChangeAlias: one passphrase, one unlock, the key locked before 
     expect(again.status).toBe('delivered');
   });
 
+  it('a machine that refused the document (older build) is not a failed delivery, but the retry stays offered (the daemon keeps the document) and its cause is on the line of that machine', async () => {
+    const cause = 'thinkcentre runs a build that does not know the document kind aliases: run `machine cli update` on thinkcentre';
+    const machines = [{ uuid: PEER.uuid, name: 'thinkcentre', state: 'inbox', code: 'peer-too-old', reason: 'runs an older build', cause, next: 'run `machine cli update` on thinkcentre' }];
+    const result = await signAndChangeAlias(stubApi({ post: answerOf({ failed: false, machines }) }), context(), SET_BOX, PASSPHRASE, NOW);
+    expect(result.distribution.status).toBe('delivered');
+    expect(result.retryDelivery).toBeTypeOf('function');
+    const outcome = outcomeOf(result.distribution, true);
+    expect(outcome.attention[0]?.what).toContain(cause);
+    expect(outcome.attention[0]?.fix).toContain('Retry delivery');
+  });
+
   it('removal headline; no machine to tell: only the sentence', async () => {
     const base = context({ current: listOf([{ alias: 'box', uuid: LAPTOP.uuid }]), recipients: [] });
     const result = await signAndChangeAlias(stubApi({ post: answerOf({ machines: [], entries: [], text: { out: '', err: '' } }) }), base, { action: 'rm', alias: 'box' }, PASSPHRASE, NOW);

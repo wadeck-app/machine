@@ -167,3 +167,10 @@ export function outcomeOf(distribution: DistributionLike, retry: boolean, comman
     ...(distribution.notRemoved === undefined ? {} : { notRemoved: distribution.notRemoved }),
   });
 }
+
+/**
+ * Whether the page offers "Retry delivery": a document was not stored, or a machine ANSWERED with a refusal (older build, incompatible answer): the daemon keeps those documents
+ * in memory so the same ones can go straight to the machine once it is fixed or updated. A machine that is only offline or waiting installs from the relay inbox by itself.
+ */
+export const canRetryFromPage = (distribution: Pick<DistributionLike, 'status' | 'machines'>): boolean =>
+  distribution.status === 'partial' || distribution.status === 'failed' || distribution.machines.some((m) => m.state === 'inbox' && REFUSAL.has(m.code));

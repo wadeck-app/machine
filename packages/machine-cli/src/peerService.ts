@@ -881,6 +881,10 @@ class PeerService {
       case 'blocked':
         return this.refuseDelivery(session, 'invalid-admin-key', safe(result.message, 600));
       case 'unverified':
+        // A document of a newer envelope version cannot be checked (its signature domain is unknown): say that, not "altered or forged".
+        if (result.reason === 'unknown-version') {
+          return this.refuseDelivery(session, 'unknown-version', 'this machine runs a build that does not read this document envelope version (it was sent by a newer machine, or by one that is too old): run `machine cli update` on this machine and on the sender', { kind: result.kind });
+        }
         return this.refuseDelivery(session, 'unverified', `the document is not a valid document of this machine's admin (${safe(result.reason, 40)}): it was altered, signed by another key, or is not a document`, { kind: result.kind });
       case 'deferred':
         return this.refuseDelivery(session, 'not-yet-valid', safe(result.message, 600), { kind: result.kind, id: result.id });

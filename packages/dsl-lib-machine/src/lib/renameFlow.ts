@@ -1,6 +1,7 @@
 import { buildRename, buildRenamedRegistration, normalizeMachineName, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import type { SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
+import { canRetryFromPage } from './deliveryOutcome.js';
 import { postDeliveryRetry } from './deliveryRetry.js';
 import { nameShortIds } from './machineIds.js';
 import { distributionOf, hasDeliveryShape, isObject, type PageDistribution } from './pageDelivery.js';
@@ -216,7 +217,7 @@ async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName
   const buildNotes = built.failures.map((f) => `[error] ${f.toName} (${f.toUuid}): ${f.kind} document not built: ${f.message}`);
   const standsNote = '[warn] the rename stands: nothing was undone. A document could not be built in this page: only the terminal command can send it; it is safe to run again';
   const distribution = distributionOf({ failed: answer.failed, text: answer.text, machines: answer.machines, retry: typeof answer['retry'] === 'string' ? answer['retry'] : retry }, said, retry, buildNotes, standsNote);
-  if (distribution.status !== 'partial') {
+  if (!canRetryFromPage(distribution)) {
     return { oldName, newName, distribution };
   }
   // The daemon holds what is left (in memory) and sends it again; the passphrase is not asked again.

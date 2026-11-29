@@ -390,7 +390,7 @@ export async function renameApply(
     }
     const sent = await deliverItem(sender, report, item);
     go = sent.go;
-    if (!sent.stored) remaining.push(item);
+    if (!sent.stored || sent.refused) remaining.push(item);
   }
   report.failures.push(...notSent);
   return finish();

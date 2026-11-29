@@ -1,3 +1,4 @@
+import { printable } from '@wadeck-app/machine-core';
 import type { DirectCode } from './directDelivery.js';
 import type { DistributionReport, Recipient } from './distribute.js';
 
@@ -17,8 +18,18 @@ export interface DeliveryMachine {
   code: DeliveryCode;
   /** ONE short reason, never the cause text of an error (that stays in the raw report). */
   reason: string;
+  /** The cause of a refusal, an older build, an incompatible answer or a document not stored: one line, at most 200 characters, never the content of a document. Absent when `reason` says it all (offline, waiting). */
+  cause?: string;
   /** ONE next action; `nothing to do` when there is none. Commands are in backticks. */
   next: string;
+}
+
+const MAX_CAUSE = 200;
+
+/** One line of at most 200 printable characters (the cause of a refusal travels from another machine: it is shown, never trusted). */
+function causeOf(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return printable(line, MAX_CAUSE - 3).slice(0, MAX_CAUSE);
 }
 
 const NOTHING = 'nothing to do';
@@ -32,12 +43,13 @@ const BY_ITSELF = `installs by itself when it is back, ${NOTHING}`;
 export function deliveryMachines(report: DistributionReport, recipients: Recipient[], retry: string): DeliveryMachine[] {
   return recipients.map((to): DeliveryMachine => {
     const base = { uuid: to.uuid, name: to.name };
-    if (report.failures.some((f) => f.toUuid === to.uuid)) {
-      return { ...base, state: 'failed', code: 'not-stored', reason: 'documents not stored', next: `run \`${retry}\`` };
+    const failure = report.failures.find((f) => f.toUuid === to.uuid);
+    if (failure !== undefined) {
+      return { ...base, state: 'failed', code: 'not-stored', reason: 'documents not stored', ...(failure.message.trim() !== '' ? { cause: causeOf(failure.message) } : {}), next: `run \`${retry}\`` };
     }
     const fallback = (report.fallbacks ?? []).find((f) => f.toUuid === to.uuid);
     if (fallback !== undefined) {
-      return { ...base, state: 'inbox', ...inboxAfterDirect(fallback.code, to.name, retry) };
+      return { ...base, state: 'inbox', ...inboxAfterDirect(fallback.code, to.name, retry), ...(CAUSE_CODES.has(fallback.code) && fallback.cause.trim() !== '' ? { cause: causeOf(fallback.cause) } : {}) };
     }
     const tookDirectly = (report.direct ?? []).some((d) => d.toUuid === to.uuid) || (report.noticeDirectNames ?? []).includes(to.name);
     if (tookDirectly) {
@@ -49,6 +61,9 @@ export function deliveryMachines(report: DistributionReport, recipients: Recipie
     return { ...base, state: 'inbox', code: 'inbox', reason: 'waiting in the relay inbox', next: `installs by itself at its next check, ${NOTHING}` };
   });
 }
+
+/** The codes whose reason is not self-explanatory: the machine ANSWERED, and what it said is the cause. */
+const CAUSE_CODES = new Set<DirectCode>(['refused', 'peer-too-old', 'unexpected-answer']);
 
 function inboxAfterDirect(code: DirectCode, name: string, retry: string): Pick<DeliveryMachine, 'code' | 'reason' | 'next'> {
   switch (code) {

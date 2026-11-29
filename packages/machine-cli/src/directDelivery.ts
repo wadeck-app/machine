@@ -43,6 +43,12 @@ export interface DirectDeliveryDeps {
   ackTimeoutMs?: number;
 }
 
+/** The target is a build that predates this document kind (or envelope version): the fix is on the target, not in the document. */
+export const PEER_TOO_OLD_KIND_MESSAGE = (name: string, kind: string): string => `${name} runs a build that does not know the document kind ${kind} (it was sent by a newer machine): run \`machine cli update\` on ${name}`;
+
+/** An older build answers `unverified` to a kind it does not know (it cannot tell it from a forgery): the hint is the only way to tell the two apart. */
+export const UNVERIFIED_OLD_BUILD_HINT = (name: string): string => `if ${name} runs an older build, run \`machine cli update\` there`;
+
 export const PEER_TOO_OLD_DELIVER_MESSAGE = (name: string): string => `${name} runs an older build that does not know the deliver-document message: run \`machine cli update\` on ${name}`;
 
 /** One delivery function per command: a target that could not be reached is not tried again by the same command (a distribution sends several documents). */
@@ -101,11 +107,14 @@ export function createDirectDelivery(deps: DirectDeliveryDeps): DirectDelivery {
         if (reason === 'unknown-message') {
           return fail('peer-too-old', PEER_TOO_OLD_DELIVER_MESSAGE(peer.name), true);
         }
+        if (reason === 'unknown-kind') {
+          return fail('peer-too-old', PEER_TOO_OLD_KIND_MESSAGE(peer.name, printable(String(document.body.kind), 40)));
+        }
         const text = typeof a.message === 'string' ? printable(a.message, 500) : 'no detail';
         const peerNow = peerClock(a.peerNow);
         // A refusal for the date of the document, with the clock of the target: say which clock is off and by how much, not just "check the clocks".
         const skew = reason === 'not-yet-valid' ? clockSkewProblem(peer.name, peerNow, now()) : undefined;
-        const failed = fail('refused', skew !== undefined ? `${peer.name} refused the document (not-yet-valid): ${skew}` : `${peer.name} refused the document (${reason}): ${text}`);
+        const failed = fail('refused', skew !== undefined ? `${peer.name} refused the document (not-yet-valid): ${skew}` : reason === 'unverified' ? `${peer.name} refused the document (unverified): ${UNVERIFIED_OLD_BUILD_HINT(peer.name)}; otherwise it was altered or signed by another key` : `${peer.name} refused the document (${reason}): ${text}`);
         return peerNow !== undefined ? { ...failed, peerNow } : failed;
       }
       return fail('unexpected-answer', `${peer.name} answered something that is not an acknowledgement of the document: it runs an incompatible version, run \`machine cli update\` on both machines`);

@@ -160,15 +160,27 @@ function assertId(id: unknown): asserts id is string {
   }
 }
 
+/** The envelope names a kind or a version this build does not know: a newer sender, not a forgery (the caller checks the signature before saying so). */
+class UnknownEnvelopeError extends Error {
+  constructor(
+    readonly what: 'kind' | 'version',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 /** Shape of the body, payload excluded. `version` is the envelope version being checked (1 only to recognise a plaintext document). Throws an Error naming the first problem. */
 function assertEnvelope(body: unknown, version: 1 | 2 = 2): asserts body is DocumentBody {
   if (!isObject(body)) throw new Error('document: the body must be an object');
   assertKeys(body, ['v', 'kind', 'to', 'id', 'issuedAt', 'expiresAt', 'payload'], 'document');
   if (body.v !== version) {
-    throw new Error(`document: unsupported envelope version ${String(body.v)} (this build reads version ${DOCUMENT_VERSION}, sealed payloads): update machine on this machine, or on the admin machine if it is the older one (\`machine cli update\`)`);
+    const Fail = typeof body.v === 'number' ? UnknownEnvelopeError.bind(undefined, 'version') : Error;
+    throw new Fail(`document: unsupported envelope version ${String(body.v)} (this build reads version ${DOCUMENT_VERSION}, sealed payloads): update machine on this machine, or on the admin machine if it is the older one (\`machine cli update\`)`);
   }
   if (typeof body.kind !== 'string' || !(DOCUMENT_KINDS as readonly string[]).includes(body.kind)) {
-    throw new Error(`document: kind must be one of ${DOCUMENT_KINDS.join(', ')} (got ${JSON.stringify(body.kind)}): update machine if the sender is newer`);
+    const Fail = typeof body.kind === 'string' ? UnknownEnvelopeError.bind(undefined, 'kind') : Error;
+    throw new Fail(`document: kind must be one of ${DOCUMENT_KINDS.join(', ')} (got ${JSON.stringify(body.kind)}): update machine if the sender is newer`);
   }
   if (typeof body.to !== 'string' || !UUID_V4.test(body.to)) throw new Error('document: to must be a lowercase version 4 UUID');
   assertId(body.id);
@@ -281,6 +293,10 @@ export type DocumentFailure =
   | 'revoked'
   /** An envelope version 1 document (clear payload) signed by the admin: refused, the relay could read it. */
   | 'plaintext'
+  /** The admin signed a document of a kind this build does not know: the sender is newer. */
+  | 'unknown-kind'
+  /** An envelope version this build does not read (its signature domain is unknown, so it cannot be checked). */
+  | 'unknown-version'
   /** The sealed payload does not open with this identity key (sealed to another machine, altered, or sealed for another type, addressee or id). */
   | 'cannot-open'
   /** The caller gave no identity key: the document is valid but nobody here can read it. */
@@ -336,6 +352,16 @@ export function verifyDocumentEnvelope(signed: unknown, ctx: EnvelopeContext): {
     assertKeys(signed, ['body', 'signature'], 'document');
     assertEnvelope(signed.body, version);
   } catch (e) {
+    if (e instanceof UnknownEnvelopeError) {
+      if (e.what === 'version') return unsigned('unknown-version', `document refused: ${e.message}`);
+      // Only an admin signature makes "the sender is newer" a fact: anything else stays a document that cannot be verified.
+      if (tryKeyId(ctx.adminPublicKey) === undefined) return unsigned('invalid-admin-key', INVALID_ADMIN_KEY_MESSAGE);
+      if (!verifySigned(DOCUMENT_DOMAIN_V2, signed.body as unknown as Json, ctx.adminPublicKey, signed.signature)) {
+        return unsigned('bad-signature', 'document has an invalid signature; it was altered or not signed by the admin key pinned on this machine');
+      }
+      const kind = JSON.stringify(String(signed.body.kind).replace(/[^\x20-\x7e]/g, '?').slice(0, 40));
+      return fail('unknown-kind', `document refused: this machine runs a build that does not know the document kind ${kind} (it was sent by a newer machine): run \`machine cli update\` on this machine`);
+    }
     return unsigned('malformed', `document refused: ${(e as Error).message}`);
   }
   const body = signed.body as unknown as DocumentBody;

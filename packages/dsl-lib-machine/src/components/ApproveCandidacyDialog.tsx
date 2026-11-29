@@ -3,7 +3,7 @@ import { Notice, Text } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
 import type { ApprovalProgress } from '../lib/approvalTimeline.js';
 import { checkApprovable, loadApproveContext, recordApprovalCode, signAndApprove, VALID_FOR_DAYS, type Approvable, type ApproveContext, type ApproveResult, type ApproveRow } from '../lib/approveFlow.js';
-import { outcomeOf } from '../lib/deliveryOutcome.js';
+import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { CodeText, CommandNotice } from './CommandNotice.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { OutcomeDialog } from './OutcomeDialog.js';
@@ -150,7 +150,7 @@ export function ApproveCandidacyDialog({ row, api, onClose, onProgress }: Approv
     const documentsMissing = distribution.status === 'partial' || distribution.status === 'failed';
     // Sends the documents again (no passphrase, nothing signed): the dialog shows the new report and the timeline follows it.
     const retryDelivery = phase.result.retryDelivery;
-    const onRetry = retryDelivery === undefined || distribution.status === 'delivered' || distribution.status === 'none'
+    const onRetry = retryDelivery === undefined || !canRetryFromPage(distribution)
       ? undefined
       : async () => {
           const next = await retryDelivery();

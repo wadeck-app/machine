@@ -77,6 +77,28 @@ describe('deliveryMachines', () => {
     expect(out[0]?.reason.length).toBeLessThan(60);
   });
 
+  it('a refusal, an older build, an incompatible answer and a document not stored carry a printable cause (at most 200 characters, one line)', () => {
+    const long = 'x'.repeat(500);
+    const out = deliveryMachines(
+      report({
+        fallbacks: [fallback(A, 'refused', 'server refused the document (unverified): not valid\nsecond line'), fallback(B, 'peer-too-old', 'laptop runs a build that does not know the document kind aliases'), fallback({ uuid: 'u3', name: 'nas' }, 'unexpected-answer', long)],
+        failures: [{ toUuid: 'u4', toName: 'pi', kind: 'peer', id: 'x', message: 'relay down' }],
+      }),
+      [A, B, { uuid: 'u3', name: 'nas' }, { uuid: 'u4', name: 'pi' }],
+      RETRY,
+    );
+    expect(out[0]?.cause).toBe('server refused the document (unverified): not valid second line');
+    expect(out[1]?.cause).toBe('laptop runs a build that does not know the document kind aliases');
+    expect(out[2]?.cause?.length).toBeLessThanOrEqual(200);
+    expect(out[3]?.cause).toBe('relay down');
+  });
+
+  it('a machine that is only offline or waiting needs no cause (the reason says it)', () => {
+    const out = deliveryMachines(report({ delivered: 2, direct: [direct(A)], fallbacks: [fallback(B, 'unreachable', 'connect timed out')] }), [A, B], RETRY);
+    expect(out[0]).not.toHaveProperty('cause');
+    expect(out[1]).not.toHaveProperty('cause');
+  });
+
   it('the CLI text does not change: formatDistribution of the same report is untouched by the structured view', () => {
     const r = report({ delivered: 2, fallbacks: [fallback(B, 'unreachable')] });
     const before = formatDistribution(r, 'the approval', RETRY);

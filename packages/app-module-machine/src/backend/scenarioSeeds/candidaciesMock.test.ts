@@ -149,6 +149,19 @@ describe('the routes of the Candidacies page', () => {
     expect((again.body as ErrorBody).error).toContain(`machine admin distribute ${c.uuid}`);
   });
 
+  it('POST /delivery-retry: a machine that refused (older build) is kept for the retry too: the retry delivers it directly, then nothing is retained (409)', () => {
+    const routes = make('approve-result-refused');
+    const c = first('approve-result-refused');
+    const body = { candidateUuid: c.uuid, documents: [], noticeRecipients: null };
+    call(routes, 'POST /candidacies/:id/approve', { id: c.id }, approveBody(c));
+    const refused = call(routes, 'POST /approve-distribute', {}, body).body as DistributeAnswer;
+    expect([refused.failed, refused.machines.map((m) => [m.state, m.code])]).toEqual([false, [['inbox', 'peer-too-old'], ['delivered', 'direct']]]);
+    const answer = call(routes, 'POST /delivery-retry', {}, { uuid: c.uuid }).body as DistributeAnswer;
+    expect(answer.machines.map((m) => [m.name, m.state, m.code])).toEqual(refused.machines.map((m) => [m.name, 'delivered', 'direct']));
+    expect(answer.machines.some((m) => m.cause !== undefined)).toBe(false);
+    expect(((call(routes, 'POST /delivery-retry', {}, { uuid: c.uuid }).body) as ErrorBody).kind).toBe('nothing-retained');
+  });
+
   it('POST /delivery-retry: nothing is retained before a failed delivery (a delivery that did not fail leaves nothing to retry), and the body is exactly { uuid }', () => {
     const routes = make('approve-result-partial');
     const c = first('approve-result-partial');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeliveryMachine } from './approvalResult.js';
-import { describeOutcome } from './deliveryOutcome.js';
+import { canRetryFromPage, describeOutcome } from './deliveryOutcome.js';
 
 // The model of the result dialog (admin-ui.md, "Result and progress UX"): ONE sentence, a tone that is plain unless something needs attention, and a list of ONLY the
 // machines that need attention. A machine whose direct delivery did not connect but whose documents wait in the relay inbox is NOT attention.
@@ -152,5 +152,23 @@ describe('describeOutcome: a machine needs attention', () => {
     const out = describeOutcome({ ...base, status: 'partial', machines: [], notRemoved: 'mac-m2' });
     expect(out.tone).toBe('warning');
     expect(out.sentence).toBe('"mac-m2" was not removed from the relay.');
+  });
+});
+
+describe('canRetryFromPage: the daemon keeps what a machine did not take, so the page offers "Retry delivery" for it', () => {
+  const said = { said: '', retryCommand: RETRY };
+  it('a delivery with a document not stored', () => {
+    expect(canRetryFromPage({ ...said, status: 'partial', machines: [failed()] })).toBe(true);
+    expect(canRetryFromPage({ ...said, status: 'failed', machines: [] })).toBe(true);
+  });
+  it('a delivery whose status is delivered but where a machine REFUSED (or is too old, or answered something unexpected)', () => {
+    for (const code of ['refused', 'peer-too-old', 'unexpected-answer'] as const) {
+      expect(canRetryFromPage({ ...said, status: 'delivered', machines: [machine(), refused({ code })] })).toBe(true);
+    }
+  });
+  it('not for a machine that is only offline or waiting, nor when everything was taken, nor when nobody is to be told', () => {
+    expect(canRetryFromPage({ ...said, status: 'delivered', machines: [machine(), inbox()] })).toBe(false);
+    expect(canRetryFromPage({ ...said, status: 'delivered', machines: [machine()] })).toBe(false);
+    expect(canRetryFromPage({ ...said, status: 'none', machines: [] })).toBe(false);
   });
 });

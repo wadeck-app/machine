@@ -341,7 +341,7 @@ export async function revokeApply(
     }
     const sent = await deliverItem(sender, report, item);
     go = sent.go;
-    if (!sent.stored) remaining.push(item);
+    if (!sent.stored || sent.refused) remaining.push(item);
   }
   // The documents the page did not send are told: the revocations always, the lists only while the relay is usable (as before).
   for (const f of notSent) {
