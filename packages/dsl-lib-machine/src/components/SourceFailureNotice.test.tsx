@@ -185,7 +185,8 @@ describe('case 2, not configured: no admin relay token', () => {
     render(<SourceFailureNotice source="candidacies" error={{ message: NO_TOKEN, status: 503 }} onRefresh={async () => undefined} api={api} pollMs={20} />);
     await user.click(await screen.findByRole('button', { name: 'Log in to the relay' }));
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    // Retry comes back one render after Try again (the notice learns that the wait ended through an effect): wait for it (macOS CI run 46246901094 read it too early).
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
   it('follows the wait: when the admin confirmed, it says the token is saved and reloads the sources (once)', async () => {
