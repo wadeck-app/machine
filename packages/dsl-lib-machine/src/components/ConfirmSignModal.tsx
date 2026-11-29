@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
-import { ButtonAction, Dialog, FieldReadOnly, FieldSecret, Notice, Spinner, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Dialog, FieldReadOnly, FieldSecret, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
+import { DetailsFold } from './DetailsFold.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { hintHelpText } from '../lib/passphraseHint.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
@@ -25,6 +26,16 @@ export interface ConfirmSignModalProps {
   warning: string;
   /** Free text under the details (version change, who is not affected ...). */
   notes?: string[];
+  /**
+   * COMPACT layout (decision 124), used when any of `summary`, `consequence`, `folded` is given: `details`, `notes` and `warning` are NOT drawn. Order: `summary` (one muted
+   * line), `children` (the one choice), `consequence` (one plain sentence, no colour), `folded` (ONE folded "Details"), then the passphrase, and no unlocked bar (the chip of the page says it).
+   */
+  summary?: string;
+  consequence?: string;
+  /** The content of the folded Details; absent: no fold. */
+  folded?: React.ReactNode;
+  /** Replaces the heading text (the command in monospace); `title` stays the accessible name. */
+  titleContent?: React.ReactNode;
   /** What the confirm button says: "Sign and <verb>" (one pattern for every dialog that signs). */
   confirmLabel: string;
   /** `danger` for an action that destroys something (a revocation): the red button, not the primary one. Default `primary`. */
@@ -74,7 +85,7 @@ function shownMessage(message: string): string {
 // The form the footer submit button belongs to (HTML `form` attribute): one signing dialog is open at a time.
 const FORM_ID = 'confirm-sign-form';
 
-export function ConfirmSignModal({ title, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel }: ConfirmSignModalProps) {
+export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel }: ConfirmSignModalProps) {
   const passphrase = useRef<FieldSecretHandle>(null);
   // The height of the form, kept while busy: the form is replaced by ONE status line, and a shorter dialog would move the footer buttons.
   const body = useRef<HTMLDivElement>(null);
@@ -89,6 +100,7 @@ export function ConfirmSignModal({ title, details, warning, notes = [], confirmL
   const focusTaken = useRef(false);
   const held = useAdminKey().unlocked;
   const unlocked = held && !askEveryTime;
+  const compact = summary !== undefined || consequence !== undefined || folded !== undefined;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -154,21 +166,48 @@ export function ConfirmSignModal({ title, details, warning, notes = [], confirmL
       )}
       <div hidden={busy}>
         <VerticalStack gap="gap-3">
-          {details.map(d => (
-            <FieldReadOnly key={d.label} label={d.label} value={d.value} mono />
-          ))}
-          {notes.map((n, i) => (
-            <Notice key={i} variant="default" label={n} />
-          ))}
-          {children}
-          {needsPassphrase && warning !== '' && <Notice variant="warning" label={warning} />}
+          {compact ? (
+            <>
+              {summary !== undefined && (
+                <p>
+                  <Text tone="muted" size="sm" text={summary} />
+                </p>
+              )}
+              {children}
+              {consequence !== undefined && (
+                <p data-testid="consequence">
+                  <Text size="sm" text={consequence} />
+                </p>
+              )}
+              {(folded !== undefined || (needsPassphrase && !unlocked && !askEveryTime)) && (
+                <DetailsFold showLabel="Details" hideLabel="Details">
+                  <VerticalStack gap="gap-3">
+                    {folded}
+                    {/* The unlock time is a setting, not a question: it sits in Details (its default, 5 min, is the one of the page chip). */}
+                    {needsPassphrase && !unlocked && !askEveryTime && <KeepUnlockedSelect busy={busy} />}
+                  </VerticalStack>
+                </DetailsFold>
+              )}
+            </>
+          ) : (
+            <>
+              {details.map(d => (
+                <FieldReadOnly key={d.label} label={d.label} value={d.value} mono />
+              ))}
+              {notes.map((n, i) => (
+                <Notice key={i} variant="default" label={n} />
+              ))}
+              {children}
+              {needsPassphrase && warning !== '' && <Notice variant="warning" label={warning} />}
+            </>
+          )}
         </VerticalStack>
       </div>
       <form id={FORM_ID} onSubmit={submit}>
         <VerticalStack gap="gap-3">
           <div hidden={busy}>
             <VerticalStack gap="gap-3">
-              {needsPassphrase && unlocked && <UnlockedKeyBar />}
+              {needsPassphrase && unlocked && !compact && <UnlockedKeyBar />}
               {needsPassphrase && !unlocked && (
                 <>
                   {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
@@ -176,11 +215,11 @@ export function ConfirmSignModal({ title, details, warning, notes = [], confirmL
                   <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
                   {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read by take() and cleared at once. */}
                   <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" disabled={busy} />
-                  {!askEveryTime && <KeepUnlockedSelect busy={busy} />}
+                  {!askEveryTime && !compact && <KeepUnlockedSelect busy={busy} />}
                 </>
               )}
               {/* The alert about the passphrase has its place reserved (two lines): when it appears the buttons below do not jump, which would move them under the pointer. */}
-              {needsPassphrase ? (
+              {needsPassphrase && !compact ? (
                 <div data-testid="alert-slot" className="min-h-16">
                   {shown !== null && <Notice variant="danger" label={shownMessage(shown)} />}
                 </div>
@@ -201,6 +240,7 @@ export function ConfirmSignModal({ title, details, warning, notes = [], confirmL
       key={needsPassphrase ? 'asks' : 'informs'}
       open
       title={title}
+      {...(titleContent !== undefined ? { titleContent } : {})}
       size="lg"
       // The footer bar of the Dialog (themed divider); the submit button belongs to the form through its `form` attribute, so Enter in the passphrase field still signs.
       actions={

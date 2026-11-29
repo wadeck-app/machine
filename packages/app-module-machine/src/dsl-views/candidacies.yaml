@@ -20,8 +20,18 @@ $type: PageContent
 sections:
   - $type: PageHeader
     title: Candidacies
-    # One sentence. How Approve signs and the terminal alternative (`machine admin approve`) are said where they are used: the approval dialog and the row expansion.
-    subtitle: Machines that asked to join the network, for you to approve or reject.
+    # The header is drawn in the breadcrumb row of the shell ("Machine > Machines"); the key chip below goes to the right end of the same row.
+    placement: trail
+  # The admin key chip (Key unlocked 59:55, Lock, how long): drawn at the right end of the breadcrumb row, nothing while the key is locked.
+  - $type: machine:AdminKeyChip
+  # What the page is for: under the breadcrumb row, so the page name is never cut by it.
+  # One sentence. How Approve signs and the terminal alternative (`machine admin approve`) are said where they are used: the approval dialog and the row expansion.
+  - $type: VerticalStack
+    items:
+      - $type: Text
+        text: Machines that asked to join the network, for you to approve or reject.
+        tone: muted
+        size: sm
   # The candidacy the timeline follows (the oldest pending one) and what the relay says about it.
   - $type: Card
     $if: $sources.candidacies.timelineNote

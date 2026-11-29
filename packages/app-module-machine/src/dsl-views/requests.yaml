@@ -9,20 +9,30 @@ $sources:
     poll: 10s
 
 # What the peers asked THIS machine to run, read from its audit log by the daemon (the reader of `machine requests`, decision 73), and, on the admin
-# machine, the same for every OTHER trusted machine, loaded on demand (decision 74): the page signs a read-only requests-list per peer IN THE BROWSER
-# with the admin passphrase (asked each time, never stored); the daemon forwards it and the peer answers like it does to `machine requests <machine>`.
+# machine, the same for every OTHER trusted machine, pulled by the page itself (decision 74): it signs a read-only requests-list per peer IN THE BROWSER
+# with the unlocked admin key (right after the unlock, then every 15 s while visible; the timer never asks a passphrase); the daemon forwards it and the peer answers like it does to `machine requests <machine>`.
 # Pending = refused because the command is not allowed (a command the policy allows now is not listed). Ages are humanized by the route. No code columns.
-# Held requests (`machine run --wait`) come first, with a countdown, for every machine loaded. Each row has an Allow button (decision 76) on the admin
+# Held requests (`machine run --wait`) come first, with a countdown, for every machine pulled. Each row has an Allow button (decision 76) on the admin
 # machine in policy mode admin: it does what `machine admin allow` does for the machine the row belongs to, with the admin passphrase and the unlocked key
 # ONLY in the browser (machine:RequestsOverview, confirmation modal, signature in the page, only the signed documents posted). Elsewhere (no admin key
-# here, mode local) the row shows the CLI command instead and the capability note says why. Deny is a button for this machine's own rows; for a request
-# held on another machine the row says where to run it (a remote Deny is not built). Notices (request-notices.md, phase 2): held or refused requests that
+# here, mode local) the row shows the CLI command instead and the capability note says why. Deny is a button on every row; for a request
+# held on another machine the daemon of this one tells that machine (decision 85). Notices (request-notices.md, phase 2): held or refused requests that
 # OTHER machines reported are listed in the same sections without a passphrase, labelled with the machine that reported them; the 10s poll above refreshes them. History stays read-only and local (the CLI shows it).
 $type: PageContent
 sections:
   - $type: PageHeader
     title: Requests
-    subtitle: Commands that peers asked to run, on this machine and, from the admin machine, on the others. Allow signs the new policy here, in your browser, with the admin passphrase.
+    # The header is drawn in the breadcrumb row of the shell ("Machine > Machines"); the key chip below goes to the right end of the same row.
+    placement: trail
+  # The admin key chip (Key unlocked 59:55, Lock, how long): drawn at the right end of the breadcrumb row, nothing while the key is locked.
+  - $type: machine:AdminKeyChip
+  # What the page is for: under the breadcrumb row, so the page name is never cut by it.
+  - $type: VerticalStack
+    items:
+      - $type: Text
+        text: Commands that peers asked to run, on this machine and, from the admin machine, on the others. Allow signs the new policy here, in your browser, with the admin passphrase.
+        tone: muted
+        size: sm
   - $type: Card
     $if: $sources.requests.chainText
     padding: sm
@@ -30,12 +40,6 @@ sections:
       - $type: Markdown
         text: $sources.requests.chainText
   # Nothing of the requests is shown while they were not read (a failed source is the notice of machine:RequestsOverview, never an empty list).
-  - $type: Card
-    $if: $sources.requests.remoteNote
-    padding: sm
-    items:
-      - $type: Markdown
-        text: $sources.requests.remoteNote
   - $type: machine:RequestsOverview
     # The failed sources of the page, read HERE explicitly: a page that reads `$ctx.$sourceErrors` gets no generic shell toast for a failed source; the component tells
     # what the failure is (internal error, not configured, relay or daemon down) and offers Retry (`$refresh`, its default).

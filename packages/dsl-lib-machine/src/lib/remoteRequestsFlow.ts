@@ -1,5 +1,6 @@
 import { newRequestsListBody, signRequestsList } from '@wadeck-app/machine-webcrypto';
-import { trackSigning, withAdminKey, type AllowApi } from './allowFlow.js';
+import { adminKeyHolder } from './adminKeyHolder.js';
+import { LOCKED_MESSAGE, trackSigning, withAdminKey, type AllowApi } from './allowFlow.js';
 
 // The requests of the OTHER machines on the Requests page (decision 74), without React. Only the admin machine can ask a peer: the request is signed with
 // the ADMIN key, here, in the browser, one document per peer (each names its target). The passphrase is a parameter of `fetchRemoteRequests` only: never
@@ -49,21 +50,45 @@ export function elevateForRemote(api: AllowApi): Promise<void> {
   return api.elevate();
 }
 
-export function fetchRemoteRequests(api: AllowApi, input: { selfUuid: string; peers: RemotePeer[]; passphrase: string | null; now: number }): Promise<RemoteOutcome[]> {
+export interface FetchRemoteInput {
+  selfUuid: string;
+  peers: RemotePeer[];
+  passphrase: string | null;
+  now: number;
+  /**
+   * The pull of the timer (T-39): only the key ALREADY held in the page is used, never a passphrase, and the idle time of the key is NOT restarted (only a
+   * signature the person asked for does that). A locked key rejects with LOCKED_MESSAGE and nothing is signed. Requires `passphrase` null.
+   */
+  automatic?: boolean;
+}
+
+export function fetchRemoteRequests(api: AllowApi, input: FetchRemoteInput): Promise<RemoteOutcome[]> {
   return trackSigning(() => fetchRemoteRequestsNow(api, input));
 }
 
-async function fetchRemoteRequestsNow(api: AllowApi, input: { selfUuid: string; peers: RemotePeer[]; passphrase: string | null; now: number }): Promise<RemoteOutcome[]> {
+async function fetchRemoteRequestsNow(api: AllowApi, input: FetchRemoteInput): Promise<RemoteOutcome[]> {
   if (input.peers.length === 0) {
     throw new Error('there is no other trusted machine to ask: see the Machines page, or `machine list`');
   }
   const requests: Array<{ peer: RemotePeer; request: unknown }> = [];
-  // Passphrase null: the key held in this page (decision 92). Otherwise unlocked here, kept for the chosen idle time or locked before anything goes to the network.
-  await withAdminKey(api, input.passphrase, async (key) => {
+  const signAll = async (key: { privateKey: Parameters<typeof signRequestsList>[1] }) => {
     for (const peer of input.peers) {
       requests.push({ peer, request: await signRequestsList(newRequestsListBody({ source: input.selfUuid, target: peer.uuid, limit: GROUPS_ASKED, now: input.now }), key.privateKey) });
     }
-  });
+  };
+  if (input.automatic === true) {
+    if (input.passphrase !== null) {
+      throw new Error('internal error: an automatic pull never takes a passphrase');
+    }
+    const held = adminKeyHolder.current();
+    if (held === null) {
+      throw new Error(LOCKED_MESSAGE);
+    }
+    await signAll(held);
+  } else {
+    // Passphrase null: the key held in this page (decision 92). Otherwise unlocked here, kept for the chosen idle time or locked before anything goes to the network.
+    await withAdminKey(api, input.passphrase, signAll);
+  }
   const outcomes: RemoteOutcome[] = [];
   for (const { peer, request } of requests) {
     try {

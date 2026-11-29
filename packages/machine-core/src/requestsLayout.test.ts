@@ -231,7 +231,7 @@ describe('layoutRequests: notices of other machines (request-notices.md)', () =>
     expect(text).toContain('allow: machine admin allow laptop --shell sh -- uptime');
     expect(text).toContain('reported by laptop');
     expect(text).toContain('not verified live');
-    expect(text).toContain('Load the other machines');
+    expect(text).toContain('unlock the admin key on the page');
     expect(text).toContain('`machine requests <machine>`');
     expect(widest(lines)).toBeLessThanOrEqual(REQUESTS_WIDTH);
     expect(ascii(lines)).toBe(true);

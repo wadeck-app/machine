@@ -43,10 +43,10 @@ const clock = (seconds: number): string => new Date(seconds * 1000).toTimeString
 
 /** The muted note of every notice row. */
 export function noticeNote(machineName: string, receivedAtSeconds: number): string {
-  return `reported by ${machineName} at ${clock(receivedAtSeconds)}; not verified live: use Load the other machines to confirm`;
+  return `reported by ${machineName} at ${clock(receivedAtSeconds)}; not verified live: unlock the admin key on this page to confirm`;
 }
 
-const TRUNCATED_NEXT = 'The command is truncated: Allow is not offered for it. Use Load the other machines to see the whole command.';
+const TRUNCATED_NEXT = 'The command is truncated: Allow is not offered for it. Unlock the admin key on this page to see the whole command.';
 const quote = (command: string): string => (/^[A-Za-z0-9_./:=@%+,-]+$/.test(command) ? command : `"${command.replace(/(["\\$`])/g, '\\$1')}"`);
 // A renewal replaces the entry (its text, --renew) with the limits it had; an expired entry cannot give its duration back, the owner writes it.
 const limitsFlag = (r: WaitingRenewal): string => (r.reason === 'exhausted' && r.maxCalls !== undefined ? ` --times ${r.maxCalls}` : ' --for <duration>');

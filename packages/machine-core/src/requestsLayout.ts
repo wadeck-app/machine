@@ -139,7 +139,7 @@ function noticeBlock(kind: 'held' | 'refused', rows: StoredNotice[], input: Requ
     lines.push(fit('  a command cut at 2048 characters has no allow line here: allow it from the page, or read it in full with `machine requests <machine>`'));
   }
   const names = [...new Set(rows.map((n) => n.machineName))].join(', ');
-  lines.push(fit(`  reported by ${names} at the time shown, not verified live:`), fit('  use Load the other machines on the page, or `machine requests <machine>`, to confirm'));
+  lines.push(fit(`  reported by ${names} at the time shown, not verified live:`), fit('  unlock the admin key on the page, or `machine requests <machine>`, to confirm'));
   return lines;
 }
 

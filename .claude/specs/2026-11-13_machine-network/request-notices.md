@@ -1,6 +1,6 @@
 # Request notices (decisions 83 and 84)
 
-**Status:** v0.1, 2026-11-21. Problem: a request HELD or refused on a target is visible on the admin machine only after "Load the other machines" (PIN + admin passphrase). The owner wants an inbox of all machines on the Requests page, without a passphrase, while agents keep working.
+**Status:** v0.1, 2026-11-21. Problem: a request HELD or refused on a target was visible on the admin machine only after a manual load with the admin passphrase (the page now pulls by itself while the key is unlocked, requests.md). The owner wants an inbox of all machines on the Requests page, without a passphrase, while agents keep working.
 **Not a right:** a notice is information. It grants nothing, changes no policy, runs nothing. Allow still signs the policy of the right machine (hard rules 3, 4).
 
 ## Two phases
@@ -34,7 +34,7 @@ Wire (after the normal handshake, so the sender is the authenticated, pinned, pa
 
 - Sender (target): on a hold, on a refusal that is not held, and when a hold ends, for each recipient of the document other than itself. Best effort: connect 3 s, answer 3 s, at most 3 attempts 30 s apart while the hold lasts, then one audit line `notice-undelivered` naming the cause. A notification never blocks, delays or changes a request. No recipient known: ONE audit line `notice-no-recipient` (run `machine admin distribute`, or update). Older recipient (`unknown-message`): back off one hour per recipient, ONE audit line `notice-recipient-outdated` saying to run `machine cli update` there.
 - Receiver (admin machine): accepts only on a session of a trusted, non-revoked peer, strict fixed fields, 4 KiB frame, printable ASCII command (already bounded by `verifyRequest` on the target; re-checked, not trusted), at most 30 frames per minute per sender (excess dropped and counted in the audit log, once per minute). Never executes, never authorises. Stored in `<configDir>/notices.json`: 200 newest, entries older than 7 days dropped, atomic write, damaged file refused loudly with the fix. An end frame drops the notice.
-- Display: `machine requests` and the Requests page list notices in WAITING NOW / REFUSED labelled with the machine, with `reported by <machine> at <time>; not verified live: use Load the other machines to confirm`. The command is escaped text. Allow signs the exact command text for the machine of the row, as today, with its usual confirmation.
+- Display: `machine requests` and the Requests page list notices in WAITING NOW / REFUSED labelled with the machine, with `reported by <machine> at <time>; not verified live: unlock the admin key on the Requests page to confirm`. The command is escaped text. Allow signs the exact command text for the machine of the row, as today, with its usual confirmation.
 - Hard rule 1 holds (still exactly two listeners). New behaviour: a target opens an OUTBOUND peer connection to a recipient. Hard rule 11 holds (nothing through the relay); the relay learns only the address lookup it already serves.
 - Notices may be lost while the admin machine is offline: accepted, the live path stays.
 
@@ -58,7 +58,7 @@ Rollout note: an older target deletes a `notice-recipients` document as `malform
 
 **Phase 2, Requests page (built, 2026-11-21; module side only, needs the daemon `notices` field):** backend `requests.ts` turns `notices` / `noticesError` of the daemon `requests` answer into `NoticeRow[]` (countdown = deadline - ts - time since receipt, no cross-clock) and warns when the daemon is older; pure merge `dsl-lib-machine/src/lib/noticeRows.ts` (live machine wins, self dropped, filter, dedupe by machine+id); rendered by `RequestsOverview`, `HeldRequests`, `AllowRequestsTable` (test ids `notice-row`, `notice-note`).
 Refresh: the page's existing 10 s poll of `requests`. Allow reuses the remote-row path for the notice `machine`; no Deny button (hint to run `--deny <id>` ON the target).
-A truncated command gets no Allow button (it would sign a different command); the row says to use Load the other machines.
+A truncated command gets no Allow button (it would sign a different command); the row says to unlock the admin key on the Requests page (the live list shows the whole command).
 
 **Phase 2, machine-cli (built, 2026-11-21):** receiver in `peerService.ts` (`deps.notices`; absent = `unknown-message`), sender `requestNotifier.ts` (`deps.notifier`, hooks in `hold()`/`handle()`), wiring `noticeWiring.ts` + `daemonEntry.ts`, display `requestsLayout.ts` (machine-core) / `requestsView.ts` / `cliRequests.ts`. Tests: `requestNotifier`, `peerServiceNotice`, `requestsView`, `cliRequests`, `requestsViaDaemon`, `noticesE2e` (two daemons), machine-core `requestsLayout`.
 Daemon `requests` answer carries `notices: StoredNotice[]` (visible, newest first) and, when `notices.json` is damaged, `notices: []` plus `noticesError`; `machine requests --json` has the same fields, text mode prints a `[warn]` with the fix.

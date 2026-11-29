@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 // the steps of the module, so both need the same state. The columns, their nowrap rule and the buttons live in the component (dsl-lib-machine tests).
 // Windows checks the file out with CRLF line endings: the patterns match LF.
 const yaml = readFileSync(fileURLToPath(new URL('../dsl-views/candidacies.yaml', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+// The sentence of the page: the muted Text, in a VerticalStack (Text is inline), after the key chip (it was the page sentence of the header, which cut the page name in the breadcrumb row).
+const SENTENCE = /\$type: machine:AdminKeyChip\n(?:\s+#.*\n)*\s+- \$type: VerticalStack\n\s+items:\n\s+- \$type: Text\n\s+text:\s*(.*)$/m;
 
 describe('candidacies view', () => {
   it('the table and the timeline are ONE component, bound to the sources (no hard-coded status, no standard DataTable here)', () => {
@@ -21,8 +23,8 @@ describe('candidacies view', () => {
     expect(yaml).toContain('$sources.candidacies.timelineNote');
   });
 
-  it('the subtitle is ONE sentence (UX review): what the page is for. The approval and the terminal command are said where they are used (dialog, row expansion)', () => {
-    const subtitle = /^\s+subtitle:\s*(.*)$/m.exec(yaml)?.[1] ?? '';
+  it('the page sentence is ONE sentence (UX review): what the page is for. The approval and the terminal command are said where they are used (dialog, row expansion)', () => {
+    const subtitle = SENTENCE.exec(yaml)?.[1] ?? '';
     expect(subtitle).not.toBe('');
     // One sentence: no full stop followed by another sentence.
     expect(subtitle).not.toMatch(/\.\s+\S/);

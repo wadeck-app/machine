@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
+import { REQUESTS_SEED_NAMES, requestsSeed } from '../../commons/machinesRequestsSeeds.js';
+
+// The Requests scenarios answer what the real routes answer (the shapes the page parses: remoteRequestsPage, requestsPage, AllowContext, AllowResult).
+
+const P = '/api/modules/machine';
+const MAC = '33333333-3333-4333-8333-333333333333';
+const THINK = '22222222-2222-4222-8222-222222222222';
+const START = 1_800_000_000_000;
+
+function call(routes: ReturnType<typeof requestsRoutes>, route: string, input: { params?: Record<string, string>; body?: unknown } = {}) {
+  const handler = routes[route.replace(' ', ` ${P}`)];
+  if (handler === undefined) throw new Error(`no route ${route}`);
+  return handler({ params: input.params ?? {}, body: input.body }) as { status?: number; body: any };
+}
+const make = (name: (typeof REQUESTS_SEED_NAMES)[number], now = { ms: START }) => ({ now, routes: requestsRoutes(requestsSeed(name, START), () => now.ms) });
+
+describe('requests scenarios', () => {
+  it('GET /requests: this machine with its own held and refused requests, remote and allow available', () => {
+    const { routes } = make('requests-two-peers');
+    const { body } = call(routes, 'GET /requests');
+    expect(body).toMatchObject({ machine: { name: 'midgard2' }, remote: { available: true }, allow: { available: true }, count: 2 });
+    expect(body.waiting.map((w: { command: string }) => w.command)).toEqual(['uname -a']);
+  });
+
+  it('POST /requests/remote lists the held requests of a peer, the countdown follows the clock, and Deny removes one', () => {
+    const { routes, now } = make('requests-two-peers');
+    const first = call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body;
+    expect(first.waiting.map((w: { command: string }) => w.command)).toEqual(['journalctl -n 50', 'systemctl status nginx']);
+    now.ms += 100_000;
+    expect(call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body.waiting[0].secondsLeft).toBe(200);
+    expect(call(routes, 'POST /deny', { body: { id: 'req-think-02', machine: THINK } }).status).toBe(200);
+    expect(call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body.waiting.map((w: { id: string }) => w.id)).toEqual(['req-think-01']);
+  });
+
+  it('an unreachable peer and a peer that is too old answer a refusal that names the cause and the fix', () => {
+    const unreachable = call(make('requests-peer-unreachable').routes, 'POST /requests/remote', { body: { machine: MAC } });
+    expect(unreachable.status).toBe(502);
+    expect(unreachable.body.message).toMatch(/^cannot reach mac-m2: .*machine status.*machine peer connect mac-m2/);
+    const old = call(make('requests-peer-too-old').routes, 'POST /requests/remote', { body: { machine: MAC } });
+    expect(old.status).toBe(502);
+    expect(old.body.message).toMatch(/too old.*machine cli update/);
+  });
+
+  it('a truncated peer answers 100 groups of 130 and says so', () => {
+    const { body } = call(make('requests-truncated').routes, 'POST /requests/remote', { body: { machine: MAC } });
+    expect(body.pending).toHaveLength(100);
+    expect(body.pendingTotal).toBe(130);
+    expect(body.notes).toEqual(['Showing 100 of 130 pending requests (the newest).']);
+  });
+
+  it('Deny of another machine is refused with the fix in the scenario that says so, and works for this machine', () => {
+    const { routes } = make('requests-deny-refused');
+    const refused = call(routes, 'POST /deny', { body: { id: 'req-mac-01', machine: MAC } });
+    expect(refused.status).toBe(403);
+    expect(refused.body.message).toMatch(/notice recipients.*machine admin notify-to/);
+    expect(call(routes, 'POST /deny', { body: { id: 'req-self-01' } }).status).toBe(200);
+  });
+
+  it('Allow: the context names the peer and its identity key (the policy is sealed to it), and the signed policy releases the request it allows', () => {
+    const { routes } = make('requests-two-peers');
+    const ctx = call(routes, `GET /allow/:machine`, { params: { machine: MAC } }).body;
+    expect(ctx).toMatchObject({ ok: true, toSelf: false, delivery: 'inbox', target: { name: 'mac-m2' }, current: null, noticeRecipients: { current: null } });
+    expect(typeof ctx.target.identityPublicKey).toBe('string');
+    const answer = call(routes, 'POST /allow', { body: { policy: { body: { target: MAC, defaults: [{ shell: 'sh', command: 'queue --version' }] }, signature: 'x' } } });
+    expect(answer.body).toMatchObject({ ok: true, version: 1, delivery: 'direct' });
+    expect(call(routes, 'POST /requests/remote', { body: { machine: MAC } }).body.waiting).toEqual([]);
+  });
+});

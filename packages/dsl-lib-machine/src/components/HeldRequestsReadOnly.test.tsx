@@ -111,10 +111,10 @@ describe('the dialog and the batch bar start from the same rule', () => {
   it('dialog style, locked key: the dialog of a recognised request opens on Permanent, of another on Once', async () => {
     render(<HeldRequests rows={[row('aaaa1111', 'hostname'), row('bbbb2222', 'orch deploy')]} allow={ALLOW} allowStyle="dialog" />);
     await userEvent.click(within(itemOf('hostname')).getByRole('button', { name: 'Allow' }));
-    expect(await screen.findByLabelText('How long is it allowed?')).toHaveValue('permanent');
+    expect(await screen.findByLabelText('How long?')).toHaveValue('permanent');
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await userEvent.click(within(itemOf('orch deploy')).getByRole('button', { name: 'Allow' }));
-    expect(await screen.findByLabelText('How long is it allowed?')).toHaveValue('once');
+    expect(await screen.findByLabelText('How long?')).toHaveValue('once');
     expect(posts).toEqual([]);
   });
 
@@ -122,7 +122,7 @@ describe('the dialog and the batch bar start from the same rule', () => {
     inline(commands.map((c, i) => row(`a${i}a${i}a${i}a${i}`, c)));
     for (const c of commands) await userEvent.click(screen.getByRole('checkbox', { name: `Select ${c}` }));
     await userEvent.click(screen.getByRole('button', { name: `Allow ${commands.length} selected` }));
-    return screen.findByLabelText('How long is it allowed?');
+    return screen.findByLabelText('How long?');
   };
 
   it('a batch of recognised requests starts from Permanent', async () => {

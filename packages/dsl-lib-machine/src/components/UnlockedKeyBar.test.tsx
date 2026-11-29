@@ -117,20 +117,7 @@ describe('KeepUnlockedSelect', () => {
 });
 
 describe('UnlockedKeyBar as a pill in the header actions of the page (the Requests page)', () => {
-  // User request 2026-11-24: lengthen the time from the badge itself, without going to the dialog.
-  it('has a "Keep unlocked for" choice on the pill: picking a longer time extends the key from now and the countdown follows', () => {
-    render(<UnlockedKeyBar variant="chip" />, { wrapper: HeaderActionsHost });
-    act(() => void adminKeyHolder.hold(fakeKey()));
-    advance(3 * MIN);
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Key unlocked 2:00');
-    const select = screen.getByLabelText('Keep unlocked for') as HTMLSelectElement;
-    expect(select.value).toBe('5');
-    fireEvent.change(select, { target: { value: '60' } });
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Key unlocked 60:00');
-    advance(10 * MIN);
-    expect(adminKeyHolder.current()).not.toBeNull();
-  });
-
+  // The choice of the duration moved into a popup with a Save (UnlockedKeyChip.test.tsx): a select on the badge applied each change at once and nobody knew what it did.
 
   it('is nothing while the key is locked', () => {
     render(<UnlockedKeyBar variant="chip" />, { wrapper: HeaderActionsHost });
@@ -161,7 +148,9 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     const pill = screen.getByTestId('unlocked-key-chip');
     expect(screen.getByTestId('header-actions-slot')).toContainElement(pill);
     expect(screen.getByTestId('page')).not.toContainElement(pill);
-    expect(pill.className).toBe('');
+    // Flex utilities only: pushed to the end of the row of the shell, never shrunk.
+    expect(pill.className).toBe('ml-auto shrink-0');
+    expect(pill.className).not.toMatch(/absolute|fixed|left-|right-|top-/);
     expect(pill.getAttribute('style')).toBeNull();
   });
 
@@ -216,7 +205,7 @@ describe('one indicator per page', () => {
     );
     act(() => void adminKeyHolder.hold(fakeKey()));
     expect(screen.getAllByText(/key unlocked/i)).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: /lock/i })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^lock/i })).toHaveLength(1);
     expect(screen.queryByTestId('unlocked-key-bar')).toBeNull();
     expect(screen.getByText('No passphrase needed: the admin key is unlocked in this page.')).toBeInTheDocument();
   });

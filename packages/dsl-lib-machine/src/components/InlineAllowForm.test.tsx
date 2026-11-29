@@ -6,16 +6,18 @@ import { InlineAllowForm } from './InlineAllowForm.js';
 
 // The inline Allow form and the held admin key (decision 92).
 
-const props = { label: 'Allow ls', warning: () => 'Widens rights', onCancel: vi.fn() };
+const props = { label: 'Allow ls', consequence: () => 'Every trusted peer may then run this', onCancel: vi.fn() };
 const key = () => {
   let locked = false;
   return { privateKey: {} as CryptoKey, publicKeyRaw: new Uint8Array(32), publicKey: 'p', keyId: 'k'.repeat(32), lock: () => { locked = true; }, isLocked: () => locked };
 };
 
 describe('InlineAllowForm', () => {
-  it('locked: asks the passphrase, with "Keep unlocked for" next to it', async () => {
+  it('locked: asks the passphrase; "Keep unlocked for" is in the folded Details', async () => {
     const onSubmit = vi.fn();
     render(<InlineAllowForm {...props} hint="a hint" onSubmit={onSubmit} />);
+    expect(screen.queryByLabelText('Keep unlocked for')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect((screen.getByLabelText('Keep unlocked for') as HTMLSelectElement).value).toBe('5');
     const helpId = screen.getByLabelText('Admin passphrase').getAttribute('aria-describedby');
     expect(document.getElementById(helpId ?? 'none')).toHaveTextContent('Hint: a hint');
@@ -25,13 +27,16 @@ describe('InlineAllowForm', () => {
     expect((onSubmit.mock.calls[0]?.[1] as () => string | null)()).toBe('abc def');
   });
 
-  it('unlocked: no passphrase field and no hint, the lifetime and the warning stay, ONE click signs with take() = null', async () => {
+  it('unlocked: no passphrase field and no hint, the lifetime and the consequence sentence stay, ONE click signs with take() = null', async () => {
     const onSubmit = vi.fn();
     adminKeyHolder.hold(key());
     render(<InlineAllowForm {...props} hint="a hint" onSubmit={onSubmit} />);
     expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
     expect(screen.queryByTestId('passphrase-hint')).toBeNull();
-    expect(screen.getByText('Widens rights')).toBeInTheDocument();
+    // One plain sentence: no coloured notice, no status role.
+    expect(screen.getByText('Every trusted peer may then run this')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
     expect(screen.getByTestId('lifetime-picker')).toBeInTheDocument();
     // The chip of the page header says it once: the form does not repeat it.
     expect(screen.queryByText(/unlocked/i)).toBeNull();
@@ -40,11 +45,14 @@ describe('InlineAllowForm', () => {
     expect((onSubmit.mock.calls[0]?.[1] as () => string | null)()).toBeNull();
   });
 
-  it('with a FIXED lifetime (the select of the card): no picker and no warning, the form is only the key; submit passes that lifetime', async () => {
+  it('with a FIXED lifetime (the select of the card): no picker and no consequence sentence, the form is only the key; submit passes that lifetime', async () => {
     const onSubmit = vi.fn();
     render(<InlineAllowForm {...props} hint="a hint" fixedChoice={{ kind: '1h', customKind: 'duration', customText: '' }} onSubmit={onSubmit} />);
     expect(screen.queryByTestId('lifetime-picker')).toBeNull();
-    expect(screen.queryByText('Widens rights')).toBeNull();
+    // The only select of the card form is the key: it stays beside the passphrase, no fold.
+    expect(screen.getByLabelText('Keep unlocked for')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
+    expect(screen.queryByText('Every trusted peer may then run this')).toBeNull();
     await userEvent.type(screen.getByLabelText('Admin passphrase'), 'abc def{Enter}');
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ ok: true, flags: { for: '1h' } });

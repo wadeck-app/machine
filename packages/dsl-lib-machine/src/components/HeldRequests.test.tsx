@@ -351,10 +351,9 @@ describe('Allow', () => {
     await userEvent.click(allowBtn("make ls"));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByLabelText('Admin passphrase');
-    expect(within(dialog).getByLabelText('How long is it allowed?')).toHaveValue('once');
-    expect(within(dialog).getByText('Lifetime')).toBeInTheDocument();
-    expect(within(dialog).getByText('allowed once')).toBeInTheDocument();
-    expect(dialog).toHaveTextContent(/for ONE call/);
+    expect(within(dialog).getByLabelText('How long?')).toHaveValue('once');
+    // The consequence sentence says it is for ONE call and for EVERY peer (it moved from the old warning box).
+    expect(dialog).toHaveTextContent('Every trusted peer may then run exactly this command on desktop once (the next matching call, from any peer, uses it up).');
     await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), PASSPHRASE);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
     await posted();
@@ -368,11 +367,10 @@ describe('Allow', () => {
     await userEvent.click(allowBtn('ls'));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByLabelText('Admin passphrase');
-    await userEvent.selectOptions(within(dialog).getByLabelText('How long is it allowed?'), '15m');
-    expect(within(dialog).getByText(/^until [0-9]{2}:[0-9]{2} \(in 1[45] min\)$/)).toBeInTheDocument();
-    await userEvent.selectOptions(within(dialog).getByLabelText('How long is it allowed?'), 'permanent');
-    expect(within(dialog).getByText('permanent, until you remove it')).toBeInTheDocument();
-    expect(dialog).toHaveTextContent(/until you remove it/);
+    await userEvent.selectOptions(within(dialog).getByLabelText('How long?'), '15m');
+    expect(dialog).toHaveTextContent(/exactly this command on desktop until [0-9]{2}:[0-9]{2} \(in 1[45] min\)\./);
+    await userEvent.selectOptions(within(dialog).getByLabelText('How long?'), 'permanent');
+    expect(dialog).toHaveTextContent('exactly this command on desktop until you remove it.');
   });
 
   it('Custom: an invalid value shows what to write, signs nothing and keeps the typed passphrase; a valid one is signed', async () => {
@@ -380,7 +378,7 @@ describe('Allow', () => {
     await userEvent.click(allowBtn('ls'));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByLabelText('Admin passphrase');
-    await userEvent.selectOptions(within(dialog).getByLabelText('How long is it allowed?'), 'custom');
+    await userEvent.selectOptions(within(dialog).getByLabelText('How long?'), 'custom');
     await userEvent.selectOptions(within(dialog).getByLabelText('Limit by'), 'calls');
     await userEvent.type(within(dialog).getByLabelText(/Number of calls/), '0');
     expect(await within(dialog).findByText(/whole number from 1 to 10000/)).toBeInTheDocument();
@@ -391,7 +389,7 @@ describe('Allow', () => {
     expect(within(dialog).getByLabelText('Admin passphrase')).toHaveValue(PASSPHRASE);
     await userEvent.clear(within(dialog).getByLabelText(/Number of calls/));
     await userEvent.type(within(dialog).getByLabelText(/Number of calls/), '3');
-    expect(within(dialog).getByText('allowed 3 times')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('exactly this command on desktop 3 times.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
     await posted();
     const policy = (calls.find((c) => c.url === 'POST /api/modules/machine/allow')?.body as { policy: SignedPolicy }).policy;
@@ -686,10 +684,12 @@ describe('a held request that waits for the RENEWAL of an exhausted or expired e
     render(<HeldRequests rows={[RENEW_ROW]} allow={ALLOW} />);
     await user.click(allowBtn('orch stop'));
     const dialog = await screen.findByRole('dialog');
-    await waitFor(() => expect(within(dialog).getByText('Renews')).toBeInTheDocument());
-    expect(dialog).toHaveTextContent('sh "orch stop"');
+    await waitFor(() => expect(within(dialog).getByText(/This renews the entry/)).toBeInTheDocument());
+    expect(dialog).toHaveTextContent('This renews the entry "orch stop" on desktop (its counter starts again): every trusted peer may run exactly this command 3 times.');
+    // The old and the new limits, the shell and the machine are one click away.
+    await user.click(within(dialog).getByRole('button', { name: 'Details' }));
     expect(dialog).toHaveTextContent('renews "orch stop": 3 calls -> 3 calls (the counter starts again)');
-    expect(dialog).toHaveTextContent('allowed 3 times');
+    expect(dialog).toHaveTextContent('Shell: sh');
     expect(dialog).not.toHaveTextContent('This widens what peers may run');
   });
 });
@@ -748,7 +748,7 @@ describe('what the caller asked for (decision 96)', () => {
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(within(dialog).getByLabelText('Number of calls (1 to 10000)')).toHaveValue('3'));
     expect(within(dialog).getByText(/Requested by the caller/)).toBeInTheDocument();
-    expect(dialog).toHaveTextContent('allowed 3 times');
+    expect(dialog).toHaveTextContent('exactly this command on desktop 3 times.');
     expect(dialog).toHaveTextContent('3 calls; reason given: rerun');
     // On failure the message lists EVERY call this test received (url and the first 120 characters of the body), which names what posted before the owner confirmed.
     const received = calls.map((c) => `${c.url} ${(JSON.stringify(c.body) ?? '').slice(0, 120)}`);
@@ -764,8 +764,11 @@ describe('what the caller asked for (decision 96)', () => {
     await user.click(allowBtn('orch deploy'));
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(within(dialog).getByText(/Requested by the caller/)).toBeInTheDocument());
-    expect(dialog).toHaveTextContent('permanent, until you remove it');
+    expect(dialog).toHaveTextContent('exactly this command on desktop until you remove it.');
     expect(within(dialog).getByTestId('caller-ask-warning')).toHaveTextContent('asked by the caller, not decided by you');
+    // The safety content stays, but as plain text: no second coloured box beside the consequence sentence.
+    expect(dialog.querySelectorAll('[class*="bg-warning"], [class*="bg-info"], [class*="bg-danger"], [class*="bg-success"]')).toHaveLength(0);
+    expect(within(dialog).queryByRole('status')).toBeNull();
   });
 
   it('a request without an ask keeps the default lifetime of the page', async () => {
@@ -773,8 +776,8 @@ describe('what the caller asked for (decision 96)', () => {
     render(<HeldRequests rows={[{ ...(ROWS[0] as HeldRequestRow), command: "make ls" }]} allow={ALLOW} />);
     await user.click(allowBtn("make ls"));
     const dialog = await screen.findByRole('dialog');
-    await waitFor(() => expect(within(dialog).getByText('Lifetime')).toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).getByLabelText('How long?')).toBeInTheDocument());
     expect(within(dialog).queryByText(/Requested by the caller/)).toBeNull();
-    expect(dialog).toHaveTextContent('allowed once');
+    expect(dialog).toHaveTextContent('once (the next matching call, from any peer, uses it up)');
   });
 });

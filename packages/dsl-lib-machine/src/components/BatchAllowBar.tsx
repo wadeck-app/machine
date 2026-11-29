@@ -4,7 +4,7 @@ import type { WaitingRenewal } from '@wadeck-app/machine-core';
 import { loadContexts, prepareBatch, readAdminKeyHint, signAndSubmitBatch, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
 import { groupSelection, selectionSummary } from '../lib/batchAllow.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
-import type { AllowDialogEvent } from './AllowDialog.js';
+import { untilPhrase, type AllowDialogEvent } from './AllowDialog.js';
 import { InlineAllowForm } from './InlineAllowForm.js';
 
 /** One selected request, with the machine it is signed for and how the progress hook names that machine. */
@@ -111,7 +111,7 @@ export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: Batch
             busy={busy}
             error={error}
             cancelLabel="Cancel"
-            warning={(words) => `Widens rights: every trusted peer may run ${items.length === 1 ? 'this' : 'these'} on ${groups.map((g) => g.machine.name).join(', ')}, byte for byte, ${words}.`}
+            consequence={(words) => `Every trusted peer may then run ${items.length === 1 ? 'exactly this command' : 'exactly these commands'} on ${groups.map((g) => g.machine.name).join(', ')} ${untilPhrase(words)}.`}
             onCancel={() => setPhase({ kind: 'collapsed' })}
             onSubmit={(lifetime, take) => {
               // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.

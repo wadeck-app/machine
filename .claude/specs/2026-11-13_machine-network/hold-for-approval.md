@@ -108,7 +108,7 @@ The held request lives on the target; the admin machine reads it with the existi
 | CLI | `machine requests <machine>` and `--all` print the same layout as the local view (WAITING NOW with time left on the clock of this machine, exact allow command) |
 | Allow | from the admin machine: `machine admin allow <machine> ...` signs, the relay inbox delivers, the target daemon installs it (within about 5 s while it holds a request, because its relay inbox poll runs every 5 s instead of 60 s; a failing relay still backs off), the 1 s hold poll then runs the command (test: holdRemoteAllowE2e.test.ts) |
 | Page | Requests page: machine filter, held and refused requests of every trusted machine; the admin machine loads the peers on demand (PIN, then admin passphrase each time, request signed in the browser, one per peer); Allow signs for the machine of the row |
-| Deny | NOT built from another machine. Rule when it is: admin signature only (same gate as `requests-list`), never the registered requester (it already cancels by disconnecting) or any other peer. It needs a new frame, so the CLI and the page say to run `machine requests --deny <id>` ON the target |
+| Deny | Built from another machine (decision 85): the machine that holds the request accepts it only from a machine of its notice-recipients list, never from the requester or another peer; `machine requests <peer> --deny <id>` and the Deny button of the Requests page (no signature, no passphrase, optional reason) send it |
 
 ## Layout of `machine requests`
 
@@ -127,7 +127,7 @@ Header with counts, WAITING NOW, REFUSED, one aligned row per request, at most o
 - Wire: `waitSeconds` is a field of the `run` frame next to the signed request, not part of the signed body (the channel is authenticated; an older target ignores it and refuses at once, the caller then warns that the target did not hold). No new frame: the answer carries `held: {waitSeconds, requestedSeconds, capped}` on a refusal of a held request.
 - A daemon restart cannot answer `refused: not-listed (daemon restarted)`: the connection drops. The caller reports `the connection ended while the request was waiting for approval: the target daemon restarted (a self-update restarts it; ...)` (wording: "Restart"); the daemon writes `daemon-started` to the audit log before its first hold, so `machine requests` stops listing earlier holds (a restart followed by no new hold leaves the old row until its deadline, 30 min at most).
 - State is audit-based: `held` and `hold-ended` (outcome allowed, denied, deadline, refused, revoked, disconnected) events (a caller that disconnects frees its slot at once: the hold watches the connection and ends with `hold-ended` `disconnected`; a silent network drop with no FIN or RST is seen by TCP keepalive, see "Restart"); `machine requests` lists a hold with no end, a deadline ahead and no later `daemon-started`. The final refusal (`denied`, or `not-listed` at the deadline) is the one `refused` entry.
-- The target polls every 1 s (policy, Deny, registration, deadline): an Allow runs the command within about 1 s. Reasons held: `not-listed`, `no-policy`, `expired`, `exhausted` (see "Renewal"); not held when the command is allowed under another shell. `invalid-request` after the wait is refused as for a fresh request.
+- The target polls every 1 s (policy, Deny, registration, deadline): an Allow runs the command within about 1 s. Reasons held: `not-listed`, `no-policy`, `expired`, `exhausted` (see "Renewal"); not held when the command is allowed under another shell, nor when its text can never be allowed (`cannot-be-allowed`, decision 123). `invalid-request` after the wait is refused as for a fresh request.
 - Held limits answer `hold-limit-peer` / `hold-limit-machine` at once. `hold-limit-peer` names the limit, says the owner can change it (`machine hold-limits --per-peer <n>`) and lists the caller's own holds (short id, command cut at 60 characters) with `machine requests --deny <id>`. The daemon reads the file at start and at each admission (stat cache): a bad value is a `[warn]` in the daemon log and the built-in default applies for that value only; a per-machine value below per-peer is raised to it, with a `[warn]`. Stray message while held: `unexpected-message`, hold goes on. Bad `waitSeconds`: `bad-wait`.
 - Deny: daemon command `deny` (id or unique prefix of at least 6 characters, reason printable ASCII up to 200); needs the daemon running (`no-daemon` otherwise).
 - Not built: a Deny of a request held on ANOTHER machine (see "Remote view"); no end-to-end test of the 10 s deadline through the CLI (covered in the peer service tests with a fake clock).
@@ -143,6 +143,19 @@ Header with counts, WAITING NOW, REFUSED, one aligned row per request, at most o
 ## Stale rows on the owner's page (decision 100)
 
 A hold the owner's page only knows by notice can outlive the hold (lost end frame, refused notice). The Requests page marks a held one past its deadline "Expired (no end notice received)" and offers Dismiss (no PIN: it is not an action on the target); see request-notices.md, "Expired and dismissed notices".
+
+## Commands that can never be allowed (decision 123)
+
+A command whose text no Allow can write is NOT held: the target answers at once, with or without a wait. Before, the owner found out by clicking Allow (user bug 2026-11-29).
+
+| Point | Rule |
+|---|---|
+| Check | `unallowableCommand(shell, command)` (machine-core `policyEdit.ts`) runs the checks of the Allow of an exact command (`commandTextProblem`, then `assertSignable`). Only the text is read: the admin's key and passphrase are not |
+| Covered | An angle bracket text read as a typed parameter: `<name>`, an incomplete `<x:y`, a complete `<n:int(1,5)>`, the old `<...:...>` span (so `dir <C:\a >out` too). Redirections (`2>&1`, `> file`, `< in`) are allowable text (decision 121) and are still held. Empty, over 2048 characters and non printable text have the same check in the function; the target refuses them earlier as `invalid-request` |
+| Answer | Ordinary refusal frame (shape unchanged, older callers print it: `refused by <m>: cannot-be-allowed: <message>`). Reason `cannot-be-allowed`, `--json` code `refused:cannot-be-allowed` (appended last). The message names the word and character of the text (cut at 40 characters), the cause, and the fix: remove the text (quoting does not hide it, the text is read as written), run a script file on the target, or send a value and ask for a typed entry |
+| Not done | No hold, no hold slot, no `request-notice` to the owner (nothing for him to decide), never on the Requests page. Audit: one `refused` line (`reason`, `command`, `detail` = word and character, no payload). Checked before `input-declaration-missing` |
+| When | Only a refusal that a hold would have kept (`not-listed`, `no-policy`, `expired`, `exhausted`) and not allowed under another shell. A command an entry already allows is never looked at |
+| Not covered | A target older than this version still holds such a request (the caller learns at the Allow, as before): update the target. A policy that changes while a request is held cannot make its text allowable, so the held case needs no re-check |
 
 ## Restart (decision 122)
 

@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { compileRoutes, defineScenarios, matchScenarioRoute, type ScenarioDefinition } from '@wadeck-app/app-core-sdk/scenarios';
 import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import { describe, expect, it } from 'vitest';
+import { REQUESTS_SEED_NAMES } from '../../commons/machinesRequestsSeeds.js';
 import { MACHINES_SEED_NAMES } from '../../commons/machinesSeeds.js';
 import { SCENARIOS as scenarios, SCENARIO_PASSPHRASE } from '../../commons/scenarioList.js';
 import { expectNoRealData } from './privacyScan.testUtil.js';
@@ -52,14 +53,25 @@ const MACHINES_ROUTES = [
   'POST /api/modules/machine/delivery-retry',
 ];
 
+const REQUESTS_ROUTES = [
+  'GET /api/modules/machine/requests',
+  'GET /api/modules/machine/machines',
+  'GET /api/modules/machine/admin-key',
+  'POST /api/modules/machine/requests/remote',
+  'POST /api/modules/machine/deny',
+  'GET /api/modules/machine/allow/self',
+  'POST /api/modules/machine/allow',
+];
+
 const list: readonly ScenarioDefinition[] = scenarios;
 const onPage = (page: string): ScenarioDefinition[] => list.filter((s) => s.pages?.includes(page));
 
 describe('the list of scenarios', () => {
-  it('has a scenario per seed of the Candidacies page and per seed of the Machines page, nothing else', () => {
+  it('has a scenario per seed of the Candidacies page, of the Machines page and of the Requests page, nothing else', () => {
     expect(onPage('/candidacies').map((s) => s.id)).toEqual(CANDIDACY_SEEDS);
     expect(onPage('/').map((s) => s.id)).toEqual([...MACHINES_SEED_NAMES]);
-    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length);
+    expect(onPage('/requests').map((s) => s.id)).toEqual([...REQUESTS_SEED_NAMES, 'requests-long-command']);
+    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length + REQUESTS_SEED_NAMES.length + 1);
   });
 
   it('every scenario names its page (none is offered on a page it does not fit), has unique ids, a label and a one-line hint', () => {
@@ -75,7 +87,7 @@ describe('the list of scenarios', () => {
   });
 
   it('create() answers every route of its page through the matcher of the SDK, and starts again at each call (Reset)', () => {
-    for (const [page, routes] of [['/candidacies', CANDIDACY_ROUTES], ['/', MACHINES_ROUTES]] as const) {
+    for (const [page, routes] of [['/candidacies', CANDIDACY_ROUTES], ['/', MACHINES_ROUTES], ['/requests', REQUESTS_ROUTES]] as const) {
       for (const s of onPage(page)) {
         const compiled = compileRoutes(s.create().routes);
         for (const route of routes) {
@@ -90,7 +102,7 @@ describe('the list of scenarios', () => {
   it('every route a view calls is one a scenario of its page answers', () => {
     const dir = fileURLToPath(new URL('../../dsl-views/', import.meta.url));
     const compiled = (page: string) => compileRoutes((onPage(page)[0] as ScenarioDefinition).create().routes);
-    for (const [file, page] of [['candidacies.yaml', '/candidacies'], ['machines.yaml', '/']] as const) {
+    for (const [file, page] of [['candidacies.yaml', '/candidacies'], ['machines.yaml', '/'], ['requests.yaml', '/requests']] as const) {
       const text = readFileSync(`${dir}${file}`, 'utf8');
       const urls = [...text.matchAll(/\b(GET|POST|PUT|DELETE)\s+(\/api\/modules\/machine\/[^\s"'`?]*)/g)];
       expect(urls.length, `${file} calls the backend`).toBeGreaterThan(0);

@@ -5,6 +5,16 @@ $type: PageContent
 sections:
   - $type: PageHeader
     title: Activity
-    subtitle: Commands this machine sent with `machine run` and commands it received, newest first. The same list as `machine log`.
+    # The header is drawn in the breadcrumb row of the shell ("Machine > Machines"); the key chip below goes to the right end of the same row.
+    placement: trail
+  # The admin key chip (Key unlocked 59:55, Lock, how long): drawn at the right end of the breadcrumb row, nothing while the key is locked.
+  - $type: machine:AdminKeyChip
+  # What the page is for: under the breadcrumb row, so the page name is never cut by it.
+  - $type: VerticalStack
+    items:
+      - $type: Text
+        text: Commands this machine sent with `machine run` and commands it received, newest first. The same list as `machine log`.
+        tone: muted
+        size: sm
   - $type: machine:ActivityLog
     pageSize: 25

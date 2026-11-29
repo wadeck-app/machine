@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoticeData } from '../lib/noticeRows.js';
 import { HeaderActionsHost } from '../testHeaderActions.js';
+import { AdminKeyChip } from './AdminKeyChip.js';
 import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
 
 // The Requests page for ALL trusted machines: this machine's own requests come from the page, the others are loaded by the admin machine with a request
@@ -86,10 +87,10 @@ afterEach(() => {
 const props = (over: Partial<RequestsOverviewProps> = {}): RequestsOverviewProps => ({ self: { uuid: SELF, name: 'midgard2' }, machines: MACHINES, held: OWN_HELD, pending: OWN_PENDING, allow: ALLOW, remote: { available: true, note: '' }, ...over });
 
 async function load() {
-  await userEvent.click(screen.getByRole('button', { name: 'Load the other machines' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
   const dialog = await screen.findByRole('dialog');
   await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), PASSPHRASE);
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and load' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and show' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
 }
 
@@ -97,12 +98,12 @@ describe('the passphrase hint of the load dialog', () => {
   it('is shown before the passphrase is typed, and absent when the key has none', async () => {
     keyFileText = hintedKeyFile;
     const { unmount } = render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Load the other machines' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     expect(await screen.findByText('Hint: the street of my first school')).toBeInTheDocument();
     unmount();
     keyFileText = keyFile;
     render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Load the other machines' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     await screen.findByLabelText('Admin passphrase');
     expect(screen.queryByText(/Hint:/)).toBeNull();
   });
@@ -110,7 +111,7 @@ describe('the passphrase hint of the load dialog', () => {
   it('a malformed hint is reported next to the button, no passphrase is asked', async () => {
     keyFileText = JSON.stringify({ ...JSON.parse(hintedKeyFile), hint: 'x'.repeat(81) });
     render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Load the other machines' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/the hint is malformed/);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -118,7 +119,14 @@ describe('the passphrase hint of the load dialog', () => {
 
 describe('the admin key kept in the page (decision 92)', () => {
   it('after the first load the page shows the chip "Key unlocked 4:59" with Lock, once, and the NEXT load asks no passphrase and signs with the held key', async () => {
-    render(<RequestsOverview {...props()} />, { wrapper: HeaderActionsHost });
+    // The chip is written once by the view, after the page header (machine:AdminKeyChip), not by the component.
+    render(
+      <>
+        <AdminKeyChip />
+        <RequestsOverview {...props()} />
+      </>,
+      { wrapper: HeaderActionsHost },
+    );
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
     await load();
     const bar = await screen.findByTestId('unlocked-key-chip');
@@ -126,16 +134,13 @@ describe('the admin key kept in the page (decision 92)', () => {
     expect(within(bar).getByRole('button', { name: 'Lock' })).toBeInTheDocument();
     expect(screen.getAllByTestId('unlocked-key-chip')).toHaveLength(1);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Reload the other machines' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByLabelText('Admin passphrase')).toBeNull();
-    // The key indicator exists ONCE for the page, even with a dialog open: not repeated in the dialog, and no block of the old bar kind.
+    // With the key held, Refresh signs and pulls at once: no dialog, no passphrase. The key indicator exists ONCE for the page.
     expect(screen.getAllByText(/key unlocked/i)).toHaveLength(1);
     expect(screen.queryByTestId('unlocked-key-bar')).toBeNull();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and load' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 5000 });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(calls.filter((c) => c.url === 'POST /api/modules/machine/requests/remote')).toHaveLength(4), { timeout: 5000 });
+    expect(screen.queryByRole('dialog')).toBeNull();
     const posts = calls.filter((c) => c.url === 'POST /api/modules/machine/requests/remote');
-    expect(posts).toHaveLength(4);
     for (const p of posts) {
       const { machine, request } = p.body as { machine: string; request: unknown };
       expect(verifyRequestsList(request, { adminPublicKey: admin.publicKey, selfUuid: machine, peerUuid: SELF, now: Math.floor(Date.now() / 1000) })).toMatchObject({ ok: true });
@@ -144,7 +149,7 @@ describe('the admin key kept in the page (decision 92)', () => {
     // Lock now brings the passphrase prompt back.
     await userEvent.click(within(screen.getByTestId('unlocked-key-chip')).getByRole('button', { name: 'Lock' }));
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Reload the other machines' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     expect(await within(await screen.findByRole('dialog')).findByLabelText('Admin passphrase')).toBeInTheDocument();
   }, 120_000);
 });
@@ -241,17 +246,16 @@ describe('loading the other machines', () => {
     remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop: no address known; run `machine peer connect laptop --address <host:port>`') : thinkPage);
     render(<RequestsOverview {...props()} />);
     await load();
-    expect(screen.getByRole('alert')).toHaveTextContent(/laptop: cannot reach laptop.*peer connect/);
+    expect(screen.getByText(/Requests of laptop are not shown: cannot reach it: no address known.*peer connect/)).toBeInTheDocument();
     expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
-    expect(screen.getByText(/1 of 2 answered/)).toBeInTheDocument();
   }, 120_000);
 
   it('a wrong passphrase keeps the dialog open with the message, and posts nothing', async () => {
     render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Load the other machines' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), 'not the passphrase');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and load' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and show' }));
     expect(await within(dialog).findByRole('alert', {}, { timeout: 20_000 })).toHaveTextContent(/passphrase/i);
     expect(calls.filter((c) => c.url.startsWith('POST'))).toEqual([]);
   }, 120_000);
@@ -259,7 +263,7 @@ describe('loading the other machines', () => {
   it('a cancelled PIN is reported and no dialog opens', async () => {
     elevate.mockRejectedValueOnce(new Error('Sensitive action cancelled: PIN not entered'));
     render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Load the other machines' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/PIN not entered/);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -269,7 +273,7 @@ describe('request notices (reported by other machines, no passphrase)', () => {
   const NOTICE_ID = 'cccc3333-0000-4000-8000-000000000000';
   const RECEIVED = Math.floor(new Date(2026, 10, 21, 14, 2, 30).getTime() / 1000);
   const notice = (over: Partial<NoticeData> = {}): NoticeData => ({ id: NOTICE_ID, machine: LAPTOP, machineName: 'laptop', peerText: 'thinkcentre', peer: THINK, shell: 'sh', command: 'uptime', commandTruncated: false, state: 'held', secondsLeft: 300, receivedAt: RECEIVED, ...over });
-  const NOTE = 'reported by laptop at 14:02; not verified live: use Load the other machines to confirm';
+  const NOTE = 'reported by laptop at 14:02; not verified live: unlock the admin key on this page to confirm';
 
   it('shows a held notice next to the own rows, labelled with the machine that reported it, with the short status line (the full note in Details), Allow and Deny', async () => {
     render(<RequestsOverview {...props({ notices: [notice()] })} />);

@@ -2,12 +2,12 @@ import React, { useMemo, useRef, useState } from 'react';
 import { ButtonAction, FieldSelect, Notice } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
-import { elevateForRemote, fetchRemoteRequests, type RemoteOutcome } from '../lib/remoteRequestsFlow.js';
+import { elevateForRemote, type RemoteOutcome } from '../lib/remoteRequestsFlow.js';
+import { PULL_EVERY_MS, useRemoteRequests } from './useRemoteRequests.js';
 import { AllowStyleSwitch } from './AllowStyleSwitch.js';
 import { AllowRequestsTable, type PendingRequestRow } from './AllowRequestsTable.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { ExpiredNotices } from './ExpiredNotices.js';
-import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 import { MachineName } from './MachineName.js';
 import { HeldRequests, type HeldRequestRow } from './HeldRequests.js';
 import type { SourceError } from '../lib/loadFailure.js';
@@ -31,7 +31,7 @@ export interface RequestsOverviewProps {
   allow?: Capability;
   /** Whether this machine may ask the others (`$sources.requests.remote`): the admin machine only. */
   remote?: { available: boolean; note: string };
-  /** What OTHER machines reported (`$sources.requests.notices`): held and refused requests, not verified live. Shown without a passphrase; Load the other machines replaces them with the live rows. */
+  /** What OTHER machines reported (`$sources.requests.notices`): held and refused requests, not verified live. Shown without a passphrase; the live rows of the pull (admin key unlocked) replace them. */
   notices?: NoticeData[];
   /** Why the notices may be incomplete (`$sources.requests.noticesError`); shown as a warning when not empty. */
   noticesError?: string;
@@ -56,7 +56,12 @@ const NO_PENDING: PendingRequestRow[] = [];
 const NO_NOTICES: NoticeData[] = [];
 const NO_MACHINES: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string }> = [];
 
-const clock = (ms: number): string => new Date(ms).toTimeString().slice(0, 5);
+/** One line for a peer that did not answer: whose requests are missing, then the cause and the fix as the daemon words them (its own "cannot reach <name>:" is not said twice). */
+export function failureLine(name: string, message: string): string {
+  return `Requests of ${name} are not shown: ${message.replace(`cannot reach ${name}: `, 'cannot reach it: ')}`;
+}
+
+const clock = (ms: number): string => new Date(ms).toTimeString().slice(0, 8);
 
 /**
  * The held and refused requests of ALL the trusted machines, with a machine filter. This machine's own come from the page; the others are loaded on
@@ -76,16 +81,18 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const [modalError, setModalError] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<{ at: number; outcomes: RemoteOutcome[] } | null>(null);
   const api = useRef<AllowApi | null>(null);
   api.current ??= shellAllowApi();
 
   const peers = useMemo(() => machines.filter((m) => m.self !== true && m.uuid !== self?.uuid).map((m) => ({ uuid: m.uuid, name: m.name })), [machines, self?.uuid]);
+  // The requests of the other machines: pulled by the page itself while the admin key is unlocked (no button to press), see useRemoteRequests.
+  const remoteState = useRemoteRequests({ api: api.current, selfUuid: self?.uuid, peers, enabled: remote?.available === true });
+  const loaded = remoteState.loaded;
   // The countdown of this machine's own rows runs from the moment the page got them, whatever else is loaded or filtered meanwhile.
   const ownFetchedAt = useMemo(() => Date.now(), [held]);
   const showSelf = filter === ALL || filter === self?.uuid;
 
-  const ownRows = useMemo<HeldRequestRow[]>(() => (showSelf ? held.map((r) => ({ ...r, fetchedAtMs: ownFetchedAt })) : []), [held, showSelf, ownFetchedAt]);
+  const ownRows = useMemo<HeldRequestRow[]>(() => (showSelf ? held.map((r) => ({ ...r, fetchedAtMs: ownFetchedAt, ...(self !== undefined ? { targetName: self.name } : {}) })) : []), [held, showSelf, ownFetchedAt, self]);
   const remoteRows = useMemo<HeldRequestRow[]>(() => {
     if (loaded === null) {
       return [];
@@ -123,22 +130,14 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   };
 
   const confirm = (take: () => string | null) => {
-    if (self === undefined) {
-      return;
-    }
-    // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the unlock.
-    let passphrase = take();
     setBusy(true);
     setModalError(null);
-    fetchRemoteRequests(api.current as AllowApi, { selfUuid: self.uuid, peers, passphrase, now: Math.floor(Date.now() / 1000) }).then(
-      (outcomes) => {
-        passphrase = '';
-        setLoaded({ at: Date.now(), outcomes });
+    remoteState.unlockAndPull(take).then(
+      () => {
         setBusy(false);
         setAsking(false);
       },
       (e: unknown) => {
-        passphrase = '';
         setModalError((e as Error).message);
         setBusy(false);
       },
@@ -152,6 +151,14 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
     () => Object.fromEntries(machines.filter((m) => m.self !== true && m.reachableState !== undefined && m.reachable !== undefined).map((m) => [m.uuid, { state: m.reachableState as string, text: m.reachable as string }])),
     [machines],
   );
+  // The one muted line about the other machines: what is shown and why it may be old, or how to see them.
+  const remoteLine = remoteState.unlocked
+    ? loaded === null
+      ? 'Asking the other machines...'
+      : `Updated ${clock(loaded.at)}, every ${PULL_EVERY_MS / 1000} s`
+    : loaded === null
+      ? 'Unlock to see requests of other machines'
+      : `Loaded at ${clock(loaded.at)}. Unlock to refresh.`;
   const counts = `${rows.length} held request${rows.length === 1 ? '' : 's'}`;
 
   // The failed sources of the page, each told by what it is. Where the requests were never read, nothing below is shown: empty lists would read as "nothing is waiting".
@@ -169,14 +176,12 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   return (
     <div className="flex flex-col gap-4">
       {alerts}
-      {/* The admin key kept in this page (decision 92): ONE chip for the page (the countdown and Lock), not repeated in the cards. Nothing while the key is locked. */}
-      <UnlockedKeyBar variant="chip" />
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-48">
           <FieldSelect label="Machine" value={filter} onChange={setFilter} options={options} />
         </div>
         {remote?.available === true && peers.length > 0 && (
-          <ButtonAction label={loaded === null ? 'Load the other machines' : 'Reload the other machines'} variant="secondary" onClick={() => void start()} />
+          remoteState.unlocked ? <ButtonAction label="Refresh" variant="secondary" disabled={remoteState.pulling} onClick={remoteState.refresh} /> : <ButtonAction label="Unlock" variant="secondary" onClick={() => void start()} />
         )}
         {allow?.available === true && (
           <div className="ml-auto flex flex-wrap items-end gap-x-6 gap-y-2">
@@ -185,17 +190,16 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
           </div>
         )}
       </div>
+      {remote?.available === true && peers.length > 0 && <p className="-mt-2 text-sm text-muted">{remoteLine}</p>}
       {remote !== undefined && !remote.available && remote.note !== '' && <Notice variant="default" label={remote.note} />}
       {remote?.available === true && peers.length === 0 && <Notice variant="default" label="This machine trusts no other machine yet: there is nothing to load (see the Machines page)." />}
       {startError !== null && <Notice variant="danger" label={startError} />}
-      {loaded !== null && (
-        <Notice variant="default" label={`Other machines loaded at ${clock(loaded.at)} (${loaded.outcomes.length - failures.length} of ${loaded.outcomes.length} answered). They are not refreshed by themselves: reload to see newer requests.`} />
-      )}
+      {remoteState.error !== null && <Notice variant="danger" label={remoteState.error} />}
       {noticesError !== '' && (
         <Notice variant="danger" label={`Request notices from the other machines may be missing: ${noticesError}`} />
       )}
-      {failures.map((f) => (
-        <Notice key={f.peer.uuid} variant="danger" label={`${f.peer.name}: ${f.message}`} />
+      {failures.filter((f) => filter === ALL || filter === f.peer.uuid).map((f) => (
+        <Notice key={f.peer.uuid} variant="warning" label={failureLine(f.peer.name, f.message)} />
       ))}
 
       <HeldRequests rows={rows} allow={allow} reachability={reachability} allowStyle={allowStyle.style} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
@@ -208,14 +212,16 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
           <AllowRequestsTable rows={pending} allow={allow} emptyMessage={emptyMessage} {...(onRefresh !== undefined ? { onRefresh } : {})} />
         </div>
       )}
-      {pages.map((page) => (
+      {/* A machine with nothing refused has no section: an empty table per machine would only repeat "nothing". Its failures and notes (a cut list, a broken log) still show. */}
+      {pages.filter((page) => page.pending.length > 0 || !page.chainOk || page.notes.length > 0).map((page) => (
         <div key={page.machine.uuid} className="flex flex-col gap-2">
           <h3 className="text-base font-semibold text-content">Waiting for approval on <MachineName name={page.machine.name} /></h3>
           {!page.chainOk && <Notice variant="warning" label={page.chainText} />}
-          <AllowRequestsTable rows={page.pending} allow={page.allow} emptyMessage={`No refused request on ${page.machine.name}`} />
+          {/* The cut list is told first: 100 rows below would hide it. */}
           {page.notes.map((n) => (
             <Notice key={n} variant="default" label={n} />
           ))}
+          <AllowRequestsTable rows={page.pending} allow={page.allow} emptyMessage={`No refused request on ${page.machine.name}`} />
         </div>
       ))}
 
@@ -228,11 +234,10 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
 
       {asking && (
         <ConfirmSignModal
-          title="Load the requests of the other machines?"
-          details={[{ label: 'Machines', value: peers.map((p) => p.name).join(', ') }]}
-          notes={['Each machine is asked for its held requests and its refused ones, over the authenticated channel, with a read-only request signed here. Nothing is run and nothing is changed on any machine; each machine records the exchange.']}
-          warning="The admin passphrase unlocks the admin key in this page for the signatures only. It is not stored and not sent: only the signed requests leave the page."
-          confirmLabel="Sign and load"
+          title="Unlock the admin key to see the other machines"
+          details={[]}
+          warning={`Asks ${peers.map((p) => p.name).join(' and ')} what is waiting on them, with read-only requests signed here: nothing is run or changed. The passphrase unlocks the key in this page only and is never stored or sent.`}
+          confirmLabel="Sign and show"
           busy={busy}
           error={modalError}
           hint={hint}

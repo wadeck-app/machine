@@ -25,7 +25,7 @@ const merge = (notices: NoticeData[], over: Partial<Parameters<typeof mergeNotic
 
 describe('noticeNote', () => {
   it('names the machine that reported, the time, and how to confirm', () => {
-    expect(noticeNote('laptop', RECEIVED)).toBe('reported by laptop at 14:02; not verified live: use Load the other machines to confirm');
+    expect(noticeNote('laptop', RECEIVED)).toBe('reported by laptop at 14:02; not verified live: unlock the admin key on this page to confirm');
   });
 });
 
@@ -41,7 +41,7 @@ describe('mergeNotices', () => {
       secondsLeft: 300,
       machine: { uuid: LAPTOP, name: 'laptop' },
       canAllow: true,
-      note: 'reported by laptop at 14:02; not verified live: use Load the other machines to confirm',
+      note: 'reported by laptop at 14:02; not verified live: unlock the admin key on this page to confirm',
     });
     // The Deny button is offered like for any row; the machine to tell is the one that holds it (decision 85).
     expect(held[0]).not.toHaveProperty('denyText');
@@ -62,7 +62,7 @@ describe('mergeNotices', () => {
   it('a truncated command is marked and Allow is not offered for it (it would sign another command)', () => {
     const { held } = merge([notice({ commandTruncated: true })]);
     expect(held[0]).toMatchObject({ canAllow: false, commandTruncated: true });
-    expect(held[0]?.nextCommand).toMatch(/truncated.*Load the other machines/);
+    expect(held[0]?.nextCommand).toMatch(/truncated.*Unlock the admin key/);
     const { refused } = merge([notice({ state: 'refused', secondsLeft: null, commandTruncated: true })]);
     expect(refused[0]?.rows[0]).toMatchObject({ canAllow: false, commandTruncated: true });
   });

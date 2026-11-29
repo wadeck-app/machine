@@ -37,6 +37,8 @@ export interface HeldRequestRow {
   nextWhere: string;
   /** Held on ANOTHER machine (the admin machine listed it): the machine Allow signs for. Absent: this machine (`allow.machine`). */
   machine?: { uuid: string; name: string };
+  /** The machine that holds the request when it is THIS one (shown as "to <machine>"; `machine` is set only for another machine, it also routes Allow and Deny). */
+  targetName?: string;
   /** Whether Allow is offered for the machine of this row. Default: `allow.available`. */
   canAllow?: boolean;
   /** Epoch milliseconds at which `secondsLeft` was read: the countdown runs from it. Default: when the list arrived. */
@@ -246,10 +248,11 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
                       {inline && rowCanAllow && left > 0 && <Checkbox aria-label={`Select ${r.command}`} checked={ticked.has(r.id)} onChange={(e) => tick(r.id, e.target.checked)} />}
                       <span className="text-sm text-muted">
                         From <MachineName name={r.peerText} />
-                        {r.machine !== undefined && (
+                        {/* Who asks whom: the machine that holds the request is the target, this machine for its own rows. */}
+                        {(r.machine?.name ?? r.targetName) !== undefined && (
                           <>
                             {' '}
-                            on <MachineName name={r.machine.name} />
+                            to <MachineName name={(r.machine?.name ?? r.targetName) as string} />
                           </>
                         )}{' '}
                         in <Text mono text={r.shell} />

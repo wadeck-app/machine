@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ButtonAction, FieldSecret, type FieldSecretHandle, Notice } from '@wadeck-app/dsl-ui';
+import { ButtonAction, FieldSecret, type FieldSecretHandle, Notice, Text } from '@wadeck-app/dsl-ui';
+import { DetailsFold } from './DetailsFold.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeResolution } from '../lib/lifetimeChoice.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
@@ -7,7 +8,7 @@ import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { hintHelpText } from '../lib/passphraseHint.js';
 import { useAdminKey } from './useAdminKey.js';
 
-// The form of an Allow made in place (no modal): the lifetime, the key hint, the admin passphrase, one warning line, Sign and allow / Cancel. It is NOT a
+// The form of an Allow made in place (no modal): the lifetime, the key hint, the admin passphrase, one consequence sentence, Sign and allow / Cancel. It is NOT a
 // registry component (a view can never wire it): the passphrase it reads can only go to the code that renders it.
 //
 // Like ConfirmSignModal, the passphrase lives in the input element only: `onSubmit` receives `take`, which returns it ONCE and empties the field.
@@ -16,8 +17,8 @@ import { useAdminKey } from './useAdminKey.js';
 export interface InlineAllowFormProps {
   /** Names the form for a screen reader (the group of requests it signs). */
   label: string;
-  /** The one line that says what widens, given the lifetime in words (`lifetimeWords`). Absent with `fixedChoice` (the card says it in its Details). */
-  warning?: (words: string) => string;
+  /** The ONE plain sentence of consequence (what widens, for whom, until when), given the lifetime in words (`lifetimeWords`). Normal text, no coloured box. Absent with `fixedChoice` (the card says it in its Details). */
+  consequence?: (words: string) => string;
   /** The lifetime is decided OUTSIDE the form (the select of the card): no picker, no warning, the form is only the key. */
   fixedChoice?: LifetimeChoice;
   /** The hint of the admin key (readable without the passphrase), shown above the field. Absent: none is stored. */
@@ -37,7 +38,7 @@ export interface InlineAllowFormProps {
   cancelLabel?: string;
 }
 
-export function InlineAllowForm({ label, warning, hint, defaultKind = 'once', defaultChoice, fixedChoice, busy = false, error = null, onSubmit, onCancel, cancelLabel = 'Cancel' }: InlineAllowFormProps) {
+export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once', defaultChoice, fixedChoice, busy = false, error = null, onSubmit, onCancel, cancelLabel = 'Cancel' }: InlineAllowFormProps) {
   const [choice, setChoice] = useState<LifetimeChoice>(defaultChoice ?? { kind: defaultKind, customKind: 'duration', customText: '' });
   const [localError, setLocalError] = useState<string | null>(null);
   const passphrase = useRef<FieldSecretHandle>(null);
@@ -93,8 +94,12 @@ export function InlineAllowForm({ label, warning, hint, defaultKind = 'once', de
         }
       }}
     >
-      {fixedChoice === undefined && <LifetimePicker choice={choice} onChange={setChoice} busy={busy} />}
-      {fixedChoice === undefined && warning !== undefined && <Notice variant="warning" label={warning(words)} />}
+      {fixedChoice === undefined && <LifetimePicker choice={choice} onChange={setChoice} busy={busy} label="How long?" quiet />}
+      {fixedChoice === undefined && consequence !== undefined && (
+        <p data-testid="consequence">
+          <Text size="sm" text={consequence(words)} />
+        </p>
+      )}
       {!unlocked && (
         <>
           {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
@@ -105,8 +110,14 @@ export function InlineAllowForm({ label, warning, hint, defaultKind = 'once', de
               {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read by take() and cleared at once. */}
               <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" disabled={busy} />
             </div>
-            <div className="w-40"><KeepUnlockedSelect busy={busy} /></div>
+            {/* With the lifetime select on screen, the unlock time is a setting, not a question: it sits in Details. */}
+            {fixedChoice !== undefined && <div className="w-40"><KeepUnlockedSelect busy={busy} /></div>}
           </div>
+          {fixedChoice === undefined && (
+            <DetailsFold showLabel="Details" hideLabel="Details">
+              <div className="w-40"><KeepUnlockedSelect busy={busy} /></div>
+            </DetailsFold>
+          )}
         </>
       )}
       {shown !== null && <Notice variant="danger" label={shown} />}

@@ -15,14 +15,18 @@ export interface LifetimePickerProps {
   onChange: (choice: LifetimeChoice) => void;
   /** True while the signature is made. */
   busy?: boolean;
+  /** The label of the select. Default "How long is it allowed?". */
+  label?: string;
+  /** True: no explanatory note under "Once" (the dialog says it in its one sentence). Default false. */
+  quiet?: boolean;
 }
 
-export function LifetimePicker({ choice, onChange, busy = false }: LifetimePickerProps) {
+export function LifetimePicker({ choice, onChange, busy = false, label = 'How long is it allowed?', quiet = false }: LifetimePickerProps) {
   const resolution = lifetimeInput(choice);
   const problem = !resolution.ok && choice.kind === 'custom' && choice.customText.trim() !== '' ? resolution.message : null;
   return (
     <div className="flex flex-col gap-2" data-testid="lifetime-picker">
-      <FieldSelect label="How long is it allowed?" value={choice.kind} onChange={(v) => onChange({ ...choice, kind: v as LifetimeKind })} options={OPTIONS} disabled={busy} />
+      <FieldSelect label={label} value={choice.kind} onChange={(v) => onChange({ ...choice, kind: v as LifetimeKind })} options={OPTIONS} disabled={busy} />
       {choice.kind === 'custom' && (
         <div className="flex flex-wrap items-end gap-2">
           <FieldSelect label="Limit by" value={choice.customKind} onChange={(v) => onChange({ ...choice, customKind: v as 'calls' | 'duration', customText: '' })} options={CUSTOM_KINDS} disabled={busy} />
@@ -37,7 +41,7 @@ export function LifetimePicker({ choice, onChange, busy = false }: LifetimePicke
         </div>
       )}
       {problem !== null && <Notice variant="danger" label={problem} />}
-      {choice.kind === 'once' && <Notice variant="default" label="The command runs once, then the next identical request is refused (or held) again." />}
+      {choice.kind === 'once' && !quiet && <Notice variant="default" label="The command runs once, then the next identical request is refused (or held) again." />}
     </div>
   );
 }

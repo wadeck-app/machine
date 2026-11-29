@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { newRequestsList, signRequestsList } from '@wadeck-app/machine-core';
+import { generateSigningKeyPair, newRequestsList, signRequestsList } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeCommands } from './commands.js';
 import { startMachineDaemon } from './daemonEntry.js';
@@ -75,10 +75,42 @@ describe('remoteRequests (daemon command for the module backend)', () => {
     expect(r).toMatchObject({ ok: false, reason: 'bad-signature' });
   });
 
+  // The daemon forwards only what it can verify itself (threat T-39): the admin signature, the lifetime and the dates, before any connection is opened.
+  it('refuses a request that the admin did not sign, before any connection (the peer is not even contacted)', async () => {
+    await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1']);
+    const tampered = await signed();
+    tampered.body = { ...tampered.body, limit: 7 };
+    const r = await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: tampered });
+    // `bad-signature`, not `unreachable`: the signature was checked first.
+    expect(r).toMatchObject({ ok: false, reason: 'bad-signature' });
+  });
+
+  it('refuses a request signed by another key than the pinned admin key', async () => {
+    await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1']);
+    const other = generateSigningKeyPair();
+    const forged = signRequestsList(newRequestsList({ source: readMachine(a).uuid, target: readMachine(b).uuid, limit: 10, now: Math.floor(Date.now() / 1000) }), other.privateKeyPkcs8);
+    expect(await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: forged })).toMatchObject({ ok: false, reason: 'bad-signature' });
+  });
+
+  it('refuses an expired request and one valid for more than 30 seconds, with the cause', async () => {
+    await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1']);
+    const pair = await unlockAdminKey(a, async () => passphrase);
+    const now = Math.floor(Date.now() / 1000);
+    const base = { source: readMachine(a).uuid, target: readMachine(b).uuid, limit: 10 };
+    const old = signRequestsList(newRequestsList({ ...base, now: now - 600 }), pair.privateKeyPkcs8);
+    const expired = await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: old });
+    expect(expired).toMatchObject({ ok: false, reason: 'expired' });
+    const long = newRequestsList({ ...base, now });
+    const stretched = signRequestsList({ ...long, expiresAt: long.issuedAt + 3600 }, pair.privateKeyPkcs8);
+    expect(await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: stretched })).toMatchObject({ ok: false, reason: 'lifetime-too-long' });
+  });
+
   it('reports a peer that cannot be reached with the cause', async () => {
     await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1']);
     const r = await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: await signed() });
     expect(r).toMatchObject({ ok: false, reason: 'unreachable' });
+    // The cause AND the way to proceed, in plain words (the page shows this line as it is).
+    if (!r.ok) expect(r.message).toMatch(/^cannot reach laptop: .+ Check that .*machine status.*machine peer connect laptop --address/);
   });
 });
 

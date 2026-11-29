@@ -39,6 +39,11 @@ export function formatCountdown(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/** `14:32`: the wall-clock time of an instant, in the language and 12/24 h style of the browser, to the minute (the "Locks at" line of the key chip). */
+export function formatClock(epochMs: number): string {
+  return new Date(epochMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 let held: UnlockedAdminKey | null = null;
 let idleMs = 0;
 let expiresAt: number | null = null;

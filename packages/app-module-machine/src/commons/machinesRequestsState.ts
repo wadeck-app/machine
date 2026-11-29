@@ -1,0 +1,206 @@
+import { machinesAdminKey, listMachines, type MachinesState } from './machinesState.js';
+import type { ErrorBody } from './routeContracts.js';
+
+// The Requests page on mock data (dev-only scenarios, decision 74): this machine (midgard2, the admin machine) and its two trusted peers, each holding requests that
+// other machines asked it to run. The pure state machine behind GET /requests, POST /requests/remote, POST /deny, GET /allow/:machine and POST /allow. It answers what
+// the real routes answer (the page parses the same shapes: proved in machinesRequestsMock.test.ts). BROWSER-SAFE: no import of another package, no Node API.
+
+export type PeerMode = 'answers' | 'unreachable' | 'too-old';
+
+export interface HeldSeed {
+  id: string;
+  /** The machine that asked. */
+  peerUuid: string;
+  peerName: string;
+  shell: string;
+  command: string;
+  /** Seconds the hold lasts from the start of the scenario. */
+  ttlSeconds: number;
+  askedSecondsAgo: number;
+}
+
+export interface PendingSeed {
+  peerUuid: string;
+  peerName: string;
+  shell: string;
+  command: string;
+  count: number;
+}
+
+export interface RequestsMachineSeed {
+  mode: PeerMode;
+  held: HeldSeed[];
+  pending: PendingSeed[];
+  /** More refused groups than `pending` (the answer is cut): `pendingTotal` > `pending.length` says so. */
+  pendingTotal?: number;
+}
+
+export interface RequestsState {
+  machines: MachinesState;
+  /** Epoch milliseconds of the start: the held requests count down from it. */
+  startedAtMs: number;
+  /** By machine uuid (this machine included). */
+  byMachine: Record<string, RequestsMachineSeed>;
+  /** Deny is refused by the target (this machine is not one of its notice recipients). */
+  denyRefused: boolean;
+  /** Request ids answered (allowed or denied) so far. */
+  gone: string[];
+}
+
+export interface RequestsStep<T> {
+  state: RequestsState;
+  answer: { status: number; body: T | ErrorBody };
+}
+
+const ok = <T>(body: T): { status: number; body: T } => ({ status: 200, body });
+const err = (status: number, kind: string, message: string): { status: number; body: ErrorBody } => ({ status, body: { status, kind, error: message, message } });
+
+const AGO = (s: number): string => (s < 5 ? 'now' : s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`);
+
+function rowsOf(seed: RequestsMachineSeed, machine: { uuid: string; name: string }, state: RequestsState, nowMs: number) {
+  const elapsed = Math.floor((nowMs - state.startedAtMs) / 1000);
+  const waiting = seed.held
+    .filter((h) => !state.gone.includes(h.id) && h.ttlSeconds - elapsed > 0)
+    .map((h) => ({
+      id: h.id,
+      peerText: h.peerName,
+      peer: h.peerUuid,
+      shell: h.shell,
+      command: h.command,
+      secondsLeft: Math.max(0, h.ttlSeconds - elapsed),
+      askedText: AGO(h.askedSecondsAgo + elapsed),
+      askedSecondsAgo: h.askedSecondsAgo + elapsed,
+      countText: 'waiting now',
+      nextCommand: `machine admin allow ${machine.name} --shell ${h.shell} -- ${h.command}`,
+      nextWhere: 'Run it on the admin machine (the one that holds the admin key): it allows the command for every peer.',
+    }))
+    .sort((a, b) => a.secondsLeft - b.secondsLeft);
+  const pending = seed.pending.map((g) => ({
+    peerText: g.peerName,
+    peer: g.peerUuid,
+    shell: g.shell,
+    command: g.command,
+    countText: `${g.count} time${g.count === 1 ? '' : 's'}`,
+    firstSeenText: '2 h ago',
+    lastSeenText: '4 min ago',
+    nextCommand: `machine admin allow ${machine.name} --shell ${g.shell} -- ${g.command}`,
+    nextWhere: 'Run it on the admin machine (the one that holds the admin key): it allows the command for every peer.',
+  }));
+  return { waiting, pending };
+}
+
+/** `GET /requests`: this machine's own requests and the capabilities of the page. */
+export function listRequests(state: RequestsState, nowMs: number): RequestsStep<unknown> {
+  const self = state.machines.admin;
+  const own = state.byMachine[self.uuid] as RequestsMachineSeed;
+  const { waiting, pending } = rowsOf(own, self, state, nowMs);
+  return {
+    state,
+    answer: ok({
+      machine: { uuid: self.uuid, name: self.name },
+      policyMode: 'admin',
+      allow: { available: true, machine: { uuid: self.uuid, name: self.name }, note: '' },
+      remote: { available: true, note: '' },
+      count: waiting.length + pending.length,
+      waiting,
+      pending,
+      pendingTotal: own.pendingTotal ?? pending.length,
+      notices: [],
+      expired: [],
+      noticesError: '',
+      history: [],
+      historyTotal: 0,
+      logPresent: true,
+      chainOk: true,
+      chainText: '',
+      emptyMessage: 'No request is waiting for approval',
+      remoteNote: '',
+      notes: [],
+    }),
+  };
+}
+
+/** `GET /machines` and `GET /admin-key` are the ones of the Machines page. */
+export const requestsMachines = (state: RequestsState): RequestsStep<unknown> => ({ state, answer: listMachines(state.machines).answer });
+export const requestsAdminKey = (state: RequestsState): RequestsStep<unknown> => ({ state, answer: machinesAdminKey(state.machines).answer });
+
+/** `POST /requests/remote`: the page asks one peer (the document is signed by the page; the scenario does not check it, the unit tests of machine-core do). */
+export function remoteRequests(state: RequestsState, body: unknown, nowMs: number): RequestsStep<unknown> {
+  const uuid = typeof body === 'object' && body !== null ? (body as { machine?: unknown }).machine : undefined;
+  const peer = state.machines.peers.find((p) => p.registration.body.uuid === uuid || p.registration.body.name === uuid);
+  if (peer === undefined) return { state, answer: err(404, 'unknown-peer', `"${String(uuid)}" is not a trusted peer of this machine: see \`machine list\``) };
+  const { uuid: peerUuid, name } = peer.registration.body;
+  const seed = state.byMachine[peerUuid] as RequestsMachineSeed;
+  if (seed.mode === 'unreachable') {
+    return { state, answer: err(502, 'unreachable', `cannot reach ${name}: connection timed out after 8 addresses (192.0.2.10:7411 timed out, 198.51.100.20:7411 refused). Check that its daemon is running (\`machine status\` on that machine) and that this machine knows its address (\`machine peer connect ${name} --address <host:port>\`)`) };
+  }
+  if (seed.mode === 'too-old') {
+    return { state, answer: err(502, 'peer-too-old', 'the peer is too old to list its requests (it does not know the requests-list message): update it with `machine cli update` on that machine') };
+  }
+  const { waiting, pending } = rowsOf(seed, { uuid: peerUuid, name }, state, nowMs);
+  const total = seed.pendingTotal ?? pending.length;
+  return {
+    state,
+    answer: ok({
+      machine: { uuid: peerUuid, name },
+      policyMode: 'admin',
+      allow: { available: true, machine: { uuid: peerUuid, name }, note: '' },
+      count: waiting.length + pending.length,
+      waiting,
+      denyNote: '',
+      pending,
+      pendingTotal: total,
+      chainOk: true,
+      chainText: '',
+      notes: total > pending.length ? [`Showing ${pending.length} of ${total} pending requests (the newest).`] : [],
+    }),
+  };
+}
+
+/** `POST /deny`: the request is answered and leaves the list; a target that does not take this machine's denials refuses with its sentence. */
+export function denyRequest(state: RequestsState, body: unknown): RequestsStep<unknown> {
+  const { id, machine } = (typeof body === 'object' && body !== null ? body : {}) as { id?: unknown; machine?: unknown };
+  if (typeof id !== 'string') return { state, answer: err(400, 'bad_request', 'expected {"id": "<held request id>"}') };
+  if (machine !== undefined && state.denyRefused) {
+    return { state, answer: err(403, 'not-recipient', 'mac-m2 refused the denial: midgard2 is not one of its notice recipients. Run `machine admin notify-to midgard2 mac-m2` on the admin machine, then deny again') };
+  }
+  return { state: { ...state, gone: [...state.gone, id] }, answer: ok({ ok: true }) };
+}
+
+const SELF_KEY = 'self';
+
+/** `GET /allow/:machine`: the context of the Allow flow: nothing signed yet on any machine (the next policy is version 1), the pinned scenario key. */
+export function allowContext(state: RequestsState, machine: string): RequestsStep<unknown> {
+  const self = state.machines.admin;
+  const peer = state.machines.peers.find((p) => p.registration.body.uuid === machine || p.registration.body.name === machine);
+  if (machine !== SELF_KEY && machine !== self.uuid && peer === undefined) return { state, answer: err(404, 'unknown-machine', `"${machine}" is not a trusted machine: see the Machines page`) };
+  const toSelf = peer === undefined;
+  const target = toSelf ? { uuid: self.uuid, name: self.name } : { uuid: (peer as NonNullable<typeof peer>).registration.body.uuid, name: (peer as NonNullable<typeof peer>).registration.body.name, identityPublicKey: (peer as NonNullable<typeof peer>).registration.body.identityPublicKey };
+  return {
+    state,
+    answer: ok({ ok: true, target, toSelf, policyMode: 'admin', adminKeyId: self.keyId, adminPublicKey: self.publicKey, current: null, source: 'none (no policy signed yet)', delivery: toSelf ? 'install' : 'inbox', ...(toSelf ? {} : { noticeRecipients: { selfUuid: self.uuid, current: null } }) }),
+  };
+}
+
+/** `POST /allow`: the signed policy is "installed"; the held requests whose command it allows are released (they leave the list). */
+export function submitAllow(state: RequestsState, body: unknown): RequestsStep<unknown> {
+  const policy = (typeof body === 'object' && body !== null ? (body as { policy?: { body?: { target?: unknown; defaults?: unknown } } }).policy : undefined)?.body;
+  if (policy === undefined || typeof policy.target !== 'string' || !Array.isArray(policy.defaults)) return { state, answer: err(400, 'bad_request', 'expected {"policy": <signed policy>}') };
+  const seed = state.byMachine[policy.target];
+  const target = policy.target === state.machines.admin.uuid ? state.machines.admin : state.machines.peers.find((p) => p.registration.body.uuid === policy.target)?.registration.body;
+  if (seed === undefined || target === undefined) return { state, answer: err(404, 'unknown-machine', 'the policy is addressed to a machine this one does not trust') };
+  const entries = policy.defaults as Array<{ shell?: unknown; command?: unknown }>;
+  const released = seed.held.filter((h) => entries.some((e) => e.shell === h.shell && e.command === h.command)).map((h) => h.id);
+  const self = target.uuid === state.machines.admin.uuid;
+  return {
+    state: { ...state, gone: [...state.gone, ...released] },
+    answer: ok({
+      ok: true,
+      target: { uuid: target.uuid, name: target.name },
+      version: 1,
+      delivery: self ? 'installed' : 'direct',
+      ...(self ? {} : { noticeRecipients: 'sent' }),
+      deliveryText: { tone: 'success', text: self ? `installed on ${target.name}` : `${target.name} took the policy directly and installed it` },
+    }),
+  };
+}

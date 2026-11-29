@@ -1,9 +1,10 @@
 import { createRegistry } from '@wadeck-app/dsl-renderer';
 import type { ComponentRegistryEntry } from '@wadeck-app/dsl-renderer';
-import { ActivityLogEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, PassphraseSignerEntry, RequestsOverviewEntry, VerticalTimelineEntry } from './generated/entries.js';
+import { ActivityLogEntry, AdminKeyChipEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, PassphraseSignerEntry, RequestsOverviewEntry, VerticalTimelineEntry } from './generated/entries.js';
 
 export { ActivityLog } from './components/ActivityLog.js'; // run-log
 export type { ActivityLogProps, ActivityPageData, ActivityRowData } from './components/ActivityLog.js'; // run-log
+export { AdminKeyChip } from './components/AdminKeyChip.js';
 export { AllowedList } from './components/AllowedList.js';
 export type { AllowedListProps, AllowedPageData } from './components/AllowedList.js';
 export { AllowRequestsTable } from './components/AllowRequestsTable.js';
@@ -31,5 +32,5 @@ export type { TimelineStatus, TimelineStep, VerticalTimelineProps } from './comp
  * (`machine:VerticalTimeline`).
  */
 export function createMachineLibEntries(): ComponentRegistryEntry[] {
-  return Object.values(createRegistry([ActivityLogEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, PassphraseSignerEntry, RequestsOverviewEntry, VerticalTimelineEntry]));
+  return Object.values(createRegistry([ActivityLogEntry, AdminKeyChipEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, PassphraseSignerEntry, RequestsOverviewEntry, VerticalTimelineEntry]));
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Notice } from '@wadeck-app/dsl-ui';
+import { Notice, Text } from '@wadeck-app/dsl-ui';
 import { askRisk, askSummary, type CallerAsk } from '../lib/callerAsk.js';
 
 export interface CallerAskNoteProps {
@@ -17,12 +17,26 @@ export interface CallerAskNoteProps {
  */
 export function CallerAskNote({ ask, where, warning = true }: CallerAskNoteProps) {
   const risk = askRisk(ask);
+  // In the dialog the consequence sentence already says what the Allow widens: the ask and its warning are ONE paragraph of normal text (decision 124), no second coloured box.
+  if (where === 'dialog') {
+    return (
+      <p>
+        <span data-testid="caller-ask"><Text size="sm" text={`Requested by the caller: ${askSummary(ask)}. The lifetime below starts from it: change it if you want another.`} /></span>
+        {warning && risk !== undefined && (
+          <>
+            {' '}
+            <span data-testid="caller-ask-warning" role="note"><Text size="sm" text={`Warning: ${risk} was asked by the caller, not decided by you. Check it before you sign.`} /></span>
+          </>
+        )}
+      </p>
+    );
+  }
   return (
     <div className="flex flex-col gap-1">
       <div data-testid="caller-ask">
         <Notice
           variant="default"
-          label={`${where === 'dialog' ? 'Requested by the caller' : 'Requested by the caller (not your decision)'}: ${askSummary(ask)}. ${where === 'card' ? 'Allow starts from it and you can change it; nothing is applied until you sign.' : 'The lifetime below starts from it: change it if you want another.'}`}
+          label={`Requested by the caller (not your decision): ${askSummary(ask)}. Allow starts from it and you can change it; nothing is applied until you sign.`}
         />
       </div>
       {warning && risk !== undefined && (

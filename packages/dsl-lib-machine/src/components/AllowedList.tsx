@@ -5,7 +5,6 @@ import type { EditOutcome } from '../lib/allowedEdit.js';
 import { AllowedMachineBlock, matches } from './AllowedMachineBlock.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
-import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 import { useSaferMode } from './useSaferMode.js';
 
 // A type alias (not an interface): DataTable wants rows assignable to Record<string, unknown>.
@@ -136,7 +135,6 @@ export function AllowedList({ data, sourceErrors, search = '', loading = false, 
 
   return (
     <section className="flex flex-col gap-3" aria-label="Allowed commands">
-      <UnlockedKeyBar variant="chip" />
       {failure !== undefined && <SourceFailureNotice source="allowed" error={failure} onRefresh={onRefresh === undefined ? undefined : () => onRefresh()} />}
       {data !== undefined && needle !== '' ? <Notice variant="default" label={`${shownEntries} of ${data.entryCount} entries shown`} /> : null}
 

@@ -4,6 +4,7 @@ import type { ProgressEvent } from '../lib/allowProgress.js';
 import { choiceFromAsk } from '../lib/callerAsk.js';
 import { dismissFailureMessage } from '../lib/dismissNotice.js';
 import { choiceFromLimits, lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeKind } from '../lib/lifetimeChoice.js';
+import { Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import type { PendingRequestRow } from './AllowRequestsTable.js';
@@ -40,15 +41,30 @@ export interface AllowDialogProps {
   onEvent?: (event: AllowDialogEvent) => void;
 }
 
-/** The sentence under the lifetime summary: what the entry lets EVERY trusted peer do, and until when. */
-function warningText(machineName: string, peerText: string, words: string): string {
-  return `This widens what peers may run on ${machineName}: the command is allowed to EVERY trusted peer, not only ${peerText}, byte for byte, ${words === 'permanent, until you remove it' ? 'until you remove it' : words === 'allowed once' ? 'for ONE call (the next matching call, from any peer, uses it up)' : words}. Only the admin passphrase can sign it.`;
+/** The end of the sentence of the dialog, from the words of the lifetime (`lifetimeWords`): until you remove it, once, N times, until a time. */
+export function untilPhrase(words: string): string {
+  if (words === 'permanent, until you remove it') {
+    return 'until you remove it';
+  }
+  if (words === 'allowed once') {
+    return 'once (the next matching call, from any peer, uses it up)';
+  }
+  const times = /^allowed (\d+) times$/.exec(words);
+  return times !== null ? `${times[1]} times` : words;
 }
 
-/** The sentence under the lifetime summary of a RENEWAL: nothing new is added, the entry that exists is replaced. */
-function renewalWarningText(machineName: string, entry: string, words: string): string {
-  return `This RENEWS the entry ${JSON.stringify(entry)} on ${machineName}: it replaces the used up or expired one (its counter starts again), for EVERY trusted peer, ${words === 'permanent, until you remove it' ? 'until you remove it' : words === 'allowed once' ? 'for ONE call' : words}. Only the admin passphrase can sign it.`;
+/** The ONE sentence of consequence: what the entry lets EVERY trusted peer do (not only the asker), byte for byte, and until when. */
+function consequenceText(machineName: string, words: string): string {
+  return `Every trusted peer may then run exactly this command on ${machineName} ${untilPhrase(words)}.`;
 }
+
+/** The same sentence for a RENEWAL: the entry that exists is replaced (its counter starts again). */
+function renewalConsequenceText(machineName: string, entry: string, words: string): string {
+  return `This renews the entry ${JSON.stringify(entry)} on ${machineName} (its counter starts again): every trusted peer may run exactly this command ${untilPhrase(words)}.`;
+}
+
+/** Longer than this, the title carries a cut copy and the whole command is shown once in a bounded block. */
+const TITLE_COMMAND_MAX = 40;
 
 /** The confirmation of ONE row: loads the context (after the PIN), shows the exact change and its lifetime, asks the passphrase, signs in the page and posts. */
 export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', onClose, onAlreadyAllowed, onDone, onEvent }: AllowDialogProps) {
@@ -163,7 +179,10 @@ export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', 
   // What a renewal replaces and with which limits: both are said before the passphrase (the old ones are those of the policy this page verified, else those the daemon reported).
   const before = prepared.renewed[0]?.before.limits ?? (row.renewal === undefined ? undefined : { ...(row.renewal.maxCalls !== undefined ? { maxCalls: row.renewal.maxCalls } : {}), ...(row.renewal.expiresAt !== undefined ? { expiresAt: row.renewal.expiresAt } : {}) });
   const renewalLine = renewal !== undefined && resolution.ok ? renewalSummary(renewal.entry, before, resolution.limits(nowSeconds), nowSeconds) : undefined;
+  // Everything that is not the question of the dialog: ONE folded Details (decision 124).
   const notes: string[] = [
+    `Machine: ${machine.name}`,
+    `Shell: ${row.shell}`,
     ...(renewalLine !== undefined ? [renewalLine] : []),
     `Policy version ${prepared.fromVersion} -> ${prepared.toVersion}. Every trusted peer may then run ${prepared.defaultCount} command${prepared.defaultCount === 1 ? '' : 's'} on ${machine.name}.`,
     ...(prepared.peersWithOwnList.length > 0 ? [`Not affected (their own list): ${prepared.peersWithOwnList.join(', ')}.`] : []),
@@ -173,19 +192,33 @@ export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', 
       : []),
     ...(choice.kind !== 'permanent' && choice.kind !== 'once' && choice.kind !== 'custom' ? ['A duration counts from the moment you sign.'] : []),
   ];
+  const oneLine = row.command.replace(/\s+/g, ' ').trim();
+  const cut = oneLine.length > TITLE_COMMAND_MAX || row.command.includes('\n');
+  const shown = cut ? `${oneLine.slice(0, TITLE_COMMAND_MAX)}...` : oneLine;
+  const sentenceWords = words ?? 'for the lifetime you enter';
   return (
     <ConfirmSignModal
-      title={`Allow this command on ${machine.name}?`}
-      details={[
-        { label: 'Machine', value: machine.name },
-        { label: 'Shell', value: row.shell },
-        { label: 'Command', value: row.command },
-        ...(renewal !== undefined ? [{ label: 'Renews', value: `${row.shell} ${JSON.stringify(renewal.entry)}` }] : []),
-        { label: 'Asked by', value: `${row.peerText} (${row.countText})` },
-        { label: 'Lifetime', value: words ?? 'not valid yet: see the field below' },
-      ]}
-      notes={notes}
-      warning={renewal !== undefined ? renewalWarningText(machine.name, renewal.entry, words ?? 'for the lifetime you enter') : warningText(machine.name, row.peerText, words ?? 'for the lifetime you enter')}
+      title={`Allow ${shown} on ${machine.name}?`}
+      titleContent={
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <span>Allow</span>{" "}
+          <span className="min-w-0 max-w-[22rem] truncate" title={row.command}><Text mono text={shown} /></span>{" "}
+          <span className="whitespace-nowrap">on {machine.name}?</span>
+        </span>
+      }
+      summary={`Asked by ${row.peerText} (${row.countText}), shell ${row.shell}.`}
+      consequence={renewal !== undefined ? renewalConsequenceText(machine.name, renewal.entry, sentenceWords) : consequenceText(machine.name, sentenceWords)}
+      folded={
+        <VerticalStack gap="gap-1">
+          {notes.map((n, i) => (
+            <p key={i}>
+              <Text tone="muted" size="sm" text={n} />
+            </p>
+          ))}
+        </VerticalStack>
+      }
+      details={[]}
+      warning=""
       confirmLabel="Sign and allow"
       busy={phase.kind === 'signing'}
       error={error}
@@ -193,8 +226,13 @@ export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', 
       onConfirm={confirm}
       onCancel={onClose}
     >
+      {cut && (
+        <div data-testid="allow-command" className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border px-2 py-1 text-sm">
+          <Text mono text={row.command} />
+        </div>
+      )}
       {row.ask !== undefined && <CallerAskNote ask={row.ask} where="dialog" />}
-      <LifetimePicker choice={choice} onChange={setChoice} busy={phase.kind === 'signing'} />
+      <LifetimePicker choice={choice} onChange={setChoice} busy={phase.kind === 'signing'} label="How long?" quiet />
     </ConfirmSignModal>
   );
 }

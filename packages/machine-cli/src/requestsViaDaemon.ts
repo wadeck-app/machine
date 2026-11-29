@@ -1,4 +1,5 @@
-import { resolveMachineRef, type SignedRequestsList } from '@wadeck-app/machine-core';
+import { resolveMachineRef, verifyRequestsList, type SignedRequestsList } from '@wadeck-app/machine-core';
+import { readAdminPin } from './admin.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
@@ -31,6 +32,17 @@ export async function remoteRequestsCommand(configDir: string, payload: unknown,
   if (body.target !== peer.peerId) return fail('wrong-target', `the request is not addressed to ${peer.name}: sign a request for its uuid ${peer.peerId}`);
   if (body.source !== self.uuid) return fail('source-mismatch', `the request must name this machine (${self.uuid}) as its source: the peer only accepts it on the connection of that machine`);
 
+  // Only what this daemon can verify is forwarded (threat T-39): the admin signature against the PINNED key, the shape, the lifetime and the dates. The daemon
+  // never signs; the nonce (replay) and the connection are checked by the peer. A document that fails here never opens a connection.
+  let pin;
+  try {
+    pin = readAdminPin(configDir);
+  } catch (e) {
+    return fail('no-admin', (e as Error).message);
+  }
+  const verified = verifyRequestsList(p.request, { adminPublicKey: pin.adminPublicKey, selfUuid: peer.peerId, peerUuid: self.uuid, now });
+  if (!verified.ok) return fail(verified.reason, verified.message);
+
   let connection;
   try {
     connection = readConnections(configDir).peers[peer.peerId];
@@ -44,7 +56,7 @@ export async function remoteRequestsCommand(configDir: string, payload: unknown,
     const target = await resolvePeerTarget(configDir, peer, { pinned: pinnedOf(connection), now, allowLocal: false, warn: (line) => warnings.push(line) });
     ({ session } = await connectToTarget(self.identity, peer, target));
   } catch (e) {
-    return fail('unreachable', `cannot reach ${peer.name}: ${(e as Error).message}${warnings.length > 0 ? ` (${warnings.join('; ')})` : ''}`);
+    return fail('unreachable', `cannot reach ${peer.name}: ${(e as Error).message}${warnings.length > 0 ? ` (${warnings.join('; ')})` : ''}. Check that its daemon is running (\`machine status\` on that machine) and that this machine knows its address (\`machine peer connect ${peer.name} --address <host:port>\`)`);
   }
   try {
     const result = await sendSignedRequestsList(session, p.request as SignedRequestsList);

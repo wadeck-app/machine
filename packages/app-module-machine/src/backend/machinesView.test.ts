@@ -6,10 +6,13 @@ import { describe, expect, it } from 'vitest';
 // the facts of the page (UX review).
 // Windows checks the file out with CRLF line endings (CI run 46144128934 failed there): the patterns below match LF.
 const yaml = readFileSync(fileURLToPath(new URL('../dsl-views/machines.yaml', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+// The sentence of the page: the muted Text, in a VerticalStack (Text is inline), after the key chip (it was the page sentence of the header, which cut the page name in the breadcrumb row).
+const SENTENCE = /\$type: machine:AdminKeyChip\n(?:\s+#.*\n)*\s+- \$type: VerticalStack\n\s+items:\n\s+- \$type: Text\n\s+text:\s*(.*)$/m;
 
 describe('machines view', () => {
   it('the presence note is a muted small Text, not a Card', () => {
-    const block = /- \$type: Text\n(?:\s+.*\n){0,6}/.exec(yaml)?.[0] ?? '';
+    const at = yaml.indexOf('text: $sources.machines.presenceNote');
+    const block = yaml.slice(yaml.lastIndexOf('- $type: Text', at), at + 80);
     expect(block).toContain('text: $sources.machines.presenceNote');
     expect(block).toContain('tone: muted');
     expect(block).toContain('size: sm');
@@ -23,8 +26,8 @@ describe('machines view', () => {
 });
 
 describe('machines view: what the page says (UX review)', () => {
-  it('the subtitle is ONE sentence, and the daemon is not named in the page texts', () => {
-    const subtitle = /^\s+subtitle:\s*(.*)$/m.exec(yaml)?.[1] ?? '';
+  it('the page sentence is ONE sentence, and the daemon is not named in the page texts', () => {
+    const subtitle = SENTENCE.exec(yaml)?.[1] ?? '';
     expect(subtitle).not.toBe('');
     expect(subtitle).not.toMatch(/\.\s+\S/);
     expect(subtitle).not.toMatch(/daemon/i);
@@ -42,8 +45,8 @@ describe('machines view: what the page says (UX review)', () => {
 });
 
 describe('machines view: Rename and Aliases (UX review 5)', () => {
-  it('the subtitle says that Revoke, Rename and Aliases all sign on this page, in one short sentence', () => {
-    const subtitle = /^\s+subtitle:\s*(.*)$/m.exec(yaml)?.[1] ?? '';
+  it('the page sentence says that Revoke, Rename and Aliases all sign on this page, in one short sentence', () => {
+    const subtitle = SENTENCE.exec(yaml)?.[1] ?? '';
     expect(subtitle).toMatch(/Revoke/);
     expect(subtitle).toMatch(/Rename/);
     expect(subtitle).toMatch(/Aliases/);

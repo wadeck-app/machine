@@ -97,9 +97,8 @@ describe('requestsPage (the Requests page, local machine)', () => {
   it('says what is true about the other machines: the admin machine loads them from the page, any other one is told where to go', () => {
     const admin = requestsPage(daemonAnswer(audit, { adminKeyHere: true }), NOW);
     expect(admin.remote).toEqual({ available: true, note: '' });
-    expect(admin.remoteNote).toMatch(/other trusted machines/);
-    expect(admin.remoteNote).toMatch(/admin passphrase/);
-    expect(admin.remoteNote).not.toMatch(/THIS machine|cannot ask a peer/);
+    // The component says it itself (muted line, Unlock button): no second note from the backend for the admin machine.
+    expect(admin.remoteNote).toBe('');
     const other = requestsPage(daemonAnswer(audit, { adminKeyHere: false }), NOW);
     expect(other.remote.available).toBe(false);
     expect(other.remote.note).toMatch(/Only the admin machine/);

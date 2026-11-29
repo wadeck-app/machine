@@ -2,6 +2,9 @@ import type { MockRoutes } from './mockRoutes.js';
 import { candidaciesRoutes } from './candidaciesMock.js';
 import type { CandidaciesState } from './candidaciesState.js';
 import { machinesRoutes } from './machinesMock.js';
+import { requestsRoutes } from './machinesRequestsMock.js';
+import { requestsSeed, type RequestsSeedName } from './machinesRequestsSeeds.js';
+import { requestsLongSeed } from './machinesRequestsLongSeed.js';
 import { machinesSeed, type MachinesSeedName } from './machinesSeeds.js';
 import approvalCodesRecallable from './scenarioSeeds/approval-codes-recallable.json';
 import approveResultDelivered from './scenarioSeeds/approve-result-delivered.json';
@@ -208,6 +211,42 @@ const machines: MachinesScenario[] = [
   },
 ];
 
+interface RequestsScenario {
+  id: RequestsSeedName;
+  label: string;
+  hint: string;
+}
+
+// The Requests page (`/requests`): midgard2 is the admin machine and holds requests of its own; thinkcentre and mac-m2 hold others. The key starts LOCKED: the page shows the
+// requests of this machine and the line "Unlock to see requests of other machines"; the passphrase of the scenario key unlocks it and the other machines are listed at once.
+const requests: RequestsScenario[] = [
+  {
+    id: 'requests-two-peers',
+    label: 'Requests: two peers',
+    hint: `Starts locked: Unlock, then the requests of thinkcentre and mac-m2 are listed with this machine's, every 15 s. Allow and Deny work on every row (Allow: lifetime, passphrase only if locked). ${SIGN}`,
+  },
+  {
+    id: 'requests-peer-unreachable',
+    label: 'Requests: a peer unreachable',
+    hint: `After the unlock, mac-m2 cannot be reached: one line with the cause and the fix, thinkcentre and this machine are still listed. ${SIGN}`,
+  },
+  {
+    id: 'requests-peer-too-old',
+    label: 'Requests: a peer too old',
+    hint: `After the unlock, mac-m2 does not know the requests list: one line with the fix (update it). ${SIGN}`,
+  },
+  {
+    id: 'requests-truncated',
+    label: 'Requests: 130 refused groups',
+    hint: `After the unlock, mac-m2 answers its 100 newest refused groups of 130 and says so in its section. ${SIGN}`,
+  },
+  {
+    id: 'requests-deny-refused',
+    label: 'Requests: Deny refused',
+    hint: `Unlock, then Deny a request of mac-m2: mac-m2 refuses (midgard2 is not a notice recipient) and the sentence says what to run. Deny of this machine's own request works. ${SIGN}`,
+  },
+];
+
 export const SCENARIOS: readonly ScenarioDef[] = [
   ...candidacies.map((s) => ({
     id: s.id,
@@ -217,6 +256,20 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     // A fresh state at every call: picking the scenario again, or Reset, starts again from the seed.
     create: () => ({ routes: candidaciesRoutes(s.seed, () => Date.now() / 1000, s.writeDelayMs === undefined ? {} : { writeDelayMs: s.writeDelayMs }) }),
   })),
+  ...requests.map((s) => ({
+    id: s.id,
+    label: s.label,
+    hint: s.hint,
+    pages: ['/requests'],
+    create: () => ({ routes: requestsRoutes(requestsSeed(s.id, Date.now())) }),
+  })),
+  {
+    id: 'requests-long-command',
+    label: 'Requests: a long command',
+    hint: `Unlock: this machine and thinkcentre each hold a request whose command is longer than 80 characters: see the Allow form of the card, the batch bar and the dialog with it. ${SIGN}`,
+    pages: ['/requests'],
+    create: () => ({ routes: requestsRoutes(requestsLongSeed(Date.now())) }),
+  },
   ...machines.map((s) => ({
     id: s.id,
     label: s.label,

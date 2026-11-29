@@ -112,6 +112,7 @@ import { Pagination } from '@wadeck-app/dsl-ui/dist/components/table/Pagination.
 import { SearchBar } from '@wadeck-app/dsl-ui/dist/components/table/SearchBar.js'
 import { SortableColumn } from '@wadeck-app/dsl-ui/dist/components/table/SortableColumn.js'
 import { ActivityLog } from '../components/ActivityLog.js'
+import { AdminKeyChip } from '../components/AdminKeyChip.js'
 import { AllowRequestsTable } from '../components/AllowRequestsTable.js'
 import { AllowedList } from '../components/AllowedList.js'
 import { CandidaciesTable } from '../components/CandidaciesTable.js'
@@ -2024,6 +2025,12 @@ export const ActivityLogEntry: ComponentRegistryEntry = {
 	},
 }
 
+export const AdminKeyChipEntry: ComponentRegistryEntry = {
+	name: 'AdminKeyChip', category: 'atomic', tags: ["admin","key","lock","chip","header"],
+	nodeSchema: null as never,
+	render: () => <AdminKeyChip />,
+}
+
 export const AllowRequestsTableEntry: ComponentRegistryEntry = {
 	name: 'AllowRequestsTable', category: 'composite', tags: ["requests","allow","policy","admin"],
 	nodeSchema: null as never,
@@ -2251,6 +2258,7 @@ export const allEntries: ComponentRegistryEntry[] = [
 	SearchBarEntry,
 	SortableColumnEntry,
 	ActivityLogEntry,
+	AdminKeyChipEntry,
 	AllowRequestsTableEntry,
 	AllowedListEntry,
 	CandidaciesTableEntry,
@@ -2411,6 +2419,7 @@ SearchBarEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaControl
 SearchBarEntry.requiresOneOf = [["urlParam"],["value"]];
 SortableColumnEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["currentSort","label","onSort","sortKey"] : [];
 ActivityLogEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["pageSize"] : [];
+AdminKeyChipEntry.knownKeys = [];
 AllowRequestsTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","onRefresh","rows"] : [];
 AllowedListEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","loading","onRefresh","refreshing","search","sourceErrors"] : [];
 CandidaciesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["approvals","approvalsProblem","emptyMessage","onAction","onRefresh","rows","sourceErrors","timeline"] : [];

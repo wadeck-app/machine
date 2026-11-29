@@ -8,7 +8,17 @@ $type: PageContent
 sections:
   - $type: PageHeader
     title: Machines
-    subtitle: This machine and the peers it trusts; Revoke, Rename and Aliases sign here, with the admin passphrase.
+    # The header is drawn in the breadcrumb row of the shell ("Machine > Machines"); the key chip below goes to the right end of the same row.
+    placement: trail
+  # The admin key chip (Key unlocked 59:55, Lock, how long): drawn at the right end of the breadcrumb row, nothing while the key is locked.
+  - $type: machine:AdminKeyChip
+  # What the page is for: under the breadcrumb row, so the page name is never cut by it.
+  - $type: VerticalStack
+    items:
+      - $type: Text
+        text: This machine and the peers it trusts; Revoke, Rename and Aliases sign here, with the admin passphrase.
+        tone: muted
+        size: sm
   # The route answers `note` when this machine is not enrolled yet, and `presenceNote` for what the list cannot show.
   - $type: Card
     $if: $sources.machines.note

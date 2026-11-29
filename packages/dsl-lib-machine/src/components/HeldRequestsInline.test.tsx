@@ -251,7 +251,13 @@ describe('selecting several requests (inline)', () => {
     const bar = screen.getByRole('region', { name: 'Allow selected requests' });
     const field = await within(bar).findByLabelText('Admin passphrase');
     expect(document.getElementById(field.getAttribute('aria-describedby') ?? 'none')).toHaveTextContent('the street of my first school');
-    expect(within(bar).getByLabelText('How long is it allowed?')).toHaveValue('once');
+    expect(within(bar).getByLabelText('How long?')).toHaveValue('once');
+    // The scope (every trusted peer, byte for byte, until when) is ONE plain sentence, not a coloured box; the unlock time is folded.
+    expect(within(bar).getByTestId('consequence')).toHaveTextContent('Every trusted peer may then run exactly these commands on desktop once (the next matching call, from any peer, uses it up).');
+    expect(bar.querySelectorAll('[class*="bg-warning"], [class*="bg-info"], [class*="bg-danger"], [class*="bg-success"]')).toHaveLength(0);
+    expect(within(bar).queryByLabelText('Keep unlocked for')).toBeNull();
+    await userEvent.click(within(bar).getByRole('button', { name: 'Details' }));
+    expect(within(bar).getByLabelText('Keep unlocked for')).toBeInTheDocument();
     expect(elevate).toHaveBeenCalledTimes(1);
     expect(keyReads()).toBe(1);
     await userEvent.type(field, PASSPHRASE);

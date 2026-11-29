@@ -1,5 +1,5 @@
 import { applyPolicy, encryptAdminKey, generateSigningKeyPair, keyId, signPolicy as coreSignPolicy, type SignedPolicy } from '@wadeck-app/machine-core';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
@@ -98,14 +98,13 @@ describe('the confirmation', () => {
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByLabelText('Admin passphrase')).toHaveAttribute('type', 'password');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    // The machine row (the name is also in the title and the warning, in the machine font).
-    expect(within(dialog).getByText('Machine').nextElementSibling).toHaveTextContent('desktop');
-    expect(within(dialog).getByText('sh')).toBeInTheDocument();
-    expect(within(dialog).getByText('df -h')).toBeInTheDocument();
-    expect(dialog).toHaveTextContent(/widens what peers may run/i);
-    expect(dialog).toHaveTextContent(/every trusted peer/i);
-    expect(dialog).toHaveTextContent(/version 0 -> 1/);
+    // The command is in the title; the machine, the shell and the version are in the sentence, the line under the title and the folded Details.
+    expect(dialog).toHaveTextContent('Allow df -h on desktop?');
+    expect(dialog).toHaveTextContent('shell sh.');
+    expect(dialog).toHaveTextContent(/every trusted peer may then run exactly this command on desktop/i);
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
+    expect(dialog).toHaveTextContent(/version 0 -> 1/);
     // The PIN is asked first, before any secret is requested; the module header goes with every call.
     expect(elevate).toHaveBeenCalledTimes(1);
     expect(calls.map((c) => c.url)).toEqual([`GET /api/modules/machine/allow/${SELF}`, 'GET /api/modules/machine/admin-key']);
@@ -270,6 +269,7 @@ describe('the admin key kept in the page (decision 92)', () => {
       render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
       await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
       await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
+      await userEvent.click(screen.getByRole('button', { name: 'Details' }));
       expect(screen.getByLabelText('Keep unlocked for')).toHaveValue('5');
       await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
@@ -278,10 +278,10 @@ describe('the admin key kept in the page (decision 92)', () => {
       // Second Allow: the dialog has no field, shows the exact command, and ONE click signs.
       await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
       const dialog = await screen.findByRole('dialog');
-      await within(dialog).findByText(/Admin key unlocked, locks in/);
+      await within(dialog).findByText(/Every trusted peer may then run/);
       expect(within(dialog).queryByLabelText('Admin passphrase')).toBeNull();
-      expect(within(dialog).getByText('ls')).toBeInTheDocument();
-      expect(within(dialog).getAllByText('desktop').length).toBeGreaterThan(0);
+      expect(dialog).toHaveTextContent(/Allow ls on desktop/);
+      expect(dialog).not.toHaveTextContent(/No passphrase needed|Admin key unlocked/);
       await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 5000 });
       const posts = calls.filter((c) => c.url === 'POST /api/modules/machine/allow').map((c) => (c.body as { policy: SignedPolicy }).policy);
@@ -324,9 +324,9 @@ describe('the admin key kept in the page (decision 92)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
-    await screen.findByText(/Admin key unlocked/);
-    // Lock now from the dialog: the field is back, nothing is posted.
-    await userEvent.click(screen.getByRole('button', { name: 'Lock now' }));
+    await waitFor(() => expect(screen.queryByLabelText('Admin passphrase')).toBeNull());
+    // The key is locked meanwhile (the Lock of the page chip, or its timer): the field is back, nothing is posted.
+    act(() => adminKeyHolder.lock());
     expect(screen.getByLabelText('Admin passphrase')).toBeInTheDocument();
     expect(calls.filter((c) => c.url === 'POST /api/modules/machine/allow')).toHaveLength(1);
   }, 120_000);

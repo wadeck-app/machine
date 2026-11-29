@@ -11,7 +11,7 @@ import { recordNoticeEndOutcome } from './noticeEnds.js';
 export const noticesFile = (configDir: string): string => join(configDir, 'notices.json');
 
 const unusable = (file: string, why: string): Error =>
-  new Error(`${file} cannot be used (${why}): it holds the request notices sent by other machines, nothing secret and nothing that grants a right. Delete it; new notices fill it again (the live view of a machine stays available with "Load the other machines" or \`machine requests <machine>\`)`);
+  new Error(`${file} cannot be used (${why}): it holds the request notices sent by other machines, nothing secret and nothing that grants a right. Delete it; new notices fill it again (the live view of a machine stays available on the Requests page (admin key unlocked) or with \`machine requests <machine>\`)`);
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

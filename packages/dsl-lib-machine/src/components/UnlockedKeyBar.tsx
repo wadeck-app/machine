@@ -1,18 +1,18 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Badge, ButtonAction, CompactSelect, HeaderActions, HorizontalStack, IconButton, Notice } from '@wadeck-app/dsl-ui';
-import { Lock } from 'lucide-react';
-import { adminKeyHolder, formatCountdown, KEEP_CHOICES, type KeepChoice } from '../lib/adminKeyHolder.js';
-
-const KEEP_OPTIONS = KEEP_CHOICES.map((c) => ({ value: c.value, label: c.label }));
+import { ButtonAction, HeaderActions, HorizontalStack, Notice, useAbExperiments, useAbTest, useRegisterAbTests } from '@wadeck-app/dsl-ui';
+import { adminKeyHolder, formatCountdown, type KeepChoice } from '../lib/adminKeyHolder.js';
+import { KeyChipA, KeyChipB, KeyChipC, type KeyChipVariant } from './KeyChipVariants.js';
 // The indicator exists once per page: while a pill is mounted, a bar (the dialogs and inline prompts) only says that no passphrase is needed.
-let pillsMounted = 0;
+// The chips mounted in the page, in mount order: only the first one is drawn (a page that writes two shows one).
+const pills: symbol[] = [];
 const pillListeners = new Set<() => void>();
 const pillsChanged = () => pillListeners.forEach((l) => l());
 const subscribePills = (l: () => void) => {
   pillListeners.add(l);
   return () => void pillListeners.delete(l);
 };
-const hasPill = () => pillsMounted > 0;
+const hasPill = () => pills.length > 0;
+const firstPill = (): symbol | undefined => pills[0];
 
 const PILL_TIP = 'The admin key stays in this page only; it locks when the time runs out, on Lock, or on reload';
 import { useAdminKey } from './useAdminKey.js';
@@ -30,17 +30,19 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
   const [now, setNow] = useState(() => Date.now());
   const pageHasPill = useSyncExternalStore(subscribePills, hasPill);
   const isPill = variant === 'chip';
+  const me = useRef(Symbol('key chip')).current;
+  const drawsChip = useSyncExternalStore(subscribePills, firstPill) === me;
   useEffect(() => {
     if (!isPill) {
       return undefined;
     }
-    pillsMounted++;
+    pills.push(me);
     pillsChanged();
     return () => {
-      pillsMounted--;
+      pills.splice(pills.indexOf(me), 1);
       pillsChanged();
     };
-  }, [isPill]);
+  }, [isPill, me]);
 
   // One tick per second, only while a key is held.
   useEffect(() => {
@@ -76,22 +78,8 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
     return null;
   }
   if (variant === 'chip') {
-    const remaining = expiresAt - now;
     // The pill lives in the header actions slot of the host (the breadcrumb row of app-core): no measuring, no fixed offset.
-    return (
-      <HeaderActions>
-        <div data-testid="unlocked-key-chip" title={PILL_TIP}>
-          <HorizontalStack gap="gap-2" align="items-center">
-            <span role="status" aria-live="off">
-              <Badge label={`Key unlocked ${formatCountdown(remaining)}`} variant={remaining < 60_000 ? 'warning' : 'success'} tone="subtle" size="sm" />
-            </span>
-            {/* The time the key stays unlocked after the last signature: a longer choice applies from now (the holder restarts the countdown). */}
-            <CompactSelect ariaLabel="Keep unlocked for" size="sm" value={keep} onChange={(v) => adminKeyHolder.setKeep(v as KeepChoice)} options={KEEP_OPTIONS} />
-            <IconButton icon={<Lock className="h-3 w-3" aria-hidden="true" />} aria-label="Lock" size="icon-xs" onClick={() => adminKeyHolder.lock()} />
-          </HorizontalStack>
-        </div>
-      </HeaderActions>
-    );
+    return <KeyChip expiresAt={expiresAt} now={now} keep={keep} drawn={drawsChip} />;
   }
   if (pageHasPill) {
     return <Notice variant="default" label="No passphrase needed: the admin key is unlocked in this page." />;
@@ -103,5 +91,36 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
         <ButtonAction label="Lock now" variant="secondary" size="sm" onClick={() => adminKeyHolder.lock()} />
       </HorizontalStack>
     </div>
+  );
+}
+
+const KEEP_CHIP_OPTIONS = {
+  A: { label: 'A: chevron', hint: 'Badge, a chevron button that opens a popover (choices, lock time, Cancel and Save), Lock icon.' },
+  B: { label: 'B: chip button', hint: 'The chip itself is the button: it opens a small dialog with the same content and Save at the bottom right.' },
+  C: { label: 'C: settings icon', hint: 'Badge, a settings icon that opens a popover with a select and the sentence of the choice, Save.' },
+} as const;
+
+// The variants are an A/B test of the dock of the host (dev only, `dev --ab-tests`): the host does not run experiments in production, and the chip is then
+// the reference variant A whatever a browser stored.
+function useKeyChipVariant(): KeyChipVariant {
+  const host = useAbExperiments();
+  const test = useAbTest<KeyChipVariant>({ id: 'keychip', label: 'Key chip', initial: 'A', options: KEEP_CHIP_OPTIONS });
+  useRegisterAbTests([test]);
+  return host?.enabled ? test.value : 'A';
+}
+
+function KeyChip({ expiresAt, now, keep, drawn }: { expiresAt: number; now: number; keep: KeepChoice; drawn: boolean }) {
+  const variant = useKeyChipVariant();
+  if (!drawn) {
+    return null;
+  }
+  const props = { expiresAt, now, keep, badgeVariant: expiresAt - now < 60_000 ? ('warning' as const) : ('success' as const) };
+  return (
+    <HeaderActions>
+      {/* Pushed to the end of the row of the shell, never squeezed by a long page subtitle. */}
+      <div data-testid="unlocked-key-chip" title={PILL_TIP} className="ml-auto shrink-0">
+        {variant === 'B' ? <KeyChipB {...props} /> : variant === 'C' ? <KeyChipC {...props} /> : <KeyChipA {...props} />}
+      </div>
+    </HeaderActions>
   );
 }
