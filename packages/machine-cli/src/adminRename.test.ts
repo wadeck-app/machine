@@ -234,7 +234,6 @@ describe('machine admin rename refuses loudly, before anything is asked or signe
   it('an unknown machine (reference exit code)', () => refused(['nobody', 'x1'], 3, /unknown machine "nobody"/));
   it('a name used by another machine', () => refused(['laptop', 'server'], 1, /already used by machine "server"/));
   it('a name that cannot be made valid', () => refused(['laptop', '!!!'], 1, /--name|letter or digit|name/i));
-  it('the admin machine itself (not supported in this version), saying what to do', () => refused(['desktop', 'main'], 1, /admin machine itself.*not supported/s));
   it('wrong arguments', () => refused(['laptop'], 2, /usage: machine admin rename <machine> <new-name>/));
 
   it('a revoked machine', async () => {

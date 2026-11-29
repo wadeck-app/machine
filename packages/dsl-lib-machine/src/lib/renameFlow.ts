@@ -1,4 +1,4 @@
-import { buildRename, buildRenamedRegistration, normalizeMachineName, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
+import { buildRename, buildRenameSelf, buildRenamedRegistration, buildRenamedSelfRegistration, normalizeMachineName, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import type { SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
 import { canRetryFromPage } from './deliveryOutcome.js';
@@ -10,7 +10,7 @@ import { distributionOf, hasDeliveryShape, isObject, type PageDistribution } fro
 // passphrase and the unlocked key living ONLY in this page and for ONE rename:
 //
 //   1. context  (sensitive GET, after the PIN): the registration this machine trusts for the machine, the names and aliases that must not collide, the registrations of the
-//      other peers and the stored list of notice recipients. A machine that cannot be renamed here (revoked, not trusted, the admin machine) is refused with the fix.
+//      other peers and the stored list of notice recipients. A machine that cannot be renamed here (revoked, not trusted) is refused with the fix. THIS machine (the admin machine) is renamed too (decision 120): the context then has no `current` registration and carries a `self` block (its identity key, the serial held, the pair secret of each pair sealed by the daemon), `others` is every trusted peer and the page signs ONE registration and one peer document per peer.
 //   2. preview  (no key): the new name is checked live by the same rules as the CLI, so a name that would be refused is said before the passphrase is asked.
 //   3. sign     (passphrase): the key file is read (sensitive GET), unlocked as a NON-EXTRACTABLE key, used for the re-issued registration and the documents (the other peers,
 //      the renamed machine itself), and LOCKED again before anything is posted. No unlock window: the passphrase is a parameter of `signAndRename` only.
@@ -29,8 +29,10 @@ export interface RenameContext {
   adminPublicKey: string;
   adminKeyId: string;
   machine: { uuid: string; name: string; serial: number; keyId: string };
-  /** The registration this machine trusts for the machine now (its identity key, its expiry). */
-  current: SignedRegistration;
+  /** The registration this machine trusts for the machine now (its identity key, its expiry). Null for the admin machine itself: no registration of it is held here. */
+  current: SignedRegistration | null;
+  /** Only for the admin machine itself (decision 120): its identity key, the serial held, and the pair secret of each pair sealed to that peer by the daemon (the page never sees a pair secret). Null for every other machine. */
+  self: { identityPublicKey: string; heldSerial: number; sealedPairSecrets: Record<string, string> } | null;
   /** Every machine whose name is taken: the trusted peers AND the admin machine, the renamed one included. */
   machines: Array<{ uuid: string; name: string }>;
   /** Network aliases, alias to uuid. */
@@ -57,7 +59,10 @@ function asContext(raw: unknown): RenameContext {
   if (!isObject(machine) || typeof machine['uuid'] !== 'string' || typeof machine['name'] !== 'string' || typeof machine['serial'] !== 'number' || typeof machine['keyId'] !== 'string') {
     throw unexpected('the rename context');
   }
-  if (!isRegistration(raw['current']) || !isNames(raw['machines']) || !isMap(raw['networkAliases'])) throw unexpected('the rename context');
+  const self = raw['self'];
+  const selfOk = self === null || (isObject(self) && typeof self['identityPublicKey'] === 'string' && typeof self['heldSerial'] === 'number' && isObject(self['sealedPairSecrets']) && isMap(self['sealedPairSecrets']));
+  // Exactly one of the two: a registration held for a peer, or the self block of the admin machine.
+  if (!selfOk || (self === null ? !isRegistration(raw['current']) : raw['current'] !== null) || !isNames(raw['machines']) || !isMap(raw['networkAliases'])) throw unexpected('the rename context');
   if (raw['revokedUpTo'] !== null && typeof raw['revokedUpTo'] !== 'number') throw unexpected('the rename context');
   if (!Array.isArray(raw['others']) || !raw['others'].every(isRegistration) || !('noticeRecipients' in raw)) throw unexpected('the rename context (the peers to inform are missing)');
   return raw as unknown as RenameContext;
@@ -114,6 +119,20 @@ function wordedForDialog(context: RenameContext, message: string, typed: string)
 /** The core words its refusals in lower case (a log line); under a field a sentence starts with a capital. */
 const capitalized = (message: string): string => message.charAt(0).toUpperCase() + message.slice(1);
 
+/** The plan of the CLI for this machine: `buildRenamedSelfRegistration` for the admin machine itself, `buildRenamedRegistration` for a peer. */
+function plannedFor(context: RenameContext, newName: string, now: number): ReturnType<typeof buildRenamedRegistration> {
+  const common = { newName, machines: context.machines, networkAliases: context.networkAliases, revokedUpTo: context.revokedUpTo ?? undefined, now };
+  if (context.self !== null) {
+    return buildRenamedSelfRegistration({
+      ...common,
+      self: { uuid: context.machine.uuid, name: context.machine.name, identityPublicKey: context.self.identityPublicKey },
+      adminKeyId: context.adminKeyId,
+      heldSerial: context.self.heldSerial,
+    });
+  }
+  return buildRenamedRegistration({ ...common, uuid: context.machine.uuid, current: (context.current as SignedRegistration).body });
+}
+
 /** The plan the CLI makes (`buildRenamedRegistration`), run on the context: what the new name will be, or why it is refused (cause and fix). Signs nothing. */
 export function previewRename(context: RenameContext, typed: string, now: number): RenamePreview {
   if (typed.trim() === '') {
@@ -123,15 +142,7 @@ export function previewRename(context: RenameContext, typed: string, now: number
   if (!normalized.ok) {
     return { ok: false, message: `Invalid new name ${JSON.stringify(typed)}: it has no letter or digit to build a machine name from. Use letters, digits and hyphens, for example: mac-m2` };
   }
-  const planned = buildRenamedRegistration({
-    uuid: context.machine.uuid,
-    current: context.current.body,
-    newName: normalized.name,
-    machines: context.machines,
-    networkAliases: context.networkAliases,
-    revokedUpTo: context.revokedUpTo ?? undefined,
-    now,
-  });
+  const planned = plannedFor(context, normalized.name, now);
   if (!planned.ok) {
     return { ok: false, message: wordedForDialog(context, planned.message, normalized.name) };
   }
@@ -184,19 +195,35 @@ async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName
   let built: Awaited<ReturnType<typeof buildRename>>;
   try {
     assertPinnedKey(key, context);
-    built = await buildRename({
-      adminPrivateKey: key.privateKey,
-      adminPublicKey: key.publicKey,
-      adminUuid: context.adminMachine.uuid,
-      current: context.current,
-      newName: typedName,
-      machines: context.machines,
-      networkAliases: context.networkAliases,
-      revokedUpTo: context.revokedUpTo ?? undefined,
-      others: context.others,
-      noticeRecipients: context.noticeRecipients,
-      now,
-    });
+    built =
+      context.self !== null
+        ? await buildRenameSelf({
+            adminPrivateKey: key.privateKey,
+            adminPublicKey: key.publicKey,
+            adminKeyId: context.adminKeyId,
+            self: { uuid: machine.uuid, name: machine.name, identityPublicKey: context.self.identityPublicKey },
+            heldSerial: context.self.heldSerial,
+            newName: typedName,
+            machines: context.machines,
+            networkAliases: context.networkAliases,
+            revokedUpTo: context.revokedUpTo ?? undefined,
+            others: context.others,
+            sealedPairSecrets: context.self.sealedPairSecrets,
+            now,
+          })
+        : await buildRename({
+            adminPrivateKey: key.privateKey,
+            adminPublicKey: key.publicKey,
+            adminUuid: context.adminMachine.uuid,
+            current: context.current as SignedRegistration,
+            newName: typedName,
+            machines: context.machines,
+            networkAliases: context.networkAliases,
+            revokedUpTo: context.revokedUpTo ?? undefined,
+            others: context.others,
+            noticeRecipients: context.noticeRecipients,
+            now,
+          });
   } finally {
     // Locked before anything goes to the network, whatever happened. The key is never handed to a holder: the passphrase is asked again for the next action.
     key.lock();

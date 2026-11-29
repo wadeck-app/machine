@@ -1,10 +1,10 @@
 import type { SignedDocument, SignedRegistration } from '@wadeck-app/machine-core';
 import type { Json } from './canonical.js';
-import { buildDistribution, type DistributionBuildFailure } from './distributionBuilder.js';
+import { buildDistribution, peerDocumentSealed, type DistributionBuildFailure } from './distributionBuilder.js';
 import { buildDocument, documentId, DOCUMENT_RETENTION_SECONDS, REGISTRATION_DOMAIN, signRegistration } from './documents.js';
 import type { SignedNoticeRecipients } from './noticeRecipients.js';
 import { normalizeMachineName, type MachineEntry } from './reference.js';
-import { buildRenamedRegistration } from './renameRegistration.js';
+import { buildRenamedRegistration, buildRenamedSelfRegistration } from './renameRegistration.js';
 import { verifyBody } from './signed.js';
 
 // Rename from the page (decision 114; admin-ui.md, "Rename and aliases from the page"): what `machine admin rename <machine> <new-name>` signs and sends, built in the
@@ -73,7 +73,7 @@ export async function buildRename(input: BuildRenameInput): Promise<BuiltRename>
   const { current } = input;
   if (current.body.uuid === input.adminUuid) {
     throw new Error(
-      `"${current.body.name}" is the admin machine itself: renaming it is not supported from this page (its peers would need a renewed registration of the admin machine). Rename the other machines. Nothing was signed`,
+      `"${current.body.name}" is the admin machine itself: its rename has its own plan (buildRenameSelf: its peers hold one registration of it each). Reload the page and rename again. Nothing was signed`,
     );
   }
   await assertSignedByAdmin(current, input.adminPublicKey);
@@ -142,4 +142,70 @@ export async function buildRename(input: BuildRenameInput): Promise<BuiltRename>
     failures.push({ toUuid: signed.body.uuid, toName: signed.body.name, kind: 'self-registration', message: errorText(e) });
   }
   return { signed, newName, normalized: normalized.changed, documents, noticeRecipients: distribution.noticeRecipients, failures };
+}
+
+export interface BuildRenameSelfInput {
+  adminPrivateKey: CryptoKey;
+  adminPublicKey: string;
+  /** The key id of the pinned admin key (it goes into the registration). */
+  adminKeyId: string;
+  /** The admin machine: its identity (identity.json) is all it holds of itself. */
+  self: { uuid: string; name: string; identityPublicKey: string };
+  /** The highest serial recorded on the admin machine for itself (0 when none). */
+  heldSerial: number;
+  newName: string;
+  machines: readonly MachineEntry[];
+  networkAliases: Readonly<Record<string, string>>;
+  revokedUpTo: number | undefined;
+  /** The registrations of EVERY trusted peer (each verified against `adminPublicKey` here). */
+  others: SignedRegistration[];
+  /** Per peer uuid: the pair secret the admin machine already shares with it, sealed to that peer by the daemon (context `pairSecretDocumentContext(adminUuid, peer, adminUuid)`). */
+  sealedPairSecrets: Readonly<Record<string, string>>;
+  /** Epoch seconds. */
+  now: number;
+}
+
+/**
+ * Rename of THE ADMIN MACHINE from the page (decision 120). Twin of machine-cli `adminRename.ts` (`renameThisMachine`) and `distribute.ts` (`distributeSelfRename`): one
+ * registration (`buildRenamedSelfRegistration`) signed by the unlocked key, and one `peer` document per trusted peer about it, carrying the pair secret the peer already
+ * shares with this machine (sealed by the daemon, unchanged). No `self-registration` (this machine applies its own registration) and no list of notice recipients.
+ */
+export async function buildRenameSelf(input: BuildRenameSelfInput): Promise<BuiltRename> {
+  for (const other of input.others) {
+    if (other.body.uuid === input.self.uuid) throw new Error(`the peers to inform include the admin machine "${other.body.name}" itself: it applies its own registration. Reload the page and rename again. Nothing was signed`);
+    await assertSignedByAdmin(other, input.adminPublicKey);
+  }
+  const normalized = normalizeMachineName(input.newName);
+  if (!normalized.ok) {
+    throw new Error(`invalid new name ${JSON.stringify(input.newName)}: it has no letter or digit to build a machine name from. Use letters, digits and hyphens, for example: main. Nothing was signed`);
+  }
+  const newName = normalized.name;
+  const planned = buildRenamedSelfRegistration({
+    self: input.self,
+    adminKeyId: input.adminKeyId,
+    heldSerial: input.heldSerial,
+    newName,
+    machines: input.machines,
+    networkAliases: input.networkAliases,
+    revokedUpTo: input.revokedUpTo,
+    now: input.now,
+  });
+  if (!planned.ok) {
+    throw new Error(planned.message.endsWith('Nothing was signed') ? planned.message : `${planned.message}. Nothing was signed`);
+  }
+  const signed = await signRegistration(planned.body, input.adminPrivateKey);
+  const documents: SignedDocument[] = [];
+  const failures: RenameBuildFailure[] = [];
+  for (const other of input.others) {
+    try {
+      const sealed = input.sealedPairSecrets[other.body.uuid];
+      if (sealed === undefined) {
+        throw new Error(`the daemon sent no sealed pair secret for "${other.body.name}": update the machine module (\`app-core-cli update\`), reload the page; \`machine admin rename ${newName} ${newName}\` sends the document from the terminal`);
+      }
+      documents.push(await peerDocumentSealed({ adminPrivateKey: input.adminPrivateKey, adminUuid: input.self.uuid, now: input.now }, other, signed, sealed));
+    } catch (e) {
+      failures.push({ toUuid: other.body.uuid, toName: other.body.name, kind: 'peer', message: errorText(e) });
+    }
+  }
+  return { signed, newName, normalized: normalized.changed, documents, noticeRecipients: null, failures };
 }

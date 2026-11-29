@@ -23,20 +23,12 @@ sections:
     items:
       - $type: Markdown
         text: $sources.machines.nextStep
-  # Two discreet help lines, one under the other (two Text atoms side by side run together: "relay view.This machine's row"). The first says what the page does not show,
-  # it is not a fact about a machine; the second says why this machine's own row has no Rename and no Revoke (static: it is true whatever the daemon says).
-  - $type: VerticalStack
-    gap: gap-1
-    items:
-      - $type: Text
-        $if: $sources.machines.presenceNote
-        text: $sources.machines.presenceNote
-        tone: muted
-        size: sm
-      - $type: Text
-        text: "This machine's row has no Rename or Revoke: renaming it would need a renewed registration of it for every peer, which a rename does not issue; to change its name, enroll it again under another name."
-        tone: muted
-        size: sm
+  # One discreet help line: what the page does not show (it is not a fact about a machine).
+  - $type: Text
+    $if: $sources.machines.presenceNote
+    text: $sources.machines.presenceNote
+    tone: muted
+    size: sm
   # Who receives request notices (decisions 83, 84): the sentence when a list is known, and the fix when the daemon cannot tell.
   - $type: Card
     $if: $sources.machines.noticesText

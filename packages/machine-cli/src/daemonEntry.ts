@@ -129,6 +129,11 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       ask: () => started().ask(),
       settled: () => started().settled(),
       stop: () => reachability?.stop(),
+    }, {
+      // The admin machine was renamed from the page: this daemon speaks with the new name from now on (messages, notices).
+      onSelfRenamed: (name) => {
+        self.name = name;
+      },
     }),
     port: options.port ?? DEFAULT_DAEMON_PORT,
     // A machine daemon runs until it is told to stop: peers must be able to reach it at any time.
@@ -159,7 +164,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
 
     // Request notices (request-notices.md): told to the recipients of the signed list, best effort, over the same connection path as `machine run`.
     notifier = createRequestNotifier({
-      self: { uuid: self.uuid, name: self.name },
+      // A getter: a rename of this machine from the page changes the name the notices carry at once.
+      self: { uuid: self.uuid, get name() { return self.name; } },
       recipients: makeNoticeRecipients(configDir),
       peerOf: (uuid) => network().directory.find(uuid),
       connect: makeNoticeConnect(configDir, self, now, options.notices?.allowLocal === true),

@@ -51,30 +51,19 @@ describe('machines view: Rename and Aliases (UX review 5)', () => {
     expect(subtitle).toMatch(/admin passphrase/);
   });
 
-  it('a muted small Text always says why this machine row has no Rename (and no Revoke), and what to do instead', () => {
-    const blocks = yaml.split(/\n(?=\s*- \$type: )/);
-    const note = blocks.find((b) => /^\s*- \$type: Text\n/.test(b) && /^\s+text: .*no Rename/m.test(b));
-    expect(note, 'the YAML has no Text that explains the missing Rename on this machine').toBeDefined();
-    expect(note).toContain('tone: muted');
-    expect(note).toContain('size: sm');
-    expect(note).not.toContain('$if');
-    expect(note).toMatch(/enroll it again/);
-    const text = /^\s+text: (.*)$/m.exec(note ?? '')?.[1] ?? '';
-    expect(text).not.toBe('');
-    expect(text).not.toMatch(/daemon/i);
-    expect(text).not.toContain('`');
+  it('no static line says that this machine row has no Rename: every machine is renameable, this one included (decision 120)', () => {
+    expect(yaml).not.toMatch(/no Rename/);
+    expect(yaml).not.toMatch(/enroll it again under another name/);
   });
 });
 
-describe('machines view: the two help lines are two lines (UX review 6, 2)', () => {
-  it('the presence note and the note about this machine row are in ONE vertical stack: two Text atoms side by side ran together (the missing space after "relay view.")', () => {
+describe('machines view: the presence note', () => {
+  it('is one muted small Text shown only when the daemon sends one', () => {
     const at = yaml.indexOf('text: $sources.machines.presenceNote');
-    const stackAt = yaml.lastIndexOf('- $type: VerticalStack', at);
-    expect(stackAt, 'the presence note is not inside a VerticalStack').toBeGreaterThan(-1);
-    const end = yaml.indexOf('\n  - $type:', stackAt + 1);
-    const stack = yaml.slice(stackAt, end === -1 ? undefined : end);
-    expect(stack).toContain('text: $sources.machines.presenceNote');
-    expect(stack).toMatch(/no Rename or Revoke/);
-    expect(stack).toMatch(/gap: gap-1/);
+    const start = yaml.lastIndexOf('- $type: Text', at);
+    const block = yaml.slice(start, at + 'text: $sources.machines.presenceNote'.length + 60);
+    expect(block).toContain('$if: $sources.machines.presenceNote');
+    expect(block).toContain('tone: muted');
+    expect(block).toContain('size: sm');
   });
 });

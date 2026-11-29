@@ -54,13 +54,21 @@ export interface BuiltDistribution {
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 async function peerDocument(input: BuildDistributionInput, to: SignedRegistration, about: SignedRegistration, secret: string): Promise<SignedDocument> {
+  const sealedPairSecret = await sealTo(to.body.identityPublicKey, decodeBase64urlStrict(secret, 32, 'pair secret'), pairSecretDocumentContext(input.adminUuid, to.body.uuid, about.body.uuid));
+  return peerDocumentSealed(input, to, about, sealedPairSecret);
+}
+
+/**
+ * The `peer` document with a pair secret that is ALREADY sealed to `to` (context `pairSecretDocumentContext(adminUuid, to, about)`): the rename of the admin machine
+ * (decision 120) re-sends the secret the pair already shares, sealed by the daemon that holds it, so the page never sees it.
+ */
+export async function peerDocumentSealed(input: Pick<BuildDistributionInput, 'adminPrivateKey' | 'adminUuid' | 'now'>, to: SignedRegistration, about: SignedRegistration, sealedPairSecret: string): Promise<SignedDocument> {
   // From the two registrations only: a retry builds the same dates.
   const issuedAt = Math.max(to.body.validFrom, about.body.validFrom);
   const expiresAt = Math.min(issuedAt + DOCUMENT_RETENTION_SECONDS, to.body.validTo, about.body.validTo);
   if (expiresAt <= input.now) {
     throw new Error(`the registration of "${to.body.name}" or of "${about.body.name}" is older than the 30 days the relay keeps a document, or has expired: approve the machine again (or \`machine admin register\`) instead of distributing it`);
   }
-  const sealedPairSecret = await sealTo(to.body.identityPublicKey, decodeBase64urlStrict(secret, 32, 'pair secret'), pairSecretDocumentContext(input.adminUuid, to.body.uuid, about.body.uuid));
   return buildDocument(
     {
       kind: 'peer',

@@ -66,7 +66,7 @@ describe('the throwaway admin key of the scenarios', () => {
 
   it('every scenario where something can be signed publishes the passphrase in its hint, and none still says placeholder', () => {
     const signable = SCENARIOS.filter((s) => !['empty', 'relay-error-503', 'relay-unreachable-502', 'internal-error-500', 'pending-with-problems', 'candidate-expired', 'approval-codes-recallable', 'only-this-machine'].includes(s.id));
-    expect(signable.length).toBe(22);
+    expect(signable.length).toBe(23);
     for (const s of signable) expect(s.hint, s.id).toContain(`passphrase ${PASSPHRASE}`);
     for (const s of SCENARIOS) expect(s.hint, s.id).not.toMatch(/placeholder/i);
   });
@@ -221,6 +221,47 @@ describe('Rename, by the real code of the page, with the published passphrase', 
     const { rig, context } = await open('rename-delivered');
     await expect(signAndRename(rig.api as never, context, 'box', 'another passphrase of twelve', NOW, {})).rejects.toThrow('admin key file: wrong passphrase or damaged key file');
     expect(rig.sent.filter((s) => s.method === 'POST')).toEqual([]);
+  });
+});
+
+describe('Rename of THIS machine, by the real code of the page, with the published passphrase', () => {
+  const open = async (name: MachinesSeedName) => {
+    const routes = machinesRoutes(machinesSeed(name));
+    const rig = apiOver(routes);
+    const list = (await rig.api.get('/machines')) as MachinesAnswer;
+    const row = list.machines.find((m) => m.self);
+    if (row === undefined) throw new Error(`${name}: no row for this machine`);
+    const context = await loadRenameContext(rig.api as never, row as never);
+    return { routes, rig, row, context };
+  };
+
+  it('rename-self-delivered: the page plans from the self block, signs the registration and one peer document per peer, posts no notice list, and reaches the delivered result', async () => {
+    const { rig, context, routes } = await open('rename-self-delivered');
+    expect(context.current).toBeNull();
+    const result = await signAndRename(rig.api as never, context, 'Main', PASSPHRASE, NOW, {});
+    expect(rig.sent.map((s) => `${s.method} ${s.path}`).slice(-2)).toEqual(['GET /admin-key', 'POST /rename']);
+    const posted = rig.sent.at(-1)?.body as { noticeRecipients: unknown; documents: Array<{ body: { kind: string } }> };
+    expect(posted.noticeRecipients).toBeNull();
+    expect(posted.documents.map((d) => d.body.kind)).toEqual(['peer', 'peer']);
+    expect([result.oldName, result.newName]).toEqual(['midgard2', 'main']);
+    expect(result.distribution.status).toBe('delivered');
+    expect(result.distribution.machines.map((m) => m.state)).toEqual(['delivered', 'delivered']);
+    const after = (await apiOver(routes).api.get('/machines')) as MachinesAnswer;
+    expect(after.machines.map((m) => m.name)).toEqual(['main', 'thinkcentre', 'mac-m2']);
+  });
+
+  it('a name used by a peer never reaches the key', async () => {
+    const { rig, context } = await open('rename-self-delivered');
+    const before = rig.sent.length;
+    await expect(signAndRename(rig.api as never, context, 'thinkcentre', PASSPHRASE, NOW, {})).rejects.toThrow(/already used by machine "thinkcentre".*Nothing was signed/s);
+    expect(rig.sent.length).toBe(before);
+  });
+
+  it('only-this-machine: this machine can be renamed with nobody to tell', async () => {
+    const { rig, context } = await open('only-this-machine');
+    const result = await signAndRename(rig.api as never, context, 'main', PASSPHRASE, NOW, {});
+    expect(result.distribution.machines).toEqual([]);
+    expect(result.newName).toBe('main');
   });
 });
 

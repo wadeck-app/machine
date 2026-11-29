@@ -101,7 +101,7 @@ function stringField(payload: unknown, field: string): string {
 const epochSeconds = () => Math.floor(Date.now() / 1000);
 
 /** `version` is read only by `status`: a failure to determine it must not break the other commands. */
-export function makeCommands(configDir: string, version: string | (() => string), now: () => number = epochSeconds, holds?: HoldTable, reachability?: ReachabilityProbe) {
+export function makeCommands(configDir: string, version: string | (() => string), now: () => number = epochSeconds, holds?: HoldTable, reachability?: ReachabilityProbe, hooks: { /** The admin machine was renamed from the page (decision 120): the daemon takes the name in its in-memory identity. */ onSelfRenamed?: (name: string) => void } = {}) {
   const everyone = (self: MachineIdentity): MachineEntry[] => [{ uuid: self.uuid, name: self.name }, ...loadNetwork(configDir, now()).directory.machines()];
   // ONE login service per daemon: the console login started from the page keeps its state here (the page reads it while the admin confirms in the relay console).
   const adminLogin = createAdminLoginService(configDir);
@@ -316,7 +316,7 @@ export function makeCommands(configDir: string, version: string | (() => string)
     },
 
     renameApply(payload?: unknown): Promise<RenameApplyAnswer> {
-      return renameApply(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) });
+      return renameApply(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }), ...(hooks.onSelfRenamed !== undefined ? { onSelfRenamed: hooks.onSelfRenamed } : {}) });
     },
 
     /**

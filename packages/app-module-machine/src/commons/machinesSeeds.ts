@@ -48,7 +48,7 @@ const state = (peers: PeerEntry[], plan: DeliveryPlan, revoked: MachinesState['r
   networkAliases,
 });
 
-export const MACHINES_SEED_NAMES = ['only-this-machine', 'two-trusted-peers', 'peer-revoked-earlier', 'revoke-delivered', 'revoke-partial', 'revoke-failed', 'relay-unreachable', 'rename-delivered', 'rename-partial', 'rename-failed', 'alias-set', 'alias-remove', 'alias-conflict', 'alias-partial'] as const;
+export const MACHINES_SEED_NAMES = ['only-this-machine', 'two-trusted-peers', 'peer-revoked-earlier', 'revoke-delivered', 'revoke-partial', 'revoke-failed', 'relay-unreachable', 'rename-delivered', 'rename-partial', 'rename-failed', 'rename-self-delivered', 'alias-set', 'alias-remove', 'alias-conflict', 'alias-partial'] as const;
 
 export type MachinesSeedName = (typeof MACHINES_SEED_NAMES)[number];
 
@@ -71,6 +71,9 @@ export function machinesSeed(name: MachinesSeedName): MachinesState {
       return state([THINKCENTRE, MAC_M2], 'relay-unreachable');
     case 'rename-delivered':
       // The network list holds `tc` for mac-m2 and `work` for thinkcentre: renaming mac-m2 to `work` is refused, `tc` is its own alias.
+      return state([THINKCENTRE, MAC_M2], 'delivered', [], aliasList('alias-set'));
+    // THIS machine (midgard2) is renamed: its rename is told to both peers, who take the document directly. The network list holds `tc` for mac-m2 and `work` for thinkcentre.
+    case 'rename-self-delivered':
       return state([THINKCENTRE, MAC_M2], 'delivered', [], aliasList('alias-set'));
     case 'rename-partial':
       return state([THINKCENTRE, MAC_M2], 'mixed');

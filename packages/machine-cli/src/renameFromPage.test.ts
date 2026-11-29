@@ -116,7 +116,7 @@ async function pageRenames(name: string, newName: string, mutate: (body: Body) =
   const now = nowSeconds();
   const planned = buildRenamedRegistration({
     uuid: context.machine.uuid,
-    current: context.current.body,
+    current: (context.current as SignedRegistration).body,
     newName,
     machines: context.machines,
     networkAliases: context.networkAliases,
@@ -135,7 +135,7 @@ async function pageRenames(name: string, newName: string, mutate: (body: Body) =
       issuedAt,
       expiresAt: Math.min(issuedAt + DOCUMENT_RETENTION_SECONDS, signed.body.validTo),
       payload: { registration: signed } as never,
-      recipientIdentityPublicKey: context.current.body.identityPublicKey,
+      recipientIdentityPublicKey: (context.current as SignedRegistration).body.identityPublicKey,
     },
     pair.privateKeyPkcs8,
   );
@@ -151,7 +151,7 @@ const unchanged = () => {
 describe('renameContext: what the page needs before it asks the passphrase', () => {
   it('the trusted registration, the names in use, the local and network aliases, what is revoked, the other registrations and the stored notice list', () => {
     const context = contextOf('laptop');
-    expect(context.machine).toMatchObject({ uuid: uuidOf('laptop'), name: 'laptop', serial: context.current.body.serial });
+    expect(context.machine).toMatchObject({ uuid: uuidOf('laptop'), name: 'laptop', serial: (context.current as SignedRegistration).body.serial });
     expect(context.adminMachine).toEqual({ uuid: uuidOf('desktop'), name: 'desktop' });
     expect(context.adminPublicKey).toBe(admin.adminPublicKey);
     expect(context.machines.map((m) => m.name).sort()).toEqual(['desktop', 'laptop', 'server']);
@@ -161,9 +161,7 @@ describe('renameContext: what the page needs before it asks the passphrase', () 
     expect(context.noticeRecipients?.body.recipients).toEqual([uuidOf('desktop')]);
   });
 
-  it('refuses this machine itself, a stranger, a revoked machine, a bad payload and a machine without the admin key, each with the way out', async () => {
-    expect(failure(renameContext(adminDir, { uuid: uuidOf('desktop') }, nowSeconds()))).toMatchObject({ reason: 'self' });
-    expect(failure(renameContext(adminDir, { uuid: uuidOf('desktop') }, nowSeconds())).message).toMatch(/admin machine itself/);
+  it('refuses a stranger, a revoked machine, a bad payload and a machine without the admin key, each with the way out', async () => {
     expect(failure(renameContext(adminDir, { uuid: STRANGER }, nowSeconds())).reason).toBe('not-trusted');
     expect(failure(renameContext(adminDir, { uuid: 'nope' }, nowSeconds())).reason).toBe('bad-payload');
     expect(failure(renameContext(adminDir, { uuid: uuidOf('laptop'), extra: 1 }, nowSeconds())).reason).toBe('bad-payload');
@@ -194,7 +192,7 @@ describe('renameApply: verify what the page signed, install it here, tell the ma
     expect(answer.failed).toBe(false);
     expect(answer.report.failures).toEqual([]);
     expect(adminNames()).toEqual(['mac-m2', 'server']);
-    expect(registeredSerial(adminDir, uuidOf('laptop'))).toBe(run.context.current.body.serial + 1);
+    expect(registeredSerial(adminDir, uuidOf('laptop'))).toBe((run.context.current as SignedRegistration).body.serial + 1);
     expect(loadNetwork(adminDir, nowSeconds()).directory.find(uuidOf('laptop'))?.pairSecret.toString('base64url')).toBe(pairBefore);
     expect(answer.subject).toEqual({ uuid: uuidOf('laptop'), name: 'mac-m2' });
     expect(answer.retry).toBe('machine admin rename mac-m2 mac-m2');
@@ -311,12 +309,12 @@ describe('renameApply: verify what the page signed, install it here, tell the ma
     unchanged();
   });
 
-  it('refuses a machine that was revoked, or the admin machine itself, between the context and the apply', async () => {
+  it('refuses a machine that was revoked, or a registration of another machine posted as the admin machine, between the context and the apply', async () => {
     const run = await pageRenames('laptop', 'mac-m2');
     await cli(adminDir, ['admin', 'revoke', 'laptop'], pass, { ask: yes });
     baseline = inboxPuts().length;
     expect(failure(await renameApply(adminDir, run.payload, nowSeconds())).reason).toBe('revoked');
-    expect(failure(await renameApply(adminDir, { ...run.payload, uuid: uuidOf('desktop') }, nowSeconds())).reason).toBe('self');
+    expect(failure(await renameApply(adminDir, { ...run.payload, uuid: uuidOf('desktop') }, nowSeconds())).reason).toBe('bad-registration');
     expect(newPuts()).toHaveLength(0);
   });
 
@@ -349,7 +347,7 @@ describe('renameApply with the real page builder (machine-webcrypto buildRename)
       adminPrivateKey: key,
       adminPublicKey: pair.publicKey,
       adminUuid: context.adminMachine.uuid,
-      current: context.current,
+      current: context.current as SignedRegistration,
       newName: 'Mac M2',
       machines: context.machines,
       networkAliases: context.networkAliases,

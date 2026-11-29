@@ -20,7 +20,10 @@ export interface RenameContextAnswer {
   adminPublicKey: string;
   adminKeyId: string;
   machine: { uuid: string; name: string; serial: number; keyId: string };
-  current: SignedRegistrationWire;
+  /** Null for the admin machine itself (decision 120): no registration of it is held. */
+  current: SignedRegistrationWire | null;
+  /** Only for the admin machine itself: its identity key, the serial held, the pair secret of each pair sealed to that peer. */
+  self: { identityPublicKey: string; heldSerial: number; sealedPairSecrets: Record<string, string> } | null;
   machines: Array<{ uuid: string; name: string }>;
   networkAliases: Record<string, string>;
   revokedUpTo: number | null;
@@ -130,12 +133,25 @@ function retained(state: MachinesState, subject: { uuid: string; name: string },
 export function renameContext(state: MachinesState, uuid: string): MachinesStep<RenameContextAnswer> {
   if (!UUID.test(uuid)) return refuse(state, 400, 'bad_request', 'expected the uuid of the machine to rename in the path: /rename-context/<uuid>');
   if (uuid === state.admin.uuid) {
-    return refuse(
+    // THIS machine (decision 120): no registration of it is held, every peer is to be told. MOCK: the sealed pair secrets are placeholders (the page puts them in the documents untouched).
+    const heldSerial = state.adminSerial ?? 0;
+    return {
       state,
-      409,
-      'self',
-      `"${state.admin.name}" is the admin machine itself: renaming it is not supported from this page yet (its peers would need a renewed registration of the admin machine). Rename the other machines, or enroll this one again under another name. Nothing was signed`,
-    );
+      answer: ok({
+        ok: true,
+        adminMachine: { uuid: state.admin.uuid, name: state.admin.name },
+        adminPublicKey: state.admin.publicKey,
+        adminKeyId: state.admin.keyId,
+        machine: { uuid, name: state.admin.name, serial: heldSerial, keyId: state.admin.keyId },
+        current: null,
+        self: { identityPublicKey: state.admin.identityPublicKey, heldSerial, sealedPairSecrets: Object.fromEntries(state.peers.map((p) => [p.registration.body.uuid, 'TU9DSy1TRUFMRUQtUEFJUi1TRUNSRVQ'])) },
+        machines: machinesOf(state),
+        networkAliases: networkMapOf(state),
+        revokedUpTo: null,
+        others: state.peers.map((p) => p.registration),
+        noticeRecipients: null,
+      }),
+    };
   }
   const peer = state.peers.find((p) => p.registration.body.uuid === uuid);
   if (peer === undefined) {
@@ -154,6 +170,7 @@ export function renameContext(state: MachinesState, uuid: string): MachinesStep<
       adminKeyId: state.admin.keyId,
       machine: { uuid, name: peer.registration.body.name, serial: peer.registration.body.serial, keyId: peer.keyId },
       current: peer.registration,
+      self: null,
       machines: machinesOf(state),
       networkAliases: networkMapOf(state),
       revokedUpTo: null,
@@ -179,7 +196,7 @@ function renameProblem(body: unknown): string | undefined {
 export function renameApply(state: MachinesState, body: RenameRequest): MachinesStep<RenameApplyAnswer> {
   const problem = renameProblem(body);
   if (problem !== undefined) return refuse(state, 400, 'bad_request', problem);
-  if (body.uuid === state.admin.uuid) return refuse(state, 409, 'self', `"${state.admin.name}" is the admin machine itself: it cannot be renamed from this page. Nothing was installed`);
+  if (body.uuid === state.admin.uuid) return renameThisMachine(state, body);
   const index = state.peers.findIndex((p) => p.registration.body.uuid === body.uuid);
   const peer = state.peers[index];
   if (peer === undefined) {
@@ -201,6 +218,25 @@ export function renameApply(state: MachinesState, body: RenameRequest): Machines
   const delivery = plannedFor(state.plan, told, 'the rename', retry, 'peer');
   const subject = { uuid: body.uuid, name };
   return { state: retained({ ...state, peers }, subject, { ...delivery, retry }), answer: ok({ ok: true, subject, retry, ...delivery }) };
+}
+
+/** `POST /rename` for THIS machine (decision 120): the name and the serial are applied to the identity, every peer is told (one peer document each), nobody else. */
+function renameThisMachine(state: MachinesState, body: RenameRequest): MachinesStep<RenameApplyAnswer> {
+  const { name, serial, uuid } = body.signed.body;
+  const stale = ': reload the page and rename again. Nothing was installed';
+  if (uuid !== body.uuid) return refuse(state, 422, 'bad-registration', `the registration the page signed is for machine ${String(uuid)}, not for ${body.uuid}${stale}`);
+  if (body.noticeRecipients !== null) return refuse(state, 400, 'bad_request', `"noticeRecipients" must be null for the admin machine itself (its rename sends no list)${stale}`);
+  if (typeof name !== 'string' || !NAME.test(name)) return refuse(state, 422, 'bad-registration', `the registration the page signed carries the name ${JSON.stringify(name)}, which is not a valid machine name${stale}`);
+  const held = state.adminSerial ?? 0;
+  if (typeof serial !== 'number' || serial <= held) return refuse(state, 422, 'bad-registration', `the registration the page signed has serial ${String(serial)}, not above the serial ${held} held for this machine${stale}`);
+  const taken = machinesOf(state).find((m) => m.uuid !== body.uuid && m.name.toLowerCase() === name);
+  if (taken !== undefined) return refuse(state, 422, 'bad-registration', `the name "${name}" is already used by machine "${taken.name}" (${taken.uuid.slice(0, 8)})${stale}`);
+  const told = state.peers.map((p) => ({ uuid: p.registration.body.uuid, name: p.registration.body.name }));
+  const retry = renameRetry(name);
+  const delivery = plannedFor(state.plan, told, 'the rename', retry, 'peer');
+  const subject = { uuid: body.uuid, name };
+  const next: MachinesState = { ...state, admin: { ...state.admin, name }, adminSerial: serial };
+  return { state: retained(next, subject, { ...delivery, retry }), answer: ok({ ok: true, subject, retry, ...delivery }) };
 }
 
 /** `GET /aliases-context`. */

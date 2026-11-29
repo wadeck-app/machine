@@ -68,3 +68,36 @@ export function buildRenamedRegistration(input: RenameRegistrationInput): Rename
   }
   return { ok: true, body: { ...current, name: newName, serial: current.serial + 1, validFrom: input.now } };
 }
+
+/** Validity of the registration a rename of the admin machine issues (the default of `machine admin approve`). */
+export const SELF_RENAME_VALIDITY_DAYS = 365;
+
+export interface RenameSelfInput {
+  self: { uuid: string; name: string; identityPublicKey: string };
+  adminKeyId: string;
+  heldSerial: number;
+  newName: string;
+  machines: readonly MachineEntry[];
+  networkAliases?: Readonly<Record<string, string>>;
+  revokedUpTo: number | undefined;
+  /** Epoch seconds. */
+  now: number;
+}
+
+/** Copy of machine-core `buildRenamedSelfRegistration` (decision 120): the rename of the admin machine, one registration valid 365 days from now with serial = max(now, held + 1). */
+export function buildRenamedSelfRegistration(input: RenameSelfInput): RenameResult {
+  const { self, now } = input;
+  const validTo = now + SELF_RENAME_VALIDITY_DAYS * 86_400;
+  const basis: RegistrationBody = { v: 1, uuid: self.uuid, name: self.name, identityPublicKey: self.identityPublicKey, serial: input.heldSerial, validFrom: now, validTo, adminKeyId: input.adminKeyId };
+  const planned = buildRenamedRegistration({
+    uuid: self.uuid,
+    current: basis,
+    newName: input.newName,
+    machines: input.machines,
+    ...(input.networkAliases !== undefined ? { networkAliases: input.networkAliases } : {}),
+    revokedUpTo: input.revokedUpTo,
+    now,
+  });
+  if (!planned.ok) return planned;
+  return { ok: true, body: { ...planned.body, serial: Math.max(now, input.heldSerial + 1), validTo } };
+}

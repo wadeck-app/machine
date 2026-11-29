@@ -98,3 +98,45 @@ export function registrationReplaces(stored: Pick<RegistrationBody, 'uuid' | 'id
   }
   return { ok: true, action: 'replace' };
 }
+
+/** Validity of the registration a rename of the admin machine issues (the default of `machine admin approve`). */
+export const SELF_RENAME_VALIDITY_DAYS = 365;
+
+export interface RenameSelfInput {
+  /** The identity of the admin machine (identity.json): the only place it keeps its own name and key. */
+  self: { uuid: string; name: string; identityPublicKey: string };
+  adminKeyId: string;
+  /** The highest serial recorded here for this machine (identity `nameSerial`, or a stored registration), 0 when none. */
+  heldSerial: number;
+  newName: string;
+  /** Every machine whose name is taken: the trusted peers AND this admin machine. */
+  machines: readonly MachineEntry[];
+  networkAliases?: Readonly<Record<string, string>>;
+  /** The highest serial of this machine covered by an installed revocation, or undefined. */
+  revokedUpTo: number | undefined;
+  /** Epoch seconds. */
+  now: number;
+}
+
+/**
+ * The registration body of a rename of THE ADMIN MACHINE (decision 120). It holds no registration of itself: each peer holds the one issued at its own approval
+ * (own serial, own expiry), so there is no "same expiry" to keep. ONE registration replaces them all: same uuid and key, new name, `serial` = now (above every
+ * earlier one, which were all dated by the clock; one above the recorded serial when that is later), valid `SELF_RENAME_VALIDITY_DAYS` days from now. Every other
+ * rule is `buildRenamedRegistration`'s, word for word.
+ */
+export function buildRenamedSelfRegistration(input: RenameSelfInput): RenameResult {
+  const { self, now } = input;
+  const validTo = now + SELF_RENAME_VALIDITY_DAYS * 86_400;
+  const basis: RegistrationBody = { v: 1, uuid: self.uuid, name: self.name, identityPublicKey: self.identityPublicKey, serial: input.heldSerial, validFrom: now, validTo, adminKeyId: input.adminKeyId };
+  const planned = buildRenamedRegistration({
+    uuid: self.uuid,
+    current: basis,
+    newName: input.newName,
+    machines: input.machines,
+    ...(input.networkAliases !== undefined ? { networkAliases: input.networkAliases } : {}),
+    revokedUpTo: input.revokedUpTo,
+    now,
+  });
+  if (!planned.ok) return planned;
+  return { ok: true, body: { ...planned.body, serial: Math.max(now, input.heldSerial + 1), validTo } };
+}

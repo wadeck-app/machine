@@ -1,4 +1,4 @@
-import { encryptAdminKey, generateSigningKeyPair, keyId, signAliases, signRegistration as coreSignRegistration, type RegistrationBody, type SignedAliases } from '@wadeck-app/machine-core';
+import { encryptAdminKey, generateSigningKeyPair, keyId, pairSecretDocumentContext, sealTo, signAliases, signRegistration as coreSignRegistration, type RegistrationBody, type SignedAliases } from '@wadeck-app/machine-core';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ const NOW = Math.floor(Date.now() / 1000);
 const admin = generateSigningKeyPair();
 const keyFile = JSON.stringify(encryptAdminKey(admin, PASSPHRASE, { hint: 'the street of my first school' }));
 const uuid = (n: number): string => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`;
-const SELF = { uuid: uuid(1), name: 'desktop' };
+const SELF = { uuid: uuid(1), name: 'desktop', identity: generateSigningKeyPair() };
 const LAPTOP = { uuid: uuid(2), name: 'laptop', identity: generateSigningKeyPair() };
 const SERVER = { uuid: uuid(3), name: 'server', identity: generateSigningKeyPair() };
 
@@ -51,10 +51,30 @@ const renameContext = () => ({
   adminKeyId: keyId(admin.publicKey),
   machine: { uuid: LAPTOP.uuid, name: 'laptop', serial: NOW - 100, keyId: keyId(LAPTOP.identity.publicKey) },
   current: registration(LAPTOP),
+  self: null,
   machines: [SELF, { uuid: LAPTOP.uuid, name: 'laptop' }, { uuid: SERVER.uuid, name: 'server' }],
   networkAliases: {},
   revokedUpTo: null,
   others: [registration(SERVER)],
+  noticeRecipients: null,
+});
+// The context of THIS machine (decision 120): no registration held, a self block, every peer to tell, the pair secret of each pair sealed by the daemon.
+const selfRenameContext = () => ({
+  ok: true,
+  adminMachine: { uuid: SELF.uuid, name: SELF.name },
+  adminPublicKey: admin.publicKey,
+  adminKeyId: keyId(admin.publicKey),
+  machine: { uuid: SELF.uuid, name: SELF.name, serial: 0, keyId: keyId(SELF.identity.publicKey) },
+  current: null,
+  self: {
+    identityPublicKey: SELF.identity.publicKey,
+    heldSerial: 0,
+    sealedPairSecrets: Object.fromEntries([LAPTOP, SERVER].map((m) => [m.uuid, sealTo(m.identity.publicKey, Buffer.alloc(32, 7), pairSecretDocumentContext(SELF.uuid, m.uuid, SELF.uuid))])),
+  },
+  machines: [{ uuid: SELF.uuid, name: SELF.name }, { uuid: LAPTOP.uuid, name: 'laptop' }, { uuid: SERVER.uuid, name: 'server' }],
+  networkAliases: {},
+  revokedUpTo: null,
+  others: [registration(LAPTOP), registration(SERVER)],
   noticeRecipients: null,
 });
 const aliasesContext = (over: Record<string, unknown> = {}) => ({
@@ -88,6 +108,7 @@ beforeEach(() => {
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown, headers?: Record<string, string>) => {
     calls.push({ url, body, headers });
     if (url === `GET /api/modules/machine/rename-context/${LAPTOP.uuid}`) return answer(state.renameContext);
+    if (url === `GET /api/modules/machine/rename-context/${SELF.uuid}`) return selfRenameContext();
     if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
     if (url === 'POST /api/modules/machine/rename') return answer(state.renameAnswer);
     if (url === 'GET /api/modules/machine/aliases-context') return answer(state.aliasesContext);
@@ -105,12 +126,14 @@ afterEach(() => {
 const tableRow = (name: string): HTMLElement => within(screen.getByRole('table')).getByText(name).closest('tr') as HTMLElement;
 
 describe('the row actions', () => {
-  it('Rename is offered on each trusted peer and never on this machine; Aliases on every row; each next to Revoke in the narrow action column', () => {
+  it('Rename and Aliases are offered on EVERY row, this machine included (decision 120); each next to Revoke in the narrow action column', () => {
     render(<MachinesTable rows={ROWS} />);
     expect(within(tableRow('laptop')).getByRole('button', { name: 'Rename laptop' })).toBeInTheDocument();
     expect(within(tableRow('laptop')).getByRole('button', { name: 'Aliases laptop' })).toBeInTheDocument();
     expect(within(tableRow('laptop')).getByRole('button', { name: 'Revoke laptop' })).toBeInTheDocument();
-    expect(within(tableRow('desktop')).queryByRole('button', { name: /^Rename/ })).toBeNull();
+    expect(within(tableRow('desktop')).getByRole('button', { name: 'Rename desktop' })).toBeInTheDocument();
+    expect(within(tableRow('desktop')).queryByRole('button', { name: /^Revoke/ })).toBeNull();
+    expect(within(tableRow('desktop')).queryByText(/Revoke/)).toBeNull();
     expect(within(tableRow('desktop')).getByRole('button', { name: 'Aliases desktop' })).toBeInTheDocument();
     expect(within(tableRow('laptop')).getByRole('button', { name: 'Rename laptop' }).closest('td')?.className).toMatch(/whitespace-nowrap/);
   });
@@ -218,6 +241,42 @@ const noShowMore = (dialog: HTMLElement): void => {
   // The Notice of dsl-ui offers "Show more" above 140 characters whether or not three lines hide anything: a text of the dialogs stays under it.
   expect(within(dialog).queryByRole('button', { name: /Show more/ })).toBeNull();
 };
+
+describe('Rename of THIS machine (decision 120)', () => {
+  it('the same one-step dialog: name field, live Will be saved as, passphrase, one primary button; one plain sentence says the new registration lasts 365 days and replaces the ones the peers hold; the post carries no notice list', async () => {
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openRename('desktop');
+    expect(dialog).toHaveTextContent('Rename desktop?');
+    expect(dialog).toHaveTextContent(/valid 365 days from now and replaces the one every peer holds/);
+    noShowMore(dialog);
+    await userEvent.type(await screen.findByLabelText('New name'), 'Main');
+    expect(dialog).toHaveTextContent('Will be saved as: main (you typed "Main")');
+    await userEvent.type(screen.getByLabelText('Admin passphrase'), PASSPHRASE);
+    state.renameAnswer = { ok: true, subject: { uuid: SELF.uuid, name: 'main' }, retry: 'machine admin rename main main', ...delivery({ machines: [INBOX] }) };
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and rename to main' }));
+    const done = await screen.findByRole('dialog', { name: 'desktop renamed to main' }, { timeout: 20_000 });
+    expect(done).toBeInTheDocument();
+    const post = calls.find((c) => c.url === 'POST /api/modules/machine/rename');
+    const posted = post?.body as { uuid: string; noticeRecipients: unknown; documents: Array<{ body: { to: string; kind: string } }> };
+    expect(posted.uuid).toBe(SELF.uuid);
+    expect(posted.noticeRecipients).toBeNull();
+    expect(posted.documents.map((d) => d.body.kind)).toEqual(['peer', 'peer']);
+    expect(JSON.stringify(calls)).not.toContain(PASSPHRASE);
+  }, 60_000);
+
+  it('a name the CLI would refuse is said under the field before the passphrase', async () => {
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openRename('desktop');
+    await userEvent.type(await screen.findByLabelText('New name'), 'server');
+    expect(dialog).toHaveTextContent(/already used by machine "server"/);
+  });
+
+  it('another machine dialog has no sentence about the 365 days', async () => {
+    render(<MachinesTable rows={ROWS} />);
+    const dialog = await openRename();
+    expect(dialog).not.toHaveTextContent(/365 days/);
+  });
+});
 
 describe('Rename (UX review 5)', () => {
   it('the focus is in the New name field when the dialog opens (not on Cancel, not on the page)', async () => {

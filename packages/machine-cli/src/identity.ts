@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { hostname as osHostname } from 'node:os';
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decodeBase64urlStrict, generateSigningKeyPair, machineNameProblem, normalizeMachineName, signBytes, verifyBytes, type SigningKeyPair } from '@wadeck-app/machine-core';
+import { decodeBase64urlStrict, generateSigningKeyPair, machineNameProblem, normalizeMachineName, signBytes, verifyBytes, type SignedRegistration, type SigningKeyPair } from '@wadeck-app/machine-core';
 import { MachineNameError, NotInitializedError } from './errors.js';
 import { writeFileAtomic } from './fsutil.js';
 import { SECRETS_DIRNAME } from './paths.js';
@@ -162,11 +162,28 @@ export function readNameSerial(configDir: string): number {
  * Change the name of this machine (decision 114: the admin renamed it; `selfRegistration.ts` decides whether a document may). Only `name` and `nameSerial`
  * change: the uuid, the keys and the creation date are rewritten as they were, atomically, mode 0600. The caller has validated the name.
  */
-export function setMachineName(configDir: string, name: string, serial: number): void {
+export function setMachineName(configDir: string, name: string, serial: number, registration?: SignedRegistration): void {
   const problem = machineNameProblem(name);
   if (problem) throw new Error(`invalid machine name ${JSON.stringify(name)}: ${problem}`);
   readMachine(configDir);
   const file = identityFile(configDir);
   const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
-  writeFileAtomic(file, `${JSON.stringify({ ...raw, name, nameSerial: serial }, null, 2)}\n`, 0o600);
+  // A name that comes from elsewhere (an approval, a self-registration document) makes an earlier self-issued registration stale: it is dropped, never kept next to another name.
+  const { registration: _stale, ...kept } = raw;
+  writeFileAtomic(file, `${JSON.stringify({ ...kept, name, nameSerial: serial, ...(registration !== undefined ? { registration } : {}) }, null, 2)}\n`, 0o600);
+}
+
+/**
+ * The registration the admin machine signed for ITSELF when it renamed itself (decision 120), kept in the identity file next to the name it carries so that both change
+ * in one atomic write. Undefined when this machine never renamed itself. Not verified here: the caller checks the signature against the pinned key before it sends it.
+ */
+export function readSelfRegistration(configDir: string): SignedRegistration | undefined {
+  readMachine(configDir);
+  const raw = JSON.parse(readFileSync(identityFile(configDir), 'utf8')) as { registration?: unknown };
+  if (raw.registration === undefined) return undefined;
+  const r = raw.registration as { body?: { uuid?: unknown; name?: unknown; serial?: unknown }; signature?: unknown } | null;
+  if (typeof r !== 'object' || r === null || typeof r.body !== 'object' || r.body === null || typeof r.signature !== 'string' || typeof r.body.uuid !== 'string' || typeof r.body.name !== 'string' || typeof r.body.serial !== 'number') {
+    throw new Error(`${identityFile(configDir)} has a "registration" entry that is not a signed registration: delete that entry (the name and the keys are not affected)`);
+  }
+  return raw.registration as SignedRegistration;
 }

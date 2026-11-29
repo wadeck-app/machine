@@ -176,7 +176,16 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
       onCancel={onClose}
     >
       {/* Plain text, not a Notice: it is a help line, and a Notice of this length offers a "Show more" that hides nothing. */}
-      <Text size="sm" text={`Renames ${row.name}: only its name changes. References by the old name stop working: use the new name, the uuid or an alias.`} />
+      <Text
+        size="sm"
+        text={
+          context?.self === null || context === undefined
+            ? `Renames ${row.name}: only its name changes. References by the old name stop working: use the new name, the uuid or an alias.`
+            : `Renames ${row.name}, this machine. References by the old name stop working: use the new name, the uuid or an alias.`
+        }
+      />
+      {/* Only for this machine: its peers hold one registration of it each, the rename issues one new one for all of them (decision 120). */}
+      {context?.self !== null && context !== undefined && <Text size="sm" text="The new registration of this machine is valid 365 days from now and replaces the one every peer holds." />}
       <FieldText
         ref={nameField}
         label="New name"

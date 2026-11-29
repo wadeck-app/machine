@@ -29,7 +29,7 @@ const names = (routes: MockRoutes): string[] => list(routes).machines.map((m: Ma
 const apply = (uuid: string) => ({ uuid, signed: { body: {}, signature: 'x' }, documents: [], noticeRecipients: null });
 
 describe('the seeds of the Machines page', () => {
-  it('are exactly the fourteen scenarios of the page', () => {
+  it('are exactly the fifteen scenarios of the page', () => {
     expect([...MACHINES_SEED_NAMES]).toEqual([
       'only-this-machine',
       'two-trusted-peers',
@@ -41,6 +41,7 @@ describe('the seeds of the Machines page', () => {
       'rename-delivered',
       'rename-partial',
       'rename-failed',
+      'rename-self-delivered',
       'alias-set',
       'alias-remove',
       'alias-conflict',

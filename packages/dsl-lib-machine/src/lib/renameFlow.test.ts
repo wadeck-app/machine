@@ -42,6 +42,7 @@ const context = (over: Partial<RenameContext> = {}): RenameContext => ({
   adminKeyId: keyId(admin.publicKey),
   machine: { uuid: LAPTOP.uuid, name: LAPTOP.name, serial: NOW - 100, keyId: keyId(LAPTOP.identity.publicKey) },
   current: registrationOf(LAPTOP),
+  self: null,
   machines: [ADMIN_MACHINE, { uuid: LAPTOP.uuid, name: LAPTOP.name }, { uuid: PEER.uuid, name: PEER.name }],
   networkAliases: {},
   revokedUpTo: null,

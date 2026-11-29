@@ -1,6 +1,6 @@
-import { buildRenamedRegistration as coreRename, type RegistrationBody, type RenameRegistrationInput } from '@wadeck-app/machine-core';
+import { buildRenamedRegistration as coreRename, buildRenamedSelfRegistration as coreSelfRename, type RegistrationBody, type RenameRegistrationInput, type RenameSelfInput } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { buildRenamedRegistration } from './renameRegistration.js';
+import { buildRenamedRegistration, buildRenamedSelfRegistration } from './renameRegistration.js';
 
 // Rename (decision 114) as the page plans it: a copy of machine-core `buildRenamedRegistration`, tested equal on every refusal and on the success.
 
@@ -46,5 +46,32 @@ describe('alias refusals name the machine and the real CLI verb (same text as ma
     const unlisted = { ...base, networkAliases: { box: other } };
     expect((buildRenamedRegistration(unlisted) as { message: string }).message).toContain('is a network alias of another machine (99999999)');
     expect(buildRenamedRegistration(unlisted)).toEqual(coreRename(unlisted));
+  });
+});
+
+// Rename of the admin machine (decision 120): the copy of machine-core `buildRenamedSelfRegistration`, equal on every case.
+const selfBase: RenameSelfInput = {
+  self: { uuid: U, name: 'midgard2', identityPublicKey: 'k'.repeat(43) },
+  adminKeyId: 'a'.repeat(32),
+  heldSerial: 0,
+  newName: 'desktop',
+  machines: [{ uuid: U, name: 'midgard2' }, { uuid: V, name: 'laptop' }, { uuid: W, name: 'server' }],
+  networkAliases: {},
+  revokedUpTo: undefined,
+  now: NOW,
+};
+const selfCases: Array<[string, RenameSelfInput]> = [
+  ['success', selfBase],
+  ['recorded serial above the clock', { ...selfBase, heldSerial: NOW + 5 }],
+  ['revoked', { ...selfBase, heldSerial: 10, revokedUpTo: 10 }],
+  ['invalid name', { ...selfBase, newName: 'Bad Name' }],
+  ['same name', { ...selfBase, newName: 'midgard2' }],
+  ['name taken', { ...selfBase, newName: 'laptop' }],
+  ['lookalike', { ...selfBase, newName: 'lap-top' }],
+  ['alias of another machine', { ...selfBase, newName: 'box', networkAliases: { box: W } }],
+];
+describe('buildRenamedSelfRegistration (copy of machine-core)', () => {
+  it.each(selfCases)('%s', (_name, input) => {
+    expect(buildRenamedSelfRegistration(input)).toEqual(coreSelfRename(input));
   });
 });

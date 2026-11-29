@@ -33,6 +33,8 @@ export interface SignedAliasesWire {
 
 export interface MachinesState {
   admin: { uuid: string; name: string; identityPublicKey: string; publicKey: string; keyId: string };
+  /** MOCK memory of the serial this machine recorded for itself (identity nameSerial): absent in a seed (0), set when the admin machine is renamed (decision 120). */
+  adminSerial?: number;
   /** The text of the encrypted admin key file served by `GET /admin-key`. */
   adminKeyFile: string;
   /** The trusted peers (this machine is not in the list). */

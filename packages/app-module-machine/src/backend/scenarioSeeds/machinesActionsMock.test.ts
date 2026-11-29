@@ -30,30 +30,77 @@ const kind = (out: MockResponse): [number, string] => [out.status ?? 200, (out.b
 
 /** The body the page posts for a rename of `uuid` to `name`, with the registration the mock expects (the signature is not checked by a mock). */
 function renameBody(routes: MockRoutes, uuid: string, name: string, over: { serial?: number } = {}) {
-  const current = renameContext(routes, uuid).current;
-  return { uuid, signed: { body: { ...current.body, name, serial: over.serial ?? current.body.serial + 1 }, signature: 'MOCK-UNSIGNED-NOT-A-SIGNATURE' }, documents: [], noticeRecipients: null };
+  const context = renameContext(routes, uuid);
+  const base = context.current?.body ?? { v: 1, uuid, name: context.machine.name, identityPublicKey: context.self?.identityPublicKey ?? '', serial: context.machine.serial };
+  return { uuid, signed: { body: { ...base, name, serial: over.serial ?? base.serial + 1 }, signature: 'MOCK-UNSIGNED-NOT-A-SIGNATURE' }, documents: [], noticeRecipients: null };
 }
 
 describe('GET /rename-context/:uuid', () => {
   it('serves what the page needs: the registration held, the names and aliases that must not collide, the registrations of the others', () => {
     const body = renameContext(make('rename-delivered'), MAC);
     expect(body).toMatchObject({ ok: true, adminMachine: { uuid: ADMIN, name: 'midgard2' }, machine: { uuid: MAC, name: 'mac-m2', serial: 1 }, revokedUpTo: null, noticeRecipients: null });
-    expect(body.current.body.uuid).toBe(MAC);
+    expect(body.current?.body.uuid).toBe(MAC);
+    expect(body.self).toBeNull();
     expect(body.machines.map((m) => m.name)).toEqual(['midgard2', 'thinkcentre', 'mac-m2']);
     expect(body.others.map((r) => r.body.name)).toEqual(['thinkcentre']);
     expect(body).not.toHaveProperty('aliases');
     expect(body.networkAliases).toEqual({ tc: MAC, work: THINK });
   });
 
-  it('refuses with the fix: a bad uuid (400), this machine (409 self), an unknown machine (409 not-trusted)', () => {
+  it('refuses with the fix: a bad uuid (400), an unknown machine (409 not-trusted)', () => {
     const routes = make('rename-delivered');
     expect(kind(call(routes, 'GET /rename-context/:uuid', { uuid: 'nope' }))).toEqual([400, 'bad_request']);
-    const self = call(routes, 'GET /rename-context/:uuid', { uuid: ADMIN });
-    expect(kind(self)).toEqual([409, 'self']);
-    expect((self.body as ErrorBody).error).toContain('admin machine itself');
     const unknown = call(routes, 'GET /rename-context/:uuid', { uuid: '00000000-0000-4000-8000-0000000000ff' });
     expect(kind(unknown)).toEqual([409, 'not-trusted']);
     expect((unknown.body as ErrorBody).error).toContain('only a machine this one trusts can be renamed');
+  });
+});
+
+describe('rename of THIS machine (decision 120)', () => {
+  it('the context has no registration held, a self block (identity key, serial 0, a sealed pair secret per peer), every peer to tell and no notice list', () => {
+    const body = renameContext(make('rename-self-delivered'), ADMIN);
+    expect(body).toMatchObject({ ok: true, machine: { uuid: ADMIN, name: 'midgard2', serial: 0 }, current: null, noticeRecipients: null });
+    expect(body.self?.heldSerial).toBe(0);
+    expect(Object.keys(body.self?.sealedPairSecrets ?? {}).sort()).toEqual([MAC, THINK].sort());
+    expect(body.others.map((r) => r.body.name)).toEqual(['thinkcentre', 'mac-m2']);
+    expect(body.machines.map((m) => m.name)).toEqual(['midgard2', 'thinkcentre', 'mac-m2']);
+  });
+
+  it('installs the new name on this machine: the next list and the next context say it, the serial held moves, replaying the same body is refused', () => {
+    const routes = make('rename-self-delivered');
+    const body = renameBody(routes, ADMIN, 'main');
+    const out = call(routes, 'POST /rename', {}, body);
+    expect(out.status).toBe(200);
+    const answer = out.body as RenameApplyAnswer;
+    expect([answer.ok, answer.failed, answer.subject, answer.retry]).toEqual([true, false, { uuid: ADMIN, name: 'main' }, 'machine admin rename main main']);
+    expect(answer.machines.map((m) => [m.name, m.state])).toEqual([['thinkcentre', 'delivered'], ['mac-m2', 'delivered']]);
+    expect(((call(routes, 'GET /machines').body as MachinesAnswer).machines).map((m) => m.name)).toEqual(['main', 'thinkcentre', 'mac-m2']);
+    expect(renameContext(routes, ADMIN).machine).toMatchObject({ name: 'main', serial: 1 });
+    expect(kind(call(routes, 'POST /rename', {}, body))).toEqual([422, 'bad-registration']);
+  });
+
+  it('refuses in the words of the daemon: a name used by another machine, a notice list, a serial that does not exceed the held one; nothing changes', () => {
+    const routes = make('rename-self-delivered');
+    expect(kind(call(routes, 'POST /rename', {}, renameBody(routes, ADMIN, 'thinkcentre')))).toEqual([422, 'bad-registration']);
+    expect(kind(call(routes, 'POST /rename', {}, { ...renameBody(routes, ADMIN, 'main'), noticeRecipients: { body: {} } }))).toEqual([400, 'bad_request']);
+    expect(kind(call(routes, 'POST /rename', {}, renameBody(routes, ADMIN, 'main', { serial: 0 })))).toEqual([422, 'bad-registration']);
+    expect(renameContext(routes, ADMIN).machine.name).toBe('midgard2');
+  });
+
+  it('with no other peer there is nobody to tell and the rename still stands', () => {
+    const routes = make('only-this-machine');
+    const out = call(routes, 'POST /rename', {}, renameBody(routes, ADMIN, 'main')).body as RenameApplyAnswer;
+    expect([out.failed, out.machines]).toEqual([false, []]);
+    expect(((call(routes, 'GET /machines').body as MachinesAnswer).machines).map((m) => m.name)).toEqual(['main']);
+  });
+
+  it('a partial delivery keeps the retry for this machine: the peer that did not take it is told by the retry', () => {
+    const routes = make('rename-partial');
+    const out = call(routes, 'POST /rename', {}, renameBody(routes, ADMIN, 'main')).body as RenameApplyAnswer;
+    expect(out.failed).toBe(true);
+    expect(out.text.err).toContain('machine admin rename main main');
+    const retry = call(routes, 'POST /delivery-retry', {}, { uuid: ADMIN });
+    expect(retry.status ?? 200).toBe(200);
   });
 });
 

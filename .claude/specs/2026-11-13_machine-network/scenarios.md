@@ -60,12 +60,13 @@ Routes: `GET /machines`, `GET /revoke-context/:uuid`, `GET /rename-context/:uuid
 
 | Id | Shows |
 |---|---|
-| `only-this-machine` | one row, no Revoke |
+| `only-this-machine` | one row, no Revoke; Rename works on it with nobody to tell |
 | `two-trusted-peers` | thinkcentre reachable directly, mac-m2 not; notice columns |
 | `peer-revoked-earlier` | mac-m2 revoked (serial 3) and absent; revoking thinkcentre has nobody to tell |
 | `revoke-delivered` / `-partial` / `-failed` | planned delivery after revoking mac-m2: direct / relay inbox (no direct connection when sent) / relay refuses, Retry delivery |
 | `relay-unreachable` | relay down: thinkcentre not told AND mac-m2 not removed from the relay |
 | `rename-delivered` | Rename mac-m2: thinkcentre and the renamed machine take the documents directly; refused names to try: `thinkcentre` (taken), `think-centre` (lookalike), `tc` (network alias of thinkcentre) |
+| `rename-self-delivered` | Rename THIS machine (midgard2): both peers take the document directly, the row and "Request notices go to" show the new name (decision 120); the mock context returns placeholder `sealedPairSecrets` |
 | `rename-partial` | thinkcentre delivered, the renamed machine failed: one warning outcome, one line for the machine that failed, Retry delivery (then the relay inbox) |
 | `rename-failed` | the relay refuses everything: one danger outcome, both machines listed, Show details, Retry delivery |
 | `alias-set` | network list `tc` -> mac-m2 and `work` -> thinkcentre (shown plain in the Machines table); open Aliases on thinkcentre and save `My Box!` (saved as `my-box`) |

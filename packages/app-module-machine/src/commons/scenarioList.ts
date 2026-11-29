@@ -135,7 +135,7 @@ interface MachinesScenario {
 }
 
 const machines: MachinesScenario[] = [
-  { id: 'only-this-machine', label: 'Only this machine', hint: 'A single row (this machine) and no Revoke button: nothing else is trusted yet.' },
+  { id: 'only-this-machine', label: 'Only this machine', hint: 'A single row (this machine): Rename and Aliases, no Revoke button; nobody else is trusted yet, so a rename of this machine tells nobody.' },
   {
     id: 'two-trusted-peers',
     label: 'Two trusted peers',
@@ -180,6 +180,11 @@ const machines: MachinesScenario[] = [
     id: 'rename-failed',
     label: 'Rename: delivery failed',
     hint: `Rename mac-m2: the relay refuses every document; the rename stands, both machines are listed as failed with the terminal command folded; Retry delivery sends them. ${SIGN}`,
+  },
+  {
+    id: 'rename-self-delivered',
+    label: 'Rename this machine: delivered',
+    hint: `Rename midgard2 (this machine, the first row): the dialog says its new registration lasts 365 days and replaces the one every peer holds; thinkcentre and mac-m2 take the document directly. Try a refused name first: thinkcentre (taken), think-centre (lookalike), work (network alias of thinkcentre). ${SIGN}`,
   },
   {
     id: 'alias-set',

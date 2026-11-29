@@ -58,7 +58,7 @@ export { MAX_READ_ONLY_TEXT, READ_ONLY_COMMANDS, SECRET_NAME_MARKERS, classifyRe
 export { buildDistribution, type BuildDistributionInput, type BuiltDistribution, type DistributionBuildFailure } from './distributionBuilder.js';
 export { buildRevocation, type BuildRevocationInput, type BuiltRevocation, type RevocationBuildFailure } from './revocationBuilder.js';
 export { machineNameProblem, normalizeMachineName, type MachineEntry, type NormalizedName } from './reference.js';
-export { buildRenamedRegistration, type RenameFailure, type RenameRegistrationInput, type RenameResult } from './renameRegistration.js';
+export { buildRenamedRegistration, buildRenamedSelfRegistration, SELF_RENAME_VALIDITY_DAYS, type RenameFailure, type RenameRegistrationInput, type RenameResult, type RenameSelfInput } from './renameRegistration.js';
 export {
   ALIASES_DOMAIN,
   MAX_ALIASES,
@@ -73,5 +73,5 @@ export {
   type AliasesBody,
   type SignedAliases,
 } from './aliases.js';
-export { buildRename, type BuildRenameInput, type BuiltRename, type RenameBuildFailure } from './renameBuilder.js';
+export { buildRename, buildRenameSelf, type BuildRenameInput, type BuildRenameSelfInput, type BuiltRename, type RenameBuildFailure } from './renameBuilder.js';
 export { buildAliases, type AliasesBuildFailure, type BuildAliasesInput, type BuiltAliases } from './aliasesBuilder.js';

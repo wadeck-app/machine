@@ -281,6 +281,26 @@ export async function distributeRename(configDir: string, subjectUuid: string, s
 }
 
 /**
+ * After the admin machine renamed ITSELF (decision 120): every trusted peer learns the new registration of this machine as a normal `peer` document, the pair secret
+ * it already shares with this machine sealed again UNCHANGED (a secret derived from the new serial would leave this machine, which keeps the one it has, and a peer that
+ * sleeps disagreeing: sessions would break). Nothing is sent to this machine (it applied its own registration) and no notice list (it holds uuids, which do not change).
+ * Safe to run again: ids and dates come from the registrations.
+ */
+export async function distributeSelfRename(configDir: string, renamed: SignedRegistration, sender: Sender): Promise<DistributionReport> {
+  const report = emptyReport();
+  const directory = loadNetwork(configDir, sender.now()).directory;
+  const peers = trustedRegistrations(configDir, sender.now());
+  report.machines = peers.length;
+  for (const peer of peers) {
+    const known = directory.find(peer.body.uuid);
+    if (!known) continue;
+    const secret = known.pairSecret.toString('base64url');
+    if (!(await put(sender, report, { uuid: peer.body.uuid, name: peer.body.name }, 'peer', () => peerDocument(sender, peer, renamed, secret)))) break;
+  }
+  return report;
+}
+
+/**
  * The admin machine renewed its own registration: tell every trusted peer about the new one (a higher serial replaces the old one there).
  * The pair secret each peer already shares with this machine is sealed again, unchanged: a new one would leave this machine and that peer
  * disagreeing, since this machine keeps the secret it already has.

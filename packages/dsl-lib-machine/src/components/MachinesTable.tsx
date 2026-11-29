@@ -87,7 +87,7 @@ function detailsText(row: MachineTableRow): string {
 }
 
 /**
- * The Machines page: this machine and the peers it trusts, with Rename and Revoke on each trusted peer and Aliases (the network aliases) on every row. Each signs IN THE
+ * The Machines page: this machine and the peers it trusts, with Rename and Aliases on every row (this machine included) and Revoke on each trusted peer (the network aliases) on every row. Each signs IN THE
  * BROWSER with the admin passphrase asked at every action (admin-ui.md, "Revoke from the page", "Rename and aliases from the page"); the machine that holds the admin key
  * does the rest.
  *
@@ -113,7 +113,7 @@ export function MachinesTable({ rows = [], emptyMessage = 'No machine', sourceEr
       nowrap: true,
       render: (r) => (
         <span className="flex items-center justify-end gap-2">
-          {!r.self && <ButtonAction label="Rename" ariaLabel={`Rename ${r.name}`} variant="neutral" size="xs" onClick={() => setSelected({ action: 'rename', row: r })} />}
+          <ButtonAction label="Rename" ariaLabel={`Rename ${r.name}`} variant="neutral" size="xs" onClick={() => setSelected({ action: 'rename', row: r })} />
           <ButtonAction label="Aliases" ariaLabel={`Aliases ${r.name}`} variant="neutral" size="xs" onClick={() => setSelected({ action: 'aliases', row: r })} />
           {!r.self && <ButtonAction label="Revoke" ariaLabel={`Revoke ${r.name}`} variant="danger-outline" size="xs" onClick={() => setSelected({ action: 'revoke', row: r })} />}
         </span>
