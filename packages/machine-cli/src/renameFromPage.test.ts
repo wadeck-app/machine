@@ -126,7 +126,7 @@ async function pageRenames(name: string, newName: string, mutate: (body: Body) =
   });
   if (!planned.ok) throw new Error(`test: ${planned.message}`);
   const signed = signRegistration(mutate(planned.body), pair.privateKeyPkcs8);
-  const built = await buildDistribution({ adminPrivateKey: key, adminPublicKey: pair.publicKey, adminUuid: context.adminMachine.uuid, subject: signed, others: context.others, noticeRecipients: context.noticeRecipients, now });
+  const built = await buildDistribution({ adminPrivateKey: key, adminPublicKey: pair.publicKey, adminUuid: context.adminMachine.uuid, subject: signed, others: context.others, noticeRecipients: context.noticeRecipients, aliases: null, now });
   const issuedAt = signed.body.validFrom;
   const selfDocument = buildDocument(
     {

@@ -122,6 +122,7 @@ async function pageApprovesServer(): Promise<ApprovalRun> {
     subject: approved.registrations.candidate,
     others: context.others as SignedRegistration[],
     noticeRecipients: context.noticeRecipients as never,
+    aliases: context.aliases as never,
     now,
   });
   return { built, payload: { candidateUuid: candidate.uuid, documents: built.documents, noticeRecipients: built.noticeRecipients } };

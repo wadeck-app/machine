@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { decryptAdminKey, verifyRegistration, type AdminKeyEnvelope } from '@wadeck-app/machine-core';
+import { decryptAdminKey, verifyAliases, verifyRegistration, type AdminKeyEnvelope, type SignedAliases } from '@wadeck-app/machine-core';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { checkApprovable, loadApproveContext } from '../../../../dsl-lib-machine/src/lib/approveFlow.js';
 import { describeDelivery } from '../../../../dsl-lib-machine/src/lib/approvalResult.js';
@@ -38,6 +38,7 @@ const NAMES = [
   'approve-result-delivered',
   'approve-result-partial',
   'approve-result-failed',
+  'approve-result-with-aliases',
   'approval-codes-recallable',
   'candidate-expired',
 ] as const;
@@ -184,6 +185,22 @@ describe('the approval context, checked by the REAL code of the page', () => {
     expect(checked.warnings.some((w) => w.includes('already bound'))).toBe(name === 'several-pending');
   });
 
+  it('approve-result-with-aliases holds a stored list signed by the pinned key; every other approve seed holds none', async () => {
+    for (const name of approvable) {
+      const state = readSeed(name);
+      const body = approveContext(state, state.candidacies.find((c) => c.uuid !== undefined)?.uuid as string).answer.body as ApproveContextAnswer;
+      if (name !== 'approve-result-with-aliases') {
+        expect(body.aliases, name).toBeNull();
+        continue;
+      }
+      const list = body.aliases as unknown as SignedAliases;
+      expect(verifyAliases(list, { adminPublicKey: body.adminPublicKey })).toMatchObject({ ok: true });
+      expect(list.body.entries.length).toBeGreaterThan(0);
+      const context = await loadApproveContext({ elevate: async () => undefined, get: async () => body } as never, state.candidacies[0] as never);
+      expect(context.aliases).toEqual(list);
+    }
+  });
+
   it('a candidacy with problems is refused by the real checks of the page, with the problem named', async () => {
     const state = readSeed('pending-with-problems');
     const row = (listCandidacies(state).answer.body as CandidaciesAnswer).candidacies[0];
@@ -307,7 +324,7 @@ describe('the seeds hold nothing of a real network', () => {
   it.each(NAMES)('%s: every key-like string (40 characters of base64url or more) is one of the fake keys, a signature of the fake admin key, or the ciphertext of the throwaway scenario key (ALLOWED_SCENARIO_KEY_STRINGS, the only allow-listed secret-looking string)', (name) => {
     const text = seedText(name);
     const state = JSON.parse(text) as CandidaciesState;
-    const allowed = new Set<string>([...ALLOWED_PUBLIC_KEYS, ...ALLOWED_RANDOMS, ...state.trusted.map((t) => t.signature), ...ALLOWED_SCENARIO_KEY_STRINGS]);
+    const allowed = new Set<string>([...ALLOWED_PUBLIC_KEYS, ...ALLOWED_RANDOMS, ...state.trusted.map((t) => t.signature), ...(state.aliases === null ? [] : [state.aliases.signature]), ...ALLOWED_SCENARIO_KEY_STRINGS]);
     for (const token of text.match(/[A-Za-z0-9_-]{40,}/g) ?? []) expect(allowed.has(token), `unexpected key-like string ${token.slice(0, 12)}...`).toBe(true);
   });
 

@@ -8,6 +8,7 @@ import {
   keyId,
   newCandidacyRandom,
   openSealed,
+  signAliases as coreSignAliases,
   signRegistration as coreSignRegistration,
   verifyInboxDocument,
   type RegistrationBody,
@@ -63,6 +64,7 @@ const context = (over: Partial<ApproveContext> = {}): ApproveContext => ({
   candidate: { trusted: false },
   others: [registrationOf(PEER)],
   noticeRecipients: null,
+  aliases: null,
   ...over,
 });
 
@@ -108,6 +110,12 @@ describe('loadApproveContext', () => {
     const api = stubApi();
     await expect(loadApproveContext(api, row({ uuid: undefined }))).rejects.toThrow(/no uuid/);
     expect(api.elevated).toBe(0);
+  });
+
+  it('an answer without the "aliases" key (an older daemon) is refused loudly: the new machine would never receive the network aliases', async () => {
+    const { aliases: _omitted, ...older } = context();
+    const api = stubApi({ get: { [`/approve-context/${CANDIDATE.uuid}`]: older } });
+    await expect(loadApproveContext(api, row())).rejects.toThrow(/unexpected answer.*aliases/s);
   });
 
   it('refuses an answer that is not a context, with the fix (an older module backend)', async () => {
@@ -213,6 +221,38 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
     const other = generateSigningKeyPair();
     await expect(signAndApprove(api, context({ adminKeyId: keyId(other.publicKey), adminPublicKey: other.publicKey }), row(), PASSPHRASE, NOW, {})).rejects.toThrow(/not the admin key pinned on this machine/);
     expect(api.sent.map((s) => s.method)).toEqual(['GET']);
+  });
+
+  describe('the stored network aliases (decision 116, D-alias-on-approval)', () => {
+    const stored = (signer = admin) => coreSignAliases({ v: 1, adminKeyId: keyId(signer.publicKey), serial: NOW - 5, issuedAt: NOW - 5, entries: [{ alias: 'box', uuid: PEER.uuid }] }, signer.privateKeyPkcs8);
+
+    it('seals the stored list as it is to the NEW machine only, in the documents of the same post: no new field, no second passphrase', async () => {
+      const api = stubApi();
+      const list = stored();
+      await signAndApprove(api, context({ aliases: list }), row(), PASSPHRASE, NOW, {});
+      const distribute = api.sent[2]?.body as { documents: SignedDocument[] };
+      expect(Object.keys(distribute).sort()).toEqual(['candidateUuid', 'documents', 'noticeRecipients']);
+      const aliasDocs = distribute.documents.filter((d) => d.body.kind === 'aliases');
+      expect(aliasDocs.map((d) => d.body.to)).toEqual([CANDIDATE.uuid]);
+      const opened = verifyInboxDocument(aliasDocs[0], { adminPublicKey: admin.publicKey, selfUuid: CANDIDATE.uuid, now: NOW, identityPrivateKeyPkcs8: CANDIDATE.identity.privateKeyPkcs8 });
+      expect(opened).toMatchObject({ ok: true, kind: 'aliases' });
+      if (!opened.ok || opened.kind !== 'aliases') throw new Error('not an aliases document');
+      expect(opened.aliases).toEqual(list);
+      expect(JSON.stringify(api.sent)).not.toContain(PASSPHRASE);
+    });
+
+    it('no stored list: no aliases document', async () => {
+      const api = stubApi();
+      await signAndApprove(api, context(), row(), PASSPHRASE, NOW, {});
+      const distribute = api.sent[2]?.body as { documents: SignedDocument[] };
+      expect(distribute.documents.some((d) => d.body.kind === 'aliases')).toBe(false);
+    });
+
+    it('a list the unlocked key did not sign (a hostile backend): refused before anything is posted', async () => {
+      const api = stubApi();
+      await expect(signAndApprove(api, context({ aliases: stored(generateSigningKeyPair()) }), row(), PASSPHRASE, NOW, {})).rejects.toThrow(/network aliases.*not signed by the admin key/s);
+      expect(api.sent.map((x) => x.method)).toEqual(['GET']);
+    });
   });
 
   it('a registration of another peer that the admin key did not sign: refused before anything is posted', async () => {

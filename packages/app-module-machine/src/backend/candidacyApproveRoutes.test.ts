@@ -361,7 +361,7 @@ describe('POST /approve-distribute (lot 5): the documents for the other peers', 
   });
 
   it('a refusal of the daemon keeps its reason and its message (cause and fix), with a status per reason', async () => {
-    const cases: Array<[string, number]> = [['bad-payload', 400], ['bad-document', 422], ['bad-notice-recipients', 422], ['not-imported', 409], ['no-admin-key', 409], ['no-admin-token', 409], ['stale-notice-recipients', 409]];
+    const cases: Array<[string, number]> = [['bad-payload', 400], ['bad-document', 422], ['bad-notice-recipients', 422], ['not-imported', 409], ['no-admin-key', 409], ['no-admin-token', 409], ['stale-notice-recipients', 409], ['stale-aliases', 409], ['aliases-invalid', 409]];
     for (const [reason, status] of cases) {
       await start({ candidacy: listed(), daemon: { approveDistribute: { ok: false, reason, message: `cause of ${reason}: fix it` } } });
       const out = await call(DIST, { headers: HEADER, body: body() });

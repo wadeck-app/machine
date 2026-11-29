@@ -59,6 +59,7 @@ const context = (over: Partial<ApproveContext> = {}): ApproveContext => ({
   candidate: { trusted: false },
   others: [registrationOf(PEER)],
   noticeRecipients: null,
+  aliases: null,
   ...over,
 });
 

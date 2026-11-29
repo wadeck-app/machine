@@ -1,4 +1,5 @@
 import type { SignedDocument, SignedRegistration } from '@wadeck-app/machine-core';
+import { ALIASES_DOMAIN, assertAliasesBody, type SignedAliases } from './aliases.js';
 import { decodeBase64urlStrict } from './base64url.js';
 import type { Json } from './canonical.js';
 import { buildDocument, documentId, DOCUMENT_RETENTION_SECONDS, pairSecretDocumentContext, REGISTRATION_DOMAIN } from './documents.js';
@@ -25,6 +26,11 @@ export interface BuildDistributionInput {
   others: SignedRegistration[];
   /** The list stored on the admin machine, or null when there is none: then `[adminUuid]` is signed. */
   noticeRecipients: SignedNoticeRecipients | null;
+  /**
+   * The network aliases stored on the admin machine (decision 116), or null when there is none. Verified against `adminPublicKey` here, then sealed AS IT IS to the
+   * new machine only (the others already hold it): the page never creates or alters an alias. Required so that no caller forgets it; a rename passes null.
+   */
+  aliases: SignedAliases | null;
   /** Epoch seconds. */
   now: number;
 }
@@ -32,12 +38,12 @@ export interface BuildDistributionInput {
 export interface DistributionBuildFailure {
   toUuid: string;
   toName: string;
-  kind: 'peer' | 'notice-recipients';
+  kind: 'peer' | 'notice-recipients' | 'aliases';
   message: string;
 }
 
 export interface BuiltDistribution {
-  /** Sealed inbox documents: peer documents (both directions) and the list of notice recipients for each machine reached. */
+  /** Sealed inbox documents: peer documents (both directions), the list of notice recipients for each machine reached and the stored network aliases for the new machine. */
   documents: SignedDocument[];
   /** The list signed here because the admin machine had none: the daemon keeps it (replace-newer). Null when the stored list was reused. */
   noticeRecipients: SignedNoticeRecipients | null;
@@ -84,6 +90,20 @@ export async function buildDistribution(input: BuildDistributionInput): Promise<
       );
     }
   }
+  if (input.aliases !== null) {
+    let valid = false;
+    try {
+      assertAliasesBody(input.aliases.body);
+      valid = await verifyBody(ALIASES_DOMAIN, input.aliases as unknown as { body: Json; signature: string }, input.adminPublicKey);
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
+      throw new Error(
+        'the stored list of network aliases is not signed by the admin key that was unlocked: the page was given altered data, or the key file is not the one pinned on this machine. Nothing was signed; reload the page and check `machine admin show`',
+      );
+    }
+  }
   const adminKeyId = await keyId(input.adminPublicKey);
   const documents: SignedDocument[] = [];
   const failures: DistributionBuildFailure[] = [];
@@ -111,6 +131,23 @@ export async function buildDistribution(input: BuildDistributionInput): Promise<
   const signedList = list;
   for (const target of [subject, ...others]) {
     await attempt(target, 'notice-recipients', () => sealedNoticeRecipientsDocument(signedList, target.body.uuid, input.now, input.adminPrivateKey, target.body.identityPublicKey));
+  }
+  const stored = input.aliases;
+  if (stored !== null) {
+    await attempt(subject, 'aliases', async () =>
+      buildDocument(
+        {
+          kind: 'aliases',
+          to: subject.body.uuid,
+          id: await documentId(`v2:aliases:${subject.body.uuid}:${stored.body.serial}:${stored.signature}`),
+          issuedAt: input.now,
+          expiresAt: input.now + DOCUMENT_RETENTION_SECONDS,
+          payload: stored as unknown as Json as never,
+          recipientIdentityPublicKey: subject.body.identityPublicKey,
+        },
+        input.adminPrivateKey,
+      ),
+    );
   }
   return { documents, noticeRecipients: signedHere, failures };
 }

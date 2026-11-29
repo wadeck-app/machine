@@ -1,5 +1,5 @@
 import { buildApproval, buildDistribution, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
-import type { SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
+import type { SignedAliases, SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
 import { dedupeReport, describeDelivery, type DeliveryMachine, type DeliverySummary } from './approvalResult.js';
 import { postDeliveryRetry, readDeliveryAnswer, type DeliveryAnswer } from './deliveryRetry.js';
@@ -48,6 +48,8 @@ export interface ApproveContext {
   candidate: { trusted: boolean; name?: string; identityPublicKey?: string; revokedSerial?: number };
   others: SignedRegistration[];
   noticeRecipients: SignedNoticeRecipients | null;
+  /** The admin-signed network aliases stored on the admin machine (decision 116), or null when none: sealed as they are to the new machine, never created or changed here. */
+  aliases: SignedAliases | null;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -65,6 +67,10 @@ function asContext(raw: unknown): ApproveContext {
   // `others` and `noticeRecipients` came with the distribution of lot 5: an older backend or daemon does not send them, and without them the other peers would never be told.
   if (!Array.isArray(raw['others']) || !raw['others'].every((r) => isObject(r) && isObject(r['body']) && typeof r['signature'] === 'string') || !('noticeRecipients' in raw)) {
     throw unexpected('the approval context (the peers to inform are missing: an older module or daemon would leave them uninformed)');
+  }
+  // `aliases` came with decision 116 (D-alias-on-approval): without it the new machine would silently never receive the network aliases.
+  if (!('aliases' in raw) || (raw['aliases'] !== null && !(isObject(raw['aliases']) && isObject(raw['aliases']['body']) && typeof raw['aliases']['signature'] === 'string'))) {
+    throw unexpected('the approval context (the network aliases are missing: an older module or daemon would leave the new machine without them)');
   }
   return raw as unknown as ApproveContext;
 }
@@ -202,6 +208,7 @@ async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: Ap
         subject: built.registrations.candidate,
         others: context.others,
         noticeRecipients: context.noticeRecipients,
+        aliases: context.aliases,
         now,
       });
     }

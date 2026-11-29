@@ -26,13 +26,13 @@ const PASSPHRASE = 'scenario-passphrase-2026';
 const SEEDS_DIR = fileURLToPath(new URL('../../commons/scenarioSeeds/', import.meta.url));
 const seed = (name: string): CandidaciesState => JSON.parse(readFileSync(`${SEEDS_DIR}${name}.json`, 'utf8')) as CandidaciesState;
 
-interface Recorded { method: string; path: string }
+interface Recorded { method: string; path: string; body?: unknown }
 
 // The AllowApi of the page, answered by the mock routes (a status of 400 or more rejects with the message, as the shell's fetcher does).
 function apiOver(routes: MockRoutes): { api: { elevate(): Promise<void>; get(p: string): Promise<unknown>; post(p: string, b: unknown): Promise<unknown> }; sent: Recorded[] } {
   const sent: Recorded[] = [];
   const call = (method: string, path: string, body?: unknown): unknown => {
-    sent.push({ method, path });
+    sent.push({ method, path, body });
     for (const [key, handler] of Object.entries(routes)) {
       const [m, pattern] = [key.slice(0, key.indexOf(' ')), key.slice(key.indexOf(' ') + 1 + MODULE_PREFIX.length)];
       const names: string[] = [];
@@ -66,7 +66,7 @@ describe('the throwaway admin key of the scenarios', () => {
 
   it('every scenario where something can be signed publishes the passphrase in its hint, and none still says placeholder', () => {
     const signable = SCENARIOS.filter((s) => !['empty', 'relay-error-503', 'relay-unreachable-502', 'internal-error-500', 'pending-with-problems', 'candidate-expired', 'approval-codes-recallable', 'only-this-machine'].includes(s.id));
-    expect(signable.length).toBe(19);
+    expect(signable.length).toBe(20);
     for (const s of signable) expect(s.hint, s.id).toContain(`passphrase ${PASSPHRASE}`);
     for (const s of SCENARIOS) expect(s.hint, s.id).not.toMatch(/placeholder/i);
   });
@@ -88,6 +88,7 @@ describe('Approve, by the real code of the page, with the published passphrase',
     ['approve-result-delivered', 'delivered', 'delivered'],
     ['approve-result-partial', 'delivered', 'partial'],
     ['approve-result-failed', 'partial', 'failed'],
+    ['approve-result-with-aliases', 'delivered', 'delivered'],
   ] as const)('%s: reaches the result with the security code and one line per machine', async (name, status, plan) => {
     const { rig, row, context } = await open(name);
     const checked = await checkApprovable(row, context);
@@ -102,6 +103,17 @@ describe('Approve, by the real code of the page, with the published passphrase',
       expect(result.distribution.machines.map((m) => m.state)).toEqual(plan === 'delivered' ? ['delivered', 'delivered'] : plan === 'partial' ? ['inbox', 'delivered'] : ['failed', 'failed']);
     }
     expect(result.distribution.status).toBe(status);
+  });
+
+  it('with a stored list the page seals it as it is to the new machine only; without one it sends no aliases document', async () => {
+    for (const [name, expected] of [['approve-result-with-aliases', 1], ['approve-result-delivered', 0]] as const) {
+      const { rig, row, context } = await open(name);
+      await signAndApprove(rig.api as never, context, row, PASSPHRASE, NOW_S, {});
+      const distribute = rig.sent.filter((x) => x.path === '/approve-distribute').at(-1)?.body as { documents: Array<{ body: { kind: string; to: string } }> };
+      const aliasDocs = distribute.documents.filter((d) => d.body.kind === 'aliases');
+      expect(aliasDocs, name).toHaveLength(expected);
+      for (const d of aliasDocs) expect(d.body.to).toBe(row.uuid);
+    }
   });
 
   it('the approval changes the next list: the row is approved', async () => {

@@ -108,6 +108,8 @@ export interface ApproveContextAnswer {
   candidate: { trusted: boolean; name?: string; identityPublicKey?: string; revokedSerial?: number };
   others: SignedRegistrationWire[];
   noticeRecipients: SignedDocumentWire | null;
+  /** The admin-signed network aliases stored on the admin machine (decision 116), or null: the page seals them as they are to the new machine. */
+  aliases: SignedDocumentWire | null;
 }
 
 /** `POST /candidacies/:id/approve`: what the page signed and sealed (backend `candidacyApprove.ts`). */

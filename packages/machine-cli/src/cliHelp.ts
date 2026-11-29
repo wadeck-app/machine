@@ -79,7 +79,7 @@ const GROUPS: GroupHelp[] = [
           'set <alias> <machine>   asks y/N, then the admin passphrase (typed once, never kept); needs the admin relay token to tell the others',
           'rm <alias>   removes one and sends the new list',
           'list   the signed aliases (no passphrase, no relay)',
-          'send   sends the stored list again to every trusted machine (the retry of a failed sending, or for a machine enrolled since); signs nothing',
+          'send   sends the stored list again to every trusted machine (the retry of a failed sending); signs nothing. A machine approved later receives the stored list with its approval',
           '<alias>   lowercase letters, digits and hyphens (a typed alias is normalised, and said); refused when it equals or only differs by hyphens or case from a machine name or another alias, and for an unknown or revoked machine; repoint with rm, then set',
           '<machine>   name, uuid or unique uuid prefix of a machine this one trusts (or this machine), never another alias',
           'on a machine that also has a LOCAL alias of the same label (`machine alias set`), the local alias wins there and a warning names both',

@@ -110,6 +110,8 @@ export async function buildRename(input: BuildRenameInput): Promise<BuiltRename>
     subject: signed,
     others: input.others,
     noticeRecipients: input.noticeRecipients,
+    // A rename tells nothing about aliases (an alias points to a uuid and the machine already holds the list).
+    aliases: null,
     now: input.now,
   });
   const documents = [...distribution.documents];

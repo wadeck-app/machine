@@ -7,6 +7,7 @@ import approvalCodesRecallable from './scenarioSeeds/approval-codes-recallable.j
 import approveResultDelivered from './scenarioSeeds/approve-result-delivered.json';
 import approveResultFailed from './scenarioSeeds/approve-result-failed.json';
 import approveResultPartial from './scenarioSeeds/approve-result-partial.json';
+import approveResultWithAliases from './scenarioSeeds/approve-result-with-aliases.json';
 import candidateExpired from './scenarioSeeds/candidate-expired.json';
 import empty from './scenarioSeeds/empty.json';
 import onePending from './scenarioSeeds/one-pending.json';
@@ -95,6 +96,12 @@ const candidacies: CandidaciesScenario[] = [
     label: 'Approval: delivery failed',
     hint: `Planned delivery: the relay refuses the documents, both machines failed and the retry command is shown. ${SIGN}`,
     seed: approveResultFailed as CandidaciesState,
+  },
+  {
+    id: 'approve-result-with-aliases',
+    label: 'Approval: network aliases held',
+    hint: `The admin machine holds a signed list of network aliases: the approval also seals it, as it is, to mac-m2 (the machine approved), and the machines list is the same as for the delivered result. ${SIGN}`,
+    seed: approveResultWithAliases as CandidaciesState,
   },
   {
     id: 'approval-codes-recallable',

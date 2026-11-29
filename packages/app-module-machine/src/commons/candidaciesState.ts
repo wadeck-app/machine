@@ -12,6 +12,7 @@ import type {
   OkAnswer,
   RejectAnswer,
   RouteAnswer,
+  SignedDocumentWire,
   SignedRegistrationWire,
   TimelineStepRow,
 } from './routeContracts.js';
@@ -73,6 +74,8 @@ export interface CandidaciesState {
   approvalsProblem: string;
   /** The five steps of the timeline with their texts (the statuses are derived). */
   timelineSteps: Array<{ id: string; title: string; info: string }>;
+  /** The admin-signed network aliases stored on the admin machine (what `approveContext` serves), or null when there is none. */
+  aliases: SignedDocumentWire | null;
   /** The answer of `POST /approve-distribute`, by uuid of the approved machine: what the scenario plans for the delivery. */
   distributions: Record<string, DistributeAnswer>;
   /** MOCK memory of the daemon: the machines (uuid) whose planned delivery failed, so their documents are still to send again. Absent in a seed; set by `POST /approve-distribute`. */
@@ -264,6 +267,7 @@ export function approveContext(state: CandidaciesState, uuid: string): Step<Appr
       candidate: { trusted: known !== undefined, ...(known === undefined ? {} : { name: known.body.name, identityPublicKey: known.body.identityPublicKey }), ...(revokedSerial === undefined ? {} : { revokedSerial }) },
       others: state.trusted.filter((r) => r.body.uuid !== uuid),
       noticeRecipients: null,
+      aliases: state.aliases,
     }),
   };
 }

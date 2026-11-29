@@ -5,6 +5,7 @@ import {
   keyId,
   openSealed,
   pairSecretDocumentContext,
+  signAliases as coreSignAliases,
   signNoticeRecipients as coreSignNoticeRecipients,
   signRegistration as coreSignRegistration,
   verifyInboxDocument,
@@ -43,6 +44,7 @@ async function setup(peerCount = 2, overrides: Partial<BuildDistributionInput> =
     subject: sign(subject, NOW),
     others: others.map((o) => sign(o)),
     noticeRecipients: null,
+    aliases: null,
     now: NOW,
     ...overrides,
   };
@@ -145,6 +147,48 @@ describe('buildDistribution', () => {
     const { markLocked } = await import('./signed.js');
     markLocked(s.input.adminPrivateKey);
     await expect(buildDistribution(s.input)).rejects.toThrow(/locked/);
+  });
+
+  describe('the stored network aliases (decision 116, D-alias-on-approval)', () => {
+    const storedList = (s: Awaited<ReturnType<typeof setup>>, serial = NOW - 10) =>
+      coreSignAliases({ v: 1, adminKeyId: keyId(s.adminPair.publicKey), serial, issuedAt: serial, entries: [{ alias: 'box', uuid: s.others[0]!.uuid }] }, s.adminPair.privateKeyPkcs8);
+
+    it('seals the stored list, as it is, to the NEW machine only, with the id machine-cli derives; the other peers and the admin machine get none', async () => {
+      const s = await setup(2);
+      const stored = storedList(s);
+      const built = await buildDistribution({ ...s.input, aliases: stored });
+      expect(built.failures).toEqual([]);
+      const docs = built.documents.filter((d) => d.body.kind === 'aliases');
+      expect(docs).toHaveLength(1);
+      expect(docs[0]!.body.to).toBe(s.subject.uuid);
+      expect(docs[0]!.body.id).toBe(coreDocumentId(`v2:aliases:${s.subject.uuid}:${stored.body.serial}:${stored.signature}`));
+      const opened = open(s.adminPair.publicKey, s.subject, docs[0]);
+      expect(opened).toMatchObject({ ok: true, kind: 'aliases' });
+      if (!opened.ok || opened.kind !== 'aliases') throw new Error('not an aliases document');
+      expect(opened.aliases).toEqual(stored);
+      expect(JSON.stringify(docs[0])).not.toContain('"box"');
+    });
+
+    it('no stored list: no aliases document and no failure', async () => {
+      const s = await setup(2);
+      const built = await buildDistribution(s.input);
+      expect(built.documents.filter((d) => d.body.kind === 'aliases')).toHaveLength(0);
+      expect(built.failures).toEqual([]);
+    });
+
+    it('a stored list that the unlocked key did not sign is refused loudly, nothing is built (a hostile backend cannot make the page sign for its list)', async () => {
+      const s = await setup(1);
+      const other = newPair();
+      const forged = coreSignAliases({ v: 1, adminKeyId: keyId(other.publicKey), serial: NOW - 10, issuedAt: NOW - 10, entries: [] }, other.privateKeyPkcs8);
+      await expect(buildDistribution({ ...s.input, aliases: forged })).rejects.toThrow(/network aliases.*not signed by the admin key that was unlocked.*Nothing was signed/s);
+    });
+
+    it('a list altered after signing is refused too', async () => {
+      const s = await setup(1);
+      const stored = storedList(s);
+      const altered = { ...stored, body: { ...stored.body, entries: [{ alias: 'box', uuid: s.subject.uuid }] } };
+      await expect(buildDistribution({ ...s.input, aliases: altered })).rejects.toThrow(/not signed by the admin key that was unlocked/);
+    });
   });
 
   it('with no other peer builds nothing but still no failure', async () => {

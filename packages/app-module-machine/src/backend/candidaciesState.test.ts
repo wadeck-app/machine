@@ -55,6 +55,7 @@ const base = (over: Partial<CandidaciesState> = {}): CandidaciesState => ({
   candidacies: [candidacy()],
   approvals: [],
   approvalsProblem: '',
+  aliases: null,
   timelineSteps: STEPS,
   distributions: {},
   ...over,
@@ -278,7 +279,13 @@ describe('admin key and context', () => {
 
   it('the context of an unknown uuid is a candidate that is not trusted', () => {
     const body = approveContext(base(), CAND).answer.body as { ok: true; candidate: unknown; others: unknown[]; noticeRecipients: unknown; adminMachine: { name: string } };
-    expect(body).toMatchObject({ ok: true, candidate: { trusted: false }, others: [], noticeRecipients: null, adminMachine: { name: 'midgard2' } });
+    expect(body).toMatchObject({ ok: true, candidate: { trusted: false }, others: [], noticeRecipients: null, aliases: null, adminMachine: { name: 'midgard2' } });
+  });
+
+  it('the context carries the stored network aliases as they are (D-alias-on-approval), null when the state holds none', () => {
+    const list = { body: { v: 1, adminKeyId: 'k', serial: 5, issuedAt: 5, entries: [] }, signature: 's' };
+    const body = approveContext({ ...base(), aliases: list }, CAND).answer.body as { aliases: unknown };
+    expect(body.aliases).toEqual(list);
   });
 
   it('a malformed uuid is the 400 of the backend', () => {

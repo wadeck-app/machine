@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
-import { decodeBase64urlStrict, DOCUMENT_SKEW_SECONDS, importCandidateSealContext, isUuid, NOT_YET_VALID_LEEWAY_SECONDS, openSealed, verifyRegistration, type SignedNoticeRecipients, type SignedRegistration } from '@wadeck-app/machine-core';
+import { decodeBase64urlStrict, DOCUMENT_SKEW_SECONDS, importCandidateSealContext, isUuid, NOT_YET_VALID_LEEWAY_SECONDS, openSealed, verifyRegistration, type SignedAliases, type SignedNoticeRecipients, type SignedRegistration } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { NotInitializedError } from './errors.js';
 import { readMachine, type MachineIdentity } from './identity.js';
 import { importPeer, installedRevocations, loadNetwork, trustedRegistrations } from './network.js';
+import { readAliasesList } from './aliasesStore.js';
 import { readNoticeRecipients } from './noticeRecipientsStore.js';
 
 // Approve from the page, lot 3 (admin-ui.md): the daemon side of the approval of a candidacy. The BROWSER holds the passphrase and signs (machine-webcrypto
@@ -45,6 +46,11 @@ export interface ApproveContextOk {
   others: SignedRegistration[];
   /** The list of machines that receive request notices stored here (it rides every distribution and is never replaced by one), or null when none: the page then signs `[this machine]`. */
   noticeRecipients: SignedNoticeRecipients | null;
+  /**
+   * The admin-signed network aliases stored here (decision 116), or null when none: the page seals them as they are to the new machine, with the list serial
+   * (`aliases.body.serial`) in the document id. The page never creates or alters an alias.
+   */
+  aliases: SignedAliases | null;
 }
 
 /** Everything the page needs BEFORE it asks the passphrase. Read-only. Payload: exactly `{ candidateUuid }`. */
@@ -67,10 +73,17 @@ export function approveContext(configDir: string, payload: unknown, _now: number
   } catch (e) {
     return fail('notice-recipients-invalid', `${(e as Error).message}. Nothing was signed`);
   }
+  let aliases: SignedAliases | null;
+  try {
+    aliases = readAliasesList(configDir, pin.adminPublicKey) ?? null;
+  } catch (e) {
+    return fail('aliases-invalid', `${(e as Error).message}. Nothing was signed`);
+  }
   return {
     ok: true,
     others: trustedRegistrations(configDir, _now).filter((r) => r.body.uuid !== uuid),
     noticeRecipients,
+    aliases,
     adminMachine: { uuid: self.uuid, name: self.name, identityPublicKey: self.identity.publicKey },
     adminPublicKey: pin.adminPublicKey,
     adminKeyId: pin.adminKeyId,

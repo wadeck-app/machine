@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { derivePairSecretV2, keyId, newCandidacyRandom, openPairSecret, verifyInboxDocument, type SignedDocument, type SignedRegistration } from '@wadeck-app/machine-core';
@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { unlockAdminKey } from './admin.js';
 import { approveContext, importCandidate, type ApproveContextOk } from './candidateImport.js';
 import { approveDistribute, type ApproveDistributeAnswer } from './approveDistribute.js';
+import { aliasesFile, readAliasesList } from './aliasesStore.js';
+import { clearRetainedDeliveries, retryDelivery } from './deliveryRetry.js';
 import { makeCommands } from './commands.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
@@ -31,6 +33,7 @@ const pass = async () => admin.passphrase;
 
 beforeEach(async () => {
   baseline = 0;
+  clearRetainedDeliveries();
   root = mkdtempSync(join(tmpdir(), 'machine-approvedistribute-'));
   adminDir = dirOf('desktop');
   for (const name of ['desktop', 'laptop', 'server']) {
@@ -88,6 +91,7 @@ async function pageApprovesServer(dir = adminDir, passphrase = admin.passphrase)
     subject: approved.registrations.candidate,
     others: context.others as SignedRegistration[],
     noticeRecipients: context.noticeRecipients as never,
+    aliases: context.aliases as never,
     now,
   });
   const payload = { candidateUuid: candidate.uuid, documents: built.documents, noticeRecipients: built.noticeRecipients };
@@ -267,5 +271,124 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     expect(answer.reason).toBe('no-admin-token');
     expect(answer.message).toMatch(/admin login/);
     expect(newPuts()).toHaveLength(0);
+  });
+});
+
+// Decision 116 (D-alias-on-approval): the stored admin-signed network aliases ride the approval made from the page, to the new machine only.
+describe('the stored network aliases ride the approval from the page', () => {
+  const setAlias = async (alias = 'box', machine = 'laptop') => {
+    const r = await cli(adminDir, ['admin', 'alias', 'set', alias, machine], pass, { ask: async () => 'y' });
+    expect(r.code, r.err).toBe(0);
+    baseline = inboxPuts().length;
+  };
+  const aliasDocsOf = (name: string) => inboxOf(name).filter((d) => d.body.kind === 'aliases');
+  const aliasPuts = () => newPuts().filter((q) => (q.body as { body?: { kind?: string } }).body?.kind === 'aliases');
+
+  it('approveContext carries the stored list (null when none)', async () => {
+    await laptopEnrolled();
+    const none = approveContext(adminDir, { candidateUuid: uuidOf('server') }, nowSeconds());
+    if (!none.ok) throw new Error('refused');
+    expect(none.aliases).toBeNull();
+    await setAlias();
+    const context = approveContext(adminDir, { candidateUuid: uuidOf('server') }, nowSeconds());
+    if (!context.ok) throw new Error('refused');
+    expect(context.aliases?.signature).toBe(readAliasesList(adminDir, admin.adminPublicKey)?.signature);
+    expect(context.aliases?.body.serial).toBe(readAliasesList(adminDir, admin.adminPublicKey)?.body.serial);
+  });
+
+  it('approveContext refuses a damaged stored list, names the file and the fix, before the passphrase is asked', async () => {
+    await laptopEnrolled();
+    await setAlias();
+    writeFileSync(aliasesFile(adminDir), '{ not json');
+    const context = approveContext(adminDir, { candidateUuid: uuidOf('server') }, nowSeconds());
+    if (context.ok) throw new Error('expected a refusal');
+    expect(context.reason).toBe('aliases-invalid');
+    expect(context.message).toContain('aliases.json');
+    expect(context.message).toMatch(/Nothing was signed/);
+  });
+
+  it('delivers the stored list to the new machine only; the answer lists the document, nothing is created or altered here', async () => {
+    await laptopEnrolled();
+    await setAlias();
+    const stored = readAliasesList(adminDir, admin.adminPublicKey);
+    const laptopBefore = aliasDocsOf('laptop').length;
+    const run = await pageApprovesServer();
+    const answer = await approveDistribute(adminDir, run.payload, nowSeconds());
+    if (!answer.ok) throw new Error(answer.message);
+    expect(answer.failed, answer.text.err).toBe(false);
+    expect(answer.text.out).toMatch(/3 document\(s\) stored by the relay/);
+    expect(aliasDocsOf('server')).toHaveLength(1);
+    expect(aliasDocsOf('laptop')).toHaveLength(laptopBefore);
+    const v = verified('server', aliasDocsOf('server')[0]);
+    if (!v.ok || v.kind !== 'aliases') throw new Error('expected an aliases document');
+    expect(v.aliases).toEqual(stored);
+    expect(readAliasesList(adminDir, admin.adminPublicKey)).toEqual(stored);
+    expect(answer.machines.map((m) => [m.name, m.state])).toEqual([['laptop', 'inbox'], ['server', 'inbox']]);
+  });
+
+  it('without a stored list the page sends no aliases document and the answer says nothing about aliases', async () => {
+    await laptopEnrolled();
+    const run = await pageApprovesServer();
+    expect(run.built.documents.some((d) => d.body.kind === 'aliases')).toBe(false);
+    const answer = await approveDistribute(adminDir, run.payload, nowSeconds());
+    if (!answer.ok) throw new Error(answer.message);
+    expect(answer.failed).toBe(false);
+    expect(JSON.stringify(answer)).not.toMatch(/alias/i);
+  });
+
+  it('refuses an aliases document when this machine holds no list (unknown to this approval): nothing is delivered', async () => {
+    await laptopEnrolled();
+    await setAlias();
+    const run = await pageApprovesServer();
+    // The list disappears after the page read it.
+    rmSync(aliasesFile(adminDir));
+    const answer = failure(await approveDistribute(adminDir, run.payload, nowSeconds()));
+    expect(answer.reason).toBe('bad-document');
+    expect(answer.message).toMatch(/Nothing was delivered/);
+    expect(newPuts()).toHaveLength(0);
+  });
+
+  it('a list that changed since the page read it is refused with the reason and the terminal command; nothing is delivered', async () => {
+    await laptopEnrolled();
+    await setAlias();
+    const run = await pageApprovesServer();
+    await setAlias('tc', 'server');
+    const answer = failure(await approveDistribute(adminDir, run.payload, nowSeconds()));
+    expect(answer.reason).toBe('stale-aliases');
+    expect(answer.message).toMatch(/changed since the page read/);
+    expect(answer.message).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(aliasPuts()).toHaveLength(0);
+  });
+
+  it('a stored list the page sent no document for is a failure naming the new machine and the retry command; the rest is delivered', async () => {
+    await laptopEnrolled();
+    await setAlias();
+    const run = await pageApprovesServer();
+    const documents = run.built.documents.filter((d) => d.body.kind !== 'aliases');
+    const answer = await approveDistribute(adminDir, { ...run.payload, documents }, nowSeconds());
+    if (!answer.ok) throw new Error(answer.message);
+    expect(answer.failed).toBe(true);
+    expect(answer.report.failures.map((f) => [f.toUuid, f.kind])).toEqual([[uuidOf('server'), 'aliases']]);
+    expect(answer.text.err).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(answer.machines.find((m) => m.uuid === uuidOf('server'))).toMatchObject({ state: 'failed', code: 'not-stored' });
+  });
+
+  it('Retry delivery covers the aliases document: a relay that fails for it once, then answers, stores it', async () => {
+    await laptopEnrolled();
+    await setAlias();
+    const run = await pageApprovesServer();
+    const failing = {
+      putInboxDocument: async (_to: string, d: SignedDocument) => {
+        if (d.body.kind === 'aliases') throw new RelayError({ status: 500, message: 'boom' });
+      },
+    } as unknown as RelayClient;
+    const first = await approveDistribute(adminDir, run.payload, nowSeconds(), { client: failing });
+    if (!first.ok) throw new Error(first.message);
+    expect(first.failed).toBe(true);
+    expect(first.report.failures.map((f) => f.kind)).toEqual(['aliases']);
+    expect(aliasDocsOf('server')).toHaveLength(0);
+    const retried = await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds());
+    if (!retried.ok) throw new Error(retried.message);
+    expect(retried.failed, retried.text.err).toBe(false);
   });
 });

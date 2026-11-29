@@ -1,0 +1,115 @@
+# Relay as fallback: peers carry documents and addresses
+
+**Status:** PROPOSED (decision 118). Nothing is built. Part 1 is a design ready to review; Part 2 is NOT DECIDED, owner decision required.
+**Idea (user, 2026-11-29):** the relay is used only when the machines already known cannot be reached. If one machine of the network is known and reachable, the network works without the relay.
+
+Builds on: decision 33 (direct machine-to-machine), decision 86 (`deliver-document`), decisions 115-117 (rename, network aliases), revocation catch-up (distribution.md, "Revocation reach"), hard rules 1, 4, 5, 11 (threat-model.md).
+
+## What exists today (facts)
+
+| Topic | Fact |
+|---|---|
+| Direct delivery | The admin machine hands a sealed, admin-signed document to its addressee over the mutual TLS channel; any failure falls back to the relay inbox (distribution.md, "Direct delivery first"; `deliverFrame`, `peerService.ts:839`). Only the ADMIN machine sends, only to the ADDRESSEE. |
+| Revocation catch-up | `hello` / `revocations` frames after the handshake, grow-only merge, 30 exchanges per peer per minute (`revocationFrame`, `peerService.ts:374-431`; `MAX_CATCHUPS_PER_MINUTE` in `revocationSync.ts`). Peers already carry revocations for each other, relay-free. |
+| Offline machine | Gets its documents only from the relay inbox (256 documents, 16 KiB each, 30 days). If the relay or the admin machine is gone, nothing reaches it. |
+| Addresses | Each machine signs its address record (identity key, counter) and publishes it on the relay; peers verify it (T-33). A peer never hands another peer's address. |
+
+## Part 1. Offline delivery and address exchange between peers
+
+### Decision (proposed)
+
+Any trusted, non-revoked peer MAY act as a carrier: it keeps documents it cannot use itself, and hands them to their addressee when it meets it. A carrier gets no authority: it moves bytes that stand on the admin signature and are sealed to the addressee.
+
+### Delivery through a carrier
+
+- New frames after the existing `hello` (same session rules: after the handshake and pair proof, one parse path, strict fields, fixed messages):
+  - `carry-put { document }`: "keep this for `to`". Sent by the admin machine when direct delivery to the addressee failed (in addition to the relay inbox, never instead when a relay is configured), or by a carrier to another carrier.
+  - `carry-pull { for: [uuid] }`: "give me what you hold for these machines" (a machine asks for itself; a carrier meeting a machine hands over what it holds for that machine without being asked, at the end of the hello exchange).
+  - `carry-ack { id, outcome }`: from the addressee, so every carrier of that id can delete it.
+- The addressee applies the document with the shared applier (`createDocumentApplier`, the code of the inbox loop and of `deliver-document`): pinned admin key, `to`, expiry, kind, id, replace-newer rules of decisions 44, 116. Nothing new is trusted.
+- A carrier stores a document only after the same shape and signature checks (admin key, `to` is a trusted non-revoked machine it knows, `expiresAt` not passed, at most 30 days of life). It cannot open `sealed`, so it cannot check the payload: that stays the addressee's job.
+- Same id as the relay copy: the addressee's `inbox-state.json` makes the second arrival `already-installed`, and a re-delivery is harmless (revocations only grow, policies need a higher version).
+
+### What a carrier can and cannot do
+
+| Can | Cannot |
+|---|---|
+| Read who the document is for, its kind, id, dates, size (same metadata as the relay, T-25) | Read the payload (sealed to the addressee, decision 78) |
+| Drop, delay, replay a document; hand it to another carrier | Forge or alter one (admin signature over the body; any bit change fails) |
+| Hold a document past the point where it was replaced | Make it install past `expiresAt` or over a newer version (client-side rules) |
+| Fill its own disk quota with documents for others (bounded below) | Widen a right: no right is created by a carrier (hard rule 4) |
+| Learn which peers it meets and when (it is one end of the channel) | Skip the pinned-key, pair-proof and revocation checks of the channel |
+
+### What is bounded (all proposed values, to confirm)
+
+| Bound | Value | Why |
+|---|---|---|
+| Documents per addressee | 32 | one inbox of a few machines never needs more; relay holds 256 |
+| Documents held in total | 256, 4 MiB | a laptop is not a mailbox (P-4) |
+| Size of one document | 16 KiB (the relay cap) | a document that fits the relay fits a carrier |
+| Life | `expiresAt`, at most 30 days from `storedAt` | same as the relay |
+| Addressees | only machines in the carrier's own directory (trusted, not revoked) | no storage for unknown uuids; a revoked addressee's documents are deleted |
+| Replace-newer | per (addressee, kind) keep the highest `issuedAt` for `policy`, `revocation`, `aliases`, `self-registration`; `peer` documents cannot be matched to a subject (sealed): keep by count, oldest `issuedAt` evicted first | a carrier sees only the envelope; revocation lists already carry the whole set |
+| `carry-put` rate | 30 per peer per minute, audited once per minute when hit (same shape as `MAX_DELIVERS_PER_MINUTE`) | flood guard, T-34 |
+| Handover | at most 32 documents per `carry-pull`, one pull and one handover per session | no loop between two carriers |
+| Drop on proof | carrier deletes a document when the addressee acks it (or any peer proves the id was installed) or when it expires | storage does not grow with time |
+
+### Address hints between peers
+
+- A peer may hand over the address records it holds for other machines (existing signed record format, `addressRecord.ts`): the receiver verifies signature and counter exactly as for a relay record (T-33), keeps the highest counter, and tries the addresses in the usual order. This is strictly better than an unsigned hint and needs no new trust.
+- Unsigned hints (`host:port` only, from a peer that holds no signed record, e.g. an address it just connected from) are accepted too, because connections are mutual TLS with pinned keys: a wrong address can only fail or slow the call, never reach the wrong machine. Rules: tried only after every signed address failed, at most 2 per attempt and 8 kept per machine, 7-day life, never replace a signed record, the destination rules of T-33 apply (no loopback, unspecified, link-local), and the result of each try is printed.
+- Residual: a hostile peer (stolen identity key) can aim the caller's ClientHello and client certificate at an address of its choice (T-33 limit 2) and make the caller probe a third host. Bounded by the 2-per-attempt cap and the 3 s timeout; accepted only if the user agrees (open question 1 below).
+
+### Residual risks
+
+| Risk | Handling |
+|---|---|
+| A carrier holds a stale document for 30 days | Client-side version rules make it harmless; it can delay convergence only |
+| Convergence needs a meeting: two machines never online together with a carrier still wait for the relay | Stated, not hidden: `machine status` names documents held for others and for how long |
+| Metadata: a carrier learns who is addressed and when | Same disclosure as the relay inbox (T-25), now to the user's own machines |
+| A stolen identity key becomes a carrier (it can store and drop) | A revoked machine's sessions are closed and its documents deleted; a thief of a live machine can only delay |
+| Disk quota abuse | Bounds above; storage is separate from `inbox-state.json` and never touches policy or identity files |
+| Hard rule 1 (parser surface) | New frames parsed only after the full handshake, fixed fields, no allocation proportional to input beyond the 16 KiB cap; a new threat row (T-76, to write with the code) |
+| Old builds | `unknown-message`, the sender falls back to the relay inbox (as decision 86) |
+
+### Test plan (TDD, P-7)
+
+- machine-core, pure: shape and signature check of a carried document; replace-newer per (addressee, kind); every bound (count, size, total, expiry, unknown addressee, revoked addressee); unsigned hint rules; a carried document opens only for its addressee.
+- Negative: altered body, wrong admin key, `to` not this addressee, expired, version 1 plaintext envelope, id not canonical, duplicate id with other bytes, flood past the rate limit, oversized frame, `carry-pull` before `hello`.
+- Two real in-process daemons plus a third as carrier: A signs, B offline, A hands to carrier C, B connects to C and installs; B acks and C deletes; the relay copy then arrives as `already-installed`.
+- Same, with no relay configured (the relay-free path), and with a relay that lies (drops the inbox): convergence still happens.
+- Revocation: a carried revocation installs, closes sessions, and a carrier deletes documents for the revoked addressee.
+- Audit: each `carry-put`, hand-over, drop and refusal writes one line, never a payload.
+- `npm run test:relay` unchanged: the relay path must still pass with the carrier code present.
+
+### What the relay still does
+
+| Task | Why a peer cannot take it over |
+|---|---|
+| Enrollment of a NEW machine (candidacy, approval, 25-digit code, device login, token) | Part 2: no trust anchor exists on the new machine yet |
+| First address of a machine nobody knows yet, and address changes when no peer is reachable | A hint needs one reachable peer to start from |
+| Presence and heartbeats for machines that share no peer | There is no gossip in this design |
+| Inbox for machines that no carrier will meet within 30 days | The relay is always up; carriers are not |
+| Token scopes and the control plane (`machine`, `machine-admin`, full access) | Authorization of the relay itself, not of the network |
+| NAT and distant networks: it only introduces; it still never carries commands (decision 33) | Out of this page; see connectivity.md (S5, S6) |
+
+## Part 2. Enrollment of a new machine through an existing peer, without the relay
+
+**NOT DECIDED, owner decision required.** Not designed here on purpose.
+
+Why it needs its own threat model: today the relay hosts the candidacy, the token gate and the rate limits, and the admin reads candidacies over an authenticated, scoped API. Without it, every peer becomes a pre-trust entry point: an unauthenticated party must be able to reach a peer and post a candidacy BEFORE any key is pinned, which breaks hard rule 1 (nothing parsed before the handshake) and the premise of T-34 (the listener answers nothing to an unknown caller). The existing controls (device-login code, `machine` token, 5 starts per 10 minutes per address, 5 wrong codes deny) are relay code and do not exist on a peer.
+
+### Open questions
+
+| # | Question | Why it matters | Options (what they do) | Recommendation |
+|---|---|---|---|---|
+| 1 | Where does a candidacy enter a peer? | Today the peer listener refuses unknown keys during the TLS handshake; a candidacy needs an unpinned caller | A: a second listener or mode accepting any key, only for candidacies (new unauthenticated surface on every machine). B: the existing listener accepts an unknown key but speaks only `candidacy` (breaks rule 1 and the pinned-key check). C: the candidate is introduced out of band (file, QR, typed code) and connects as a pinned guest | C if anything; A and B widen T-34 for the whole network |
+| 2 | What replaces token and rate limiting? | Today a flood costs the relay, with no peer to harm | A: enrollment window opened by the admin on ONE machine, closed after one candidacy or N minutes. B: single-use secret presented by the candidate. C: no limit (not acceptable). | A plus B: the surface exists only while a human asked for it |
+| 3 | How does the 25-digit security code work without the relay? | The relay today only carries the candidacy; the comparison is human, but the swap detection assumes the admin machine receives the true candidate key | A: unchanged (both ends compute from both keys; the peer is the transport, same as the relay). B: add a secret known to both before the candidacy | A holds because the code covers both keys, but it must be re-examined with the peer in the relay's place (T-05) |
+| 4 | Who may approve: any peer, or only a machine holding the admin key? | A peer without the admin key can only forward; with it (decision 23: every machine has it) any machine can sign | A: only forward to an admin machine, signature there. B: sign where the candidate connects | A: the peer is a courier; the signature stays a human act (P-5) |
+| 5 | Is the candidacy confidentiality needed? | The relay sees host name, address, IP (T-25); a peer would too | Keep as is (candidacies stay unsealed because no key exists yet); or seal to the admin key from the first message | Seal to the admin key where the candidate already holds the public key |
+| 6 | Revocation of a bad enrollment | Today the admin revokes after a code mismatch | Same flow; the question is whether a peer that forwarded the candidacy keeps a trace (audit) | Same flow plus an audit line on the forwarding peer |
+| 7 | Flood and abuse of the enrollment window | A hostile LAN neighbour can queue candidacies | Cap pending candidacies (relay: unknown, to read), expire in minutes, one at a time | Cap of 1 to 3, minutes |
+| 8 | Is it worth it? | The relay is the one always-on component and enrollment is rare | A: keep enrollment on the relay forever (zero new surface). B: build Part 2 | Owner's call: A costs nothing and Part 1 already removes the relay from daily work |
+
+Order: Part 1 does not depend on Part 2. Part 2 starts with a threat model (rows for the new entry point, the window, the introduction secret) and the owner's answer to questions 1 and 8.

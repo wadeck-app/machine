@@ -41,7 +41,8 @@ Routes: `GET /candidacies`, `GET /approve-context/:uuid`, `GET /admin-key`, `POS
 | `pending-with-problems` | no uuid: cannot be approved, can be rejected |
 | `relay-error-503` | no admin token: every relay route answers 503 with the fix; the page shows one alert (cause and `machine admin login`) and no empty text |
 | `relay-unreachable-502` | relay down: 502 |
-| `approve-result-delivered` / `-partial` / `-failed` | planned delivery after an approval: both direct / one in the relay inbox / both failed with the retry command |
+| `approve-result-delivered` / `-partial` / `-failed` | planned delivery after an approval: both direct / one in the relay inbox / both failed with the retry command; no stored network aliases |
+| `approve-result-with-aliases` | as `-delivered`, and the admin machine holds a signed list of network aliases: the approval also seals it, as it is, to mac-m2 (the context carries `aliases`) |
 | `approval-codes-recallable` | mac-m2 approved 4 min ago, its code shown again; a 2 days old reminder; the last two steps read "Not recorded by this page" |
 | `candidate-expired` | posted 20 min ago, expired for 5: cannot be decided |
 

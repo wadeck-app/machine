@@ -7,6 +7,7 @@ import {
   isUuid,
   verifyDocumentEnvelope,
   verifyNoticeRecipients,
+  type SignedAliases,
   type SignedDocument,
   type SignedNoticeRecipients,
   type SignedRegistration,
@@ -20,6 +21,7 @@ import { adminRelayAccess, emptyReport, formatDistribution, type DeliveryContext
 import { NotInitializedError } from './errors.js';
 import { readMachine } from './identity.js';
 import { trustedRegistrations } from './network.js';
+import { readAliasesList } from './aliasesStore.js';
 import { installNoticeRecipients, readNoticeRecipients } from './noticeRecipientsStore.js';
 import type { RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
@@ -58,7 +60,7 @@ const MAX_DOCUMENTS = 256;
 
 interface Expected {
   to: { uuid: string; name: string };
-  kind: 'peer' | 'notice-recipients';
+  kind: 'peer' | 'notice-recipients' | 'aliases';
 }
 
 export async function approveDistribute(
@@ -127,6 +129,14 @@ export async function approveDistribute(
     }
   }
 
+  // The network aliases (decision 116): only the stored admin-signed list is delivered, to the new machine; this machine signs and changes nothing.
+  let aliases: SignedAliases | undefined;
+  try {
+    aliases = readAliasesList(configDir, pin.adminPublicKey);
+  } catch (e) {
+    return fail('aliases-invalid', `${(e as Error).message}. ${retryText}`);
+  }
+
   // What this approval needs, derived HERE from what this machine holds (the page is not trusted for ids).
   const expected = new Map<string, Expected>();
   const peerId = (to: SignedRegistration, about: SignedRegistration): string => documentId(`v2:peer:${to.body.uuid}:${to.body.serial}:${about.body.uuid}:${about.body.serial}`);
@@ -140,6 +150,11 @@ export async function approveDistribute(
     expected.set(keyOf(target.body.uuid, documentId(`v2:notice-recipients:${target.body.uuid}:${list.body.serial}:${list.signature}`)), { to: { uuid: target.body.uuid, name: target.body.name }, kind: 'notice-recipients' });
   }
 
+  const aliasesId = aliases === undefined ? undefined : documentId(`v2:aliases:${subject.body.uuid}:${aliases.body.serial}:${aliases.signature}`);
+  if (aliasesId !== undefined && subject.body.uuid !== self.uuid) {
+    expected.set(keyOf(subject.body.uuid, aliasesId), { to: { uuid: subject.body.uuid, name: subject.body.name }, kind: 'aliases' });
+  }
+
   const received = new Map<string, SignedDocument>();
   for (const raw of documents) {
     const addressee = (raw as { body?: { to?: unknown } } | null)?.body?.to;
@@ -147,6 +162,13 @@ export async function approveDistribute(
     if (!envelope.ok) return fail('bad-document', `a document is refused (${envelope.reason}): ${envelope.message}. Nothing was delivered; reload the page and approve again`);
     const key = keyOf(envelope.body.to, envelope.body.id);
     const wanted = expected.get(key);
+    // The stored list is the only one this machine delivers: another serial or signature means it changed since the page read it.
+    if (wanted === undefined && envelope.kind === 'aliases' && aliasesId !== undefined && envelope.body.to === subject.body.uuid) {
+      return fail(
+        'stale-aliases',
+        `the network aliases changed since the page read them (this machine now holds serial ${aliases?.body.serial}, the page sealed another list): nothing was delivered. The approval stands: run \`${retry}\` to tell the other machines and send the current aliases`,
+      );
+    }
     if (wanted === undefined || wanted.kind !== envelope.kind) {
       return fail(
         'bad-document',
@@ -173,7 +195,7 @@ export async function approveDistribute(
   const report = emptyReport();
   report.machines = others.length;
   // Same order as `distributeMachine`: for each other peer the document about the new machine, then the one about it, then the lists.
-  const missing: Array<{ to: { uuid: string; name: string }; kind: 'peer' | 'notice-recipients' }> = [];
+  const missing: Array<{ to: { uuid: string; name: string }; kind: 'peer' | 'notice-recipients' | 'aliases' }> = [];
   // What is not stored after this run (failed, or not attempted after an abort): kept in memory for `retryDelivery`.
   const remaining: RetainedItem[] = [];
   let go = true;
@@ -183,7 +205,7 @@ export async function approveDistribute(
       missing.push(want);
       continue;
     }
-    const item: RetainedItem = want.kind === 'notice-recipients' ? { to: want.to, kind: 'notice-recipients', document, noticeList: list } : { to: want.to, kind: 'peer', document };
+    const item: RetainedItem = want.kind === 'notice-recipients' ? { to: want.to, kind: 'notice-recipients', document, noticeList: list } : { to: want.to, kind: want.kind, document };
     if (!go) {
       remaining.push(item);
       continue;
@@ -200,7 +222,7 @@ export async function approveDistribute(
       toName: m.to.name,
       kind: m.kind,
       id: undefined,
-      message: `the page did not send the ${m.kind === 'peer' ? 'peer' : 'notice recipients'} document for this machine (it could not be built, or it was dropped): it was not delivered`,
+      message: `the page did not send the ${m.kind === 'peer' ? 'peer' : m.kind === 'aliases' ? 'network aliases' : 'notice recipients'} document for this machine (it could not be built, or it was dropped): it was not delivered`,
     });
   }
   report.failures.push(...notSent);

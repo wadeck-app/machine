@@ -226,6 +226,7 @@ const emptyState = (): CandidaciesState => ({
   candidacies: [],
   approvals: [],
   approvalsProblem: '',
+  aliases: null,
   timelineSteps: AGE_STEPS(),
   distributions: {},
 });
@@ -313,6 +314,18 @@ export async function buildSeeds(): Promise<Record<string, CandidaciesState>> {
   for (const [name, plan] of [['approve-result-delivered', 'delivered'], ['approve-result-partial', 'partial'], ['approve-result-failed', 'failed']] as const) {
     const pending = mac(4 * 60);
     seeds[name] = { ...emptyState(), trusted: [thinkTrusted], candidacies: [pending], distributions: { [UUID.macM2]: distributionAnswer(plan, MACHINE_OF(pending), [thinkPeer]) } };
+  }
+
+  // The admin machine holds network aliases (decision 116): the approval seals them, as they are, to the new machine.
+  {
+    const pending = mac(4 * 60);
+    seeds['approve-result-with-aliases'] = {
+      ...emptyState(),
+      trusted: [thinkTrusted],
+      candidacies: [pending],
+      aliases: buildMachinesAliases()['alias-set'] ?? null,
+      distributions: { [UUID.macM2]: distributionAnswer('delivered', MACHINE_OF(pending), [thinkPeer]) },
+    };
   }
 
   // Approved 4 minutes ago from the page: the relay purged the random, only the kept code can show it again. A second reminder belongs to a machine long gone from the list.

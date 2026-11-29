@@ -26,6 +26,7 @@ import { adminRelayError } from './adminRelay.js';
 import { describeAttempt, describeDirect, type DirectCode, type DirectDelivery } from './directDelivery.js';
 import { NotInitializedError } from './errors.js';
 import { exportMachineInfo, loadNetwork, revocationState, signAndInstallRevocation, trustedRegistrations } from './network.js';
+import { readAliasesList } from './aliasesStore.js';
 import { recordNoticeSent } from './noticeRecipientsSent.js';
 import { signNoticeRecipientsFor } from './noticeRecipientsStore.js';
 import { createRelayClient, RelayError, type RelayClient } from './relayClient.js';
@@ -216,7 +217,7 @@ function peerDocument(sender: Sender, to: SignedRegistration, about: SignedRegis
  * Tell every other trusted peer of this admin about `subjectUuid`, and tell the subject about each of them, with ONE fresh pair
  * secret per pair (derived from the admin key, so a retry seals the same secret). The admin's own pair secrets are never handed on.
  */
-export async function distributeMachine(configDir: string, subjectUuid: string, sender: Sender): Promise<DistributionReport> {
+export async function distributeMachine(configDir: string, subjectUuid: string, sender: Sender, options: { /** Also send the stored network aliases to the subject (decision 116). Default true; a rename passes false (the machine already holds them). */ aliases?: boolean } = {}): Promise<DistributionReport> {
   const report = emptyReport();
   const registrations = trustedRegistrations(configDir, sender.now());
   const subject = registrations.find((r) => r.body.uuid === subjectUuid);
@@ -233,6 +234,9 @@ export async function distributeMachine(configDir: string, subjectUuid: string, 
   }
   if (!report.aborted) {
     await sendNoticeRecipients(sender, report, registrations.map((r) => ({ uuid: r.body.uuid, name: r.body.name })));
+  }
+  if (!report.aborted && options.aliases !== false) {
+    await sendStoredAliases(configDir, sender, report, subject);
   }
   return report;
 }
@@ -264,7 +268,7 @@ function selfRegistrationDocument(sender: Sender, registration: SignedRegistrati
  * Safe to run again: ids and dates come from the registrations.
  */
 export async function distributeRename(configDir: string, subjectUuid: string, sender: Sender): Promise<DistributionReport> {
-  const report = await distributeMachine(configDir, subjectUuid, sender);
+  const report = await distributeMachine(configDir, subjectUuid, sender, { aliases: false });
   // The renamed machine is one more machine reached: without it a rename of a network of two would say "no other peer to inform".
   report.machines += 1;
   if (report.aborted) return report;
@@ -407,34 +411,55 @@ async function sendNoticeRecipients(sender: Sender, report: DistributionReport, 
   await putNoticeRecipients(sender, report, signed, targets);
 }
 
-/** The command that sends the network aliases again (after a failed sending, or to a machine enrolled since). */
+/** The command that sends the network aliases again (after a failed sending). */
 export const RETRY_ALIASES = 'machine admin alias send';
 
 /**
  * The network aliases (decision 116): the signed list sealed to every trusted machine except this admin machine (it holds the file). The id comes from the
  * list (addressee, serial, signature), so sending the same list again is idempotent: the relay answers `id_conflict`, counted as already there.
  */
+function aliasesDocument(sender: Sender, signed: SignedAliases, target: SignedRegistration): SignedDocument {
+  const now = sender.now();
+  return buildDocument(
+    {
+      kind: 'aliases',
+      to: target.body.uuid,
+      id: documentId(`v2:aliases:${target.body.uuid}:${signed.body.serial}:${signed.signature}`),
+      issuedAt: now,
+      expiresAt: now + DOCUMENT_RETENTION_SECONDS,
+      payload: signed as unknown as Json,
+      recipientIdentityPublicKey: target.body.identityPublicKey,
+    },
+    sender.adminPrivateKeyPkcs8,
+  );
+}
+
+/**
+ * Approval and `machine admin distribute <machine>` (decision 116, D-alias-on-approval): the STORED admin-signed list is sealed to `subject` so that a machine
+ * enrolled after an alias was set resolves names like the rest of the network. It signs and changes nothing (hard rule 4); no stored list means nothing to send and
+ * nothing said. The admin machine holds the file itself. A stored list that cannot be read is a failure line naming the file and the fix, never a silent skip.
+ */
+async function sendStoredAliases(configDir: string, sender: Sender, report: DistributionReport, subject: SignedRegistration): Promise<void> {
+  if (sender.adminUuid === subject.body.uuid) return;
+  let signed: SignedAliases | undefined;
+  try {
+    signed = readAliasesList(configDir, readAdminPin(configDir).adminPublicKey);
+  } catch (e) {
+    report.failures.push({ toUuid: subject.body.uuid, toName: subject.body.name, kind: 'aliases', id: undefined, message: `the network aliases could not be sent to "${subject.body.name}": ${(e as Error).message}` });
+    return;
+  }
+  if (signed === undefined) return;
+  const list = signed;
+  await put(sender, report, { uuid: subject.body.uuid, name: subject.body.name }, 'aliases', () => aliasesDocument(sender, list, subject));
+}
+
 export async function distributeAliases(configDir: string, signed: SignedAliases, sender: Sender): Promise<DistributionReport> {
   const report = emptyReport();
   const targets = trustedRegistrations(configDir, sender.now()).filter((r) => r.body.uuid !== sender.adminUuid);
   report.machines = targets.length;
   for (const target of targets) {
     const to = { uuid: target.body.uuid, name: target.body.name };
-    const next = await put(sender, report, to, 'aliases', () => {
-      const now = sender.now();
-      return buildDocument(
-        {
-          kind: 'aliases',
-          to: to.uuid,
-          id: documentId(`v2:aliases:${to.uuid}:${signed.body.serial}:${signed.signature}`),
-          issuedAt: now,
-          expiresAt: now + DOCUMENT_RETENTION_SECONDS,
-          payload: signed as unknown as Json,
-          recipientIdentityPublicKey: target.body.identityPublicKey,
-        },
-        sender.adminPrivateKeyPkcs8,
-      );
-    });
+    const next = await put(sender, report, to, 'aliases', () => aliasesDocument(sender, signed, target));
     if (!next) break;
   }
   return report;

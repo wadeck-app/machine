@@ -49,6 +49,8 @@ const APPROVE_STATUS: Record<string, number> = {
   'bad-notice-recipients': 422,
   'stale-notice-recipients': 409,
   'notice-recipients-invalid': 409,
+  'stale-aliases': 409,
+  'aliases-invalid': 409,
   'not-imported': 409,
   'no-admin-token': 409,
 };

@@ -51,7 +51,7 @@ export type Checks = [
   Is<Same<SignedRegistrationWire, SignedRegistration>>,
   // The context the page consumes (dsl-lib-machine) is what the wire promises, and the wire is not looser except for the opaque list of notice recipients.
   Is<Into<ApproveContext, ApproveContextAnswer>>,
-  Is<Into<Omit<ApproveContextAnswer, 'noticeRecipients'>, Omit<ApproveContext, 'noticeRecipients'>>>,
+  Is<Into<Omit<ApproveContextAnswer, 'noticeRecipients' | 'aliases'>, Omit<ApproveContext, 'noticeRecipients' | 'aliases'>>>,
   Is<Into<DeliveryMachine, DeliveryMachineWire>>,
   Is<Into<PageDeliveryMachine, DeliveryMachineWire>>,
   Is<Into<DeliveryMachineWire, PageDeliveryMachine>>,
