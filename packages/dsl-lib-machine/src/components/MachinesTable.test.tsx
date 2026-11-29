@@ -200,7 +200,7 @@ describe('Revoke', () => {
     expect(within(dialog).getByRole('alert')).toHaveTextContent('No machine took the documents; server did not get the documents.');
     expect(within(dialog).getByRole('listitem')).toHaveTextContent('server: was not told: documents not stored. Use "Retry delivery".');
     expect(within(dialog).queryByText(/relay down/)).toBeNull();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Show details' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
     expect(within(dialog).getByText(/relay down/)).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
     // Said ONCE, in the details only (the raw report holds it between backticks in a pre, the terminal section is the one element).

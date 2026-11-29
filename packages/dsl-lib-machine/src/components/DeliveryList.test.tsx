@@ -80,7 +80,7 @@ describe('Retry delivery and the terminal command (UX review 4, e)', () => {
     expect(document.body.textContent).not.toContain(RETRY);
     // The raw report is folded (UX review 5), then open without the command, and still says what happened.
     expect(screen.queryByText(/relay down/)).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText(/relay down/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Run it in a terminal instead' }));
     expect(screen.getAllByText(RETRY)).toHaveLength(1);
@@ -108,13 +108,13 @@ describe('Retry delivery first, the terminal only when the daemon holds nothing 
 
   it('Details is folded by default, on a failure too: the machine lines and the buttons are what the person reads first', () => {
     render(<DeliveryList machines={[failedMachine]} text={REPORT} retryCommand={RETRY} onRetry={vi.fn(async () => undefined)} />);
-    expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText(/relay down/)).toBeNull();
   });
 
   it('with Retry delivery, the raw report sends the person to Retry first and to the terminal only if Retry says nothing is kept', async () => {
     render(<DeliveryList machines={[failedMachine]} text={REPORT} retryCommand={RETRY} onRetry={vi.fn(async () => undefined)} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     const report = screen.getByText(/relay down/).closest('pre') as HTMLElement;
     expect(report.textContent).toMatch(/Retry delivery/);
     expect(report.textContent).toMatch(/if it says nothing is kept/);
@@ -140,7 +140,7 @@ describe('Retry delivery first, the terminal only when the daemon holds nothing 
   it('without Retry delivery the terminal command is THE way: no mention of a button that is not there', async () => {
     render(<DeliveryList machines={[failedMachine]} text={REPORT} retryCommand={RETRY} />);
     expect(screen.queryByRole('button', { name: 'Retry delivery' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     const report = screen.getByText(/relay down/).closest('pre') as HTMLElement;
     expect(report.textContent).toMatch(/Run the terminal command/);
     expect(report.textContent).not.toMatch(/Retry delivery/);

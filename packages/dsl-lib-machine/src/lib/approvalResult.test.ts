@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dedupeReport, isDeliveryMachine, type DeliveryMachine } from './approvalResult.js';
 
-// The structure the daemon answers for a delivery, and the raw CLI text (shown behind "Show details", without the lines it repeats). What the page SAYS about it is
+// The structure the daemon answers for a delivery, and the raw CLI text (shown behind "Details", without the lines it repeats). What the page SAYS about it is
 // lib/deliveryOutcome.ts.
 
 const machine = (over: Partial<DeliveryMachine> = {}): DeliveryMachine => ({ uuid: 'u', name: 'server', state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do', ...over });

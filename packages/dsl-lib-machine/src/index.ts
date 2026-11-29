@@ -1,6 +1,6 @@
 import { createRegistry } from '@wadeck-app/dsl-renderer';
 import type { ComponentRegistryEntry } from '@wadeck-app/dsl-renderer';
-import { ActivityLogEntry, AdminKeyChipEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, PassphraseSignerEntry, RequestsOverviewEntry, VerticalTimelineEntry } from './generated/entries.js';
+import { ActivityLogEntry, AdminKeyChipEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, PassphraseSignerEntry, RequestsOverviewEntry, ApprovalTimelineEntry } from './generated/entries.js';
 
 export { ActivityLog } from './components/ActivityLog.js'; // run-log
 export type { ActivityLogProps, ActivityPageData, ActivityRowData } from './components/ActivityLog.js'; // run-log
@@ -24,13 +24,13 @@ export { PassphraseSigner } from './components/PassphraseSigner.js';
 export type { PassphraseSignerProps } from './components/PassphraseSigner.js';
 export { RequestsOverview } from './components/RequestsOverview.js';
 export type { RequestsOverviewProps } from './components/RequestsOverview.js';
-export { VerticalTimeline } from './components/VerticalTimeline.js';
-export type { TimelineStatus, TimelineStep, VerticalTimelineProps } from './components/VerticalTimeline.js';
+export { ApprovalTimeline } from './components/ApprovalTimeline.js';
+export type { TimelineStatus, TimelineStep, ApprovalTimelineProps } from './components/ApprovalTimeline.js';
 
 /**
  * The registry entries the library ships. The names are the types the views use, prefixed by the host with the module id
- * (`machine:VerticalTimeline`).
+ * (`machine:ApprovalTimeline`).
  */
 export function createMachineLibEntries(): ComponentRegistryEntry[] {
-  return Object.values(createRegistry([ActivityLogEntry, AdminKeyChipEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, PassphraseSignerEntry, RequestsOverviewEntry, VerticalTimelineEntry]));
+  return Object.values(createRegistry([ActivityLogEntry, AdminKeyChipEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, PassphraseSignerEntry, RequestsOverviewEntry, ApprovalTimelineEntry]));
 }

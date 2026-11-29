@@ -1,6 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
-import { ButtonAction, Dialog, FieldReadOnly, FieldSecret, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
-import { DetailsFold } from './DetailsFold.js';
+import { ButtonAction, Collapsible, Dialog, FieldReadOnly, FieldSecret, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { hintHelpText } from '../lib/passphraseHint.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
@@ -180,13 +179,13 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
                 </p>
               )}
               {(folded !== undefined || (needsPassphrase && !unlocked && !askEveryTime)) && (
-                <DetailsFold showLabel="Details" hideLabel="Details">
+                <Collapsible title="Details">
                   <VerticalStack gap="gap-3">
                     {folded}
                     {/* The unlock time is a setting, not a question: it sits in Details (its default, 5 min, is the one of the page chip). */}
                     {needsPassphrase && !unlocked && !askEveryTime && <KeepUnlockedSelect busy={busy} />}
                   </VerticalStack>
-                </DetailsFold>
+                </Collapsible>
               )}
             </>
           ) : (

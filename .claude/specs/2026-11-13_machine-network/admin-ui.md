@@ -15,7 +15,7 @@ The page only UNLOCKS the admin key: it applies no length rule to the passphrase
 | Browser to daemon | impossible for the same reason; the backend calls the machine daemon on 127.0.0.1 (port from `daemon.port.json`, read at each request); auth of that call is ours | app-core-owner |
 | app-core API auth | none: only Host and Origin checks; any local process can call a module route as the user, so a route that spends the token or signs is a risk (keep routes read-only or add our own check) | app-core-owner |
 | WebCrypto | Ed25519, X25519, P-256 work in Chrome 156 on localhost (secure context); PBKDF2, HKDF, AES-GCM everywhere; other browsers not verified; no WASM (CSP has no `wasm-unsafe-eval`) | app-core-owner |
-| Components | no timeline in dsl-view (Stepper is a horizontal wizard); `Tooltip` wraps one element with string content; domain components stay in `dsl-lib-machine`; a generic vertical timeline is built first in `dsl-lib-machine` tagged `@dsl-view-candidate status: incubating` | dsl-owner |
+| Components | no timeline in dsl-view (Stepper is a horizontal wizard); `Tooltip` wraps one element with string content; domain components stay in `dsl-lib-machine`; dsl-ui now has `VerticalTimeline` and `InfoTip` (442); the module keeps `ApprovalTimeline` only for the `skipped` and `unrecorded` steps and backtick commands dsl-ui lacks | dsl-owner |
 | Secrets in components | only in component `useState`/`useRef`; never `$setVar`, `$publishOutput`, `@registryBind formData`, a URL parameter or an Error message | dsl-owner |
 
 ## Decisions (reversible, logged D25 and D26)
@@ -82,7 +82,7 @@ Rule: ok:false only for what the update could cause or what makes the module unu
 |---|---|
 | 1 `machine-webcrypto` | Done (separate work) |
 | 2 Backend routes | Slice 1 done, read-only: `GET /status`, `/machines`, `/candidacies`, `/health` (`packages/app-module-machine`, 53 tests incl. a real app-core server test, local app-core-cli devDependency). Post decision, distribution and the signature check are not started |
-| 3 dsl-lib components | `packages/dsl-lib-machine` (jsdom tests, generated entries, CSS): `VerticalTimeline` (generic, incubating), `PassphraseSigner` (unlock and sign a registration in the page, key in a ref), `FinalCodeDisplay`. Not done: the key file route, wiring the signed result to a backend post, the two components are on no page yet |
+| 3 dsl-lib components | `packages/dsl-lib-machine` (jsdom tests, generated entries, CSS): `ApprovalTimeline` (approval steps incl. `skipped`, `unrecorded`; generic timeline is dsl-ui `VerticalTimeline`), `PassphraseSigner` (unlock and sign a registration in the page, key in a ref), `FinalCodeDisplay`. Not done: the key file route, wiring the signed result to a backend post, the two components are on no page yet |
 | 4 Views and scaffold | Scaffold, `machines.yaml`, `candidacies.yaml` (timeline of the five steps driven by the relay data, no buttons) and a tab count on Candidacies done. Policy, Audit, Unlock pages not started |
 | 5 Publish | Not started |
 

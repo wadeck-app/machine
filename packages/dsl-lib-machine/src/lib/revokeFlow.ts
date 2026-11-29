@@ -64,7 +64,7 @@ export async function loadRevokeContext(api: AllowApi, row: RevokeRow): Promise<
 export interface RevokeDistribution extends DistributionLike {
   /** `delivered`: every peer took its document or the relay inbox holds it. `partial`: the daemon delivered what it could and names the rest. `none`: nobody to tell. */
   status: 'delivered' | 'partial' | 'none';
-  /** The raw report in the words of the CLI (behind "Show details"), without the lines it repeats; for `partial` it names the exact retry command. */
+  /** The raw report in the words of the CLI (behind "Details"), without the lines it repeats; for `partial` it names the exact retry command. */
   text: string;
   /** One entry per peer told (empty when `none`). The revoked machine is never in it: when it could not be removed from the relay its name is `notRemoved`. */
   machines: DeliveryMachine[];

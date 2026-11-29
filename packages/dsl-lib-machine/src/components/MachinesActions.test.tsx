@@ -211,7 +211,7 @@ describe('Rename', () => {
     const dialog = await screen.findByRole('dialog', { name: 'laptop renamed to box' }, { timeout: 20_000 });
     // The raw report is folded (UX review 5): the machine line and the buttons come first.
     expect(within(dialog).queryByText(/relay down/)).toBeNull();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Show details' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
     expect(within(dialog).getByText(/relay down/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Retry delivery' }));
     await waitFor(() => expect(within(dialog).getByText('"laptop" is now "box". server took the documents.')).toBeInTheDocument());
@@ -391,9 +391,9 @@ describe('Rename (UX review 5)', () => {
     await userEvent.type(screen.getByLabelText('Admin passphrase'), PASSPHRASE);
     await userEvent.click(screen.getByRole('button', { name: 'Sign and rename to box' }));
     const dialog = await screen.findByRole('dialog', { name: 'laptop renamed to box' }, { timeout: 20_000 });
-    expect(within(dialog).getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(dialog).getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
     expect(within(dialog).getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Show details' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
     expect(within(dialog).getByText(RENAME_RETRY)).toBeInTheDocument();
     expect(dialog).toHaveTextContent(/the same name twice is how .*machine admin rename.* sends the documents again; nothing is renamed/);
     expect(dialog).toHaveTextContent(/If Retry delivery says the daemon holds nothing to send [(]it restarted[)], run this on this machine, in a terminal/);

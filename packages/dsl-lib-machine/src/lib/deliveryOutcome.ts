@@ -61,14 +61,14 @@ function whatOf(m: DeliveryMachine): string {
   if (m.code === 'unexpected-answer') {
     return `answered in a way this page does not understand${cause === undefined ? '' : ` (${cause})`}`;
   }
-  return `refused the documents (${cause ?? 'the cause is in Show details'})`;
+  return `refused the documents (${cause ?? 'the cause is in Details'})`;
 }
 
 export function describeOutcome(input: OutcomeInput): DeliveryOutcome {
   const { status, machines, said, retry, retryCommand, commandNote, notRemoved } = input;
   const command = retryCommand !== undefined && retryCommand !== '' ? retryCommand : undefined;
   // "use "Retry delivery"" when the page can, else the terminal command (with its note), else the raw report.
-  const retryClause = retry ? 'use "Retry delivery"' : command !== undefined ? `run \`${command}\` in a terminal` : 'see Show details';
+  const retryClause = retry ? 'use "Retry delivery"' : command !== undefined ? `run \`${command}\` in a terminal` : 'see Details';
   const noteTail = !retry && command !== undefined && commandNote !== undefined && commandNote !== '' ? ` ${commandNote}` : '';
   const commandOf = !retry ? command : undefined;
   const line = (machine: string, what: string, fix: string): AttentionLine => (commandOf === undefined ? { machine, what, fix } : { machine, what, fix, command: commandOf });

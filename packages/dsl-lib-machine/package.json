@@ -11,7 +11,6 @@
     "css": "tsx scripts/build-css.ts",
     "entries": "tsx scripts/generate-entries.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "typecheck:candidates": "tsc --noEmit -p tsconfig.candidates.json",
     "test": "vitest run --bail=1"
   },
   "dependencies": {

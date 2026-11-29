@@ -1,9 +1,8 @@
 import React from 'react';
-import { IconButton, Badge } from '@wadeck-app/dsl-ui';
+import { IconButton, Badge, InfoTip } from '@wadeck-app/dsl-ui';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { askRisk, choiceFromAsk } from '../lib/callerAsk.js';
 import { cardStatus, readOnlyVerdict } from '../lib/quickAllow.js';
-import { InfoTip } from './InfoTip.js';
 import type { HeldRequestRow } from './HeldRequests.js';
 
 // The ONE status line of a held card (what is not the command): badges that flag what must be seen before the click, one short grey line, the Details toggle.

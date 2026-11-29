@@ -8,7 +8,7 @@ describe('generated entries', () => {
   const generated = generateEntries();
 
   it('registers the machine components (and not the internal modal, which must never be wired from a view)', () => {
-    for (const name of ['VerticalTimeline', 'PassphraseSigner', 'FinalCodeDisplay', 'AllowRequestsTable']) {
+    for (const name of ['ApprovalTimeline', 'PassphraseSigner', 'FinalCodeDisplay', 'AllowRequestsTable']) {
       expect(generated, `${name} is missing: run "npm run entries --workspace=packages/dsl-lib-machine"`).toContain(`${name}Entry`);
     }
     expect(generated).not.toContain('ConfirmSignModalEntry');

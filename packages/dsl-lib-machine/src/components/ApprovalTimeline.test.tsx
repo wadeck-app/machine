@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { VerticalTimeline, type TimelineStep } from './VerticalTimeline.js';
+import { ApprovalTimeline, type TimelineStep } from './ApprovalTimeline.js';
 
 const STEPS: TimelineStep[] = [
   { id: 'received', title: 'Candidacy received', status: 'done', info: 'Answers: a stranger posting a candidacy.' },
@@ -9,9 +9,9 @@ const STEPS: TimelineStep[] = [
   { id: 'signed', title: 'Passphrase and signature', status: 'todo' },
 ];
 
-describe('VerticalTimeline', () => {
+describe('ApprovalTimeline', () => {
   it('lists every step in order with its title', () => {
-    render(<VerticalTimeline steps={STEPS} />);
+    render(<ApprovalTimeline steps={STEPS} />);
     const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(3);
     expect(items[0]).toHaveTextContent(/^Candidacy received/);
@@ -20,7 +20,7 @@ describe('VerticalTimeline', () => {
   });
 
   it('marks the current step for assistive technology and exposes every status', () => {
-    render(<VerticalTimeline steps={STEPS} />);
+    render(<ApprovalTimeline steps={STEPS} />);
     const items = screen.getAllByRole('listitem');
     expect(items.map(li => li.getAttribute('data-status'))).toEqual(['done', 'current', 'todo']);
     expect(items.map(li => li.getAttribute('aria-current'))).toEqual([null, 'step', null]);
@@ -31,7 +31,7 @@ describe('VerticalTimeline', () => {
   });
 
   it('a step that does not apply is "Not needed": written as such, neither Done nor Current, not marked as the current step', () => {
-    render(<VerticalTimeline steps={[...STEPS, { id: 'code', title: 'Security code compared', status: 'skipped', description: 'No code to compare' }]} />);
+    render(<ApprovalTimeline steps={[...STEPS, { id: 'code', title: 'Security code compared', status: 'skipped', description: 'No code to compare' }]} />);
     const item = screen.getAllByRole('listitem')[3]!;
     expect(item.getAttribute('data-status')).toBe('skipped');
     expect(item.getAttribute('aria-current')).toBeNull();
@@ -41,12 +41,12 @@ describe('VerticalTimeline', () => {
   });
 
   it('shows the description of a step', () => {
-    render(<VerticalTimeline steps={STEPS} />);
+    render(<ApprovalTimeline steps={STEPS} />);
     expect(screen.getByText('Name and address match')).toBeInTheDocument();
   });
 
   it('gives the info text of a step as a tooltip on a named "i" button, and no button for a step without info', () => {
-    render(<VerticalTimeline steps={STEPS} />);
+    render(<ApprovalTimeline steps={STEPS} />);
     const button = screen.getByRole('button', { name: 'About: Details checked' });
     expect(button).toHaveAccessibleDescription('Answers: substitution of the key.');
     expect(screen.getAllByRole('button')).toHaveLength(2);
@@ -56,7 +56,7 @@ describe('VerticalTimeline', () => {
   });
 
   it('shows a distinct state per step with the semantic tokens of the app, never a palette class or a hex value', () => {
-    const { container } = render(<VerticalTimeline steps={STEPS} />);
+    const { container } = render(<ApprovalTimeline steps={STEPS} />);
     const markers = Array.from(container.querySelectorAll('[data-part="marker"]'));
     expect(markers[0]).toHaveClass('bg-success', 'border-success', 'text-on-solid');
     expect(markers[1]).toHaveClass('border-primary', 'bg-surface', 'text-primary');
@@ -78,7 +78,7 @@ describe('VerticalTimeline', () => {
   });
 
   it('opens the explanation (the tooltip of the design-system icon button) on hover and on keyboard focus, closes it on leave, blur and Escape', async () => {
-    render(<VerticalTimeline steps={STEPS} />);
+    render(<ApprovalTimeline steps={STEPS} />);
     const button = screen.getByRole('button', { name: 'About: Candidacy received' });
     expect(screen.queryByTestId('tooltip-card')).toBeNull();
     await userEvent.hover(button);
@@ -93,26 +93,26 @@ describe('VerticalTimeline', () => {
   });
 
   it('draws the explanation outside the timeline (portaled by the design system), so no ancestor with an overflow clips it', async () => {
-    const { container } = render(<VerticalTimeline steps={STEPS} />);
+    const { container } = render(<ApprovalTimeline steps={STEPS} />);
     await userEvent.tab();
     const card = await screen.findByTestId('tooltip-card');
     expect(container.contains(card)).toBe(false);
   });
 
   it('refuses an empty list loudly instead of rendering nothing', () => {
-    render(<VerticalTimeline steps={[]} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('VerticalTimeline: no step given');
+    render(<ApprovalTimeline steps={[]} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('ApprovalTimeline: no step given');
   });
 
   it('refuses two steps with the same id, naming it', () => {
-    render(<VerticalTimeline steps={[STEPS[0]!, { ...STEPS[1]!, id: 'received' }]} />);
+    render(<ApprovalTimeline steps={[STEPS[0]!, { ...STEPS[1]!, id: 'received' }]} />);
     expect(screen.getByRole('alert')).toHaveTextContent('duplicate step id "received"');
   });
 });
 
-describe('VerticalTimeline, a step this page cannot know', () => {
+describe('ApprovalTimeline, a step this page cannot know', () => {
   it('"unrecorded" is written as "Not recorded by this page": neither To do nor Done, not the current step', () => {
-    render(<VerticalTimeline steps={[{ id: 'a', title: 'Candidacy received', status: 'done' }, { id: 'd', title: 'Documents distributed', status: 'unrecorded' }]} />);
+    render(<ApprovalTimeline steps={[{ id: 'a', title: 'Candidacy received', status: 'done' }, { id: 'd', title: 'Documents distributed', status: 'unrecorded' }]} />);
     const item = screen.getByText('Documents distributed').closest('li') as HTMLElement;
     expect(item.getAttribute('data-status')).toBe('unrecorded');
     expect(item.getAttribute('aria-current')).toBeNull();

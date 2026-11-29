@@ -1,7 +1,7 @@
 import React from 'react';
 import { Check, Circle, Minus } from 'lucide-react';
 import { CodeText } from './CommandNotice.js';
-import { InfoTip } from './InfoTip.js';
+import { InfoTip } from '@wadeck-app/dsl-ui';
 
 /**
  * `skipped`: the step does not apply to this approval (shown as "Not needed": neither done nor current).
@@ -20,7 +20,7 @@ export interface TimelineStep {
   info?: string;
 }
 
-export interface VerticalTimelineProps {
+export interface ApprovalTimelineProps {
   steps: TimelineStep[];
 }
 
@@ -55,29 +55,28 @@ const ERROR = 'text-sm text-danger-text';
 
 function problem(steps: TimelineStep[]): string | undefined {
   if (!Array.isArray(steps) || steps.length === 0) {
-    return 'VerticalTimeline: no step given. Pass a non-empty "steps" list (id, title, status).';
+    return 'ApprovalTimeline: no step given. Pass a non-empty "steps" list (id, title, status).';
   }
   const seen = new Set<string>();
   for (const step of steps) {
     if (seen.has(step.id)) {
-      return `VerticalTimeline: duplicate step id "${step.id}". Give every step its own id.`;
+      return `ApprovalTimeline: duplicate step id "${step.id}". Give every step its own id.`;
     }
     seen.add(step.id);
     if (!(step.status in STATUS_LABEL)) {
-      return `VerticalTimeline: step "${step.id}" has status "${String(step.status)}". Use one of: done, current, todo, skipped, unrecorded.`;
+      return `ApprovalTimeline: step "${step.id}" has status "${String(step.status)}". Use one of: done, current, todo, skipped, unrecorded.`;
     }
   }
   return undefined;
 }
 
 /**
- * Vertical timeline, one step per line, an "i" tooltip per step.
+ * Vertical timeline of the approval, one step per line, an "i" tooltip per step. Not the dsl-ui VerticalTimeline: it has no "skipped" or "unrecorded" step and prints a command in backticks as is (see ApprovalTimeline.test.tsx).
  *
- * @dsl-view-candidate status: incubating
  * @registryCategory atomic
  * @registryTags timeline steps progress
  */
-export function VerticalTimeline({ steps }: VerticalTimelineProps) {
+export function ApprovalTimeline({ steps }: ApprovalTimelineProps) {
   const error = problem(steps);
   if (error) {
     return <div role="alert" className={ERROR}>{error}</div>;

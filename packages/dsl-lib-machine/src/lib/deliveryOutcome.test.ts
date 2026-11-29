@@ -68,10 +68,10 @@ describe('describeOutcome: a machine needs attention', () => {
     expect(out.showDetails).toBe(true);
   });
 
-  it('a refusal without the cause (the daemon does not give it yet) sends to "Show details"', () => {
+  it('a refusal without the cause (the daemon does not give it yet) sends to "Details"', () => {
     const out = describeOutcome({ ...base, status: 'delivered', machines: [machine(), refused()] });
     expect(out.attention[0]?.what).toMatch(/refused the documents/);
-    expect(out.attention[0]?.what).toContain('Show details');
+    expect(out.attention[0]?.what).toContain('Details');
   });
 
   it.each(['peer-too-old', 'unexpected-answer'])('%s needs attention, not "waiting"', (code) => {

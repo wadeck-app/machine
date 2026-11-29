@@ -340,7 +340,7 @@ describe('ApproveCandidacyDialog: the approval', () => {
     // The command is in the folded details only, ONCE, with no literal backtick.
     expect(document.body.textContent).not.toContain(RETRY);
     expect(screen.queryByText(/the daemon is not running/)).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText(/the daemon is not running/)).toBeInTheDocument();
     expect(screen.getAllByText(RETRY)).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
@@ -367,7 +367,7 @@ describe('ApproveCandidacyDialog: the approval', () => {
     expect(document.body.textContent).not.toContain(RETRY);
     expect(screen.queryByRole('button', { name: 'Codes match' })).toBeNull();
     expect(screen.queryByText(/relay down/)).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText(/relay down/)).toBeInTheDocument();
     const before = api.sent.length;
     await userEvent.click(screen.getByRole('button', { name: 'Retry delivery' }));
@@ -402,7 +402,7 @@ describe('ApproveCandidacyDialog: the approval', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry delivery' }));
     expect(await screen.findByText(/the daemon holds nothing to retry for this machine/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry delivery' })).toBeEnabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText(RETRY)).toBeInTheDocument();
   }, 60_000);
 

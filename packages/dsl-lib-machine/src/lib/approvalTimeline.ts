@@ -1,4 +1,4 @@
-import type { TimelineStep } from '../components/VerticalTimeline.js';
+import type { TimelineStep } from '../components/ApprovalTimeline.js';
 
 // What the page itself proves while it approves a candidacy, laid over the steps the module computed from the relay data (candidacyTimeline.ts). A step is
 // marked only on a proof this page holds: the passphrase was used for the signature, the relay answered 2xx to the approval, the daemon's delivery report, the

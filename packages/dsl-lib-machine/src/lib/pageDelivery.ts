@@ -8,7 +8,7 @@ import type { DeliveryAnswer } from './deliveryRetry.js';
 export interface PageDistribution extends DistributionLike {
   /** `delivered`: every machine took its document or the relay inbox holds it. `partial`: the daemon delivered what it could and names the rest. `none`: nobody to tell. */
   status: 'delivered' | 'partial' | 'none';
-  /** The raw report in the words of the CLI (behind "Show details"), without the lines it repeats; for `partial` it names the exact retry command. */
+  /** The raw report in the words of the CLI (behind "Details"), without the lines it repeats; for `partial` it names the exact retry command. */
   text: string;
   /** The machines whose documents wait in the relay inbox (no direct connection when sent). */
   waiting: number;

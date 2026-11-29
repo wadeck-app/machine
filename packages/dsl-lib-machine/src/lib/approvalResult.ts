@@ -1,5 +1,5 @@
 // The structure of a delivery of documents as the daemon answers it (`deliveryMachines`, from the same report as the text), never parsed from the text. What the page SAYS
-// about it is lib/deliveryOutcome.ts; the raw CLI text is shown behind "Show details", without the lines it repeats (`dedupeReport`).
+// about it is lib/deliveryOutcome.ts; the raw CLI text is shown behind "Details", without the lines it repeats (`dedupeReport`).
 
 /** The state of one machine after the delivery: it took the documents, the relay holds them for it, or they were not stored. */
 export type DeliveryState = 'delivered' | 'inbox' | 'failed';
@@ -18,7 +18,7 @@ export interface DeliveryMachine {
   cause?: string;
 }
 
-/** The raw report for the folded "Show details": every line once, in order (the CLI repeats a sentence for each machine). */
+/** The raw report for the folded "Details": every line once, in order (the CLI repeats a sentence for each machine). */
 export function dedupeReport(text: string): string {
   const seen = new Set<string>();
   const kept: string[] = [];

@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ButtonAction, FieldSecret, type FieldSecretHandle, Notice, Text } from '@wadeck-app/dsl-ui';
-import { DetailsFold } from './DetailsFold.js';
+import { ButtonAction, Collapsible, FieldSecret, type FieldSecretHandle, Notice, Text } from '@wadeck-app/dsl-ui';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeResolution } from '../lib/lifetimeChoice.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
@@ -114,9 +113,9 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
             {fixedChoice !== undefined && <div className="w-40"><KeepUnlockedSelect busy={busy} /></div>}
           </div>
           {fixedChoice === undefined && (
-            <DetailsFold showLabel="Details" hideLabel="Details">
+            <Collapsible title="Details">
               <div className="w-40"><KeepUnlockedSelect busy={busy} /></div>
-            </DetailsFold>
+            </Collapsible>
           )}
         </>
       )}

@@ -3,11 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { DeliveryMachine } from '../lib/approvalResult.js';
 import { describeOutcome, type OutcomeInput } from '../lib/deliveryOutcome.js';
-import { DetailsFold } from './DetailsFold.js';
 import { OutcomeDialog } from './OutcomeDialog.js';
 
 // The shared result dialog (admin-ui.md, "Result and progress UX", UX review 7): ONE sentence, coloured only when something needs attention; a plain list of the machines
-// that need attention; [Close] and the primary [Retry delivery] when the page can retry; the raw report behind "Show details", only when the list has a line.
+// that need attention; [Close] and the primary [Retry delivery] when the page can retry; the raw report behind "Details", only when the list has a line.
 
 const RETRY = 'machine admin distribute 22222222-2222-4222-8222-222222222222';
 const m = (over: Partial<DeliveryMachine>): DeliveryMachine => ({ uuid: 'u', name: 'server', state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do', ...over });
@@ -77,13 +76,13 @@ describe('a machine that needs attention', () => {
     expect(screen.getByRole('dialog').textContent).not.toMatch(/waiting|offline/i);
   });
 
-  it('a refusal without the cause says where to read it, and Show details has the raw report', async () => {
+  it('a refusal without the cause says where to read it, and Details has the raw report', async () => {
     show({ machines: [m({}), refused()] });
-    expect(screen.getByRole('listitem')).toHaveTextContent('refused the documents (the cause is in Show details)');
+    expect(screen.getByRole('listitem')).toHaveTextContent('refused the documents (the cause is in Details)');
     expect(screen.queryByText(/relay down/)).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText(/relay down/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('nothing delivered: ONE danger Notice, still one coloured element', () => {
@@ -155,20 +154,10 @@ describe('Retry delivery', () => {
   it('the terminal command is in the details only (folded), with Copy command, once', async () => {
     show(retryable, { onRetry: vi.fn(async () => undefined), commandNote: 'The same name twice is the CLI form.' });
     expect(document.body.textContent).not.toContain(RETRY);
-    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText(RETRY)).toBeInTheDocument();
     expect(screen.getByText(/same name twice is the CLI form/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
   });
 });
 
-describe('DetailsFold', () => {
-  it('says what a click does: Show details, then Hide details', async () => {
-    render(<DetailsFold>the report</DetailsFold>);
-    expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('the report')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
-    expect(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('the report')).toBeInTheDocument();
-  });
-});

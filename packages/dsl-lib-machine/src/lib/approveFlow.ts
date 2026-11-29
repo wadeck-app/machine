@@ -134,7 +134,7 @@ export async function checkApprovable(row: ApproveRow, context: ApproveContext):
 export interface ApproveDistribution extends DistributionLike {
   /** `delivered`: every machine took its document or the relay inbox holds it for it. `partial`: the daemon delivered what it could and names the rest. `failed`: the daemon could not be asked. `none`: nobody to inform. */
   status: 'delivered' | 'partial' | 'failed' | 'none';
-  /** The raw report in the words of the CLI (behind "Show details"), without the lines it repeats; for `partial` and `failed` it names the exact retry command. */
+  /** The raw report in the words of the CLI (behind "Details"), without the lines it repeats; for `partial` and `failed` it names the exact retry command. */
   text: string;
   /** One entry per machine told: state, cause code, one short reason, one next action (empty when `none` or `failed`). */
   machines: DeliveryMachine[];

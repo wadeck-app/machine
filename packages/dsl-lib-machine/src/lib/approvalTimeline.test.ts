@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { overlayApproval, type ApprovalProgress } from './approvalTimeline.js';
-import type { TimelineStep } from '../components/VerticalTimeline.js';
+import type { TimelineStep } from '../components/ApprovalTimeline.js';
 
 // The timeline of the Candidacies page is computed by the module from what the relay proves; while this page approves a candidacy it adds only what the page itself
 // proves (admin-ui.md, "Approve from the page"): the passphrase was used, the relay accepted the approval, the delivery report, the person's answer on the codes.

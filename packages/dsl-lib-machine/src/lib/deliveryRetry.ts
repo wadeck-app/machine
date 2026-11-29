@@ -34,7 +34,7 @@ export function readDeliveryAnswer(answer: unknown): DeliveryAnswer | undefined 
 export async function postDeliveryRetry(api: AllowApi, uuid: string): Promise<DeliveryAnswer> {
   const answer = readDeliveryAnswer(await api.post('/delivery-retry', { uuid }));
   if (answer === undefined) {
-    throw new Error('the module backend sent an unexpected answer for the new delivery: the page and the module are not the same version: update the machine module (`app-core-cli update`), reload the page, or run the terminal command shown in "Show details"');
+    throw new Error('the module backend sent an unexpected answer for the new delivery: the page and the module are not the same version: update the machine module (`app-core-cli update`), reload the page, or run the terminal command shown in "Details"');
   }
   return answer;
 }

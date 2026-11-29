@@ -1,13 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { ButtonAction, Dialog, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Collapsible, Dialog, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { DeliveryOutcome } from '../lib/deliveryOutcome.js';
 import { MONO_STYLE } from '../lib/styleTokens.js';
 import { CodeText } from './CommandNotice.js';
-import { DetailsFold } from './DetailsFold.js';
 
 // The ONE result dialog of the actions that sign and send documents (approve, revoke, rename, network aliases; admin-ui.md, "Result and progress UX"): the title says the
 // outcome, ONE sentence says what happened (coloured only when something needs attention), a plain list names ONLY the machines that need attention, and the footer is
-// [Close] and, when the page can send the documents again, the primary [Retry delivery]. The raw report is behind "Show details", only when the list has a line (it holds
+// [Close] and, when the page can send the documents again, the primary [Retry delivery]. The raw report is behind "Details", only when the list has a line (it holds
 // the causes). Nothing is signed here: no passphrase.
 
 export interface OutcomeDialogProps {
@@ -15,7 +14,7 @@ export interface OutcomeDialogProps {
   title: string;
   /** What the delivery says: lib/deliveryOutcome.ts. */
   outcome: DeliveryOutcome;
-  /** The raw report of the CLI (without its repeated lines): shown behind "Show details" when `outcome.showDetails`. */
+  /** The raw report of the CLI (without its repeated lines): shown behind "Details" when `outcome.showDetails`. */
   text: string;
   /** The terminal command that sends the documents again (it asks the admin passphrase). */
   retryCommand?: string;
@@ -108,7 +107,7 @@ export function OutcomeDialog({ title, outcome, text, retryCommand, commandNote,
         {copyNote !== undefined && <Text tone={copyNote.ok ? 'success' : 'danger'} size="sm" text={copyNote.text} />}
         {children}
         {outcome.showDetails && (
-          <DetailsFold>
+          <Collapsible title="Details">
             <VerticalStack gap="gap-2">
               <pre style={MONO_STYLE} className="m-0 whitespace-pre-wrap break-words text-xs">{text}</pre>
               {onRetry !== undefined && command !== undefined && (
@@ -129,7 +128,7 @@ export function OutcomeDialog({ title, outcome, text, retryCommand, commandNote,
                 </VerticalStack>
               )}
             </VerticalStack>
-          </DetailsFold>
+          </Collapsible>
         )}
       </VerticalStack>
     </Dialog>

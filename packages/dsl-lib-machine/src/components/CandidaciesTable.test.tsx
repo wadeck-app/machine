@@ -10,7 +10,7 @@ import {
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TimelineStep } from './VerticalTimeline.js';
+import type { TimelineStep } from './ApprovalTimeline.js';
 import { CandidaciesTable, type CandidacyTableRow } from './CandidaciesTable.js';
 
 // The Candidacies page as a user drives it: the table with Approve and Reject on each pending row, the dialog of the approval, the timeline that advances only on what

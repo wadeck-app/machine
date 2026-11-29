@@ -3,7 +3,6 @@ import { Badge, ButtonAction, Collapsible, HorizontalStack, Notice, Text, Vertic
 import type { DeliveryMachine, DeliveryState } from '../lib/approvalResult.js';
 import { MONO_STYLE } from '../lib/styleTokens.js';
 import { CodeText } from './CommandNotice.js';
-import { DetailsFold } from './DetailsFold.js';
 
 // What a dialog shows of a delivery of documents (admin-ui.md, "Result and progress UX"): one short line per machine (state, one reason, one next action), "Retry delivery"
 // when the delivery can be sent again without the passphrase, the raw report of the CLI folded in "Details", and the terminal command folded as the last resort (with
@@ -127,9 +126,9 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
         </HorizontalStack>
       )}
       {problem !== undefined && <Notice variant="danger" label={problem} />}
-      <DetailsFold>
+      <Collapsible title="Details">
         <pre style={MONO_STYLE} className="m-0 whitespace-pre-wrap break-words text-xs">{withoutCommand(text, retryCommand, onRetry === undefined ? SAID_BELOW : SAID_BELOW_WITH_RETRY)}</pre>
-      </DetailsFold>
+      </Collapsible>
       {retryCommand !== undefined && retryCommand !== '' && (
         <Collapsible title="Run it in a terminal instead">
           <VerticalStack gap="gap-2">
