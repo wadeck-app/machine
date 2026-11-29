@@ -27,6 +27,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 - Every trusted peer stores every admin-signed document it sees, whatever the addressee (within the bounds below), and offers it to anyone it meets. Not only the admin machine, not only after a failed direct delivery.
 - Only the addressee knows what it installed (its `inbox-state.json`). A carrier's knowledge of that is a hint that saves bandwidth, never a decision.
 - Arrival order is not guaranteed and must not matter: the final state of an addressee is the same for every order of arrival (policy version, revocations grow only and win, aliases and self-registration by serial, `peer` documents idempotent by id). A property test shuffles the arrivals.
+- Introduction is a role, not a place (user, 2026-11-29): today the relay introduces machines (their addresses, their inbox), but any machine of the network can play that role for two machines it knows. An introducer hands each side the other's signed address record (D's record is signed by D's identity key and counter, T-33) together with the carried `peer` document (registration + per-pair secret, sealed). The relay is one introducer among others, the only one that is always up.
 - Approval can happen on any machine that holds the admin key (decision 23): that machine is the origin of the documents of that approval and nothing else makes it special afterwards.
 
 ### Convergence by inventory exchange (replaces "carry-pull for these machines")
