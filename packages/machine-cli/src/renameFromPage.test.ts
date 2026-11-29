@@ -185,6 +185,14 @@ describe('renameContext: what the page needs before it asks the passphrase', () 
 });
 
 describe('renameApply: verify what the page signed, install it here, tell the machines like machine admin rename', () => {
+  it('L4: a peer whose trust was revoked is named in the result lines as not told', async () => {
+    expect((await cli(adminDir, ['admin', 'revoke', 'server'], pass, { ask: yes })).code).toBe(0);
+    baseline = inboxPuts().length;
+    const run = await pageRenames('laptop', 'mac-m2');
+    const answer = applied(await renameApply(adminDir, run.payload, nowSeconds()));
+    expect(answer.text.out + answer.text.err).toMatch(/not told: server [(]revoked[)]/);
+  });
+
   it('installs the registration (new name, serial + 1, same pair secret), delivers peer documents, lists and the self-registration', async () => {
     const run = await pageRenames('laptop', 'mac-m2');
     const pairBefore = loadNetwork(adminDir, nowSeconds()).directory.find(uuidOf('laptop'))?.pairSecret.toString('base64url');

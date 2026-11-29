@@ -609,6 +609,36 @@ export function registeredSerial(configDir: string, uuid: string): number | unde
   return highest;
 }
 
+export interface UntoldPeer {
+  uuid: string;
+  name: string;
+  /** Why the directory leaves this machine out: it is never handed a document. */
+  cause: 'revoked' | 'registration expired' | 'registration not trusted';
+}
+
+/**
+ * The machines this one holds a registration for but does NOT trust right now (revoked, or registration expired, or another key than the one registered): a
+ * distribution built from `trustedRegistrations` leaves them out, so a report that names only who was told would hide them. Sorted by name.
+ */
+export function untoldPeers(configDir: string, now: number): UntoldPeer[] {
+  const self = readMachine(configDir);
+  const trusted = new Set(trustedRegistrations(configDir, now).map((r) => r.body.uuid));
+  const revocations = readRevocations(configDir);
+  const best = new Map<string, RegistrationBody>();
+  for (const p of readPeers(configDir)) {
+    const body = (p.registration as { body?: RegistrationBody } | undefined)?.body;
+    if (!body || body.uuid === self.uuid || trusted.has(body.uuid)) continue;
+    const held = best.get(body.uuid);
+    if (held === undefined || body.serial > held.serial) best.set(body.uuid, body);
+  }
+  const untold: UntoldPeer[] = [];
+  for (const body of best.values()) {
+    const revoked = revocations.some((r) => r.uuid === body.uuid && r.serial >= body.serial);
+    untold.push({ uuid: body.uuid, name: body.name, cause: revoked ? 'revoked' : body.validTo < now ? 'registration expired' : 'registration not trusted' });
+  }
+  return untold.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
 /**
  * The registrations of the peers this machine trusts right now (admin-signed, current, unrevoked, newest serial per machine):
  * what the admin distributes to the other peers. A registration that the directory left out is never handed on.

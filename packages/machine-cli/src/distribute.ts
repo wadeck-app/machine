@@ -25,7 +25,7 @@ import { adminKeyFile, readAdminPin } from './admin.js';
 import { adminRelayError } from './adminRelay.js';
 import { describeAttempt, describeDirect, type DirectCode, type DirectDelivery } from './directDelivery.js';
 import { NotInitializedError } from './errors.js';
-import { exportMachineInfo, loadNetwork, revocationState, signAndInstallRevocation, trustedRegistrations } from './network.js';
+import { exportMachineInfo, loadNetwork, revocationState, signAndInstallRevocation, trustedRegistrations, untoldPeers } from './network.js';
 import { readAliasesList } from './aliasesStore.js';
 import { recordNoticeSent } from './noticeRecipientsSent.js';
 import { signNoticeRecipientsFor } from './noticeRecipientsStore.js';
@@ -101,6 +101,14 @@ const clientConfigDir = new WeakMap<RelayClient, string>();
 export interface Recipient {
   uuid: string;
   name: string;
+}
+
+/** A rename tells only the machines this one trusts: the others are named in the report (warning), never silently skipped. */
+export function noteUntoldPeers(configDir: string, now: number, report: DistributionReport): void {
+  const untold = untoldPeers(configDir, now);
+  if (untold.length === 0) return;
+  const names = untold.map((p) => `${p.name} (${p.cause})`).join(', ');
+  (report.warnings ??= []).push(`not told: ${names}: this machine does not trust their registration, so they receive nothing. If one should know the new name, enroll it again (\`machine join\` there, then \`machine admin approve\` here)`);
 }
 
 export const emptyReport = (): DistributionReport => ({ delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 0 });
@@ -269,6 +277,7 @@ function selfRegistrationDocument(sender: Sender, registration: SignedRegistrati
  */
 export async function distributeRename(configDir: string, subjectUuid: string, sender: Sender): Promise<DistributionReport> {
   const report = await distributeMachine(configDir, subjectUuid, sender, { aliases: false });
+  noteUntoldPeers(configDir, sender.now(), report);
   // The renamed machine is one more machine reached: without it a rename of a network of two would say "no other peer to inform".
   report.machines += 1;
   if (report.aborted) return report;
@@ -288,6 +297,7 @@ export async function distributeRename(configDir: string, subjectUuid: string, s
  */
 export async function distributeSelfRename(configDir: string, renamed: SignedRegistration, sender: Sender): Promise<DistributionReport> {
   const report = emptyReport();
+  noteUntoldPeers(configDir, sender.now(), report);
   const directory = loadNetwork(configDir, sender.now()).directory;
   const peers = trustedRegistrations(configDir, sender.now());
   report.machines = peers.length;

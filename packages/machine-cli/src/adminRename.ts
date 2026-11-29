@@ -3,7 +3,7 @@ import { readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { adminMachineIdentity, adminMachineUuid, adminRelayAccess, distributeRename, distributeSelfRename, formatDistribution, requireAdminKeyFile, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
-import { expiryText } from './humanTime.js';
+import { clockText, expiryText } from './humanTime.js';
 import { readMachine, readNameSerial, readSelfRegistration, setMachineName } from './identity.js';
 import { importPeer, installedRevocations, loadNetwork, registeredSerial, resolveRevokedMachine, trustedRegistrations } from './network.js';
 import { PromptTimeoutError } from './prompt.js';
@@ -11,7 +11,7 @@ import type { RelayClient } from './relayClient.js';
 import { networkAliasMap } from './aliasesStore.js';
 
 // `machine admin rename <machine> <new-name>` (decision 114): the admin re-issues the registration of a machine with the SAME uuid and identity key, the new
-// name, serial + 1 and the SAME expiry, signs it (passphrase asked here, never kept), trusts it on this machine, then sends it through the same distribution as an
+// name, serial + 1 and the SAME expiry (a rename of ANOTHER machine never extends its trust; the admin machine itself is the exception, see `renameThisMachine`), signs it (passphrase asked here, never kept), trusts it on this machine, then sends it through the same distribution as an
 // approval (peer documents to the others, the registration of the others to the machine) plus a `self-registration` document so the machine takes its new name.
 // A failure of the sending never undoes the rename: it is reported with the exact retry, which is the same command with the new name twice.
 // The admin machine itself (decision 120) has its own path, `renameThisMachine`, at the end of this file.
@@ -165,7 +165,8 @@ type Network = ReturnType<typeof loadNetwork>;
 /**
  * `machine admin rename <this machine> <new-name>` (decision 120). The admin machine holds no registration of itself: each peer holds the one issued at its own approval
  * (own serial, own expiry). ONE new registration replaces them all: same uuid and identity key, the new name, `serial` = now, valid SELF_RENAME_VALIDITY_DAYS days from now,
- * signed by the admin key. This machine applies it itself (identity.json: name, serial and the registration, one atomic write: a `self-registration` document sent to
+ * signed by the admin key: unlike the rename of another machine, this one RENEWS the trust of this machine on every peer (the peers' expiries differ and none is kept), so the
+ * prompt says so with the date. This machine applies it itself (identity.json: name, serial and the registration, one atomic write: a `self-registration` document sent to
  * oneself would be pointless), then every peer gets it as a normal `peer` document (direct first, relay inbox as fallback) carrying the pair secret it already shares with
  * this machine, unchanged: no session and no sleeping peer is cut off. A failure of the sending never undoes the rename: same retry command (the new name twice).
  */
@@ -202,6 +203,17 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
     if (!verified.ok) {
       throw new Error(`the registration this machine signed for itself is no longer valid (${verified.reason}: ${verified.message}): rename it again under another name to issue a new one. Nothing was sent`);
     }
+    // The kept registration is sent again only while it is still THE current one: not covered by a revocation installed since, not superseded by a later serial.
+    if (revokedUpTo !== undefined && revokedUpTo >= kept.body.serial) {
+      throw new Error(
+        `the registration this machine signed for itself (serial ${kept.body.serial}) is covered by a revocation of this machine installed here (up to serial ${revokedUpTo}): it is not sent again. Nothing was sent. This machine should never be in the revocation list (revocations.json): find out who signed that list before anything else`,
+      );
+    }
+    if (heldSerial > kept.body.serial) {
+      throw new Error(
+        `the registration this machine signed for itself (serial ${kept.body.serial}) is superseded by a later serial recorded here (${heldSerial}): it is not sent again. Nothing was sent. Rename this machine again under another name to issue and send a current registration`,
+      );
+    }
     signed = kept;
     resent = true;
     o.say(`"${printable(self.name)}" is already named "${printable(newName)}": sending the documents of the rename again (nothing is signed again, safe to repeat).\n`);
@@ -217,13 +229,14 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
         `  uuid          ${self.uuid}`,
         `  serial        ${planned.body.serial} (above every registration of this machine its peers hold)`,
         `  registration  valid ${SELF_RENAME_VALIDITY_DAYS} days, ${expiryText(planned.body.validTo, o.now())}: it replaces every registration its peers hold (each was issued at its own approval, with its own expiry)`,
+        `  trust         This also renews the trust of this machine on every peer until ${clockText(planned.body.validTo, o.now())} (${SELF_RENAME_VALIDITY_DAYS} days from now), whatever each peer held before`,
         '',
         '',
       ].join('\n'),
     );
     let answer: string;
     try {
-      answer = await o.ask(`Rename "${printable(self.name)}" to "${newName}"? [y/N] `);
+      answer = await o.ask(`Rename "${printable(self.name)}" to "${newName}" (this also renews its trust on every peer until ${clockText(planned.body.validTo, o.now())})? [y/N] `);
     } catch (e) {
       if (e instanceof PromptTimeoutError) throw e;
       throw new Error(`no terminal to confirm the rename of "${printable(self.name)}": run \`machine admin rename ${o.reference} ${newName}\` in a terminal window. Nothing was signed`);

@@ -63,7 +63,7 @@ const GROUPS: GroupHelp[] = [
         usage: 'rename <machine> <new-name>',
         text: 'rename a trusted machine without enrolling it again: re-issues its signed registration (same uuid and key, new name, serial + 1, same expiry), tells every machine',
         options: [
-          '<machine>   name, alias, uuid or unique uuid prefix; this machine (the admin machine) too: it signs ONE new registration valid 365 days from now that replaces the one each peer holds, and keeps every pair secret',
+          '<machine>   name, alias, uuid or unique uuid prefix; this machine (the admin machine) too: it signs ONE new registration valid 365 days from now that replaces the one each peer holds (this RENEWS its trust on every peer, the prompt says until when), and keeps every pair secret',
           '<new-name>   lowercase letters, digits and hyphens, at most 32 (a typed name is normalised, and said); refused when another machine has it, when it only differs from one by hyphens, or when it is a network alias of another machine',
           'asks y/N, then the admin passphrase (typed once, never kept); needs the admin relay token to tell the others',
           'when the machine already has that name, the documents of the last rename are sent again (the retry of a failed sending, nothing is signed again)',

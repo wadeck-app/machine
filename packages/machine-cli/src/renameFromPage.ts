@@ -28,7 +28,7 @@ import { networkAliasMap } from './aliasesStore.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
 import type { DirectDelivery } from './directDelivery.js';
 import { deliverItem, keepForRetry, type RetainedItem } from './deliveryRetry.js';
-import { adminRelayAccess, emptyReport, formatDistribution, type DeliveryContext, type DistributionFailure, type DistributionReport } from './distribute.js';
+import { adminRelayAccess, emptyReport, formatDistribution, noteUntoldPeers, type DeliveryContext, type DistributionFailure, type DistributionReport } from './distribute.js';
 import { NotInitializedError } from './errors.js';
 import { readMachine, readNameSerial, setMachineName, type MachineIdentity } from './identity.js';
 import { importPeer, installedRevocations, loadNetwork, registeredSerial, resolveRevokedMachine, trustedRegistrations } from './network.js';
@@ -37,11 +37,11 @@ import type { RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
 
 // Rename from the page, daemon side (admin-ui.md, "Rename from the page"). The BROWSER holds the passphrase and signs (machine-webcrypto `buildRename`): the re-issued
-// registration of the machine (same uuid, same identity key, new name, serial + 1, same expiry) and the documents that carry it. This machine, the one that holds the
+// registration of the machine (same uuid, same identity key, new name, serial + 1, same expiry; for THIS machine, decision 120: a new registration valid 365 days from now, which renews its trust on every peer) and the documents that carry it. This machine, the one that holds the
 // admin key file, only verifies, installs and delivers, like `machine admin rename`. It never receives a passphrase or an unlocked key and signs nothing.
 //
 // Hard rule 4: the only thing installed is a registration signed by the PINNED admin key that is EXACTLY what `buildRenamedRegistration` plans from what this machine
-// holds (re-run here), for a machine this one already trusts: a name change, no right widened, no expiry extended, no key changed.
+// holds (re-run here), for a machine this one already trusts: a name change, no right widened, no key changed, no expiry extended (except THIS machine, whose rename renews its trust on every peer: the dialog says so).
 
 export type Failure = { ok: false; reason: string; message: string };
 const fail = (reason: string, message: string): Failure => ({ ok: false, reason, message });
@@ -387,6 +387,8 @@ async function deliverRename(configDir: string, now: number, options: { client?:
   const self = { uuid: selfUuid };
   const pin = { adminPublicKey: d.adminPublicKey };
   const report = emptyReport();
+  // The machines this one does not trust (registration expired, revoked) get nothing: they are named, never silently skipped.
+  noteUntoldPeers(configDir, now, report);
   // The renamed machine is one more machine reached (as `distributeRename`).
   report.machines = d.reached;
   const told = new Map<string, { uuid: string; name: string }>();

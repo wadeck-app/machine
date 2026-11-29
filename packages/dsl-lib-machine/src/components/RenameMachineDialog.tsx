@@ -1,10 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FieldText, Notice, Text } from '@wadeck-app/dsl-ui';
+import { SELF_RENAME_VALIDITY_DAYS } from '@wadeck-app/machine-webcrypto';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
 import { loadRenameContext, NAME_RULE, previewRename, RETRY_SAME_NAME_NOTE, signAndRename, type RenameContext, type RenameResult, type RenameRow } from '../lib/renameFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { OutcomeDialog } from './OutcomeDialog.js';
+
+/** The sentence that asks consent for the renewal a rename of this machine causes: the date is the local day `nowMs` plus the validity. */
+const renewalSentence = (nowMs: number): string => {
+  const until = new Date(nowMs + SELF_RENAME_VALIDITY_DAYS * 86_400_000);
+  const day = `${until.getFullYear()}-${String(until.getMonth() + 1).padStart(2, '0')}-${String(until.getDate()).padStart(2, '0')}`;
+  return `This also renews the trust of this machine on every peer until ${day} (${SELF_RENAME_VALIDITY_DAYS} days from now), whatever each peer held before.`;
+};
 
 // The confirmation of ONE rename (admin-ui.md, "Rename and aliases from the page"): what `machine admin rename <machine> <new-name>` does, with the admin passphrase and the
 // unlocked key living ONLY in this page. The passphrase is asked at EVERY rename (ConfirmSignModal `askEveryTime`), taken once, and used for one unlock that signs the
@@ -185,7 +193,7 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
         }
       />
       {/* Only for this machine: its peers hold one registration of it each, the rename issues one new one for all of them (decision 120). */}
-      {context?.self !== null && context !== undefined && <Text size="sm" text="The new registration of this machine is valid 365 days from now and replaces the one every peer holds." />}
+      {context?.self !== null && context !== undefined && <Text size="sm" text={renewalSentence(Date.now())} />}
       <FieldText
         ref={nameField}
         label="New name"

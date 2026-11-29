@@ -243,11 +243,15 @@ const noShowMore = (dialog: HTMLElement): void => {
 };
 
 describe('Rename of THIS machine (decision 120)', () => {
-  it('the same one-step dialog: name field, live Will be saved as, passphrase, one primary button; one plain sentence says the new registration lasts 365 days and replaces the ones the peers hold; the post carries no notice list', async () => {
+  it('the same one-step dialog: name field, live Will be saved as, passphrase, one primary button; one plain sentence says the rename renews the trust of this machine on every peer for 365 days; the post carries no notice list', async () => {
     render(<MachinesTable rows={ROWS} />);
     const dialog = await openRename('desktop');
     expect(dialog).toHaveTextContent('Rename desktop?');
-    expect(dialog).toHaveTextContent(/valid 365 days from now and replaces the one every peer holds/);
+    // M2: the renewal is said plainly, with the date, and never called "the same expiry".
+    const until = new Date(Date.now() + 365 * 86_400_000);
+    const day = `${until.getFullYear()}-${String(until.getMonth() + 1).padStart(2, '0')}-${String(until.getDate()).padStart(2, '0')}`;
+    expect(dialog).toHaveTextContent(`This also renews the trust of this machine on every peer until ${day} (365 days from now)`);
+    expect(dialog).not.toHaveTextContent(/same expiry|unchanged|never extends/i);
     noShowMore(dialog);
     await userEvent.type(await screen.findByLabelText('New name'), 'Main');
     expect(dialog).toHaveTextContent('Will be saved as: main (you typed "Main")');

@@ -252,6 +252,16 @@ describe('machine admin rename refuses loudly, before anything is asked or signe
   });
 });
 
+describe('machine admin rename: peers that are not told', () => {
+  it('L4: a peer whose trust was revoked is named as not told, in the report', async () => {
+    expect((await cli(adminDir, ['admin', 'revoke', 'server'], pass, { ask: yes })).code).toBe(0);
+    baseline = relay.requests.length;
+    const r = await rename(['laptop', 'mac-m2']);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out + r.err).toMatch(/not told: server [(]revoked[)]/);
+  });
+});
+
 describe('machine admin rename in the help', () => {
   it('`machine --help` and `machine admin --help` list it with its arguments', async () => {
     const top = await cli(adminDir, ['--help']);

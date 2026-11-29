@@ -152,6 +152,14 @@ describe('renameContext of THE ADMIN MACHINE', () => {
 });
 
 describe('renameApply of THE ADMIN MACHINE: verify what the page signed, apply it here, tell the peers', () => {
+  it('L4: a peer whose trust was revoked is named in the result lines as not told', async () => {
+    expect((await cli(adminDir, ['admin', 'revoke', 'server'], pass, { ask: yes })).code).toBe(0);
+    baseline = inboxPuts().length;
+    const run = await pageRenamesSelf('main');
+    const answer = applied(await renameApply(adminDir, run.payload, nowSeconds()));
+    expect(answer.text.out + answer.text.err).toMatch(/not told: server [(]revoked[)]/);
+  });
+
   it('applies the name to the identity file (name, serial, the registration), keeps every pair secret, delivers ONE peer document per peer and nothing else; calls the hook so the daemon takes the name', async () => {
     const run = await pageRenamesSelf('main');
     const before = { laptop: secretOf('laptop'), server: secretOf('server') };

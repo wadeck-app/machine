@@ -1,13 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { newCandidacyRandom, openPairSecret, signRegistration, verifyInboxDocument } from '@wadeck-app/machine-core';
+import { keyId, newCandidacyRandom, openPairSecret, signRegistration, signRevocation, verifyInboxDocument } from '@wadeck-app/machine-core';
 import { readAdminPin, unlockAdminKey } from './admin.js';
 import { createDocumentApplier } from './documentApply.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
-import { identityFile, readMachine, readNameSerial } from './identity.js';
-import { exportMachineInfo, importPeer, loadNetwork } from './network.js';
+import { identityFile, readMachine, readNameSerial, readSelfRegistration } from './identity.js';
+import { exportMachineInfo, importPeer, installRevocation, loadNetwork } from './network.js';
 import { cli, makeAdmin, ok, type TestAdmin } from './testing.js';
 
 // Decision 120: `machine admin rename` of THIS machine (user order 2026-11-29: every machine is renameable, the one the admin types on included).
@@ -95,6 +95,13 @@ describe('machine admin rename of THIS machine: what the admin sees, signs and k
     expect(r.out).toContain(uuidOf('desktop'));
     expect(r.out).toMatch(/registration\s+valid 365 days/);
     expect(r.out).toMatch(/replaces every registration its peers hold/);
+    // M2: the renewal of the trust is said plainly, with the date, before the y/N, and never called "the same expiry".
+    const until = new Date((nowSeconds() + 365 * 86_400) * 1000);
+    const day = `${until.getFullYear()}-${String(until.getMonth() + 1).padStart(2, '0')}-${String(until.getDate()).padStart(2, '0')}`;
+    expect(r.out).toContain(`This also renews the trust of this machine on every peer until ${day}`);
+    expect(r.out).toContain('365 days from now');
+    expect(r.out).not.toMatch(/same expiry|unchanged|never extends/i);
+    expect(r.asked[0]).toMatch(/renews/);
     expect(r.asked).toHaveLength(1);
     expect(r.asked[0]).toMatch(/Rename "desktop" to "main".*\[y\/N\]/);
     expect(r.passphrases).toBe(1);
@@ -239,5 +246,63 @@ describe('machine admin rename of THIS machine: what is sent', () => {
     expect(r.err).toMatch(/nothing to send/);
     expect(r.passphrases).toBe(0);
     expect(inboxPuts()).toHaveLength(0);
+  });
+});
+
+describe('machine admin rename of THIS machine: retry guards and peers that are not told', () => {
+  const ownRevocation = async (serial: number) => {
+    const key = await unlockAdminKey(adminDir, pass);
+    installRevocation(adminDir, signRevocation({ v: 1, adminKeyId: keyId(key.publicKey), issuedAt: nowSeconds(), entries: [{ uuid: uuidOf('desktop'), serial }] }, key.privateKeyPkcs8));
+  };
+
+  it('M3: a retry never sends again a registration that a revocation installed here covers, and says so with the fix', async () => {
+    expect((await rename(['desktop', 'main'])).code).toBe(0);
+    const kept = readSelfRegistration(adminDir);
+    if (kept === undefined) throw new Error('test: no self registration kept');
+    await ownRevocation(kept.body.serial);
+    baseline = relay.requests.length;
+    const r = await rename(['main', 'main']);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/revocation/);
+    expect(r.err).toMatch(/Nothing was sent/);
+    expect(r.passphrases).toBe(0);
+    expect(inboxPuts()).toHaveLength(0);
+  });
+
+  it('M3: a retry refuses a kept registration that a later recorded serial supersedes', async () => {
+    expect((await rename(['desktop', 'main'])).code).toBe(0);
+    const kept = readSelfRegistration(adminDir);
+    if (kept === undefined) throw new Error('test: no self registration kept');
+    const raw = JSON.parse(readFileSync(identityFile(adminDir), 'utf8')) as Record<string, unknown>;
+    writeFileSync(identityFile(adminDir), `${JSON.stringify({ ...raw, nameSerial: kept.body.serial + 10 }, null, 2)}
+`, { mode: 0o600 });
+    baseline = relay.requests.length;
+    const r = await rename(['main', 'main']);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/later|newer|higher serial/);
+    expect(r.err).toMatch(/Nothing was sent/);
+    expect(r.passphrases).toBe(0);
+    expect(inboxPuts()).toHaveLength(0);
+  });
+
+  it('M3: after a second rename the retry sends the LATEST registration only', async () => {
+    expect((await rename(['desktop', 'main'])).code).toBe(0);
+    expect((await rename(['main', 'primary'])).code).toBe(0);
+    const latest = readNameSerial(adminDir);
+    relay.force(`/api/machines/${uuidOf('server')}/inbox`, 500, { success: false, error: 'store_unavailable', message: 'disk full' }, {}, 'PUT');
+    const failing = await rename(['primary', 'primary']);
+    expect(failing.code).toBe(1);
+    const sent = inboxOf('laptop').map((d) => verified('laptop', d.document)).filter((v) => v.ok && v.kind === 'peer' && v.registration.uuid === uuidOf('desktop'));
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.map((v) => (v.ok && v.kind === 'peer' ? v.registration.serial : -1))).toContain(latest);
+  });
+
+  it('L4: a peer whose trust was revoked is named as not told, in the report', async () => {
+    expect((await cli(adminDir, ['admin', 'revoke', 'server'], pass, { ask: yes })).code).toBe(0);
+    baseline = relay.requests.length;
+    const r = await rename(['desktop', 'main']);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out + r.err).toMatch(/not told: server [(]revoked[)]/);
+    expect(inboxOf('server').some((d) => verified('server', d.document).ok && (verified('server', d.document) as { kind?: string }).kind === 'peer' && (verified('server', d.document) as { registration?: { name?: string } }).registration?.name === 'main')).toBe(false);
   });
 });

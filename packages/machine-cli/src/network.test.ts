@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateSigningKeyPair, keyId, mergeRevocations, revocationDigest, signPolicy, signRegistration, signRevocation, type PolicyBody, type RegistrationBody } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { exportMachineInfo, installPolicy, installRevocation, loadNetwork, readRevocationSeen, recordRevocationSeen, registerMachine, importPeer, revocationState, signAndInstallRevocation } from './network.js';
+import { exportMachineInfo, installPolicy, installRevocation, loadNetwork, readRevocationSeen, recordRevocationSeen, registerMachine, importPeer, revocationState, signAndInstallRevocation, untoldPeers } from './network.js';
 import { adminInit, signPolicyFile, unlockAdminKey } from './admin.js';
 import { initMachine } from './identity.js';
 
@@ -162,6 +162,27 @@ describe('installRevocation', () => {
       const net = loadNetwork(adminDir, NOW);
       expect(net.directory.lookup(b.identity.publicKey)).toBeUndefined();
       expect(net.directory.problems.join('\n')).toMatch(/laptop.*revoked/);
+    } finally {
+      rmSync(adminDir, { recursive: true, force: true });
+      rmSync(peerDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('untoldPeers: the peers a distribution silently leaves out', () => {
+  it('names the machines the directory dropped (registration expired, or revoked) and none that is still trusted', async () => {
+    const { adminDir, peerDir } = twoMachines();
+    try {
+      initMachine(adminDir, 'desktop');
+      const admin = adminInit(adminDir);
+      const b = initMachine(peerDir, 'laptop');
+      const bundle = await registerMachine(adminDir, exportMachineInfo(peerDir), { now: NOW, prompt: async () => admin.passphrase, validForDays: 30 });
+      importPeer(adminDir, bundle, { now: NOW });
+      expect(untoldPeers(adminDir, NOW)).toEqual([]);
+      expect(untoldPeers(adminDir, NOW + 31 * 86_400)).toEqual([{ uuid: b.uuid, name: 'laptop', cause: 'registration expired' }]);
+      const pair = await unlockAdminKey(adminDir, async () => admin.passphrase);
+      installRevocation(adminDir, signRevocation({ v: 1, adminKeyId: keyId(pair.publicKey), issuedAt: NOW, entries: [{ uuid: b.uuid, serial: bundle.registration.body.serial }] }, pair.privateKeyPkcs8));
+      expect(untoldPeers(adminDir, NOW)).toEqual([{ uuid: b.uuid, name: 'laptop', cause: 'revoked' }]);
     } finally {
       rmSync(adminDir, { recursive: true, force: true });
       rmSync(peerDir, { recursive: true, force: true });

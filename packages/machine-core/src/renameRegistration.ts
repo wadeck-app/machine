@@ -120,7 +120,7 @@ export interface RenameSelfInput {
 
 /**
  * The registration body of a rename of THE ADMIN MACHINE (decision 120). It holds no registration of itself: each peer holds the one issued at its own approval
- * (own serial, own expiry), so there is no "same expiry" to keep. ONE registration replaces them all: same uuid and key, new name, `serial` = now (above every
+ * (own serial, own expiry), so there is no expiry to keep: this rename RENEWS the trust of this machine on every peer (callers must say so before asking consent). ONE registration replaces them all: same uuid and key, new name, `serial` = now (above every
  * earlier one, which were all dated by the clock; one above the recorded serial when that is later), valid `SELF_RENAME_VALIDITY_DAYS` days from now. Every other
  * rule is `buildRenamedRegistration`'s, word for word.
  */

@@ -250,7 +250,7 @@ Administration (enrollment through the relay, or by files):
                                      line says how to inform the others
   admin rename <machine> <new-name> rename a trusted machine WITHOUT enrolling it again: shows old -> new name and the uuid,
                                      asks y/N, admin passphrase, signs its registration again (same uuid and key, new name,
-                                     serial + 1, same expiry), trusts it here, then (with the admin relay token) sends it to
+                                     serial + 1, same expiry; for THIS machine a new 365-day one that renews its trust on every peer), trusts it here, then (with the admin relay token) sends it to
                                      every other machine and to the machine itself, which takes its new name. Policies, aliases
                                      and connection settings follow through the uuid; references by the OLD name stop working.
                                      A failed sending exits 1 and prints the retry: the same command with the new name twice
