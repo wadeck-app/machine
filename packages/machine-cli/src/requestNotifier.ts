@@ -69,7 +69,9 @@ export interface RequestNotifierDeps {
 }
 
 export const NOTICE_ACK_TIMEOUT_MS = 3000;
-export const NOTICE_CONNECT_TIMEOUT_MS = 10_000;
+// The whole connection: address lookup (10 s) plus the walk of at most 8 addresses at 3 s each (noticeWiring NOTICE_CONNECT_MS), with a margin. A shorter limit
+// hid the failure of each address behind "timeout: the connection did not answer" (field evidence 2026-11-29).
+export const NOTICE_CONNECT_TIMEOUT_MS = 40_000;
 export const NOTICE_RETRY_MS = 30_000;
 export const NOTICE_MAX_ATTEMPTS = 3;
 export const NOTICE_MAX_PENDING = 16;
