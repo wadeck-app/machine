@@ -135,7 +135,7 @@ If the owner nevertheless picks the DAG, the signed-format change is:
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | May a caller present its admin-signed registration at the handshake (S-1 needs it)? Touches hard rule 1 and T-34: revocation freshness decides it | Decide before promising S-1; otherwise rewrite S-1 so that a trusted holder must return |
+| 1 | ANSWERED by the user 2026-11-29: NO. An intermediary that knows both sides must carry the peer document (decision 22: registration + per-pair secret + address). May a caller present its admin-signed registration at the handshake (S-1 needs it)? Touches hard rule 1 and T-34: revocation freshness decides it | Decide before promising S-1; otherwise rewrite S-1 so that a trusted holder must return |
 | 2 | Remove "replace-newer by `issuedAt`" from the bounds table (F2) | Yes: bound by count per (addressee, kind) only |
 | 3 | Adopt the (serial, id) rank rule for equal serials. Verified for aliases only (`compareAliases` answers `same`); notice-recipients and self-registration are modelled the same way and NOT checked against their real install rules | Yes, a rule change, not a format change; check the two other kinds first |
 | 4 | Two policies with the same base from two partitions: first arrival wins and is reported, or the higher id replaces (contradicts hard rule 4 text) | First arrival + report; the admin signs a merge version |

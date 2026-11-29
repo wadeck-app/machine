@@ -39,7 +39,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 
 | # | Story | Expected end state |
 |---|---|---|
-| S-1 | A, B, C known. C asleep. A and B sleep. C wakes. D enrolls through C, C approves (documents for A, B, D). C sleeps. A wakes, then B wakes; A and B never meet C again | A holds C's documents for A and B, installs its own, hands B's to B. B installs the peer document for D. A, B, D trust each other |
+| S-1 | A, B, C known. C asleep. A and B sleep. C wakes. D enrolls through C, C approves (documents for A, B, D). C sleeps. A wakes, then B wakes; A and B never meet C again | An intermediary that knows both sides is required (user, 2026-11-29): a registration signed by the admin is not enough to talk (decision 22 also needs the per-pair secret, which reaches A only inside the sealed `peer` document, and A has no address for D). So: D can talk to A only AFTER A installed the `peer` document about D, carried by C or by any carrier that met C (B, for instance). Until then A and D cannot connect and nothing is lost. The handshake never accepts an unknown machine (hard rule 1, T-34 untouched) |
 | S-2 | S-1 with B waking BEFORE A (A asleep, C asleep) | B has nothing until it meets A or C; B converges when A wakes. No document is lost, no wrong state in between |
 | S-3 | S-1, then C revokes D while A is asleep, B awake with a stale `peer` document for D | Revocation wins over the older peer document whatever the order (B installs both in any order: revoked) |
 | S-4 | Same document reaches A directly, through B and through the relay inbox | Installed once, the two others are `already-installed`; carriers delete after the signed ack |
