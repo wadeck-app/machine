@@ -4,7 +4,6 @@ import { signDocument } from './signed.js';
 import {
   ALIASES_DOMAIN,
   MAX_ALIASES,
-  aliasConflicts,
   assertAliasesBody,
   canonicalSignedAliases,
   compareAliases,
@@ -176,16 +175,16 @@ describe('planAliasChange', () => {
   });
 });
 
-describe('aliasConflicts', () => {
-  it('lists every alias that a local alias and a network alias point at different machines, none otherwise', () => {
-    expect(aliasConflicts({ box: LAPTOP, same: THINK, mine: THINK }, { box: THINK, same: THINK, other: LAPTOP })).toEqual([{ alias: 'box', local: LAPTOP, network: THINK }]);
-    expect(aliasConflicts({}, { box: THINK })).toEqual([]);
-  });
-});
-
 describe('NETWORK_ALIASES_SUBJECT_UUID (the key under which the daemon keeps the documents of the network aliases for a delivery retry)', () => {
   it('is a lowercase version 4 uuid, so the delivery-retry route accepts it, and is exported by the package', async () => {
     const { NETWORK_ALIASES_SUBJECT_UUID } = await import('./index.js');
     expect(NETWORK_ALIASES_SUBJECT_UUID).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+});
+
+describe('local aliases are removed (2026-11-29, user): every alias is a network alias', () => {
+  it('the package no longer exports a local-versus-network conflict check', async () => {
+    const api = (await import('./index.js')) as Record<string, unknown>;
+    expect(api['aliasConflicts']).toBeUndefined();
   });
 });

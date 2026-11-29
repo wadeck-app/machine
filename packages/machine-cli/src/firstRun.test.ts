@@ -47,7 +47,8 @@ describe('machine name (decision 52)', () => {
     const notes = r.err.split('\n').filter((l) => l.startsWith('[info]'));
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatch(/name "midgard2" .*computer name "Midgard2\.local"/);
-    expect(notes[0]).toMatch(/machine alias set/);
+    expect(notes[0]).toMatch(/machine admin alias set <label> midgard2/);
+    expect(notes[0]).not.toMatch(/machine alias set/);
   });
 
   it('a computer name that is hexadecimal only gets a prefix (it would look like a UUID prefix)', async () => {
@@ -80,20 +81,15 @@ describe('machine name (decision 52)', () => {
     expect(r.err).toMatch(/already initialized as "desktop"/);
   });
 
-  it('a friendly alias set later is shown by list (on this machine and on a peer) and accepted as a reference, whatever its case', async () => {
+  it('there is no local alias: `machine alias set` is refused (exit 2) and nothing is stored, `list` and `resolve` show no alias', async () => {
     await ok(a, ['init', '--name', 'midgard2']);
     const set = await cli(a, ['alias', 'set', 'Home', 'midgard2']);
-    expect(set.code, set.err).toBe(0);
-    expect(set.out).toContain('home ->');
-    expect(set.err).toMatch(/alias stored as "home"/);
+    expect(set.code).toBe(2);
+    expect(set.err).toMatch(/local aliases were removed.*machine admin alias set <alias> <machine>/s);
     const list = await ok(a, ['list']);
-    expect(list.out).toMatch(/midgard2 \([0-9a-f-]{36}\) \[this machine\] aliases: home/);
-    const resolved = await ok(a, ['resolve', 'HOME']);
-    expect(resolved.out).toContain(readMachine(a).uuid);
-    expect(resolved.out).toMatch(/via alias/);
-    expect(JSON.parse((await ok(a, ['list', '--json'])).out)).toMatchObject({ self: { name: 'midgard2', aliases: ['home'] } });
-    const removed = await cli(a, ['alias', 'rm', 'HOME']);
-    expect(removed.code, removed.err).toBe(0);
+    expect(list.out).not.toMatch(/aliases:/);
+    expect((await cli(a, ['resolve', 'HOME'])).code).toBe(3);
+    expect(JSON.parse((await ok(a, ['list', '--json'])).out)).toMatchObject({ self: { name: 'midgard2', aliases: [] } });
   });
 
   describe('join creates the identity by itself', () => {

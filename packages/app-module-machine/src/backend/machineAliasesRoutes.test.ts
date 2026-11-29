@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 describe('GET /aliases-context: what the page needs before it asks the passphrase', () => {
-  const context = { ok: true, adminMachine: { uuid: OTHER_UUID, name: 'desk' }, adminPublicKey: 'p', adminKeyId: 'i', current: null, machines: [], revoked: [], localAliases: {}, recipients: [] };
+  const context = { ok: true, adminMachine: { uuid: OTHER_UUID, name: 'desk' }, adminPublicKey: 'p', adminKeyId: 'i', current: null, machines: [], revoked: [], recipients: [] };
 
   it('is a sensitive route (the app-core PIN) and needs the module header: 403 without it, no daemon call', async () => {
     expect(h.routes().get(CONTEXT)?.options).toEqual({ effect: 'sensitive' });

@@ -39,38 +39,18 @@ describe('the daemon answers the CLI commands over loopback HTTP', () => {
     const machine = initMachine(dataDir, 'desktop');
     await using daemon = await createTestDaemon({ commands: makeCommands(dataDir, '0.0.0-test') });
     const secret = Buffer.from(machine.identity.privateKeyPkcs8).toString('base64url');
-    for (const command of ['status', 'list', 'aliasList'] as const) {
+    for (const command of ['status', 'list'] as const) {
       expect(JSON.stringify(await daemon.client.send(command))).not.toContain(secret);
     }
   });
 });
 
-describe('alias safety', () => {
-  it('refuses an alias equal to the name of ANOTHER machine, which would silently redirect commands', async () => {
-    initMachine(dataDir, 'desktop');
-    const admin = adminInit(dataDir);
-    const peerDir = mkdtempSync(join(tmpdir(), 'machine-daemon-peer-'));
-    try {
-      initMachine(peerDir, 'laptop');
-      const bundle = await registerMachine(dataDir, exportMachineInfo(peerDir), { now: 1_800_000_000, prompt: async () => admin.passphrase, validForDays: 30 });
-      importPeer(dataDir, bundle, { now: 1_800_000_000 });
-    } finally {
-      rmSync(peerDir, { recursive: true, force: true });
-    }
-    const commands = makeCommands(dataDir, 'v', () => 1_800_000_100);
-    const r = commands.aliasSet({ alias: 'laptop', ref: 'desktop' });
-    expect(r).toMatchObject({ ok: false, reason: 'conflict' });
-    expect((r as { message: string }).message).toMatch(/machine named "laptop".*shadow/);
-    // Pointing the alias at the machine that already has the name is harmless.
-    expect(commands.aliasSet({ alias: 'laptop', ref: 'laptop' })).toMatchObject({ ok: true });
-  });
-
+describe('version reading', () => {
   it('does not read the version for commands that do not report it', () => {
     initMachine(dataDir, 'desktop');
     const commands = makeCommands(dataDir, () => {
       throw new Error('version must not be read');
     });
-    expect(() => commands.aliasList()).not.toThrow();
     expect(() => commands.list()).not.toThrow();
     expect(() => commands.status()).toThrow(/version must not be read/);
   });

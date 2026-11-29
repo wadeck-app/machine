@@ -56,7 +56,7 @@ Routes: `GET /candidacies`, `GET /approve-context/:uuid`, `GET /admin-key`, `POS
 
 ## Machines scenarios (`/`)
 
-Routes: `GET /machines`, `GET /revoke-context/:uuid`, `GET /rename-context/:uuid`, `GET /aliases-context`, `GET /admin-key`, `POST /revoke`, `POST /rename`, `POST /aliases`, `POST /delivery-retry`, plus the tab counts of the manifest (`GET /requests`, `GET /candidacies`: a fake `{ count: 0 }`; the Candidacies scenarios answer `GET /requests` the same way), so the shell logs no 404 for "indicator of menu:machine/..." (only the error scenarios fail their own count, on purpose). The Aliases column lists every alias plain (`box, work`: all are network aliases); only a local alias that exists on this machine only is marked (`tc (this machine only)`, a label a local alias shadows is the local one), and an alias shows as soon as it is added.
+Routes: `GET /machines`, `GET /revoke-context/:uuid`, `GET /rename-context/:uuid`, `GET /aliases-context`, `GET /admin-key`, `POST /revoke`, `POST /rename`, `POST /aliases`, `POST /delivery-retry`, plus the tab counts of the manifest (`GET /requests`, `GET /candidacies`: a fake `{ count: 0 }`; the Candidacies scenarios answer `GET /requests` the same way), so the shell logs no 404 for "indicator of menu:machine/..." (only the error scenarios fail their own count, on purpose). The Aliases column lists every alias plain (`box, work`: all are network aliases), and an alias shows as soon as it is added.
 
 | Id | Shows |
 |---|---|
@@ -65,12 +65,12 @@ Routes: `GET /machines`, `GET /revoke-context/:uuid`, `GET /rename-context/:uuid
 | `peer-revoked-earlier` | mac-m2 revoked (serial 3) and absent; revoking thinkcentre has nobody to tell |
 | `revoke-delivered` / `-partial` / `-failed` | planned delivery after revoking mac-m2: direct / relay inbox (no direct connection when sent) / relay refuses, Retry delivery |
 | `relay-unreachable` | relay down: thinkcentre not told AND mac-m2 not removed from the relay |
-| `rename-delivered` | Rename mac-m2: thinkcentre and the renamed machine take the documents directly; refused names to try: `thinkcentre` (taken), `think-centre` (lookalike), `tc` (local alias) |
+| `rename-delivered` | Rename mac-m2: thinkcentre and the renamed machine take the documents directly; refused names to try: `thinkcentre` (taken), `think-centre` (lookalike), `tc` (network alias of thinkcentre) |
 | `rename-partial` | thinkcentre delivered, the renamed machine failed: one warning outcome, one line for the machine that failed, Retry delivery (then the relay inbox) |
 | `rename-failed` | the relay refuses everything: one danger outcome, both machines listed, Show details, Retry delivery |
-| `alias-set` | network list `tc` -> mac-m2 and `work` -> thinkcentre, while the local alias `tc` -> thinkcentre wins here: the Machines table marks it `(this machine only)`; open Aliases on thinkcentre and save `My Box!` (saved as `my-box`) |
+| `alias-set` | network list `tc` -> mac-m2 and `work` -> thinkcentre (shown plain in the Machines table); open Aliases on thinkcentre and save `My Box!` (saved as `my-box`) |
 | `alias-remove` | aliases `box` (mac-m2), `work`: Remove each (own confirmation dialog with the passphrase, own result) |
-| `alias-conflict` | no network alias, local `tc`: `thinkcentre` and `think-centre` refused under the field (Save alias disabled), `tc` for mac-m2 accepted with the local-wins warning |
+| `alias-conflict` | network list `tc` -> thinkcentre: `thinkcentre` and `think-centre` refused under the field (Save alias disabled), `tc` for mac-m2 refused (alias-taken: remove it first) |
 | `alias-partial` | thinkcentre delivered, mac-m2 failed: warning outcome, one line, Retry delivery through the reserved uuid of the aliases |
 
 Revoke removes the peer from the next `GET /machines` and adds it to the held list; revoking it again is a 409.

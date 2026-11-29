@@ -8,7 +8,6 @@ import { importPeer, installedRevocations, loadNetwork, resolveRevokedMachine, t
 import { PromptTimeoutError } from './prompt.js';
 import type { RelayClient } from './relayClient.js';
 import { networkAliasMap } from './aliasesStore.js';
-import { readAliases } from './state.js';
 
 // `machine admin rename <machine> <new-name>` (decision 114): the admin re-issues the registration of a machine with the SAME uuid and identity key, the new
 // name, serial + 1 and the SAME expiry, signs it (passphrase asked here, never kept), trusts it on this machine, then sends it through the same distribution as an
@@ -47,7 +46,7 @@ const printable = (text: string): string => text.replace(/[^\x20-\x7e]/g, '?');
 export async function runRename(configDir: string, o: RenameOptions): Promise<RenameOutcome> {
   requireAdminKeyFile(configDir);
   const network = loadNetwork(configDir, o.now());
-  const aliases = readAliases(configDir);
+  const aliases = networkAliasMap(configDir);
   const self = adminMachineIdentity(configDir);
   const wanted = o.reference.toLowerCase();
   if (self !== null && (wanted === self.uuid || wanted === self.name.toLowerCase())) {
@@ -55,7 +54,7 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
       `"${self.name}" is the admin machine itself: renaming it is not supported by this command yet (its peers would need a renewed registration of the admin machine, which \`machine admin rename\` does not issue). Rename the other machines, or enroll this one again under another name`,
     );
   }
-  const resolved = resolveMachineRef(o.reference, network.directory.machines(), aliases, networkAliasMap(configDir));
+  const resolved = resolveMachineRef(o.reference, network.directory.machines(), aliases);
   if (!resolved.ok) {
     const gone = resolveRevokedMachine(configDir, o.reference, aliases);
     if (gone.ok) {
@@ -96,7 +95,7 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
     o.say('Enter the admin passphrase to sign the documents, Ctrl-C to cancel.\n');
     key = await unlockAdminKey(configDir, o.prompt);
   } else {
-    const planned = buildRenamedRegistration({ uuid: current.body.uuid, current: current.body, newName, machines, aliases, networkAliases: networkAliasMap(configDir), revokedUpTo, now: o.now() });
+    const planned = buildRenamedRegistration({ uuid: current.body.uuid, current: current.body, newName, machines, networkAliases: aliases, revokedUpTo, now: o.now() });
     if (!planned.ok) throw new Error(`${planned.message}. Nothing was signed`);
     o.say(
       [
@@ -121,7 +120,7 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
     o.say('Enter the admin passphrase to sign the new registration, Ctrl-C to cancel.\n');
     key = await unlockAdminKey(configDir, o.prompt);
     // Dated AFTER the passphrase was typed: a slow prompt must not backdate the registration.
-    const body = buildRenamedRegistration({ uuid: current.body.uuid, current: current.body, newName, machines, aliases, networkAliases: networkAliasMap(configDir), revokedUpTo, now: o.now() });
+    const body = buildRenamedRegistration({ uuid: current.body.uuid, current: current.body, newName, machines, networkAliases: aliases, revokedUpTo, now: o.now() });
     if (!body.ok) throw new Error(`${body.message}. Nothing was signed`);
     const replaces: RegistrationBody = body.body;
     const verdict = registrationReplaces(current.body, replaces);
@@ -133,7 +132,7 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
     o.say(
       [
         'What changes and what does not:',
-        `  - policies, local aliases, connection settings and notice recipients refer to the machine by its uuid: they keep working`,
+        `  - policies, network aliases, connection settings and notice recipients refer to the machine by its uuid: they keep working`,
         `  - \`machine run ${printable(current.body.name)}\` and every other reference by the old name stop working: use "${newName}", the uuid or an alias`,
         '  - lines already written in the run log keep the old name; the audit log shows the current name',
         '  - the other machines and the renamed one learn the new name from the documents sent now',

@@ -39,7 +39,6 @@ import { exportMachineInfo, installPolicy, loadNetwork, activePolicyState } from
 import { localPolicyKeyFile, modeFileContent, policyFiles, policyModeFile, readPolicyMode } from './policyMode.js';
 import { PromptTimeoutError } from './prompt.js';
 import { networkAliasMap } from './aliasesStore.js';
-import { readAliases } from './state.js';
 
 // Policy mode `local` (hard rule 4 as amended): this machine manages its own allow list with its OWN policy key, independent of the
 // admin machine. The passphrase is asked every time (nothing is cached), at the hidden prompt only.
@@ -336,7 +335,7 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   let peerUuid: string | undefined;
   if (o.peer !== undefined) {
     const peers = network.directory.machines();
-    const resolved = resolveMachineRef(o.peer, peers, readAliases(configDir), networkAliasMap(configDir));
+    const resolved = resolveMachineRef(o.peer, peers, networkAliasMap(configDir));
     if (!resolved.ok) throw new UnresolvedReferenceError(`${resolved.message} (only a registered peer of this machine can have its own list: \`machine list\`)`);
     peerUuid = resolved.uuid;
   }

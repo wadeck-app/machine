@@ -16,8 +16,6 @@ export interface RenameRegistrationInput {
   newName: string;
   /** Every machine whose name is taken: the trusted peers AND this admin machine, the renamed machine included. */
   machines: readonly MachineEntry[];
-  /** Local aliases: alias (lowercase) to uuid. */
-  aliases: Readonly<Record<string, string>>;
   /** Network aliases (admin-signed, decision 116): alias (lowercase) to uuid. */
   networkAliases?: Readonly<Record<string, string>>;
   /** The highest serial of `uuid` covered by an installed revocation, or undefined. */
@@ -41,7 +39,7 @@ function fail(reason: RenameFailure, message: string): RenameResult {
 /**
  * The registration body of a renamed machine. Validity: `validFrom` is now, `validTo` stays what it was (a rename never extends the trust of a
  * machine; renewing is `machine admin approve`). Refuses, naming the cause and the fix: unknown machine, revoked, expired, invalid name,
- * same name, a name used by another machine, a name that only differs from another by hyphens, a name that is a local alias of another machine.
+ * same name, a name used by another machine, a name that only differs from another by hyphens, a name that is a network alias of another machine.
  */
 export function buildRenamedRegistration(input: RenameRegistrationInput): RenameResult {
   const { current, uuid, newName } = input;
@@ -69,10 +67,6 @@ export function buildRenamedRegistration(input: RenameRegistrationInput): Rename
   const lookalike = others.find((m) => skeleton(m.name) === skeleton(newName));
   if (lookalike !== undefined) {
     return fail('lookalike', `the name "${newName}" differs from "${lookalike.name}" (${short(lookalike.uuid)}) only by hyphens: two machines whose names look alike are easy to mistake for each other. Pick a clearly different name`);
-  }
-  const aliased = Object.prototype.hasOwnProperty.call(input.aliases, newName) ? input.aliases[newName] : undefined;
-  if (aliased !== undefined && aliased.toLowerCase() !== uuid.toLowerCase()) {
-    return fail('alias-conflict', `"${newName}" is a local alias of ${anotherMachine(input.machines, aliased)}, and an alias wins over a name: after the rename, "${newName}" would still mean that other machine here. Remove the alias first (\`machine alias rm ${newName}\`) or pick another name`);
   }
   const networked = input.networkAliases !== undefined && Object.prototype.hasOwnProperty.call(input.networkAliases, newName) ? input.networkAliases[newName] : undefined;
   if (networked !== undefined && networked.toLowerCase() !== uuid.toLowerCase()) {

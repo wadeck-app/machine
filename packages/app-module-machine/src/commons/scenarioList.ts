@@ -169,7 +169,7 @@ const machines: MachinesScenario[] = [
   {
     id: 'rename-delivered',
     label: 'Rename: documents delivered',
-    hint: `Rename mac-m2 (row action): thinkcentre and the renamed machine take the documents directly. Try a refused name first: thinkcentre (taken), think-centre (lookalike), tc (local alias of thinkcentre). ${SIGN}`,
+    hint: `Rename mac-m2 (row action): thinkcentre and the renamed machine take the documents directly. Try a refused name first: thinkcentre (taken), think-centre (lookalike), work (network alias of thinkcentre; tc is its own alias, accepted). ${SIGN}`,
   },
   {
     id: 'rename-partial',
@@ -183,8 +183,8 @@ const machines: MachinesScenario[] = [
   },
   {
     id: 'alias-set',
-    label: 'Aliases: set (a local alias wins)',
-    hint: `Aliases (row action): the network list holds tc for mac-m2 and work for thinkcentre, while this machine has the local alias tc for thinkcentre (the Machines table says it is this machine only). Open Aliases on thinkcentre and add an alias (try My Box!), delivered directly. ${SIGN}`,
+    label: 'Aliases: set',
+    hint: `Aliases (row action): the network list holds tc for mac-m2 and work for thinkcentre, (the Machines table shows them plain). Open Aliases on thinkcentre and add an alias (try My Box!), delivered directly. ${SIGN}`,
   },
   {
     id: 'alias-remove',
@@ -193,8 +193,8 @@ const machines: MachinesScenario[] = [
   },
   {
     id: 'alias-conflict',
-    label: 'Aliases: refusals and a conflict',
-    hint: `Aliases: no network alias yet and the local alias tc (thinkcentre). Open Aliases on mac-m2 and type thinkcentre (refused: a machine name), think-centre (refused: a lookalike), then tc (accepted, with the warning that the local alias wins). ${SIGN}`,
+    label: 'Aliases: refusals and a taken alias',
+    hint: `Aliases: the network list holds tc for mac-m2 and work for thinkcentre. Open Aliases on thinkcentre and type thinkcentre (refused: a machine name), think-centre (refused: a lookalike), then tc (refused: it already points to mac-m2, remove it first). ${SIGN}`,
   },
   {
     id: 'alias-partial',

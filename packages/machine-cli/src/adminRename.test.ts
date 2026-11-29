@@ -119,8 +119,9 @@ describe('machine admin rename: the trust store of the admin machine', () => {
     expect(adminNames()).toEqual(['mac-m2', 'server']);
   });
 
-  it('the old name stops resolving, the new name, the uuid and an alias set before keep working', async () => {
-    await ok(adminDir, ['alias', 'set', 'lap', 'laptop']);
+  it('the old name stops resolving, the new name, the uuid and a network alias set before keep working', async () => {
+    expect((await cli(adminDir, ['admin', 'alias', 'set', 'lap', 'laptop'], pass, { ask: yes })).code).toBe(0);
+    baseline = relay.requests.length;
     await rename(['laptop', 'mac-m2']);
     expect((await cli(adminDir, ['admin', 'distribute', 'laptop'], pass)).code).toBe(3);
     expect((await cli(adminDir, ['admin', 'distribute', 'lap'], pass)).code).toBe(0);
@@ -130,7 +131,7 @@ describe('machine admin rename: the trust store of the admin machine', () => {
 
   it('says precisely what changes and what does not', async () => {
     const r = await rename(['laptop', 'mac-m2']);
-    expect(r.out).toMatch(/policies, local aliases, connection settings and notice recipients refer to the machine by its uuid/);
+    expect(r.out).toMatch(/policies, network aliases, connection settings and notice recipients refer to the machine by its uuid/);
     expect(r.out).toMatch(/`machine run laptop` and every other reference by the old name stop working/);
     expect(r.out).toMatch(/lines already written in the run log keep the old name/);
   });
@@ -245,9 +246,10 @@ describe('machine admin rename refuses loudly, before anything is asked or signe
     expect(r.passphrases).toBe(0);
   });
 
-  it('a name that is a local alias of another machine', async () => {
-    await ok(adminDir, ['alias', 'set', 'big', 'server']);
-    await refused(['laptop', 'big'], 1, /local alias of another machine/);
+  it('a name that is a network alias of another machine', async () => {
+    expect((await cli(adminDir, ['admin', 'alias', 'set', 'big', 'server'], pass, { ask: yes })).code).toBe(0);
+    baseline = relay.requests.length;
+    await refused(['laptop', 'big'], 1, /network alias of another machine .server./);
   });
 });
 

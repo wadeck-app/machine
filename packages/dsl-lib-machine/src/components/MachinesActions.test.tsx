@@ -52,7 +52,6 @@ const renameContext = () => ({
   machine: { uuid: LAPTOP.uuid, name: 'laptop', serial: NOW - 100, keyId: keyId(LAPTOP.identity.publicKey) },
   current: registration(LAPTOP),
   machines: [SELF, { uuid: LAPTOP.uuid, name: 'laptop' }, { uuid: SERVER.uuid, name: 'server' }],
-  aliases: {},
   networkAliases: {},
   revokedUpTo: null,
   others: [registration(SERVER)],
@@ -66,7 +65,6 @@ const aliasesContext = (over: Record<string, unknown> = {}) => ({
   current: listOf([{ alias: 'srv', uuid: SERVER.uuid }]),
   machines: [SELF, { uuid: LAPTOP.uuid, name: 'laptop' }, { uuid: SERVER.uuid, name: 'server' }],
   revoked: [],
-  localAliases: {},
   recipients: [registration(LAPTOP), registration(SERVER)],
   ...over,
 });
@@ -474,20 +472,6 @@ describe('Aliases of a machine (UX review 7)', () => {
     expect(saveButton(dialog)).toBeDisabled();
   });
 
-  it('a local alias that points elsewhere is one short warning, only for the alias being typed, with the command in code', async () => {
-    state.aliasesContext = aliasesContext({ localAliases: { box: SERVER.uuid, srv: LAPTOP.uuid } });
-    render(<MachinesTable rows={ROWS} />);
-    const dialog = await openAliases('laptop');
-    // The standing clash of "srv" does not change what is being signed: not told.
-    await within(dialog).findByLabelText('Alias');
-    expect(dialog).not.toHaveTextContent(/"srv"/);
-    await typeAlias(dialog, 'box');
-    expect(dialog).toHaveTextContent('"box" is also a local alias of server: the local alias wins on this machine.');
-    expect(within(dialog).getByText('machine alias rm box')).toBeInTheDocument();
-    expect(dialog.textContent).not.toContain('`');
-    expect(saveButton(dialog)).toBeEnabled();
-    noShowMore(dialog);
-  });
 
   it('saves in ONE step: alias and passphrase in the same form, one signature, the whole list and the documents are posted, the result is the shared skeleton with Close only', async () => {
     render(<MachinesTable rows={ROWS} onRefresh={vi.fn(async () => undefined)} />);

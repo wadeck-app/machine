@@ -18,7 +18,6 @@ const registrationOf = (name: string): SignedRegistrationWire => {
 const THINKCENTRE: PeerEntry = {
   registration: registrationOf('thinkcentre'),
   keyId: '0123456789abcdef0123456789abcdef',
-  aliases: ['tc'],
   reachableState: 'direct',
   reachable: 'directly reachable',
   receivesNotices: true,
@@ -27,7 +26,6 @@ const THINKCENTRE: PeerEntry = {
 const MAC_M2: PeerEntry = {
   registration: registrationOf('mac-m2'),
   keyId: 'fedcba9876543210fedcba9876543210',
-  aliases: [],
   reachableState: 'unknown',
   reachable: 'not reachable now: documents go through the relay inbox',
   receivesNotices: false,
@@ -43,7 +41,7 @@ const aliasList = (name: 'alias-set' | 'alias-remove'): SignedAliasesWire => str
 const state = (peers: PeerEntry[], plan: DeliveryPlan, revoked: MachinesState['revoked'] = [], networkAliases: SignedAliasesWire | null = null): MachinesState => ({
   admin: { ...admin },
   adminKeyFile: base.adminKeyFile,
-  peers: peers.map((p) => ({ ...p, aliases: [...p.aliases] })),
+  peers: peers.map((p) => ({ ...p })),
   revoked,
   heldVersion: 1_795_800_000,
   plan,
@@ -72,19 +70,20 @@ export function machinesSeed(name: MachinesSeedName): MachinesState {
     case 'relay-unreachable':
       return state([THINKCENTRE, MAC_M2], 'relay-unreachable');
     case 'rename-delivered':
-      return state([THINKCENTRE, MAC_M2], 'delivered');
+      // The network list holds `tc` for mac-m2 and `work` for thinkcentre: renaming mac-m2 to `work` is refused, `tc` is its own alias.
+      return state([THINKCENTRE, MAC_M2], 'delivered', [], aliasList('alias-set'));
     case 'rename-partial':
       return state([THINKCENTRE, MAC_M2], 'mixed');
     case 'rename-failed':
       return state([THINKCENTRE, MAC_M2], 'failed');
-    // The network list holds `tc` for mac-m2 while this machine has the local alias `tc` for thinkcentre: the local one wins here, and the dialog says so.
+    // The network list holds `tc` for mac-m2 and `work` for thinkcentre.
     case 'alias-set':
       return state([THINKCENTRE, MAC_M2], 'delivered', [], aliasList('alias-set'));
     case 'alias-remove':
       return state([THINKCENTRE, MAC_M2], 'delivered', [], aliasList('alias-remove'));
-    // No network alias yet and the local alias `tc` (thinkcentre): adding `tc` for mac-m2 raises the conflict; `thinkcentre` and `think-centre` are refused.
+    // The same network list: setting `tc` for thinkcentre is refused (it already points to mac-m2); `thinkcentre` and `think-centre` are refused (a name, a lookalike).
     case 'alias-conflict':
-      return state([THINKCENTRE, MAC_M2], 'delivered');
+      return state([THINKCENTRE, MAC_M2], 'delivered', [], aliasList('alias-set'));
     case 'alias-partial':
       return state([THINKCENTRE, MAC_M2], 'mixed');
   }

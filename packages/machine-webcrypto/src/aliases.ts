@@ -2,7 +2,7 @@ import type { Json } from './canonical.js';
 import { machineNameProblem, normalizeMachineName } from './reference.js';
 import { signBody } from './signed.js';
 
-// Network aliases (decision 116) as the page signs them: copies of machine-core aliases.ts (shape check, plan of one change, conflicts), message for message;
+// Network aliases (decision 116) as the page signs them: copies of machine-core aliases.ts (shape check, plan of one change), message for message;
 // aliases.test.ts proves the answers equal. An alias is a human-read label, NOT a right.
 
 export const ALIASES_DOMAIN = 'machine/aliases/v1';
@@ -174,22 +174,4 @@ export function planAliasChange(input: AliasChangeInput): AliasChangeResult {
     return fail('too-many', `there are already ${current.length} network aliases, the limit is ${MAX_ALIASES}: remove one first (\`machine admin alias rm <alias>\`)`);
   }
   return { ok: true, alias, entries: [...current, { alias, uuid: change.uuid }].sort(bySort), changed: true, normalized: normalized.changed };
-}
-
-export interface AliasConflict {
-  alias: string;
-  local: string;
-  network: string;
-}
-
-/** The aliases that a local alias and a network alias point at different machines: the local one wins, and the person must be told. */
-export function aliasConflicts(local: Readonly<Record<string, string>>, network: Readonly<Record<string, string>>): AliasConflict[] {
-  const out: AliasConflict[] = [];
-  for (const [alias, uuid] of Object.entries(local)) {
-    const other = Object.prototype.hasOwnProperty.call(network, alias) ? network[alias] : undefined;
-    if (other !== undefined && other.toLowerCase() !== uuid.toLowerCase()) {
-      out.push({ alias, local: uuid, network: other });
-    }
-  }
-  return out;
 }

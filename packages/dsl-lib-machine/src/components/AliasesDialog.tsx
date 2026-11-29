@@ -4,7 +4,6 @@ import { loadAliasesContext, previewAliasChange, signAndChangeAlias, type AliasC
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { NAME_RULE } from '../lib/renameFlow.js';
-import { CommandNotice } from './CommandNotice.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { OutcomeDialog } from './OutcomeDialog.js';
 
@@ -178,7 +177,6 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
   // Something typed that cannot be saved: the reason is under the field and Save is off.
   const problem = preview === undefined ? undefined : !preview.ok ? `${preview.message}.` : !preview.changed ? `"${preview.alias}" already points to ${row.name}: nothing to change.` : undefined;
   const savable = preview?.ok === true && preview.changed;
-  const conflicts = preview?.ok === true && preview.changed ? preview.conflicts : [];
 
   const save = (take: () => string | null): void => {
     if (preview?.ok !== true || !preview.changed) {
@@ -249,10 +247,6 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
           {...(problem === undefined ? {} : { error: problem })}
         />
         {preview?.ok === true && preview.changed && <Text size="sm" text={`Will be saved as: ${preview.alias}${typed === preview.alias ? '' : ` (you typed "${typed}")`}`} />}
-        {/* Only the conflicts of THIS alias (previewAliasChange): the command is monospace under its sentence. */}
-        {conflicts.map((c) => (
-          <CommandNotice key={c.alias} variant="warning" label={`"${c.alias}" is also a local alias of ${nameOf(ctx, c.local)}: the local alias wins on this machine. Remove it with \`machine alias rm ${c.alias}\` to follow the network alias.`} />
-        ))}
       </VerticalStack>
     </ConfirmSignModal>
   );

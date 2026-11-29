@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
-import { cli, fakeTiming, ok, openDocumentFor } from './testing.js';
+import { cli, fakeTiming, ok, openDocumentFor, storeNetworkAlias } from './testing.js';
 
 // `machine admin allow` (decision 54): one command instead of a hand-written draft, `admin sign-policy --out` and `policy install`.
 
@@ -222,7 +222,7 @@ describe('machine admin allow <machine> <command>', () => {
 
   it('a friendly alias is accepted as the machine reference', async () => {
     await twoMachines();
-    await ok(a, ['alias', 'set', 'Portable', 'laptop']);
+    await storeNetworkAlias(a, passphrase, 'portable', readMachine(b).uuid);
     const r = await allow(['PORTABLE', '--shell', SHELL, '--', 'echo', 'x']);
     expect(r.code, r.err).toBe(0);
     expect(policyDocs(readMachine(b).uuid)).toHaveLength(1);

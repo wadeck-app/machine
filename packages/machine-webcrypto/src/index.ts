@@ -62,7 +62,6 @@ export { buildRenamedRegistration, type RenameFailure, type RenameRegistrationIn
 export {
   ALIASES_DOMAIN,
   MAX_ALIASES,
-  aliasConflicts,
   assertAliasesBody,
   planAliasChange,
   signAliases,
@@ -70,7 +69,6 @@ export {
   type AliasChangeFailure,
   type AliasChangeInput,
   type AliasChangeResult,
-  type AliasConflict,
   type AliasEntry,
   type AliasesBody,
   type SignedAliases,

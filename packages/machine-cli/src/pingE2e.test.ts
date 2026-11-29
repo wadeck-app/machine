@@ -9,7 +9,7 @@ import type { InboxTimer } from './inboxLoop.js';
 import { readMachine } from './identity.js';
 import { SECRETS_DIRNAME } from './paths.js';
 import { writeRelayConfig } from './relayStore.js';
-import { cli, provision } from './testing.js';
+import { cli, provision, storeNetworkAlias } from './testing.js';
 
 // `machine ping` through the command line, against REAL daemons (two machines, mutual TLS on loopback) and the fake relay.
 // A ("desktop") is the admin and the caller, B ("laptop") runs the daemon. The policy of B is EMPTY on purpose: ping must need no allowlist entry.
@@ -23,13 +23,14 @@ let root: string;
 let a: string;
 let b: string;
 let relay: FakeRelay;
+let passphrase: string;
 const stoppers: Array<() => Promise<void>> = [];
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'machine-ping-'));
   a = join(root, 'a');
   b = join(root, 'b');
-  await provision(root, a, b, []);
+  passphrase = await provision(root, a, b, []);
   relay = await startFakeRelay();
 });
 afterEach(async () => {
@@ -107,7 +108,7 @@ describe('machine ping <machine> over a real channel', () => {
   it('an alias and a uuid prefix resolve like `machine run`', async () => {
     const daemon = await startDaemon(b, [], false);
     const address = `127.0.0.1:${daemon.peerPort}`;
-    expect((await cli(a, ['alias', 'set', 'portable', 'laptop'])).code).toBe(0);
+    await storeNetworkAlias(a, passphrase, 'portable', readMachine(b).uuid);
     expect((await ping(['portable', '--address', address])).code).toBe(0);
     expect((await ping([readMachine(b).uuid.slice(0, 8), '--address', address])).code).toBe(0);
   });

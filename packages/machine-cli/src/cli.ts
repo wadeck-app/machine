@@ -8,7 +8,8 @@ import { printUpdateNotice, runCliMeta } from './cliMeta.js';
 import { daemonStateText, runStartupCommand } from './cliStartup.js';
 import { installFlagProblem, installedItemsForStatus, runInstallCommand } from './cliInstall.js';
 import { readDaemonState } from './daemonPortFile.js';
-import { groupHelpText, helpRequest, unknownSubcommandMessage } from './cliHelp.js';
+import { groupHelpText, helpRequest, LOCAL_ALIASES_REMOVED_MESSAGE, unknownSubcommandMessage } from './cliHelp.js';
+import { warnLocalAliasLeftover } from './localAliasLeftover.js';
 import { runWake, runWakeInfo } from './cliWake.js';
 import { runHoldLimits } from './cliHoldLimits.js';
 import { runDefaultsDocument, runDefaultsStatusLine, runDefaultsView, runRunDefaults } from './cliRunDefaults.js';
@@ -19,8 +20,7 @@ import { logOnlyFlagProblem, runActivityLog } from './cliActivity.js'; // run-lo
 import { runActivityFollow } from './cliFollow.js'; // run-log
 import { EXIT, UsageError, type CliIo, type CommandContext, type Parsed } from './cliTypes.js';
 import { failureDocument } from '@wadeck-app/machine-core';
-import { aliasListText, conflictWarning } from './aliasView.js';
-import { makeCommands, type AliasAnswer, type AliasOverviewAnswer, type ListAnswer, type NotInitialized, type ResolveAnswer, type StatusAnswer } from './commands.js';
+import { makeCommands, type ListAnswer, type NotInitialized, type ResolveAnswer, type StatusAnswer } from './commands.js';
 import { DEFAULT_PEER_HOST, startMachineDaemon } from './daemonEntry.js';
 import { peerBindNotice } from './peerBindNotice.js';
 import { checkHint } from '@wadeck-app/machine-core';
@@ -37,9 +37,9 @@ const HELP = `machine - private network between your machines
 
 Usage: machine <command> [options]
 
-Command groups (admin, peer, startup, cli, alias, policy, install):
+Command groups (admin, peer, startup, cli, policy, install):
   machine <group>                    shows the current state of the group, read-only (admin: the candidacies waiting for approval;
-                                     peer: the peers; startup: the job status; cli: the versions; alias: the aliases; policy: its help)
+                                     peer: the peers; startup: the job status; cli: the versions; policy: its help)
   machine <group> --help             the help of that group (also \`machine help <group>\`); \`machine <group> <subcommand> --help\` for one
 
 Getting started (one command per machine; the name of a machine is the computer name, lowercase):
@@ -85,7 +85,7 @@ Commands:
   init [--name <name>]               create this machine's UUID and identity key only (optional: setup and join do it). The
                                      name is --name or the computer name, normalised to lowercase letters, digits and hyphens
                                      (a note says what was changed); it is the stable reference signed at enrollment, a
-                                     friendlier local label is \`machine alias set <label> <name>\`
+                                     friendlier label shared by every machine is \`machine admin alias set <label> <name>\` (on the admin machine)
   status                            identity, whether the daemon runs, enrollment state, policy, revocation version and peers last seen
                                      behind on it, the machines revoked here (name, uuid, when), what was left out
   list                               this machine and its registered peers (and the revocation version each peer
@@ -97,7 +97,6 @@ Commands:
                                      numbered for --remove --index, typed templates tagged [typed], the lifetime of each, the calls
                                      left on this machine; version, when it was signed here) and a line saying the installed list is asked there with
                                      \`machine policy allow --list\`; for this machine the installed policy and its mode. Read-only, no passphrase
-  alias list | set <alias> <ref> | rm <alias>
   run <machine> [--address <host:port>] [--wake | --no-wake] [--shell cmd|ps|bash|sh] [--stdin <file|-> [--stdin-format text|json --stdin-chars <families> [--stdin-max <n>k]]] [--no-wait | --wait <10s..60m> | --on-refusal wait|fail] [--times <n> | --for <duration>|permanent] [--why <text>] -- <command...>
                                      run one allowed command on a peer. Without --address the addresses come from
                                      the relay (the signed address record of the peer, verified against its
@@ -258,8 +257,7 @@ Administration (enrollment through the relay, or by files):
   admin alias set <alias> <machine>  NETWORK alias, signed by the admin and sent to every machine (box = thinkcentre resolves
                                      everywhere): asks y/N, admin passphrase. \`rm <alias>\` removes one, \`list\` shows them (no
                                      passphrase), \`send\` sends the stored list again (the retry of a failed sending). An alias
-                                     is a label, never a right: it must not equal or look like a machine name or another alias;
-                                     a local alias (\`machine alias set\`) wins on the machine that has both, with a warning
+                                     is a label, never a right: it must not equal or look like a machine name or another alias.
   admin distribute <machine|uuid>    send again what an approval or a revocation sends: the peer documents of a trusted
                                      machine (to it and to each other peer), or the revocation of a machine revoked
                                      here (by uuid). Safe to run again: same ids, nothing duplicated. Admin passphrase
@@ -413,7 +411,7 @@ Options:
   --help, -h             this help
   --version              print the version of this build (stamped in a release bundle) and exit
 
-A reference is a machine name, a local alias, a UUID or a unique UUID prefix of 4+ hex characters.
+A reference is a machine name, a network alias, a UUID or a unique UUID prefix of 4+ hex characters.
 Everything after "--" in \`run\` is the command, sent exactly as written.
 
 Exit codes: 0 ok, 1 failure (relay failures included, reason on stderr), 2 usage error, 3 unknown or ambiguous machine reference.
@@ -453,7 +451,7 @@ function reenrolledBlock(reenrolled: ReenrolledMachine[], nowSeconds: number): s
 }
 
 function parse(argv: string[]): Parsed {
-  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, replace: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, list: false, remove: false, renew: false, follow: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, optionLike: [] };
+  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, list: false, remove: false, renew: false, follow: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, optionLike: [] };
   const split = argv.indexOf('--');
   const own = split === -1 ? argv : argv.slice(0, split);
   if (split !== -1) out.passthrough = argv.slice(split + 1);
@@ -467,7 +465,6 @@ function parse(argv: string[]): Parsed {
     if (a === '--json') out.json = true;
     else if (a === '--help' || a === '-h') out.help = true;
     else if (a === '--version') out.version = true;
-    else if (a === '--replace') out.replace = true;
     else if (a === '--force') out.force = true;
     else if (a === '--resume') out.resume = true;
     else if (a === '--no-wait') out.noWait = true;
@@ -813,6 +810,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
 
     // The result of a background update, once, on stderr. Not for `daemon` (it reads the state for its update-loop guard) nor `cli` (the updater and post-update).
     if (command !== 'daemon' && command !== 'cli') printUpdateNotice(configDir, io.cliMeta?.version ?? appVersion(), io.stderr);
+    // Local aliases were removed: an old state.json is ignored, kept, and named once per command run (cli.test.ts, localAliasLeftover.test.ts).
+    warnLocalAliasLeftover(configDir, io.stderr);
 
     if (command === 'init') {
       // Optional: `machine join` and `machine setup` create the identity themselves. The name comes from --name or from the computer name.
@@ -873,7 +872,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     // `machine requests` reads this machine's audit log; `requests <machine>` and `--all` ask the peers (admin machine, handled with the network commands).
     if (command === 'requests' && (rest.length === 0 || args.deny !== undefined) && args.all !== true) return await runRequests(ctx);
 
-    // Bare groups (decision 66): `machine peer` shows what `machine list` shows, `machine alias` what `machine alias list` shows.
+    // Bare group (decision 66): `machine peer` shows what `machine list` shows.
     const bareView = command === 'peer' && rest.length === 0;
     const effective = bareView ? 'list' : command;
     if (!bareView) {
@@ -968,8 +967,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
             io.stderr(`[warn] reachability is not shown: ${(e as Error).message}${/Unknown command/.test((e as Error).message) ? ': the running daemon is older than this CLI, run `machine cli update` and restart it' : ''}\n`);
           }
         }
-        // A network alias (signed by the admin) is marked; a daemon older than this CLI sends no `networkAliases`.
-        const aliasText = (m: { aliases: string[]; networkAliases?: string[] }) => (m.aliases.length ? ` aliases: ${m.aliases.map((a) => ((m.networkAliases ?? []).includes(a) ? `${a} (network)` : a)).join(', ')}` : '');
+        // Every alias is a network alias (signed by the admin): shown plain.
+        const aliasText = (m: { aliases: string[] }) => (m.aliases.length ? ` aliases: ${m.aliases.join(', ')}` : '');
         const lines = [`${r.self.name} (${r.self.uuid}) [this machine]${aliasText(r.self)} policy: ${r.policyMode}`,...view.peers.flatMap((p) => [`${p.name} (${p.uuid})${aliasText(p)} policy: unknown`, ...(p.revocationVersionSeen === undefined ? [] : [`  revocations: version ${p.revocationVersionSeen} at the last handshake`]), ...relayLines(p.relay, nowSeconds), ...(reach.has(p.uuid) ? [`  reachable: ${reach.get(p.uuid)?.text}`] : [])])];
         if (r.revocationWarning !== undefined) io.stderr(`[warn] ${r.revocationWarning}
 `);
@@ -983,52 +982,12 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         const r = (await client.send('resolve', { ref })) as ResolveAnswer;
         if ('initialized' in r) return fail(r.message);
         if (!r.ok) return fail(r.message, EXIT.reference);
-        if (r.warning !== undefined) io.stderr(`${r.warning}\n`);
         emit(r, `${r.uuid}${r.name ? ` (${r.name})` : ''} via ${r.via}\n`);
         return EXIT.ok;
       }
-      case 'alias': {
-        // `machine alias` alone (decision 66) is `machine alias list`, with the way to the other subcommands.
-        const bareAlias = rest.length === 0;
-        const [sub = 'list', a, b] = rest;
-        const arity: Record<string, number> = { list: 0, set: 2, rm: 1 };
-        const expected = sub === undefined ? undefined : arity[sub];
-        if (expected !== undefined && rest.length - 1 > expected) return fail(`unexpected argument "${rest[expected + 1]}" for \`machine alias ${sub}\``, EXIT.usage);
-        if (sub === 'list') {
-          let overview: AliasOverviewAnswer;
-          try {
-            overview = (await client.send('aliasOverview')) as AliasOverviewAnswer;
-          } catch (e) {
-            if (/Unknown command/.test((e as Error).message)) return fail(`${(e as Error).message}: the running daemon is older than this CLI, run \`machine cli update\` and restart it`);
-            throw e;
-          }
-          if (!('local' in overview)) return fail((overview as NotInitialized).message);
-          const nameOf = (uuid: string): string => [...overview.local, ...overview.network].find((r) => r.uuid === uuid)?.name ?? uuid;
-          for (const conflict of overview.conflicts) io.stderr(`${conflictWarning(conflict, nameOf)}\n`);
-          const { initialized: _initialized, ...data } = overview;
-          emit({ local: Object.fromEntries(data.local.map((r) => [r.alias, r.uuid])), network: data.network, ...(data.networkSerial === undefined ? {} : { networkSerial: data.networkSerial }), conflicts: data.conflicts }, `${aliasListText(data)}${bareAlias ? 'more: machine alias --help (set, rm); network aliases: machine admin alias --help\n' : ''}`);
-          return EXIT.ok;
-        }
-        if (sub === 'set') {
-          if (a === undefined || b === undefined) return fail('usage: machine alias set <alias> <reference>', EXIT.usage);
-          // References are case-insensitive: "Home" is stored as "home", and the CLI says so.
-          if (a !== a.toLowerCase()) io.stderr(`[info] alias stored as "${a.toLowerCase()}" (references are case-insensitive)\n`);
-          const r = (await client.send('aliasSet', { alias: a.toLowerCase(), ref: b, replace: args.replace })) as AliasAnswer;
-          if ('initialized' in r) return fail(r.message);
-          if (!r.ok) return fail(r.message, r.reason === 'conflict' ? EXIT.failure : EXIT.reference);
-          if (r.warning !== undefined) io.stderr(`${r.warning}\n`);
-          emit(r,`[ok] ${r.alias} -> ${r.uuid}${r.previous ? ` (was ${r.previous})` : ''}\n`);
-          return EXIT.ok;
-        }
-        if (sub === 'rm') {
-          if (a === undefined) return fail('usage: machine alias rm <alias>', EXIT.usage);
-          const r = (await client.send('aliasRemove', { alias: a.toLowerCase() })) as { ok: boolean; message?: string };
-          if (!r.ok) return fail(r.message ?? 'no such alias');
-          emit(r, `[ok] removed ${a.toLowerCase()}\n`);
-          return EXIT.ok;
-        }
-        return fail(unknownSubcommandMessage('alias', sub), EXIT.usage);
-      }
+      case 'alias':
+        // Removed (2026-11-29, user): loud, with the way out, never a silent no-op.
+        return fail(LOCAL_ALIASES_REMOVED_MESSAGE, EXIT.usage);
       default:
         return fail(`unknown command "${command}": see \`machine --help\``, EXIT.usage);
     }

@@ -134,7 +134,7 @@ describe('GET /machines', () => {
         initialized: true,
         enrolled: true,
         self: { uuid: UUID, name: 'alpha' },
-        peers: [{ uuid: '11111111-1111-4111-8111-111111111111', name: 'beta', aliases: ['b', 'bee'] }],
+        peers: [{ uuid: '11111111-1111-4111-8111-111111111111', name: 'beta', aliases: ['b', 'bee'], networkAliases: ['bee'] }],
       },
     });
     const out = await call(routes(), 'GET /machines');
@@ -156,10 +156,10 @@ describe('GET /machines', () => {
       list: {
         initialized: true,
         enrolled: true,
-        self: { uuid: UUID, name: 'alpha', aliases: ['home'], networkAliases: ['home'] },
+        self: { uuid: UUID, name: 'alpha', aliases: ['home'] },
         peers: [
           { uuid: '11111111-1111-4111-8111-111111111111', name: 'beta', aliases: ['b', 'bee'], networkAliases: ['bee'] },
-          { uuid: '22222222-2222-4222-8222-222222222222', name: 'gamma', aliases: ['g'], networkAliases: [] },
+          { uuid: '22222222-2222-4222-8222-222222222222', name: 'gamma', aliases: ['g'] },
           { uuid: '33333333-3333-4333-8333-333333333333', name: 'delta', aliases: [] },
         ],
       },
@@ -167,8 +167,8 @@ describe('GET /machines', () => {
     const out = await call(routes(), 'GET /machines');
     expect(out.body.machines.map((m: { name: string; aliasesText: string }) => [m.name, m.aliasesText])).toEqual([
       ['alpha', 'home'],
-      ['beta', 'b (this machine only), bee'],
-      ['gamma', 'g (this machine only)'],
+      ['beta', 'b, bee'],
+      ['gamma', 'g'],
       ['delta', ''],
     ]);
   });

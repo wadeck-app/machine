@@ -336,11 +336,11 @@ export function reenrolledMachines(configDir: string, now: number = Math.floor(D
 
 export type RevokedResolution = { ok: true; machine: RevokedMachine } | { ok: false; reason: 'none' | 'ambiguous'; message: string };
 
-/** A revoked machine by name (case-insensitive), local alias, full uuid or unique uuid prefix of 4+ hex characters. */
-export function resolveRevokedMachine(configDir: string, reference: string, aliases: Record<string, string>): RevokedResolution {
+/** A revoked machine by name (case-insensitive), network alias, full uuid or unique uuid prefix of 4+ hex characters. */
+export function resolveRevokedMachine(configDir: string, reference: string, networkAliases: Record<string, string>): RevokedResolution {
   const ref = reference.trim().toLowerCase();
   const revoked = revokedMachines(configDir);
-  const aliased = aliases[ref];
+  const aliased = networkAliases[ref];
   const byAlias = aliased === undefined ? [] : revoked.filter((m) => m.uuid === aliased);
   const byName = revoked.filter((m) => m.name?.toLowerCase() === ref);
   const byUuid = revoked.filter((m) => m.uuid === ref || (/^[0-9a-f-]{4,}$/.test(ref) && m.uuid.startsWith(ref)));

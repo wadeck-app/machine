@@ -21,7 +21,7 @@ describe('nameShortIds', () => {
   });
 
   it('names the machine behind a bare prefix between parentheses, whatever ends the message', () => {
-    expect(nameShortIds('"box" is a local alias of another machine (33333333)', MACHINES)).toBe('"box" is a local alias of another machine "server"');
+    expect(nameShortIds('"box" is a network alias of another machine (33333333)', MACHINES)).toBe('"box" is a network alias of another machine "server"');
     expect(nameShortIds('the alias "box" already points to machine 22222222', MACHINES)).toBe('the alias "box" already points to machine "laptop"');
   });
 

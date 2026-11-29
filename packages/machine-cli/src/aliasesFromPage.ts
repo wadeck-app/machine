@@ -26,7 +26,6 @@ import { readMachine, type MachineIdentity } from './identity.js';
 import { installedRevocations, loadNetwork, trustedRegistrations } from './network.js';
 import type { RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
-import { readAliases } from './state.js';
 
 // Network aliases from the page, daemon side (decision 116, admin-ui.md). The BROWSER holds the passphrase and signs (machine-webcrypto `buildAliases`): the whole new
 // list (one alias added or removed) and one sealed `aliases` document per trusted machine. This machine, the one that holds the admin key file, only verifies, installs
@@ -50,8 +49,6 @@ export interface AliasesContextOk {
   machines: Array<{ uuid: string; name: string }>;
   /** Uuids revoked here: an alias never points to one. */
   revoked: string[];
-  /** The local aliases of this machine (alias to uuid): a local alias wins over a network alias with the same label, so the page shows the conflicts. */
-  localAliases: Record<string, string>;
   /** The registrations of the machines to tell (trusted, this admin machine excluded): the page verifies each against the key it unlocks, then seals a document to it. */
   recipients: SignedRegistration[];
 }
@@ -94,7 +91,6 @@ export function aliasesContext(configDir: string, payload: unknown, now: number)
     current: current ?? null,
     machines: machinesOf(configDir, self, now),
     revoked: [...new Set(installedRevocations(configDir).map((e) => e.uuid))],
-    localAliases: readAliases(configDir),
     recipients: trustedRegistrations(configDir, now).filter((r) => r.body.uuid !== self.uuid),
   };
 }

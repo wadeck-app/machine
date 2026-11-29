@@ -1,4 +1,4 @@
-// Contextual help of the command groups (admin, peer, startup, cli, alias, policy): `machine <group> --help`, `machine <group> help`,
+// Contextual help of the command groups (admin, peer, startup, cli, policy): `machine <group> --help`, `machine <group> help`,
 // `machine help <group>` and `machine <group> <sub> --help`. Pure text: no configuration directory, no daemon, no relay (decision 66).
 
 interface SubHelp {
@@ -64,7 +64,7 @@ const GROUPS: GroupHelp[] = [
         text: 'rename a trusted machine without enrolling it again: re-issues its signed registration (same uuid and key, new name, serial + 1, same expiry), tells every machine',
         options: [
           '<machine>   name, alias, uuid or unique uuid prefix (not the admin machine itself: not supported yet)',
-          '<new-name>   lowercase letters, digits and hyphens, at most 32 (a typed name is normalised, and said); refused when another machine has it, when it only differs from one by hyphens, or when it is a local alias of another machine',
+          '<new-name>   lowercase letters, digits and hyphens, at most 32 (a typed name is normalised, and said); refused when another machine has it, when it only differs from one by hyphens, or when it is a network alias of another machine',
           'asks y/N, then the admin passphrase (typed once, never kept); needs the admin relay token to tell the others',
           'when the machine already has that name, the documents of the last rename are sent again (the retry of a failed sending, nothing is signed again)',
           'policies, aliases and connection settings follow the machine through its uuid; references by the OLD name stop working',
@@ -82,7 +82,6 @@ const GROUPS: GroupHelp[] = [
           'send   sends the stored list again to every trusted machine (the retry of a failed sending); signs nothing. A machine approved later receives the stored list with its approval',
           '<alias>   lowercase letters, digits and hyphens (a typed alias is normalised, and said); refused when it equals or only differs by hyphens or case from a machine name or another alias, and for an unknown or revoked machine; repoint with rm, then set',
           '<machine>   name, uuid or unique uuid prefix of a machine this one trusts (or this machine), never another alias',
-          'on a machine that also has a LOCAL alias of the same label (`machine alias set`), the local alias wins there and a warning names both',
         ],
         examples: ['machine admin alias set box thinkcentre', 'machine admin alias rm box', 'machine admin alias list', 'machine admin alias send'],
       },
@@ -229,17 +228,6 @@ const GROUPS: GroupHelp[] = [
     examples: ['machine cli', 'machine cli update', 'machine cli logs -f'],
   },
   {
-    name: 'alias',
-    summary: 'labels for machines: local ones (this machine) and network ones (signed by the admin, see `machine admin alias`)',
-    bare: 'lists the aliases (the same as `machine alias list`)',
-    subs: [
-      { name: 'list', usage: 'list', text: 'the local aliases and the network aliases of this machine, each with its origin; a local alias wins over a network alias of the same label', examples: ['machine alias list', 'machine alias list --json'] },
-      { name: 'set', usage: 'set <alias> <reference> [--replace]', text: 'point an alias at a machine', options: ['--replace   replace an alias that already points elsewhere'], examples: ['machine alias set home desktop'] },
-      { name: 'rm', usage: 'rm <alias>', text: 'remove an alias', examples: ['machine alias rm home'] },
-    ],
-    examples: ['machine alias', 'machine alias set home desktop', 'machine alias rm home'],
-  },
-  {
     name: 'policy',
     summary: 'the policy of THIS machine (what peers may run here)',
     bare: 'prints this help (`machine policy allow --list` shows what is allowed here, `machine status` the policy version and mode)',
@@ -328,6 +316,13 @@ export const GROUP_NAMES: string[] = GROUPS.map((g) => g.name);
 
 const find = (name: string | undefined): GroupHelp | undefined => GROUPS.find((g) => g.name === name);
 
+/**
+ * `machine alias` (the local aliases) was removed (2026-11-29, user: "local aliases came out of your head, not my request"). Only the admin-signed network
+ * aliases remain; every alias is a network alias. Exit 2 with the way out, never a silent no-op.
+ */
+export const LOCAL_ALIASES_REMOVED_MESSAGE =
+  'local aliases were removed: `machine alias` no longer exists. Every alias is now a network alias, signed by the admin and the same on every machine: on the admin machine run `machine admin alias set <alias> <machine>` (`machine admin alias --help` shows the other forms); `machine list` shows the aliases of each machine. An alias left by an older build in state.json is ignored and named in a warning';
+
 /** The usage error of an unknown subcommand: names it, the one-line list of the group and where the help is. */
 export function unknownSubcommandMessage(group: string, sub: string | undefined): string {
   const g = find(group);
@@ -393,6 +388,8 @@ export function groupHelpText(group: string): string {
  */
 export function helpRequest(positional: string[], helpFlag: boolean): HelpAnswer | undefined {
   const [first, second, third] = positional;
+  // `machine alias ...` (any form, `--help` and `help` included) and `machine help alias`: the group was removed, say where aliases are now.
+  if (first === 'alias' || (first === 'help' && second === 'alias')) return { kind: 'error', message: LOCAL_ALIASES_REMOVED_MESSAGE };
   if (first === 'help') return second === undefined ? { kind: 'global' } : topic(second, third);
   if (find(first) !== undefined) {
     if (second === 'help') return topic(first, third);

@@ -1,4 +1,4 @@
-import { aliasConflicts, buildAliases, planAliasChange, unlockAdminKey, type AliasChange, type AliasConflict, type AliasEntry, type SignedAliases } from '@wadeck-app/machine-webcrypto';
+import { buildAliases, planAliasChange, unlockAdminKey, type AliasChange, type AliasEntry, type SignedAliases } from '@wadeck-app/machine-webcrypto';
 import type { SignedRegistration } from '@wadeck-app/machine-core';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
 import { canRetryFromPage } from './deliveryOutcome.js';
@@ -9,15 +9,15 @@ import { distributionOf, hasDeliveryShape, isObject, type PageDistribution } fro
 // Network aliases from the page without React (admin-ui.md, "Rename and aliases from the page"; decision 116). What `machine admin alias set|rm` does, with the admin passphrase
 // and the unlocked key living ONLY in this page and for ONE change (a change is one alias added or removed; each is its own signature):
 //
-//   1. context  (sensitive GET, after the PIN): the list this machine holds, the machines an alias may point to, the local aliases, the registrations to send the list to.
-//   2. preview  (no key): the plan of the CLI (`planAliasChange`) and the local aliases that would win over the new list, said before the passphrase is asked.
+//   1. context  (sensitive GET, after the PIN): the list this machine holds, the machines an alias may point to, the registrations to send the list to.
+//   2. preview  (no key): the plan of the CLI (`planAliasChange`), said before the passphrase is asked.
 //   3. sign     (passphrase): the key file is read, unlocked as a NON-EXTRACTABLE key, used for the WHOLE new list and one sealed document per machine, and LOCKED again
 //      before anything is posted. The passphrase is a parameter of `signAndChangeAlias` only.
 //   4. post     (sensitive POST): the daemon verifies against the pinned key that the list differs by exactly this change, keeps it, then delivers. A failed delivery never
 //      undoes the signature.
 // An alias is a label for a human, never a right.
 
-export type { AliasChange, AliasConflict, AliasEntry };
+export type { AliasChange, AliasEntry };
 
 /** The answer of the daemon command `aliasesContext`, served by `GET /aliases-context`. */
 export interface AliasesContext {
@@ -31,8 +31,6 @@ export interface AliasesContext {
   machines: Array<{ uuid: string; name: string }>;
   /** Uuids revoked here. */
   revoked: string[];
-  /** Local aliases of the admin machine, alias to uuid. */
-  localAliases: Record<string, string>;
   /** The registrations of the machines the list is sent to (the trusted peers, not the admin machine). */
   recipients: SignedRegistration[];
 }
@@ -51,7 +49,6 @@ function asContext(raw: unknown): AliasesContext {
   const machines = raw['machines'];
   if (!Array.isArray(machines) || !machines.every((m) => isObject(m) && typeof m['uuid'] === 'string' && typeof m['name'] === 'string')) throw unexpected('the network aliases context');
   if (!Array.isArray(raw['revoked']) || !raw['revoked'].every((u) => typeof u === 'string')) throw unexpected('the network aliases context');
-  if (!isObject(raw['localAliases']) || !Object.values(raw['localAliases']).every((u) => typeof u === 'string')) throw unexpected('the network aliases context');
   if (!Array.isArray(raw['recipients']) || !raw['recipients'].every(isRegistration)) throw unexpected('the network aliases context (the machines to inform are missing)');
   return raw as unknown as AliasesContext;
 }
@@ -63,7 +60,7 @@ export async function loadAliasesContext(api: AllowApi): Promise<AliasesContext>
 }
 
 export type AliasPreview =
-  | { ok: true; alias: string; entries: AliasEntry[]; /** False: the alias already points there, nothing to sign. */ changed: boolean; normalized: boolean; /** Local aliases that point elsewhere than the list after the change: the local one wins on this machine. */ conflicts: AliasConflict[] }
+  | { ok: true; alias: string; entries: AliasEntry[]; /** False: the alias already points there, nothing to sign. */ changed: boolean; normalized: boolean }
   | { ok: false; message: string };
 
 /** The plan of the CLI run on the context: the list after the change, or why it is refused (cause and fix). Signs nothing. */
@@ -74,10 +71,7 @@ export function previewAliasChange(context: AliasesContext, change: AliasChange)
     const known = [change.action === 'set' ? change.uuid : undefined, ...(context.current?.body.entries ?? []).map((e) => e.uuid)].filter((u): u is string => u !== undefined);
     return { ok: false, message: nameShortIds(plan.message, context.machines, known) };
   }
-  // Only the alias of THIS change: another label that already clashes (a standing conflict) is not what the person is signing, and a removal ends the clash of its label.
-  const conflicts =
-    change.action === 'set' ? aliasConflicts(context.localAliases, Object.fromEntries(plan.entries.map((e) => [e.alias, e.uuid]))).filter((c) => c.alias === plan.alias) : [];
-  return { ok: true, alias: plan.alias, entries: plan.entries, changed: plan.changed, normalized: plan.normalized, conflicts };
+  return { ok: true, alias: plan.alias, entries: plan.entries, changed: plan.changed, normalized: plan.normalized };
 }
 
 export interface AliasesResult {

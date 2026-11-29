@@ -43,7 +43,6 @@ const context = (over: Partial<RenameContext> = {}): RenameContext => ({
   machine: { uuid: LAPTOP.uuid, name: LAPTOP.name, serial: NOW - 100, keyId: keyId(LAPTOP.identity.publicKey) },
   current: registrationOf(LAPTOP),
   machines: [ADMIN_MACHINE, { uuid: LAPTOP.uuid, name: LAPTOP.name }, { uuid: PEER.uuid, name: PEER.name }],
-  aliases: {},
   networkAliases: {},
   revokedUpTo: null,
   others: [registrationOf(PEER)],
@@ -125,11 +124,10 @@ describe('previewRename: what the dialog says before the passphrase', () => {
     expect(p.ok).toBe(false);
     expect((p as { message: string }).message).toMatch(/no letter or digit/);
   });
-  it('the same name, a name taken, a lookalike and a local alias of another machine are refused with the fix', () => {
+  it('the same name, a name taken, a lookalike and a network alias of another machine are refused with the fix', () => {
     expect((previewRename(context(), 'laptop', NOW) as { message: string }).message).toMatch(/Nothing to change|nothing to change/i);
     expect((previewRename(context(), 'server', NOW) as { message: string }).message).toMatch(/already used by machine "server".*pick another name/);
     expect((previewRename(context(), 'ser-ver', NOW) as { message: string }).message).toMatch(/only by hyphens/);
-    expect((previewRename(context({ aliases: { box: PEER.uuid } }), 'box', NOW) as { message: string }).message).toMatch(/local alias.*machine alias rm box/);
     expect((previewRename(context({ networkAliases: { box: PEER.uuid } }), 'box', NOW) as { message: string }).message).toMatch(/network alias.*machine admin alias rm box/);
   });
 });
@@ -233,17 +231,15 @@ describe('previewRename (UX review 5)', () => {
     expect(previewRename(context(), 'box', NOW)).toMatchObject({ ok: true, capped: false });
     expect(previewRename(context(), `${'ab '.repeat(10)}x`, NOW)).toMatchObject({ ok: true, capped: false });
   });
-  it('a refusal names the machine, never ends with a truncated uuid, and says the real command to remove an alias', () => {
+  it('a refusal names the machine, never ends with a truncated uuid, and says the real command to remove a network alias', () => {
     const msg = (p: ReturnType<typeof previewRename>): string => (p as { message: string }).message;
     expect(msg(previewRename(context(), 'server', NOW))).toBe('The name "server" is already used by machine "server": pick another name, or rename that machine first');
-    const local = msg(previewRename(context({ aliases: { box: PEER.uuid } }), 'box', NOW));
-    expect(local).toContain('a local alias of another machine "server"');
-    expect(local).not.toMatch(/\([0-9a-f]{8}\)/);
-    expect(local).toContain('`machine alias rm box`');
-    expect(local).not.toContain('alias remove');
     const network = msg(previewRename(context({ networkAliases: { box: PEER.uuid } }), 'box', NOW));
     expect(network).toContain('a network alias of another machine "server"');
     expect(network).toContain('`machine admin alias rm box`');
+    expect(network).not.toMatch(/\([0-9a-f]{8}\)/);
+    expect(network).not.toContain('alias remove');
+    expect(network).not.toContain('`machine alias rm');
   });
 });
 

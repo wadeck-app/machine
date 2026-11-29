@@ -13,7 +13,6 @@ const GROUPS: Record<string, string[]> = {
   peer: ['info', 'import', 'connect', 'forget-record'],
   startup: ['status', 'enable', 'disable'],
   cli: ['version', 'update', 'rollback', 'self-check', 'logs', 'post-update', 'register'],
-  alias: ['list', 'set', 'rm'],
   policy: ['install', 'allow', 'local', 'delegate'],
 };
 
@@ -83,7 +82,7 @@ describe('group help: the four forms', () => {
     const bad = await run(['help', 'frobnicate']);
     expect(bad.code).toBe(2);
     expect(bad.out).toBe('');
-    expect(bad.err).toMatch(/unknown help topic "frobnicate".*admin, peer, startup, cli, alias, policy/);
+    expect(bad.err).toMatch(/unknown help topic "frobnicate".*admin, peer, startup, cli, policy/);
   });
 
   it('a non-group command keeps the global help for --help', async () => {
@@ -115,14 +114,17 @@ describe('unknown subcommand: usage error, names it, one-line list, points to th
 });
 
 describe('a bare group shows its read-only view (or its help), exit 0', () => {
-  it('alias: the list of aliases', async () => {
+  it('alias: the group is gone, every form says where aliases are now (exit 2), and no help lists it', async () => {
     expect((await run(['init', '--name', 'desktop'], root)).code).toBe(0);
-    expect((await run(['alias', 'set', 'home', 'desktop'], root)).code).toBe(0);
-    const bare = await run(['alias'], root);
-    expect(bare.code, bare.err).toBe(0);
-    expect(bare.out).toContain('home -> ');
-    expect(bare.out).toContain('machine alias --help');
-    expect(JSON.parse((await run(['alias', '--json'], root)).out)).toEqual((JSON.parse((await run(['alias', 'list', '--json'], root)).out)));
+    for (const argv of [['alias'], ['alias', '--json'], ['alias', 'set', 'home', 'desktop'], ['alias', 'help'], ['help', 'alias']]) {
+      const r = await run(argv, root);
+      expect(r.code, argv.join(' ')).toBe(2);
+      expect(r.err, argv.join(' ')).toMatch(/machine admin alias set <alias> <machine>/);
+    }
+    const top = await run(['--help'], root);
+    expect(top.out).not.toMatch(/\balias list \| set/);
+    expect(top.out).not.toMatch(/local alias/i);
+    expect(top.out).not.toMatch(/command groups \(admin, peer, startup, cli, alias/);
   });
 
   it('peer: the peers this machine knows, like machine list, then where the peer commands are', async () => {

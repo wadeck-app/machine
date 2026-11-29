@@ -22,7 +22,6 @@ export interface RenameContextAnswer {
   machine: { uuid: string; name: string; serial: number; keyId: string };
   current: SignedRegistrationWire;
   machines: Array<{ uuid: string; name: string }>;
-  aliases: Record<string, string>;
   networkAliases: Record<string, string>;
   revokedUpTo: number | null;
   others: SignedRegistrationWire[];
@@ -54,7 +53,6 @@ export interface AliasesContextAnswer {
   current: SignedAliasesWire | null;
   machines: Array<{ uuid: string; name: string }>;
   revoked: string[];
-  localAliases: Record<string, string>;
   recipients: SignedRegistrationWire[];
 }
 
@@ -83,9 +81,6 @@ const machinesOf = (state: MachinesState): Array<{ uuid: string; name: string }>
   { uuid: state.admin.uuid, name: state.admin.name },
   ...state.peers.map((p) => ({ uuid: p.registration.body.uuid, name: p.registration.body.name })),
 ];
-
-/** The local aliases of this machine (alias to uuid), from the peers it knows them on. */
-const localAliasesOf = (state: MachinesState): Record<string, string> => Object.fromEntries(state.peers.flatMap((p) => p.aliases.map((a) => [a, p.registration.body.uuid] as const)));
 
 const networkMapOf = (state: MachinesState): Record<string, string> => Object.fromEntries((state.networkAliases?.body.entries ?? []).map((e) => [e.alias, e.uuid]));
 
@@ -160,7 +155,6 @@ export function renameContext(state: MachinesState, uuid: string): MachinesStep<
       machine: { uuid, name: peer.registration.body.name, serial: peer.registration.body.serial, keyId: peer.keyId },
       current: peer.registration,
       machines: machinesOf(state),
-      aliases: localAliasesOf(state),
       networkAliases: networkMapOf(state),
       revokedUpTo: null,
       others: state.peers.filter((p) => p.registration.body.uuid !== uuid).map((p) => p.registration),
@@ -221,7 +215,6 @@ export function aliasesContext(state: MachinesState): MachinesStep<AliasesContex
       current: state.networkAliases ?? null,
       machines: machinesOf(state),
       revoked: state.revoked.map((e) => e.uuid),
-      localAliases: localAliasesOf(state),
       recipients: state.peers.map((p) => p.registration),
     }),
   };

@@ -213,7 +213,7 @@ describe('Rename, by the real code of the page, with the published passphrase', 
     const { rig, context } = await open('rename-delivered');
     const before = rig.sent.length;
     await expect(signAndRename(rig.api as never, context, 'think-centre', PASSPHRASE, NOW, {})).rejects.toThrow(/only by hyphens.*Nothing was signed/);
-    await expect(signAndRename(rig.api as never, context, 'tc', PASSPHRASE, NOW, {})).rejects.toThrow(/local alias.*Nothing was signed/);
+    await expect(signAndRename(rig.api as never, context, 'work', PASSPHRASE, NOW, {})).rejects.toThrow(/network alias.*Nothing was signed/);
     expect(rig.sent.length).toBe(before);
   });
 
@@ -226,6 +226,7 @@ describe('Rename, by the real code of the page, with the published passphrase', 
 
 describe('Network aliases, by the real code of the page, with the published passphrase', () => {
   const MAC = '33333333-3333-4333-8333-333333333333';
+  const THINK = '22222222-2222-4222-8222-222222222222';
   const open = async (name: MachinesSeedName) => {
     const routes = machinesRoutes(machinesSeed(name));
     const rig = apiOver(routes);
@@ -244,13 +245,15 @@ describe('Network aliases, by the real code of the page, with the published pass
     expect(next.current?.body.entries.map((e) => e.alias)).toEqual(['box', 'tc', 'work']);
   });
 
-  it('alias-conflict: a machine name and a lookalike are refused before the passphrase; tc for mac-m2 is accepted with the conflict with the local alias', async () => {
+  it('alias-conflict: a machine name and a lookalike are refused before the passphrase; tc for thinkcentre (already the alias of mac-m2) is refused with the fix (remove it first)', async () => {
     const { rig, context } = await open('alias-conflict');
     expect(previewAliasChange(context, { action: 'set', alias: 'thinkcentre', uuid: MAC })).toMatchObject({ ok: false });
     expect(previewAliasChange(context, { action: 'set', alias: 'think-centre', uuid: MAC })).toMatchObject({ ok: false });
-    const preview = previewAliasChange(context, { action: 'set', alias: 'tc', uuid: MAC });
-    expect(preview).toMatchObject({ ok: true, conflicts: [{ alias: 'tc', network: MAC }] });
-    const result = await signAndChangeAlias(rig.api as never, context, { action: 'set', alias: 'tc', uuid: MAC }, PASSPHRASE, NOW, {});
+    const taken = previewAliasChange(context, { action: 'set', alias: 'tc', uuid: THINK });
+    expect(taken).toMatchObject({ ok: false });
+    expect((taken as { message: string }).message).toMatch(/already points to machine "mac-m2".*machine admin alias rm tc/);
+    expect(previewAliasChange(context, { action: 'set', alias: 'tc', uuid: MAC })).toMatchObject({ ok: true, changed: false });
+    const result = await signAndChangeAlias(rig.api as never, context, { action: 'set', alias: 'box', uuid: MAC }, PASSPHRASE, NOW, {});
     expect(result.distribution.status).toBe('delivered');
   });
 

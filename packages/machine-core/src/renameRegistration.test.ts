@@ -33,7 +33,6 @@ function setup() {
       { uuid: LAPTOP, name: 'laptop' },
       { uuid: DESKTOP, name: 'desktop' },
     ],
-    aliases: {},
     revokedUpTo: undefined,
     now: NOW,
     ...over,
@@ -111,13 +110,6 @@ describe('buildRenamedRegistration', () => {
     expect((r as { message: string }).message).toContain('mac-m2');
   });
 
-  it('refuses a name that is a local alias of ANOTHER machine (the alias wins over names, the reference would change meaning)', () => {
-    const { input } = setup();
-    const r = buildRenamedRegistration(input({ aliases: { 'mac-m2': LAPTOP } }));
-    expect(r).toMatchObject({ ok: false, reason: 'alias-conflict' });
-    expect((r as { message: string }).message).toMatch(/machine alias/);
-  });
-
   it('refuses a name that is a NETWORK alias of another machine, and says who to ask (decision 116)', () => {
     const { input } = setup();
     const r = buildRenamedRegistration(input({ networkAliases: { 'mac-m2': LAPTOP } }));
@@ -126,26 +118,12 @@ describe('buildRenamedRegistration', () => {
     expect(buildRenamedRegistration(input({ networkAliases: { 'mac-m2': MAC } }))).toMatchObject({ ok: true });
   });
 
-  it('names the machine behind a local alias (name first, short id as a hint) and gives the real CLI verb to remove it', () => {
-    const { input } = setup();
-    const r = buildRenamedRegistration(input({ aliases: { 'mac-m2': LAPTOP } }));
-    const message = (r as { message: string }).message;
-    expect(message).toContain('is a local alias of another machine "laptop" (22222222)');
-    expect(message).toContain('`machine alias rm mac-m2`');
-    expect(message).not.toContain('alias remove');
-  });
-
   it('names the machine behind a network alias, and keeps only the short id when the machine is not in the list', () => {
     const { input } = setup();
     const named = buildRenamedRegistration(input({ networkAliases: { 'mac-m2': DESKTOP } }));
     expect((named as { message: string }).message).toContain('is a network alias of another machine "desktop" (33333333)');
     const unnamed = buildRenamedRegistration(input({ networkAliases: { 'mac-m2': '99999999-9999-4999-8999-999999999999' } }));
     expect((unnamed as { message: string }).message).toContain('is a network alias of another machine (99999999)');
-  });
-
-  it('accepts a name that is already a local alias of the SAME machine', () => {
-    const { input } = setup();
-    expect(buildRenamedRegistration(input({ aliases: { 'mac-m2': MAC } }))).toMatchObject({ ok: true });
   });
 
   it('its own old name is not a conflict for the new one (a case-only difference cannot exist: names are lowercase)', () => {

@@ -19,7 +19,6 @@ import { holdingOf, readNoticeSent, type Holding, type NoticeSentRecord } from '
 import { noticeRecipientsFile, readNoticeRecipients, signNoticeRecipientsFor } from './noticeRecipientsStore.js';
 import type { RelayClient } from './relayClient.js';
 import { networkAliasMap } from './aliasesStore.js';
-import { readAliases } from './state.js';
 
 // `machine admin notify-to <machine>...` and `--list` (request-notices.md, decision 84). The list only decides who receives information about the
 // requests other peers made on a machine; it is not a right (hard rule 4).
@@ -136,7 +135,7 @@ export async function runNotifyTo(configDir: string, o: NotifyToOptions): Promis
     throw new Error(noAdminRelayTokenMessage(configDir));
   }
   const network = loadNetwork(configDir, o.now());
-  const aliases = readAliases(configDir);
+  const aliases = networkAliasMap(configDir);
   const chosen = new Map<string, string>();
   for (const reference of o.references) {
     const wanted = reference.toLowerCase();
@@ -144,7 +143,7 @@ export async function runNotifyTo(configDir: string, o: NotifyToOptions): Promis
       chosen.set(self.uuid, self.name);
       continue;
     }
-    const resolved = resolveMachineRef(reference, network.directory.machines(), aliases, networkAliasMap(configDir));
+    const resolved = resolveMachineRef(reference, network.directory.machines(), aliases);
     if (!resolved.ok) {
       throw new UnresolvedReferenceError(`${resolved.message} (notify-to takes machines this one trusts, or this machine; \`machine status\` lists them)`);
     }

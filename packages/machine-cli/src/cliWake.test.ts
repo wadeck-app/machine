@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connectionsFile } from './connectionsStore.js';
 import { readMachine } from './identity.js';
-import { cli, provision } from './testing.js';
+import { cli, provision, storeNetworkAlias } from './testing.js';
 import type { WakeSender } from './wakeSender.js';
 import { wakeAuditFile } from './wakeAudit.js';
 
@@ -14,11 +14,12 @@ let root: string;
 let a: string;
 let b: string;
 let laptop: string;
+let passphrase: string;
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'machine-cliwake-'));
   a = join(root, 'a');
   b = join(root, 'b');
-  await provision(root, a, b, []);
+  passphrase = await provision(root, a, b, []);
   laptop = readMachine(b).uuid;
 });
 afterEach(() => {
@@ -116,7 +117,7 @@ describe('machine peer connect <machine> (set)', () => {
   });
 
   it('an alias and a uuid prefix resolve like everywhere else', async () => {
-    await cli(a, ['alias', 'set', 'portable', 'laptop']);
+    await storeNetworkAlias(a, passphrase, 'portable', laptop);
     expect((await connect(['portable', '--wake-mac', 'aa:bb:cc:dd:ee:01'])).code).toBe(0);
     expect(Object.keys(fileOf().peers)).toEqual([laptop]);
     expect((await connect([laptop.slice(0, 8), '--wake-settle', '2'])).code).toBe(0);

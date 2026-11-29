@@ -78,7 +78,6 @@ export interface Parsed {
   json: boolean;
   help: boolean;
   version: boolean;
-  replace: boolean;
   force: boolean;
   name?: string;
   /** `machine policy allow --peer <machine>`: edit the own list of that peer instead of the default list. */

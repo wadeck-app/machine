@@ -5,7 +5,7 @@ import { readAdminPin } from './admin.js';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 
 // <configDir>/aliases.json: the admin-signed network aliases (decision 116). Public data (labels and uuids), re-verified against the pinned admin
-// key on every read. No file means no network alias. The local aliases of `machine alias set` stay in state.json and are never touched here.
+// key on every read. No file means no network alias. The removed local aliases (an old state.json) are never read here: see localAliasLeftover.ts.
 
 export const aliasesFile = (configDir: string): string => join(configDir, 'aliases.json');
 

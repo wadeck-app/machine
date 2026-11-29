@@ -1,7 +1,6 @@
 import {
   ALIASES_DOMAIN as CORE_DOMAIN,
   MAX_ALIASES as CORE_MAX,
-  aliasConflicts as coreConflicts,
   assertAliasesBody as coreAssert,
   planAliasChange as corePlan,
   signAliases as coreSign,
@@ -12,7 +11,7 @@ import {
 } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
 import { newPair, uuid, webKeyFrom } from '../test-support/kit.js';
-import { ALIASES_DOMAIN, MAX_ALIASES, aliasConflicts, assertAliasesBody, planAliasChange, signAliases } from './aliases.js';
+import { ALIASES_DOMAIN, MAX_ALIASES, assertAliasesBody, planAliasChange, signAliases } from './aliases.js';
 import { keyId } from './keys.js';
 
 // Network aliases (decision 116) as the page signs them: copies of machine-core aliases.ts, tested equal.
@@ -78,18 +77,6 @@ describe('planAliasChange', () => {
   });
 });
 
-describe('aliasConflicts', () => {
-  it('gives the answer of machine-core', () => {
-    const cases: Array<[Record<string, string>, Record<string, string>]> = [
-      [{ box: A }, { box: B }],
-      [{ box: A }, { box: A.toUpperCase() }],
-      [{ box: A }, {}],
-      [{ toString: A }, {}],
-      [{ box: A, desk: B }, { box: B, desk: B }],
-    ];
-    for (const [local, network] of cases) expect(aliasConflicts(local, network)).toEqual(coreConflicts(local, network));
-  });
-});
 
 describe('signAliases', () => {
   it('signs a list that machine-core verifies against the admin key, and refuses a body no machine would read', async () => {
@@ -101,5 +88,12 @@ describe('signAliases', () => {
     // Same bytes as the machine-core signature of the same body (Ed25519 is deterministic).
     expect(signed.signature).toBe(coreSign(body, pair.privateKeyPkcs8).signature);
     await expect(signAliases({ ...body, serial: 0 }, key)).rejects.toThrow(/aliases: serial must be a positive integer/);
+  });
+});
+
+describe('local aliases are removed (2026-11-29, user)', () => {
+  it('the package no longer exports a local-versus-network conflict check', async () => {
+    const api = (await import('./index.js')) as Record<string, unknown>;
+    expect(api['aliasConflicts']).toBeUndefined();
   });
 });

@@ -1,4 +1,4 @@
-// Machine references (decision 11): UUID, local alias, name, or unique UUID prefix of 4+ hex characters.
+// Machine references (decision 11): UUID, network alias, name, or unique UUID prefix of 4+ hex characters.
 // Same shape as the project and task references: case-insensitive, never a path, explicit errors with candidates.
 
 export interface MachineEntry {
@@ -7,7 +7,7 @@ export interface MachineEntry {
 }
 
 export type Resolution =
-  | { ok: true; uuid: string; via: 'uuid' | 'alias' | 'network-alias' | 'name' | 'prefix' }
+  | { ok: true; uuid: string; via: 'uuid' | 'network-alias' | 'name' | 'prefix' }
   | { ok: false; reason: 'invalid' | 'unknown' | 'ambiguous'; message: string; candidates: MachineEntry[] };
 
 const REFERENCE = /^[A-Za-z0-9-]{1,64}$/;
@@ -22,15 +22,10 @@ function fail(reason: 'invalid' | 'unknown' | 'ambiguous', message: string, cand
 }
 
 /**
- * `aliases` maps a lowercase local alias to a machine UUID, `networkAliases` the admin-signed ones. Order: full UUID, local alias (it wins over a network
- * alias of the same label), then name and network alias (different machines: ambiguous), then a unique UUID prefix.
+ * `networkAliases` maps a lowercase admin-signed alias (decision 116) to a machine UUID. Every alias is a network alias (local aliases were removed, 2026-11-29).
+ * Order: full UUID, then name and network alias (different machines: ambiguous), then a unique UUID prefix.
  */
-export function resolveMachineRef(
-  reference: string,
-  machines: readonly MachineEntry[],
-  aliases: Readonly<Record<string, string>>,
-  networkAliases: Readonly<Record<string, string>> = {},
-): Resolution {
+export function resolveMachineRef(reference: string, machines: readonly MachineEntry[], networkAliases: Readonly<Record<string, string>> = {}): Resolution {
   if (!REFERENCE.test(reference)) {
     return fail('invalid', `invalid machine reference ${JSON.stringify(reference)}: use a name, an alias or a UUID (letters, digits and hyphens, 1 to 64 characters), never a path`);
   }
@@ -41,13 +36,6 @@ export function resolveMachineRef(
     const m = find(ref);
     if (m) return { ok: true, uuid: m.uuid, via: 'uuid' };
     return fail('unknown', `no registered machine has the UUID ${ref}: ${knownList(machines)}`, [...machines]);
-  }
-
-  const aliased = Object.prototype.hasOwnProperty.call(aliases, ref) ? aliases[ref] : undefined;
-  if (aliased !== undefined) {
-    const m = find(aliased);
-    if (m) return { ok: true, uuid: m.uuid, via: 'alias' };
-    return fail('unknown', `alias "${ref}" points to a machine that is not registered (${aliased}): remove the alias or point it to a registered machine`, [...machines]);
   }
 
   const byName = machines.filter((m) => m.name.toLowerCase() === ref);
@@ -72,7 +60,7 @@ export function resolveMachineRef(
 
   if (byName.length === 1) return { ok: true, uuid: (byName[0] as MachineEntry).uuid, via: 'name' };
   if (byName.length > 1) {
-    return fail('ambiguous', `several machines are named "${ref}": ${byName.map(describe).join(', ')}; use a UUID prefix or set a local alias`, byName);
+    return fail('ambiguous', `several machines are named "${ref}": ${byName.map(describe).join(', ')}; use a UUID prefix`, byName);
   }
 
   if (HEX_PREFIX.test(ref)) {

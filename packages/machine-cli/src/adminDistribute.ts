@@ -20,7 +20,6 @@ import {
 import { loadNetwork, resolveRevokedMachine } from './network.js';
 import type { RelayClient } from './relayClient.js';
 import { networkAliasMap } from './aliasesStore.js';
-import { readAliases } from './state.js';
 
 // `machine admin distribute <machine>` and `machine admin distribute --policy <signed-policy.json>` (distribution.md): send again what an
 // approval, a revocation or a policy signature sends the first time. Ids and dates come from stored facts, so it is safe to run again.
@@ -85,8 +84,8 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
 
   const reference = o.reference as string;
   const network = loadNetwork(configDir, o.now());
-  const aliases = readAliases(configDir);
-  const resolved = resolveMachineRef(reference, network.directory.machines(), aliases, networkAliasMap(configDir));
+  const aliases = networkAliasMap(configDir);
+  const resolved = resolveMachineRef(reference, network.directory.machines(), aliases);
   // A machine revoked here is no longer in the directory: it is found by the name its registration had, or by its uuid.
   const gone = resolved.ok ? undefined : resolveRevokedMachine(configDir, reference, aliases);
   if (gone !== undefined && !gone.ok && gone.reason === 'ambiguous') throw new UnresolvedReferenceError(gone.message);

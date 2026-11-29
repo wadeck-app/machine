@@ -5,7 +5,6 @@ import { loadNetwork } from './network.js';
 import { forgetPeerRecord, readPeerRecords } from './peerAddresses.js';
 import { PromptTimeoutError } from './prompt.js';
 import { networkAliasMap } from './aliasesStore.js';
-import { readAliases } from './state.js';
 
 // `machine peer forget-record <peer>`: forgets the highest address record seq seen for ONE peer (peer-records.json). It is the only way
 // out when a peer was really reinstalled and its counter went back; it removes the rollback protection for that peer once, so it asks.
@@ -26,7 +25,7 @@ export interface ForgetRecordResult {
 
 export async function runForgetPeerRecord(configDir: string, o: ForgetRecordOptions): Promise<ForgetRecordResult> {
   const network = loadNetwork(configDir, o.now());
-  const resolved = resolveMachineRef(o.reference, network.directory.machines(), readAliases(configDir), networkAliasMap(configDir));
+  const resolved = resolveMachineRef(o.reference, network.directory.machines(), networkAliasMap(configDir));
   let uuid: string;
   let name: string | undefined;
   if (resolved.ok) {

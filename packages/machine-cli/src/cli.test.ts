@@ -101,22 +101,48 @@ describe('machine list / resolve / alias', () => {
     expect(r.err).toMatch(/unknown machine "nas".*desktop/);
   });
 
-  it('alias set / list / rm round trip through references', async () => {
+  it('`machine alias` is removed: every form exits 2 and says where aliases are now (loud, never a silent no-op)', async () => {
     await run('init', '--name', 'desktop');
-    const uuid = readMachine(dir).uuid;
-    expect((await run('alias', 'set', 'home', 'desktop')).code).toBe(0);
-    // Decision 116: `--json` carries the local map and the network aliases (it was the flat local map).
-    expect(JSON.parse((await run('alias', 'list', '--json')).out)).toEqual({ local: { home: uuid }, network: [], conflicts: [] });
-    expect((await run('resolve', 'home')).out).toContain(uuid);
-    expect((await run('alias', 'rm', 'home')).code).toBe(0);
+    for (const argv of [['alias'], ['alias', 'list'], ['alias', 'list', '--json'], ['alias', 'set', 'home', 'desktop'], ['alias', 'rm', 'home'], ['alias', '--help']]) {
+      const r = await run(...argv);
+      expect(r.code, argv.join(' ')).toBe(2);
+      expect(r.out, argv.join(' ')).toBe('');
+      expect(r.err, argv.join(' ')).toMatch(/local aliases were removed/);
+      expect(r.err, argv.join(' ')).toMatch(/machine admin alias set <alias> <machine>/);
+      expect(r.err, argv.join(' ')).toMatch(/machine list/);
+    }
+    // Nothing was stored by the refused commands.
     expect((await run('resolve', 'home')).code).toBe(3);
   });
 
-  it('alias set to an unknown machine fails with the resolution error', async () => {
+  it('--replace is not an option any more (it only repointed a local alias)', async () => {
     await run('init', '--name', 'desktop');
-    const r = await run('alias', 'set', 'nas', 'nowhere');
+    const r = await run('resolve', 'desktop', '--replace');
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/--replace/);
+  });
+
+  it('an alias left in state.json by an older build is ignored, kept, and named in ONE warning per run', async () => {
+    await run('init', '--name', 'desktop');
+    const uuid = readMachine(dir).uuid;
+    const file = join(dir, 'state.json');
+    const content = JSON.stringify({ v: 1, aliases: { home: uuid } });
+    writeFileSync(file, content);
+    const r = await run('resolve', 'home');
+    // Ignored: "home" means nothing here any more.
     expect(r.code).toBe(3);
-    expect(r.err).toMatch(/unknown machine "nowhere"/);
+    expect(r.err.match(/\[warn\] local aliases were removed/g)).toHaveLength(1);
+    expect(r.err).toContain(file);
+    expect(r.err).toContain(`machine admin alias set home ${uuid}`);
+    // Kept: never deleted or rewritten.
+    expect(readFileSync(file, 'utf8')).toBe(content);
+    // The other commands say it too, once each, and `--json` stdout stays clean JSON.
+    const status = await run('list', '--json');
+    expect(status.err.match(/\[warn\] local aliases were removed/g)).toHaveLength(1);
+    expect(() => JSON.parse(status.out)).not.toThrow();
+    // Without the file, no warning.
+    writeFileSync(file, '{"v":1,"aliases":{}}');
+    expect((await run('resolve', 'desktop')).err).not.toMatch(/local aliases/);
   });
 });
 
@@ -172,13 +198,6 @@ describe('machine strictness', () => {
     const r = await run();
     expect(r.err).toMatch(/^\[fail\] no command given/);
     expect(r.err).not.toMatch(/Usage: machine - private/);
-  });
-
-  it('accepts an alias equal to the name of the machine it points to', async () => {
-    await run('init', '--name', 'desktop');
-    const r = await run('alias', 'set', 'desktop', 'desktop');
-    // Pointing a name at itself is harmless.
-    expect(r.code).toBe(0);
   });
 });
 

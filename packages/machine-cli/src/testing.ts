@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { runCli, type CliIo } from './cli.js';
-import { adminInit } from './admin.js';
+import { adminInit, readAdminPin, unlockAdminKey } from './admin.js';
+import { signAliasesFor } from './aliasesStore.js';
 import type { Timing } from './cliTypes.js';
 import { readMachine } from './identity.js';
 import type { PromptTimer } from './prompt.js';
@@ -201,4 +202,10 @@ export function fakePromptTimer(): { timer: PromptTimer; pending: () => number; 
       for (const fn of all) fn();
     },
   };
+}
+
+/** A network alias stored on the admin machine, signed with its passphrase: what `machine admin alias set` stores, without the relay (decision 116). */
+export async function storeNetworkAlias(adminDir: string, passphrase: string, alias: string, uuid: string): Promise<void> {
+  const key = await unlockAdminKey(adminDir, async () => passphrase);
+  signAliasesFor(adminDir, { adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminPublicKey: readAdminPin(adminDir).adminPublicKey, now: Math.floor(Date.now() / 1000), entries: [{ alias, uuid }] });
 }

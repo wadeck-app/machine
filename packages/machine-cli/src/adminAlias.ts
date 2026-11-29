@@ -1,8 +1,7 @@
-import { aliasConflicts, planAliasChange, resolveMachineRef, type AliasEntry, type SignedAliases } from '@wadeck-app/machine-core';
+import { planAliasChange, resolveMachineRef, type AliasEntry, type SignedAliases } from '@wadeck-app/machine-core';
 import { readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { aliasesFile, readAliasesList, signAliasesFor } from './aliasesStore.js';
-import { conflictWarning } from './aliasView.js';
 import {
   RETRY_ALIASES,
   adminMachineIdentity,
@@ -18,7 +17,6 @@ import { directDeliveryFor } from './directDelivery.js';
 import { loadNetwork, resolveRevokedMachine } from './network.js';
 import { PromptTimeoutError } from './prompt.js';
 import type { RelayClient } from './relayClient.js';
-import { readAliases } from './state.js';
 
 // `machine admin alias set <alias> <machine>`, `rm <alias>`, `list`, `send` (decision 116): the admin signs the network aliases (a list of alias -> machine uuid),
 // keeps it, and sends it to every trusted machine as a sealed `aliases` document. An alias is a label for a human, never a right. A failure of the sending never
@@ -100,8 +98,8 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
     const current = stored?.body.entries ?? [];
     let change: Parameters<typeof planAliasChange>[0]['change'];
     if (o.action === 'set') {
-      // The target is resolved WITHOUT aliases: an alias always points to a machine, never to another alias.
-      const resolved = resolveMachineRef(o.reference, machines, {}, {});
+      // The target is resolved WITHOUT aliases (none is passed): an alias always points to a machine, never to another alias.
+      const resolved = resolveMachineRef(o.reference, machines);
       if (!resolved.ok) {
         const gone = resolveRevokedMachine(configDir, o.reference, {});
         if (gone.ok) {
@@ -153,9 +151,6 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
     signed = signAliasesFor(configDir, { adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminPublicKey, now: o.now(), entries: plan.entries });
     newlySigned = true;
     o.say(`[ok] network aliases signed (list serial ${signed.body.serial}, ${plan.entries.length} alias(es)).\n`);
-    // A local alias of this machine with the same label points elsewhere: it wins HERE, and the person must know.
-    const conflicts = aliasConflicts(readAliases(configDir), Object.fromEntries(plan.entries.map((e) => [e.alias, e.uuid])));
-    for (const conflict of conflicts) o.say(`${conflictWarning(conflict, nameOf)}\n`);
   }
 
   const entries = view(signed.body.entries, machines);

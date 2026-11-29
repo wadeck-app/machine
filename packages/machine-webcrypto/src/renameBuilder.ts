@@ -24,8 +24,7 @@ export interface BuildRenameInput {
   newName: string;
   /** Every machine whose name is taken: the trusted peers AND the admin machine, the renamed machine included. */
   machines: readonly MachineEntry[];
-  /** Local aliases of the admin machine (alias to uuid) and the network aliases in force. */
-  aliases: Readonly<Record<string, string>>;
+  /** The network aliases in force (alias to uuid). */
   networkAliases: Readonly<Record<string, string>>;
   /** The highest serial of the machine covered by an installed revocation, or undefined. */
   revokedUpTo: number | undefined;
@@ -93,7 +92,6 @@ export async function buildRename(input: BuildRenameInput): Promise<BuiltRename>
     current: current.body,
     newName,
     machines: input.machines,
-    aliases: input.aliases,
     networkAliases: input.networkAliases,
     revokedUpTo: input.revokedUpTo,
     now: input.now,

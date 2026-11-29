@@ -31,7 +31,6 @@ import { importPeer, installedRevocations, loadNetwork, resolveRevokedMachine, t
 import { installNoticeRecipients, readNoticeRecipients } from './noticeRecipientsStore.js';
 import type { RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
-import { readAliases } from './state.js';
 
 // Rename from the page, daemon side (admin-ui.md, "Rename from the page"). The BROWSER holds the passphrase and signs (machine-webcrypto `buildRename`): the re-issued
 // registration of the machine (same uuid, same identity key, new name, serial + 1, same expiry) and the documents that carry it. This machine, the one that holds the
@@ -54,8 +53,7 @@ export interface RenameContextOk {
   current: SignedRegistration;
   /** Every machine whose name is taken: the trusted peers and this admin machine (the renamed machine included). */
   machines: Array<{ uuid: string; name: string }>;
-  /** Local aliases of this machine (alias to uuid) and the network aliases (decision 116): a name must not be an alias of another machine. */
-  aliases: Record<string, string>;
+  /** The network aliases (decision 116, alias to uuid): a name must not be an alias of another machine. */
   networkAliases: Record<string, string>;
   /** The highest serial of the machine covered by an installed revocation, or null. */
   revokedUpTo: number | null;
@@ -140,7 +138,6 @@ export function renameContext(configDir: string, payload: unknown, now: number):
     machine: { uuid: current.body.uuid, name: current.body.name, serial: current.body.serial, keyId: keyId(peer.identityPublicKey) },
     current,
     machines: [...directory.machines().map((m) => ({ uuid: m.uuid, name: m.name })), { uuid: self.uuid, name: self.name }],
-    aliases: readAliases(configDir),
     networkAliases,
     revokedUpTo: revokedUpToOf(configDir, uuid),
     others: registrations.filter((r) => r.body.uuid !== uuid && r.body.uuid !== self.uuid),
@@ -235,7 +232,6 @@ export async function renameApply(
     current: current.body,
     newName: body.name,
     machines,
-    aliases: readAliases(configDir),
     networkAliases,
     revokedUpTo: revokedUpToOf(configDir, uuid) ?? undefined,
     now: body.validFrom,

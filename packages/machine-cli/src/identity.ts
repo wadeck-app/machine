@@ -53,7 +53,7 @@ export function chooseMachineName(typed: string | undefined, hostname: () => str
   if (!r.ok) throw new MachineNameError(`the computer name ${JSON.stringify(raw)} cannot be turned into a machine name: pass one with --name <name> (letters, digits and hyphens, for example --name desktop)`);
   return {
     name: r.name,
-    note: `name "${r.name}" taken from the computer name "${raw}" (it is the stable reference of this machine, signed at enrollment; for a friendlier local label later: machine alias set <label> ${r.name})`,
+    note: `name "${r.name}" taken from the computer name "${raw}" (it is the stable reference of this machine, signed at enrollment; for a friendlier label that every machine shares, the admin can run: machine admin alias set <label> ${r.name})`,
   };
 }
 

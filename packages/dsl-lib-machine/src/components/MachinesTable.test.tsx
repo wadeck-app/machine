@@ -278,7 +278,7 @@ describe('Revoke', () => {
 describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6, 1)', () => {
   const LONG_NAME = 'thinkcentre-workstation-office-2nd-floor-building-B-with-a-very-long-hostname-example';
   const LONG_ALIAS = 'alias-'.repeat(10);
-  const LONG_ALIASES = `tc (this machine only), ${LONG_ALIAS}, ${LONG_ALIAS}-2, second-floor-machine`;
+  const LONG_ALIASES = `tc, ${LONG_ALIAS}, ${LONG_ALIAS}-2, second-floor-machine`;
   const ROW: MachineTableRow = { ...ROWS[2]!, name: LONG_NAME, aliasesText: LONG_ALIASES, reachable: 'directly reachable' };
 
   it('the alias of these tests is 60 characters', () => {
@@ -295,47 +295,30 @@ describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6,
     expect(within(row).getByRole('button', { name: `Revoke ${LONG_NAME}` }).closest('td')?.className).toMatch(/whitespace-nowrap/);
     await userEvent.click(within(row).getByRole('button', { name: /expand row/i }));
     expect(screen.getByText(new RegExp(`name: ${LONG_NAME}`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`aliases: tc [(]this machine only[)], ${LONG_ALIAS}`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`aliases: tc, ${LONG_ALIAS}`))).toBeInTheDocument();
   });
 
-  it('the Aliases cell shows the FIRST alias (cut at a fixed width) with its "(this machine only)" mark and "+N" for the others; the tooltip is the whole list and the note, the whole list is in the row details', async () => {
+  it('the Aliases cell shows the FIRST alias (cut at a fixed width) with "+N" for the others; the tooltip is the whole list, the whole list is in the row details', async () => {
     render(<MachinesTable rows={[ROWS[0]!, ROW]} />);
     const row = tableRow(LONG_NAME);
     const first = within(row).getByText('tc');
     expect(first.className).toMatch(/ truncate |^truncate | truncate$/);
     expect(first.className).toMatch(/max-w-/);
-    expect(within(row).getByText('(this machine only)')).toBeInTheDocument();
     expect(within(row).getByText('+3')).toBeInTheDocument();
     expect(within(row).queryByText(new RegExp(LONG_ALIAS))).toBeNull();
     const title = within(row).getByText('+3').closest('span[title]')?.getAttribute('title') ?? '';
     expect(title).toContain(LONG_ALIASES);
-    expect(title).toContain('Not shared with the network: only this machine knows it.');
     await userEvent.click(within(row).getByRole('button', { name: /expand row/i }));
     expect(screen.getByText(/second-floor-machine/)).toBeInTheDocument();
   });
 
-  // Browser review (UX review 7): at 1024 px the mark beside the alias pushed Revoke out of the table (sideways scroll); the mark is on its own line under the alias.
-  it('the "(this machine only)" mark is on a line of its own under the alias, never beside it (the actions must stay in view at 1024 px)', () => {
-    render(<MachinesTable rows={[ROWS[0]!, { ...ROWS[1]!, aliasesText: 'tc (this machine only), work' }]} />);
-    const row = tableRow('laptop');
-    const mark = within(row).getByText('(this machine only)');
-    const alias = within(row).getByText('tc');
-    expect(mark.parentElement).not.toBe(alias.closest('span.flex'));
-    expect(mark.parentElement?.className).toContain('flex-col');
-    // Narrow enough to wrap into two lines: the table must fit 720 px (the actions are not pushed out).
-    expect(mark.className).toContain('max-w-24');
-  });
 
-  it('a network alias is plain; a local alias of this machine only is the exception, with the tooltip that says it is not shared', () => {
-    render(<MachinesTable rows={[ROWS[0]!, { ...ROWS[1]!, aliasesText: 'box' }, { ...ROWS[2]!, aliasesText: 'tc (this machine only)' }]} />);
+  it('an alias is plain: no mark, the tooltip is the text', () => {
+    render(<MachinesTable rows={[ROWS[0]!, { ...ROWS[1]!, aliasesText: 'box' }]} />);
     const plain = within(tableRow('laptop')).getByText('box');
     expect(plain.closest('span[title]')).toHaveAttribute('title', 'box');
-    expect(within(tableRow('laptop')).queryByText('(this machine only)')).toBeNull();
-    const only = within(tableRow('server')).getByText('(this machine only)');
-    expect(only.closest('span[title]')).toHaveAttribute('title', 'Not shared with the network: only this machine knows it.');
-    expect(within(tableRow('server')).getByText('tc')).toBeInTheDocument();
+    expect(screen.queryByText(/this machine only/)).toBeNull();
   });
-
   it('a first alias of 60 characters is cut too: the cell never takes more than its width', () => {
     render(<MachinesTable rows={[ROWS[0]!, { ...ROW, aliasesText: `${LONG_ALIAS}, other` }]} />);
     const first = within(tableRow(LONG_NAME)).getByText(LONG_ALIAS);

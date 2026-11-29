@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ButtonAction, DataTable, Markdown, type TableColumn } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
-import { aliasesSummary, THIS_MACHINE_ONLY, THIS_MACHINE_ONLY_TOOLTIP } from '../lib/aliasesSummary.js';
+import { aliasesSummary } from '../lib/aliasesSummary.js';
 import { splitHeadline } from '../lib/statusHeadline.js';
 import { CellText } from './CellText.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
@@ -46,27 +46,14 @@ export interface MachinesTableProps {
 // are in the row details: as columns they made the table scroll sideways.
 const EXPANSION = { $type: 'MachineDetails' };
 
-// The tooltip is the whole text; a local alias of this machine only adds its note (alone, when it is the only alias: the text says nothing more).
-function aliasesTooltip(text: string, firstOnly: boolean, more: number): string | undefined {
-  if (text === '') {
-    return undefined;
-  }
-  if (!text.includes(THIS_MACHINE_ONLY)) {
-    return text;
-  }
-  return firstOnly && more === 0 ? THIS_MACHINE_ONLY_TOOLTIP : `${text}\n${THIS_MACHINE_ONLY}: ${THIS_MACHINE_ONLY_TOOLTIP}`;
-}
-
 function AliasesCell({ text }: { text: string }) {
-  const { first, more, firstThisMachineOnly } = aliasesSummary(text);
+  const { first, more } = aliasesSummary(text);
   return (
-    // The mark sits UNDER the alias: beside it, it was wide enough to push the actions out of the table at 1024 px.
-    <span className="flex flex-col" title={aliasesTooltip(text, firstThisMachineOnly, more)}>
+    <span className="flex flex-col" title={text === '' ? undefined : text}>
       <span className="flex items-center gap-1">
         <CellText text={first} width="max-w-24" />
         {more > 0 && <span className="shrink-0 text-xs text-muted">{`+${more}`}</span>}
       </span>
-      {firstThisMachineOnly && <span className="max-w-24 whitespace-normal text-xs leading-tight text-muted">{THIS_MACHINE_ONLY}</span>}
     </span>
   );
 }

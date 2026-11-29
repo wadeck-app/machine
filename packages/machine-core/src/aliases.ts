@@ -240,21 +240,3 @@ export function planAliasChange(input: AliasChangeInput): AliasChangeResult {
   }
   return { ok: true, alias, entries: [...current, { alias, uuid: change.uuid }].sort(bySort), changed: true, normalized: normalized.changed };
 }
-
-export interface AliasConflict {
-  alias: string;
-  local: string;
-  network: string;
-}
-
-/** The aliases that a local alias and a network alias point at different machines: the local one wins, and the person must be told. */
-export function aliasConflicts(local: Readonly<Record<string, string>>, network: Readonly<Record<string, string>>): AliasConflict[] {
-  const out: AliasConflict[] = [];
-  for (const [alias, uuid] of Object.entries(local)) {
-    const other = Object.prototype.hasOwnProperty.call(network, alias) ? network[alias] : undefined;
-    if (other !== undefined && other.toLowerCase() !== uuid.toLowerCase()) {
-      out.push({ alias, local: uuid, network: other });
-    }
-  }
-  return out;
-}

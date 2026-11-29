@@ -9,20 +9,6 @@ export class NotInitializedError extends Error {
   }
 }
 
-export class AliasConflictError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'AliasConflictError';
-  }
-}
-
-export class NoSuchAliasError extends Error {
-  constructor(alias: string) {
-    super(`no alias "${alias}": see \`machine alias list\``);
-    this.name = 'NoSuchAliasError';
-  }
-}
-
 /** The machine name cannot be derived or normalised: the message names the fix (`--name`). */
 export class MachineNameError extends Error {
   constructor(message: string) {

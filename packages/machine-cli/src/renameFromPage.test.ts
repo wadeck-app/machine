@@ -119,7 +119,6 @@ async function pageRenames(name: string, newName: string, mutate: (body: Body) =
     current: context.current.body,
     newName,
     machines: context.machines,
-    aliases: context.aliases,
     networkAliases: context.networkAliases,
     revokedUpTo: context.revokedUpTo ?? undefined,
     now,
@@ -156,7 +155,6 @@ describe('renameContext: what the page needs before it asks the passphrase', () 
     expect(context.adminMachine).toEqual({ uuid: uuidOf('desktop'), name: 'desktop' });
     expect(context.adminPublicKey).toBe(admin.adminPublicKey);
     expect(context.machines.map((m) => m.name).sort()).toEqual(['desktop', 'laptop', 'server']);
-    expect(context.aliases).toEqual({});
     expect(context.networkAliases).toEqual({});
     expect(context.revokedUpTo).toBeNull();
     expect(context.others.map((r: SignedRegistration) => r.body.uuid)).toEqual([uuidOf('server')]);
@@ -176,9 +174,11 @@ describe('renameContext: what the page needs before it asks the passphrase', () 
     expect(gone.message).toMatch(/revoked here.*cannot be renamed/);
   });
 
-  it('carries the local aliases that the planner checks the name against', async () => {
-    await ok(adminDir, ['alias', 'set', 'box', 'server']);
-    expect(contextOf('laptop').aliases).toEqual({ box: uuidOf('server') });
+  it('carries the network aliases that the planner checks the name against, and no local alias', async () => {
+    expect((await cli(adminDir, ['admin', 'alias', 'set', 'box', 'server'], pass, { ask: yes })).code).toBe(0);
+    baseline = inboxPuts().length;
+    expect(contextOf('laptop').networkAliases).toEqual({ box: uuidOf('server') });
+    expect('aliases' in contextOf('laptop')).toBe(false);
   });
 
   it('is served by the daemon command of the same name', () => {
@@ -295,16 +295,17 @@ describe('renameApply: verify what the page signed, install it here, tell the ma
     unchanged();
   });
 
-  it('re-plans the rename HERE: a name already used, a lookalike, a local alias of another machine, the same name are refused with the planner sentence', async () => {
+  it('re-plans the rename HERE: a name already used, a lookalike, a network alias of another machine, the same name are refused with the planner sentence', async () => {
     const taken = await pageRenames('laptop', 'mac-m2', (b) => ({ ...b, name: 'server' }));
     const t = failure(await renameApply(adminDir, taken.payload, nowSeconds()));
     expect(t.reason).toBe('refused');
     expect(t.message).toMatch(/already used by machine "server"/);
     const lookalike = await pageRenames('laptop', 'mac-m2', (b) => ({ ...b, name: 'ser-ver' }));
     expect(failure(await renameApply(adminDir, lookalike.payload, nowSeconds())).message).toMatch(/only by hyphens/);
-    await ok(adminDir, ['alias', 'set', 'box', 'server']);
+    expect((await cli(adminDir, ['admin', 'alias', 'set', 'box', 'server'], pass, { ask: yes })).code).toBe(0);
+    baseline = inboxPuts().length;
     const aliased = await pageRenames('laptop', 'mac-m2', (b) => ({ ...b, name: 'box' }));
-    expect(failure(await renameApply(adminDir, aliased.payload, nowSeconds())).message).toMatch(/local alias of another machine/);
+    expect(failure(await renameApply(adminDir, aliased.payload, nowSeconds())).message).toMatch(/network alias of another machine/);
     const sameName = await pageRenames('laptop', 'mac-m2', (b) => ({ ...b, name: 'laptop' }));
     expect(failure(await renameApply(adminDir, sameName.payload, nowSeconds())).message).toMatch(/nothing to change/);
     unchanged();
@@ -351,7 +352,6 @@ describe('renameApply with the real page builder (machine-webcrypto buildRename)
       current: context.current,
       newName: 'Mac M2',
       machines: context.machines,
-      aliases: context.aliases,
       networkAliases: context.networkAliases,
       revokedUpTo: context.revokedUpTo ?? undefined,
       others: context.others,

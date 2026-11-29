@@ -18,7 +18,7 @@ import { outcomeOf } from './deliveryOutcome.js';
 import { ALIASES_SUBJECT_UUID, loadAliasesContext, previewAliasChange, signAndChangeAlias, type AliasesContext } from './aliasesFlow.js';
 import type { AllowApi } from './allowFlow.js';
 
-// Network aliases from the page without React: context (after the PIN), a live preview of one change (the plan of the CLI and the local aliases that would win), then ONE
+// Network aliases from the page without React: context (after the PIN), a live preview of one change (the plan of the CLI), then ONE
 // unlock per change that signs the whole new list and the documents for the machines, the key locked before anything is posted. Real crypto, recording stub server.
 
 const PASSPHRASE = 'correct horse battery staple 7391';
@@ -47,7 +47,6 @@ const context = (over: Partial<AliasesContext> = {}): AliasesContext => ({
   current: null,
   machines: [ADMIN_MACHINE, { uuid: LAPTOP.uuid, name: LAPTOP.name }, { uuid: PEER.uuid, name: PEER.name }],
   revoked: [],
-  localAliases: {},
   recipients: [registrationOf(LAPTOP), registrationOf(PEER)],
   ...over,
 });
@@ -133,13 +132,12 @@ describe('previewAliasChange: what the dialog says before the passphrase', () =>
     expect(msg(previewAliasChange(context({ revoked: [LAPTOP.uuid] }), SET_BOX))).toMatch(/revoked here/);
     expect(msg(previewAliasChange(context(), { action: 'rm', alias: 'box' }))).toMatch(/no network alias "box"/);
   });
+  it('the preview carries no local-alias conflict (every alias is a network alias)', () => {
+    expect(Object.keys(previewAliasChange(context(), SET_BOX)).sort()).toEqual(['alias', 'changed', 'entries', 'normalized', 'ok']);
+  });
   it('nothing to change when the alias already points there', () => {
     const withBox = context({ current: listOf([{ alias: 'box', uuid: LAPTOP.uuid }]) });
     expect(previewAliasChange(withBox, SET_BOX)).toMatchObject({ ok: true, changed: false });
-  });
-  it('a local alias of this machine with the same label that points elsewhere is a conflict to tell: the local one wins here', () => {
-    const p = previewAliasChange(context({ localAliases: { box: PEER.uuid } }), SET_BOX);
-    expect(p).toMatchObject({ ok: true, conflicts: [{ alias: 'box', local: PEER.uuid, network: LAPTOP.uuid }] });
   });
 });
 
@@ -257,18 +255,6 @@ describe('ALIASES_SUBJECT_UUID', () => {
 });
 
 describe('previewAliasChange (UX review 5)', () => {
-  it('only the conflicts of the alias being set are told: another label that already clashes is not this change', () => {
-    const base = context({ current: listOf([{ alias: 'tc', uuid: LAPTOP.uuid }]), localAliases: { tc: PEER.uuid } });
-    // The standing conflict on "tc" exists, but this change sets "box".
-    expect(previewAliasChange(base, SET_BOX)).toMatchObject({ ok: true, alias: 'box', conflicts: [] });
-    // Setting the clashing label itself tells it.
-    const own = previewAliasChange(context({ localAliases: { box: PEER.uuid } }), SET_BOX);
-    expect(own).toMatchObject({ ok: true, conflicts: [{ alias: 'box', local: PEER.uuid, network: LAPTOP.uuid }] });
-  });
-  it('removing an alias tells no conflict', () => {
-    const base = context({ current: listOf([{ alias: 'tc', uuid: LAPTOP.uuid }]), localAliases: { tc: PEER.uuid } });
-    expect(previewAliasChange(base, { action: 'rm', alias: 'tc' })).toMatchObject({ ok: true, conflicts: [] });
-  });
   it('a refusal names the machine instead of ending with a truncated uuid', () => {
     const msg = (p: ReturnType<typeof previewAliasChange>): string => (p as { message: string }).message;
     const withBox = context({ current: listOf([{ alias: 'box', uuid: PEER.uuid }]) });

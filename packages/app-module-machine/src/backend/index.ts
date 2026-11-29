@@ -231,14 +231,14 @@ const notInitialized = (value: NotInitialized): Failure => (errorBody(409, 'not_
 interface ListAnswerLike {
   enrolled?: unknown;
   note?: unknown;
-  self?: { uuid?: unknown; name?: unknown; aliases?: unknown; networkAliases?: unknown };
-  peers?: Array<{ uuid?: unknown; name?: unknown; aliases?: unknown; networkAliases?: unknown }>;
+  self?: { uuid?: unknown; name?: unknown; aliases?: unknown };
+  peers?: Array<{ uuid?: unknown; name?: unknown; aliases?: unknown }>;
 }
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
 
-// `aliases` is local and network merged; `networkAliases` (absent on an older daemon) says which of them come from the admin-signed list (UX review 5).
-const cellOf = (m: { aliases?: unknown; networkAliases?: unknown }): string => aliasesCellText(strings(m.aliases), Array.isArray(m.networkAliases) ? strings(m.networkAliases) : undefined);
+// `aliases` is every alias of the machine (all are network aliases, admin-signed; local aliases were removed, 2026-11-29). A `networkAliases` field of an older daemon is ignored.
+const cellOf = (m: { aliases?: unknown }): string => aliasesCellText(strings(m.aliases));
 
 function machineRows(answer: ListAnswerLike): Array<{ uuid: string; name: string; self: boolean; role: string; aliasesText: string }> {
   const rows: Array<{ uuid: string; name: string; self: boolean; role: string; aliasesText: string }> = [];

@@ -363,7 +363,7 @@ export function buildMachinesAliases(): Record<string, SignedAliases> {
   const sign = (entries: Array<{ alias: string; uuid: string }>): SignedAliases =>
     signAliases({ v: 1, adminKeyId: keyId(KEYS.admin.publicKey), serial: NOW - 86_400, issuedAt: NOW - 86_400, entries }, KEYS.admin.privateKeyPkcs8);
   return {
-    // `tc` is also a LOCAL alias of this machine for thinkcentre: the conflict the page warns about.
+    // `tc` for mac-m2 and `work` for thinkcentre: the Aliases scenarios start from it (setting `tc` for another machine is refused).
     'alias-set': sign([{ alias: 'tc', uuid: UUID.macM2 }, { alias: 'work', uuid: UUID.thinkcentre }]),
     'alias-remove': sign([{ alias: 'box', uuid: UUID.macM2 }, { alias: 'work', uuid: UUID.thinkcentre }]),
   };

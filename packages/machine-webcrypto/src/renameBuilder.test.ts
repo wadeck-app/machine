@@ -40,7 +40,6 @@ async function setup(peerCount = 2, overrides: Partial<BuildRenameInput> = {}) {
     current,
     newName: 'box',
     machines: [adminMachine, subject, ...others].map((m) => ({ uuid: m.uuid, name: m.name })),
-    aliases: {},
     networkAliases: {},
     revokedUpTo: undefined,
     others: others.map((o) => sign(o)),

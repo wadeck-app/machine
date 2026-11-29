@@ -144,25 +144,24 @@ const unchanged = (before: AliasEntry[] = []) => {
 };
 
 describe('aliasesContext: what the page needs before it asks the passphrase', () => {
-  it('no list yet: the machines, the revoked ones, the local aliases and the registrations of the machines to tell', () => {
+  it('no list yet: the machines, the revoked ones and the registrations of the machines to tell', () => {
     const context = contextOf();
     expect(context.adminMachine).toEqual({ uuid: uuidOf('desktop'), name: 'desktop' });
     expect(context.adminPublicKey).toBe(admin.adminPublicKey);
     expect(context.current).toBeNull();
     expect(context.machines.map((m) => m.name).sort()).toEqual(['desktop', 'laptop', 'server']);
     expect(context.revoked).toEqual([]);
-    expect(context.localAliases).toEqual({});
+    expect('localAliases' in context).toBe(false);
     expect(context.recipients.map((r) => r.body.name).sort()).toEqual(['laptop', 'server']);
   });
 
-  it('carries the signed list in force, the local aliases and the revoked machines', async () => {
+  it('carries the signed list in force and the revoked machines (no local alias: it was removed)', async () => {
     await cli(adminDir, ['admin', 'alias', 'set', 'box', 'server'], pass, { ask: yes });
-    await ok(adminDir, ['alias', 'set', 'lap', 'laptop']);
     const gone = uuidOf('laptop');
     await cli(adminDir, ['admin', 'revoke', 'laptop'], pass, { ask: yes });
     const context = contextOf();
     expect(context.current?.body.entries).toEqual([{ alias: 'box', uuid: uuidOf('server') }]);
-    expect(context.localAliases).toEqual({ lap: gone });
+    expect('localAliases' in context).toBe(false);
     expect(context.revoked).toEqual([gone]);
     expect(context.recipients.map((r) => r.body.name)).toEqual(['server']);
   });

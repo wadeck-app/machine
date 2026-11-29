@@ -33,8 +33,6 @@ export interface RenameContext {
   current: SignedRegistration;
   /** Every machine whose name is taken: the trusted peers AND the admin machine, the renamed one included. */
   machines: Array<{ uuid: string; name: string }>;
-  /** Local aliases of the admin machine, alias to uuid. */
-  aliases: Record<string, string>;
   /** Network aliases, alias to uuid. */
   networkAliases: Record<string, string>;
   /** The highest serial of the machine covered by an installed revocation, or null. */
@@ -59,7 +57,7 @@ function asContext(raw: unknown): RenameContext {
   if (!isObject(machine) || typeof machine['uuid'] !== 'string' || typeof machine['name'] !== 'string' || typeof machine['serial'] !== 'number' || typeof machine['keyId'] !== 'string') {
     throw unexpected('the rename context');
   }
-  if (!isRegistration(raw['current']) || !isNames(raw['machines']) || !isMap(raw['aliases']) || !isMap(raw['networkAliases'])) throw unexpected('the rename context');
+  if (!isRegistration(raw['current']) || !isNames(raw['machines']) || !isMap(raw['networkAliases'])) throw unexpected('the rename context');
   if (raw['revokedUpTo'] !== null && typeof raw['revokedUpTo'] !== 'number') throw unexpected('the rename context');
   if (!Array.isArray(raw['others']) || !raw['others'].every(isRegistration) || !('noticeRecipients' in raw)) throw unexpected('the rename context (the peers to inform are missing)');
   return raw as unknown as RenameContext;
@@ -106,10 +104,10 @@ function isCapped(typed: string): boolean {
 
 /**
  * What the core says about a refused name, as a dialog shows it: a machine the core still names only by a uuid prefix is named by its name. The remove command
- * is worded by the core itself (`machine alias rm`, `machine admin alias rm`): nothing is rewritten here.
+ * is worded by the core itself (`machine admin alias rm`): nothing is rewritten here.
  */
 function wordedForDialog(context: RenameContext, message: string, typed: string): string {
-  const known = [context.aliases[typed], context.networkAliases[typed]].filter((u): u is string => u !== undefined);
+  const known = [context.networkAliases[typed]].filter((u): u is string => u !== undefined);
   return capitalized(nameShortIds(message, context.machines, known));
 }
 
@@ -130,7 +128,6 @@ export function previewRename(context: RenameContext, typed: string, now: number
     current: context.current.body,
     newName: normalized.name,
     machines: context.machines,
-    aliases: context.aliases,
     networkAliases: context.networkAliases,
     revokedUpTo: context.revokedUpTo ?? undefined,
     now,
@@ -194,7 +191,6 @@ async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName
       current: context.current,
       newName: typedName,
       machines: context.machines,
-      aliases: context.aliases,
       networkAliases: context.networkAliases,
       revokedUpTo: context.revokedUpTo ?? undefined,
       others: context.others,

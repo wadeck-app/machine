@@ -154,33 +154,17 @@ describe('network aliases across the network', () => {
     expect(resolved.out).toContain('(srv)');
   });
 
-  it('a local alias wins on the machine that has both, and the output names both machines', async () => {
+  it('`machine list` shows the network alias on the machine it points to, on every machine, and the local-alias commands are gone', async () => {
     await aliasAdmin(['set', 'box', 'server']);
     applyAll('laptop');
-    const set = await cli(dirOf('laptop'), ['alias', 'set', 'box', 'laptop']);
-    expect(set.code, set.err).toBe(0);
-    expect(set.err + set.out).toMatch(/\[warn\].*"box".*network alias.*server.*local alias.*laptop.*local alias wins/s);
-    const resolved = await cli(dirOf('laptop'), ['resolve', 'box']);
-    expect(resolved.out).toContain(uuidOf('laptop'));
-    expect(resolved.err).toMatch(/\[warn\].*"box".*server.*laptop/s);
-    const list = await cli(dirOf('laptop'), ['alias', 'list']);
-    expect(list.out).toMatch(/box -> .*laptop.*\(local\)/);
-    expect(list.out).toMatch(/box -> .*server.*\(network.*shadowed/);
-    expect(list.err).toMatch(/\[warn\].*"box"/);
-  });
-
-  it('`machine alias list` shows local and network aliases with their origin, `machine list` shows both on the machine', async () => {
-    await aliasAdmin(['set', 'box', 'server']);
-    applyAll('laptop');
-    await ok(dirOf('laptop'), ['alias', 'set', 'home', 'laptop']);
-    const list = await cli(dirOf('laptop'), ['alias', 'list']);
-    expect(list.out).toMatch(/home -> .*laptop.*\(local\)/);
-    expect(list.out).toMatch(/box -> .*server.*\(network, list serial/);
     const machines = await cli(dirOf('laptop'), ['list']);
-    expect(machines.out).toMatch(/server .*aliases: box/);
-    expect(machines.out).toMatch(/laptop .*aliases: home/);
-    const json = await cli(dirOf('laptop'), ['alias', 'list', '--json']);
-    expect(JSON.parse(json.out)).toMatchObject({ local: { home: uuidOf('laptop') }, network: [{ alias: 'box', uuid: uuidOf('server') }] });
+    expect(machines.out).toMatch(/server .*aliases: box policy/);
+    expect(machines.out).not.toContain('(network)');
+    expect(machines.out).not.toMatch(/laptop .*aliases:/);
+    expect(machines.err).toBe('');
+    const gone = await cli(dirOf('laptop'), ['alias', 'list']);
+    expect(gone.code).toBe(2);
+    expect(gone.err).toMatch(/machine admin alias set <alias> <machine>/);
   });
 });
 
@@ -251,7 +235,8 @@ describe('machine admin alias refuses loudly, before anything is asked or signed
   });
 
   it('a machine reference that is itself an alias (an alias points to a machine, never to an alias)', async () => {
-    await ok(adminDir, ['alias', 'set', 'big', 'server']);
+    await aliasAdmin(['set', 'big', 'server']);
+    baseline = relay.requests.length;
     await refused(['set', 'box', 'big'], 3, /unknown machine "big"/);
   });
 

@@ -41,8 +41,8 @@ describe('GET /rename-context/:uuid', () => {
     expect(body.current.body.uuid).toBe(MAC);
     expect(body.machines.map((m) => m.name)).toEqual(['midgard2', 'thinkcentre', 'mac-m2']);
     expect(body.others.map((r) => r.body.name)).toEqual(['thinkcentre']);
-    expect(body.aliases).toEqual({ tc: THINK });
-    expect(body.networkAliases).toEqual({});
+    expect(body).not.toHaveProperty('aliases');
+    expect(body.networkAliases).toEqual({ tc: MAC, work: THINK });
   });
 
   it('refuses with the fix: a bad uuid (400), this machine (409 self), an unknown machine (409 not-trusted)', () => {
@@ -112,21 +112,21 @@ describe('POST /rename', () => {
 });
 
 describe('GET /aliases-context', () => {
-  it('alias-set: the signed list held (verifiable with the scenario key), the machines, the local aliases that win, the recipients', () => {
+  it('alias-set: the signed list held (verifiable with the scenario key), the machines, the recipients', () => {
     const body = aliasesContext(make('alias-set'));
     expect(body.ok).toBe(true);
     expect(body.current).not.toBeNull();
     expect(verifyAliases(body.current as never, { adminPublicKey: KEYS.admin.publicKey })).toMatchObject({ ok: true });
     expect(body.current?.body.entries).toEqual([{ alias: 'tc', uuid: MAC }, { alias: 'work', uuid: THINK }]);
     expect(body.machines.map((m) => m.name)).toEqual(['midgard2', 'thinkcentre', 'mac-m2']);
-    expect(body.localAliases).toEqual({ tc: THINK });
     expect(body.revoked).toEqual([]);
     expect(body.recipients.map((r) => r.body.name)).toEqual(['thinkcentre', 'mac-m2']);
   });
 
-  it('alias-conflict has no network alias yet (current is null) and the same local alias', () => {
+  it('alias-conflict holds the same network list as alias-set (tc for mac-m2, work for thinkcentre): setting tc again is a conflict between network aliases', () => {
     const body = aliasesContext(make('alias-conflict'));
-    expect([body.current, body.localAliases]).toEqual([null, { tc: THINK }]);
+    expect(body.current?.body.entries).toEqual([{ alias: 'tc', uuid: MAC }, { alias: 'work', uuid: THINK }]);
+    expect(body).not.toHaveProperty('localAliases');
   });
 
   it('peer-revoked-earlier: the revoked machine is listed as revoked', () => {
@@ -137,32 +137,34 @@ describe('GET /aliases-context', () => {
 describe('the Aliases column of GET /machines (UX review 5)', () => {
   const cell = (routes: MockRoutes, name: string): string | undefined => (call(routes, 'GET /machines').body as MachinesAnswer).machines.find((m) => m.name === name)?.aliasesText;
 
-  it('shows the network aliases plain next to a local alias marked as this machine only (a label a local alias shadows is the local one)', () => {
+  it('shows the network aliases plain, on the machine each one points to; a machine without alias is empty', () => {
     const routes = make('alias-set');
-    // The network list holds tc for mac-m2 and work for thinkcentre; the local alias tc for thinkcentre wins on this machine.
-    expect(cell(routes, 'thinkcentre')).toBe('tc (this machine only), work');
-    expect(cell(routes, 'mac-m2')).toBe('');
+    expect(cell(routes, 'thinkcentre')).toBe('work');
+    expect(cell(routes, 'mac-m2')).toBe('tc');
+    expect(cell(routes, 'midgard2')).toBe('');
   });
 
-  it('a row with only a local alias says it is this machine only; a machine without alias is empty', () => {
-    const routes = make('alias-conflict');
-    expect(cell(routes, 'thinkcentre')).toBe('tc (this machine only)');
+  it('no network alias yet: every row is empty', () => {
+    const routes = make('two-trusted-peers');
+    expect(cell(routes, 'thinkcentre')).toBe('');
     expect(cell(routes, 'mac-m2')).toBe('');
   });
 
   it('after an alias is added the machine row shows it at once (network, signed by the page)', () => {
     const routes = make('alias-conflict');
-    const entries = [{ alias: 'box', uuid: MAC }];
     const current = aliasesContext(routes).current;
+    const entries = [...(current?.body.entries ?? []), { alias: 'box', uuid: MAC }].sort((x, y) => (x.alias < y.alias ? -1 : 1));
     const body = { signed: { body: { v: 1, adminKeyId: KEYS.admin.publicKey.slice(0, 32), serial: (current?.body.serial ?? 0) + 1, issuedAt: 1, entries }, signature: 'MOCK-UNSIGNED-NOT-A-SIGNATURE' }, documents: [] };
     expect(call(routes, 'POST /aliases', {}, body).status).toBe(200);
-    expect(cell(routes, 'mac-m2')).toBe('box');
-    expect(cell(routes, 'thinkcentre')).toBe('tc (this machine only)');
+    expect(cell(routes, 'mac-m2')).toBe('box, tc');
+    expect(cell(routes, 'thinkcentre')).toBe('work');
   });
 
   it('this machine row shows the aliases that point to it', () => {
     const routes = make('alias-conflict');
-    const body = { signed: { body: { v: 1, adminKeyId: KEYS.admin.publicKey.slice(0, 32), serial: 1, issuedAt: 1, entries: [{ alias: 'home', uuid: ADMIN }] }, signature: 'MOCK-UNSIGNED-NOT-A-SIGNATURE' }, documents: [] };
+    const current = aliasesContext(routes).current;
+    const entries = [...(current?.body.entries ?? []), { alias: 'home', uuid: ADMIN }].sort((x, y) => (x.alias < y.alias ? -1 : 1));
+    const body = { signed: { body: { v: 1, adminKeyId: KEYS.admin.publicKey.slice(0, 32), serial: (current?.body.serial ?? 0) + 1, issuedAt: 1, entries }, signature: 'MOCK-UNSIGNED-NOT-A-SIGNATURE' }, documents: [] };
     expect(call(routes, 'POST /aliases', {}, body).status).toBe(200);
     expect(cell(routes, 'midgard2')).toBe('home');
   });
