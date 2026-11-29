@@ -28,7 +28,7 @@ import {
 import { readAdminPin, unlockAdminKey, adminPinFile, type Prompt } from './admin.js';
 import { buildDirectory, type Directory, type PairedRegistration } from './directory.js';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
-import { readMachine } from './identity.js';
+import { readMachine, readNameSerial } from './identity.js';
 import { SECRETS_DIRNAME } from './paths.js';
 import { policyFiles, readPolicyMode, type ModeInfo } from './policyMode.js';
 
@@ -259,28 +259,79 @@ export interface RevokedMachine {
   serial: number;
   /** Epoch seconds when this machine installed the revocation; absent for a revocation installed before this was recorded. */
   installedAt: number | undefined;
+  /** This machine itself: its own uuid is in the list and no registration of its own newer than the revocation is recorded here (see `readNameSerial`). */
+  self?: true;
 }
 
-/** The machines revoked on this machine, newest installation last. Their registration is no longer trusted but stays in peers.json, so the name is known. */
-export function revokedMachines(configDir: string): RevokedMachine[] {
+/** A machine whose revocation is superseded by a newer registration (higher serial than the revocation entry, `isRevoked`): trusted again, listed for information only. */
+export interface ReenrolledMachine {
+  uuid: string;
+  name: string;
+  /** The serial the revocation entry covers (registrations up to it are revoked). */
+  revokedSerial: number;
+  /** Epoch seconds when this machine installed the revocation; absent when not recorded. */
+  revokedAt: number | undefined;
+  /** Serial of the registration in force; the admin issues it with serial = issue time, so it is also when the machine was approved again. */
+  serial: number;
+  /** This machine itself. */
+  self?: true;
+}
+
+interface RevocationClassification {
+  revoked: RevokedMachine[];
+  reenrolled: ReenrolledMachine[];
+}
+
+/**
+ * Every revocation entry, split: still revoked here, or superseded by a registration that is in force (a higher serial). The registration in force is, for a
+ * peer, the one the directory trusts; for THIS machine, the highest serial it recorded (identity `nameSerial`, set by an approval or a self-registration) or holds in peers.json.
+ */
+function classifyRevocations(configDir: string, now: number): RevocationClassification {
   const entries = readRevocations(configDir);
-  if (entries.length === 0) return [];
+  if (entries.length === 0) return { revoked: [], reenrolled: [] };
   const times = readRevocationTimes(configDir);
   const stored = readPeers(configDir);
-  return entries
-    .map((entry): RevokedMachine => {
-      let name: string | undefined;
-      let best = -1;
-      for (const p of stored) {
-        const body = (p.registration as { body?: RegistrationBody } | undefined)?.body;
-        if (body && body.uuid === entry.uuid && body.serial > best) {
-          best = body.serial;
-          name = body.name;
-        }
+  const self = readMachine(configDir);
+  const selfSerial = Math.max(readNameSerial(configDir), registeredSerial(configDir, self.uuid) ?? 0);
+  const trusted = trustedRegistrations(configDir, now);
+  const revoked: RevokedMachine[] = [];
+  const reenrolled: ReenrolledMachine[] = [];
+  for (const entry of entries) {
+    if (entry.uuid === self.uuid) {
+      if (selfSerial > entry.serial) reenrolled.push({ uuid: entry.uuid, name: self.name, revokedSerial: entry.serial, revokedAt: times[entry.uuid], serial: selfSerial, self: true });
+      else revoked.push({ uuid: entry.uuid, name: self.name, serial: entry.serial, installedAt: times[entry.uuid], self: true });
+      continue;
+    }
+    const current = trusted.find((r) => r.body.uuid === entry.uuid && r.body.serial > entry.serial);
+    if (current) {
+      reenrolled.push({ uuid: entry.uuid, name: current.body.name, revokedSerial: entry.serial, revokedAt: times[entry.uuid], serial: current.body.serial });
+      continue;
+    }
+    let name: string | undefined;
+    let best = -1;
+    for (const p of stored) {
+      const body = (p.registration as { body?: RegistrationBody } | undefined)?.body;
+      if (body && body.uuid === entry.uuid && body.serial > best) {
+        best = body.serial;
+        name = body.name;
       }
-      return { uuid: entry.uuid, name, serial: entry.serial, installedAt: times[entry.uuid] };
-    })
-    .sort((p, q) => (p.installedAt ?? 0) - (q.installedAt ?? 0) || (p.uuid < q.uuid ? -1 : 1));
+    }
+    revoked.push({ uuid: entry.uuid, name, serial: entry.serial, installedAt: times[entry.uuid] });
+  }
+  const byInstall = (p: { uuid: string }, q: { uuid: string }, a: number | undefined, b: number | undefined) => (a ?? 0) - (b ?? 0) || (p.uuid < q.uuid ? -1 : 1);
+  revoked.sort((p, q) => byInstall(p, q, p.installedAt, q.installedAt));
+  reenrolled.sort((p, q) => byInstall(p, q, p.serial, q.serial));
+  return { revoked, reenrolled };
+}
+
+/** The machines revoked on this machine and not approved again, newest installation last. Their registration is no longer trusted but stays in peers.json, so the name is known. */
+export function revokedMachines(configDir: string, now: number = Math.floor(Date.now() / 1000)): RevokedMachine[] {
+  return classifyRevocations(configDir, now).revoked;
+}
+
+/** The machines revoked earlier whose newer registration is in force: trusted again, shown by `machine status` as information. */
+export function reenrolledMachines(configDir: string, now: number = Math.floor(Date.now() / 1000)): ReenrolledMachine[] {
+  return classifyRevocations(configDir, now).reenrolled;
 }
 
 export type RevokedResolution = { ok: true; machine: RevokedMachine } | { ok: false; reason: 'none' | 'ambiguous'; message: string };

@@ -1,8 +1,8 @@
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
 import { parseAdvertise } from './addressDiscovery.js';
-import { whenText } from './humanTime.js';
+import { relativeText, whenText } from './humanTime.js';
 import { addRelayView, relayLines } from './listPresence.js';
-import type { RevokedMachine } from './network.js';
+import type { ReenrolledMachine, RevokedMachine } from './network.js';
 import { runNetworkCommand } from './cliNetwork.js';
 import { printUpdateNotice, runCliMeta } from './cliMeta.js';
 import { daemonStateText, runStartupCommand } from './cliStartup.js';
@@ -431,7 +431,24 @@ function revokedBlock(revoked: RevokedMachine[], nowSeconds: number): string[] {
   return [
     '',
     `revoked machines (${revoked.length}), refused here until approved again:`,
-    ...revoked.map((m) => `  ${m.name ?? '(name unknown)'}  uuid ${m.uuid.slice(0, 8)}  ${m.installedAt === undefined ? 'revocation installed here: date not recorded' : `revocation installed here ${whenText(m.installedAt, nowSeconds)}`}${m.name !== undefined ? `  (remove it from the relay: machine admin forget-relay-record ${m.name})` : `  (remove it from the relay: machine admin forget-relay-record ${m.uuid})`}`),
+    ...revoked.map((m) => {
+      const installed = m.installedAt === undefined ? 'revocation installed here: date not recorded' : `revocation installed here ${whenText(m.installedAt, nowSeconds)}`;
+      // This machine itself: no registration of its own newer than the revocation is recorded here, so whether it was approved again cannot be told from this side.
+      if (m.self === true) {
+        return `  ${m.name ?? '(name unknown)'}  uuid ${m.uuid.slice(0, 8)}  (this machine) ${installed}; its own registration serial is not recorded here, so status cannot tell whether it was approved again since ("machine ping" from a peer that answers shows it is trusted; the next approval or self-registration document records the serial)`;
+      }
+      return `  ${m.name ?? '(name unknown)'}  uuid ${m.uuid.slice(0, 8)}  ${installed}${m.name !== undefined ? `  (remove it from the relay: machine admin forget-relay-record ${m.name})` : `  (remove it from the relay: machine admin forget-relay-record ${m.uuid})`}`;
+    }),
+  ];
+}
+
+/** Machines revoked earlier and approved again: informational, never listed as refused. */
+function reenrolledBlock(reenrolled: ReenrolledMachine[], nowSeconds: number): string[] {
+  if (reenrolled.length === 0) return [];
+  return [
+    '',
+    `re-enrolled machines (${reenrolled.length}):`,
+    ...reenrolled.map((m) => `  ${m.name}  uuid ${m.uuid.slice(0, 8)}  ${m.self === true ? '(this machine) ' : ''}re-enrolled (${m.revokedAt === undefined ? 'revoked earlier, date not recorded here' : `revoked earlier at ${whenText(m.revokedAt, nowSeconds)}`}, approved again ${whenText(m.serial, nowSeconds)}); the old revocation stays in the list and no longer applies`),
   ];
 }
 
@@ -923,7 +940,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
             : 'policy mode: admin (allow list signed by the admin)',
           ...(r.revocationVersion === undefined ? [] : [`revocations: version ${r.revocationVersion}`]),
           ...revokedBlock(r.revoked ?? [], Math.floor((io.now?.() ?? new Date()).getTime() / 1000)),
-          ...(r.peersBehind ?? []).map((p) => `[warn] ${p.name} announced revocation version ${p.revocationVersionSeen} at its last handshake (this machine holds ${r.revocationVersion}) and its revocations differ from this machine's: it may still trust a revoked machine until it meets a peer that has the lists; run "machine admin distribute <revoked machine>" or make it connect to one`),
+          ...reenrolledBlock(r.reenrolled ?? [], Math.floor((io.now?.() ?? new Date()).getTime() / 1000)),
+          // The seen record is what the peer announced BEFORE the exchange of that handshake (revocationSync.ts: recorded at the hello, lists sent after): a snapshot, not its state now.
+          ...(r.peersBehind ?? []).map((p) => `[warn] ${p.name} announced revocation version ${p.revocationVersionSeen} at its last handshake, ${relativeText(p.seenAt, Math.floor((io.now?.() ?? new Date()).getTime() / 1000))} (this machine holds ${r.revocationVersion}): its lists differed from this machine's at that moment, before the exchange of that handshake, so this is a snapshot and it may be up to date since; run "machine ping ${p.name}" to check now, and if it still differs "machine admin distribute ${p.name}" on the admin machine, or make it connect to a peer that holds the lists`),
           ...(r.problems ?? []).map((p) => `[warn] ${p}`),
           ...reachLines,
           ...(notices === undefined ? [] : [notices.line]),

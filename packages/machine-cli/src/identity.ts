@@ -151,7 +151,7 @@ export function readMachine(configDir: string): MachineIdentity {
   return { uuid: raw.uuid, name: raw.name, createdAt: raw.createdAt, identity: { publicKey: raw.publicKey, privateKeyPkcs8 } };
 }
 
-/** The serial of the registration this machine's name last came from (0 until a rename document was applied): an older rename document is never applied after a newer one. */
+/** The serial of the registration this machine's name last came from (0 until an approval or a rename document recorded it): an older rename document is never applied after a newer one. */
 export function readNameSerial(configDir: string): number {
   readMachine(configDir);
   const raw = JSON.parse(readFileSync(identityFile(configDir), 'utf8')) as { nameSerial?: unknown };

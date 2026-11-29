@@ -1,6 +1,7 @@
 import { approvalSealContext, canonicalize, decodeBase64urlStrict, isUuid, openSealed, pairSecretContext, sealTo, verifyRegistration, type Json, type RegistrationBody, type SealContextParts, type SignedRegistration } from '@wadeck-app/machine-core';
 import { assertPinCompatible, parseAdminPinDocument, pinAdminDocument, type AdminPin } from './admin.js';
-import { importPeer, type MachineInfo, type PeerBundle } from './network.js';
+import { readNameSerial, setMachineName } from './identity.js';
+import { importPeer,type MachineInfo, type PeerBundle } from './network.js';
 
 // The approval an admin returns through the relay for a candidacy (relay-api.md, section Approval). The relay is
 // untrusted: everything here is verified locally, with the same validators as the manual flow (decision 48). The pair
@@ -185,4 +186,7 @@ export function isAlreadyPinned(configDir: string, checked: CheckedApproval): bo
 export function applyApproval(configDir: string, checked: CheckedApproval, now: number): void {
   pinAdminDocument(configDir, checked.approval.admin, 'the approval carries an invalid admin key document');
   for (const peer of checked.approval.peers) importPeer(configDir, peer, { now });
+  // The registration of THIS machine (verified in checkApproval) is the one in force: record its serial, so that `machine status` can tell a revocation of an
+  // older registration of this machine from one that still applies (a higher serial than the revocation entry supersedes it). Never lowers the serial held.
+  if (checked.selfBody.serial > readNameSerial(configDir)) setMachineName(configDir, checked.selfBody.name, checked.selfBody.serial);
 }

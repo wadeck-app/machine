@@ -2,7 +2,7 @@ import { dismissStoredNotices } from './noticesStore.js';
 import { aliasConflicts, displayInput, isUuid, resolveMachineRef, type HoldTable, type MachineEntry, type PolicyMode, type Resolution } from '@wadeck-app/machine-core';
 import { AliasConflictError, NoSuchAliasError, NotInitializedError } from './errors.js';
 import { readMachine, type MachineIdentity } from './identity.js';
-import { loadNetwork, readRevocationSeen, revocationState, revokedMachines, type RevokedMachine } from './network.js';
+import { loadNetwork, readRevocationSeen, reenrolledMachines, revocationState, revokedMachines, type ReenrolledMachine, type RevokedMachine } from './network.js';
 import { readAliases, removeAlias, setAlias } from './state.js';
 import { networkAliasMap } from './aliasesStore.js';
 import { aliasOverview, conflictWarning, type AliasOverview } from './aliasView.js';
@@ -49,9 +49,11 @@ export interface StatusAnswer {
   /** Version (issuedAt of the newest admin-signed list) of the revocations held here; 0 when none. Present when enrolled. */
   revocationVersion?: number;
   /** Peers whose revocations, announced (digest) at their last handshake, differ from ours: they may still trust a revoked machine until they meet a peer that has the lists. The version is informational. */
-  peersBehind?: Array<{ uuid: string; name: string; revocationVersionSeen: number }>;
+  peersBehind?: Array<{ uuid: string; name: string; revocationVersionSeen: number; /** Epoch seconds of that handshake. */ seenAt: number }>;
   /** Machines revoked on this machine (not trusted any more), with the uuid and when the revocation was installed here. Absent when there is none. */
   revoked?: RevokedMachine[];
+  /** Machines revoked earlier and approved again (their registration is newer than the revocation): trusted, listed for information. Absent when there is none. */
+  reenrolled?: ReenrolledMachine[];
   /** What was left out of the network and why (invalid registration, tampered policy, ...). */
   problems: string[];
   configDir: string;
@@ -139,7 +141,7 @@ export function makeCommands(configDir: string, version: string | (() => string)
           const seen = readRevocationSeen(configDir, (warning) => problems.push(warning));
           const behind = network.directory.machines().flatMap((m) => {
             const s = seen[m.uuid];
-            return s !== undefined && s.digest !== own.digest ? [{ uuid: m.uuid, name: m.name, revocationVersionSeen: s.version }] : [];
+            return s !== undefined && s.digest !== own.digest ? [{ uuid: m.uuid, name: m.name, revocationVersionSeen: s.version, seenAt: s.at }] : [];
           });
           revocation = { revocationVersion: own.version, peersBehind: behind };
         } catch (e) {
@@ -147,9 +149,11 @@ export function makeCommands(configDir: string, version: string | (() => string)
         }
       }
       let revoked: RevokedMachine[] = [];
+      let reenrolled: ReenrolledMachine[] = [];
       if (network.enrolled) {
         try {
-          revoked = revokedMachines(configDir);
+          revoked = revokedMachines(configDir, now());
+          reenrolled = reenrolledMachines(configDir, now());
         } catch (e) {
           problems.push(`the revoked machines are not listed: ${(e as Error).message}`);
         }
@@ -166,6 +170,7 @@ export function makeCommands(configDir: string, version: string | (() => string)
         ...(network.localPolicyKeyId !== undefined ? { localPolicyKeyId: network.localPolicyKeyId } : {}),
         ...revocation,
         ...(revoked.length > 0 ? { revoked } : {}),
+        ...(reenrolled.length > 0 ? { reenrolled } : {}),
         problems,
         configDir,
         ...(network.enrolled ? {} : { note: NOT_ENROLLED_NOTE }),
