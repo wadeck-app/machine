@@ -18,6 +18,7 @@ import { renameApply, renameContext, type RenameApplyAnswer } from './renameFrom
 import { aliasesApply, aliasesContext, type AliasesApplyAnswer } from './aliasesFromPage.js';
 import { adminKeyText, allowContext, submitPolicy, type SubmitAnswer } from './policyWeb.js';
 import { denyRemoteCommand, type DenyOnPeerResult } from './denyRemote.js';
+import type { Activity, RestartRequest } from './restartGate.js';
 import { remoteRequestsCommand, type RemoteRequestsAnswer } from './requestsViaDaemon.js';
 import { allowedAnswer, type AllowedAnswer } from './allowedAnswer.js';
 import { createAdminLoginService, type AdminLoginAnswer } from './adminLoginFromPage.js';
@@ -101,7 +102,7 @@ function stringField(payload: unknown, field: string): string {
 const epochSeconds = () => Math.floor(Date.now() / 1000);
 
 /** `version` is read only by `status`: a failure to determine it must not break the other commands. */
-export function makeCommands(configDir: string, version: string | (() => string), now: () => number = epochSeconds, holds?: HoldTable, reachability?: ReachabilityProbe, hooks: { /** The admin machine was renamed from the page (decision 120): the daemon takes the name in its in-memory identity. */ onSelfRenamed?: (name: string) => void } = {}) {
+export function makeCommands(configDir: string, version: string | (() => string), now: () => number = epochSeconds, holds?: HoldTable, reachability?: ReachabilityProbe, hooks: { /** The admin machine was renamed from the page (decision 120): the daemon takes the name in its in-memory identity. */ onSelfRenamed?: (name: string) => void; /** The restart after an automatic update (restartGate.ts): what a restart would cut, and restart now or defer. Absent without a daemon. */ restart?: { activity: () => Activity; request: (version: string) => RestartRequest } } = {}) {
   const everyone = (self: MachineIdentity): MachineEntry[] => [{ uuid: self.uuid, name: self.name }, ...loadNetwork(configDir, now()).directory.machines()];
   // ONE login service per daemon: the console login started from the page keeps its state here (the page reads it while the admin confirms in the relay console).
   const adminLogin = createAdminLoginService(configDir);
@@ -222,6 +223,18 @@ export function makeCommands(configDir: string, version: string | (() => string)
      */
     holdProgress(payload?: unknown): HoldProgressAnswer {
       return holdProgressCommand(configDir, payload, now(), holds);
+    },
+
+    /** What a restart of this daemon would cut: held requests and running remote commands (the post-update of an automatic update asks before it restarts the daemon). */
+    updateActivity(): Activity {
+      if (hooks.restart === undefined) throw new Error('this command needs the running daemon (it counts the requests it holds): start it with `machine startup enable` or `machine daemon`');
+      return hooks.restart.activity();
+    },
+
+    /** An update was installed: restart this daemon now when nothing would be cut, else defer (restartGate.ts). Answers what was decided. */
+    restartForUpdate(payload?: unknown): RestartRequest {
+      if (hooks.restart === undefined) throw new Error('this command needs the running daemon: start it with `machine startup enable` or `machine daemon`');
+      return hooks.restart.request(stringField(payload, 'version'));
     },
 
     /** The Requests page of the module (decision 73): the pending list and the last history entries of this machine's audit log. Read-only. */

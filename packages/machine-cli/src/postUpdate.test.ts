@@ -84,3 +84,74 @@ describe('post-update', () => {
     await expect(postUpdate(t.deps)).rejects.toThrow(/timeout.*machine stop/s);
   });
 });
+
+describe('post-update and the requests a restart would cut', () => {
+  type Restart = Awaited<ReturnType<NonNullable<PostUpdateDeps['daemon']['restartForUpdate']>>>;
+  function withActivity(over: { automatic: boolean; activity?: { holds: number; running: number } | Error; restart?: Restart | Error }) {
+    const t = make();
+    t.deps.automatic = over.automatic;
+    t.deps.daemon.activity = async () => {
+      t.calls.push('activity');
+      if (over.activity instanceof Error) throw over.activity;
+      return over.activity ?? { holds: 0, running: 0 };
+    };
+    t.deps.daemon.restartForUpdate = async (v) => {
+      t.calls.push(`restartForUpdate ${v}`);
+      if (over.restart instanceof Error) throw over.restart;
+      return over.restart ?? { action: 'restart' };
+    };
+    return t;
+  }
+
+  it('automatic and idle: the daemon is asked to restart (not the plain quit), result restarted', async () => {
+    const t = withActivity({ automatic: true });
+    expect(await postUpdate(t.deps)).toEqual({ startup: 'enabled', daemon: 'restarted' });
+    expect(t.calls).toEqual(['status', 'enable', 'version', `restartForUpdate ${NEW}`]);
+  });
+
+  it('automatic with held requests: the restart is deferred, said plainly, never an error, no quit', async () => {
+    const t = withActivity({ automatic: true, restart: { action: 'deferred', holds: 2, running: 1, capMinutes: 70 } });
+    expect(await postUpdate(t.deps)).toEqual({ startup: 'enabled', daemon: 'deferred' });
+    expect(t.calls).not.toContain('quit');
+    const out = t.lines.join('\n');
+    expect(out).toMatch(/restart deferred/);
+    expect(out).toMatch(/2 held request\(s\), 1 running command\(s\)/);
+    expect(out).toMatch(/70 minutes/);
+    expect(out).toMatch(new RegExp(`v${OLD}`));
+    expect(out).not.toMatch(/\[fail\]/);
+  });
+
+  it('automatic and the daemon predates the deferral (unknown command): says so and restarts it now like before', async () => {
+    const t = withActivity({ automatic: true, restart: new Error('Unknown command: restartForUpdate') });
+    expect(await postUpdate(t.deps)).toEqual({ startup: 'enabled', daemon: 'restarted' });
+    expect(t.calls).toContain('quit');
+    expect(t.lines.join('\n')).toMatch(/\[warn\].*v2026\.11\.14-590-aaaaaaaa.*cannot defer.*restarted now/s);
+  });
+
+  it('automatic and the daemon fails for another reason: raised with the way to restart by hand, no quit', async () => {
+    const t = withActivity({ automatic: true, restart: new Error('connection refused') });
+    await expect(postUpdate(t.deps)).rejects.toThrow(/connection refused.*machine stop/s);
+    expect(t.calls).not.toContain('quit');
+  });
+
+  it('manual with held requests: a loud warning names how many callers and commands are cut, then quits at once', async () => {
+    const t = withActivity({ automatic: false, activity: { holds: 3, running: 1 } });
+    expect(await postUpdate(t.deps)).toEqual({ startup: 'enabled', daemon: 'restarted' });
+    expect(t.calls.slice(-2)).toEqual(['activity', 'quit']);
+    expect(t.lines.join('\n')).toMatch(/\[warn\].*3 caller\(s\) waiting for approval.*connection ended.*1 running command\(s\).*killed/s);
+  });
+
+  it('manual and idle: no warning', async () => {
+    const t = withActivity({ automatic: false });
+    await postUpdate(t.deps);
+    expect(t.lines.join('\n')).not.toMatch(/\[warn\]/);
+    expect(t.calls).toContain('quit');
+  });
+
+  it('manual and the daemon cannot say what it holds (older build): warns that held requests may be cut, still quits', async () => {
+    const t = withActivity({ automatic: false, activity: new Error('Unknown command: updateActivity') });
+    await postUpdate(t.deps);
+    expect(t.lines.join('\n')).toMatch(/\[warn\].*cannot tell whether the daemon.*holds requests/s);
+    expect(t.calls).toContain('quit');
+  });
+});

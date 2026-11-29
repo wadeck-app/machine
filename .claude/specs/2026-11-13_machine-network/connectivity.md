@@ -18,6 +18,7 @@ Tags: [V] read in the repo; [GK] general knowledge, not verified here; UNVERIFIE
 | Failure kinds | Untyped: `connectToPeer` rejects with plain strings ("cannot reach", "no answer within", pin mismatch, "failed the pair secret proof") [V `channel.ts:364-391`]. A wake logic must not fire on an authentication failure, so the failure needs a type |
 | `machine ping` | Does NOT exist [V: no `ping` in `cli.ts` usage]. Needs defining (section 4) |
 | Connection config | None. No per-peer file on the caller |
+| Dead connection | TCP keepalive on both ends (`channel.ts`, first probe after 30 s idle, decision 122): a silent router or NAT drop frees a held request before its deadline |
 | Autostart | The daemon starts at LOGIN (orch `startup` job, decision 3), not at boot: a machine woken from power-off without auto-login never listens |
 
 Consequence: a sleeping target today fails after 3 s per address with a generic message and nothing happens.

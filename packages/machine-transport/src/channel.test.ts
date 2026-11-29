@@ -4,8 +4,8 @@ import tls from 'node:tls';
 import { createHmac } from 'node:crypto';
 import { mintCertificate } from './cert.js';
 import { generateSigningKeyPair, type SigningKeyPair } from '@wadeck-app/machine-core';
-import { afterEach, describe, expect, it } from 'vitest';
-import { connectToPeer, listenForPeers, type PeerListener, type PeerSession } from './channel.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { connectToPeer, KEEPALIVE_INITIAL_DELAY_MS, listenForPeers, type PeerListener, type PeerSession } from './channel.js';
 
 const closers: Array<() => void> = [];
 afterEach(() => {
@@ -277,5 +277,27 @@ describe('peer channel', () => {
     const client = await connect(h);
     closers.push(() => client.close());
     await until(() => h.sessions.length === 1, 'server session after slot freed');
+  });
+});
+
+describe('TCP keepalive (a silent NAT or router drop must be detected before any deadline)', () => {
+  it('is enabled on both ends of a peer connection, with the documented interval', async () => {
+    const spy = vi.spyOn(net.Socket.prototype, 'setKeepAlive');
+    let calls: Array<{ socket: net.Socket; enable: unknown; delay: unknown }> = [];
+    try {
+      const h = await start();
+      const session = await connect(h);
+      closers.push(() => session.close());
+      calls = spy.mock.calls.map((args, i) => ({ socket: spy.mock.contexts[i] as net.Socket, enable: args[0], delay: args[1] }));
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      spy.mockRestore();
+    }
+    const client = calls.filter((c) => c.socket instanceof tls.TLSSocket);
+    const server = calls.filter((c) => !(c.socket instanceof tls.TLSSocket));
+    expect(client.length).toBeGreaterThan(0);
+    expect(server.length).toBeGreaterThan(0);
+    for (const c of calls) expect({ enable: c.enable, delay: c.delay }).toEqual({ enable: true, delay: KEEPALIVE_INITIAL_DELAY_MS });
+    expect(KEEPALIVE_INITIAL_DELAY_MS).toBe(30_000);
   });
 });

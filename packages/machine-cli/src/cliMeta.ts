@@ -1,3 +1,4 @@
+import type { Activity, RestartRequest } from './restartGate.js';
 import { APP_CORE_SKIP_PREFIX, registerOnStart, type RegisterOnStartOptions } from './appCoreRegistration.js';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -83,6 +84,16 @@ function daemonControl(configDir: string, version: string): PostUpdateDeps['daem
   const client = createDaemonClient({ configDir, commands: makeCommands(configDir, version) });
   return {
     running: () => client.isRunning(),
+    activity: async () => (await (client as unknown as { send(command: string): Promise<unknown> }).send('updateActivity')) as Activity,
+    restartForUpdate: async (newVersion) => {
+      const asked = (await (client as unknown as { send(command: string, payload?: unknown): Promise<unknown> }).send('restartForUpdate', { version: newVersion })) as RestartRequest;
+      // A restart that is going ahead is waited for, like `quit`: the daemon reads update-state.json when it starts again, after the record the post-update writes next.
+      if (asked.action === 'restart') {
+        for (let i = 0; i < 100 && (await client.isRunning()); i++) await new Promise((r) => setTimeout(r, 100));
+        if (await client.isRunning()) throw new Error('the daemon did not stop within 10 seconds');
+      }
+      return asked;
+    },
     version: async () => ((await client.isRunning()) ? (await client.version()).version : undefined),
     quit: async () => {
       await (client as unknown as { send(command: string): Promise<unknown> }).send('quit');
@@ -249,7 +260,9 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
       default: {
         // post-update: the new install, after an update or a rollback.
         const lines: string[] = [];
-        const result = await postUpdate({ newVersion: deps.version, ...(deps.postUpdate as Pick<PostUpdateDeps, 'startup' | 'daemon'>), say: (line) => lines.push(line) });
+        // Started by the daemon's own 30 minute check (and not forced by a person): the restart waits for the held requests and running commands.
+        const automatic = ctx.env.MACHINE_UPDATER_FROM_DAEMON === '1' && ctx.env.UPDATER_FORCE !== '1';
+        const result = await postUpdate({ newVersion: deps.version, automatic, ...(deps.postUpdate as Pick<PostUpdateDeps, 'startup' | 'daemon'>), say: (line) => lines.push(line) });
         // The restart above makes the daemon consume update-state.json: an update by an older updater must leave its record first.
         try {
           const recorded = recordUpdateFromState(configDir, readUpdateStateReadOnly(configDir), deps.version);

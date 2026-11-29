@@ -261,3 +261,22 @@ describe('the record of the last update (rollback after the daemon consumed upda
     expect(f.logs.join('\n')).toMatch(/last-update\.json.*previousVersion|previousVersion.*rollback/s);
   });
 });
+
+describe('the restart after an automatic update (POST /restartForUpdate)', () => {
+  const post = async (daemon: { port: number }, command: string, payload?: unknown) => {
+    const token = readFileSync(join(dir, 'health_token'), 'utf8').trim();
+    const response = await fetch(`http://127.0.0.1:${daemon.port}/${command}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) });
+    return { status: response.status, body: (await response.json()) as { result?: unknown; error?: string } };
+  };
+
+  it('an idle daemon says nothing is held, then restarts at once and logs it', async () => {
+    const f = fakes();
+    const daemon = await start(RELEASE, f);
+    expect((await post(daemon, 'updateActivity')).body.result).toEqual({ holds: 0, running: 0 });
+    const r = await post(daemon, 'restartForUpdate', { version: RELEASE });
+    expect(r.body.result).toEqual({ action: 'restart' });
+    await daemon.stopped;
+    expect(f.logs.some((l) => l.includes(`update ${RELEASE} installed, restarting now`))).toBe(true);
+    expect(existsSync(join(dir, 'daemon.port.json'))).toBe(false);
+  });
+});

@@ -237,6 +237,10 @@ class PeerService {
   private readonly replay = new ReplayCache();
   private readonly startedAt: number;
   private inFlight = 0;
+  /** Remote commands being executed right now. */
+  running(): number {
+    return this.inFlight;
+  }
   /** Peers that sent no hello, already audited once in this process. */
   private readonly helloMissing = new Set<string>();
 
@@ -1112,6 +1116,8 @@ class PeerService {
 /** The peer listener plus `revalidate`: tell it that revocations were installed, so the open sessions of revoked peers are closed now. */
 export interface ServicedPeerListener extends PeerListener {
   revalidate(): number;
+  /** Remote commands being executed right now (a restart would kill them). */
+  running(): number;
 }
 
 export async function startPeerListener(deps: PeerServiceDeps, where: { host: string; port: number }): Promise<ServicedPeerListener> {
@@ -1130,7 +1136,7 @@ export async function startPeerListener(deps: PeerServiceDeps, where: { host: st
     onRejected: (reason) => deps.onConnectionRejected?.(reason),
     ...(deps.maxFrameBytes !== undefined ? { maxFrameBytes: deps.maxFrameBytes } : {}),
   });
-  return { port: listener.port, close: () => listener.close(), revalidate: () => service.revalidate() };
+  return { port: listener.port, close: () => listener.close(), revalidate: () => service.revalidate(), running: () => service.running() };
 }
 
 export interface RunOnPeerInput {
@@ -1187,7 +1193,9 @@ export async function runOnPeer(session: PeerSession, input: RunOnPeerInput): Pr
   } catch (e) {
     // The connection of a held request ended: say what that usually means instead of a bare "connection closed".
     if (input.waitSeconds !== undefined && (e as Error).message === 'connection closed') {
-      throw new Error('the connection ended while the request was waiting for approval (the target daemon may have restarted, or its owner revoked this machine); nothing was run: check `machine status` on the target, then send the request again');
+      // UTC, like the timestamps of `machine log` (the target may be in another time zone).
+      const around = new Date().toISOString().slice(11, 19);
+      throw new Error(`the connection ended while the request was waiting for approval: the target daemon restarted (a self-update restarts it; see \`machine log\` on the target around ${around} UTC) or its owner revoked this machine; nothing was run: run the command again`);
     }
     throw e;
   } finally {

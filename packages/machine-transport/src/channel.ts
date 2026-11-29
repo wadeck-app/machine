@@ -11,6 +11,8 @@ import { mintCertificate, publicKeyOfCertificate } from './cert.js';
 export const DEFAULT_MAX_FRAME_BYTES = 1024 * 1024;
 export const DEFAULT_MAX_PENDING = 16;
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
+/** TCP keepalive on both ends: the first probe after this idle time. A router or NAT that drops a connection silently is then seen within about a minute (a held request waits up to 60 minutes with nothing sent). */
+export const KEEPALIVE_INITIAL_DELAY_MS = 30_000;
 
 const PROOF_VERSION = 1;
 const PROOF_LABEL = 'EXPORTER-machine-pair-proof';
@@ -287,6 +289,7 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
   server.on('connection', (raw) => {
     const key = keyOfSocket(raw);
     live.add(raw);
+    raw.setKeepAlive(true, KEEPALIVE_INITIAL_DELAY_MS);
     raw.on('close', () => live.delete(raw));
     if (pending.size >= maxPending) {
       options.onRejected(`too many unauthenticated connections (limit ${maxPending}): dropped ${key}`);
@@ -398,6 +401,7 @@ export function connectToPeer(options: ConnectOptions): Promise<PeerSession> {
       // Pinning replaces certificate authority validation, see the server side.
       rejectUnauthorized: false,
     });
+    socket.setKeepAlive(true, KEEPALIVE_INITIAL_DELAY_MS);
     const stream = new ByteStream(socket, PRE_AUTH_MAX_BUFFERED);
     let settled = false;
     // Before the TLS handshake finishes a silent or refusing host may be asleep; after it, the peer is up.

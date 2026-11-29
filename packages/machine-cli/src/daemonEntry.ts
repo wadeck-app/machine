@@ -16,6 +16,7 @@ import { createRelayClient, type RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
 import { removeDaemonPortFile, writeDaemonPortFile } from './daemonPortFile.js';
 import { startUpdates, type DaemonUpdates } from './daemonUpdates.js';
+import { createRestartGate } from './restartGate.js';
 import { registerOnStart, type RegisterOnStartOptions } from './appCoreRegistration.js';
 import { isReleaseVersion } from '@wadeck-app/shared-cli/ReleaseVersion';
 import { fileURLToPath } from 'node:url';
@@ -107,6 +108,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     if (reachability === undefined) throw new Error('the daemon is still starting: ask again in a moment');
     return reachability;
   };
+  // Ends the daemon after the answer of the command that asked: orch starts it again with the new version.
+  const restartGate = createRestartGate({ activity: () => ({ holds: holds.list().length, running: listener?.running() ?? 0 }), quit: () => void setImmediate(() => void handle.stop('command')), now: () => Date.now(), log });
   let markStopped: () => void = () => undefined;
   const onProcessExit = () => removeDaemonPortFile(configDir, process.pid);
   const stopped = new Promise<void>((resolve) => (markStopped = resolve));
@@ -114,6 +117,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     hooks: {
       onShutdown: () => {
         updateCheck?.stop();
+        restartGate.stop();
         notifier?.close();
         reachability?.stop();
         inbox?.stop();
@@ -131,6 +135,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       stop: () => reachability?.stop(),
     }, {
       // The admin machine was renamed from the page: this daemon speaks with the new name from now on (messages, notices).
+      // After an AUTOMATIC update the restart waits for the held requests and the running commands (restartGate.ts).
+      restart: { activity: () => ({ holds: holds.list().length, running: listener?.running() ?? 0 }), request: (version) => restartGate.request(version) },
       onSelfRenamed: (name) => {
         self.name = name;
       },

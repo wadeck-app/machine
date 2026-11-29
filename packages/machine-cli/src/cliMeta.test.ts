@@ -425,3 +425,44 @@ describe('post-update records the update it follows (an older updater did not)',
     expect(existsSync(recordFile())).toBe(false);
   });
 });
+
+describe('machine cli post-update: automatic or asked by a person', () => {
+  const postUpdateWith = (calls: string[]) => ({
+    startup: { status: async () => ({ exists: true }), enable: async () => ({ action: 'updated' }) },
+    daemon: {
+      version: async () => '2026.11.14-590-aaaaaaaa',
+      quit: async () => void calls.push('quit'),
+      activity: async () => ({ holds: 2, running: 0 }),
+      restartForUpdate: async () => {
+        calls.push('restartForUpdate');
+        return { action: 'deferred' as const, holds: 2, running: 0, capMinutes: 70 };
+      },
+    },
+  });
+  const runWithEnv = async (env: Record<string, string>, calls: string[]) => {
+    let out = '';
+    const code = await runCli(['cli', 'post-update', '--config-dir', dir], { stdout: (t) => (out += t), stderr: () => undefined, cliMeta: { version: RELEASE, postUpdate: postUpdateWith(calls) } }, { ...env });
+    return { code, out };
+  };
+
+  it('started by the daemon (MACHINE_UPDATER_FROM_DAEMON=1): the restart is deferred while requests are held', async () => {
+    const calls: string[] = [];
+    const r = await runWithEnv({ MACHINE_UPDATER_FROM_DAEMON: '1' }, calls);
+    expect(r.code).toBe(0);
+    expect(calls).toEqual(['restartForUpdate']);
+    expect(r.out).toMatch(/restart deferred/);
+  });
+
+  it('by a person (no marker): quits at once and warns what it cuts', async () => {
+    const calls: string[] = [];
+    const r = await runWithEnv({}, calls);
+    expect(calls).toEqual(['quit']);
+    expect(r.out).toMatch(/\[warn\].*2 caller\(s\) waiting for approval/);
+  });
+
+  it('`machine cli update` forced from a daemon-spawned updater (UPDATER_FORCE=1) counts as a person', async () => {
+    const calls: string[] = [];
+    await runWithEnv({ MACHINE_UPDATER_FROM_DAEMON: '1', UPDATER_FORCE: '1' }, calls);
+    expect(calls).toEqual(['quit']);
+  });
+});

@@ -60,6 +60,8 @@ interface World {
   setPolicy: (entries: PolicyEntry[], peerEntries?: Record<string, PolicyEntry[]>) => void;
   connect: (secret?: Buffer) => ReturnType<typeof connectToPeer>;
   now: { value: number };
+  /** Remote commands being executed right now (the daemon asks it before it restarts for an update). */
+  running: () => number;
 }
 
 async function world(over: { run?: (o: RunOptions) => Promise<RunResult>; realRun?: boolean; maxConcurrent?: number; noPolicy?: boolean; onProblem?: (m: string) => void; maxRefusalsPerSession?: number; platform?: 'windows' | 'posix' } = {}): Promise<World> {
@@ -127,6 +129,7 @@ async function world(over: { run?: (o: RunOptions) => Promise<RunResult>; realRu
     port: listener.port,
     setPolicy,
     now,
+    running: () => listener.running(),
     connect: (s = secret) => connectToPeer({ identity: a, host: '127.0.0.1', port: listener.port, expectedPeerPublicKey: b.publicKey, pairSecret: s }),
   };
 }
@@ -286,6 +289,18 @@ describe('peer service', () => {
     expect(await ask(w, 'echo second', SHELL, s2)).toMatchObject({ type: 'refused', reason: 'busy' });
     release(okResult());
     expect(await first).toMatchObject({ type: 'result' });
+  });
+
+  it('counts the remote commands being executed, 0 again once they end', async () => {
+    let release: (r: RunResult) => void = () => undefined;
+    const w = await world({ run: () => new Promise<RunResult>((resolve) => (release = resolve)) });
+    expect(w.running()).toBe(0);
+    const first = ask(w, 'echo hello');
+    await new Promise((r) => setTimeout(r, 200));
+    expect(w.running()).toBe(1);
+    release(okResult());
+    await first;
+    expect(w.running()).toBe(0);
   });
 
   it('reports a launch failure as a refusal with the cause, and audits it', async () => {
