@@ -171,15 +171,16 @@ run_all() {
 }
 
 run_all "platform package present"
-check "platform package present" "[ok] platform-package" cli self-check
+# Release 1 (decision 126): the platform package is no longer needed: a leftover one is only a warning naming the fix.
+check "platform package present" "[warn] leftover-platform-package" cli self-check
 check "platform package present" "[ok] app-module" cli self-check
 check "platform package present" "[ok] updater-bundle" cli self-check
 
 # The platform package (Go launcher) is only needed by `startup enable`: without it every other command must still work, the shim must not
-# go installing it behind the user's back, and self-check must say it is missing (npm skips a failing optional dependency in silence).
+# go installing it behind the user's back (release 1: self-check no longer needs it and stays [ok]).
 rm -rf "$PLATFORM_DIR"
 run_all "platform package absent"
-check_fails "platform package absent" "platform-package" cli self-check
+check "platform package absent" "[ok] updater-bundle" cli self-check
 if [ -e "$PLATFORM_DIR" ]; then
   failures=$((failures + 1))
   echo "FAIL [platform package absent] $PLATFORM_DIR was recreated: a command installed it" >&2
