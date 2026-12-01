@@ -11,3 +11,33 @@
 **Problem:** A connection failure on one machine looks like a network, firewall or PATH problem and costs hours.
 **Fix:** Run the same plain TCP-connect probe (a node script, no Python on this machine, target the peer port such as 47921) three ways: node over ssh, node as a launchd job (`launchctl bootstrap gui/<uid>`), and an Apple tool (`nc`, `curl`) under the same job. Node ssh OK + node launchd EHOSTUNREACH + Apple tool launchd OK = a per-program privacy block, not the network.
 **Context:** Measured on mac-m2 (macOS 26.5.2, node 24.11.1 via nvm): ssh 4-6 ms, launchd node EHOSTUNREACH, launchd nc/curl connected; after allowing node: launchd node connected (midgard2 5 ms, thinkcentre 76 ms). The same probe also separates a PATH problem (a full PATH in the job did not help).
+
+### A dsl-ui version served by the running shell is not adoptable until the published app-core-cli serves it
+
+**Problem:** dsl-ui 445 was adopted because `localhost:4850/build-info.json` served it; `app-core-cli dev` and `package` then refused the module ("dsl-ui 445 is newer than the one the shell serves (442)") and the bundle (so CI) would have failed.
+**Fix:** Before a dsl-ui bump, check `npm view @wadeck-app/app-core-cli dist-tags` (the CLI bundles its own shell and compares against it), not only the running shell; keep the adoption as a patch until the CLI line matches (done for 445 -> CLI 2026.12.1-276).
+**Context:** The running shell can be a local build of app-core ahead of its publication; the module check uses the published CLI's bundled version.
+
+### A failure that happens in the browser before any daemon route leaves no audit trace
+
+**Problem:** An Allow refused by the entry derivation in the page ("token 2 is not a valid fixed word ...") was nowhere in any log, so nobody could tell which request or command it was.
+**Fix:** The page reports every failed admin action to the daemon (`POST /admin-action-failed`, closed schema, bounded, rate-limited, labelled "reported by the page"), the CLI writes the same event; decision 125.
+**Context:** The audit log belongs to the daemon of the machine where the admin acts; anything that fails before the daemon is reached needs an explicit report path.
+
+### A command that can never be allowed must be refused to the caller at request time
+
+**Problem:** A command with a `<name>`-shaped text was held for approval and only failed when the admin clicked Allow, so the caller kept waiting for nothing.
+**Fix:** The target classifies the command with the same function Allow uses and refuses at once (`refused:cannot-be-allowed`, names the offending word and the fix); decision 123.
+**Context:** Any check that depends only on the command text belongs at request time, not at approval time.
+
+### Held requests do not survive a daemon restart, so an update restart must wait for them
+
+**Problem:** Five "connection ended while the request was waiting for approval" failures were all a self-update restart of the target daemon (held requests live in memory only).
+**Fix:** An automatic update restarts the daemon only when nothing is held and no command runs (deferred, rechecked every 15 s, 70 minute cap); a legacy job is migrated without restart (decisions 122, 126).
+**Context:** Changing the registered job command with `orch ensure --restart-if-changed` restarts at once; use the no-restart variant on automatic updates.
+
+### A cancelled CI job with no steps and no runner never got a runner
+
+**Problem:** The macOS `build-and-test` job showed "cancelled" after exactly 15 minutes with no log (HTTP 404), which looks like a failure.
+**Fix:** Treat it as queue starvation, not a test failure; the next push re-runs everything (the run of a later commit contains the earlier ones).
+**Context:** Runs of earlier commits are cancelled by the next push (concurrency), so only the newest run matters.
