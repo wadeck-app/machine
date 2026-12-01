@@ -41,3 +41,15 @@
 **Problem:** The macOS `build-and-test` job showed "cancelled" after exactly 15 minutes with no log (HTTP 404), which looks like a failure.
 **Fix:** Treat it as queue starvation, not a test failure; the next push re-runs everything (the run of a later commit contains the earlier ones).
 **Context:** Runs of earlier commits are cancelled by the next push (concurrency), so only the newest run matters.
+
+### The user must never be the blocker of a test: use a scenario on a local dev server
+
+**Problem:** A page action (Deny) only reached its result after the shell's PIN dialog, and the agent asked the user what they saw instead of testing it.
+**Fix:** Run the module on a local dev server with `--scenarios` (`app-core-cli dev packages/app-module-machine --port <free> --ab-tests --scenarios`), open `?scenario=<id>` in a headless browser (the SDK answers the PIN step) and observe the result; use the real machines over ssh for what has no UI secret.
+**Context:** Checked for Deny: scenario `requests-two-peers` gives "Denied ... nothing was signed. The caller was told: <reason>"; the real page asks the app-core PIN first, which only the user can type.
+
+### Several agents in one working tree: commit by explicit paths and park the half that cannot ship
+
+**Problem:** Overlapping edits by parallel agents made suites show failures that belonged to another piece of work, and one piece (a dependency bump) could not ship while the other was ready.
+**Fix:** Save the unshippable piece as a patch with a README (`.claude/plans/parked-<name>/`), restore the tree to HEAD plus the shippable piece, verify it alone, commit by explicit path list, re-apply the patch when its blocker is gone. Always rerun the full suites yourself.
+**Context:** `git add -u` is only safe when every modified file belongs to the commit; untracked files are added by name.
