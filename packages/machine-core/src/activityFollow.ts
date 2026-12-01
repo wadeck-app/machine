@@ -1,5 +1,5 @@
 import { auditLineHashOk } from './audit.js';
-import { atMsOf, clean, parseAuditLine, receivedRowEvent, sentEvent, str, type ActivityEvent } from './activity.js';
+import { adminFailedRowEvent, atMsOf, clean, parseAuditLine, receivedRowEvent, sentEvent, str, type ActivityEvent } from './activity.js';
 import { parseRunLogLine } from './runLog.js';
 
 // The pure part of `machine log --follow` (run-log.md): what to read next from a log that is polled, and what each new line shows. No I/O: the
@@ -260,6 +260,8 @@ export function createAuditFollower(options: AuditFollowerOptions): AuditFollowe
         const accepted = pending.get(id);
         pending.delete(id);
         event = receivedRowEvent(accepted?.entry ?? {}, 'accepted', atMs, entry, options.self, options.nameOf);
+      } else if (kind === 'admin-action-failed') {
+        event = adminFailedRowEvent(entry, atMs, options.self);
       } else {
         const peer = str(entry['source']);
         const peerName = peer === undefined ? undefined : options.nameOf(peer);

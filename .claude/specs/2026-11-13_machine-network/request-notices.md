@@ -107,3 +107,9 @@ Root cause of "rows I cannot get rid of": a `refused` notice has no end frame by
 - Dismiss is the daemon command `dismissNotice {machine, id}` or `{expired: true}` (route `POST /dismiss-notice`, plain `write`). It removes the row from `notices.json` only: never an audit line, nothing sent to the target. A live hold is refused (`live`), an id not stored is refused (`unknown`), `{expired: true}` with none is refused (`none`); each message names the fix.
 - No PIN and no passphrase: Dismiss answers nobody and widens nothing (Deny answers a waiting caller, hence the PIN). A notice that is re-sent for a hold still live comes back.
 - Not done: Allow on a notice row that does sign does not dismiss the row; it leaves at the next notice end or with the 7 days.
+
+## Failed Allow, Deny and delivery are audited (decision 125, 2026-12-01)
+
+- A refused Allow (derivation, signature, daemon refusal) writes `admin-action-failed` on the admin machine: which request command, machine, stage and cause; see `run-log.md`. The caller and the target see nothing new.
+- A delivery that failed for a machine (state `failed` in an answer of approve, revoke, rename, aliases or delivery-retry) writes one line per machine on the sender (`via: daemon`, stage `send`). Failures at the target stay in the target's own audit log.
+- Not covered: Deny of a remote request and Dismiss (they sign nothing and widen nothing).

@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ButtonAction, Notice } from '@wadeck-app/dsl-ui';
-import { allowRenewalOf, loadContext, prepareAllow, readAdminKeyHint, signAndSubmitAllow, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
+import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
+import { allowRenewalOf, failedAllow, loadContext, prepareAllow, readAdminKeyHint, signAndSubmitAllow, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
 import type { WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeResolution } from '../lib/lifetimeChoice.js';
 import type { AllowDialogEvent } from './AllowDialog.js';
+import { AuditNoteLine } from './AuditNoteLine.js';
 import { InlineAllowForm } from './InlineAllowForm.js';
 import { MachineName } from './MachineName.js';
 import { MachineText } from './MachineText.js';
@@ -15,7 +17,7 @@ type Phase =
   | { kind: 'ready'; context: AllowContext; hint: string | undefined }
   | { kind: 'signing' }
   | { kind: 'info'; message: string }
-  | { kind: 'failed'; message: string };
+  | { kind: 'failed'; message: string; auditNote?: AuditNote };
 
 export interface InlineAllowProps {
   row: { shell: string; command: string; peer?: string; renewal?: WaitingRenewal; ask?: CallerAsk };
@@ -42,6 +44,8 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Whether the failure shown in `error` was recorded in the audit log (decision 125).
+  const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
   const mounted = useRef(true);
   const renewal = allowRenewalOf(row);
   // The effect below runs once per request: the choice it signs with is the one of the click.
@@ -74,11 +78,13 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
         passphrase = '';
         const message = (e as Error).message;
         if (signed) {
-          onEvent({ type: 'failed', message });
+          const failedNote = auditNoteOf(e);
+          onEvent({ type: 'failed', message, ...(failedNote !== undefined ? { auditNote: failedNote } : {}) });
           return;
         }
         if (mounted.current) {
           setError(message);
+          setAuditNote(auditNoteOf(e) ?? null);
           setBusy(false);
           // Back to the form (with the passphrase field when the key is locked now) to try again.
           setPhase((p) => (p.kind === 'ready' ? p : { kind: 'ready', context, hint: undefined }));
@@ -113,8 +119,10 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
           setPhase({ kind: 'ready', context, hint });
         }
       } catch (e) {
+        // The refusal happens here, before any daemon route (the command text, the base, the context): it leaves ONE audit line (decision 125), and the card says so.
+        const note = await reportAdminFailure(api, failedAllow({ target: machine }, row), e, 'derive');
         if (mounted.current) {
-          setPhase({ kind: 'failed', message: (e as Error).message });
+          setPhase({ kind: 'failed', message: (e as Error).message, ...(note !== undefined ? { auditNote: note } : {}) });
         }
       }
     })();
@@ -132,9 +140,12 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
   }
   if (phase.kind === 'info' || phase.kind === 'failed') {
     return (
-      <div className="flex flex-wrap items-center gap-2">
-        {phase.kind === 'failed' ? <Notice variant="danger" label={phase.message} /> : <MachineText text={phase.message} names={[machine.name]} />}
-        <ButtonAction label="Close" variant="secondary" size="sm" onClick={onClose} />
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          {phase.kind === 'failed' ? <Notice variant="danger" label={phase.message} /> : <MachineText text={phase.message} names={[machine.name]} />}
+          <ButtonAction label="Close" variant="secondary" size="sm" onClick={onClose} />
+        </div>
+        {phase.kind === 'failed' && <AuditNoteLine note={phase.auditNote} />}
       </div>
     );
   }
@@ -145,6 +156,7 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
       hint={hint}
       busy={busy}
       error={error}
+      errorNote={error === null ? null : auditNote}
       fixedChoice={choice}
       onCancel={onClose}
       onSubmit={(lifetime, take) => sign(context, lifetime, take)}

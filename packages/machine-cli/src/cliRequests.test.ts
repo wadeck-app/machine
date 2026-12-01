@@ -307,3 +307,16 @@ describe('machine requests: notices of other machines', () => {
     expect(r.out).toContain('refused (not allowed)');
   });
 });
+
+describe('machine requests --history: a failed admin action (decision 125)', () => {
+  it('lists it in the history with what failed, where, the command, the cause and who reported it', async () => {
+    initMachine(dir, 'target');
+    new FileAuditLog(join(dir, 'audit.log')).write({ ts: at(-60), event: 'admin-action-failed', action: 'allow', via: 'page', reported: true, stage: 'derive', reason: 'not-signable', message: 'token 2 is not a valid fixed word', targetName: 'mac-m2', shell: 'sh', command: 'git <name>' });
+    const r = await run('requests', '--history');
+    expect(r.code, r.err).toBe(0);
+    // The table is fitted to 100 columns (the sentence is cut with ...); the whole sentence is in the JSON.
+    expect(r.out).toContain('Allow on mac-m2 failed at derive: sh "git <name>"');
+    const json = await run('requests', '--history', '--json');
+    expect(json.out).toContain('Allow on mac-m2 failed at derive: sh \\"git <name>\\": token 2 is not a valid fixed word [not-signable] (reported by the page)');
+  });
+});

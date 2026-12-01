@@ -106,6 +106,9 @@ function resultText(e: ActivityEvent): string {
   if (e.outcome === 'refused') {
     return `refused (${e.reason ?? 'unknown reason'})`;
   }
+  if (e.outcome === 'admin-failed') {
+    return `admin failed (${e.reason ?? 'unknown reason'})`;
+  }
   if (e.outcome === 'error') {
     return e.cause !== undefined ? `error (${e.cause})` : 'error';
   }
@@ -113,7 +116,7 @@ function resultText(e: ActivityEvent): string {
 }
 
 const WARNING_OUTCOMES: readonly string[] = ['refused', 'denied', 'deadline', 'timeout'];
-const DANGER_OUTCOMES: readonly string[] = ['error', 'connection-lost'];
+const DANGER_OUTCOMES: readonly string[] = ['error', 'connection-lost', 'admin-failed'];
 
 function toneOf(e: ActivityEvent): ActivityTone {
   if (e.outcome === 'ran') {
@@ -159,6 +162,9 @@ function row(e: ActivityEvent, nowSeconds: number): ActivityRow {
   if (!e.verified) {
     detail.push('UNVERIFIED: after a break of the audit chain');
   }
+  if (e.summary !== undefined) {
+    detail.push(e.summary);
+  }
   const age = nowSeconds - e.atMs / 1000;
   const exit = exitOf(e);
   const ran = ranOf(e);
@@ -167,7 +173,8 @@ function row(e: ActivityEvent, nowSeconds: number): ActivityRow {
     ts: e.ts,
     whenText: age < 5 ? 'now' : `${ageText(age)} ago`,
     direction: e.direction,
-    directionText: e.direction === 'sent' ? 'Sent' : 'Received',
+    // An admin action of this machine that failed (decision 125) is neither a command sent nor one received.
+    directionText: e.outcome === 'admin-failed' ? 'Admin' : e.direction === 'sent' ? 'Sent' : 'Received',
     fromText: nameOf(e.from),
     toText: nameOf(e.to),
     shell: e.shell,

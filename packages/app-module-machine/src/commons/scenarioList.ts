@@ -245,6 +245,11 @@ const requests: RequestsScenario[] = [
     label: 'Requests: Deny refused',
     hint: `Unlock, then Deny a request of mac-m2: mac-m2 refuses (midgard2 is not a notice recipient) and the sentence says what to run. Deny of this machine's own request works. ${SIGN}`,
   },
+  {
+    id: 'requests-bad-placeholder',
+    label: 'Requests: a command the policy cannot hold',
+    hint: `Unlock, then Allow the request of mac-m2 for "git <name>": the derivation refuses it (an angle bracket must belong to a complete typed word). The failure is recorded in the audit log: the dialog or the card says so. ${SIGN}`,
+  },
 ];
 
 export const SCENARIOS: readonly ScenarioDef[] = [

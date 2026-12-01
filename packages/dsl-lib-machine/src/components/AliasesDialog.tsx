@@ -4,6 +4,7 @@ import { loadAliasesContext, previewAliasChange, signAndChangeAlias, type AliasC
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { NAME_RULE } from '../lib/renameFlow.js';
+import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { OutcomeDialog } from './OutcomeDialog.js';
 
@@ -15,7 +16,7 @@ import { OutcomeDialog } from './OutcomeDialog.js';
 
 type Phase =
   | { kind: 'loading' }
-  | { kind: 'refused'; message: string }
+  | { kind: 'refused'; message: string; auditNote?: AuditNote }
   | { kind: 'form'; context: AliasesContext; hint: string | undefined }
   | { kind: 'remove'; context: AliasesContext; hint: string | undefined; change: AliasChange; preview: Extract<AliasPreview, { ok: true }> }
   | { kind: 'done'; result: AliasesResult };
@@ -33,6 +34,8 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [alias, setAlias] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Whether the failure shown in `error` was recorded in the audit log (decision 125).
+  const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
   // The signature is made: the form is replaced by one status line ("Signing...", then "Sending the documents...").
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
@@ -51,8 +54,10 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
           setPhase({ kind: 'form', context, hint });
         }
       } catch (e) {
+        // Refused before any signature (the machine, the context, the key file): ONE audit line (decision 125), and the dialog says so.
+        const note = await reportAdminFailure(api, { action: 'alias', target: { uuid: row.uuid, name: row.name } }, e, 'derive');
         if (mounted.current) {
-          setPhase({ kind: 'refused', message: (e as Error).message });
+          setPhase({ kind: 'refused', message: (e as Error).message, ...(note !== undefined ? { auditNote: note } : {}) });
         }
       }
     })();
@@ -107,6 +112,7 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
         passphrase = '';
         if (mounted.current) {
           setError((e as Error).message);
+          setAuditNote(auditNoteOf(e) ?? null);
           setBusy(false);
           setPhase(back);
         }
@@ -118,7 +124,7 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
     return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" onConfirm={() => undefined} onCancel={onClose} notes={['Reading the network aliases...']} />;
   }
   if (phase.kind === 'refused') {
-    return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={phase.message} onConfirm={() => undefined} onCancel={onClose} />;
+    return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={phase.message} errorNote={phase.auditNote ?? null} onConfirm={() => undefined} onCancel={onClose} />;
   }
 
   if (phase.kind === 'done') {
@@ -159,6 +165,7 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
         busy={busy}
         busyLabel={sending ? 'Sending the documents...' : 'Signing...'}
         error={error}
+        errorNote={error === null ? null : auditNote}
         hint={hint ?? null}
         askEveryTime
         onConfirm={(take) => sign(ctx, change, phase, take)}
@@ -189,7 +196,15 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
     const change: AliasChange = { action: 'rm', alias: aliasName };
     const planned = previewAliasChange(ctx, change);
     if (!planned.ok) {
-      setError(`${planned.message}. Nothing was signed.`);
+      const refused = `${planned.message}. Nothing was signed.`;
+      setError(refused);
+      setAuditNote(null);
+      // The person pressed Remove on an alias the plan refuses: a failed attempt, ONE audit line (decision 125); the note follows when it is written.
+      void reportAdminFailure(api, { action: 'alias-remove' }, new Error(refused), 'derive').then((note) => {
+        if (mounted.current) {
+          setAuditNote(note ?? null);
+        }
+      });
       return;
     }
     setError(null);
@@ -207,6 +222,7 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
       busy={busy}
       busyLabel={sending ? 'Sending the documents...' : 'Signing...'}
       error={error}
+      errorNote={error === null ? null : auditNote}
       hint={hint ?? null}
       askEveryTime
       autoFocusCancel={false}

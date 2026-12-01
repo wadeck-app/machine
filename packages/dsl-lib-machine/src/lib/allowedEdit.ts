@@ -1,5 +1,6 @@
 import type { PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { describeLimits, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, parseLifetime, type EntryRef, type LifetimeInput, type LifetimeLimits } from '@wadeck-app/machine-webcrypto';
+import { stagedApi, withFailureReport } from './adminFailure.js';
 import { assertBase, assertPinnedKey, checkDelivery, deliveryNotice, noticeRecipientsText, postSigned, signDocuments, trackSigning, withAdminKey, type AllowApi, type AllowContext, type AllowResult } from './allowFlow.js';
 
 // The delete and the change of lifetime of the Allowed page, without React (decision 112). The same path as the Allow button (decisions 76 and 92):
@@ -124,15 +125,24 @@ export async function prepareEdit(context: AllowContext, expectedVersion: number
  * a wrong passphrase, a locked key, another key than the pinned one, the daemon (a stale base, mode local ...).
  */
 export function signAndSubmitEdit(api: AllowApi, context: AllowContext, prepared: EditPrepared, passphrase: string | null, now: number, onSigned?: () => void): Promise<AllowResult> {
-  return trackSigning(async () => {
+  // A refusal anywhere (the base, the passphrase, the daemon) leaves ONE audit line (decision 125); the error is thrown again, with its note.
+  return trackSigning(() => withFailureReport(api, failedEdit(context, prepared.kind, prepared.entries.map((e) => e.ref)), async (at) => {
+    const staged = stagedApi(api, at);
     const check = await checkDelivery(context);
-    const body = await withAdminKey(api, passphrase, async (key) => {
+    at('sign');
+    const body = await withAdminKey(staged, passphrase, async (key) => {
       assertPinnedKey(key, context);
       return signDocuments(key, context, prepared.body, now, check);
     });
     onSigned?.();
-    return postSigned(api, context, body);
-  });
+    return postSigned(staged, context, body);
+  }));
+}
+
+/** What an edit of the allowed list asked, for the audit line of its failure: the machine, and the shell and text when it is one entry. */
+export function failedEdit(context: Pick<AllowContext, 'target'>, kind: EditAction['kind'], refs: Array<Pick<EditRef, 'shell' | 'text'>>): { action: 'unallow' | 'allow-edit'; target: { uuid: string; name: string }; shell?: string; command?: string } {
+  const one = refs.length === 1 ? refs[0] : undefined;
+  return { action: kind === 'delete' ? 'unallow' : 'allow-edit', target: { uuid: context.target.uuid, name: context.target.name }, ...(one !== undefined ? { shell: one.shell, command: one.text } : {}) };
 }
 
 /** What the page says about a finished change: the colour it deserves and the sentence. */

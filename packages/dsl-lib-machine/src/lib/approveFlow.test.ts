@@ -20,6 +20,7 @@ import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
 import { outcomeOf } from './deliveryOutcome.js';
 import { checkApprovable, loadApproveContext, recordApprovalCode, signAndApprove, type ApproveContext, type ApproveRow } from './approveFlow.js';
+import { recordAuditReport } from './auditReports.testUtil.js';
 
 // The approval from the page without React: context (after the PIN), the checks that need no passphrase, then ONE unlock that signs the approval and the
 // documents for the other peers, the key locked before anything is posted. Real crypto (each unlock derives 600 000 PBKDF2 rounds: a few in this file).
@@ -89,6 +90,8 @@ function stubApi(answers: { post?: Record<string, unknown | Error>; get?: Record
       return answer;
     },
     async post(path: string, body: unknown) {
+      // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
+      if (recordAuditReport(path, body)) return { ok: true };
       sent.push({ method: 'POST', path, body });
       const answer = answers.post?.[path] ?? (path.endsWith('/approve') ? { ok: true, id: 'cand-1', message: 'approved' } : { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] 2 document(s) stored by the relay for 1 machine(s)\n', err: '' }, machines: [DELIVERED_SERVER, INBOX_LAPTOP], retry: `machine admin distribute ${CANDIDATE.uuid}` });
       if (answer instanceof Error) throw answer;

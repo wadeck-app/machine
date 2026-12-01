@@ -279,3 +279,12 @@ describe('allowCommand for a held command with a shell redirection', () => {
     expect(entryFromText(line, 'sh')).toEqual({ shell: 'sh', command: line });
   });
 });
+
+describe('a failed admin action in the history (decision 125)', () => {
+  it('is listed with its one line: what failed, where, the command, the cause, who reported it', () => {
+    const lines = log([{ ts: iso(0), event: 'admin-action-failed', action: 'allow', via: 'page', reported: true, stage: 'derive', reason: 'not-signable', message: 'token 2 is not a valid fixed word', targetName: 'mac-m2', shell: 'sh', command: 'git <name>' }]);
+    const r = summarizeRequests(lines, base());
+    expect(r.history[0]).toMatchObject({ kind: 'session', event: 'admin-action-failed' });
+    expect(describeHistory(r.history[0] as HistoryEntry)).toBe('Allow on mac-m2 failed at derive: sh "git <name>": token 2 is not a valid fixed word [not-signable] (reported by the page)');
+  });
+});

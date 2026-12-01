@@ -44,6 +44,7 @@ import { inputOf } from './allowText.js';
 import { pendingPolicyLine } from './pendingPolicy.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
 import { runPolicyModeCommand } from './cliPolicy.js';
+import { failureOfError, failureOfExit, reportCliFailure, watchedAction } from './adminFailureCli.js';
 
 // The commands that deal with the network: admin signing, peers, policy and remote execution.
 
@@ -114,10 +115,36 @@ function promptTimeoutAdvice(e: PromptTimeoutError, command: string, ctx: Comman
 }
 
 export async function runNetworkCommand(command: string, ctx: CommandContext): Promise<number | undefined> {
+  // A failed admin action leaves ONE line in the audit log (decision 125), whichever `machine admin` command it is: this is the one place that knows.
+  const watched = watchedAction(command, ctx.rest, ctx.args);
+  if (watched === undefined) {
+    return runNetworkCommandAdvised(command, ctx);
+  }
+  let failed: string | undefined;
+  let printed = '';
+  const watching: CommandContext = {
+    ...ctx,
+    io: { ...ctx.io, stderr: (text) => ((printed += text), ctx.io.stderr(text)) },
+    fail: (message, code) => ((failed = message), ctx.fail(message, code)),
+  };
+  let code: number | undefined;
+  try {
+    code = await runNetworkCommandAdvised(command, watching);
+  } catch (e) {
+    const facts = failureOfError(e);
+    if (facts !== undefined) await reportCliFailure(ctx, watched, facts);
+    throw e;
+  }
+  const facts = code === undefined ? undefined : failureOfExit(code, failed, printed);
+  if (facts !== undefined) await reportCliFailure(ctx, watched, facts);
+  return code;
+}
+
+async function runNetworkCommandAdvised(command: string, ctx: CommandContext): Promise<number | undefined> {
   try {
     return await runNetworkCommandBody(command, ctx);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw new Error(promptTimeoutAdvice(e, command, ctx));
+    if (e instanceof PromptTimeoutError) throw new Error(promptTimeoutAdvice(e, command, ctx), { cause: e });
     throw e;
   }
 }

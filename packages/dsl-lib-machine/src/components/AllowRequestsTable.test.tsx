@@ -121,7 +121,7 @@ describe('the confirmation', () => {
     await screen.findByLabelText('Admin passphrase');
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
   });
 
   it('a PIN that is cancelled is said in the dialog and nothing else is asked', async () => {
@@ -203,7 +203,7 @@ describe('signing in the page', () => {
     expect(alert.textContent).not.toContain('definitely not the passphrase 123');
     expect(screen.getByLabelText('Admin passphrase')).toHaveValue('');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
   }, 120_000);
 
   it('an empty passphrase is refused in the dialog, without unlocking or posting anything', async () => {
@@ -213,7 +213,7 @@ describe('signing in the page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter the admin passphrase');
     expect(calls.filter((c) => c.url.includes('admin-key'))).toHaveLength(1);
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
   });
 
   it('a refusal of the daemon (the policy moved since: stale base) is shown with its own words, the row stays, the dialog stays', async () => {

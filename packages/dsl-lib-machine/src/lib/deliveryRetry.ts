@@ -1,3 +1,4 @@
+import { reportAdminFailure } from './adminFailure.js';
 import type { AllowApi } from './allowFlow.js';
 import { isDeliveryMachine, type DeliveryMachine } from './approvalResult.js';
 
@@ -32,7 +33,14 @@ export function readDeliveryAnswer(answer: unknown): DeliveryAnswer | undefined 
  * restarted, no admin relay token, an expired document: each names the fix and the terminal command), or when the answer is of another shape.
  */
 export async function postDeliveryRetry(api: AllowApi, uuid: string): Promise<DeliveryAnswer> {
-  const answer = readDeliveryAnswer(await api.post('/delivery-retry', { uuid }));
+  let answer: DeliveryAnswer | undefined;
+  try {
+    answer = readDeliveryAnswer(await api.post('/delivery-retry', { uuid }));
+  } catch (e) {
+    // The retry was refused or did not reach the daemon: ONE audit line (decision 125), the error is thrown again with its note.
+    await reportAdminFailure(api, { action: 'delivery-retry', target: { uuid } }, e, 'send');
+    throw e;
+  }
   if (answer === undefined) {
     throw new Error('the module backend sent an unexpected answer for the new delivery: the page and the module are not the same version: update the machine module (`app-core-cli update`), reload the page, or run the terminal command shown in "Details"');
   }

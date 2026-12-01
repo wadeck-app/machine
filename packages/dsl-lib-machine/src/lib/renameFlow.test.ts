@@ -14,6 +14,7 @@ import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
 import { outcomeOf } from './deliveryOutcome.js';
 import { loadRenameContext, previewRename, signAndRename, type RenameContext, type RenameRow } from './renameFlow.js';
+import { recordAuditReport } from './auditReports.testUtil.js';
 
 // Rename from the page without React: context (after the PIN), a live preview of the new name, then ONE unlock that signs the re-issued registration and the documents
 // for the other peers and the renamed machine, the key locked before anything is posted. Real crypto; the server side is a recording stub that reads every byte sent.
@@ -81,6 +82,8 @@ function stubApi(answers: { post?: unknown | Error; get?: Record<string, unknown
       return answer;
     },
     async post(path: string, body: unknown) {
+      // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
+      if (recordAuditReport(path, body)) return { ok: true };
       sent.push({ method: 'POST', path, body });
       const answer = answers.post ?? answerOf();
       if (answer instanceof Error) throw answer;

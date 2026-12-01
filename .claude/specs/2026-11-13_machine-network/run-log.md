@@ -111,6 +111,13 @@ Since decision 114 (D5) `machine run --json` prints exactly ONE document on stdo
 | `usage` | error | bad arguments, missing or unreadable `--stdin` file, `--stdin -` on a terminal |
 | `failed` | error | any other failure of machine |
 
+## Failed admin actions (decision 125)
+
+- Event `admin-action-failed` in the audit log of the machine where the admin acts: `ts`, `action`, `via` (page, cli, daemon), `reported` (page only), `stage`, `reason`, `message` (1000), `target`, `targetName`, `shell`, `command` (Allow only, 2048, escaped like `held`), `droppedBefore` when the flood guard dropped reports. Never a passphrase, key, signature input or payload.
+- Shown as one line by `machine activity`, `machine log` (`--outcome admin-failed`), `machine requests --history` and the pages (arrow `!!`, direction "Admin"); the Activity totals count it as received (known imprecision).
+- The CLI prints `[info] this failure was recorded in the audit log` or `[warn] ... could not be recorded in the audit log: <cause>`.
+- Checked by `adminActionFailed.test.ts`, `adminFailureAudit.test.ts`, `adminFailureCli.test.ts`, `activity.test.ts`, `requests.test.ts`.
+
 ## Not covered
 
 - Received entries after a break of the audit chain are flagged `UNVERIFIED`; a completion merged into an earlier verified acceptance keeps the verified flag (existing behaviour of `summarizeRequests`).

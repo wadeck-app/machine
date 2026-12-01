@@ -1,3 +1,4 @@
+import { adminActionLabel, describeAdminActionFailed } from './adminActionFailed.js';
 import { auditLineHashOk } from './audit.js';
 import { printable } from './requests.js';
 import { parseRunLogLine, type RunLogEntry } from './runLog.js';
@@ -16,8 +17,8 @@ export const ACTIVITY_DEFAULT_PAGE_SIZE = 25;
 export const ACTIVITY_MAX_COUNT_LINES = 400_000;
 export const ACTIVITY_DIRECTIONS = ['sent', 'received'] as const;
 export type ActivityDirection = (typeof ACTIVITY_DIRECTIONS)[number];
-/** The outcomes of the run log, and `unfinished`: a received command accepted whose completion is not in the log (a crash or a cut). */
-export const ACTIVITY_OUTCOMES = ['ran', 'refused', 'denied', 'deadline', 'timeout', 'connection-lost', 'error', 'unfinished'] as const;
+/** The outcomes of the run log, `unfinished` (a received command accepted whose completion is not in the log: a crash or a cut) and `admin-failed` (an admin action of this machine that failed, decision 125). */
+export const ACTIVITY_OUTCOMES = ['ran', 'refused', 'denied', 'deadline', 'timeout', 'connection-lost', 'error', 'unfinished', 'admin-failed'] as const;
 
 /** A page was asked past the last one. Not a bug of the caller's code: the message says what the last page is. */
 export class ActivityRangeError extends Error {
@@ -57,6 +58,8 @@ export interface ActivityEvent {
   execDerived?: boolean;
   /** Follow mode only: the one word that qualifies an audit entry with no row of its own (`session-closed (peer-revoked)`). */
   detail?: string;
+  /** `admin-failed` only: the one line of the failure (what, where, step, command, cause, who reported it), the same text in `machine log`, `machine requests --history` and the page. */
+  summary?: string;
   /** Sent: the command was cut in the log. */
   truncated?: boolean;
   /** Sent: how long the request was held waiting for the owner, in seconds. */
@@ -283,7 +286,7 @@ export function classifyAuditLine(line: string): 'row' | 'other' | 'damaged' {
     return 'damaged';
   }
   const event = parsed.entry['event'];
-  return (event === 'accepted' || event === 'refused') && !Number.isNaN(atMsOf(parsed.entry)) ? 'row' : 'other';
+  return (event === 'accepted' || event === 'refused' || event === 'admin-action-failed') && !Number.isNaN(atMsOf(parsed.entry)) ? 'row' : 'other';
 }
 
 /**
@@ -326,6 +329,32 @@ export function receivedRowEvent(entry: Record<string, unknown>, kind: 'accepted
   };
 }
 
+/**
+ * A failed admin action (decision 125) as a row: from THIS machine (the admin acts here) to the machine the action was about, the command of an Allow in the command
+ * column (the name of the action otherwise), the cause in `cause`, the one line in `summary`. It is a row of the audit log, so it counts as received.
+ */
+export function adminFailedRowEvent(entry: Record<string, unknown>, atMs: number, self: { uuid: string; name: string }): ActivityEvent {
+  const target = str(entry['target']);
+  const targetName = str(entry['targetName'], 100);
+  const command = str(entry['command']);
+  const reason = str(entry['reason'], 64);
+  const cause = str(entry['message'], 1000);
+  return {
+    ts: new Date(atMs).toISOString(),
+    atMs,
+    direction: 'received',
+    from: { uuid: self.uuid, name: clean(self.name, 100) as string },
+    to: { ...(target !== undefined ? { uuid: target } : {}), ...(targetName !== undefined ? { name: targetName } : {}) },
+    shell: str(entry['shell'], 16) ?? '',
+    command: command ?? adminActionLabel(entry['action']),
+    outcome: 'admin-failed',
+    ...(reason !== undefined ? { reason } : {}),
+    ...(cause !== undefined ? { cause } : {}),
+    summary: describeAdminActionFailed(entry),
+    verified: true,
+  };
+}
+
 interface AuditLineMeta {
   seq: number;
   prev: string;
@@ -362,11 +391,20 @@ function* auditStream(lines: Iterable<string>, self: { uuid: string; name: strin
       }
       continue;
     }
-    if (kind !== 'accepted' && kind !== 'refused') {
+    if (kind !== 'accepted' && kind !== 'refused' && kind !== 'admin-action-failed') {
       continue;
     }
     const atMs = atMsOf(entry);
     if (Number.isNaN(atMs)) {
+      continue;
+    }
+    if (kind === 'admin-action-failed') {
+      const failed = adminFailedRowEvent(entry, atMs, self);
+      seqOf.set(failed, parsed.seq);
+      yield { event: failed, frontier: atMs };
+      if (sinceMs !== undefined && atMs < sinceMs) {
+        return;
+      }
       continue;
     }
     const done = kind === 'accepted' && id !== undefined ? completions.get(id) : undefined;

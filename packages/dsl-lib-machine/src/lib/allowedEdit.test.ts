@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi, AllowContext } from './allowFlow.js';
 import { lifetimeWidens, prepareEdit, signAndSubmitEdit, type EditRef } from './allowedEdit.js';
+import { recordAuditReport } from './auditReports.testUtil.js';
 
 // The delete and the change of lifetime of the Allowed page, without React: the next policy is computed HERE from a base whose signature is verified
 // against the pinned admin key (decision 76), and signed with the admin key exactly like Allow. Real crypto, a recording stub for the server.
@@ -42,6 +43,8 @@ function stubApi(post: unknown = { ok: true, target: { uuid: TARGET, name: 'desk
       throw new Error(`no stub for GET ${path}`);
     },
     async post(path: string, body: unknown) {
+      // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
+      if (recordAuditReport(path, body)) return { ok: true };
       sent.push({ method: 'POST', path, body });
       if (post instanceof Error) {
         throw post;

@@ -209,3 +209,19 @@ describe('machine log', () => {
     expect(r.err).toMatch(/unexpected argument "desk"/);
   });
 });
+
+describe('machine log: a failed admin action (decision 125)', () => {
+  it('is a row of its own on the machine where the admin acted: the command, the cause and who reported it, found by --outcome admin-failed, in the JSON too', async () => {
+    new FileAuditLog(join(a, 'audit.log')).write({ ts: iso(2), event: 'admin-action-failed', action: 'allow', via: 'page', reported: true, stage: 'derive', reason: 'not-signable', message: 'token 2 is not a valid fixed word', targetName: 'laptop', shell: 'sh', command: 'git <name>' });
+    const all = await cli(a, ['log']);
+    expect(all.code, all.err).toBe(0);
+    expect(all.out).toMatch(/git <name>/);
+    // The result column is cut to its width: the reason code starts after "admin failed (", the whole sentence is in the JSON below.
+    expect(all.out).toMatch(/admin failed \(/);
+    const only = await cli(a, ['log', '--outcome', 'admin-failed', '--json']);
+    expect(only.code, only.err).toBe(0);
+    const page = JSON.parse(only.out) as { items: Array<{ outcome: string; summary: string }> };
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]?.summary).toBe('Allow on laptop failed at derive: sh "git <name>": token 2 is not a valid fixed word [not-signable] (reported by the page)');
+  });
+});

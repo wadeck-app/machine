@@ -25,7 +25,7 @@ const pending = (peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, c
   count,
 });
 
-export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused'] as const;
+export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-bad-placeholder'] as const;
 export type RequestsSeedName = (typeof REQUESTS_SEED_NAMES)[number];
 
 const base = (): Record<string, RequestsMachineSeed> => ({
@@ -59,6 +59,10 @@ export function requestsSeed(name: RequestsSeedName, startedAtMs: number): Reque
       break;
     case 'requests-deny-refused':
       denyRefused = true;
+      break;
+    case 'requests-bad-placeholder':
+      // A command whose second word is an angle bracket that is not a complete placeholder (<label:type>): the policy cannot hold it, the Allow derivation refuses it (decision 125).
+      mac.held = [held('req-mac-bad', 'midgard2', 'git <name>', 1560, 40)];
       break;
   }
   return { machines: machinesSeed('two-trusted-peers'), startedAtMs, byMachine, denyRefused, gone: [] };

@@ -122,6 +122,22 @@ export {
   type WaitingRenewal,
   type WaitingRequest,
 } from './requests.js';
+export {
+  ADMIN_ACTIONS,
+  ADMIN_FAILURE_MAX_COMMAND,
+  ADMIN_FAILURE_MAX_MESSAGE,
+  ADMIN_STAGES,
+  ADMIN_VIAS,
+  adminActionFailedEntry,
+  adminActionLabel,
+  describeAdminActionFailed,
+  parseAdminActionFailed,
+  type AdminAction,
+  type AdminActionFailedReport,
+  type AdminStage,
+  type AdminVia,
+  type ParsedReport as AdminActionFailedParsed,
+} from './adminActionFailed.js';
 export { MAX_NOTES, REQUESTS_WIDTH, layoutHistory, layoutRequests, type HistoryLayoutInput, type RequestsLayoutInput } from './requestsLayout.js';
 export {
   DEFAULT_TARGET_WAIT_CAP_SECONDS,

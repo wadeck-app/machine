@@ -78,6 +78,10 @@ Revoke removes the peer from the next `GET /machines` and adds it to the held li
 
 Rename replaces the registration of the peer (name, serial + 1) in the next `GET /machines`; a stale serial or a taken name is a 422. Aliases keep the list the page signed (exactly one alias added or removed, a higher serial, else 422 / 409). The seeded lists are `scenarioSeeds/machines-aliases.json`, signed by the scenario key (`WRITE_SEEDS=1 npm test --workspace=packages/app-module-machine -- machinesActionsMock`): the page verifies the held list before it signs the next. The retry of the aliases is kept under the reserved uuid `00000000-0000-4000-8000-0000000a11a5` (machine-core `NETWORK_ALIASES_SUBJECT_UUID`, allowed by the privacy scan).
 
+## Requests scenarios (`/requests`)
+
+`requests-bad-placeholder` (decision 125): mac-m2 holds `git <name>`; Unlock, Allow: the derivation refuses it, the dialog shows the error and the muted audit line. The mock route `POST /admin-action-failed` validates the body like the module and writes nothing.
+
 ## Browser check
 
 Status 2026-11-29 (UX review 7, `admin-ui.md`): every scenario above that opens a dialog was opened in a headless browser at 1280 and 1024 px (dark theme): approve (form, busy, delivered, partial, failed, revoked earlier, kept codes), revoke (form, three results, relay unreachable), rename (form, typed `My Mac_M2!`, refused names, three results), aliases (form, typed, conflicts, remove confirmation, results, Machines column). Not shown by any scenario: a delivery refused by the peer (`refused` with a cause) and the "Signing..." line (too short to catch); both are covered by unit tests.

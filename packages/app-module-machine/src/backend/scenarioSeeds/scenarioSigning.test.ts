@@ -49,6 +49,10 @@ function apiOver(routes: MockRoutes): { api: { elevate(): Promise<void>; get(p: 
   return { api: { async elevate() {}, async get(p) { return call('GET', p); }, async post(p, b) { return call('POST', p, b); } }, sent };
 }
 
+/** What a refusal posts besides the audit report of the failed action (decision 125): nothing signed, nothing delivered. */
+const postedExceptAudit = (sent: Recorded[]): Recorded[] => sent.filter((s) => s.method === 'POST' && s.path !== '/admin-action-failed');
+const auditReports = (sent: Recorded[]): Array<{ action: string; stage: string; message: string }> => sent.filter((s) => s.path === '/admin-action-failed').map((s) => s.body as { action: string; stage: string; message: string });
+
 describe('the throwaway admin key of the scenarios', () => {
   it('is published: the constant of the scenario list is the passphrase the hints give', () => {
     expect(SCENARIO_PASSPHRASE).toBe(PASSPHRASE);
@@ -66,7 +70,7 @@ describe('the throwaway admin key of the scenarios', () => {
 
   it('every scenario where something can be signed publishes the passphrase in its hint, and none still says placeholder', () => {
     const signable = SCENARIOS.filter((s) => !['empty', 'relay-error-503', 'relay-unreachable-502', 'internal-error-500', 'pending-with-problems', 'candidate-expired', 'approval-codes-recallable', 'only-this-machine'].includes(s.id));
-    expect(signable.length).toBe(29);
+    expect(signable.length).toBe(30);
     for (const s of signable) expect(s.hint, s.id).toContain(`passphrase ${PASSPHRASE}`);
     for (const s of SCENARIOS) expect(s.hint, s.id).not.toMatch(/placeholder/i);
   });
@@ -127,7 +131,9 @@ describe('Approve, by the real code of the page, with the published passphrase',
   it('a wrong passphrase is the normal refusal of the page, and nothing is posted', async () => {
     const { rig, row, context } = await open('one-pending');
     await expect(signAndApprove(rig.api as never, context, row, 'another passphrase of twelve', NOW_S, {})).rejects.toThrow('admin key file: wrong passphrase or damaged key file');
-    expect(rig.sent.filter((s) => s.method === 'POST')).toEqual([]);
+    expect(postedExceptAudit(rig.sent)).toEqual([]);
+    expect(auditReports(rig.sent)).toHaveLength(1);
+    expect(auditReports(rig.sent)[0]).toMatchObject({ stage: 'sign', message: expect.stringContaining('wrong passphrase') });
   });
 
   it('the page reads the hint of the key from the route', async () => {
@@ -172,7 +178,9 @@ describe('Revoke, by the real code of the page, with the published passphrase', 
   it('a wrong passphrase is the normal refusal of the page, and nothing is posted', async () => {
     const { rig, context } = await open('two-trusted-peers');
     await expect(signAndRevoke(rig.api as never, context, 'another passphrase of twelve', NOW, {})).rejects.toThrow('admin key file: wrong passphrase or damaged key file');
-    expect(rig.sent.filter((s) => s.method === 'POST')).toEqual([]);
+    expect(postedExceptAudit(rig.sent)).toEqual([]);
+    expect(auditReports(rig.sent)).toHaveLength(1);
+    expect(auditReports(rig.sent)[0]).toMatchObject({ stage: 'sign', message: expect.stringContaining('wrong passphrase') });
   });
 });
 
@@ -214,13 +222,16 @@ describe('Rename, by the real code of the page, with the published passphrase', 
     const before = rig.sent.length;
     await expect(signAndRename(rig.api as never, context, 'think-centre', PASSPHRASE, NOW, {})).rejects.toThrow(/only by hyphens.*Nothing was signed/);
     await expect(signAndRename(rig.api as never, context, 'work', PASSPHRASE, NOW, {})).rejects.toThrow(/network alias.*Nothing was signed/);
-    expect(rig.sent.length).toBe(before);
+    // Only the two audit reports of the two refusals went out: no key file read, nothing signed.
+    expect(rig.sent.slice(before).map((s) => s.path)).toEqual(['/admin-action-failed', '/admin-action-failed']);
   });
 
   it('a wrong passphrase is the normal refusal of the page, and nothing is posted', async () => {
     const { rig, context } = await open('rename-delivered');
     await expect(signAndRename(rig.api as never, context, 'box', 'another passphrase of twelve', NOW, {})).rejects.toThrow('admin key file: wrong passphrase or damaged key file');
-    expect(rig.sent.filter((s) => s.method === 'POST')).toEqual([]);
+    expect(postedExceptAudit(rig.sent)).toEqual([]);
+    expect(auditReports(rig.sent)).toHaveLength(1);
+    expect(auditReports(rig.sent)[0]).toMatchObject({ stage: 'sign', message: expect.stringContaining('wrong passphrase') });
   });
 });
 
@@ -254,7 +265,7 @@ describe('Rename of THIS machine, by the real code of the page, with the publish
     const { rig, context } = await open('rename-self-delivered');
     const before = rig.sent.length;
     await expect(signAndRename(rig.api as never, context, 'thinkcentre', PASSPHRASE, NOW, {})).rejects.toThrow(/already used by machine "thinkcentre".*Nothing was signed/s);
-    expect(rig.sent.length).toBe(before);
+    expect(rig.sent.slice(before).map((s) => s.path)).toEqual(['/admin-action-failed']);
   });
 
   it('only-this-machine: this machine can be renamed with nobody to tell', async () => {
@@ -316,6 +327,8 @@ describe('Network aliases, by the real code of the page, with the published pass
   it('a wrong passphrase is the normal refusal of the page, and nothing is posted', async () => {
     const { rig, context } = await open('alias-set');
     await expect(signAndChangeAlias(rig.api as never, context, { action: 'set', alias: 'box', uuid: MAC }, 'another passphrase of twelve', NOW, {})).rejects.toThrow('admin key file: wrong passphrase or damaged key file');
-    expect(rig.sent.filter((s) => s.method === 'POST')).toEqual([]);
+    expect(postedExceptAudit(rig.sent)).toEqual([]);
+    expect(auditReports(rig.sent)).toHaveLength(1);
+    expect(auditReports(rig.sent)[0]).toMatchObject({ stage: 'sign', message: expect.stringContaining('wrong passphrase') });
   });
 });

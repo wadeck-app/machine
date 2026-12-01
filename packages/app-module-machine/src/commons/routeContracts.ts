@@ -173,6 +173,21 @@ export interface RetryDeliveryRequest {
   uuid: string;
 }
 
+/**
+ * `POST /admin-action-failed` (decision 125): the page reports an admin action that failed in the browser (derivation, signature) or when posted, so that it leaves ONE line in the
+ * audit log of this machine, labelled `reported by the page`. Bounded text only: never a passphrase, a key, a signature or a signed document (an unknown field is a 400). `via` is set by
+ * the module. Refusals (`ErrorBody.kind` is the daemon reason): 400 `bad-payload`, 429 `rate-limited` (20 a minute), 503 `audit-unavailable` (the audit log cannot take the line).
+ */
+export interface AdminActionFailedRequest {
+  action: string;
+  stage: 'derive' | 'sign' | 'send' | 'apply' | 'unknown';
+  reason: string;
+  message: string;
+  target?: { uuid?: string; name?: string };
+  shell?: string;
+  command?: string;
+}
+
 /** `POST /approval-codes`: the page hands over the code it just showed. */
 export interface ApprovalCodeRequest {
   uuid: string;
@@ -200,6 +215,7 @@ export interface RouteContracts {
   'POST /approve-distribute': { request: { body: DistributeRequest }; answer: DistributeAnswer };
   'POST /approval-codes': { request: { body: ApprovalCodeRequest }; answer: OkAnswer };
   'POST /delivery-retry': { request: { body: RetryDeliveryRequest }; answer: DistributeAnswer };
+  'POST /admin-action-failed': { request: { body: AdminActionFailedRequest }; answer: OkAnswer };
 }
 
 export type RouteKey = keyof RouteContracts;

@@ -1,5 +1,6 @@
 import { buildApproval, buildDistribution, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import type { SignedAliases, SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
+import { stagedApi, withFailureReport } from './adminFailure.js';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
 import { dedupeReport, type DeliveryMachine } from './approvalResult.js';
 import { canRetryFromPage, isWaiting, type DistributionLike } from './deliveryOutcome.js';
@@ -173,7 +174,8 @@ const retryCommand = (uuid: string): string => `machine admin distribute ${uuid}
  * failure of the delivery AFTER the approval is part of the result, never a throw: the approval stands.
  */
 export function signAndApprove(api: AllowApi, context: ApproveContext, row: ApproveRow, passphrase: string, now: number, hooks: ApproveHooks = {}): Promise<ApproveResult> {
-  return trackSigning(() => signAndApproveNow(api, context, row, passphrase, now, hooks));
+  // A refusal before or at the approval (the checks, the key, the passphrase, the module) leaves ONE audit line (decision 125); the error is thrown again, with its note.
+  return trackSigning(() => withFailureReport(api, { action: 'approve', target: { ...(row.uuid !== undefined ? { uuid: row.uuid } : {}), name: row.name } }, (at) => signAndApproveNow(stagedApi(api, at), context, row, passphrase, now, hooks)));
 }
 
 async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: ApproveRow, passphrase: string, now: number, hooks: ApproveHooks): Promise<ApproveResult> {

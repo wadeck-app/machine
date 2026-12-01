@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
 import { loadRenameContext, previewRename, signAndRename, type RenameContext } from './renameFlow.js';
+import { recordAuditReport } from './auditReports.testUtil.js';
 
 // Rename of THE ADMIN MACHINE from the page (decision 120): no registration of it is held, the daemon seals the pair secret of each pair, the page signs ONE registration and one
 // peer document per peer. Real crypto; the server side is a recording stub.
@@ -75,6 +76,8 @@ function stubApi(ctx: unknown = context()): AllowApi & { sent: Sent } {
       throw new Error(`no stub for GET ${path}`);
     },
     async post(path: string, body: unknown) {
+      // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
+      if (recordAuditReport(path, body)) return { ok: true };
       sent.push({ method: 'POST', path, body });
       return answer;
     },

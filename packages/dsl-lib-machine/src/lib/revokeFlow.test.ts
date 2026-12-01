@@ -14,6 +14,7 @@ import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
 import { outcomeOf } from './deliveryOutcome.js';
 import { loadRevokeContext, signAndRevoke, type RevokeContext, type RevokeRow } from './revokeFlow.js';
+import { recordAuditReport } from './auditReports.testUtil.js';
 
 // Revoke from the page without React: context (after the PIN), then ONE unlock that signs the revocation list and the documents for the peers that stay trusted, the
 // key locked before anything is posted. Real crypto. The server side is a recording stub, so the tests read EVERY byte that leaves the page.
@@ -78,6 +79,8 @@ function stubApi(answers: { post?: unknown | Error; get?: Record<string, unknown
       return answer;
     },
     async post(path: string, body: unknown) {
+      // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
+      if (recordAuditReport(path, body)) return { ok: true };
       sent.push({ method: 'POST', path, body });
       const answer = answers.post ?? answerOf();
       if (answer instanceof Error) throw answer;

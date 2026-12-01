@@ -285,3 +285,13 @@ describe('createSentFollower', () => {
     expect(warns(f.feed(FOLLOW_OVERSIZED))).toHaveLength(1);
   });
 });
+
+describe('createAuditFollower: a failed admin action (decision 125)', () => {
+  it('is a row of its own with the command, the reason and the one-line summary', () => {
+    const w = chain();
+    const f = createAuditFollower({ self: SELF, nameOf: names, file: '/cfg/audit.log', nowMs: () => T0 });
+    const [e] = events(f.feed(w({ ts: at(1), event: 'admin-action-failed', action: 'allow', via: 'page', reported: true, stage: 'derive', reason: 'not-signable', message: 'token 2 is not a valid fixed word', targetName: 'desktop', shell: 'sh', command: 'git <name>' })));
+    expect(e).toMatchObject({ outcome: 'admin-failed', command: 'git <name>', reason: 'not-signable', to: { name: 'desktop' } });
+    expect(e?.summary).toContain('Allow on desktop failed at derive');
+  });
+});

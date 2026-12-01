@@ -165,7 +165,7 @@ describe('Rename', () => {
     expect(screen.queryByLabelText('Keep unlocked for')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
     expect(calls.every((c) => c.headers?.['x-machine-module'] === '1')).toBe(true);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Rename laptop' })).toHaveFocus());
   });
@@ -178,7 +178,7 @@ describe('Rename', () => {
     await userEvent.type(screen.getByLabelText('Admin passphrase'), PASSPHRASE);
     expect(within(dialog).getByRole('button', { name: 'Sign and rename' })).toBeDisabled();
     expect(dialog).toHaveTextContent(/already used by machine "server"/);
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
   });
 
   it('signs in the page and posts exactly the registration and the documents: no passphrase leaves it; the result is one plain sentence; the list is refreshed', async () => {
@@ -360,7 +360,7 @@ describe('Rename (UX review 5)', () => {
     expect(alert).toHaveTextContent('Type the new name first.');
     expect(alert).toHaveTextContent('Enter the admin passphrase to sign.');
     expect(alert).toHaveTextContent('Nothing was signed.');
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
     await waitFor(() => expect(screen.getByLabelText('New name')).toHaveFocus());
   });
 
@@ -505,7 +505,7 @@ describe('Aliases of a machine (UX review 7)', () => {
     expect(dialog).toHaveTextContent(/already the name of machine "server"/);
     expect(dialog).not.toHaveTextContent('Will be saved as');
     expect(saveButton(dialog)).toBeDisabled();
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
   });
 
   it('an alias that already points to this machine: said under the field, Save is off; one that points to another machine names it without a truncated uuid', async () => {
@@ -566,7 +566,7 @@ describe('Aliases of a machine (UX review 7)', () => {
     expect(within(dialog).getByLabelText('Alias')).toHaveValue('box');
     expect(within(dialog).getByLabelText('Admin passphrase')).toHaveValue('');
     await waitFor(() => expect(within(dialog).getByLabelText('Admin passphrase')).toHaveFocus());
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
   }, 60_000);
 
   it('an empty passphrase on a valid alias: said, nothing signed', async () => {
@@ -575,7 +575,7 @@ describe('Aliases of a machine (UX review 7)', () => {
     await typeAlias(dialog, 'box');
     await userEvent.click(saveButton(dialog));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Enter the admin passphrase to sign. Nothing was signed.');
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
   });
 
   it('Remove opens a SMALL dialog with the passphrase in it (one step, "Sign and remove"); its own result; Cancel goes back to the form without signing', async () => {
@@ -588,7 +588,7 @@ describe('Aliases of a machine (UX review 7)', () => {
     expect(within(confirm).queryByLabelText('Alias')).toBeNull();
     await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('dialog', { name: 'Aliases of laptop' })).toBeInTheDocument();
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
     await userEvent.click(await screen.findByRole('button', { name: 'Remove alias lap' }));
     const again = await screen.findByRole('dialog', { name: 'Remove alias lap?' });
     await userEvent.type(within(again).getByLabelText('Admin passphrase'), PASSPHRASE);

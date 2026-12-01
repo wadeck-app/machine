@@ -226,3 +226,29 @@ describe('parseActivityQuery (the flags of `machine log` and the query of the Ac
     expect(() => parseActivityQuery(query, NOW)).toThrow(message);
   });
 });
+
+describe('a failed admin action in the timeline (decision 125)', () => {
+  const failed = (at: number, over: Record<string, Json> = {}): Record<string, Json> => ({ ts: iso(at), event: 'admin-action-failed', action: 'allow', via: 'page', reported: true, stage: 'derive', reason: 'not-signable', message: 'token 2 is not a valid fixed word', target: DESK.uuid, targetName: 'desk', shell: 'sh', command: 'git <name>', ...over });
+
+  it('is one row of its own, from this machine to the machine the action was about, with the command, the cause and the one-line summary', () => {
+    const page = run({ audit: [accepted(1, NAS.uuid, 'a1'), completed(2, 'a1'), failed(5)] });
+    expect(page.items.map((e) => e.outcome)).toEqual(['admin-failed', 'ran']);
+    expect(page.items[0]).toMatchObject({ direction: 'received', from: { uuid: SELF.uuid, name: 'laptop' }, to: { uuid: DESK.uuid, name: 'desk' }, shell: 'sh', command: 'git <name>', reason: 'not-signable', cause: 'token 2 is not a valid fixed word', verified: true });
+    expect(page.items[0]?.summary).toBe('Allow on desk failed at derive: sh "git <name>": token 2 is not a valid fixed word [not-signable] (reported by the page)');
+  });
+
+  it('names the action in the command column when the action has no command', () => {
+    const page = run({ audit: [failed(5, { action: 'revoke', command: null as unknown as string, shell: null as unknown as string })] });
+    expect(page.items[0]?.command).toBe('Revoke');
+  });
+
+  it('is counted as a received row, and a filter on its outcome finds it', () => {
+    const page = run({ audit: [failed(5), accepted(6, NAS.uuid, 'a1'), completed(7, 'a1')] }, { outcome: 'admin-failed' });
+    expect(page.items).toHaveLength(1);
+    expect(page.counts).toEqual({ sent: 0, received: 1 });
+  });
+
+  it('accepts admin-failed as an outcome filter of the query', () => {
+    expect(parseActivityQuery({ outcome: 'admin-failed' }, T0).outcome).toBe('admin-failed');
+  });
+});

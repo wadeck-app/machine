@@ -17,6 +17,7 @@ import type { AllowApi } from '../lib/allowFlow.js';
 import type { ApproveContext, ApproveRow } from '../lib/approveFlow.js';
 import type { ApprovalProgress } from '../lib/approvalTimeline.js';
 import { ApproveCandidacyDialog } from './ApproveCandidacyDialog.js';
+import { recordAuditReport } from '../lib/auditReports.testUtil.js';
 
 // The confirmation of ONE approval: loads the context (after the PIN), checks what needs no passphrase, shows who is enrolled and who is told, asks the passphrase
 // (taken once, never kept), signs in the page, posts, then shows the result: one headline, the security code first, one line per machine, the raw report folded.
@@ -90,6 +91,8 @@ function stubApi(answers: { context?: unknown; post?: Record<string, unknown> } 
       throw new Error(`no stub for GET ${path}`);
     },
     async post(path: string, body: unknown) {
+      // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
+      if (recordAuditReport(path, body)) return { ok: true };
       sent.push({ method: 'POST', path, body });
       const answer = answers.post?.[path];
       if (answer instanceof Error) throw answer;

@@ -1,3 +1,4 @@
+import { describeAdminActionFailed } from './adminActionFailed.js';
 import { verifyAuditChain } from './audit.js';
 import { askAllowFlags, parseCallerAsk, type CallerAsk } from './callerAsk.js';
 import { assertInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
@@ -132,6 +133,8 @@ export interface HistoryEntry {
   timedOut?: boolean;
   truncated?: boolean;
   error?: string;
+  /** `admin-action-failed` only: the one line of the failure (describeAdminActionFailed), built from the line of the log. */
+  adminLine?: string;
 }
 
 export type RequestsChain =
@@ -325,6 +328,9 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
       ...(str(entry['detail']) !== undefined ? { detail: str(entry['detail']) as string } : {}),
       ...(str(entry['template']) !== undefined ? { template: str(entry['template']) as string } : {}),
     };
+    if (event === 'admin-action-failed') {
+      row.adminLine = describeAdminActionFailed(entry);
+    }
     if (event === 'hold-ended') {
       const outcome = str(entry['outcome']);
       if (outcome !== undefined) {
@@ -417,6 +423,9 @@ export function allowCommand(group: Pick<PendingGroup, 'shell' | 'command'> & { 
 
 /** One line about a history entry (without its time, peer and kind): `sh "ls" -> exit 0 in 1.5 s`, `(not-listed) sh "ls"`, `session-closed (too-many-refusals)`. */
 export function describeHistory(h: HistoryEntry): string {
+  if (h.event === 'admin-action-failed' && h.adminLine !== undefined) {
+    return h.adminLine;
+  }
   switch (h.kind) {
     case 'run': {
       const call = `${h.shell ?? '?'} "${h.command ?? '?'}"`;

@@ -17,6 +17,7 @@ import { adminKeyHolder } from './adminKeyHolder.js';
 import { outcomeOf } from './deliveryOutcome.js';
 import { ALIASES_SUBJECT_UUID, loadAliasesContext, previewAliasChange, signAndChangeAlias, type AliasesContext } from './aliasesFlow.js';
 import type { AllowApi } from './allowFlow.js';
+import { recordAuditReport } from './auditReports.testUtil.js';
 
 // Network aliases from the page without React: context (after the PIN), a live preview of one change (the plan of the CLI), then ONE
 // unlock per change that signs the whole new list and the documents for the machines, the key locked before anything is posted. Real crypto, recording stub server.
@@ -85,6 +86,8 @@ function stubApi(answers: { post?: unknown | Error; get?: Record<string, unknown
       return answer;
     },
     async post(path: string, body: unknown) {
+      // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
+      if (recordAuditReport(path, body)) return { ok: true };
       sent.push({ method: 'POST', path, body });
       const answer = answers.post ?? answerOf();
       if (answer instanceof Error) throw answer;

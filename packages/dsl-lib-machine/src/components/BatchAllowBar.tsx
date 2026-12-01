@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ButtonAction, Notice } from '@wadeck-app/dsl-ui';
 import type { WaitingRenewal } from '@wadeck-app/machine-core';
-import { loadContexts, prepareBatch, readAdminKeyHint, signAndSubmitBatch, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
+import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
+import { failedBatch, loadContexts, prepareBatch, readAdminKeyHint, signAndSubmitBatch, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
 import { groupSelection, selectionSummary } from '../lib/batchAllow.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import { untilPhrase, type AllowDialogEvent } from './AllowDialog.js';
+import { AuditNoteLine } from './AuditNoteLine.js';
 import { InlineAllowForm } from './InlineAllowForm.js';
 
 /** One selected request, with the machine it is signed for and how the progress hook names that machine. */
@@ -31,7 +33,7 @@ type Phase =
   | { kind: 'loading' }
   | { kind: 'ready'; contexts: AllowContext[]; hint: string | undefined }
   | { kind: 'info'; message: string }
-  | { kind: 'failed'; message: string };
+  | { kind: 'failed'; message: string; auditNote?: AuditNote };
 
 /**
  * The sticky bar of the held list, for the selected requests: ONE lifetime, ONE passphrase, ONE unlock of the admin key, one policy per machine (every
@@ -48,6 +50,8 @@ export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: Batch
   const [phase, setPhase] = useState<Phase>({ kind: 'collapsed' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Whether the failure shown in `error` was recorded in the audit log (decision 125).
+  const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -61,8 +65,9 @@ export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: Batch
 
   const open = async () => {
     setPhase({ kind: 'loading' });
+    let contexts: AllowContext[] | undefined;
     try {
-      const contexts = await loadContexts(api, groups.map((g) => g.machine.uuid));
+      contexts = await loadContexts(api, groups.map((g) => g.machine.uuid));
       // Everything the policies can refuse is refused now, before the passphrase: nothing is signed for any machine when one refuses.
       const prepared = await prepareBatch(entriesOf(contexts), {}, Math.floor(Date.now() / 1000));
       if (!mounted.current) {
@@ -78,8 +83,12 @@ export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: Batch
         setPhase({ kind: 'ready', contexts, hint });
       }
     } catch (e) {
+      // A command the policy cannot hold, a base the pinned key did not sign: refused here, before any daemon route. ONE audit line (decision 125), and the bar says so.
+      // Before the contexts are read the machines are known from the selection only.
+      const what = contexts !== undefined ? failedBatch(entriesOf(contexts)) : { action: 'allow' as const };
+      const note = await reportAdminFailure(api, what, e, 'derive');
       if (mounted.current) {
-        setPhase({ kind: 'failed', message: (e as Error).message });
+        setPhase({ kind: 'failed', message: (e as Error).message, ...(note !== undefined ? { auditNote: note } : {}) });
       }
     }
   };
@@ -96,9 +105,12 @@ export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: Batch
       )}
       {phase.kind === 'loading' && <Notice variant="default" label="Checking the current policies..." />}
       {(phase.kind === 'info' || phase.kind === 'failed') && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Notice variant={phase.kind === 'failed' ? 'danger' : 'default'} label={phase.message} />
-          <ButtonAction label="Close" variant="secondary" size="sm" onClick={() => setPhase({ kind: 'collapsed' })} />
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Notice variant={phase.kind === 'failed' ? 'danger' : 'default'} label={phase.message} />
+            <ButtonAction label="Close" variant="secondary" size="sm" onClick={() => setPhase({ kind: 'collapsed' })} />
+          </div>
+          {phase.kind === 'failed' && <AuditNoteLine note={phase.auditNote} />}
         </div>
       )}
       {phase.kind === 'ready' && (
@@ -110,6 +122,7 @@ export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: Batch
             defaultKind={readOnlyDefaultKind(items.map((i) => i.row))}
             busy={busy}
             error={error}
+            errorNote={error === null ? null : auditNote}
             cancelLabel="Cancel"
             consequence={(words) => `Every trusted peer may then run ${items.length === 1 ? 'exactly this command' : 'exactly these commands'} on ${groups.map((g) => g.machine.name).join(', ')} ${untilPhrase(words)}.`}
             onCancel={() => setPhase({ kind: 'collapsed' })}
@@ -138,7 +151,7 @@ export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: Batch
                         onEvent(item, { type: 'result', result: outcome.result });
                         onDone(item, outcome.result);
                       } else {
-                        onEvent(item, { type: 'failed', message: outcome.message });
+                        onEvent(item, { type: 'failed', message: outcome.message, ...(outcome.status === 'failed' && outcome.auditNote !== undefined ? { auditNote: outcome.auditNote } : {}) });
                       }
                     }
                   }
@@ -148,13 +161,15 @@ export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: Batch
                   const message = (e as Error).message;
                   if (signed) {
                     // Cannot happen after the signature (every post is caught per machine); never silent if it does.
+                    const auditNote = auditNoteOf(e);
                     for (const item of items) {
-                      onEvent(item, { type: 'failed', message });
+                      onEvent(item, { type: 'failed', message, ...(auditNote !== undefined ? { auditNote } : {}) });
                     }
                     return;
                   }
                   if (mounted.current) {
                     setError(message);
+                    setAuditNote(auditNoteOf(e) ?? null);
                     setBusy(false);
                   }
                 },

@@ -1,3 +1,4 @@
+import type { AuditNote } from './adminFailure.js';
 import type { AllowResult } from './allowFlow.js';
 import { deliverySummary, type DeliverySummary } from './deliverySummary.js';
 
@@ -52,6 +53,8 @@ export interface ProgressRecord {
   result?: AllowResult;
   /** The post failed: the message of whoever refused. */
   failed?: string;
+  /** Whether that failure was recorded in the audit log of this machine (decision 125). */
+  auditNote?: AuditNote;
   hold?: HoldPollAnswer;
   timedOut: boolean;
   /** The last problem asking the daemon; the polling goes on. */
@@ -64,7 +67,7 @@ export type ProgressEvent =
   /** `summary`: what was signed, short (`allowed once`, for the progress line) and full (for the Details). */
   | { type: 'signed'; summary?: SignedSummary }
   | { type: 'result'; result: AllowResult }
-  | { type: 'failed'; message: string }
+  | { type: 'failed'; message: string; auditNote?: AuditNote }
   | { type: 'hold'; answer: HoldPollAnswer }
   | { type: 'timeout' }
   | { type: 'poll-error'; message: string };
@@ -83,7 +86,7 @@ export function reduceProgress(record: ProgressRecord, event: ProgressEvent, now
       // Nobody waits for the request: nothing more can be observed from here.
       return { ...record, result: event.result, ...(record.held ? {} : { finishedAt: now }) };
     case 'failed':
-      return { ...record, failed: event.message, finishedAt: now };
+      return { ...record, failed: event.message, ...(event.auditNote !== undefined ? { auditNote: event.auditNote } : {}), finishedAt: now };
     case 'hold':
       return { ...record, hold: event.answer, ...(event.answer.state === 'ended' ? { finishedAt: now } : {}) };
     case 'timeout':
@@ -169,6 +172,8 @@ export interface ProgressSummary {
   text: string;
   /** Why, in a smaller line (the failure message, the actionable message of a timeout). Never repeated in the details. */
   cause?: string;
+  /** Under the cause of a failed signature or post: whether it was recorded in the audit log of this machine (decision 125). */
+  auditNote?: AuditNote;
   /** How the delivery went, once the daemon answered. */
   delivery?: DeliverySummary;
   finished: boolean;
@@ -195,7 +200,7 @@ export function summaryOf(record: ProgressRecord, now: number): ProgressSummary 
   const failed = steps.find((s) => s.state === 'failed');
   if (failed !== undefined) {
     if (failed.id === 'signed' || failed.id === 'delivered') {
-      return { ...base, tone: 'danger', text: failed.id === 'signed' ? 'Signing failed' : 'Delivery failed', ...(failed.detail !== undefined ? { cause: failed.detail } : {}), succeeded: false, retryable: record.failed !== undefined };
+      return { ...base, tone: 'danger', text: failed.id === 'signed' ? 'Signing failed' : 'Delivery failed', ...(failed.detail !== undefined ? { cause: failed.detail } : {}), ...(record.auditNote !== undefined ? { auditNote: record.auditNote } : {}), succeeded: false, retryable: record.failed !== undefined };
     }
     return { ...base, tone: 'danger', text: 'Not released', ...(failed.detail !== undefined ? { cause: failed.detail } : {}), succeeded: false, retryable: false };
   }

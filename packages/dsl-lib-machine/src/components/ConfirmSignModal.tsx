@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { ButtonAction, Collapsible, Dialog, FieldReadOnly, FieldSecret, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { hintHelpText } from '../lib/passphraseHint.js';
+import { AuditNoteLine } from './AuditNoteLine.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 import { useAdminKey } from './useAdminKey.js';
@@ -49,6 +50,11 @@ export interface ConfirmSignModalProps {
   cancelLabel?: string;
   /** The last failure, shown in the dialog with the way to proceed. */
   error?: string | null;
+  /**
+   * Under the error: whether that failure was recorded in the audit log of this machine (decision 125). A recorded failure is a short MUTED line (no colour: it is
+   * not a second problem); a failure that could not be recorded is a warning sentence with the cause (never silent).
+   */
+  errorNote?: { recorded: boolean; text: string } | null;
   /** Extra controls under the notes (the lifetime choice of the Allow dialog). They are not part of the passphrase form. */
   children?: React.ReactNode;
   /** The hint of the admin key (readable without the passphrase), shown above the field. Absent: none is stored. */
@@ -84,7 +90,7 @@ function shownMessage(message: string): string {
 // The form the footer submit button belongs to (HTML `form` attribute): one signing dialog is open at a time.
 const FORM_ID = 'confirm-sign-form';
 
-export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel }: ConfirmSignModalProps) {
+export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, errorNote = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel }: ConfirmSignModalProps) {
   const passphrase = useRef<FieldSecretHandle>(null);
   // The height of the form, kept while busy: the form is replaced by ONE status line, and a shorter dialog would move the footer buttons.
   const body = useRef<HTMLDivElement>(null);
@@ -143,6 +149,8 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
   };
 
   const shown = localError ?? error;
+  // The note belongs to the error of the flow, not to a local one (an empty passphrase): it says nothing about a failure that was never attempted.
+  const note = localError === null ? <AuditNoteLine note={errorNote} /> : null;
   // An error (wrong passphrase, empty field) puts the focus back where the person retypes: the field is inert while busy, so this runs once it is usable again.
   useEffect(() => {
     if (shown !== null && !busy) {
@@ -221,9 +229,15 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
               {needsPassphrase && !compact ? (
                 <div data-testid="alert-slot" className="min-h-16">
                   {shown !== null && <Notice variant="danger" label={shownMessage(shown)} />}
+                  {shown !== null && note}
                 </div>
               ) : (
-                shown !== null && <Notice variant="danger" label={shownMessage(shown)} />
+                shown !== null && (
+                  <>
+                    <Notice variant="danger" label={shownMessage(shown)} />
+                    {note}
+                  </>
+                )
               )}
             </VerticalStack>
           </div>

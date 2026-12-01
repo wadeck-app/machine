@@ -3,6 +3,7 @@ import { ButtonAction, Collapsible, FieldSecret, type FieldSecretHandle, Notice,
 import { lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeResolution } from '../lib/lifetimeChoice.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
+import { AuditNoteLine } from './AuditNoteLine.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { hintHelpText } from '../lib/passphraseHint.js';
 import { useAdminKey } from './useAdminKey.js';
@@ -30,6 +31,8 @@ export interface InlineAllowFormProps {
   busy?: boolean;
   /** The last failure with the way to proceed; the form keeps working. */
   error?: string | null;
+  /** Under the error of the flow (not under a local one): whether the failure was recorded in the audit log (decision 125). */
+  errorNote?: { recorded: boolean; text: string } | null;
   /** Called with the validated lifetime and `take`; an invalid lifetime never reaches it (the field says what to write). */
   onSubmit: (lifetime: Extract<LifetimeResolution, { ok: true }>, take: () => string | null) => void;
   onCancel: () => void;
@@ -37,7 +40,7 @@ export interface InlineAllowFormProps {
   cancelLabel?: string;
 }
 
-export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once', defaultChoice, fixedChoice, busy = false, error = null, onSubmit, onCancel, cancelLabel = 'Cancel' }: InlineAllowFormProps) {
+export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once', defaultChoice, fixedChoice, busy = false, error = null, errorNote = null, onSubmit, onCancel, cancelLabel = 'Cancel' }: InlineAllowFormProps) {
   const [choice, setChoice] = useState<LifetimeChoice>(defaultChoice ?? { kind: defaultKind, customKind: 'duration', customText: '' });
   const [localError, setLocalError] = useState<string | null>(null);
   const passphrase = useRef<FieldSecretHandle>(null);
@@ -120,6 +123,7 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
         </>
       )}
       {shown !== null && <Notice variant="danger" label={shown} />}
+      {shown !== null && localError === null && <AuditNoteLine note={errorNote} />}
       <div className="flex justify-end gap-2">
         <ButtonAction label={cancelLabel} variant="secondary" size="sm" onClick={onCancel} disabled={busy} />
         <ButtonAction type="submit" label={busy ? 'Signing...' : 'Sign and allow'} variant="primary" size="sm" disabled={busy} />

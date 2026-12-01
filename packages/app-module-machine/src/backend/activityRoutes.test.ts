@@ -237,3 +237,16 @@ describe('GET /activity', () => {
     expect(r.body).toMatchObject({ kind: 'run_log_unreadable', error: expect.stringContaining('Fix its permissions') });
   });
 });
+
+describe('activityPage: a failed admin action (decision 125)', () => {
+  it('is a row labelled Admin, red, with its one-line summary in the detail, never as a Sent or Received command', () => {
+    const answer = daemonAnswer([sent(5)]) as { page: { items: unknown[]; total: number; counts: { sent: number; received: number } } };
+    answer.page.items.unshift({ ts: new Date((NOW - 60) * 1000).toISOString(), atMs: (NOW - 60) * 1000, direction: 'received', from: SELF, to: PEER, shell: 'sh', command: 'git <name>', outcome: 'admin-failed', reason: 'not-signable', cause: 'token 2 is not a valid fixed word', summary: 'Allow on laptop failed at derive: sh "git <name>": token 2 is not a valid fixed word [not-signable] (reported by the page)', verified: true });
+    answer.page.total += 1;
+    answer.page.counts.received += 1;
+    const page = activityPage(answer, NOW);
+    expect(page.rows[0]).toMatchObject({ directionText: 'Admin', fromText: 'desktop', toText: 'laptop', command: 'git <name>', outcome: 'admin-failed', resultText: 'admin failed (not-signable)', tone: 'danger', exitText: '-' });
+    expect(page.rows[0]?.detailText).toContain('Allow on laptop failed at derive');
+    expect(page.outcomes).toContain('admin-failed');
+  });
+});

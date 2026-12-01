@@ -13,6 +13,7 @@ import {
   type Step,
 } from './candidaciesState.js';
 import { IDLE, loginCancel, loginStart, loginStatus, type LoginMock, type LoginStep } from './adminLoginMock.js';
+import { adminActionFailedAnswer } from './adminActionFailedMock.js';
 import { MODULE_PREFIX, type MockRoutes } from './mockRoutes.js';
 import type { ApprovalCodeRequest, ApproveRequest, DistributeRequest } from './routeContracts.js';
 
@@ -71,6 +72,8 @@ export function candidaciesRoutes(seed: CandidaciesState, clock: () => number, o
     [key('POST /candidacies/:id/reject')]: (req) => run((s) => rejectCandidacy(s, req.params['id'] ?? '', nameOf(req.body)), WRITE_MS),
     [key('POST /approve-distribute')]: (req) => run((s) => distribute(s, req.body as DistributeRequest), SLOW_MS),
     [key('POST /delivery-retry')]: (req) => run((s) => retryDelivery(s, req.body), WRITE_MS),
+    // A failed admin action reported by the page (decision 125): the real route writes an audit line, a scenario writes nothing and says ok.
+    [key('POST /admin-action-failed')]: (req) => adminActionFailedAnswer(req.body),
     // The count of the Requests tab (the shell reads it whatever page is faked): a fake 0, never the real backend.
     [key('GET /requests')]: () => ({ status: 200, body: { count: 0 } }),
     [key('POST /approval-codes')]: (req) => run((s) => keepApprovalCode(s, req.body as ApprovalCodeRequest), READ_MS),

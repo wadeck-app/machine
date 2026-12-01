@@ -2,6 +2,7 @@ import { applyPolicy, encryptAdminKey, generateSigningKeyPair, keyId, nextPolicy
 import { describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import { deliveryNotice, signingsSettled, trackSigning, loadContext, loadContexts, prepareAllow, prepareBatch, readAdminKeyHint, signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from './allowFlow.js';
+import { recordAuditReport } from './auditReports.testUtil.js';
 
 // The flow of the Allow button without React: context, preview, unlock, signature, post. Real crypto (each unlock derives 600 000 PBKDF2 rounds:
 // a few in this file, not more). The server side is a recording stub, so the tests can read EVERY byte that leaves the page.
@@ -42,6 +43,8 @@ function stubApi(answers: { get?: Record<string, unknown>; post?: unknown } = {}
       return answer;
     },
     async post(path: string, body: unknown) {
+      // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
+      if (recordAuditReport(path, body)) return { ok: true };
       sent.push({ method: 'POST', path, body });
       if (answers.post instanceof Error) {
         throw answers.post;
@@ -401,6 +404,7 @@ describe('signAndSubmitBatch (several requests, ONE unlock, one policy per machi
   const batchApi = (post?: (path: string, body: unknown) => unknown) => {
     const api = stubApi({ get: { '/admin-key': { file: keyFile } } });
     api.post = async (path: string, body: unknown) => {
+      if (recordAuditReport(path, body)) return { ok: true };
       api.sent.push({ method: 'POST', path, body });
       const policy = (body as { policy: SignedPolicy }).policy;
       const answer = post?.(path, body);

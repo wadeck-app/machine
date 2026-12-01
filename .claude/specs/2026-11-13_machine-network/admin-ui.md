@@ -301,3 +301,10 @@ User complaint: the Allow dialog of a plain `ls` held five boxed fields, three g
 - Built as the compact mode of `ConfirmSignModal` (`summary`, `consequence`, `folded`, `titleContent`); other dialogs are unchanged.
 - Inline form and batch bar (`InlineAllowForm`, `BatchAllowBar`) follow the same design: `How long?` select, the consequence sentence in plain text (`Every trusted peer may then run exactly these commands on <machines> <until>.`, no `Widens rights` box), `Keep unlocked for` in a closed `Details`, passphrase, `Cancel`, `Sign and allow`. The card form (lifetime fixed by the row select) has no sentence (the card's Details says it) and keeps `Keep unlocked for` beside the passphrase. There is no batch dialog.
 - Checked: `AllowDialog.test.tsx`; real browser (dev server, scenario `requests-two-peers`, 1280 and 1024 px); long command checked in scenario `requests-long-command` (own seed file `machinesRequestsLongSeed.ts`): dialog, card form and batch bar of 3, 1280 and 1024 px, screenshots in `.claude/scratch/allowinline-ux/`. Not checked in a browser: a caller ask (no scenario row has one; `HeldRequests.test.tsx`).
+
+## Failed actions are audited (decision 125, 2026-12-01)
+
+- Every dialog and card that signs (Allow, Allow edit, batch, Revoke, Rename, Aliases, Approve, retry) reports a failure to `POST /admin-action-failed` from the central flow code (`adminFailure.ts`: once per error, PIN cancel not reported, stage inferred from the call that failed).
+- The dialog keeps the error in colour and adds ONE muted line `This failure is recorded in the audit log of this machine ...` (`AuditNoteLine`, test id `audit-note`); when the report fails: warning `Could not be recorded in the audit log: <cause>`.
+- Not reported: form pre-checks before any signing (empty passphrase, invalid lifetime), batch `unchanged` outcomes, retry failure notes (recorded, not displayed).
+- Checked: `adminFailure.test.ts`, the flow tests, and the scenario `requests-bad-placeholder` in a real browser (screenshots in `.claude/scratch/auditfail-ux/`).

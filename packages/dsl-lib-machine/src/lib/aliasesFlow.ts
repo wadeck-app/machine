@@ -1,5 +1,6 @@
 import { buildAliases, planAliasChange, unlockAdminKey, type AliasChange, type AliasEntry, type SignedAliases } from '@wadeck-app/machine-webcrypto';
 import type { SignedRegistration } from '@wadeck-app/machine-core';
+import { stagedApi, withFailureReport } from './adminFailure.js';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
 import { canRetryFromPage } from './deliveryOutcome.js';
 import { postDeliveryRetry } from './deliveryRetry.js';
@@ -101,7 +102,10 @@ export const ALIASES_SUBJECT_UUID = '00000000-0000-4000-8000-0000000a11a5';
  * daemon kept the list is part of the result, never a throw.
  */
 export function signAndChangeAlias(api: AllowApi, context: AliasesContext, change: AliasChange, passphrase: string, now: number, hooks: AliasesHooks = {}): Promise<AliasesResult> {
-  return trackSigning(() => signAndChangeAliasNow(api, context, change, passphrase, now, hooks));
+  // A refusal anywhere (the change, the key, the passphrase, the module, the daemon) leaves ONE audit line (decision 125); the error is thrown again, with its note.
+  const named = change.action === 'set' ? context.machines.find((m) => m.uuid === change.uuid) : undefined;
+  const what = { action: change.action === 'set' ? 'alias-set' : 'alias-remove', ...(change.action === 'set' ? { target: { uuid: change.uuid, ...(named !== undefined ? { name: named.name } : {}) } } : {}) } as const;
+  return trackSigning(() => withFailureReport(api, what, (at) => signAndChangeAliasNow(stagedApi(api, at), context, change, passphrase, now, hooks)));
 }
 
 async function signAndChangeAliasNow(api: AllowApi, context: AliasesContext, change: AliasChange, passphrase: string, now: number, hooks: AliasesHooks): Promise<AliasesResult> {

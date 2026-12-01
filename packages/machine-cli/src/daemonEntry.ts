@@ -102,6 +102,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let inbox: InboxLoop | undefined;
   let updateCheck: { stop: () => void } | undefined;
   let notifier: RequestNotifier | undefined;
+  // The audit log is opened after the kit daemon (it evicts the previous one first): the report of a failed admin action waits for it, and says so when it is asked too early.
+  let auditLog: FileAuditLog | undefined;
   // Can this machine reach each peer directly (decision 86): probes only while the page or the CLI asked recently.
   let reachability: ReachabilityProbe | undefined;
   const started = (): ReachabilityProbe => {
@@ -140,6 +142,11 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       onSelfRenamed: (name) => {
         self.name = name;
       },
+      // A failed admin action reported by the page or the CLI (decision 125): ONE line in this audit log, written by the one writer that holds its chain head.
+      audit: (entry) => {
+        if (auditLog === undefined) throw new Error('the daemon is still starting: its audit log is not open yet, ask again in a moment');
+        auditLog.write(entry);
+      },
     }),
     port: options.port ?? DEFAULT_DAEMON_PORT,
     // A machine daemon runs until it is told to stop: peers must be able to reach it at any time.
@@ -150,6 +157,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   try {
     // The audit log refuses to open when it was tampered with: the daemon does not start on a broken log.
     const audit = new FileAuditLog(join(configDir, 'audit.log'));
+    auditLog = audit;
     const usage = new FileUsageStore(join(configDir, 'usage.json'));
 
     let cached: { at: number; network: Network; policyKey: string } | undefined;

@@ -12,7 +12,7 @@ export const MIN_COLUMNS = 40;
 export const MAX_COLUMNS = 300;
 
 /** The outcomes of an entry that has a row of its own in `machine log`. */
-const ROW_OUTCOMES = new Set(['running', 'ran', 'refused', 'denied', 'error', 'unfinished']);
+const ROW_OUTCOMES = new Set(['running', 'ran', 'refused', 'denied', 'error', 'unfinished', 'admin-failed']);
 /** Events of no interest to someone who watches commands: shown with --all only. */
 const QUIET_EVENT = /^(documents?|session|notice|request-notice|daemon)(-|$)/;
 const RAN_WIDTH = 9;

@@ -1,5 +1,5 @@
 import { dismissStoredNotices } from './noticesStore.js';
-import { displayInput, isUuid, resolveMachineRef, type HoldTable, type MachineEntry, type PolicyMode, type Resolution } from '@wadeck-app/machine-core';
+import { displayInput, isUuid, type AdminAction, type Json, resolveMachineRef, type HoldTable, type MachineEntry, type PolicyMode, type Resolution } from '@wadeck-app/machine-core';
 import { NotInitializedError } from './errors.js';
 import { readMachine, type MachineIdentity } from './identity.js';
 import { loadNetwork, readRevocationSeen, reenrolledMachines, revocationState, revokedMachines, type ReenrolledMachine, type RevokedMachine } from './network.js';
@@ -22,6 +22,7 @@ import type { Activity, RestartRequest } from './restartGate.js';
 import { remoteRequestsCommand, type RemoteRequestsAnswer } from './requestsViaDaemon.js';
 import { allowedAnswer, type AllowedAnswer } from './allowedAnswer.js';
 import { createAdminLoginService, type AdminLoginAnswer } from './adminLoginFromPage.js';
+import { createAdminFailureRecorder, type RecordAnswer } from './adminFailureAudit.js';
 import { activityFromPayload, type ActivityAnswer } from './activityView.js'; // run-log
 
 // The daemon commands. Each is a plain function of the config directory, so the CLI runs the very same code in-process
@@ -102,11 +103,26 @@ function stringField(payload: unknown, field: string): string {
 const epochSeconds = () => Math.floor(Date.now() / 1000);
 
 /** `version` is read only by `status`: a failure to determine it must not break the other commands. */
-export function makeCommands(configDir: string, version: string | (() => string), now: () => number = epochSeconds, holds?: HoldTable, reachability?: ReachabilityProbe, hooks: { /** The admin machine was renamed from the page (decision 120): the daemon takes the name in its in-memory identity. */ onSelfRenamed?: (name: string) => void; /** The restart after an automatic update (restartGate.ts): what a restart would cut, and restart now or defer. Absent without a daemon. */ restart?: { activity: () => Activity; request: (version: string) => RestartRequest } } = {}) {
+export function makeCommands(configDir: string, version: string | (() => string), now: () => number = epochSeconds, holds?: HoldTable, reachability?: ReachabilityProbe, hooks: { /** The writer of the audit log of the running daemon (the chain head is in its memory): the report of a failed admin action goes through it (decision 125). Absent in-process: the report is appended to audit.log under a lock. */ audit?: (entry: Record<string, Json>) => void; /** The admin machine was renamed from the page (decision 120): the daemon takes the name in its in-memory identity. */ onSelfRenamed?: (name: string) => void; /** The restart after an automatic update (restartGate.ts): what a restart would cut, and restart now or defer. Absent without a daemon. */ restart?: { activity: () => Activity; request: (version: string) => RestartRequest } } = {}) {
   const everyone = (self: MachineIdentity): MachineEntry[] => [{ uuid: self.uuid, name: self.name }, ...loadNetwork(configDir, now()).directory.machines()];
   // ONE login service per daemon: the console login started from the page keeps its state here (the page reads it while the admin confirms in the relay console).
   const adminLogin = createAdminLoginService(configDir);
+  // ONE recorder per daemon: it keeps the flood guard of the page (decision 125).
+  const failures = createAdminFailureRecorder({ configDir, now, ...(hooks.audit !== undefined ? { write: hooks.audit } : {}) });
+  // Decision 125 (4): a machine that did not store the documents of an action leaves a line in THIS (the admin) machine's audit log. A line that cannot be written is told in the answer.
+  const withDeliveryRecord = <A extends object>(answer: A, action: AdminAction): A => {
+    const warning = failures.deliveries(action, answer);
+    return warning === undefined ? answer : { ...answer, auditWarning: warning };
+  };
   return {
+    /**
+     * A failed admin action (decision 125): the page and the CLI report it here so that it leaves ONE line in this machine's audit log, labelled by its origin. Never a passphrase,
+     * a key or a signed payload: the report has no field for them. Answers whether the line was written, never throws.
+     */
+    adminActionFailed(payload?: unknown): RecordAnswer {
+      return failures.record(payload);
+    },
+
     /**
      * `machine admin login` from the page (admin-ui.md): starts the console login in the background and answers the code to compare, or why it cannot start. Never replaces a
      * token, never answers the token or the device code (the answer is what the page may show).
@@ -301,8 +317,8 @@ export function makeCommands(configDir: string, version: string | (() => string)
      * new machine. Verified against the pinned admin key and the ids derived here, then sent by the code of `machine admin distribute` (direct first, relay inbox
      * as fallback). Signs nothing; a failure never undoes the approval and names the retry command.
      */
-    approveDistribute(payload?: unknown): Promise<ApproveDistributeAnswer> {
-      return approveDistribute(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) });
+    async approveDistribute(payload?: unknown): Promise<ApproveDistributeAnswer> {
+      return withDeliveryRecord(await approveDistribute(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) }), 'approve');
     },
 
     /**
@@ -314,8 +330,8 @@ export function makeCommands(configDir: string, version: string | (() => string)
       return revokeContext(configDir, payload, now());
     },
 
-    revokeApply(payload?: unknown): Promise<RevokeApplyAnswer> {
-      return revokeApply(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) });
+    async revokeApply(payload?: unknown): Promise<RevokeApplyAnswer> {
+      return withDeliveryRecord(await revokeApply(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) }), 'revoke');
     },
 
     /**
@@ -328,8 +344,8 @@ export function makeCommands(configDir: string, version: string | (() => string)
       return renameContext(configDir, payload, now());
     },
 
-    renameApply(payload?: unknown): Promise<RenameApplyAnswer> {
-      return renameApply(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }), ...(hooks.onSelfRenamed !== undefined ? { onSelfRenamed: hooks.onSelfRenamed } : {}) });
+    async renameApply(payload?: unknown): Promise<RenameApplyAnswer> {
+      return withDeliveryRecord(await renameApply(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }), ...(hooks.onSelfRenamed !== undefined ? { onSelfRenamed: hooks.onSelfRenamed } : {}) }), 'rename');
     },
 
     /**
@@ -341,16 +357,16 @@ export function makeCommands(configDir: string, version: string | (() => string)
       return aliasesContext(configDir, payload, now());
     },
 
-    aliasesApply(payload?: unknown): Promise<AliasesApplyAnswer> {
-      return aliasesApply(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) });
+    async aliasesApply(payload?: unknown): Promise<AliasesApplyAnswer> {
+      return withDeliveryRecord(await aliasesApply(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) }), 'alias');
     },
 
     /**
      * Retry delivery (admin-ui.md): sends again the documents an approval or a revocation from the page could not store. They are the ones the page signed and this daemon
      * verified, kept in memory only (never on disk), verified again here. No passphrase, nothing signed; lost when the daemon restarts (then `machine admin distribute`).
      */
-    retryDelivery(payload?: unknown): Promise<RetryDeliveryAnswer> {
-      return retryDelivery(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) });
+    async retryDelivery(payload?: unknown): Promise<RetryDeliveryAnswer> {
+      return withDeliveryRecord(await retryDelivery(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) }), 'delivery-retry');
     },
 
     /**

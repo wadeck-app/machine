@@ -5,6 +5,7 @@ import type { ApprovalProgress } from '../lib/approvalTimeline.js';
 import { checkApprovable, loadApproveContext, recordApprovalCode, signAndApprove, VALID_FOR_DAYS, type Approvable, type ApproveContext, type ApproveResult, type ApproveRow } from '../lib/approveFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { CodeText, CommandNotice } from './CommandNotice.js';
+import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { OutcomeDialog } from './OutcomeDialog.js';
 import { SecurityCodeCompare } from './SecurityCodeCompare.js';
@@ -19,7 +20,7 @@ import { SecurityCodeCompare } from './SecurityCodeCompare.js';
 
 type Phase =
   | { kind: 'loading' }
-  | { kind: 'refused'; message: string }
+  | { kind: 'refused'; message: string; auditNote?: AuditNote }
   | { kind: 'ready'; context: ApproveContext; checked: Approvable; hint: string | undefined }
   | { kind: 'signing'; context: ApproveContext; checked: Approvable; hint: string | undefined }
   | { kind: 'done'; context: ApproveContext; result: ApproveResult; noCode: boolean };
@@ -41,6 +42,8 @@ const HELD_BACK = 'Comparing the codes waits until every machine has its documen
 export function ApproveCandidacyDialog({ row, api, onClose, onProgress }: ApproveCandidacyDialogProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [error, setError] = useState<string | null>(null);
+  // Whether the failure shown in `error` was recorded in the audit log (decision 125).
+  const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
   const [codes, setCodes] = useState<'match' | 'differ' | undefined>(undefined);
   // The relay holds the approval: the documents are being delivered.
   const [delivering, setDelivering] = useState(false);
@@ -66,8 +69,10 @@ export function ApproveCandidacyDialog({ row, api, onClose, onProgress }: Approv
           setPhase({ kind: 'ready', context, checked, hint });
         }
       } catch (e) {
+        // Refused before any signature (the machine, the context, the key file): ONE audit line (decision 125), and the dialog says so.
+        const note = await reportAdminFailure(api, { action: 'approve', target: { ...(row.uuid !== undefined ? { uuid: row.uuid } : {}), name: row.name } }, e, 'derive');
         if (mounted.current) {
-          setPhase({ kind: 'refused', message: (e as Error).message });
+          setPhase({ kind: 'refused', message: (e as Error).message, ...(note !== undefined ? { auditNote: note } : {}) });
         }
       }
     })();
@@ -130,6 +135,7 @@ export function ApproveCandidacyDialog({ row, api, onClose, onProgress }: Approv
         }
         if (mounted.current) {
           setError((e as Error).message);
+          setAuditNote(auditNoteOf(e) ?? null);
           setDelivering(false);
           setPhase({ kind: 'ready', context, checked, hint });
         }
@@ -141,7 +147,7 @@ export function ApproveCandidacyDialog({ row, api, onClose, onProgress }: Approv
     return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" onConfirm={() => undefined} onCancel={onClose} notes={['Checking the candidacy and the machines to inform...']} />;
   }
   if (phase.kind === 'refused') {
-    return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={phase.message} onConfirm={() => undefined} onCancel={onClose} />;
+    return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={phase.message} errorNote={phase.auditNote ?? null} onConfirm={() => undefined} onCancel={onClose} />;
   }
 
   if (phase.kind === 'done') {
@@ -205,6 +211,7 @@ export function ApproveCandidacyDialog({ row, api, onClose, onProgress }: Approv
       busy={phase.kind === 'signing'}
       busyLabel={delivering ? 'Sending the documents...' : 'Signing...'}
       error={error}
+      errorNote={error === null ? null : auditNote}
       hint={hint ?? null}
       askEveryTime
       onConfirm={confirm}

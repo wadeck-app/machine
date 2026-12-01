@@ -3,6 +3,7 @@ import { Badge, type BadgeVariant, ButtonAction, Card, HorizontalStack, IconButt
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { elapsedText, summaryOf, type ProgressRecord, type StepState } from '../lib/allowProgress.js';
 import { AllowProgress } from './AllowProgress.js';
+import { AuditNoteLine } from './AuditNoteLine.js';
 import { AllowProgressDetails } from './AllowProgressDetails.js';
 import { MachineName } from './MachineName.js';
 import { StepMarker } from './StepMarker.js';
@@ -76,6 +77,7 @@ export function RequestProgressCard({ row, record, now, canRetry, warning, onRet
           </HorizontalStack>
           {!collapsed && <AllowProgress record={record} now={now} />}
           {!collapsed && summary.cause !== undefined && <Notice variant={summary.tone === 'danger' ? 'danger' : 'default'} label={summary.cause} />}
+          {!collapsed && <AuditNoteLine note={summary.auditNote} />}
           {!collapsed && delivery !== undefined && <Notice variant="warning" label={delivery.cause === undefined ? delivery.text : `${delivery.text} ${delivery.cause}`} />}
           {warning !== undefined && <Notice variant="warning" label={warning} />}
           <div id={panelId}>{open && <AllowProgressDetails record={record} />}</div>

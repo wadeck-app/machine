@@ -5,6 +5,7 @@ import { ageText, isCandidacyId, listCandidacies, rejectCandidacy, RelayNotConfi
 import { listApprovalCodes, type RecordedApproval } from './approvalCodes.js';
 import { candidacyTimeline } from './candidacyTimeline.js';
 import { registerApproveRoutes } from './candidacyApprove.js';
+import { registerAdminActionFailedRoute } from './adminActionFailed.js';
 import { registerDeliveryRetryRoutes } from './deliveryRetry.js';
 import { registerRevokeRoutes } from './machineRevoke.js';
 import { registerRenameRoutes } from './machineRename.js';
@@ -617,6 +618,9 @@ export default function register(ctx: ModuleContextLike): void {
 
   // Retry delivery (admin-ui.md): the daemon sends again the documents it kept in memory after an approval or a revocation, no passphrase (deliveryRetry.ts).
   registerDeliveryRetryRoutes(ctx, { configDir, failureOf });
+
+  // A failed admin action reported by the page (decision 125): ONE audit line on this machine, labelled as reported by the page (adminActionFailed.ts).
+  registerAdminActionFailedRoute(ctx, { configDir, failureOf });
 
   ctx.registerRoute('GET', '/candidacies', async (_req, reply) => {
     try {

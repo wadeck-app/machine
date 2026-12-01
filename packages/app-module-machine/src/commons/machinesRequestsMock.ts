@@ -1,4 +1,5 @@
 import { allowContext, denyRequest, listRequests, remoteRequests, requestsAdminKey, requestsMachines, submitAllow, type RequestsState, type RequestsStep } from './machinesRequestsState.js';
+import { adminActionFailedAnswer } from './adminActionFailedMock.js';
 import { MODULE_PREFIX, type MockRoutes } from './mockRoutes.js';
 
 // The routes of the Requests page on mock data (the dev-only scenarios of the module): the pure state machine (machinesRequestsState.ts) with its state kept in a
@@ -25,6 +26,8 @@ export function requestsRoutes(seed: RequestsState, clock: () => number = Date.n
     [key('POST /deny')]: (req) => run((s) => denyRequest(s, req.body), WRITE_MS),
     [key('GET /allow/:machine')]: (req) => run((s) => allowContext(s, req.params['machine'] ?? ''), READ_MS),
     [key('POST /allow')]: (req) => run((s) => submitAllow(s, req.body), WRITE_MS),
+    // A failed admin action reported by the page (decision 125): the real route writes an audit line, a scenario writes nothing and says ok.
+    [key('POST /admin-action-failed')]: (req) => adminActionFailedAnswer(req.body),
     // The count of the Candidacies tab (the shell reads it whatever page is faked): a fake 0, never the real backend.
     [key('GET /candidacies')]: () => ({ status: 200, body: { count: 0 } }),
   };

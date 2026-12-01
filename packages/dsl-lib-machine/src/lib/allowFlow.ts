@@ -24,6 +24,7 @@ import {
 } from '@wadeck-app/machine-webcrypto';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { PolicyBody, PolicyEntry, SignedNoticeRecipients, SignedPolicy } from '@wadeck-app/machine-core';
+import { reportAdminFailure, stagedApi, withFailureReport, type AuditNote } from './adminFailure.js';
 import { appFetcher, elevate } from './shellApi.js';
 
 // The Allow button of the Requests page, without React (decision 76): what `machine admin allow <machine> --shell <s> -- <command>` does, with the admin
@@ -396,15 +397,23 @@ export function assertPinnedKey(key: { keyId: string; publicKey: string }, conte
  * Throws with the actionable sentence of whoever refused: wrong passphrase, another key than the pinned one, the daemon (stale base, mode local ...).
  */
 export function signAndSubmitAllow(api: AllowApi, context: AllowContext, change: AllowChange, passphrase: string | null, now: number, onSigned?: () => void): Promise<AllowResult> {
-  return trackSigning(() => signAndSubmitAllowNow(api, context, change, passphrase, now, onSigned));
+  // A refusal anywhere in the flow (the text, the base, the passphrase, the daemon) leaves ONE audit line (decision 125): the error is thrown again, with its note.
+  return trackSigning(() => withFailureReport(api, failedAllow(context, change), (at) => signAndSubmitAllowNow(stagedApi(api, at), context, change, passphrase, now, onSigned, at)));
 }
 
-async function signAndSubmitAllowNow(api: AllowApi, context: AllowContext, change: AllowChange, passphrase: string | null, now: number, onSigned?: () => void): Promise<AllowResult> {
+/** What an Allow asked, for the audit line of its failure: the machine, the shell and the command as typed. */
+export function failedAllow(context: Pick<AllowContext, 'target'>, change: Pick<AllowChange, 'shell' | 'command'>): { action: 'allow'; target: { uuid: string; name: string }; shell: string; command: string } {
+  return { action: 'allow', target: { uuid: context.target.uuid, name: context.target.name }, shell: change.shell, command: change.command };
+}
+
+async function signAndSubmitAllowNow(api: AllowApi, context: AllowContext, change: AllowChange, passphrase: string | null, now: number, onSigned?: () => void, at?: (stage: 'sign') => void): Promise<AllowResult> {
   const prepared = await prepareAllow(context, change, now);
   if (!prepared.changed) {
     throw new Error(`${change.shell} ${JSON.stringify(change.command)} is ${prepared.reason === 'already-allowed' ? 'already allowed' : 'not allowed'} on "${context.target.name}": nothing to sign`);
   }
   const check = await checkDelivery(context);
+  // The key held in this page makes no call to the module: the signature starts here.
+  at?.('sign');
   const body = await withAdminKey(api, passphrase, async (key) => {
     assertPinnedKey(key, context);
     return signDocuments(key, context, prepared.body, now, check);
@@ -434,11 +443,13 @@ export type BatchOutcome =
   | { status: 'posted'; machine: { uuid: string; name: string }; result: AllowResult }
   /** Every entry of this machine was already allowed: nothing was signed for it. */
   | { status: 'unchanged'; machine: { uuid: string; name: string }; message: string }
-  /** Signed, but the post failed (the daemon, the relay ...): the other machines are not affected. */
-  | { status: 'failed'; machine: { uuid: string; name: string }; message: string };
+  /** Signed, but the post failed (the daemon, the relay ...): the other machines are not affected. `auditNote`: whether that failure was recorded in the audit log (decision 125). */
+  | { status: 'failed'; machine: { uuid: string; name: string }; message: string; auditNote?: AuditNote };
 
 interface BatchPlan {
   context: AllowContext;
+  /** What was asked for this machine (for the audit line of a failed post). */
+  entries: BatchGroupInput['entries'];
   /** Absent: nothing to sign for this machine. */
   body?: PolicyBody;
 }
@@ -498,10 +509,10 @@ async function planBatch(groups: BatchGroupInput[], lifetime: LifetimeInput, now
         ? nextBodyWithRenewals(context.current?.body, ctx, group.entries, limits)
         : nextPolicyBodyMany(context.current?.body, ctx, group.entries.map((e): PolicyEntry => entryOf(e.shell, e.command, undefined, limits === undefined ? undefined : { ...limits })));
       if (!edit.changed) {
-        plans.push({ context });
+        plans.push({ context, entries: group.entries });
         continue;
       }
-      plans.push({ context, body: edit.body, check: await checkDelivery(context) });
+      plans.push({ context, entries: group.entries, body: edit.body, check: await checkDelivery(context) });
     } catch (e) {
       throw new Error(`on "${context.target.name}": ${(e as Error).message}`);
     }
@@ -522,16 +533,26 @@ export async function prepareBatch(groups: BatchGroupInput[], lifetime: Lifetime
  * all allowed already is `unchanged` (nothing signed for it). Throws when nothing at all is to be signed, or on a wrong passphrase.
  */
 export function signAndSubmitBatch(api: AllowApi, groups: BatchGroupInput[], lifetime: LifetimeInput, passphrase: string | null, now: number, onSigned?: () => void): Promise<BatchOutcome[]> {
-  return trackSigning(() => signAndSubmitBatchNow(api, groups, lifetime, passphrase, now, onSigned));
+  // A refusal of the whole batch (a text, a base, the passphrase) leaves ONE audit line (decision 125); a machine whose post fails is reported below, per machine.
+  return trackSigning(() => withFailureReport(api, failedBatch(groups), (at) => signAndSubmitBatchNow(stagedApi(api, at), groups, lifetime, passphrase, now, onSigned, at)));
 }
 
-async function signAndSubmitBatchNow(api: AllowApi, groups: BatchGroupInput[], lifetime: LifetimeInput, passphrase: string | null, now: number, onSigned?: () => void): Promise<BatchOutcome[]> {
+/** What a batch asked: the machine when there is one, the command when there is exactly one (several commands are named in the message of the refusal, never merged into a fake command). */
+export function failedBatch(groups: Array<Pick<BatchGroupInput, 'entries'> & { context: Pick<AllowContext, 'target'> }>): { action: 'allow'; target?: { uuid: string; name: string }; shell?: string; command?: string } {
+  const only = groups.length === 1 ? groups[0] : undefined;
+  const entries = groups.flatMap((g) => g.entries);
+  const one = entries.length === 1 ? entries[0] : undefined;
+  return { action: 'allow', ...(only !== undefined ? { target: { uuid: only.context.target.uuid, name: only.context.target.name } } : {}), ...(one !== undefined ? { shell: one.shell, command: one.command } : {}) };
+}
+
+async function signAndSubmitBatchNow(api: AllowApi, groups: BatchGroupInput[], lifetime: LifetimeInput, passphrase: string | null, now: number, onSigned?: () => void, at?: (stage: 'sign') => void): Promise<BatchOutcome[]> {
   const plans = await planBatch(groups, lifetime, now);
   const changed = plans.filter((p) => p.body !== undefined);
   if (changed.length === 0) {
     throw new Error(`the selected commands are already allowed on ${plans.map((p) => `"${p.context.target.name}"`).join(', ')}: nothing to sign`);
   }
   const bodies = new Map<BatchPlan, AllowPost>();
+  at?.('sign');
   await withAdminKey(api, passphrase, async (key) => {
     for (const plan of changed) {
       assertPinnedKey(key, plan.context);
@@ -549,7 +570,10 @@ async function signAndSubmitBatchNow(api: AllowApi, groups: BatchGroupInput[], l
       try {
         return { status: 'posted', machine, result: await postSigned(api, plan.context, body) };
       } catch (e) {
-        return { status: 'failed', machine, message: (e as Error).message };
+        // This machine post failed, the others are not affected: ONE audit line for it (decision 125), with what was allowed there when it is one command.
+        const one = plan.entries.length === 1 ? plan.entries[0] : undefined;
+        const note = await reportAdminFailure(api, { action: 'allow', target: machine, ...(one !== undefined ? { shell: one.shell, command: one.command } : {}) }, e, 'send');
+        return { status: 'failed', machine, message: (e as Error).message, ...(note !== undefined ? { auditNote: note } : {}) };
       }
     }),
   );

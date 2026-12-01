@@ -155,7 +155,7 @@ describe('Revoke', () => {
     expect(screen.queryByLabelText('Keep unlocked for')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
     expect(calls.every((c) => c.headers?.['x-machine-module'] === '1')).toBe(true);
   });
 
@@ -227,7 +227,7 @@ describe('Revoke', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign and revoke' }));
     expect(await screen.findByRole('alert', {}, { timeout: 20_000 })).toBeInTheDocument();
     expect(screen.getByLabelText('Admin passphrase')).toHaveValue('');
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
     expect(onRefresh).not.toHaveBeenCalled();
   }, 60_000);
 
@@ -237,7 +237,7 @@ describe('Revoke', () => {
     await screen.findByLabelText('Admin passphrase');
     await userEvent.click(screen.getByRole('button', { name: 'Sign and revoke' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Enter the admin passphrase/);
-    expect(calls.some((c) => c.url.startsWith('POST'))).toBe(false);
+    expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
   });
 
   it('a refusal of the daemon is the alert, as it is worded; the dialog stays, the list is not refreshed', async () => {

@@ -4,6 +4,7 @@ import { SELF_RENAME_VALIDITY_DAYS } from '@wadeck-app/machine-webcrypto';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
 import { loadRenameContext, NAME_RULE, previewRename, RETRY_SAME_NAME_NOTE, signAndRename, type RenameContext, type RenameResult, type RenameRow } from '../lib/renameFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
+import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { OutcomeDialog } from './OutcomeDialog.js';
 
@@ -21,7 +22,7 @@ const renewalSentence = (nowMs: number): string => {
 
 type Phase =
   | { kind: 'loading' }
-  | { kind: 'refused'; message: string }
+  | { kind: 'refused'; message: string; auditNote?: AuditNote }
   | { kind: 'ready'; context: RenameContext; hint: string | undefined }
   | { kind: 'signing'; context: RenameContext; hint: string | undefined }
   | { kind: 'done'; result: RenameResult };
@@ -38,6 +39,8 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [typed, setTyped] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Whether the failure shown in `error` was recorded in the audit log (decision 125).
+  const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
   // The signature is made and the key is locked: what follows is the daemon and the relay ("Sending the documents...").
   const [sending, setSending] = useState(false);
   const mounted = useRef(true);
@@ -56,8 +59,10 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
           setPhase({ kind: 'ready', context, hint });
         }
       } catch (e) {
+        // Refused before any signature (the machine, the context, the key file): ONE audit line (decision 125), and the dialog says so.
+        const note = await reportAdminFailure(api, { action: 'rename', target: { uuid: row.uuid, name: row.name } }, e, 'derive');
         if (mounted.current) {
-          setPhase({ kind: 'refused', message: (e as Error).message });
+          setPhase({ kind: 'refused', message: (e as Error).message, ...(note !== undefined ? { auditNote: note } : {}) });
         }
       }
     })();
@@ -93,7 +98,15 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
     }
     const { context: ctx, hint } = phase;
     if (!preview.ok) {
-      setError(preview.message === '' ? 'Type the new name first. Nothing was signed.' : `${preview.message}. Nothing was signed.`);
+      const refused = preview.message === '' ? 'Type the new name first. Nothing was signed.' : `${preview.message}. Nothing was signed.`;
+      setError(refused);
+      setAuditNote(null);
+      // The person pressed sign on a name the plan refuses: a failed attempt, ONE audit line (decision 125); the note follows when it is written.
+      void reportAdminFailure(api, { action: 'rename', target: { uuid: row.uuid, name: row.name } }, new Error(refused), 'derive').then((note) => {
+        if (mounted.current) {
+          setAuditNote(note ?? null);
+        }
+      });
       return;
     }
     // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.
@@ -124,6 +137,7 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
         passphrase = '';
         if (mounted.current) {
           setError((e as Error).message);
+          setAuditNote(auditNoteOf(e) ?? null);
           setPhase({ kind: 'ready', context: ctx, hint });
         }
       },
@@ -134,7 +148,7 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
     return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" onConfirm={() => undefined} onCancel={onClose} notes={['Checking the machine and the machines to tell...']} />;
   }
   if (phase.kind === 'refused') {
-    return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={phase.message} onConfirm={() => undefined} onCancel={onClose} />;
+    return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={phase.message} errorNote={phase.auditNote ?? null} onConfirm={() => undefined} onCancel={onClose} />;
   }
 
   if (phase.kind === 'done') {
@@ -176,6 +190,7 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
       busy={phase.kind === 'signing'}
       busyLabel={sending ? 'Sending the documents...' : 'Signing...'}
       error={error}
+      errorNote={error === null ? null : auditNote}
       hint={hint ?? null}
       askEveryTime
       autoFocusCancel={false}

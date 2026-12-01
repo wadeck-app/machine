@@ -1,5 +1,6 @@
 import { buildRevocation, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import type { RevocationEntry, SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
+import { stagedApi, withFailureReport } from './adminFailure.js';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
 import { dedupeReport, isDeliveryMachine, type DeliveryMachine } from './approvalResult.js';
 import { canRetryFromPage, isWaiting, type DistributionLike } from './deliveryOutcome.js';
@@ -98,7 +99,8 @@ const retryCommand = (uuid: string): string => `machine admin distribute ${uuid}
  * installed the list is part of the result, never a throw: the revocation stands.
  */
 export function signAndRevoke(api: AllowApi, context: RevokeContext, passphrase: string, now: number, hooks: RevokeHooks = {}): Promise<RevokeResult> {
-  return trackSigning(() => signAndRevokeNow(api, context, passphrase, now, hooks));
+  // A refusal anywhere (the key, the passphrase, the module, the daemon) leaves ONE audit line (decision 125); the error is thrown again, with its note.
+  return trackSigning(() => withFailureReport(api, { action: 'revoke', target: { uuid: context.revoked.uuid, name: context.revoked.name } }, (at) => signAndRevokeNow(stagedApi(api, at), context, passphrase, now, hooks)));
 }
 
 async function signAndRevokeNow(api: AllowApi, context: RevokeContext, passphrase: string, now: number, hooks: RevokeHooks): Promise<RevokeResult> {

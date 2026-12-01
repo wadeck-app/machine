@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { allowRenewalOf, loadContext, prepareAllow, readAdminKeyHint, renewalSummary, signAndSubmitAllow, type AllowApi, type AllowContext, type AllowPrepared, type AllowResult } from '../lib/allowFlow.js';
+import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
+import { allowRenewalOf, failedAllow, loadContext, prepareAllow, readAdminKeyHint, renewalSummary, signAndSubmitAllow, type AllowApi, type AllowContext, type AllowPrepared, type AllowResult } from '../lib/allowFlow.js';
 import type { ProgressEvent } from '../lib/allowProgress.js';
 import { choiceFromAsk } from '../lib/callerAsk.js';
 import { dismissFailureMessage } from '../lib/dismissNotice.js';
@@ -14,7 +15,7 @@ type Phase =
   | { kind: 'loading' }
   | { kind: 'ready'; context: AllowContext; prepared: AllowPrepared; hint: string | undefined }
   | { kind: 'info'; message: string }
-  | { kind: 'failed'; message: string }
+  | { kind: 'failed'; message: string; auditNote?: AuditNote }
   | { kind: 'signing'; context: AllowContext; prepared: AllowPrepared; hint: string | undefined };
 
 /** What the dialog tells the owner of the progress (decision 86): `start` when the passphrase is taken, then the events of the signature and of the answer, `failed` when it did not go through. */
@@ -70,6 +71,8 @@ const TITLE_COMMAND_MAX = 40;
 export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', onClose, onAlreadyAllowed, onDone, onEvent }: AllowDialogProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [error, setError] = useState<string | null>(null);
+  // Whether the failure shown in `error` was recorded in the audit log (decision 125).
+  const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
   const renewal = allowRenewalOf(row);
   // A renewal starts from the limits the entry had (the owner can change them before signing); any other request from the default of its list.
   // What the CALLER asked for wins as the starting point (the owner edits it before signing); it is never applied by itself.
@@ -112,8 +115,10 @@ export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', 
         }
         setPhase({ kind: 'ready', context, prepared, hint });
       } catch (e) {
+        // The refusal happens here, before any daemon route (the command text, the base, the context): it leaves ONE audit line (decision 125), and the dialog says so.
+        const note = await reportAdminFailure(api, failedAllow({ target: machine }, row), e, 'derive');
         if (mounted.current) {
-          setPhase({ kind: 'failed', message: (e as Error).message });
+          setPhase({ kind: 'failed', message: (e as Error).message, ...(note !== undefined ? { auditNote: note } : {}) });
         }
       }
     })();
@@ -156,14 +161,16 @@ export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', 
         passphrase = '';
         const message = (e as Error).message;
         if (onEvent !== undefined) {
-          // The dialog is gone: the card shows the failure (and Allow again).
-          onEvent({ type: 'failed', message });
+          // The dialog is gone: the card shows the failure (and Allow again), with whether it was recorded in the audit log.
+          const auditNote = auditNoteOf(e);
+          onEvent({ type: 'failed', message, ...(auditNote !== undefined ? { auditNote } : {}) });
           return;
         }
         if (!mounted.current) {
           return;
         }
         setError(message);
+        setAuditNote(auditNoteOf(e) ?? null);
         setPhase({ kind: 'ready', context, prepared, hint });
       },
     );
@@ -173,7 +180,7 @@ export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', 
     return <ConfirmSignModal title={`Allow on ${machine.name}`} details={[]} warning="" needsPassphrase={false} confirmLabel="" onConfirm={() => undefined} onCancel={onClose} notes={['Checking the current policy...']} />;
   }
   if (phase.kind === 'info' || phase.kind === 'failed') {
-    return <ConfirmSignModal title={`Allow on ${machine.name}`} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={phase.kind === 'failed' ? phase.message : null} notes={phase.kind === 'info' ? [phase.message] : []} onConfirm={() => undefined} onCancel={onClose} />;
+    return <ConfirmSignModal title={`Allow on ${machine.name}`} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={phase.kind === 'failed' ? phase.message : null} errorNote={phase.kind === 'failed' ? (phase.auditNote ?? null) : null} notes={phase.kind === 'info' ? [phase.message] : []} onConfirm={() => undefined} onCancel={onClose} />;
   }
   const { prepared, context, hint } = phase;
   // What a renewal replaces and with which limits: both are said before the passphrase (the old ones are those of the policy this page verified, else those the daemon reported).
@@ -222,6 +229,7 @@ export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', 
       confirmLabel="Sign and allow"
       busy={phase.kind === 'signing'}
       error={error}
+      errorNote={error === null ? null : auditNote}
       hint={hint ?? null}
       onConfirm={confirm}
       onCancel={onClose}

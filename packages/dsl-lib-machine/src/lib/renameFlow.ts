@@ -1,5 +1,6 @@
 import { buildRename, buildRenameSelf, buildRenamedRegistration, buildRenamedSelfRegistration, normalizeMachineName, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import type { SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
+import { stagedApi, withFailureReport } from './adminFailure.js';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
 import { canRetryFromPage } from './deliveryOutcome.js';
 import { postDeliveryRetry } from './deliveryRetry.js';
@@ -177,7 +178,8 @@ const retryCommand = (name: string): string => `machine admin rename ${name} ${n
  * AFTER the daemon installed the registration is part of the result, never a throw: the rename stands.
  */
 export function signAndRename(api: AllowApi, context: RenameContext, typedName: string, passphrase: string, now: number, hooks: RenameHooks = {}): Promise<RenameResult> {
-  return trackSigning(() => signAndRenameNow(api, context, typedName, passphrase, now, hooks));
+  // A refusal anywhere (the name, the key, the passphrase, the module, the daemon) leaves ONE audit line (decision 125); the error is thrown again, with its note.
+  return trackSigning(() => withFailureReport(api, { action: 'rename', target: { uuid: context.machine.uuid, name: context.machine.name } }, (at) => signAndRenameNow(stagedApi(api, at), context, typedName, passphrase, now, hooks)));
 }
 
 async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName: string, passphrase: string, now: number, hooks: RenameHooks): Promise<RenameResult> {

@@ -29,6 +29,10 @@ export function resultText(e: ActivityEvent): string {
   if (e.outcome === 'refused') {
     return `refused (${e.reason ?? 'unknown'})`;
   }
+  // An admin action of this machine that failed (decision 125): the reason code, the whole sentence is in the JSON (`summary`) and in `machine requests --history`.
+  if (e.outcome === 'admin-failed') {
+    return `admin failed (${e.reason ?? 'unknown'})`;
+  }
   if (e.outcome === 'error' && e.cause !== undefined) {
     return `error (${e.cause})`;
   }
@@ -60,7 +64,7 @@ export const ranText = (e: ActivityEvent): string => (e.execMs === undefined ? '
 /** The WAITED column: how long the request was held waiting for the owner; a dash when it was not. */
 export const waitedText = (e: ActivityEvent): string => (e.waitedSeconds === undefined || e.waitedSeconds <= 0 ? '-' : formatRunTime(e.waitedSeconds * 1000));
 
-export const arrowOf = (e: ActivityEvent): string => (e.direction === 'sent' ? '=>' : '<=');
+export const arrowOf = (e: ActivityEvent): string => (e.outcome === 'admin-failed' ? '!!' : e.direction === 'sent' ? '=>' : '<=');
 
 /** The cells of a row, cut to the caps of a width step: the ONE definition of what a row of `machine log` says (the page and `--follow` both use it). */
 export function activityCells(e: ActivityEvent, caps: { route: number; result: number }): { route: string; shell: string; result: string; exit: string; ran: string; waited: string } {
@@ -170,7 +174,7 @@ function describeFilters(query: ActivityQueryText): string {
 
 export function runActivityLog(ctx: CommandContext): number {
   const { args, rest, io, configDir, fail, emit } = ctx;
-  const usage = 'usage: machine log [--sent | --received] [--machine <name>] [--since <30m|2h|3d|date>] [--outcome <ran|refused|denied|deadline|timeout|connection-lost|error|unfinished>] [--text <word>] [--limit <n>] [--offset <n>] [--json]';
+  const usage = 'usage: machine log [--sent | --received] [--machine <name>] [--since <30m|2h|3d|date>] [--outcome <ran|refused|denied|deadline|timeout|connection-lost|error|unfinished|admin-failed>] [--text <word>] [--limit <n>] [--offset <n>] [--json]';
   if (rest.length > 0) {
     return fail(`unexpected argument "${rest[0] as string}" for \`machine log\`. ${usage}`, EXIT.usage);
   }

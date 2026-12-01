@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Checkbox, Notice } from '@wadeck-app/dsl-ui';
 import { loadContext, readAdminKeyHint, type AllowApi, type AllowContext } from '../lib/allowFlow.js';
-import { editNotDelivered, editOutcome, prepareEdit, RECORDED_BUT_NOT_DELIVERED, signAndSubmitEdit, type EditAction, type EditOutcome, type EditPrepared, type EditRef } from '../lib/allowedEdit.js';
+import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
+import { editNotDelivered, editOutcome, failedEdit, prepareEdit, RECORDED_BUT_NOT_DELIVERED, signAndSubmitEdit, type EditAction, type EditOutcome, type EditPrepared, type EditRef } from '../lib/allowedEdit.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { cardFlags } from '../lib/quickAllow.js';
 import type { AllowedEntryData, AllowedMachineData } from './AllowedList.js';
@@ -26,7 +27,7 @@ export interface AllowedEditDialogProps {
   onDone: (outcome: EditOutcome) => void;
 }
 
-type Phase = { kind: 'loading' } | { kind: 'ready'; context: AllowContext; hint: string | undefined } | { kind: 'failed'; message: string };
+type Phase = { kind: 'loading' } | { kind: 'ready'; context: AllowContext; hint: string | undefined } | { kind: 'failed'; message: string; auditNote?: AuditNote };
 
 const START_CHOICE: LifetimeChoice = { kind: 'once', customKind: 'duration', customText: '' };
 
@@ -38,6 +39,8 @@ export function AllowedEditDialog({ machine, rows, action, api, saferMode, onClo
   const [choice, setChoice] = useState<LifetimeChoice>(START_CHOICE);
   const [preview, setPreview] = useState<{ prepared: EditPrepared } | { problem: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Whether the failure shown in `error` was recorded in the audit log (decision 125).
+  const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
   const [busy, setBusy] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const { unlocked } = useAdminKey();
@@ -63,8 +66,10 @@ export function AllowedEditDialog({ machine, rows, action, api, saferMode, onClo
           setPhase({ kind: 'ready', context, hint });
         }
       } catch (e) {
+        // The refusal happens here, before any daemon route (a policy that moved, a base the pinned key did not sign): ONE audit line (decision 125), and the dialog says so.
+        const note = await reportAdminFailure(api, failedEdit({ target: machine }, action, refs), e, 'derive');
         if (mounted.current) {
-          setPhase({ kind: 'failed', message: (e as Error).message });
+          setPhase({ kind: 'failed', message: (e as Error).message, ...(note !== undefined ? { auditNote: note } : {}) });
         }
       }
     })();
@@ -103,7 +108,7 @@ export function AllowedEditDialog({ machine, rows, action, api, saferMode, onClo
   }
   if (phase.kind === 'failed' || (action === 'delete' && (preview === null || 'problem' in preview))) {
     const message = phase.kind === 'failed' ? phase.message : preview !== null && 'problem' in preview ? preview.problem : '';
-    return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={message} onConfirm={() => undefined} onCancel={onClose} />;
+    return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={message} errorNote={phase.kind === 'failed' ? (phase.auditNote ?? null) : null} onConfirm={() => undefined} onCancel={onClose} />;
   }
 
   const prepared = preview !== null && 'prepared' in preview ? preview.prepared : undefined;
@@ -152,7 +157,18 @@ export function AllowedEditDialog({ machine, rows, action, api, saferMode, onClo
       return;
     }
     if (prepared === undefined) {
-      setError(preview !== null && 'problem' in preview ? preview.problem : 'The next policy is not ready yet (the current policy is still being checked): try again in a moment. Nothing was signed.');
+      if (preview !== null && 'problem' in preview) {
+        // The person pressed sign on a change the policy refuses: that is a failed attempt, ONE audit line (decision 125); the note follows when it is written.
+        setError(preview.problem);
+        setAuditNote(null);
+        void reportAdminFailure(api, failedEdit({ target: machine }, action, refs), new Error(preview.problem), 'derive').then((note) => {
+          if (mounted.current) {
+            setAuditNote(note ?? null);
+          }
+        });
+        return;
+      }
+      setError('The next policy is not ready yet (the current policy is still being checked): try again in a moment. Nothing was signed.');
       return;
     }
     if (needsAck && !acknowledged) {
@@ -184,6 +200,7 @@ export function AllowedEditDialog({ machine, rows, action, api, saferMode, onClo
         }
         if (mounted.current) {
           setError(message);
+          setAuditNote(auditNoteOf(e) ?? null);
           setBusy(false);
         }
       },
@@ -208,6 +225,7 @@ export function AllowedEditDialog({ machine, rows, action, api, saferMode, onClo
       confirmLabel={action === 'delete' ? 'Sign and delete' : 'Sign and change lifetime'}
       busy={busy}
       error={error}
+      errorNote={error === null ? null : auditNote}
       hint={phase.hint ?? null}
       onConfirm={confirm}
       onCancel={onClose}

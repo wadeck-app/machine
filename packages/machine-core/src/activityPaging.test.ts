@@ -245,3 +245,10 @@ describe('page sizes', () => {
     expect([...ACTIVITY_PAGE_SIZES]).toEqual([25, 50, 100]);
   });
 });
+
+describe('classifyAuditLine and the failed admin action (decision 125)', () => {
+  it('counts an admin-action-failed line as a row of the timeline', () => {
+    const [line] = auditLog([{ ts: iso(1), event: 'admin-action-failed', action: 'allow', via: 'page', stage: 'derive', reason: 'not-signable', message: 'x' }]);
+    expect(classifyAuditLine(line as string)).toBe('row');
+  });
+});

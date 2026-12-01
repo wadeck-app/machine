@@ -29,7 +29,7 @@ const approveBody = (c: RelayCandidacy): ApproveRequest => ({
 const first = (name: string): RelayCandidacy => seed(name).candidacies[0] as RelayCandidacy;
 
 describe('the routes of the Candidacies page', () => {
-  it('answers exactly the eleven routes the page calls plus the count of the Requests tab, under the module prefix', () => {
+  it('answers exactly the twelve routes the page calls plus the count of the Requests tab, under the module prefix', () => {
     expect(Object.keys(make('one-pending')).sort()).toEqual(
       [
         'GET /candidacies',
@@ -39,6 +39,7 @@ describe('the routes of the Candidacies page', () => {
         'POST /candidacies/:id/reject',
         'POST /approve-distribute',
         'POST /delivery-retry',
+        'POST /admin-action-failed',
         'POST /approval-codes',
         'GET /admin-login',
         'POST /admin-login',
