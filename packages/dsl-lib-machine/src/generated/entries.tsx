@@ -121,7 +121,6 @@ import { ActivityLog } from '../components/ActivityLog.js'
 import { AdminKeyChip } from '../components/AdminKeyChip.js'
 import { AllowRequestsTable } from '../components/AllowRequestsTable.js'
 import { AllowedList } from '../components/AllowedList.js'
-import { ApprovalTimeline } from '../components/ApprovalTimeline.js'
 import { CandidaciesTable } from '../components/CandidaciesTable.js'
 import { FinalCodeDisplay } from '../components/FinalCodeDisplay.js'
 import { HeldRequests } from '../components/HeldRequests.js'
@@ -1116,7 +1115,8 @@ export const TextEntry: ComponentRegistryEntry = {
 		const tone = coerceProp(resolveExpressionValue(node['tone'], ctx), 'Text.tone', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['tone']
 		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'Text.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['size']
 		const mono = coerceProp(resolveExpressionValue(node['mono'], ctx), 'Text.mono', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['mono']
-		return <Text text={text} tone={tone} size={size} mono={mono} />
+		const inlineCode = coerceProp(resolveExpressionValue(node['inlineCode'], ctx), 'Text.inlineCode', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['inlineCode']
+		return <Text text={text} tone={tone} size={size} mono={mono} inlineCode={inlineCode} />
 	},
 }
 
@@ -1960,9 +1960,10 @@ export const PopoverEntry: ComponentRegistryEntry = {
 		const open = coerceProp(resolveExpressionValue(node['open'], ctx), 'Popover.open', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Popover.js').PopoverProps['open']
 		const onOpenChange = coerceProp(resolveExpressionValue(node['onOpenChange'], ctx), 'Popover.onOpenChange', 'function', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Popover.js').PopoverProps['onOpenChange']
 		const focusOnOpen = coerceProp(resolveExpressionValue(node['focusOnOpen'], ctx), 'Popover.focusOnOpen', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Popover.js').PopoverProps['focusOnOpen']
+		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'Popover.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Popover.js').PopoverProps['ariaLabel']
 		const padded = coerceProp(resolveExpressionValue(node['padded'], ctx), 'Popover.padded', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Popover.js').PopoverProps['padded']
 		return (
-			<Popover trigger={trigger ? renderChildren(trigger, registry, ctx) : null} side={side} align={align} open={open} onOpenChange={onOpenChange} focusOnOpen={focusOnOpen} padded={padded}>
+			<Popover trigger={trigger ? renderChildren(trigger, registry, ctx) : null} side={side} align={align} open={open} onOpenChange={onOpenChange} focusOnOpen={focusOnOpen} ariaLabel={ariaLabel} padded={padded}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Popover>
 		)
@@ -2180,15 +2181,6 @@ export const AllowedListEntry: ComponentRegistryEntry = {
 	},
 }
 
-export const ApprovalTimelineEntry: ComponentRegistryEntry = {
-	name: 'ApprovalTimeline', category: 'atomic', tags: ["timeline","steps","progress"],
-	nodeSchema: null as never,
-	render: ({ node, ctx }: RegistryRenderProps) => {
-		const steps = coerceProp(resolveExpressionValue(node['steps'], ctx), 'ApprovalTimeline.steps', 'array', true) as import('../components/ApprovalTimeline.js').ApprovalTimelineProps['steps']
-		return <ApprovalTimeline steps={steps} />
-	},
-}
-
 export const CandidaciesTableEntry: ComponentRegistryEntry = {
 	name: 'CandidaciesTable', category: 'composite', tags: ["candidacies","approve","reject","admin","enrollment"],
 	nodeSchema: null as never,
@@ -2390,7 +2382,6 @@ export const allEntries: ComponentRegistryEntry[] = [
 	AdminKeyChipEntry,
 	AllowRequestsTableEntry,
 	AllowedListEntry,
-	ApprovalTimelineEntry,
 	CandidaciesTableEntry,
 	FinalCodeDisplayEntry,
 	HeldRequestsEntry,
@@ -2445,7 +2436,7 @@ SkeletonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["count","deco
 SparklineViewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","points"] : [];
 SpinnerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","size"] : [];
 TagEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["color","label","onRemove"] : [];
-TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["mono","size","text","tone"] : [];
+TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["inlineCode","mono","size","text","tone"] : [];
 ThresholdValueEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["exceeded","format","label","limit","title","value"] : [];
 TimeBrushEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","domain","height","initialWindow","kind","marginRight","syncGroup","valueKey","xKey","yAxisWidth"] : [];
 TimeSeriesChartEntry.itemKeys = {"series":{"keys":["key","name","color","width","dots","pointColorKey","detailKey","gapDash","legend","kind","fromKey","decimals","showValue","axis"]},"bands":{"keys":["from","to","color","opacity","label"]},"rangeAreas":{"keys":["lowKey","highKey","name","color","opacity","legend"]},"legendItems":{"keys":["label","color"]}};
@@ -2537,7 +2528,7 @@ DialogFormEntry.allowedChildren = {"fields":["field"]};
 DialogFormEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["fields","initialData","onClose","onSubmit","onSubmitEdit","size","title","visible"] : [];
 DrawerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["footer","hideCloseButton","items","onClose","open","side","size","title"] : [];
 DrawerEntry.providesContext = ["DrawerCloseContext"];
-PopoverEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","focusOnOpen","items","onOpenChange","open","padded","side","trigger"] : [];
+PopoverEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","ariaLabel","focusOnOpen","items","onOpenChange","open","padded","side","trigger"] : [];
 ToastProviderEntry.allowedChildren = {"items":["layout","content"]};
 ToastProviderEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
 ToastProviderEntry.providesContext = ["ToastContext"];
@@ -2559,7 +2550,6 @@ ActivityLogEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["pageSize"
 AdminKeyChipEntry.knownKeys = [];
 AllowRequestsTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","onRefresh","rows"] : [];
 AllowedListEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","loading","onRefresh","refreshing","search","sourceErrors"] : [];
-ApprovalTimelineEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["steps"] : [];
 CandidaciesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["approvals","approvalsProblem","emptyMessage","onAction","onRefresh","rows","sourceErrors","timeline"] : [];
 FinalCodeDisplayEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["adminPublicKey","candidatePublicKey","onConfirm","random"] : [];
 HeldRequestsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","allowStyle","onRefresh","reachability","rows","saferMode"] : [];

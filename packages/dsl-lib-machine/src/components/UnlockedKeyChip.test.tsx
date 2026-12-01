@@ -122,8 +122,8 @@ describe('variant A (default): chevron button next to the badge opens a popup wi
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     fireEvent.click(screen.getByRole('button', { name: 'Change how long the key stays unlocked' }));
-    const dialog = screen.getByRole('dialog');
-    // The popover of dsl-ui has no accessible name of its own (feedback for dsl-owner): the title is the heading inside.
+    const dialog = screen.getByRole('dialog', { name: 'Keep the key unlocked' });
+    // The popover is named by its ariaLabel (dsl-ui 444), not only by the heading inside.
     expect(within(dialog).getByRole('heading', { name: 'Keep the key unlocked' })).toBeInTheDocument();
     expect(within(dialog).getAllByRole('radio').map((r) => r.getAttribute('aria-label') ?? r.closest('label')?.textContent)).toEqual(['1 min', '5 min', '15 min', '30 min', '1 h', 'Ask every time']);
     expect(within(dialog).getByRole('radio', { name: '5 min' })).toBeChecked();
@@ -262,7 +262,7 @@ describe('variant C: a settings icon opens a popup with a select and a Save', ()
     const trigger = screen.getByRole('button', { name: 'Key unlocked settings' });
     trigger.focus();
     fireEvent.click(trigger);
-    const dialog = screen.getByRole('dialog');
+    const dialog = screen.getByRole('dialog', { name: 'Keep the key unlocked' });
     expect(within(dialog).getByText('The key locks 5 min after your last signature.')).toBeInTheDocument();
     const select = within(dialog).getByLabelText('Keep unlocked for') as HTMLSelectElement;
     expect(select.value).toBe('5');

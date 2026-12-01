@@ -10,7 +10,7 @@ import {
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TimelineStep } from './ApprovalTimeline.js';
+import type { TimelineStep } from '@wadeck-app/dsl-ui';
 import { CandidaciesTable, type CandidacyTableRow } from './CandidaciesTable.js';
 
 // The Candidacies page as a user drives it: the table with Approve and Reject on each pending row, the dialog of the approval, the timeline that advances only on what
@@ -361,5 +361,31 @@ describe('the focus after a dialog closes (UX review 4, b)', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reject' }));
     rerender(<CandidaciesTable rows={[rowOf('c2', B)]} onAction={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId('candidacies-root')).toContainElement(document.activeElement as HTMLElement));
+  });
+});
+
+describe('the approval timeline (dsl-ui VerticalTimeline)', () => {
+  const FIVE: TimelineStep[] = [
+    { id: 'received', title: 'Candidacy received', status: 'done' },
+    { id: 'checked', title: 'Details checked', status: 'current', description: 'Run `machine join` on it' },
+    { id: 'signed', title: 'Passphrase and signature', status: 'todo' },
+    { id: 'distributed', title: 'Documents distributed', status: 'unrecorded' },
+    { id: 'final-code', title: 'Security code compared', status: 'skipped' },
+  ];
+
+  it('is a named list that writes every status; an unrecorded step says "Not recorded by this page" (our wording), a skipped one "Not needed"', () => {
+    render(<CandidaciesTable rows={[rowOf('c1', A)]} timeline={FIVE} onAction={vi.fn()} />);
+    const list = screen.getByRole('list', { name: 'Approval steps' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items.map((li) => li.getAttribute('data-status'))).toEqual(['done', 'current', 'todo', 'unrecorded', 'skipped']);
+    expect(within(items[3]!).getByText('Not recorded by this page')).toBeInTheDocument();
+    expect(within(items[4]!).getByText('Not needed')).toBeInTheDocument();
+    expect(items[3]!.querySelector('[data-part="marker"]')).toHaveClass('border-dashed');
+    expect(items[1]).toHaveAttribute('aria-current', 'step');
+  });
+
+  it('shows a command of a description in monospace', () => {
+    render(<CandidaciesTable rows={[rowOf('c1', A)]} timeline={FIVE} onAction={vi.fn()} />);
+    expect(screen.getByText('machine join').tagName).toBe('CODE');
   });
 });

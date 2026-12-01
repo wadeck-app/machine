@@ -15,7 +15,7 @@ The page only UNLOCKS the admin key: it applies no length rule to the passphrase
 | Browser to daemon | impossible for the same reason; the backend calls the machine daemon on 127.0.0.1 (port from `daemon.port.json`, read at each request); auth of that call is ours | app-core-owner |
 | app-core API auth | none: only Host and Origin checks; any local process can call a module route as the user, so a route that spends the token or signs is a risk (keep routes read-only or add our own check) | app-core-owner |
 | WebCrypto | Ed25519, X25519, P-256 work in Chrome 156 on localhost (secure context); PBKDF2, HKDF, AES-GCM everywhere; other browsers not verified; no WASM (CSP has no `wasm-unsafe-eval`) | app-core-owner |
-| Components | no timeline in dsl-view (Stepper is a horizontal wizard); `Tooltip` wraps one element with string content; domain components stay in `dsl-lib-machine`; dsl-ui now has `VerticalTimeline` and `InfoTip` (442); the module keeps `ApprovalTimeline` only for the `skipped` and `unrecorded` steps and backtick commands dsl-ui lacks | dsl-owner |
+| Components | no timeline in dsl-view (Stepper is a horizontal wizard); `Tooltip` wraps one element with string content; domain components stay in `dsl-lib-machine`; dsl-ui has `VerticalTimeline` (statuses incl. `skipped` and `unrecorded`, backtick pieces in monospace, `statusLabels`), `InfoTip`, `Text inlineCode` / `renderInlineCode` (445); the module uses them, no own timeline | dsl-owner |
 | Secrets in components | only in component `useState`/`useRef`; never `$setVar`, `$publishOutput`, `@registryBind formData`, a URL parameter or an Error message | dsl-owner |
 
 ## Decisions (reversible, logged D25 and D26)
@@ -82,7 +82,7 @@ Rule: ok:false only for what the update could cause or what makes the module unu
 |---|---|
 | 1 `machine-webcrypto` | Done (separate work) |
 | 2 Backend routes | Slice 1 done, read-only: `GET /status`, `/machines`, `/candidacies`, `/health` (`packages/app-module-machine`, 53 tests incl. a real app-core server test, local app-core-cli devDependency). Post decision, distribution and the signature check are not started |
-| 3 dsl-lib components | `packages/dsl-lib-machine` (jsdom tests, generated entries, CSS): `ApprovalTimeline` (approval steps incl. `skipped`, `unrecorded`; generic timeline is dsl-ui `VerticalTimeline`), `PassphraseSigner` (unlock and sign a registration in the page, key in a ref), `FinalCodeDisplay`. Not done: the key file route, wiring the signed result to a backend post, the two components are on no page yet |
+| 3 dsl-lib components | `packages/dsl-lib-machine` (jsdom tests, generated entries, CSS): `PassphraseSigner` (unlock and sign a registration in the page, key in a ref), `FinalCodeDisplay`. Not done: the key file route, wiring the signed result to a backend post, the two components are on no page yet |
 | 4 Views and scaffold | Scaffold, `machines.yaml`, `candidacies.yaml` (timeline of the five steps driven by the relay data, no buttons) and a tab count on Candidacies done. Policy, Audit, Unlock pages not started |
 | 5 Publish | Not started |
 
@@ -189,7 +189,7 @@ Gaps of the standard `Dialog` closed by dsl-ui 413: inner scroll inside the view
 - Timeline of an approved candidacy: "Documents distributed" and "Security code compared" are `unrecorded` ("Not recorded by this page"), not "To do"; the note says "posted 9 min ago" (the age of the candidacy), distinct from "approved 4 min ago" of the kept codes.
 - Candidacies: the subtitle is one sentence; the empty state names the next step (run `machine join` on the new machine) and draws no timeline (it appears with the candidacy it follows).
 - Tables at 1024 px: Candidacies Status wraps (name, age and buttons never wrap, timeline column 208 px); Machines keeps Name, Role, Aliases, Reachable and the action, "Receives notices" and "Notice list held" are in the row details. Real-browser check needed (jsdom has no layout).
-- Result view: commands in backticks are monospace (`CodeText`, `CommandNotice`: prose in the Notice, sentences with a command under it), never literal backticks; the retry command is said once (headline); machine rows omit a bare "nothing to do" and a command the headline already gave; the timeline says "the result says what to run".
+- Result view: commands in backticks are monospace (`Text inlineCode`, `CommandNotice`: prose in the Notice, sentences with a command under it), never literal backticks; the retry command is said once (headline); machine rows omit a bare "nothing to do" and a command the headline already gave; the timeline says "the result says what to run".
 - While documents are not delivered (`partial` / `failed`) "Codes match" / "Codes differ" are not offered: one line says the comparison waits; the code stays readable; the timeline step stays to do.
 - Wrong passphrase: "Nothing was signed. Retype the passphrase. Detail: <core message>", focus back in the field; the dialog is reopened (key) when it turns into the result view so the focus lands on Close.
 - Security code: grid of five columns (never wraps 20 + 5). Empty Candidacies state: padded block, one line, command in monospace.

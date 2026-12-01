@@ -191,7 +191,7 @@ describe('the packaged module through a real app-core server', () => {
     const entries = join(builtModuleDir, 'dsl-lib', 'entries.mjs');
     expect(existsSync(entries), `${entries} is missing: the module was packaged without its dsl-lib (check src/dsl-components/index.ts)`).toBe(true);
     const lib = readFileSync(entries, 'utf8');
-    for (const name of ['ApprovalTimeline', 'PassphraseSigner', 'FinalCodeDisplay']) expect(lib).toContain(name);
+    for (const name of ['CandidaciesTable', 'PassphraseSigner', 'FinalCodeDisplay']) expect(lib).toContain(name);
     expect(existsSync(join(builtModuleDir, 'dsl-lib', 'style.css'))).toBe(true);
     expect(readFileSync(join(builtModuleDir, 'dsl-frontend', 'candidacies.json'), 'utf8')).toContain('machine:CandidaciesTable');
   });

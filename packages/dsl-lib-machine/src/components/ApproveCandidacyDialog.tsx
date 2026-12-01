@@ -4,7 +4,7 @@ import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
 import type { ApprovalProgress } from '../lib/approvalTimeline.js';
 import { checkApprovable, loadApproveContext, recordApprovalCode, signAndApprove, VALID_FOR_DAYS, type Approvable, type ApproveContext, type ApproveResult, type ApproveRow } from '../lib/approveFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
-import { CodeText, CommandNotice } from './CommandNotice.js';
+import { CommandNotice } from './CommandNotice.js';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { OutcomeDialog } from './OutcomeDialog.js';
@@ -189,8 +189,8 @@ export function ApproveCandidacyDialog({ row, api, onClose, onProgress }: Approv
           <SecurityCodeCompare code={phase.result.finalCode} name={row.name} answered={codes !== undefined} onMatch={() => answer('match')} onDiffer={() => answer('differ')} {...(documentsMissing ? { heldBack: HELD_BACK } : {})} />
         )}
         {codes === 'match' && (
-          <p className="m-0 text-sm">
-            <CodeText text={`Comparison recorded on this page. The decisive confirmation is still to be made on ${row.name}: \`machine join\` there asks you to confirm its code.`} />
+          <p className="m-0 break-words text-sm">
+            <Text inlineCode text={`Comparison recorded on this page. The decisive confirmation is still to be made on ${row.name}: \`machine join\` there asks you to confirm its code.`} />
           </p>
         )}
         {codes === 'differ' && <CommandNotice variant="danger" label={`Codes differ: do NOT use "${row.name}". Run \`machine admin revoke ${row.name}\` now, then reject the candidate and look for who sits between the machines.`} />}

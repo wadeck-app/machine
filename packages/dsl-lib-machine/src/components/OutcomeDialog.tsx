@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import { ButtonAction, Collapsible, Dialog, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { DeliveryOutcome } from '../lib/deliveryOutcome.js';
 import { MONO_STYLE } from '../lib/styleTokens.js';
-import { CodeText } from './CommandNotice.js';
 
 // The ONE result dialog of the actions that sign and send documents (approve, revoke, rename, network aliases; admin-ui.md, "Result and progress UX"): the title says the
 // outcome, ONE sentence says what happened (coloured only when something needs attention), a plain list names ONLY the machines that need attention, and the footer is
@@ -97,8 +96,8 @@ export function OutcomeDialog({ title, outcome, text, retryCommand, commandNote,
         {outcome.attention.length > 0 && (
           <ul aria-label="Machines that need attention" className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
             {outcome.attention.map((a) => (
-              <li key={`${a.machine}:${a.what}`}>
-                <Text mono text={a.machine} />: {a.what}. <CodeText text={a.fix} />
+              <li key={`${a.machine}:${a.what}`} className="break-words">
+                <Text mono text={a.machine} />: {a.what}. <Text inlineCode text={a.fix} />
               </li>
             ))}
           </ul>
@@ -118,8 +117,8 @@ export function OutcomeDialog({ title, outcome, text, retryCommand, commandNote,
                     <Text mono size="sm" text={command} />
                   </div>
                   {commandNote !== undefined && commandNote !== '' && (
-                    <p className="m-0 text-sm text-muted">
-                      <CodeText text={commandNote} />
+                    <p className="m-0 break-words text-sm text-muted">
+                      <Text inlineCode text={commandNote} />
                     </p>
                   )}
                   <div>

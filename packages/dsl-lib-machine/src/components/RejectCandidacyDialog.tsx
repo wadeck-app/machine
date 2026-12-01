@@ -1,6 +1,5 @@
 import React from 'react';
-import { ButtonAction, Dialog, DialogFooter } from '@wadeck-app/dsl-ui';
-import { CodeText } from './CommandNotice.js';
+import { ButtonAction, Dialog, DialogFooter, Text } from '@wadeck-app/dsl-ui';
 
 // The confirmation of a rejection: a standard Dialog that NAMES the machine ("Reject mac-m2?"), with the consequence and a Reject button of the same name. It replaces the
 // generic "Please confirm" of the page action, whose text cannot say which machine it is about. A rejection only restricts (hard rule 4): no signature, no passphrase.
@@ -17,8 +16,8 @@ export interface RejectCandidacyDialogProps {
 export function RejectCandidacyDialog({ name, onConfirm, onCancel }: RejectCandidacyDialogProps) {
   return (
     <Dialog open title={`Reject ${name}?`} size="md" onOpenChange={(open) => (open ? undefined : onCancel())}>
-      <p className="m-0 mb-4 text-sm">
-        <CodeText text={`${name} is refused and must post a new candidacy to ask again (\`machine join --resume\` on it).`} />
+      <p className="m-0 mb-4 break-words text-sm">
+        <Text inlineCode text={`${name} is refused and must post a new candidacy to ask again (\`machine join --resume\` on it).`} />
       </p>
       <DialogFooter>
         {/* Cancel is the default focus (autoFocus): Enter without thinking must never reject. */}

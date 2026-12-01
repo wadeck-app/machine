@@ -113,6 +113,7 @@ export function KeyChipA(props: KeyChipProps) {
         side="bottom"
         align="end"
         className="w-72"
+        ariaLabel={TITLE}
         trigger={<IconButton icon={<ChevronDown className="h-3 w-3" aria-hidden="true" />} aria-label="Change how long the key stays unlocked" size="icon-xs" />}
       >
         <VerticalStack gap="gap-3">
@@ -175,6 +176,7 @@ export function KeyChipC(props: KeyChipProps) {
         side="bottom"
         align="end"
         className="w-72"
+        ariaLabel={TITLE}
         trigger={<IconButton icon={<SlidersHorizontal className="h-3 w-3" aria-hidden="true" />} aria-label="Key unlocked settings" size="icon-xs" />}
       >
         <VerticalStack gap="gap-3">

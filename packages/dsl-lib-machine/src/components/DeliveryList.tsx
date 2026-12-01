@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import { Badge, ButtonAction, Collapsible, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { DeliveryMachine, DeliveryState } from '../lib/approvalResult.js';
 import { MONO_STYLE } from '../lib/styleTokens.js';
-import { CodeText } from './CommandNotice.js';
 
 // What a dialog shows of a delivery of documents (admin-ui.md, "Result and progress UX"): one short line per machine (state, one reason, one next action), "Retry delivery"
 // when the delivery can be sent again without the passphrase, the raw report of the CLI folded in "Details", and the terminal command folded as the last resort (with
@@ -111,8 +110,8 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
                 {addsToBadge(m.reason, STATE_LABEL[m.state]) && <Text tone="muted" text={m.reason} />}
               </span>
               {shownNext(m.next, said ?? retryCommand) && (
-                <span>
-                  <CodeText text={m.next} />
+                <span className="break-words">
+                  <Text inlineCode text={m.next} />
                 </span>
               )}
             </li>
@@ -145,8 +144,8 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
               <Text mono size="sm" text={retryCommand} />
             </div>
             {retryNote !== undefined && retryNote !== '' && (
-              <p className="m-0 text-sm text-muted">
-                <CodeText text={retryNote} />
+              <p className="m-0 break-words text-sm text-muted">
+                <Text inlineCode text={retryNote} />
               </p>
             )}
             <HorizontalStack gap="gap-2" align="items-center" wrap>

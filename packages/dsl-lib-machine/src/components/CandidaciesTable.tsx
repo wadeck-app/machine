@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ButtonAction, Collapsible, DataTable, Markdown, Notice, type TableColumn } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Collapsible, DataTable, Markdown, Notice, Text, VerticalTimeline, type TableColumn, type TimelineStep } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { overlayApproval, type ApprovalProgress } from '../lib/approvalTimeline.js';
 import type { ApproveRow } from '../lib/approveFlow.js';
@@ -7,12 +7,11 @@ import type { SourceError } from '../lib/loadFailure.js';
 import { statusHeadlineOf } from '../lib/problemHeadline.js';
 import { CellText } from './CellText.js';
 import { ApproveCandidacyDialog } from './ApproveCandidacyDialog.js';
-import { CodeText, CommandNotice } from './CommandNotice.js';
+import { CommandNotice } from './CommandNotice.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
 import { RejectCandidacyDialog } from './RejectCandidacyDialog.js';
 import { SecurityCodeCompare } from './SecurityCodeCompare.js';
 import { useFocusReturn } from './useFocusReturn.js';
-import { ApprovalTimeline, type TimelineStep } from './ApprovalTimeline.js';
 
 /** One row of the Candidacies list, as the module backend answers it. */
 export type CandidacyTableRow = ApproveRow & {
@@ -68,6 +67,8 @@ const COLUMNS_BASE: Array<TableColumn<CandidacyTableRow>> = [
   { key: 'statusText', label: 'Status', wrap: 'words', render: (r) => statusHeadlineOf(r) },
 ];
 
+// Our wording for a step this page holds no record of: not "To do" (it would claim the step is still ahead). The other statuses keep the dsl-ui words.
+const TIMELINE_STATUS_LABELS = { unrecorded: 'Not recorded by this page' };
 // The same rule as the details of the row expansion: never empty, markdown of the module.
 const EXPANSION = { $type: 'CandidacyDetails' };
 
@@ -153,7 +154,7 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
     <div ref={root} tabIndex={-1} data-testid="candidacies-root" className="flex items-start gap-4 focus:outline-none">
       {steps !== undefined && steps.length > 0 && (
         <div className="w-44 shrink-0 xl:w-52">
-          <ApprovalTimeline steps={steps} />
+          <VerticalTimeline steps={steps} ariaLabel="Approval steps" statusLabels={TIMELINE_STATUS_LABELS} />
         </div>
       )}
       <div className="min-w-0 flex-1 flex flex-col gap-2">
@@ -163,7 +164,7 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
         {/* Nothing pending: a padded block that says it and names the next step (an empty table header says nothing, and its message is plain text: no command in monospace). */}
         {failure === undefined && rows.length === 0 && (
           <div data-testid="empty-candidacies" className="rounded border border-border px-4 py-10 text-center text-sm text-content">
-            <CodeText text={emptyMessage} />
+            <Text inlineCode text={emptyMessage} />
           </div>
         )}
         {rows.length > 0 && (
