@@ -11,7 +11,6 @@ import { EXIT, type CommandContext } from './cliTypes.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
 import { makeCommands } from './commands.js';
 import { postUpdate, type PostUpdateDeps } from './postUpdate.js';
-import { findLauncher } from './platformBinary.js';
 import { runSelfCheck, type SelfCheckResult } from './selfCheck.js';
 import { enableStartup, OrchNotInstalledError, startupStatus, StartupError, type StartupContext } from './startup.js';
 import { spawnPostUpdate } from './updater/spawnPostUpdate.js';
@@ -80,7 +79,7 @@ function packageRoot(): string {
 }
 
 /** The running daemon, through the same client the other commands use. */
-function daemonControl(configDir: string, version: string): PostUpdateDeps['daemon'] & { running: () => Promise<boolean> } {
+export function daemonControl(configDir: string, version: string): PostUpdateDeps['daemon'] & { running: () => Promise<boolean> } {
   const client = createDaemonClient({ configDir, commands: makeCommands(configDir, version) });
   return {
     running: () => client.isRunning(),
@@ -139,10 +138,6 @@ function resolveDeps(ctx: CommandContext): CliMetaDeps {
           configDir,
           packageRoot: packageRoot(),
           nodeVersion: process.version,
-          platform: process.platform,
-          arch: process.arch,
-          wrapperManifest: () => JSON.parse(readFileSync(join(packageRoot(), 'package.json'), 'utf8')) as { optionalDependencies?: Record<string, string> },
-          findLauncher: () => findLauncher(),
           daemonVersion: () => daemon.version(),
         })),
     postUpdate: {
@@ -156,8 +151,9 @@ function resolveDeps(ctx: CommandContext): CliMetaDeps {
             throw e;
           }
         },
-        // Never starts the daemon: after an update a daemon that is down was stopped on purpose; `ensure --restart-if-changed` already restarts a running one.
-        enable: () => enableStartup({ ...startupCtx, start: false }),
+        // Never starts the daemon: after an update a daemon that is down was stopped on purpose. restartIfChanged false (automatic update): the stored command
+        // changes and nothing is cut here, post-update then asks the daemon for its busy-aware restart (decision 122).
+        enable: (opts) => enableStartup({ ...startupCtx, start: false, ...(opts?.restartIfChanged === undefined ? {} : { restartIfChanged: opts.restartIfChanged }) }),
       },
       daemon: o.postUpdate?.daemon ?? daemon,
     },
@@ -253,8 +249,9 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
       }
       case 'self-check': {
         const r = await deps.selfCheck();
-        const shown = args.quiet ? r.checks.filter((c) => !c.ok) : r.checks;
-        emit(r, shown.map((c) => (c.ok ? `[ok] ${c.name}\n` : `[fail] ${c.name}: ${c.detail ?? 'failed'}\n`)).join(''));
+        // A warning passed: it never makes the self-check fail, but --quiet still shows it (it names a fix).
+        const shown = args.quiet ? r.checks.filter((c) => !c.ok || c.warn === true) : r.checks;
+        emit(r, shown.map((c) => (c.warn === true ? `[warn] ${c.name}: ${c.detail ?? ''}\n` : c.ok ? `[ok] ${c.name}\n` : `[fail] ${c.name}: ${c.detail ?? 'failed'}\n`)).join(''));
         return r.ok ? EXIT.ok : EXIT.failure;
       }
       default: {

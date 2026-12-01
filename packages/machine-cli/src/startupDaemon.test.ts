@@ -154,7 +154,8 @@ describe('machine startup enable (CLI)', () => {
 
   it('already running: `[ok] daemon already running (peer port N, pid P)`, nothing restarted', async () => {
     writeFileSync(portFile(), portFileContent());
-    stub.script({ ensure: { stdout: 'unchanged machine\n' } });
+    // A daemon is up, so the CLI reads the stored job first (`orch show`, exit 3 = no job) to know whether a legacy migration restarts it.
+    stub.script({ show: { code: 3 }, ensure: { stdout: 'unchanged machine\n' } });
     const r = await run(['startup', 'enable']);
     expect(r.out).toContain('[ok] daemon already running (peer port 6666, pid 4242)');
     expect(restartCalls()).toEqual([]);
@@ -273,7 +274,7 @@ describe('machine status shows whether the daemon runs (read only, no network, n
     const hints = r.out.split('\n').filter((l) => l.startsWith('[hint]'));
     expect(hints).toHaveLength(1);
     expect(hints[0]).toContain('`machine startup enable`');
-    expect(hints[0]).toMatch(/directory of node/);
+    expect(hints[0]).toMatch(/absolute node/);
     expect(hints[0]).toMatch(/by hand/);
     expect(hints[0]).toContain('`machine startup`');
     expect(JSON.parse((await run(['status', '--json'])).out).daemon).toMatchObject({ running: false, stale: true });

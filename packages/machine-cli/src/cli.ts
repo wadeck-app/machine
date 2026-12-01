@@ -193,7 +193,7 @@ Commands:
                                      (needs orch: npm i -g @wadeck-app/orchestrator-cli). enable creates or refreshes
                                      the job (run it again after moving machine) and starts the daemon now when it is not
                                      running (--no-start: register only); disable removes it; status shows
-                                     whether the daemon runs, whether the job exists, its command, the form registered (staged launcher, staged launcher through a wscript wrapper on Windows, or development node + bundle) and whether it is up to date (exit 0 either way).
+                                     whether the daemon runs, whether the job exists, its command, the form registered (node + bundle, or legacy: the launcher of an older release, replaced at the next update); a warning when the node of the job no longer exists and whether it is up to date (exit 0 either way).
                                      It never runs \`orch install\`: if orch does not start at login, run it yourself
   install [<id> | status] [--dry-run | --check | --refresh | --remove] [--yes] [--minutes <1..1440>] [--rdp-minutes <1..1440>] [--ssh-minutes <1..1440>] [--wake-grace-minutes <1..60>]
                                      set up an item on THIS machine, a LOCAL command run in a terminal on it (never remote, never by the daemon).
@@ -214,8 +214,8 @@ Commands:
                                      The daemon also checks at start and every 30 minutes (autoUpdate: false in
                                      <config dir>/config.yml turns that off)
   cli rollback                       reinstall the version that preceded the last update, then refresh and restart as update
-  cli self-check [--quiet]           check the install (release version, Node >= 24, platform package pinned by this
-                                     package, writable config dir and launcher folder); run by the updater before it
+  cli self-check [--quiet]           check the install (release version, Node >= 24, writable config dir, updater and
+                                     app module; warns about an old platform package left installed); run by the updater before it
                                      accepts an update. Exit 1 when a check fails
   cli logs [--follow | -f]           the updater and daemon log of today (<config dir>/logs)
   cli post-update                    run by the updater after an update: refresh the startup job when it exists and restart

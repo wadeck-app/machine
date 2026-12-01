@@ -1,9 +1,12 @@
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { daemonControl } from './cliMeta.js';
 import { daemonPortFile } from './daemonPortFile.js';
+import type { PruneResult } from './platformBinary.js';
+import { warnMigrationRestart } from './postUpdate.js';
+import { appVersion } from './version.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
-import { bundleLinkLine } from './bundleLink.js';
 import type { DaemonState } from './daemonPortFile.js';
-import { disableStartup, enableStartup, startupStatus, StartupError, type DaemonForm, type DaemonOutcome, type EnableResult, type StartupContext } from './startup.js';
+import { disableStartup, enableStartup, startupStatus, StartupError, type DaemonForm, type DaemonOutcome, type EnableResult, type RegisteredForm, type StartupContext } from './startup.js';
 
 // `machine startup enable | disable | status`: thin front-end over startup.ts.
 
@@ -12,13 +15,38 @@ const USAGE = 'usage: machine startup [status] | enable | disable (without a sub
 
 /** Tests inject the orch stub and the daemon source through `io.startup`; there is no command line option for it. */
 function startupContext(ctx: CommandContext): StartupContext {
-  return { configDir: ctx.configDir, env: ctx.env, start: !ctx.args.noStart, ...ctx.io.startup };
+  return {
+    configDir: ctx.configDir,
+    env: ctx.env,
+    start: !ctx.args.noStart,
+    // A person enabling over a legacy job restarts the daemon at once: say what that cuts BEFORE (stderr, so --json keeps one document on stdout).
+    beforeLegacyRestart: () => warnMigrationRestart({ daemon: ctx.io.cliMeta?.postUpdate?.daemon ?? daemonControl(ctx.configDir, appVersion()), say: (line) => ctx.io.stderr(line) }),
+    ...ctx.io.startup,
+  };
 }
 
-const FORM_TEXT: Record<DaemonForm | 'unknown', string> = {
-  launcher: 'staged launcher',
-  'launcher-wrapper': 'staged launcher through a wscript wrapper',
-  development: 'development (node + bundle)',
+/** What was removed of the staged launchers of an older release, what was kept and why (empty when there was nothing). */
+function prunedText(pruned: PruneResult | undefined, bin: string): string {
+  if (pruned === undefined) return '';
+  const partial = pruned.partial ?? [];
+  const kept = pruned.skipped.filter((s) => !partial.includes(s));
+  const lines: string[] = [];
+  if (pruned.removed.length > 0) lines.push(`removed the staged launchers of an older release (no longer used): ${pruned.removed.join(', ')}`);
+  if (kept.length > 0) lines.push(`staged launchers of an older release still in use, kept until the next run: ${kept.join(', ')}`);
+  if (partial.length > 0) {
+    lines.push(
+      `[warn] staged launchers of an older release partly removed: some of their files were already removed before the failure, so they may not start (nothing uses them now); the rest is removed by the next \`machine startup enable\`: ${partial.join(', ')}`,
+    );
+  }
+  if (pruned.foreign !== undefined) lines.push(`left alone in ${bin} (not a staged launcher folder of machine, delete it yourself if it is not yours to keep): ${pruned.foreign.join(', ')}`);
+  if (pruned.problem !== undefined) lines.push(`[warn] ${pruned.problem}`);
+  return lines.length === 0 ? '' : `${lines.join('\n')}\n`;
+}
+
+const FORM_TEXT: Record<DaemonForm | RegisteredForm, string> = {
+  node: 'node + bundle',
+  'legacy-launcher': 'legacy: staged launcher of an older release (replaced by node + bundle at the next update, or by machine startup enable)',
+  'legacy-launcher-wrapper': 'legacy: staged launcher through a wscript wrapper of an older release (replaced by node + bundle at the next update, or by machine startup enable)',
   unknown: 'unknown (not a command this version of machine writes)',
 };
 
@@ -31,7 +59,7 @@ export function daemonStateText(state: DaemonState, startHint: string): string {
 
 /** Stale port file: the daemon ran and is gone (a reboot, a crash). Two checks, no cause stated: none is known from the file alone. */
 const STALE_HINT =
-  '[hint] the daemon is down and left a stale port file. Two checks: `machine startup enable` re-registers the job with the directory of node on its PATH; and run the job command shown by `machine startup` by hand to see the error of the launcher';
+  '[hint] the daemon is down and left a stale port file. Two checks: `machine startup enable` registers the node that runs it (the job names an absolute node, which may have been removed); and run the job command shown by `machine startup` by hand to see its error';
 
 /** What `enable` says about the daemon: started now, already up, not started on request, or not started (cause and fix). */
 function daemonOutcomeText(d: DaemonOutcome, id: string, start: boolean): string {
@@ -40,21 +68,10 @@ function daemonOutcomeText(d: DaemonOutcome, id: string, start: boolean): string
   return `[warn] ${d.reason ?? 'the daemon is not running'}\n`;
 }
 
-/** Unix launcher form: what was put in the PATH of the job, and a warning when the job would not find node without it. */
-function nodePathText(r: EnableResult): string {
-  if (r.nodePath === undefined) return '';
-  const warn = r.nodePath.onMinimalPath ? '' : '[warn] node was not found on the minimal PATH /usr/bin:/bin: a job started with a reduced PATH (not the one of your interactive shell, e.g. set by nvm) fails with "node was not found in PATH"\n';
-  return `${warn}[info] job PATH: ${r.nodePath.dir} is put in front of the PATH of the job (the directory of the node that ran this command; rerun \`machine startup enable\` after moving or upgrading node)\n`;
-}
-
-function enableText(r: EnableResult, start: boolean): string {
+function enableText(r: EnableResult, start: boolean, configDir: string): string {
   const daemon = daemonOutcomeText(r.daemon, r.id, start);
-  const form = r.form !== 'development' ? `${FORM_TEXT[r.form]} (the job needs Node >= 24 on its PATH: the launcher starts node)` : FORM_TEXT.development;
-  const removed = r.pruned && r.pruned.removed.length > 0 ? `removed older staged launchers: ${r.pruned.removed.join(', ')}\n` : '';
-  const skipped = r.pruned && r.pruned.skipped.length > 0 ? `older staged launchers still in use, kept until the next run: ${r.pruned.skipped.join(', ')}\n` : '';
-  const note = r.formNote === undefined ? '' : `${r.formNote}\n`;
-  const link = r.bundleLink === undefined ? '' : `${bundleLinkLine(r.bundleLink)}\n`;
-  return `[ok] startup job "${r.id}" ${r.action}\ncommand: ${r.command}\nform: ${form}\n${note}${nodePathText(r)}${removed}${skipped}${link}port file: ${r.portFile}\n${daemon}`;
+  const form = `${FORM_TEXT[r.form]} (the job runs the absolute node that ran this command, Node >= 24: run \`machine startup enable\` again after removing or upgrading node)`;
+  return `[ok] startup job "${r.id}" ${r.action}\ncommand: ${r.command}\nform: ${form}\n${prunedText(r.pruned, join(resolve(configDir), 'bin'))}port file: ${r.portFile}\n${daemon}`;
 }
 
 /**
@@ -64,7 +81,7 @@ function enableText(r: EnableResult, start: boolean): string {
 export async function enableAfterJoin(ctx: CommandContext, say: (text: string) => void): Promise<string | undefined> {
   try {
     const r = await enableStartup(startupContext(ctx));
-    say(enableText(r, !ctx.args.noStart) + `${ORCH_INSTALL_HINT}\n`);
+    say(enableText(r, !ctx.args.noStart, ctx.configDir) + `${ORCH_INSTALL_HINT}\n`);
     return undefined;
   } catch (e) {
     if (e instanceof StartupError) return e.message;
@@ -83,28 +100,30 @@ export async function runStartupCommand(ctx: CommandContext): Promise<number> {
     const sctx = startupContext(ctx);
     if (sub === 'enable') {
       const r = await enableStartup(sctx);
-      emit(r, enableText(r, !args.noStart) + (args.json ? '' : `${ORCH_INSTALL_HINT}\n`));
+      emit(r, enableText(r, !args.noStart, ctx.configDir) + (args.json ? '' : `${ORCH_INSTALL_HINT}\n`));
       if (args.json) {
         // One JSON document on stdout: the warning the text carries goes to stderr.
         if (!r.daemon.running && r.daemon.reason !== undefined) io.stderr(`[warn] ${r.daemon.reason}\n`);
+        for (const line of prunedText(r.pruned, join(resolve(ctx.configDir), 'bin')).split('\n')) if (line.startsWith('[warn]')) io.stderr(`${line}\n`);
         io.stderr(`${ORCH_INSTALL_HINT}\n`);
       }
       return EXIT.ok;
     }
     if (sub === 'disable') {
       const r = await disableStartup(sctx);
-      emit(r, `[ok] ${r.stopped ? 'running daemon stopped, ' : ''}startup job "${r.id}" ${r.outcome}\n`);
+      emit(r, `[ok] ${r.stopped ? 'running daemon stopped, ' : ''}startup job "${r.id}" ${r.outcome}\n${prunedText(r.pruned, join(resolve(ctx.configDir), 'bin'))}`);
       return EXIT.ok;
     }
     const s = await startupStatus(sctx);
     if (!s.exists) {
-      const note = s.formNote === undefined ? '' : `${s.formNote}\n`;
-      emit(s, `startup job "${s.id}": absent (run machine startup enable)\nenable would register the form: ${FORM_TEXT[s.expectedForm]}\n${note}${daemonStateText(s.daemon, 'start it with `machine startup enable` (at login) or `machine daemon`')}`);
+      emit(s, `startup job "${s.id}": absent (run machine startup enable)\nenable would register the form: ${FORM_TEXT[s.expectedForm]}\n${daemonStateText(s.daemon, 'start it with `machine startup enable` (at login) or `machine daemon`')}`);
     } else {
-      const note = s.formNote === undefined ? '' : `${s.formNote}\n`;
-      const wrapper = s.wrapper === undefined ? '' : `wrapper script: ${s.wrapper}\n`;
-      const forms = `registered form: ${FORM_TEXT[s.registeredForm ?? 'unknown']}\nexpected form: ${FORM_TEXT[s.expectedForm]}\n${wrapper}${note}${s.bundleLink === undefined ? '' : `${bundleLinkLine(s.bundleLink)}\n`}`;
+      const forms = `registered form: ${FORM_TEXT[s.registeredForm ?? 'unknown']}\nexpected form: ${FORM_TEXT[s.expectedForm]}\n`;
       emit(s, `startup job "${s.id}": present\ncommand: ${s.command}\n${forms}${s.upToDate ? 'up to date' : 'outdated: run machine startup enable'}\n${daemonStateText(s.daemon, `start it with \`orch restart-job ${s.id}\` or \`machine startup enable\``)}`);
+    }
+    // The node of the stored job is gone: the job cannot start (restartOnExit gives up after 10 tries). Loud, not an error, stderr in both modes.
+    if (s.storedNode !== undefined && !s.storedNode.exists) {
+      io.stderr(`[warn] the node of the job (${s.storedNode.path}) no longer exists (removed or upgraded): the daemon cannot restart. Run \`machine startup enable\` to register the node that runs it\n`);
     }
     // Loud but not an error: stderr in both modes, so --json stays one document on stdout (it also lists the conflicts).
     for (const c of s.conflicts) {

@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { isReleaseVersion } from '@wadeck-app/shared-cli/ReleaseVersion';
 import { UPDATER_BUNDLE_NAME } from './updateScheduling.js';
-import { PLATFORM_TARGETS, platformKey, platformPackageName, type AbsentLauncher, type FoundLauncher } from './platformBinary.js';
+import { PLATFORM_TARGETS, platformPackageName } from './platformBinary.js';
 
 // `machine cli self-check` (packaging.md 3.4). Run by node (never the launcher) from the NEW install, by the updater, before the update is accepted:
 // a failure makes shared-updater restore the previous version. No identity access and no passphrase: it must run unattended.
@@ -14,18 +14,16 @@ export interface SelfCheckDeps {
   packageRoot: string;
   /** process.version */
   nodeVersion: string;
-  platform: string;
-  arch: string;
-  /** package.json of the wrapper (the folder of the bundle); throws when unreadable. */
-  wrapperManifest: () => { optionalDependencies?: Record<string, string> };
-  findLauncher: () => FoundLauncher | AbsentLauncher;
+  /** `fs.statSync`-shaped: only to look for a platform package left next to the main package (tests inject a failing one). */
+  stat?: (path: string) => unknown;
   /** Version the running daemon reports, undefined when none runs; may throw. */
   daemonVersion: () => Promise<string | undefined>;
 }
 
 export interface SelfCheckResult {
   ok: boolean;
-  checks: { name: string; ok: boolean; detail?: string }[];
+  /** `warn`: a check that passed and says something the user should act on (never makes `ok` false, never rolls an update back). */
+  checks: { name: string; ok: boolean; detail?: string; warn?: boolean }[];
 }
 
 const MIN_NODE_MAJOR = 24;
@@ -40,8 +38,8 @@ function probeWritable(dir: string): void {
 
 export async function runSelfCheck(deps: SelfCheckDeps): Promise<SelfCheckResult> {
   const checks: SelfCheckResult['checks'] = [];
-  const add = (name: string, ok: boolean, detail?: string): void => {
-    checks.push({ name, ok, ...(detail === undefined ? {} : { detail }) });
+  const add = (name: string, ok: boolean, detail?: string, warn?: boolean): void => {
+    checks.push({ name, ok, ...(detail === undefined ? {} : { detail }), ...(warn === true ? { warn } : {}) });
   };
 
   add('version', isReleaseVersion(deps.version), isReleaseVersion(deps.version) ? undefined : `${deps.version} is not a release version (CalVer YYYY.MM.DD-BBB-hash): this is a development build, not an installed release`);
@@ -57,14 +55,6 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<SelfCheckResult
     add('config-dir', false, `the configuration directory ${deps.configDir} cannot be created or written (${(e as Error).message}): check the folder permissions, or set MACHINE_CONFIG_DIR to a writable one`);
   }
 
-  const binDir = join(deps.configDir, 'bin');
-  try {
-    probeWritable(binDir);
-    add('launcher-folder', true);
-  } catch (e) {
-    add('launcher-folder', false, `the folder of the staged launcher ${binDir} cannot be created or written (${(e as Error).message}): \`machine startup enable\` could not stage the launcher`);
-  }
-
   // Files a published install ships next to the bundle. Without the updater the NEXT update could not run (the daemon's spawner returns in silence),
   // without the app-module the admin page is never registered.
   const updater = join(deps.packageRoot, UPDATER_BUNDLE_NAME);
@@ -74,24 +64,20 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<SelfCheckResult
   if (existsSync(appModule)) add('app-module', true);
   else add('app-module', false, `${appModule} does not exist: the admin page module would never be registered with app-core. Reinstall with \`npm install -g @wadeck-app/machine-cli@latest\``);
 
-  const key = platformKey(deps.platform, deps.arch);
-  if (PLATFORM_TARGETS[key] === undefined) {
-    // The reason goes in the NAME: only a failure prints its detail, so a skip must be visible without one.
-    add(`platform-package (skipped: ${key} is not a published target)`, true);
-  } else {
-    const pkg = platformPackageName(key);
+  // The unsigned Go launcher of the releases before decision 126 is no longer used. Its platform package installed on its own (a top-level copy of an older
+  // global install) is not removed by an update of the main package: a warning with the command, never a failure, nothing deleted here.
+  const scope = dirname(deps.packageRoot);
+  const stat = deps.stat ?? statSync;
+  for (const key of Object.keys(PLATFORM_TARGETS)) {
+    const name = platformPackageName(key);
+    const folder = join(scope, name.slice(name.indexOf('/') + 1));
     try {
-      const found = deps.findLauncher();
-      if (found.kind === 'absent') {
-        add('platform-package', false, `${found.reason}: npm skips a failing optional dependency in silence. Reinstall with \`npm install -g @wadeck-app/machine-cli\``);
-      } else {
-        const pin = deps.wrapperManifest().optionalDependencies?.[pkg];
-        if (pin === undefined) add('platform-package', false, `the wrapper package.json declares no exact pin for ${pkg}`);
-        else if (pin !== found.stamp) add('platform-package', false, `the wrapper pins ${pkg} ${pin} but ${found.stamp} is installed: reinstall with \`npm install -g @wadeck-app/machine-cli\``);
-        else add('platform-package', true);
-      }
+      stat(folder);
+      add(`leftover-platform-package ${name}`, true, `${name} is still installed at ${folder}: it holds the old unsigned machine executable, which machine no longer uses and a company MDM can flag. Fix: npm uninstall -g ${name}`, true);
     } catch (e) {
-      add('platform-package', false, (e as Error).message);
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') continue;
+      add(`leftover-platform-package ${name}`, true, `could not look for the old package ${name} at ${folder}: ${(e as Error).message}. Fix: check the permissions of that folder, then run: machine cli self-check`, true);
     }
   }
 

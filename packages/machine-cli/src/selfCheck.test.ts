@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runSelfCheck, type SelfCheckDeps } from './selfCheck.js';
 
@@ -20,7 +20,9 @@ function tmp(): string {
 
 // A package folder with the files a published install ships next to the bundle.
 function packageRoot(): string {
-  const d = tmp();
+  // <node_modules>/@wadeck-app/machine-cli: the folder above is the scope folder where a leftover platform package would sit.
+  const d = join(tmp(), '@wadeck-app', 'machine-cli');
+  mkdirSync(d, { recursive: true });
   writeFileSync(join(d, 'machine-updater.cjs'), '');
   mkdirSync(join(d, 'app-module'));
   writeFileSync(join(d, 'app-module', 'manifest.json'), '{}');
@@ -34,10 +36,6 @@ function deps(over: Partial<SelfCheckDeps> = {}): SelfCheckDeps {
     version: VERSION,
     configDir,
     nodeVersion: 'v24.1.0',
-    platform: 'win32',
-    arch: 'x64',
-    wrapperManifest: () => ({ optionalDependencies: { '@wadeck-app/machine-cli-win32-x64': '2026.11.14-590-bin.abc' } }),
-    findLauncher: () => ({ kind: 'found', source: '/x/machine.exe', stamp: '2026.11.14-590-bin.abc', fileName: 'machine.exe' }),
     daemonVersion: async () => undefined,
     ...over,
   };
@@ -53,7 +51,7 @@ describe('machine cli self-check', () => {
     expect(names(r).join('\n')).toMatch(/version/);
     expect(names(r).join('\n')).toMatch(/node/);
     expect(names(r).join('\n')).toMatch(/config-dir/);
-    expect(names(r).join('\n')).toMatch(/launcher/);
+    expect(names(r).join('\n')).not.toMatch(/launcher|platform-package/);
   });
 
   it('fails on a version that is not a CalVer release (a dev build must never be accepted as an update)', async () => {
@@ -68,41 +66,6 @@ describe('machine cli self-check', () => {
     expect(r.checks.find((c) => c.name === 'node')?.detail).toMatch(/v20\.11\.0.*24/);
   });
 
-  it('fails when the platform package is not installed (npm skips a failing optional dependency in silence)', async () => {
-    const r = await runSelfCheck(deps({ findLauncher: () => ({ kind: 'absent', reason: 'the launcher package @wadeck-app/machine-cli-win32-x64 is not installed' }) }));
-    expect(r.ok).toBe(false);
-    expect(r.checks.find((c) => c.name === 'platform-package')?.detail).toMatch(/not installed/);
-  });
-
-  it('fails when the installed platform package is not the version the wrapper pins', async () => {
-    const r = await runSelfCheck(deps({ findLauncher: () => ({ kind: 'found', source: '/x/machine.exe', stamp: '2026.11.13-500-bin.zzz', fileName: 'machine.exe' }) }));
-    expect(r.ok).toBe(false);
-    expect(r.checks.find((c) => c.name === 'platform-package')?.detail).toMatch(/pins .*2026\.11\.14-590-bin\.abc.*2026\.11\.13-500-bin\.zzz/);
-  });
-
-  it('fails when the wrapper declares no pin for its platform package', async () => {
-    const r = await runSelfCheck(deps({ wrapperManifest: () => ({}) }));
-    expect(r.checks.find((c) => c.name === 'platform-package')?.ok).toBe(false);
-  });
-
-  it('fails when the wrapper manifest cannot be read, with the reason', async () => {
-    const r = await runSelfCheck(
-      deps({
-        wrapperManifest: () => {
-          throw new Error('ENOENT package.json');
-        },
-      }),
-    );
-    expect(r.checks.find((c) => c.name === 'platform-package')?.detail).toMatch(/ENOENT package\.json/);
-  });
-
-  it('an unsupported platform is a pass that says so in the NAME (nothing to verify), never a silent skip', async () => {
-    const r = await runSelfCheck(deps({ platform: 'freebsd', findLauncher: () => ({ kind: 'absent', reason: 'this platform (freebsd-x64) has no launcher package; supported: win32-x64' }) }));
-    const c = r.checks.find((x) => x.name.startsWith('platform-package'));
-    expect(c?.ok).toBe(true);
-    expect(c?.name).toMatch(/skipped.*freebsd-x64/);
-  });
-
   it('fails when the configuration directory cannot be written, naming it', async () => {
     const dir = tmp();
     const file = join(dir, 'not-a-dir');
@@ -110,14 +73,6 @@ describe('machine cli self-check', () => {
     const r = await runSelfCheck(deps({ configDir: join(file, 'cfg') }));
     expect(r.ok).toBe(false);
     expect(r.checks.find((c) => c.name === 'config-dir')?.detail).toContain(join(file, 'cfg'));
-  });
-
-  it('fails when the staged launcher folder cannot be created', async () => {
-    const dir = tmp();
-    // <configDir>/bin is a file: the folder of a staged launcher cannot be created.
-    writeFileSync(join(dir, 'bin'), 'x');
-    const r = await runSelfCheck(deps({ configDir: dir }));
-    expect(r.checks.find((c) => c.name === 'launcher-folder')?.ok).toBe(false);
   });
 
   it('fails when machine-updater.cjs is not next to the bundle: the next update could not run, in silence', async () => {
@@ -141,14 +96,55 @@ describe('machine cli self-check', () => {
     expect(c?.detail).toContain(join(root, 'app-module', 'manifest.json'));
   });
 
-  it('leaves no probe file behind in the configuration directory', async () => {
+  it('leaves no probe file behind in the configuration directory, and creates no bin folder (the launcher is gone)', async () => {
     const d = deps();
-    mkdirSync(join(d.configDir, 'bin'), { recursive: true });
     await runSelfCheck(d);
     const { readdirSync } = await import('node:fs');
-    expect(readdirSync(join(d.configDir, 'bin'))).toEqual([]);
-    expect(readdirSync(d.configDir).filter((n) => n.includes('self-check'))).toEqual([]);
+    expect(readdirSync(d.configDir)).toEqual([]);
     chmodSync(d.configDir, 0o700);
+  });
+
+  it('a release without any platform package, wrapper pin or staged launcher folder passes (nothing of the launcher is required)', async () => {
+    const r = await runSelfCheck(deps());
+    expect(r.ok).toBe(true);
+    expect(r.checks.some((c) => c.warn === true)).toBe(false);
+  });
+
+  describe('a platform package left on its own next to the main package', () => {
+    const leftover = (d: SelfCheckDeps, name: string) => mkdirSync(join(dirname(d.packageRoot), name), { recursive: true });
+
+    it('only WARNS, names the folder and the exact npm uninstall -g command, and the self-check still passes (the update is not rolled back)', async () => {
+      const d = deps();
+      leftover(d, 'machine-cli-darwin-arm64');
+      const r = await runSelfCheck(d);
+      expect(r.ok).toBe(true);
+      const c = r.checks.find((x) => x.warn === true);
+      expect(c?.ok).toBe(true);
+      expect(c?.detail).toContain('npm uninstall -g @wadeck-app/machine-cli-darwin-arm64');
+      expect(c?.detail).toContain(join(dirname(d.packageRoot), 'machine-cli-darwin-arm64'));
+      expect(c?.detail).toMatch(/unsigned/);
+    });
+
+    it('each leftover is named once, the others are not', async () => {
+      const d = deps();
+      leftover(d, 'machine-cli-win32-x64');
+      leftover(d, 'machine-cli-linux-x64');
+      const detail = (await runSelfCheck(d)).checks.filter((x) => x.warn === true).map((x) => x.detail ?? '').join('\n');
+      expect(detail).toContain('npm uninstall -g @wadeck-app/machine-cli-win32-x64');
+      expect(detail).toContain('npm uninstall -g @wadeck-app/machine-cli-linux-x64');
+      expect(detail).not.toContain('darwin-arm64');
+    });
+
+    it('a folder that cannot be looked at (not ENOENT) is a warning with its cause, never a failure and never silent', async () => {
+      const d = deps({
+        stat: () => {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        },
+      });
+      const r = await runSelfCheck(d);
+      expect(r.ok).toBe(true);
+      expect(r.checks.find((x) => x.warn === true)?.detail).toMatch(/EACCES.*permission/);
+    });
   });
 
   it('reports the running daemon version as information and never fails on it (it still runs the old version before post-update)', async () => {

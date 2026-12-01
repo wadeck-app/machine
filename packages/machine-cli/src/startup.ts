@@ -1,14 +1,13 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { accessSync, constants, existsSync, realpathSync } from 'node:fs';
-import { delimiter, dirname, join, posix, resolve, win32 } from 'node:path';
+import { accessSync, constants, existsSync, realpathSync, rmdirSync } from 'node:fs';
+import { delimiter, dirname, join, posix, resolve } from 'node:path';
 import { ConfigDir } from '@wadeck-app/shared-cli/ConfigDir';
-import { planBundleLink, syncBundleLink, type BundleLinkFs, type BundleLinkPlan, type BundleLinkReport } from './bundleLink.js';
 import { daemonPortFile, readDaemonState, type DaemonState } from './daemonPortFile.js';
-import { pruneStaged, stagedLauncher, stageWrapper, WRAPPER_NAME, wrapperScript, wrapperState, type BinaryDeps, type PruneResult } from './platformBinary.js';
+import { pruneStaged, type BinaryDeps, type PruneResult } from './platformBinary.js';
 
-// Registration of the daemon as an orch startup job (spec: startup.md, packaging.md). Library only: no I/O besides
-// running orch and staging the launcher.
+// Registration of the daemon as an orch startup job (spec: startup.md, packaging.md, decision 126). Library only: no I/O besides
+// running orch and removing the staged launchers of an older release.
 
 /** Id of the orch job. */
 export const STARTUP_JOB_ID = 'machine';
@@ -34,27 +33,28 @@ export interface OrchCommand {
   args?: string[];
 }
 
+/** The one form `enable` registers, on every platform: `"<absolute node>" "<bundle>" daemon` (decision 126). */
+export type DaemonForm = 'node';
+
 /**
- * Which command the job runs:
- * - `launcher`: the STAGED launcher (`<configDir>/bin/<stamp>/machine[.exe]`, a copy of the platform package binary).
- * - `launcher-wrapper`: Windows only, when the launcher cannot find the bundle by itself: `wscript.exe //B //Nologo <staged>\machine-daemon.vbs`,
- *   a generated script that sets LAUNCHER_BUNDLE_OVERRIDE and runs the staged launcher (orch.cmd cannot carry an environment variable).
- * - `development`: `node <bundle> daemon`, for a checkout or the development bundle (no launcher package installed).
+ * Forms a STORED command can have. The two legacy forms were registered by releases before decision 126 and are only recognised
+ * (migrated by `enable`, removed by `disable`): `legacy-launcher` runs the staged Go launcher, `legacy-launcher-wrapper` runs it
+ * through `wscript.exe` and `machine-daemon.vbs` (Windows).
  */
-export type DaemonForm = 'launcher' | 'launcher-wrapper' | 'development';
+export type RegisteredForm = DaemonForm | 'legacy-launcher' | 'legacy-launcher-wrapper' | 'unknown';
 
 /** What is running, to build the command orch must run later. */
 export interface DaemonSource {
   platform: NodeJS.Platform;
-  /** Absolute path of node (used by the development form). */
+  /** Absolute path of node. */
   execPath: string;
-  /** Absolute path of the bundle run by node: the launcher form needs it too, to name it in the override. */
+  /** Absolute path of the bundle run by node. */
   scriptPath?: string;
-  /** Present for the launcher form. `bundleOverride` is the bundle to hand over as LAUNCHER_BUNDLE_OVERRIDE, when the launcher cannot find it by itself. */
+  /** Only the tests of the text of the LEGACY launcher commands set it (code deleted by release 2): `enable` never builds a launcher command. */
   launcher?: { exe: string; bundleOverride?: string; wrapper?: WrapperPlan };
 }
 
-/** The Windows wrapper: wscript.exe (absolute), the staged script and its exact content (configuration folder included). */
+/** The legacy Windows wrapper: wscript.exe (absolute), the staged script and its exact content (configuration folder included). */
 export interface WrapperPlan {
   wscript: string;
   vbs: string;
@@ -64,7 +64,7 @@ export interface WrapperPlan {
 export interface StartupContext {
   configDir: string;
   orch?: OrchCommand;
-  /** Tests: a ready-made source, which bypasses staging and pruning. */
+  /** Tests: a ready-made source (node, bundle, platform) instead of the running process. */
   daemon?: DaemonSource;
   /** Decides how the real orch is started (Windows runs `orch.cmd` through cmd.exe). */
   platform?: NodeJS.Platform;
@@ -77,12 +77,20 @@ export interface StartupContext {
   bundlePath?: string;
   /** Tests: the node that runs `enable`. Default process.execPath. */
   execPath?: string;
-  /** Tests: whether `node` is found with the PATH `/usr/bin:/bin` alone. Default: looked up on this machine. */
-  minimalPathHasNode?: boolean;
-  /** Platform, resolver and fs of the launcher lookup (tests). */
-  binary?: BinaryDeps;
-  /** Tests: the fs of the Windows node_modules junction (bundleLink.ts). */
-  bundleLinkFs?: BundleLinkFs;
+  /** Tests: the fs that removes the staged launchers of an older release. */
+  binary?: Pick<BinaryDeps, 'fs'>;
+  /**
+   * `enable` of a job registered by an older release restarts the running daemon at once (`orch ensure --restart-if-changed`). Called with the stored form
+   * BEFORE that, only when the job is such a legacy one and `restartIfChanged` is not false: lets the caller tell what the restart cuts.
+   */
+  beforeLegacyRestart?: (form: RegisteredForm) => Promise<void>;
+  /** Tests: whether a file exists (the node of the stored job). Default: existsSync. */
+  pathExists?: (path: string) => boolean;
+  /**
+   * `ensure --restart-if-changed`: a changed command restarts the running daemon at once. false (an AUTOMATIC update) changes the stored command only:
+   * the busy-aware restart of post-update then relaunches the daemon through it (decision 122, T-76). Default true.
+   */
+  restartIfChanged?: boolean;
   /** `enable` starts the daemon now when it is not running. false (`--no-start`, post-update) registers the job only. Default true. */
   start?: boolean;
   /** How long `enable` waits for the started daemon to write its port file. Default 15 s (orch's own wait for a restart is 15 s). */
@@ -96,15 +104,26 @@ export interface StartupContext {
 const START_WAIT_MS = 15_000;
 const START_POLL_MS = 200;
 
-/** Windows: double quotes (cmd.exe). Elsewhere: single quotes, a quote inside becomes '\'' . */
+/**
+ * Windows: double quotes (cmd.exe), the backslashes that end the value doubled (`"D:\"` would escape its closing quote). Elsewhere: single quotes,
+ * where `$`, a backtick, `&`, `;` and a backslash are literal. Refused with the fix: a control character (line break...), `"` and `%` on Windows,
+ * a single quote elsewhere (orch carries no quote inside a single-quoted path, packaging.md section 8).
+ */
 export function quoteArg(value: string, platform: NodeJS.Platform): string {
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(value)) {
+    throw new StartupError(`the path ${JSON.stringify(value)} contains a control character (such as a line break), which cannot be quoted safely in a job command: move machine (or its configuration folder) to a path without it`);
+  }
   if (platform === 'win32') {
     for (const bad of ['"', '%']) {
       if (value.includes(bad)) throw new StartupError(`the path ${value} contains ${bad}, which cannot be quoted safely for cmd.exe: move machine to a path without it`);
     }
-    return `"${value}"`;
+    return `"${value.replace(/\\+$/, (run) => run + run)}"`;
   }
-  return `'${value.replace(/'/g, "'\\''")}'`;
+  if (value.includes("'")) {
+    throw new StartupError(`the path ${value} contains a single quote, which orch cannot carry in the job command: move machine (or its configuration folder) to a path without it`);
+  }
+  return `'${value}'`;
 }
 
 /** First 12 hex digits of the sha256 of the wrapper script: the argument that ties the job command to the script content. */
@@ -114,15 +133,13 @@ export function wrapperHash(content: string): string {
 
 /** PATH of the job when orch gives it none (or an empty one): the standard system directories. */
 export const JOB_PATH_FALLBACK = '/usr/local/bin:/usr/bin:/bin';
-/** What the job PATH is checked against at enable time: node must be found there, or the PATH part is what makes the job work. */
-const MINIMAL_UNIX_PATH_DIRS = ['/usr/bin', '/bin'];
 
 /** Directory of the node that runs `enable` (Unix form: `dirname(execPath)` with `/`). */
 function nodeDirOf(source: DaemonSource): string {
   return posix.dirname(source.execPath);
 }
 
-/** The shell string orch will run: the staged launcher form or the `"<node>" "<bundle>" daemon` development form. */
+/** The shell string orch will run: the `"<node>" "<bundle>" daemon` node form (a legacy launcher form only when a test sets `source.launcher`). */
 export function daemonCommand(source: DaemonSource, configDir?: string): string {
   const q = (v: string) => quoteArg(v, source.platform);
   if (source.scriptPath === undefined || !/\.(cjs|mjs|js)$/.test(source.scriptPath)) {
@@ -153,7 +170,13 @@ export function daemonCommand(source: DaemonSource, configDir?: string): string 
     const pathPart = source.platform === 'win32' ? '' : `PATH=${q(nodeDirOf(source))}:"\${PATH:-${JOB_PATH_FALLBACK}}" `;
     command = `${bundleOverride === undefined ? '' : `LAUNCHER_BUNDLE_OVERRIDE=${q(bundleOverride)} `}${pathPart}${q(exe)} daemon`;
   } else {
-    command = `${q(source.execPath)} ${q(source.scriptPath)} daemon`;
+    // Unix: the directory of node goes in front of the PATH of the job (the shell of orch expands the PATH part), so what the daemon starts with
+    // `#!/usr/bin/env node` (orch, npm) finds the same node. Windows has no such part: the child inherits the PATH of the session.
+    if (source.platform !== 'win32' && !posix.isAbsolute(source.execPath)) {
+      throw new StartupError(`the node path ${source.execPath} is not absolute, so its folder cannot be put in front of the PATH of the job: run \`machine startup enable\` with the absolute path of node`);
+    }
+    const pathPart = source.platform === 'win32' ? '' : `PATH=${q(nodeDirOf(source))}:"\${PATH:-${JOB_PATH_FALLBACK}}" `;
+    command = `${pathPart}${q(source.execPath)} ${q(source.scriptPath)} daemon`;
   }
   return configDir === undefined ? command : `${command} --config-dir ${q(configDir)}`;
 }
@@ -175,93 +198,74 @@ export function launcherBundleOverride(opts: { bundle: string; spec: string; nod
   }
 }
 
-/** Which form a stored command is, from its first program: the staged launcher, node, or something else (not guessed). */
-export function registeredForm(command: string): DaemonForm | 'unknown' {
-  // The environment prefixes machine writes: LAUNCHER_BUNDLE_OVERRIDE='<bundle>' and PATH='<node dir>':"${PATH:-...}", in this order, each optional.
-  const rest = command.replace(/^(?:LAUNCHER_BUNDLE_OVERRIDE='(?:[^']|'\\'')*'\s+)?(?:PATH='(?:[^']|'\\'')*':"\$\{PATH:-[^}"]*\}"\s+)?/, '');
-  if (/^"[^"]*[\\/]wscript\.exe"\s+\/\/B\s+\/\/Nologo\s+"[^"]*[\\/]machine-daemon\.vbs"(?:\s+[0-9a-f]{12})?$/i.test(rest)) return 'launcher-wrapper';
-  const program = /^"([^"]*)"/.exec(rest)?.[1] ?? /^'((?:[^']|'\\'')*)'/.exec(rest)?.[1];
+/** The environment prefixes machine writes: LAUNCHER_BUNDLE_OVERRIDE='<bundle>' (legacy) and PATH='<node dir>':"${PATH:-...}", in this order, each optional. */
+function withoutEnvPrefixes(command: string): string {
+  return command.replace(/^(?:LAUNCHER_BUNDLE_OVERRIDE='(?:[^']|'\\'')*'\s+)?(?:PATH='(?:[^']|'\\'')*':"\$\{PATH:-[^}"]*\}"\s+)?/, '');
+}
+
+/** The quoted word (double or single quotes) that starts `text`, unquoted, and what follows it. */
+function leadingQuoted(text: string): { value: string; rest: string } | undefined {
+  const double = /^"([^"]*)"\s*/.exec(text);
+  if (double) return { value: double[1]!, rest: text.slice(double[0].length) };
+  const single = /^'((?:[^']|'\\'')*)'\s*/.exec(text);
+  if (single) return { value: single[1]!.replace(/'\\''/g, "'"), rest: text.slice(single[0].length) };
+  return undefined;
+}
+
+const DAEMON_TAIL = /^daemon(?:\s+--config-dir\s+(?:"[^"]*"|'(?:[^']|'\\'')*'))?$/;
+/** node, node.exe, nodejs, node24, node-24, node24.exe: the names a node executable is installed under. */
+const NODE_NAME = /^node(?:js)?(?:[-_.]?\d+(?:\.\d+)*)?(?:\.exe)?$/i;
+
+/**
+ * Which form a stored command is. The node form is recognised by its SHAPE (`<program> <script .cjs/.mjs/.js> daemon [--config-dir <dir>]`, optional PATH part)
+ * AND the program: a name node/nodejs/nodeNN(.exe), or exactly `thisNode` (the node that runs on this machine, whatever its name: a SEA, a renamed copy).
+ * The legacy launcher is a program named machine(.exe) that takes `daemon` directly. Anything else is `unknown`, never guessed: `disable` refuses it.
+ */
+export function registeredForm(command: string, thisNode?: string): RegisteredForm {
+  const rest = withoutEnvPrefixes(command);
+  if (/^"[^"]*[\\/]wscript\.exe"\s+\/\/B\s+\/\/Nologo\s+"[^"]*[\\/]machine-daemon\.vbs"(?:\s+[0-9a-f]{12})?$/i.test(rest)) return 'legacy-launcher-wrapper';
+  const program = leadingQuoted(rest);
   if (program === undefined) return 'unknown';
-  const name = (program.split(/[\\/]/).pop() ?? '').toLowerCase();
-  if (/^machine(\.exe)?$/.test(name)) return 'launcher';
-  if (/^node(\.exe)?$/.test(name)) return 'development';
+  const name = program.value.split(/[\\/]/).pop() ?? '';
+  const script = leadingQuoted(program.rest);
+  if (script !== undefined && /\.(cjs|mjs|js)$/i.test(script.value) && DAEMON_TAIL.test(script.rest)) {
+    return NODE_NAME.test(name) || (thisNode !== undefined && sameProgram(program.value, thisNode)) ? 'node' : 'unknown';
+  }
+  if (/^machine(\.exe)?$/i.test(name)) return 'legacy-launcher';
   return 'unknown';
 }
 
-/** What `enable` would run now, how it was built, and what to do after orch accepted it. */
+/** Same executable path: case-insensitive for a Windows drive path. */
+function sameProgram(a: string, b: string): boolean {
+  return a === b || (/^[A-Za-z]:[\\/]/.test(a) && a.toLowerCase() === b.toLowerCase());
+}
+
+/** The node of THIS machine, to recognise a stored node form whose program has an unusual name. */
+function thisNodeOf(ctx: StartupContext): string {
+  return ctx.daemon?.execPath ?? ctx.execPath ?? process.execPath;
+}
+
+/** What `enable` would run now. */
 interface DaemonPlan {
   source: DaemonSource;
   form: DaemonForm;
-  /** Why the development form is used (absent for the launcher form). */
-  formNote?: string;
-  /** The wrapper of the launcher-wrapper form (status compares its file). */
-  wrapper?: WrapperPlan;
-  /** Launcher form built from the real package: the stamp to keep when pruning. */
-  keepStamp?: string;
-  /** Windows, launcher that cannot find the bundle itself, bundle under a node_modules: the junction to keep in the staged folder. */
-  bundleLink?: BundleLinkPlan;
 }
 
-function planDaemon(ctx: StartupContext, stage: boolean): DaemonPlan {
-  if (ctx.daemon) return { source: ctx.daemon, form: ctx.daemon.launcher ? 'launcher' : 'development' };
+/** Always the node form: the running node (`process.execPath`, absolute) and the running bundle. No launcher is staged, no wrapper written. */
+function planDaemon(ctx: StartupContext): DaemonPlan {
+  if (ctx.daemon) {
+    const { launcher: _legacy, ...source } = ctx.daemon;
+    return { source, form: 'node' };
+  }
   const platform = ctx.platform ?? process.platform;
-  const env = ctx.env ?? process.env;
   const bundle = ctx.bundlePath ?? (process.argv[1] ? resolve(process.argv[1]) : undefined);
-  const base: DaemonSource = { platform, execPath: ctx.execPath ?? process.execPath, ...(bundle === undefined ? {} : { scriptPath: bundle }) };
-  const staged = stagedLauncher(resolve(ctx.configDir), { platform, ...ctx.binary }, stage);
-  if (staged.kind === 'absent') {
-    return {
-      source: base,
-      form: 'development',
-      formNote: `development form (node + bundle): ${staged.reason}, so this is a checkout or the development bundle. The installed release (npm i -g @wadeck-app/machine-cli) registers the staged launcher instead`,
-    };
-  }
-  if (bundle === undefined) {
-    throw new StartupError('machine startup cannot tell which bundle is running (no script): run it as `machine startup enable` from the installed package');
-  }
-  const nodeFound = findOnPath('node', env, platform);
-  const bundleOverride = launcherBundleOverride({ bundle, spec: LAUNCHER_BUNDLE_SPEC, nodeDir: nodeFound === undefined ? null : dirname(nodeFound) });
-  const wrapper = platform === 'win32' && bundleOverride !== undefined ? windowsWrapper(ctx, staged.exe, bundleOverride, env, stage) : undefined;
-  const bundleLink = bundleOverride === undefined ? null : planBundleLink({ platform, bundle, spec: LAUNCHER_BUNDLE_SPEC, stageDir: win32.dirname(staged.exe) });
-  return {
-    source: { ...base, launcher: { exe: staged.exe, ...(bundleOverride === undefined ? {} : { bundleOverride }), ...(wrapper === undefined ? {} : { wrapper }) } },
-    form: wrapper === undefined ? 'launcher' : 'launcher-wrapper',
-    ...(wrapper === undefined ? {} : { wrapper }),
-    keepStamp: staged.stamp,
-    ...(bundleLink === null ? {} : { bundleLink }),
-  };
+  return { source: { platform, execPath: ctx.execPath ?? process.execPath, ...(bundle === undefined ? {} : { scriptPath: bundle }) }, form: 'node' };
 }
 
 /** The --config-dir value of the job, or undefined for the default folder: orch's own environment is not the user's. */
 function nonDefaultConfigDir(ctx: StartupContext): string | undefined {
   const dir = resolve(ctx.configDir);
   return dir === resolve(ConfigDir.get('machine')) ? undefined : dir;
-}
-
-/** %SystemRoot%\System32\wscript.exe from the environment, absolute or refused. */
-function wscriptPath(env: Record<string, string | undefined>): string {
-  const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir ?? env.WINDIR;
-  if (root === undefined || !/^[A-Za-z]:\\/.test(root)) {
-    const got = root === undefined ? 'not set' : `not an absolute Windows path (${root})`;
-    throw new StartupError(
-      `cannot find wscript.exe: SystemRoot is ${got}. The Windows startup wrapper runs %SystemRoot%\\System32\\wscript.exe: run machine from a normal Windows session (SystemRoot set), then \`machine startup enable\``,
-    );
-  }
-  return win32.join(root, 'System32', 'wscript.exe');
-}
-
-/** Generates machine-daemon.vbs next to the staged launcher (written only when `stage`), every path validated. */
-function windowsWrapper(ctx: StartupContext, exe: string, bundle: string, env: Record<string, string | undefined>, stage: boolean): WrapperPlan {
-  const wscript = wscriptPath(env);
-  const vbs = win32.join(win32.dirname(exe), WRAPPER_NAME);
-  const configDir = nonDefaultConfigDir(ctx);
-  try {
-    const content = wrapperScript({ exe, bundle, ...(configDir === undefined ? {} : { configDir }) });
-    if (stage) stageWrapper(vbs, content, ctx.binary?.fs);
-    return { wscript, vbs, content };
-  } catch (e) {
-    throw new StartupError((e as Error).message);
-  }
 }
 
 /** The command `enable` writes now. `--config-dir` is added only when this is not the default folder: orch's own environment is not the user's. */
@@ -409,46 +413,70 @@ export interface EnableResult {
   command: string;
   portFile: string;
   form: DaemonForm;
-  /** Why the development form was used (absent for the launcher form). */
-  formNote?: string;
-  /** Older staged launcher folders removed after orch accepted the job (launcher form built from the real package only). */
+  /** The staged launchers of an older release removed (or kept, `skipped`) after orch accepted the job. Absent when there were none. */
   pruned?: PruneResult;
-  /** Windows: the junction that lets the staged launcher find the bundle by itself (absent when none is needed). A failure is reported here, not thrown: the wrapper still carries the job. */
-  bundleLink?: BundleLinkReport;
-  /** Unix launcher form: the node directory put in front of the PATH of the job, and whether `node` is found with `/usr/bin:/bin` alone (false: the job would fail without it). */
-  nodePath?: { dir: string; onMinimalPath: boolean };
 }
 
-/** Whether `node` is an executable file in one of the minimal Unix directories of this machine. */
-function nodeOnMinimalPath(): boolean {
-  return MINIMAL_UNIX_PATH_DIRS.some((dir) => {
+/**
+ * Removes the staged folders of `<configDir>/bin` (releases before decision 126; only folders named like a stamp, never through a link), then `bin` itself
+ * when it is empty. Never throws; everything it could not do is in the result (`skipped`, `partial`, `foreign`, `problem`). Undefined: there was nothing.
+ */
+function removeStagedLaunchers(ctx: StartupContext): PruneResult | undefined {
+  const configDir = resolve(ctx.configDir);
+  const fs = ctx.binary?.fs;
+  // No stamp is kept: an empty name matches no folder.
+  const result = pruneStaged(configDir, '', fs);
+  if (result.removed.length === 0 && result.skipped.length === 0 && result.foreign === undefined && result.problem === undefined) return undefined;
+  if (result.problem === undefined) {
+    const binDir = join(configDir, 'bin');
     try {
-      accessSync(posix.join(dir, 'node'), constants.X_OK);
-      return true;
-    } catch {
-      return false;
+      (fs?.rmdirSync ?? rmdirSync)(binDir);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      // Not empty (a skipped or foreign entry, reported) or already gone: expected. Anything else is said.
+      if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'ENOENT') result.problem = `cannot remove the empty folder ${binDir} (${(e as Error).message}): delete it yourself`;
     }
-  });
+  }
+  return result;
+}
+
+/** The form of the stored job before `enable` changes it; undefined when there is no job. */
+async function storedFormBeforeEnable(ctx: StartupContext, id: string): Promise<RegisteredForm | undefined> {
+  const args = ['show', id, '--json'];
+  const shown = await runOrch(ctx, args);
+  if (shown.code === 3) return undefined;
+  if (shown.code !== 0) throw orchFailure(shown, args, 'machine startup enable');
+  const command = findCommand(shown.stdout);
+  if (command === undefined) {
+    throw new StartupError(`orch show answered with no command field, so the job "${id}" cannot be checked before it is changed. Its output was: ${shown.stdout.trim() || '(empty)'}`);
+  }
+  return registeredForm(command, thisNodeOf(ctx));
 }
 
 export async function enableStartup(ctx: StartupContext): Promise<EnableResult> {
-  // The new launcher is staged BEFORE orch is called and the old ones are pruned only AFTER orch returned 0: the stored job may still name an old folder until then (orch-owner rule).
-  const plan = planDaemon(ctx, true);
+  const plan = planDaemon(ctx);
   const command = expectedCommand(ctx, plan);
-  const bundleLink = plan.bundleLink === undefined ? undefined : syncBundleLink(plan.bundleLink, ctx.bundleLinkFs);
   const portFile = daemonPortFile(resolve(ctx.configDir));
   const id = ctx.id ?? STARTUP_JOB_ID;
   // Read before orch is called: an outdated command makes `ensure --restart-if-changed` restart a running daemon, and that restart must not be mistaken for "down".
   const before = readDaemonState(resolve(ctx.configDir), ctx.isAlive);
   const restart = ctx.restartOnExit === false ? [] : ['--restart-on-exit'];
-  const args = ['ensure', 'startup', id, '--command', command, ...restart, '--timeout', '0', '--restart-if-changed', '--liveness-strategy', 'portFile', '--liveness-port-file', portFile, '--json'];
+  // Without --restart-if-changed orch changes the stored command and leaves the running daemon alone: the later quit relaunches it through the stored command.
+  const restartIfChanged = ctx.restartIfChanged === false ? [] : ['--restart-if-changed'];
+  // A legacy job is migrated by a command change, which restarts the running daemon (the same port file + live pid test as orch's): the caller says what that cuts
+  // BEFORE it happens. No daemon up, nothing to cut and no extra orch call.
+  if (ctx.beforeLegacyRestart !== undefined && ctx.restartIfChanged !== false && before.running) {
+    const stored = await storedFormBeforeEnable(ctx, id);
+    if (stored === 'legacy-launcher' || stored === 'legacy-launcher-wrapper') await ctx.beforeLegacyRestart(stored);
+  }
+  const args = ['ensure', 'startup', id, '--command', command, ...restart, '--timeout', '0', ...restartIfChanged, '--liveness-strategy', 'portFile', '--liveness-port-file', portFile, '--json'];
   const result = await runOrch(ctx, args);
   if (result.code !== 0) throw orchFailure(result, args, 'machine startup enable');
   const action = parseOutcome(result.stdout, ['added', 'updated', 'unchanged'] as const, 'added, updated or unchanged');
-  const pruned = plan.keepStamp === undefined ? undefined : pruneStaged(resolve(ctx.configDir), plan.keepStamp, ctx.binary?.fs);
+  // After orch returned 0 only: until then the stored job may still name a staged launcher (orch-owner rule, packaging.md).
+  const pruned = removeStagedLaunchers(ctx);
   const daemon = await ensureDaemonRunning(ctx, id, before);
-  const nodePath = plan.source.launcher !== undefined && plan.source.platform !== 'win32' ? { dir: nodeDirOf(plan.source), onMinimalPath: ctx.minimalPathHasNode ?? nodeOnMinimalPath() } : undefined;
-  return { action, daemon, id, command, portFile, form: plan.form, ...(nodePath === undefined ? {} : { nodePath }), ...(plan.formNote === undefined ? {} : { formNote: plan.formNote }), ...(pruned === undefined ? {} : { pruned }), ...(bundleLink === undefined ? {} : { bundleLink }) };
+  return { action, daemon, id, command, portFile, form: plan.form, ...(pruned === undefined ? {} : { pruned }) };
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -511,9 +539,9 @@ function restartJobReason(result: OrchResult): string {
  * orch has no owner field and `ensure` compares only the flags passed, so no marker is added: a job that matches both is the same daemon anyway.
  */
 export function isMachineJob(job: { command: string; portFile?: string }, ctx: StartupContext): boolean {
-  const form = registeredForm(job.command);
+  const form = registeredForm(job.command, thisNodeOf(ctx));
   if (form === 'unknown') return false;
-  if (form !== 'launcher-wrapper' && !/\sdaemon(?:\s+--config-dir\s+(?:"[^"]*"|'(?:[^']|'\\'')*'))?$/.test(job.command)) return false;
+  if (form !== 'legacy-launcher-wrapper' && !/\sdaemon(?:\s+--config-dir\s+(?:"[^"]*"|'(?:[^']|'\\'')*'))?$/.test(job.command)) return false;
   return job.portFile !== undefined && samePath(job.portFile, daemonPortFile(resolve(ctx.configDir)), ctx);
 }
 
@@ -536,6 +564,8 @@ export interface DisableResult {
   id: string;
   /** A running instance of the job (the daemon and its launcher tree) was ended before the job was removed. */
   stopped: boolean;
+  /** The staged launchers of an older release removed (or kept) once the job is gone: they are machine's own and unused. Absent when there were none. */
+  pruned?: PruneResult;
 }
 
 /**
@@ -559,7 +589,11 @@ export async function disableStartup(ctx: StartupContext): Promise<DisableResult
   const showArgs = ['show', id, '--json'];
   const shown = await runOrch(ctx, showArgs);
   // Exit 3 of orch show: no such job, nothing to remove.
-  if (shown.code === 3) return { outcome: 'absent', id, stopped: false };
+  if (shown.code === 3) {
+    // No job names a staged launcher any more: what an older release left in <configDir>/bin is unused.
+    const pruned = removeStagedLaunchers(ctx);
+    return { outcome: 'absent', id, stopped: false, ...(pruned === undefined ? {} : { pruned }) };
+  }
   if (shown.code !== 0) throw orchFailure(shown, showArgs, 'machine startup disable');
   const command = findCommand(shown.stdout);
   if (command === undefined) {
@@ -575,7 +609,10 @@ export async function disableStartup(ctx: StartupContext): Promise<DisableResult
   const args = ['remove', id, '--if-exists'];
   const result = await runOrch(ctx, args);
   if (result.code !== 0) throw orchFailure(result, args, 'machine startup disable');
-  return { outcome: parseOutcome(result.stdout, ['removed', 'absent'] as const, 'removed or absent'), id, stopped };
+  const outcome = parseOutcome(result.stdout, ['removed', 'absent'] as const, 'removed or absent');
+  // After orch removed the job only: until then the stored command may still name a staged launcher.
+  const pruned = removeStagedLaunchers(ctx);
+  return { outcome, id, stopped, ...(pruned === undefined ? {} : { pruned }) };
 }
 
 export interface StatusResult {
@@ -586,15 +623,12 @@ export interface StatusResult {
   /** Command stored in the orch job (when it exists). */
   command?: string;
   upToDate?: boolean;
-  /** Form `enable` would register now, and why it is the development form when it is. */
+  /** Form `enable` would register now. */
   expectedForm: DaemonForm;
-  formNote?: string;
-  /** Form of the stored command (when the job exists). */
-  registeredForm?: DaemonForm | 'unknown';
-  /** Wrapper form only: whether the staged script is the one `enable` would write now. */
-  wrapper?: 'current' | 'missing' | 'different';
-  /** Windows: the junction of the staged folder, checked and repaired when missing or stale (the only thing status writes). */
-  bundleLink?: BundleLinkReport;
+  /** Form of the stored command (when the job exists); a legacy form is migrated by `enable`. */
+  registeredForm?: RegisteredForm;
+  /** Node form only: the node the stored job runs and whether that file still exists (nvm uninstall, node upgrade): when not, the job cannot start. */
+  storedNode?: { path: string; exists: boolean };
   /** Other orch jobs whose liveness port file is this daemon's: two supervisors on one daemon fight over it. */
   conflicts: { id: string; command: string }[];
   /** Whether the local daemon runs (daemon.port.json and a live pid; read only, no network). */
@@ -623,9 +657,9 @@ async function portFileConflicts(ctx: StartupContext, id: string): Promise<{ id:
 
 export async function startupStatus(ctx: StartupContext): Promise<StatusResult> {
   const id = ctx.id ?? STARTUP_JOB_ID;
-  const plan = planDaemon(ctx, false);
+  const plan = planDaemon(ctx);
   const expected = expectedCommand(ctx, plan);
-  const base = { id, expected, expectedForm: plan.form, daemon: readDaemonState(resolve(ctx.configDir), ctx.isAlive), ...(plan.formNote === undefined ? {} : { formNote: plan.formNote }) };
+  const base = { id, expected, expectedForm: plan.form, daemon: readDaemonState(resolve(ctx.configDir), ctx.isAlive) };
   const args = ['show', id, '--json'];
   const result = await runOrch(ctx, args);
   // Exit 3 of orch show: no such job.
@@ -633,17 +667,17 @@ export async function startupStatus(ctx: StartupContext): Promise<StatusResult> 
   if (result.code !== 0) throw orchFailure(result, args, 'machine startup status');
   const command = findCommand(result.stdout);
   if (command === undefined) throw new StartupError(`orch show answered with no command field, so the job cannot be compared. Its output was: ${result.stdout.trim() || '(empty)'}`);
-  let wrapper: 'current' | 'missing' | 'different' | undefined;
-  if (plan.wrapper !== undefined) {
-    try {
-      wrapper = wrapperState(plan.wrapper.vbs, plan.wrapper.content, ctx.binary?.fs);
-    } catch (e) {
-      throw new StartupError((e as Error).message);
-    }
-  }
-  const bundleLink = plan.bundleLink === undefined ? undefined : syncBundleLink(plan.bundleLink, ctx.bundleLinkFs);
-  const upToDate = command === expected && (wrapper === undefined || wrapper === 'current');
-  return { exists: true, ...base, conflicts: await portFileConflicts(ctx, id), command, upToDate, registeredForm: registeredForm(command), ...(wrapper === undefined ? {} : { wrapper }), ...(bundleLink === undefined ? {} : { bundleLink }) };
+  const form = registeredForm(command, plan.source.execPath);
+  const nodePath = form === 'node' ? storedProgram(command) : undefined;
+  const storedNode = nodePath === undefined ? undefined : { path: nodePath, exists: (ctx.pathExists ?? existsSync)(nodePath) };
+  // A job whose node file is gone is outdated even when the text is the expected one: it cannot start.
+  const upToDate = command === expected && (storedNode === undefined || storedNode.exists);
+  return { exists: true, ...base, conflicts: await portFileConflicts(ctx, id), command, upToDate, registeredForm: form, ...(storedNode === undefined ? {} : { storedNode }) };
+}
+
+/** The first program of a stored command, unquoted (`"C:\x\node.exe" ...` or `PATH=... '/x/node' ...`). */
+function storedProgram(command: string): string | undefined {
+  return leadingQuoted(withoutEnvPrefixes(command))?.value;
 }
 
 /** The `command` string at the top of the answer or inside a `job` object. */

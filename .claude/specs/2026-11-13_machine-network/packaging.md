@@ -196,6 +196,20 @@ Jobs, modelled on queue + task + project:
 4. `verify-install` and `verify-update` (built, `project` scripts ported): isolated prefix, home, `MACHINE_CONFIG_DIR`, app-core folder, `autoUpdate: false`. Install: `--version`, `cli self-check`, `init`, daemon on free loopback ports, `status`, `stop`, app-module register (deferred). Update: previous version with its daemon running, update (post-update must stop the daemon), rollback, update again. NOT built: the Windows step that starts the daemon from the staged launcher and checks for EBUSY (needs orch); the daemon here runs through node, so a lock on `machine.cjs` is covered and the staged `machine.exe` is not (the check `_index.md` asks for before the first release stays open).
 5. No signing or provenance step (decision 38a). Recorded risk: the updater runs code from the registry with the user's rights on a machine holding an identity key (see threat model hard rules before touching it); mitigations available in the siblings' stack: none.
 
+### 3.9 Release 1 of the removal of the launchers (decision 126, 2026-12-01)
+
+Supersedes what 3.4, 3.6 and sections 9.2 to 9.4 say about the STAGED launcher for new registrations; the text above stays as the history of what releases before decision 126 did. Packages are unchanged in release 1 (platform packages still published and pinned by the wrapper); the staging code (`platformBinary.ts`, `bundleLink.ts`, the wrapper functions) stays in the tree, unused by `enable`, until release 2.
+
+| Item | Rule |
+|---|---|
+| Job form | `"<process.execPath>" "<bundle>" daemon [--config-dir "<dir>"]` on win32, darwin, linux (startup.md); on Unix preceded by `PATH='<dirname(node)>':"${PATH:-/usr/local/bin:/usr/bin:/bin}"` (children `#!/usr/bin/env node`). Renamed `node`; refusals for unsafe characters in startup.md |
+| Legacy forms | `registeredForm` returns `legacy-launcher` (also the Unix `LAUNCHER_BUNDLE_OVERRIDE` and `PATH` prefixes) and `legacy-launcher-wrapper` (wscript + `machine-daemon.vbs`). `status` says outdated, `disable` still owns them and removes the `<configDir>/bin` leftovers (stamp-named folders only, links unlinked first, a linked `bin` refused). A node form is recognised by shape plus a node-like name or this machine's `execPath`; anything else is `unknown` and refused by `disable` |
+| Migration | Done by `enable`, which `post-update` runs for every existing job. Automatic update: `ensure` WITHOUT `--restart-if-changed`, then the busy-aware restart (`restartForUpdate`) relaunches through the stored command. Manual: `--restart-if-changed`, and a legacy job warns first what the restart cuts. `<configDir>/bin` is removed only after `ensure` returned 0 (a running exe on Windows is `skipped`, retried at the next `enable`) |
+| Node path | Absolute `process.execPath` of the updater or of the shell that ran `enable`. `status` stats the stored path: missing -> `[warn]` with `machine startup enable`; every update re-registers it (changed path = changed command = `updated`) |
+| Self-check | Removed: `launcher-folder` and `platform-package` (a release lacking them must not be rolled back). Added: a warning (never a failure) when `<npm root -g>/@wadeck-app/machine-cli-<platform>` exists next to the main package: names the folder and `npm uninstall -g @wadeck-app/machine-cli-<platform>`; a folder that cannot be looked at is a warning with its cause. Pattern of queue `ec45b39` and task `de0284d`. Printed `[warn]`, kept by `--quiet`, `warn: true` in `--json` |
+| Rollback | `machine cli rollback` to a release before this one re-registers the launcher through the old post-update: the old platform package versions stay published for that reason |
+| Release 2 | Not done: delete the Go template, config, build script, `platformBinary.ts`, `bundleLink.ts`, wrapper code, the platform package generation, pin and publish scripts, `restore-exec-bits.sh`, the Go steps of the workflow and `optionalDependencies` of the wrapper; then the self-check leftover warning stays as the only trace |
+
 ## 4. Tests that can be written without publishing (TDD, P-7)
 
 | # | Test | Where |

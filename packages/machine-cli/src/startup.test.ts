@@ -21,8 +21,9 @@ afterEach(() => {
 });
 
 const WIN_BUNDLE: DaemonSource = { platform: 'win32', execPath: 'C:\\Program Files\\nodejs\\node.exe', scriptPath: 'C:\\tools\\my app\\machine.cjs' };
-const UNIX_BUNDLE: DaemonSource = { platform: 'linux', execPath: '/usr/bin/node', scriptPath: "/opt/it's here/machine.cjs" };
-const UNIX_COMMAND = "'/usr/bin/node' '/opt/it'\\''s here/machine.cjs' daemon";
+const UNIX_BUNDLE: DaemonSource = { platform: 'linux', execPath: '/usr/bin/node', scriptPath: '/opt/my here/machine.cjs' };
+// Unix: the directory of node in front of the PATH of the job (children `#!/usr/bin/env node`).
+const UNIX_COMMAND = `PATH='/usr/bin':"\${PATH:-/usr/local/bin:/usr/bin:/bin}" '/usr/bin/node' '/opt/my here/machine.cjs' daemon`;
 const expectedPortFile = () => join(configDir, 'daemon.port.json');
 const currentCommand = () => `${UNIX_COMMAND} --config-dir '${configDir}'`;
 const ensureArgs = (command: string) => ['ensure', 'startup', 'machine', '--command', command, '--restart-on-exit', '--timeout', '0', '--restart-if-changed', '--liveness-strategy', 'portFile', '--liveness-port-file', expectedPortFile(), '--json'];
@@ -31,10 +32,9 @@ const missingOrch = () => ({ file: join(root, 'no-such-orch') });
 const ownedJob = (id = 'machine', command = currentCommand()) => JSON.stringify({ id, command, liveness: { strategy: 'portFile', portFile: expectedPortFile() } });
 
 describe('quoteArg', () => {
-  it('uses double quotes on Windows and single quotes with the quote escape elsewhere', () => {
+  it('uses double quotes on Windows and single quotes elsewhere (a single quote is refused there, see startupNodeForm.test.ts)', () => {
     expect(quoteArg('C:\\path with space\\x', 'win32')).toBe('"C:\\path with space\\x"');
     expect(quoteArg('/path with space/x', 'linux')).toBe("'/path with space/x'");
-    expect(quoteArg("/it's/x", 'linux')).toBe("'/it'\\''s/x'");
   });
 
   it('refuses on Windows what cannot be quoted safely for cmd.exe, naming the character', () => {
@@ -286,7 +286,7 @@ describe('disableStartup', () => {
 });
 
 describe('startupStatus', () => {
-  const ctx = () => ({ configDir, orch: stub.orch, daemon: UNIX_BUNDLE, platform: 'linux' as const });
+  const ctx = () => ({ configDir, orch: stub.orch, daemon: UNIX_BUNDLE, platform: 'linux' as const, pathExists: () => true });
 
   it('exit 3 of orch show: the job does not exist', async () => {
     stub.script({ show: { code: 3, stderr: 'no such job' }, list: { stdout: '[]' } });

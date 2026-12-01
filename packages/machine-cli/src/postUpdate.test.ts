@@ -155,3 +155,133 @@ describe('post-update and the requests a restart would cut', () => {
     expect(t.calls).toContain('quit');
   });
 });
+
+describe('post-update migrating a job registered by an older release (launcher to node form)', () => {
+  type Restart = Awaited<ReturnType<NonNullable<PostUpdateDeps['daemon']['restartForUpdate']>>>;
+  function migrate(over: { form: string; automatic: boolean; activity?: { holds: number; running: number }; restart?: Restart }) {
+    const calls: string[] = [];
+    const lines: string[] = [];
+    const enableArgs: unknown[] = [];
+    const deps: PostUpdateDeps = {
+      newVersion: NEW,
+      automatic: over.automatic,
+      startup: {
+        status: async () => {
+          calls.push('status');
+          return { exists: true, registeredForm: over.form };
+        },
+        enable: async (opts) => {
+          calls.push('enable');
+          enableArgs.push(opts);
+          return { action: 'updated' };
+        },
+      },
+      daemon: {
+        version: async () => {
+          calls.push('version');
+          return OLD;
+        },
+        quit: async () => {
+          calls.push('quit');
+        },
+        activity: async () => {
+          calls.push('activity');
+          return over.activity ?? { holds: 0, running: 0 };
+        },
+        restartForUpdate: async (v) => {
+          calls.push(`restartForUpdate ${v}`);
+          return over.restart ?? { action: 'restart' };
+        },
+      },
+      say: (l) => lines.push(l),
+    };
+    return { deps, calls, lines, enableArgs };
+  }
+
+  it('automatic, legacy job: enable is asked NOT to restart the daemon, and the daemon is never cut here', async () => {
+    const t = migrate({ form: 'legacy-launcher', automatic: true });
+    await postUpdate(t.deps);
+    expect(t.enableArgs).toEqual([{ restartIfChanged: false }]);
+    expect(t.calls).not.toContain('quit');
+    expect(t.lines.join('\n')).toMatch(/migrated.*launcher.*node/);
+  });
+
+  it('automatic, legacy job, busy daemon: the restart is deferred by the daemon and nothing is cut', async () => {
+    const t = migrate({ form: 'legacy-launcher-wrapper', automatic: true, restart: { action: 'deferred', holds: 2, running: 0, capMinutes: 70 } });
+    expect(await postUpdate(t.deps)).toEqual({ startup: 'enabled', daemon: 'deferred' });
+    expect(t.enableArgs).toEqual([{ restartIfChanged: false }]);
+    expect(t.calls).toEqual(['status', 'enable', 'version', `restartForUpdate ${NEW}`]);
+  });
+
+  it('automatic, node job: enable does not restart either (the gate decides, decision 122)', async () => {
+    const t = migrate({ form: 'node', automatic: true });
+    await postUpdate(t.deps);
+    expect(t.enableArgs).toEqual([{ restartIfChanged: false }]);
+    expect(t.lines.join('\n')).not.toMatch(/migrated/);
+  });
+
+  it('manual, legacy job: a warning names what the migration restart cuts BEFORE enable restarts the daemon, enable keeps its restart', async () => {
+    const t = migrate({ form: 'legacy-launcher', automatic: false, activity: { holds: 2, running: 1 } });
+    await postUpdate(t.deps);
+    expect(t.calls.indexOf('activity')).toBeLessThan(t.calls.indexOf('enable'));
+    expect(t.enableArgs).toEqual([{ restartIfChanged: true }]);
+    expect(t.lines.join('\n')).toMatch(/\[warn\].*2 caller\(s\) waiting for approval.*1 running command\(s\)/s);
+    expect(t.lines.join('\n')).toMatch(/\[warn\].*migrat.*restart/s);
+  });
+
+  it('manual, node job: restarts as before, no migration warning', async () => {
+    const t = migrate({ form: 'node', automatic: false });
+    await postUpdate(t.deps);
+    expect(t.enableArgs).toEqual([{ restartIfChanged: true }]);
+    expect(t.lines.join('\n')).not.toMatch(/migrat/);
+  });
+});
+
+describe('post-update, manual, legacy job: nothing about the restart is left silent (review L7, M3)', () => {
+  function legacy(over: { version: () => Promise<string | undefined>; withActivity: boolean }) {
+    const calls: string[] = [];
+    const lines: string[] = [];
+    const deps: PostUpdateDeps = {
+      newVersion: NEW,
+      automatic: false,
+      startup: {
+        status: async () => ({ exists: true, registeredForm: 'legacy-launcher' }),
+        enable: async () => {
+          calls.push('enable');
+          return { action: 'updated' };
+        },
+      },
+      daemon: {
+        version: over.version,
+        quit: async () => {
+          calls.push('quit');
+        },
+        ...(over.withActivity ? { activity: async () => ({ holds: 0, running: 0 }) } : {}),
+      },
+      say: (l) => lines.push(l),
+    };
+    return { deps, calls, lines };
+  }
+
+  it('a daemon that cannot be queried is reported with its cause before enable, and enable still runs', async () => {
+    let n = 0;
+    const t = legacy({
+      version: async () => {
+        if (n++ === 0) throw new Error('ECONNREFUSED 127.0.0.1:5999');
+        return undefined;
+      },
+      withActivity: true,
+    });
+    await postUpdate(t.deps);
+    const text = t.lines.join('\n');
+    expect(text).toMatch(/\[warn\].*cannot ask the daemon.*ECONNREFUSED 127\.0\.0\.1:5999/s);
+    expect(text).toMatch(/restart/);
+    expect(t.calls[0]).toBe('enable');
+  });
+
+  it('a daemon whose activity cannot be asked (no way to ask in this build) is said, not silent', async () => {
+    const t = legacy({ version: async () => OLD, withActivity: false });
+    await postUpdate(t.deps);
+    expect(t.lines.join('\n')).toMatch(/\[warn\].*cannot tell whether the daemon.*holds requests/s);
+  });
+});

@@ -1,5 +1,5 @@
 import * as realFs from 'node:fs';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -191,6 +191,104 @@ describe('pruneStaged', () => {
 
   it('no bin folder: nothing to do', () => {
     expect(pruneStaged(configDir, '1')).toEqual({ removed: [], skipped: [] });
+  });
+});
+
+describe('pruneStaged hardening (review H1, L5, L6, M2, G2)', () => {
+  const stage = (stamp: string) => {
+    mkdirSync(join(configDir, 'bin', stamp), { recursive: true });
+    writeFileSync(join(configDir, 'bin', stamp, 'machine'), 'x');
+  };
+  /** A real directory link: a junction on Windows (no admin rights needed), a symlink elsewhere. */
+  const link = (target: string, path: string) => symlinkSync(target, path, process.platform === 'win32' ? 'junction' : 'dir');
+
+  it('a real junction (symlink elsewhere) inside a staged folder is unlinked FIRST, then the folder removed; the target keeps its files', () => {
+    const target = join(root, 'global_node_modules');
+    mkdirSync(target);
+    writeFileSync(join(target, 'keep.txt'), 'KEEP');
+    stage('1.0.0');
+    link(target, join(configDir, 'bin', '1.0.0', 'node_modules'));
+    const events: string[] = [];
+    const fs = {
+      ...realFs,
+      unlinkSync: ((p: string) => {
+        events.push(`unlink ${p}`);
+        realFs.unlinkSync(p);
+      }) as typeof realFs.unlinkSync,
+      rmSync: ((p: string, o: realFs.RmOptions) => {
+        events.push(`rm ${p}`);
+        realFs.rmSync(p, o);
+      }) as typeof realFs.rmSync,
+    };
+    expect(pruneStaged(configDir, 'other', fs)).toEqual({ removed: ['1.0.0'], skipped: [] });
+    expect(events).toEqual([`unlink ${join(configDir, 'bin', '1.0.0', 'node_modules')}`, `rm ${join(configDir, 'bin', '1.0.0')}`]);
+    expect(existsSync(join(configDir, 'bin', '1.0.0'))).toBe(false);
+    expect(readFileSync(join(target, 'keep.txt'), 'utf8')).toBe('KEEP');
+  });
+
+  it('a symlinked <configDir>/bin is never followed: nothing is removed, the problem is reported with the fix', () => {
+    const elsewhere = join(root, 'elsewhere');
+    mkdirSync(join(elsewhere, '1.0.0'), { recursive: true });
+    writeFileSync(join(elsewhere, '1.0.0', 'precious'), 'x');
+    link(elsewhere, join(configDir, 'bin'));
+    const r = pruneStaged(configDir, 'other');
+    expect(r.removed).toEqual([]);
+    expect(r.problem).toMatch(/link/);
+    expect(r.problem).toContain(join(configDir, 'bin'));
+    expect(r.problem).toMatch(/remove|delete/);
+    expect(existsSync(join(elsewhere, '1.0.0', 'precious'))).toBe(true);
+  });
+
+  it('only folders named like a staged stamp are removed: a user folder and a file in bin are left alone and reported as foreign', () => {
+    stage('2026.11.20-12-abcdef0');
+    mkdirSync(join(configDir, 'bin', 'my notes'), { recursive: true });
+    mkdirSync(join(configDir, 'bin', '.git'), { recursive: true });
+    writeFileSync(join(configDir, 'bin', 'readme.txt'), 'x');
+    const r = pruneStaged(configDir, '');
+    expect(r.removed).toEqual(['2026.11.20-12-abcdef0']);
+    expect(r.foreign?.slice().sort()).toEqual(['.git', 'my notes', 'readme.txt']);
+    expect(existsSync(join(configDir, 'bin', 'my notes'))).toBe(true);
+    expect(existsSync(join(configDir, 'bin', '.git'))).toBe(true);
+  });
+
+  it('a folder whose removal fails midway is skipped AND reported as partial (its files were already removed)', () => {
+    stage('1');
+    writeFileSync(join(configDir, 'bin', '1', 'machine-daemon.vbs'), 'y');
+    const fs = {
+      ...realFs,
+      rmSync: (() => {
+        realFs.rmSync(join(configDir, 'bin', '1', 'machine'));
+        throw new Error('EBUSY: resource busy');
+      }) as typeof realFs.rmSync,
+    };
+    const r = pruneStaged(configDir, '', fs);
+    expect(r).toEqual({ removed: [], skipped: ['1'], partial: ['1'] });
+    expect(readdirSync(join(configDir, 'bin', '1'))).toEqual(['machine-daemon.vbs']);
+  });
+
+  it('a folder that fails with nothing removed is skipped but NOT partial', () => {
+    stage('1');
+    const fs = {
+      ...realFs,
+      rmSync: (() => {
+        throw new Error('EBUSY');
+      }) as typeof realFs.rmSync,
+    };
+    expect(pruneStaged(configDir, '', fs)).toEqual({ removed: [], skipped: ['1'] });
+  });
+
+  it('a bin folder that cannot be read (not "absent") is reported, not silent', () => {
+    stage('1');
+    const fs = {
+      ...realFs,
+      readdirSync: (() => {
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      }) as unknown as typeof realFs.readdirSync,
+    };
+    const r = pruneStaged(configDir, '', fs);
+    expect(r.removed).toEqual([]);
+    expect(r.problem).toMatch(/EACCES/);
+    expect(r.problem).toContain(join(configDir, 'bin'));
   });
 });
 
