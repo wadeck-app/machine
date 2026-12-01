@@ -1,12 +1,11 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { accessSync, constants, existsSync, realpathSync, rmdirSync } from 'node:fs';
+import { accessSync, constants, existsSync, rmdirSync } from 'node:fs';
 import { delimiter, dirname, join, posix, resolve } from 'node:path';
 import { ConfigDir } from '@wadeck-app/shared-cli/ConfigDir';
 import { daemonPortFile, readDaemonState, type DaemonState } from './daemonPortFile.js';
-import { pruneStaged, type BinaryDeps, type PruneResult } from './platformBinary.js';
+import { pruneStaged, type FsLike, type PruneResult } from './legacyLauncher.js';
 
-// Registration of the daemon as an orch startup job (spec: startup.md, packaging.md, decision 126). Library only: no I/O besides
+// Registration of the daemon as an orch startup job (spec: startup.md, packaging.md, decisions 126 and 127). Library only: no I/O besides
 // running orch and removing the staged launchers of an older release.
 
 /** Id of the orch job. */
@@ -14,8 +13,6 @@ export const STARTUP_JOB_ID = 'machine';
 /** orch can start its daemon on a first call: give it time, but never hang forever. */
 const ORCH_TIMEOUT_MS = 60_000;
 const NOT_INSTALLED = 'orch is not installed: npm i -g @wadeck-app/orchestrator-cli';
-/** The bundle the Go launcher is built to find (ci/launcher.config.json, packaging.md section 3.3). */
-export const LAUNCHER_BUNDLE_SPEC = '@wadeck-app/machine-cli/machine.cjs';
 
 export class StartupError extends Error {}
 
@@ -50,15 +47,6 @@ export interface DaemonSource {
   execPath: string;
   /** Absolute path of the bundle run by node. */
   scriptPath?: string;
-  /** Only the tests of the text of the LEGACY launcher commands set it (code deleted by release 2): `enable` never builds a launcher command. */
-  launcher?: { exe: string; bundleOverride?: string; wrapper?: WrapperPlan };
-}
-
-/** The legacy Windows wrapper: wscript.exe (absolute), the staged script and its exact content (configuration folder included). */
-export interface WrapperPlan {
-  wscript: string;
-  vbs: string;
-  content: string;
 }
 
 export interface StartupContext {
@@ -78,7 +66,7 @@ export interface StartupContext {
   /** Tests: the node that runs `enable`. Default process.execPath. */
   execPath?: string;
   /** Tests: the fs that removes the staged launchers of an older release. */
-  binary?: Pick<BinaryDeps, 'fs'>;
+  binary?: { fs?: FsLike };
   /**
    * `enable` of a job registered by an older release restarts the running daemon at once (`orch ensure --restart-if-changed`). Called with the stored form
    * BEFORE that, only when the job is such a legacy one and `restartIfChanged` is not false: lets the caller tell what the restart cuts.
@@ -126,11 +114,6 @@ export function quoteArg(value: string, platform: NodeJS.Platform): string {
   return `'${value}'`;
 }
 
-/** First 12 hex digits of the sha256 of the wrapper script: the argument that ties the job command to the script content. */
-export function wrapperHash(content: string): string {
-  return createHash('sha256').update(content).digest('hex').slice(0, 12);
-}
-
 /** PATH of the job when orch gives it none (or an empty one): the standard system directories. */
 export const JOB_PATH_FALLBACK = '/usr/local/bin:/usr/bin:/bin';
 
@@ -139,7 +122,7 @@ function nodeDirOf(source: DaemonSource): string {
   return posix.dirname(source.execPath);
 }
 
-/** The shell string orch will run: the `"<node>" "<bundle>" daemon` node form (a legacy launcher form only when a test sets `source.launcher`). */
+/** The shell string orch will run: the `"<node>" "<bundle>" daemon` node form. */
 export function daemonCommand(source: DaemonSource, configDir?: string): string {
   const q = (v: string) => quoteArg(v, source.platform);
   if (source.scriptPath === undefined || !/\.(cjs|mjs|js)$/.test(source.scriptPath)) {
@@ -147,55 +130,14 @@ export function daemonCommand(source: DaemonSource, configDir?: string): string 
       `machine startup needs the single-file bundle, but it runs from ${source.scriptPath ?? 'no script'}: build the bundle with \`npm run bundle\` and run \`node dist/machine.cjs startup enable\``,
     );
   }
-  let command: string;
-  if (source.launcher) {
-    const { exe, bundleOverride, wrapper } = source.launcher;
-    if (source.platform !== 'win32') {
-      // orch passes the string to sh and does not support a quote inside a path of this form (orch-owner, packaging.md section 8).
-      for (const path of [exe, bundleOverride, configDir, nodeDirOf(source)]) {
-        if (path !== undefined && path.includes("'")) {
-          throw new StartupError(`the path ${path} contains a single quote, which orch cannot carry in the launcher command: move machine (or its configuration folder) to a path without it`);
-        }
-      }
-    }
-    if (bundleOverride !== undefined && source.platform === 'win32') {
-      // The wrapper script carries the override and the configuration folder; the job command only names the script.
-      // The script ignores its argument: the content hash changes the command when only the script changes (a moved bundle), so `orch --restart-if-changed` restarts the daemon.
-      if (wrapper !== undefined) return `${q(wrapper.wscript)} //B //Nologo ${q(wrapper.vbs)} ${wrapperHash(wrapper.content)}`;
-      throw new StartupError(
-        `the launcher cannot find the bundle ${bundleOverride} from its staged folder: it only looks under <folder of node>\\node_modules\\${LAUNCHER_BUNDLE_SPEC}, and the Windows job cannot carry LAUNCHER_BUNDLE_OVERRIDE through orch.cmd. Make the global modules of machine live next to node.exe (npm prefix = the folder of node.exe), run \`npm i -g @wadeck-app/machine-cli\` again, then \`machine startup enable\``,
-      );
-    }
-    // Unix only: the job runs under `sh -c` (orch supervisor), which expands the PATH part; the launcher starts node by name.
-    const pathPart = source.platform === 'win32' ? '' : `PATH=${q(nodeDirOf(source))}:"\${PATH:-${JOB_PATH_FALLBACK}}" `;
-    command = `${bundleOverride === undefined ? '' : `LAUNCHER_BUNDLE_OVERRIDE=${q(bundleOverride)} `}${pathPart}${q(exe)} daemon`;
-  } else {
-    // Unix: the directory of node goes in front of the PATH of the job (the shell of orch expands the PATH part), so what the daemon starts with
-    // `#!/usr/bin/env node` (orch, npm) finds the same node. Windows has no such part: the child inherits the PATH of the session.
-    if (source.platform !== 'win32' && !posix.isAbsolute(source.execPath)) {
-      throw new StartupError(`the node path ${source.execPath} is not absolute, so its folder cannot be put in front of the PATH of the job: run \`machine startup enable\` with the absolute path of node`);
-    }
-    const pathPart = source.platform === 'win32' ? '' : `PATH=${q(nodeDirOf(source))}:"\${PATH:-${JOB_PATH_FALLBACK}}" `;
-    command = `${pathPart}${q(source.execPath)} ${q(source.scriptPath)} daemon`;
+  // Unix: the directory of node goes in front of the PATH of the job (the shell of orch expands the PATH part), so what the daemon starts with
+  // `#!/usr/bin/env node` (orch, npm) finds the same node. Windows has no such part: the child inherits the PATH of the session.
+  if (source.platform !== 'win32' && !posix.isAbsolute(source.execPath)) {
+    throw new StartupError(`the node path ${source.execPath} is not absolute, so its folder cannot be put in front of the PATH of the job: run \`machine startup enable\` with the absolute path of node`);
   }
+  const pathPart = source.platform === 'win32' ? '' : `PATH=${q(nodeDirOf(source))}:"\${PATH:-${JOB_PATH_FALLBACK}}" `;
+  const command = `${pathPart}${q(source.execPath)} ${q(source.scriptPath)} daemon`;
   return configDir === undefined ? command : `${command} --config-dir ${q(configDir)}`;
-}
-
-/**
- * LAUNCHER_BUNDLE_OVERRIDE to hand the launcher, or undefined for none (port of orch launcher-bundle.ts). The launcher,
- * staged outside node_modules, finds the bundle by itself only at `<folder of node>/node_modules/<spec>`; any other bundle
- * (a checkout, a Windows global prefix in %APPDATA%, a Unix prefix with lib/) must be named.
- */
-export function launcherBundleOverride(opts: { bundle: string; spec: string; nodeDir: string | null; realpath?: (p: string) => string }): string | undefined {
-  if (opts.nodeDir === null) return opts.bundle;
-  const real = opts.realpath ?? realpathSync;
-  const found = join(opts.nodeDir, 'node_modules', ...opts.spec.split('/'));
-  try {
-    return real(found) === real(opts.bundle) ? undefined : opts.bundle;
-  } catch {
-    // The launcher's own lookup (a stat) fails the same way: it would not find the bundle, so it must be told.
-    return opts.bundle;
-  }
 }
 
 /** The environment prefixes machine writes: LAUNCHER_BUNDLE_OVERRIDE='<bundle>' (legacy) and PATH='<node dir>':"${PATH:-...}", in this order, each optional. */
@@ -219,7 +161,7 @@ const NODE_NAME = /^node(?:js)?(?:[-_.]?\d+(?:\.\d+)*)?(?:\.exe)?$/i;
 /**
  * Which form a stored command is. The node form is recognised by its SHAPE (`<program> <script .cjs/.mjs/.js> daemon [--config-dir <dir>]`, optional PATH part)
  * AND the program: a name node/nodejs/nodeNN(.exe), or exactly `thisNode` (the node that runs on this machine, whatever its name: a SEA, a renamed copy).
- * The legacy launcher is a program named machine(.exe) that takes `daemon` directly. Anything else is `unknown`, never guessed: `disable` refuses it.
+ * The legacy launcher (release 2 only recognises it, never writes it) is a program named machine(.exe) that takes `daemon` directly. Anything else is `unknown`, never guessed: `disable` refuses it.
  */
 export function registeredForm(command: string, thisNode?: string): RegisteredForm {
   const rest = withoutEnvPrefixes(command);
@@ -254,8 +196,7 @@ interface DaemonPlan {
 /** Always the node form: the running node (`process.execPath`, absolute) and the running bundle. No launcher is staged, no wrapper written. */
 function planDaemon(ctx: StartupContext): DaemonPlan {
   if (ctx.daemon) {
-    const { launcher: _legacy, ...source } = ctx.daemon;
-    return { source, form: 'node' };
+    return { source: ctx.daemon, form: 'node' };
   }
   const platform = ctx.platform ?? process.platform;
   const bundle = ctx.bundlePath ?? (process.argv[1] ? resolve(process.argv[1]) : undefined);

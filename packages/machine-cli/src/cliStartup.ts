@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 import { daemonControl } from './cliMeta.js';
 import { daemonPortFile } from './daemonPortFile.js';
-import type { PruneResult } from './platformBinary.js';
+import type { PruneResult } from './legacyLauncher.js';
 import { warnMigrationRestart } from './postUpdate.js';
 import { appVersion } from './version.js';
 import { EXIT, type CommandContext } from './cliTypes.js';

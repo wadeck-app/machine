@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runSelfCheck, type SelfCheckDeps } from './selfCheck.js';
 
-// `machine cli self-check`: run by node (never the launcher) from the NEW install, by the updater, before the update is accepted.
+// `machine cli self-check`: run by node from the NEW install, by the updater, before the update is accepted.
 // It must not read the identity or ask for a passphrase.
 
 const VERSION = '2026.11.14-592-bbbbbbbb';

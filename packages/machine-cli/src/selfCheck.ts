@@ -2,9 +2,10 @@ import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path';
 import { isReleaseVersion } from '@wadeck-app/shared-cli/ReleaseVersion';
 import { UPDATER_BUNDLE_NAME } from './updateScheduling.js';
-import { PLATFORM_TARGETS, platformPackageName } from './platformBinary.js';
+import { SUPPORTED_PLATFORMS } from './platforms.js';
+import { legacyPlatformPackageName } from './legacyLauncher.js';
 
-// `machine cli self-check` (packaging.md 3.4). Run by node (never the launcher) from the NEW install, by the updater, before the update is accepted:
+// `machine cli self-check` (packaging.md 3.4). Run by node from the NEW install, by the updater, before the update is accepted:
 // a failure makes shared-updater restore the previous version. No identity access and no passphrase: it must run unattended.
 
 export interface SelfCheckDeps {
@@ -68,8 +69,8 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<SelfCheckResult
   // global install) is not removed by an update of the main package: a warning with the command, never a failure, nothing deleted here.
   const scope = dirname(deps.packageRoot);
   const stat = deps.stat ?? statSync;
-  for (const key of Object.keys(PLATFORM_TARGETS)) {
-    const name = platformPackageName(key);
+  for (const key of SUPPORTED_PLATFORMS) {
+    const name = legacyPlatformPackageName(key);
     const folder = join(scope, name.slice(name.indexOf('/') + 1));
     try {
       stat(folder);

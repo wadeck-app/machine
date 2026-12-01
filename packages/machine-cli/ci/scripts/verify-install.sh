@@ -19,7 +19,7 @@ trap cleanup_daemon EXIT
 
 step "(a) npm install -g @wadeck-app/machine-cli@$VERSION"
 install_global "@wadeck-app/machine-cli@$VERSION"
-assert_platform_package_installed
+assert_no_platform_package_installed
 
 step "(b) machine --version prints exactly the version"
 ACTUAL="$(installed_version)"

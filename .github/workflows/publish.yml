@@ -1,6 +1,6 @@
 name: CI / Publish
 
-# Pull requests and pushes to main run the tests on three OS and build the four packages, which are smoke-tested packed on macOS and Linux.
+# Pull requests and pushes to main run the tests on three OS and build the package, which is smoke-tested packed on macOS and Linux.
 # A push to main, or a manual dispatch on main, then publishes exactly those packages (the artifact, never a rebuild) and checks the
 # published version installs and updates on three OS. Every push to main publishes an edge build, a dispatch can set a stable version.
 # The version comes from compute-version, not from a tag.
@@ -54,21 +54,10 @@ jobs:
                   scope: '@wadeck-app'
                   cache: npm
 
-            # The launcher tests (src/launcherGo.test.ts) build the Go launcher. Same patch as the build-packages job.
-            - uses: actions/setup-go@v5
-              with:
-                  go-version: '1.26.8'
-
             - name: Install dependencies
               run: npm ci --prefer-offline
               env:
                   NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-            # The launcher tests run Go with GOPROXY=off (offline by design): fetch the modules of the SDK launcher once, here.
-            # The Windows job failed with "module lookup disabled by GOPROXY=off" for golang.org/x/sys on a fresh runner.
-            - name: Download Go modules of the launcher
-              run: go mod download
-              working-directory: node_modules/@wadeck-app/singleton-daemon-kit/go-launcher
 
             - name: Typecheck
               run: npm run typecheck
@@ -83,7 +72,7 @@ jobs:
               if: failure()
               run: node packages/machine-cli/ci/scripts/annotate-failure.mjs "tests (${{ matrix.os }})" "${{ runner.temp }}/tests.log"
 
-    # Builds the four packages once. Publish uploads these very files (the artifact), after packed-smoke tested them, so what is tested is
+    # Builds the package once. Publish uploads these very files (the artifact), after packed-smoke tested them, so what is tested is
     # what is published and the version cannot differ between the jobs. Runs on pull requests too: a broken package is found before the merge.
     build-packages:
         runs-on: ubuntu-latest
@@ -106,12 +95,6 @@ jobs:
                   scope: '@wadeck-app'
                   cache: npm
 
-            # Patch-pinned: a new Go patch changes every launcher hash, which republishes the three platform packages
-            # (hash-reuse) and moves the exact pin a rollback needs. Bump it on purpose, together with the matrix job.
-            - uses: actions/setup-go@v5
-              with:
-                  go-version: '1.26.8'
-
             - name: Install dependencies
               run: npm ci --prefer-offline
               env:
@@ -123,31 +106,6 @@ jobs:
               with:
                   version-input: ${{ github.event.inputs.version || '' }}
                   breaking-input: ${{ github.event.inputs.breaking || 'false' }}
-
-            # The launcher kit's build.sh embeds the Windows PE metadata with goversioninfo; with LAUNCHER_REQUIRE_PE_METADATA=1 a
-            # missing tool fails the build instead of warning. No sibling workflow installs it.
-            # Pinned to v1.7.0, the version of the binary on the development machine (go version -m).
-            - name: Install goversioninfo
-              run: |
-                  go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0
-                  echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-            - name: Build Go launchers
-              run: bash packages/machine-cli/ci/scripts/build-launcher.sh
-              env:
-                  LAUNCHER_REQUIRE_PE_METADATA: '1'
-
-            # go build sets the exec bit on Linux; make it explicit and check it, so a step that dropped it fails here and not on a Mac.
-            - name: Set and check the exec bit of the Unix launchers
-              run: |
-                  fail=0
-                  for f in packages/machine-cli/dist-launcher/darwin-arm64/machine packages/machine-cli/dist-launcher/linux-x64/machine; do
-                    test -f "$f" || { echo "[fail] $f not built" >&2; fail=1; continue; }
-                    chmod +x "$f"
-                    test -x "$f" || { echo "[fail] $f has no exec bit" >&2; fail=1; }
-                  done
-                  test -f packages/machine-cli/dist-launcher/win32-x64/machine.exe || { echo "[fail] machine.exe not built" >&2; fail=1; }
-                  test "$fail" = 0
 
             # BUNDLE_VERSION is inlined in the bundles (the updater refuses a non-CalVer build) and stamped in the app-module manifest.
             - name: Bundle (machine.cjs, machine-updater.cjs, app-module)
@@ -166,21 +124,20 @@ jobs:
                     exit 1
                   fi
 
-            # Strict by default: a missing launcher, machine-updater.cjs or app-module/ is an error.
-            - name: Generate the packages
-              run: node packages/machine-cli/ci/scripts/generate-platform-packages.mjs --out "$PKG_OUT" --version "${{ steps.version.outputs.version }}"
+            # Strict by default: a missing machine-updater.cjs or app-module/ is an error.
+            - name: Generate the package
+              run: node packages/machine-cli/ci/scripts/generate-dist-package.mjs --out "$PKG_OUT" --version "${{ steps.version.outputs.version }}"
 
             - name: Upload artifacts
               uses: actions/upload-artifact@v4
               with:
-                  name: machine-cli-packages
+                  name: machine-cli-package
                   path: dist-packages
                   retention-days: 1
 
-    # Real macOS and Linux verification of the PACKED packages (nothing published, throwaway npm prefix, config folder and home): `machine --version`,
-    # `machine --help` and `machine cli self-check` from the installed tarballs of the wrapper and of the platform package of the runner,
-    # with and without the platform package.
-    # Gates publish on a REAL failure only: a packed CLI that fails on an Apple silicon or Linux runner must not ship (the 0644 binary
+    # Real macOS and Linux verification of the PACKED package (nothing published, throwaway npm prefix, config folder and home): `machine --version`,
+    # `machine --help` and `machine cli self-check` from the installed tarball, which must bring no other package.
+    # Gates publish on a REAL failure only: a packed CLI that fails on an Apple silicon or Linux runner must not ship (the 0644 shim
     # incident of task). A smoke job that never got a runner ends `cancelled` after 15 minutes (seen on macos-latest in task, after one green
     # run): that must not block the publish, so publish runs unless the smoke result is `failure`.
     # Apple silicon only: macos-latest is arm64. Windows is not smoked packed: verify-install covers it from the registry, after the publish.
@@ -203,14 +160,15 @@ jobs:
             - name: Download artifacts
               uses: actions/download-artifact@v4
               with:
-                  name: machine-cli-packages
+                  name: machine-cli-package
                   path: dist-packages
 
-            - name: Restore exec bits lost by the artifact transfer
-              run: bash packages/machine-cli/ci/scripts/restore-exec-bits.sh dist-packages machine win32-x64,darwin-arm64,linux-x64
+            # upload/download-artifact drop file modes: the shim (the `machine` bin) must be executable again before it is packed.
+            - name: Make the shim executable again (lost by the artifact transfer)
+              run: chmod +x dist-packages/machine-cli-dist/bin/machine.js
 
             - name: Smoke test the packed CLI
-              run: bash packages/machine-cli/ci/scripts/smoke-packed.sh dist-packages machine "${{ needs.build-packages.outputs.version }}" win32-x64,darwin-arm64,linux-x64
+              run: bash packages/machine-cli/ci/scripts/smoke-packed.sh dist-packages machine "${{ needs.build-packages.outputs.version }}"
 
     publish:
         needs: [build-and-test, build-packages, packed-smoke]
@@ -220,8 +178,6 @@ jobs:
         runs-on: ubuntu-latest
         # TODO(user): the duration of this job is not measured yet; adjust after the first runs.
         timeout-minutes: 15
-        # TODO(user): GitHub Packages access for the four new package names (@wadeck-app/machine-cli and its three platform packages)
-        # is unproven for this repo: the first run decides (packaging.md section 5, 9.10).
         permissions:
             contents: read
             packages: write
@@ -240,46 +196,34 @@ jobs:
             - name: Download artifacts
               uses: actions/download-artifact@v4
               with:
-                  name: machine-cli-packages
+                  name: machine-cli-package
                   path: dist-packages
 
-            # upload/download-artifact drop file modes: without this the published launcher is 0644 (EACCES on macOS).
-            - name: Restore exec bits lost by the artifact transfer
-              run: bash packages/machine-cli/ci/scripts/restore-exec-bits.sh dist-packages machine win32-x64,darwin-arm64,linux-x64
+            # upload/download-artifact drop file modes: without this the published shim is 0644 (EACCES on macOS and Linux).
+            - name: Make the shim executable again (lost by the artifact transfer)
+              run: chmod +x dist-packages/machine-cli-dist/bin/machine.js
 
-            # Nothing is published here: file list of the four packages, then the exec bit INSIDE the tarballs
-            # (a launcher or shim packed as 0644 gives EACCES on macOS and Linux). The last gate before the registry.
-            - name: Tarballs (file lists and exec bits)
+            # Nothing is published here: file list of the package, then the exec bit INSIDE the tarball
+            # (a shim packed as 0644 gives EACCES on macOS and Linux). The last gate before the registry.
+            - name: Tarball (file list and exec bit)
               run: |
                   out="$(mktemp -d)"
-                  for d in dist-packages/*/; do
-                    echo "--- $(basename "$d")"
-                    (cd "$d" && npm pack --dry-run)
-                  done
-                  for d in machine-cli-dist machine-cli-darwin-arm64 machine-cli-linux-x64; do
-                    (cd "dist-packages/$d" && npm pack --silent --pack-destination "$out" >/dev/null)
-                  done
+                  (cd dist-packages/machine-cli-dist && npm pack --dry-run)
+                  (cd dist-packages/machine-cli-dist && npm pack --silent --pack-destination "$out" >/dev/null)
                   fail=0
                   count=0
                   for t in "$out"/*.tgz; do
-                    for line in $(tar -tvzf "$t" | grep -E 'package/(machine|bin/machine\.js)$' | awk '{print $1 "@" $NF}'); do
+                    for line in $(tar -tvzf "$t" | grep -E 'package/bin/machine\.js$' | awk '{print $1 "@" $NF}'); do
                       count=$((count + 1))
                       mode="${line%%@*}"
                       case "$mode" in *x*x*x*) echo "ok   $mode ${line#*@} ($(basename "$t"))" ;; *) echo "FAIL $mode ${line#*@} ($(basename "$t")): no exec bit" >&2; fail=1 ;; esac
                     done
                   done
-                  # 3 executables expected: machine (darwin), machine (linux), bin/machine.js (wrapper)
-                  test "$count" = 3 || { echo "[fail] expected 3 executables in the tarballs, found $count" >&2; fail=1; }
+                  # 1 executable expected: bin/machine.js
+                  test "$count" = 1 || { echo "[fail] expected 1 executable in the tarball, found $count" >&2; fail=1; }
                   test "$fail" = 0
 
-            # Reads the registry, publishes the three platform packages only when the launcher bytes changed (else checks all three
-            # are already published), then pins the exact versions into the wrapper. It does not publish the wrapper.
-            - name: Publish platform packages (hash-reuse) and pin the wrapper
-              run: node packages/machine-cli/ci/scripts/publish-platform-packages.mjs --dir dist-packages --build-version "${{ needs.build-packages.outputs.version }}" --dist-tag "${{ needs.build-packages.outputs.dist_tag }}" --publish
-              env:
-                  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-            - name: Publish the wrapper
+            - name: Publish the package
               working-directory: dist-packages/machine-cli-dist
               run: npm publish --tag ${{ needs.build-packages.outputs.dist_tag }}
               env:

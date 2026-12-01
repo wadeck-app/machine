@@ -49,56 +49,18 @@ describe('daemonCommand', () => {
     expect(daemonCommand(UNIX_BUNDLE)).toBe(UNIX_COMMAND);
   });
 
-  const WIN_LAUNCHER: DaemonSource = { platform: 'win32', execPath: 'C:\\node.exe', scriptPath: 'C:\\nm\\machine.cjs', launcher: { exe: 'C:\\my cfg\\bin\\1.0.0\\machine.exe' } };
-  const UNIX_PATH_PART = `PATH='/usr/bin':"\${PATH:-/usr/local/bin:/usr/bin:/bin}"`;
-  const UNIX_LAUNCHER: DaemonSource = { platform: 'linux', execPath: '/usr/bin/node', scriptPath: '/opt/lib/machine.cjs', launcher: { exe: '/home/u/.config/machine/bin/1.0.0/machine', bundleOverride: '/opt/lib/machine.cjs' } };
-
-  it('staged launcher on Windows: "<staged exe>" daemon, no override when the launcher finds the bundle by itself', () => {
-    expect(daemonCommand(WIN_LAUNCHER)).toBe('"C:\\my cfg\\bin\\1.0.0\\machine.exe" daemon');
-    expect(daemonCommand(WIN_LAUNCHER, 'D:\\cfg dir')).toBe('"C:\\my cfg\\bin\\1.0.0\\machine.exe" daemon --config-dir "D:\\cfg dir"');
+  it('the PATH part names the directory of the node that runs enable (an nvm folder), keeps the PATH of the job, and a single quote in a path is refused on Unix with the fix', () => {
+    const nvm: DaemonSource = { ...UNIX_BUNDLE, execPath: '/home/u/.nvm/versions/node/v24.22.2/bin/node' };
+    expect(daemonCommand(nvm)).toBe(`PATH='/home/u/.nvm/versions/node/v24.22.2/bin':"\${PATH:-/usr/local/bin:/usr/bin:/bin}" '/home/u/.nvm/versions/node/v24.22.2/bin/node' '/opt/my here/machine.cjs' daemon`);
+    expect(() => daemonCommand({ ...UNIX_BUNDLE, execPath: "/home/u/it's here/bin/node" })).toThrow(/single quote/);
+    expect(() => daemonCommand({ ...UNIX_BUNDLE, scriptPath: "/o'k/machine.cjs" })).toThrow(/o'k.*single quote.*move/s);
+    expect(() => daemonCommand(UNIX_BUNDLE, "/it's/cfg")).toThrow(/single quote/);
   });
 
-  it('staged launcher on Unix: LAUNCHER_BUNDLE_OVERRIDE=<bundle> and the directory of node in front of the PATH of the job, then the quoted exe', () => {
-    expect(daemonCommand(UNIX_LAUNCHER)).toBe(`LAUNCHER_BUNDLE_OVERRIDE='/opt/lib/machine.cjs' ${UNIX_PATH_PART} '/home/u/.config/machine/bin/1.0.0/machine' daemon`);
-    expect(daemonCommand(UNIX_LAUNCHER, '/data/my cfg')).toBe(`LAUNCHER_BUNDLE_OVERRIDE='/opt/lib/machine.cjs' ${UNIX_PATH_PART} '/home/u/.config/machine/bin/1.0.0/machine' daemon --config-dir '/data/my cfg'`);
-  });
-
-  it('staged launcher on Unix without override: the PATH part and the quoted exe', () => {
-    const source: DaemonSource = { ...UNIX_LAUNCHER, launcher: { exe: '/a b/machine' } };
-    expect(daemonCommand(source)).toBe(`${UNIX_PATH_PART} '/a b/machine' daemon`);
-  });
-
-  it('the PATH part names the directory of the node that runs enable (an nvm folder with a space and a quote is quoted), and keeps the PATH of the job, or the system directories when it is empty', () => {
-    const nvm: DaemonSource = { ...UNIX_LAUNCHER, execPath: "/home/u/.nvm/versions/node/v24.22.2/bin/node", launcher: { exe: '/x/machine' } };
-    expect(daemonCommand(nvm)).toBe(`PATH='/home/u/.nvm/versions/node/v24.22.2/bin':"\${PATH:-/usr/local/bin:/usr/bin:/bin}" '/x/machine' daemon`);
-    const odd: DaemonSource = { ...nvm, execPath: "/home/u/it's here/bin/node" };
-    expect(() => daemonCommand(odd)).toThrow(/single quote/);
-  });
-
-  it('the Windows launcher forms carry no PATH part (the wscript wrapper and cmd.exe inherit the PATH of the session, see startup.md)', () => {
-    expect(daemonCommand(WIN_LAUNCHER)).not.toContain('PATH');
-  });
-
-  it('a single quote in a path of the launcher form is refused on Unix, naming the path and the fix', () => {
-    const inBundle: DaemonSource = { ...UNIX_LAUNCHER, launcher: { exe: '/x/machine', bundleOverride: "/o'k/machine.cjs" } };
-    expect(() => daemonCommand(inBundle)).toThrow(/o'k.*single quote.*move/s);
-    const inExe: DaemonSource = { ...UNIX_LAUNCHER, launcher: { exe: "/it's/machine" } };
-    expect(() => daemonCommand(inExe)).toThrow(/single quote/);
-    expect(() => daemonCommand(UNIX_LAUNCHER, "/it's/cfg")).toThrow(/single quote/);
-  });
-
-  it('a double quote or percent in a path of the launcher form is refused on Windows', () => {
-    expect(() => daemonCommand({ ...WIN_LAUNCHER, launcher: { exe: 'C:\\a"b\\machine.exe' } })).toThrow(/"/);
-    expect(() => daemonCommand({ ...WIN_LAUNCHER, launcher: { exe: 'C:\\%X%\\machine.exe' } })).toThrow(/%/);
-  });
-
-  it('Windows needs the override (node is not where the global modules are) but orch cannot carry it: refused with the fix', () => {
-    const source: DaemonSource = { ...WIN_LAUNCHER, launcher: { exe: 'C:\\cfg\\bin\\1\\machine.exe', bundleOverride: 'C:\\nm\\machine.cjs' } };
-    expect(() => daemonCommand(source)).toThrow(/cannot find the bundle.*LAUNCHER_BUNDLE_OVERRIDE.*npm/s);
-  });
-
-  it('the launcher form with a script that is not a bundle is refused like the node form', () => {
-    expect(() => daemonCommand({ ...UNIX_LAUNCHER, scriptPath: '/repo/src/bin.ts' })).toThrow(/npm run bundle/);
+  it('the Windows form carries no PATH part (cmd.exe inherits the PATH of the session, see startup.md) and refuses a double quote or a percent in a path', () => {
+    expect(daemonCommand(WIN_BUNDLE)).not.toContain('PATH');
+    expect(() => daemonCommand({ ...WIN_BUNDLE, scriptPath: 'C:\\a"b\\machine.cjs' })).toThrow(/"/);
+    expect(() => daemonCommand({ ...WIN_BUNDLE, scriptPath: 'C:\\%X%\\machine.cjs' })).toThrow(/%/);
   });
 
   it('adds --config-dir when a configuration directory other than the default is in use', () => {

@@ -2,7 +2,7 @@
 
 **Version:** v0.7 (2026-11-20). Implements decisions 51 to 62, 66 and 67. The flows were run against the real relay by `npm run test:relay` (see ux-audit-2026-11-15.md).
 
-The user-facing guide (install, quick start, allow, run, Wake-on-LAN, troubleshooting) is the root `README.md`; it is also the npm package page of `@wadeck-app/machine-cli` (copied into the wrapper by `generate-platform-packages`).
+The user-facing guide (install, quick start, allow, run, Wake-on-LAN, troubleshooting) is the root `README.md`; it is also the npm package page of `@wadeck-app/machine-cli` (copied into the package by `generate-dist-package`).
 
 ## Commands per case
 

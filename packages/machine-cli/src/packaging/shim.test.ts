@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { PLATFORM_TARGETS, platformKey } from '../platformBinary.ts';
+import { SUPPORTED_PLATFORMS, platformKey } from '../platforms.ts';
 
 interface ShimDeps {
   platform: string;
@@ -35,8 +35,8 @@ function deps(over: Partial<ShimDeps> = {}): { d: ShimDeps; err: string[]; calls
 }
 
 describe('shim', () => {
-  it('supports exactly the platform table', () => {
-    expect([...shim.SUPPORTED].sort()).toEqual(Object.keys(PLATFORM_TARGETS).sort());
+  it('supports exactly the list of platforms', () => {
+    expect([...shim.SUPPORTED].sort()).toEqual([...SUPPORTED_PLATFORMS].sort());
     for (const [p, a] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64'], ['darwin', 'x64'], ['linux', 'arm64']] as const) {
       expect(shim.platformKey(p, a)).toBe(platformKey(p, a));
     }

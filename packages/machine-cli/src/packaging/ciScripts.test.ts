@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -163,13 +163,18 @@ describe('verify-lib.sh', () => {
     expect(failed.stderr).toContain("the version: expected '1', got '2'");
   });
 
-  it('assert_platform_package_installed passes when npm lists a machine platform package and fails loudly when none was installed', () => {
-    const present = bash('npm() { echo /g/node_modules/@wadeck-app/machine-cli; echo /g/node_modules/@wadeck-app/machine-cli-linux-x64; }; export -f npm; assert_platform_package_installed');
-    expect(present.status, present.stderr).toBe(0);
-    const absent = bash('npm() { echo /g/node_modules/@wadeck-app/machine-cli; }; export -f npm; assert_platform_package_installed');
-    expect(absent.status).not.toBe(0);
-    expect(absent.stderr).toContain('no platform package');
-    expect(absent.stderr).toContain('optionalDependencies');
+  it('assert_no_platform_package_installed passes on a single package install and fails loudly, naming the package, when the CLI pulled in a platform package', () => {
+    const absent = bash('npm() { echo /g/node_modules/@wadeck-app/machine-cli; }; export -f npm; assert_no_platform_package_installed');
+    expect(absent.status, absent.stderr).toBe(0);
+    const present = bash('npm() { echo /g/node_modules/@wadeck-app/machine-cli; echo /g/node_modules/@wadeck-app/machine-cli-linux-x64; }; export -f npm; assert_no_platform_package_installed');
+    expect(present.status).not.toBe(0);
+    expect(present.stderr).toContain('machine-cli-linux-x64');
+    expect(present.stderr).toContain('optionalDependencies');
+  });
+
+  it('the old platform package assertion is gone', () => {
+    expect(readFileSync(join(scripts, 'verify-lib.sh'), 'utf8')).not.toContain('assert_platform_package_installed');
+    expect(readFileSync(join(scripts, 'verify-install.sh'), 'utf8')).not.toContain('assert_platform_package_installed');
   });
 
   it('the scripts have a header saying how to run them locally', () => {
@@ -188,67 +193,46 @@ describe('verify-lib.sh', () => {
   });
 });
 
-describe('restore-exec-bits.sh', () => {
-  const run = (...args: string[]) => spawnSync(bashCommand(), [posix(join(scripts, 'restore-exec-bits.sh')), ...args], { encoding: 'utf8' });
-
-  function tree(): string {
-    const dir = join(work, 'packages');
-    mkdirSync(join(dir, 'machine-cli-dist', 'bin'), { recursive: true });
-    writeFileSync(join(dir, 'machine-cli-dist', 'bin', 'machine.js'), '#!/usr/bin/env node\n');
-    for (const p of ['darwin-arm64', 'linux-x64']) {
-      mkdirSync(join(dir, `machine-cli-${p}`), { recursive: true });
-      writeFileSync(join(dir, `machine-cli-${p}`, 'machine'), 'x');
-      chmodSync(join(dir, `machine-cli-${p}`, 'machine'), 0o644);
-    }
-    mkdirSync(join(dir, 'machine-cli-win32-x64'), { recursive: true });
-    writeFileSync(join(dir, 'machine-cli-win32-x64', 'machine.exe'), 'x');
-    return dir;
-  }
-
-  it('restores the exec bit of the shim and the Unix launchers, skips the win32 one', () => {
-    const dir = tree();
-    const r = run(posix(dir), 'machine', 'win32-x64,darwin-arm64,linux-x64');
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain('machine-cli-linux-x64/machine');
-    expect(r.stdout).not.toContain('machine.exe');
-    if (process.platform !== 'win32') {
-      for (const f of ['machine-cli-dist/bin/machine.js', 'machine-cli-darwin-arm64/machine', 'machine-cli-linux-x64/machine']) expect(statSync(join(dir, f)).mode & 0o111, f).toBe(0o111);
-    }
-  });
-
-  it('fails loudly, naming the file, when the artifact is incomplete', () => {
-    const dir = tree();
-    rmSync(join(dir, 'machine-cli-linux-x64', 'machine'));
-    const r = run(posix(dir), 'machine', 'win32-x64,darwin-arm64,linux-x64');
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain('machine-cli-linux-x64/machine is missing');
-  });
-
-  it('prints the usage without arguments', () => {
-    const r = run();
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain('usage: restore-exec-bits.sh');
-  });
-});
-
 describe('smoke-packed.sh', () => {
   const run = (...args: string[]) => spawnSync(bashCommand(), [posix(join(scripts, 'smoke-packed.sh')), ...args], { encoding: 'utf8' });
 
   it('prints the usage without arguments', () => {
     const r = run();
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain('usage: smoke-packed.sh');
+    expect(r.stderr).toContain('usage: smoke-packed.sh <packages dir> <cli> <expected version>');
   });
 
-  it('refuses a host whose platform is not in the list, naming both', () => {
-    const r = run(posix(work), 'machine', '2026.11.14-003-cafebabe', 'freebsd-x64');
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain('is not in PLATFORMS');
-  });
-
-  it('fails loudly, naming the folder, when a packed package is missing', () => {
-    const r = run(posix(work), 'machine', '2026.11.14-003-cafebabe', 'win32-x64,darwin-arm64,linux-x64');
+  it('fails loudly, naming the folder, when the packed package is missing', () => {
+    const r = run(posix(work), 'machine', '2026.11.14-003-cafebabe');
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/machine-cli-dist is missing/);
+  });
+
+  it('has nothing of the Go launcher and asserts the leftover platform package WARNING of the self-check', () => {
+    expect(readFileSync(join(scripts, 'smoke-packed.sh'), 'utf8')).not.toMatch(/launcher|exec-bits|--omit=optional/i);
+    // The release 1 self-check: a leftover platform package is a warning, a clean install says nothing about it.
+    expect(readFileSync(join(scripts, 'smoke-packed.sh'), 'utf8')).toContain('[warn] leftover-platform-package');
+  });
+});
+
+// Release 2 of the removal of the Go launchers (decision 127): the pipeline builds, tests and publishes ONE package. The workflow cannot run locally, so what a
+// test can do is read it: nothing Go, nothing platform package, no exec-bit restoration of a binary.
+describe('the publish workflow and the ci folder carry nothing of the Go launcher', () => {
+  const repo = resolve(import.meta.dirname, '..', '..', '..', '..');
+  const workflow = readFileSync(join(repo, '.github', 'workflows', 'publish.yml'), 'utf8');
+
+  it.each([/setup-go/, /go mod download/, /goversioninfo/, /build-launcher/, /launcher/i, /platform-packages/, /restore-exec-bits/, /pin-platform/, /win32-x64/, /hash-reuse/])('publish.yml does not mention %s', (pattern) => {
+    expect(workflow).not.toMatch(pattern);
+  });
+
+  it('publish.yml generates and publishes the single package with the scripts that exist', () => {
+    expect(workflow).toContain('generate-dist-package.mjs');
+    const used = [...workflow.matchAll(/packages\/machine-cli\/ci\/scripts\/([\w.-]+)/g)].map((m) => m[1]!);
+    expect(used.length).toBeGreaterThan(0);
+    for (const script of used) expect(existsSync(join(scripts, script)), script).toBe(true);
+  });
+
+  it.each(['launcher.config.json', 'launcher-main.go.tmpl', 'launcher-main_test.go', join('scripts', 'build-launcher.sh'), join('scripts', 'generate-platform-packages.mjs'), join('scripts', 'pin-platform-versions.mjs'), join('scripts', 'publish-platform-packages.mjs'), join('scripts', 'restore-exec-bits.sh')])('ci/%s is deleted', (file) => {
+    expect(existsSync(join(scripts, '..', file)), file).toBe(false);
   });
 });

@@ -2,6 +2,8 @@
 
 **Version:** v0.1 (2026-11-14). Design only, nothing implemented. Applies decisions 38, 38a, 38b, 38c, 39 (`_index.md`) and `startup.md`; reopens none. Paths are relative to `C:/Workspace_Tooling/` unless prefixed `machine/`.
 
+Since decisions 126 and 127 (2026-12-01) no native launcher and no platform package exist: sections 1.1, 1.6, 3.1 to 3.8 and 9.2 to 9.4 keep the history of the releases before them, 3.9 and 3.10 are current.
+
 Legend: **[V]** = read by me, file:line given. **[U]** = unverified (agent or owner report, or not read). The `flow` repo is not on disk: nothing about flow is verified here.
 
 ## 1. Facts about the siblings
@@ -198,7 +200,7 @@ Jobs, modelled on queue + task + project:
 
 ### 3.9 Release 1 of the removal of the launchers (decision 126, 2026-12-01)
 
-Supersedes what 3.4, 3.6 and sections 9.2 to 9.4 say about the STAGED launcher for new registrations; the text above stays as the history of what releases before decision 126 did. Packages are unchanged in release 1 (platform packages still published and pinned by the wrapper); the staging code (`platformBinary.ts`, `bundleLink.ts`, the wrapper functions) stays in the tree, unused by `enable`, until release 2.
+Supersedes what 3.4, 3.6 and sections 9.2 to 9.4 say about the STAGED launcher for new registrations; the text above stays as the history of what releases before decision 126 did. Packages were unchanged in release 1 (platform packages still published and pinned by the wrapper); the staging code stayed in the tree, unused by `enable`, until release 2 (3.10).
 
 | Item | Rule |
 |---|---|
@@ -208,7 +210,23 @@ Supersedes what 3.4, 3.6 and sections 9.2 to 9.4 say about the STAGED launcher f
 | Node path | Absolute `process.execPath` of the updater or of the shell that ran `enable`. `status` stats the stored path: missing -> `[warn]` with `machine startup enable`; every update re-registers it (changed path = changed command = `updated`) |
 | Self-check | Removed: `launcher-folder` and `platform-package` (a release lacking them must not be rolled back). Added: a warning (never a failure) when `<npm root -g>/@wadeck-app/machine-cli-<platform>` exists next to the main package: names the folder and `npm uninstall -g @wadeck-app/machine-cli-<platform>`; a folder that cannot be looked at is a warning with its cause. Pattern of queue `ec45b39` and task `de0284d`. Printed `[warn]`, kept by `--quiet`, `warn: true` in `--json` |
 | Rollback | `machine cli rollback` to a release before this one re-registers the launcher through the old post-update: the old platform package versions stay published for that reason |
-| Release 2 | Not done: delete the Go template, config, build script, `platformBinary.ts`, `bundleLink.ts`, wrapper code, the platform package generation, pin and publish scripts, `restore-exec-bits.sh`, the Go steps of the workflow and `optionalDependencies` of the wrapper; then the self-check leftover warning stays as the only trace |
+| Release 2 | Done: 3.10 |
+
+### 3.10 Release 2 of the removal of the launchers (decision 127, 2026-12-01)
+
+One published package, `@wadeck-app/machine-cli`: `bin/machine.js` (shim), `machine.cjs`, `machine-updater.cjs`, `app-module/`, `README.md`, no `optionalDependencies`. Supersedes 3.1 to 3.8.
+
+| Item | Rule |
+|---|---|
+| Generation | `ci/scripts/generate-dist-package.mjs --out <dir> --version <CalVer> [--bundle-dir <dir>] [--no-strict]` (library: `packaging/distPackage.ts`) writes `<dir>/machine-cli-dist`. Strict by default: a missing updater or app-module is an error |
+| Platform gate | `SUPPORTED_PLATFORMS` in `src/platforms.ts` (decision 39); the shim copy is checked equal by `packaging/shim.test.ts`. No package behind it |
+| Kept for machines that still hold a legacy job or folders | `legacyLauncher.ts` (pruning of `<configDir>/bin`: stamp-named real folders only, links unlinked first, a linked `bin` refused), `startup.ts` (`registeredForm` recognises `legacy-launcher` and `legacy-launcher-wrapper`, `disable` owns them, `enable` migrates them, post-update migrates without restarting an automatic update). Nothing builds, stages or runs a launcher |
+| Self-check | Only the WARNING about a top-level `@wadeck-app/machine-cli-<platform>` next to the main package |
+| Workflow | Removed: `setup-go` (x2), `go mod download`, `goversioninfo`, the launcher build, the exec-bit step of the binaries, `restore-exec-bits.sh`, the hash-reuse publish and pin. `build-packages` generates the one package; `packed-smoke` (macOS, Linux) packs it, checks the exec bit of the shim, installs it in a throwaway prefix, fails when another `@wadeck-app` package or an `optionalDependencies` comes with it, then runs `--version`, `--help`, `cli self-check`; `publish` checks the shim exec bit in the tarball and runs `npm publish`; `verify-install` asserts no platform package comes with a fresh install; `verify-update` unchanged. The shim is made executable again (`chmod +x`) after each artifact download, which replaces `restore-exec-bits.sh` |
+| Rollback | `machine cli rollback` to a version BEFORE decision 126 needs its platform packages: they stay published, never unpublish (irreversible, and that wrapper pins them exactly). The old post-update then re-registers the launcher form. A node-form job also runs on an old bundle (it is `node <bundle> daemon`) |
+| Update over an old install | Whether `npm install -g` of the single package removes the old `@wadeck-app/machine-cli-<platform>` packages is NOT verified (study U3): the self-check warning names the package and `npm uninstall -g` when one stays |
+
+Not verified: the workflow was never run (no way to run it locally): it was read, and parsed as YAML with `js-yaml` (syntax, `needs` and artifact names consistent). `smoke-packed.sh` was run for real once, on Windows (git-bash rehearsal: real `npm pack`, real `npm install -g` into a throwaway prefix, `--version`, `--help`, `cli self-check`, leftover warning), where the exec-bit check is skipped; the macOS and Linux runs are open. The first publish of the single package, `verify-update` from a previous version that pins platform packages, and the real update of a Windows machine over a release-1 install are open until the first CI run.
 
 ## 4. Tests that can be written without publishing (TDD, P-7)
 

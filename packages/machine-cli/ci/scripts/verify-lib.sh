@@ -64,13 +64,12 @@ fail() {
   exit 1
 }
 
-# The platform package (the Go launcher) must come with the install: its optionalDependencies range must match the version
-# (the range >=0.0.0-0 does not match a prerelease version, npm then silently installs none and only `start` would fetch it).
-assert_platform_package_installed() {
+# A fresh install is ONE package (decision 127): the old per-platform launcher packages (@wadeck-app/machine-cli-<os>-<cpu>) must not come with it.
+assert_no_platform_package_installed() {
   local listed
-  listed="$(npm ls -g --all --parseable 2>/dev/null | grep -c 'machine-cli-\(win32\|darwin\|linux\)-' || true)"
-  [ "$listed" -ge 1 ] || fail "no platform package (@wadeck-app/machine-cli-<os>-<cpu>) was installed with the CLI: check the optionalDependencies of the published main package"
-  echo "ok: a platform package is installed ($listed)"
+  listed="$(npm ls -g --all --parseable 2>/dev/null | grep 'machine-cli-\(win32\|darwin\|linux\)-' || true)"
+  [ -z "$listed" ] || fail "the install brought an old platform package: $listed (check the optionalDependencies of the published package: there must be none)"
+  echo "ok: no platform package is installed"
 }
 
 assert_equals() {

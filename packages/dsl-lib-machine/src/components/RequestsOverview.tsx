@@ -173,7 +173,6 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
     : loaded === null
       ? 'Unlock to see requests of other machines'
       : `Loaded at ${clock(loaded.at)}. Unlock to refresh.`;
-  const counts = `${rows.length} held request${rows.length === 1 ? '' : 's'}`;
 
   // The failed sources of the page, each told by what it is. Where the requests were never read, nothing below is shown: empty lists would read as "nothing is waiting".
   const refresh = onRefresh === undefined ? undefined : () => onRefresh();
@@ -217,7 +216,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       ))}
 
       <HeldRequests rows={rows} allow={allow} reachability={reachability} allowStyle={allowStyle.style} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
-      {rows.length === 0 && <Notice variant="default" label={`No held request${filter === ALL ? '' : ' for this machine'} (${counts}).`} />}
+      {rows.length === 0 && <Notice variant="default" label={`No held request${filter === ALL ? '' : ' for this machine'}.`} />}
       <ExpiredNotices rows={expiredRows} {...(onRefresh !== undefined ? { onRefresh } : {})} />
 
       {showSelf && (

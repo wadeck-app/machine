@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 'use strict';
 // Shim of @wadeck-app/machine-cli (bin "machine"): checks the platform and the bundle, then runs `node machine.cjs <args>`
-// with inherited stdio (passphrase prompts and `--json` pipes need it). The launcher is never run from here: orch runs it.
+// with inherited stdio (passphrase prompts and `--json` pipes need it). The orch startup job runs node + the bundle directly, not this shim.
 
-// Must equal PLATFORM_TARGETS in src/platformBinary.ts (src/packaging/shim.test.ts checks it).
+// Must equal SUPPORTED_PLATFORMS in src/platforms.ts (src/packaging/shim.test.ts checks it).
 const SUPPORTED = ['win32-x64', 'darwin-arm64', 'linux-x64'];
 
 function platformKey(platform, arch) {
