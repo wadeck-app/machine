@@ -397,3 +397,26 @@ export function helpRequest(positional: string[], helpFlag: boolean): HelpAnswer
   }
   return helpFlag ? { kind: 'global' } : undefined;
 }
+
+/**
+ * The commands that are listed in the global help (`machine --help`, text in cli.ts) and not in `GROUPS`: they have no group help page yet.
+ * Part of the command list of the parity guard (parity.test.ts checks this list against the global help text, so a new one cannot be forgotten).
+ */
+const GLOBAL_HELP_ONLY_SUBS: Record<string, string[]> = { admin: ['notify-to'] };
+
+/** The top-level commands of the global help that are not command groups (the groups are `GROUPS`). */
+export const TOP_LEVEL_COMMANDS: string[] = ['setup', 'init', 'status', 'list', 'resolve', 'allowed', 'run', 'run-defaults', 'hold-limits', 'ping', 'daemon', 'stop', 'join', 'requests', 'log', 'wake', 'wake-info'];
+
+/**
+ * Every command id of the CLI, as the help prints it: a top-level command (`status`), a group alone (`admin`, which shows a read-only view) and each
+ * subcommand (`admin allow`). The single list the parity map (parityMap.ts) must cover.
+ */
+export function allCommandIds(): string[] {
+  const ids = [...TOP_LEVEL_COMMANDS];
+  for (const g of GROUPS) {
+    ids.push(g.name);
+    for (const s of g.subs) ids.push(`${g.name} ${s.name}`);
+    for (const extra of GLOBAL_HELP_ONLY_SUBS[g.name] ?? []) ids.push(`${g.name} ${extra}`);
+  }
+  return ids;
+}

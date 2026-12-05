@@ -1,0 +1,88 @@
+// Parity map (P0 of .claude/specs/2026-11-13_machine-network/app-module-parity.md): every command of the CLI help against the admin page module
+// (packages/app-module-machine). parity.test.ts fails when a command of cliHelp.ts `allCommandIds()` has no entry here, when an entry names a command
+// that no longer exists, when a `module` route is not registered in app-module-machine/src/backend, or when a reason is too short.
+//
+// How to add a command: add its id (as the help prints it: `status`, `admin allow`) with ONE of
+//   module   { kind: 'module', route: ['/path'] }       the backend registers these paths (the test checks); `note` says what is not covered
+//   cli-only { kind: 'cli-only', reason }                the module will never offer it, say why
+//   planned  { kind: 'planned', item, reason }           not built yet: the item of the spec (app-module-parity.md section 4), and why it is not built
+// A `module` entry means the route exists at the time of writing, not that the page covers every flag of the command: the `note` names the gaps.
+export type Parity = { kind: 'module'; route: string[]; note?: string } | { kind: 'cli-only'; reason: string } | { kind: 'planned'; item: string; reason: string };
+
+const FILE_MODE = 'file mode (no relay): it works on files of this machine, which a page has no use for';
+const UNASSIGNED = 'unassigned: not in app-module-parity.md section 2, needs a decision';
+
+// @formatter:off
+export const PARITY: Record<string, Parity> = {
+  // Top-level commands
+  'setup': { kind: 'cli-only', reason: 'creates the first identity, the admin key and the module registration itself: it runs before the module exists (spec section 4)' },
+  'init': { kind: 'cli-only', reason: 'creates the identity key and the UUID, a bootstrap step that runs before the module exists (spec section 4)' },
+  'status': { kind: 'module', route: ['/status'], note: 'the route answers the daemon status; what a page shows of it is not verified here' },
+  'list': { kind: 'module', route: ['/machines'], note: 'self, peers and aliases; presence and addresses are P1.2' },
+  'resolve': { kind: 'cli-only', reason: 'a reference lookup for scripts: the Machines page already shows names, aliases and uuids (spec section 2, row 6)' },
+  'allowed': { kind: 'module', route: ['/allowed'], note: 'the Allowed page reads what each machine allows' },
+  'run': { kind: 'planned', item: 'P3.5 run', reason: 'a command execution on a peer needs a fresh confirmation and a decision on the output (spec decision 5), phase 3' },
+  'run-defaults': { kind: 'planned', item: UNASSIGNED, reason: 'a local setting of how `machine run` waits, only meaningful with `run` in the page (P3.5)' },
+  'hold-limits': { kind: 'planned', item: UNASSIGNED, reason: 'a local owner setting of how many requests this machine holds; no spec item decides if the page edits it' },
+  'ping': { kind: 'planned', item: 'P1.9 ping view (no machine), P3.4 ping a machine', reason: '/health covers a similar set of checks but is not the list of `ping`, and the channel test to a peer is phase 3' },
+  'daemon': { kind: 'cli-only', reason: 'runs the daemon the page depends on: started by orch or by the user, never from the page (spec section 4)' },
+  'stop': { kind: 'planned', item: 'P3.6 stop (likely not offered)', reason: 'stopping the daemon would kill the backend of the page itself; probably never offered' },
+  'join': { kind: 'cli-only', reason: 'candidate side of the enrollment: the machine is not enrolled yet, so the module cannot exist on it (spec section 4)' },
+  'requests': { kind: 'module', route: ['/requests', '/requests/remote', '/hold-progress/:machine/:id', '/allow', '/deny', '/dismiss-notice'], note: 'the Requests page: list, remote list of the peers, hold progress, Allow, Deny, Dismiss' },
+  'log': { kind: 'module', route: ['/activity'], note: 'the Activity page (the commands this machine sent and received)' },
+  'wake': { kind: 'planned', item: 'P2.5 wake now + peer connect', reason: 'sends UDP packets from the backend process and needs a sensitive route; not built yet' },
+  'wake-info': { kind: 'planned', item: 'P1.6 wake / connect view + wake-info', reason: 'a read-only checklist, not built yet' },
+
+  // machine admin
+  'admin': { kind: 'module', route: ['/candidacies'], note: 'the Candidacies page lists the candidacies waiting for approval' },
+  'admin init': { kind: 'cli-only', reason: 'creates the admin key and its passphrase: the browser only unlocks a key, a bootstrap step (spec section 4)' },
+  'admin login': { kind: 'module', route: ['/admin-login', '/admin-login/cancel'], note: 'start, status and cancel of the console login; the other flags of the command (--relay, --force, --full-access, <code>) are not verified in the route' },
+  'admin approve': { kind: 'module', route: ['/candidacies/:id/approve', '/candidacies/:id/reject', '/approve-context/:uuid', '/approve-distribute', '/approval-codes'], note: 'approve and reject of one candidacy; the flags of the command (--days, --verbose, --relay) are not verified in the routes' },
+  'admin revoke': { kind: 'module', route: ['/revoke', '/revoke-context/:uuid'] },
+  'admin rename': { kind: 'module', route: ['/rename', '/rename-context/:uuid'] },
+  'admin alias': { kind: 'module', route: ['/aliases', '/aliases-context'], note: 'changes the network aliases list signed in the page; list, rm and send as separate actions are not verified' },
+  'admin allow': { kind: 'module', route: ['/allow/:machine', '/allow'], note: 'add an entry from the Requests rows; per the spec status of P2.2 --remove has no UI and --list needs the Policy page (P1.3)' },
+  'admin distribute': { kind: 'module', route: ['/delivery-retry'], note: 'retry of the documents of an approval, revocation, rename or aliases change; `--policy <signed.json>` (a file) is not offered' },
+  'admin forget-relay-record': { kind: 'planned', item: 'P3.1 forget-relay-record', reason: 'a relay record deletion with the admin token, phase 3 admin extra, not built yet' },
+  'admin pin': { kind: 'cli-only', reason: FILE_MODE },
+  'admin register': { kind: 'cli-only', reason: FILE_MODE },
+  'admin sign-policy': { kind: 'cli-only', reason: FILE_MODE },
+  'admin notify-to': { kind: 'planned', item: UNASSIGNED, reason: 'chooses who receives the notices of held requests; the /allow route carries a signed recipients list but no page edits it' },
+
+  // machine peer
+  'peer': { kind: 'module', route: ['/machines'], note: 'the bare group shows what `machine list` shows' },
+  'peer info': { kind: 'cli-only', reason: FILE_MODE },
+  'peer import': { kind: 'cli-only', reason: FILE_MODE },
+  'peer connect': { kind: 'planned', item: 'P1.6 (--show), P2.5 (set, --remove)', reason: 'connections.json has no daemon command and no route yet; a pinned address redirects commands, so it needs a sensitive route' },
+  'peer forget-record': { kind: 'planned', item: 'P2.8 alias set/rm, forget-record', reason: 'resets anti-rollback state, needs a sensitive route; not built yet' },
+
+  // machine startup
+  'startup': { kind: 'planned', item: 'P1.7 startup status', reason: 'reading the orch job needs a backend that spawns or reads orch; not built yet' },
+  'startup status': { kind: 'planned', item: 'P1.7 startup status', reason: 'reading the orch job needs a backend that spawns or reads orch; not built yet' },
+  'startup enable': { kind: 'planned', item: 'P2.6 startup enable/disable', reason: 'creates the login job through orch, needs a sensitive route; not built yet' },
+  'startup disable': { kind: 'planned', item: 'P2.6 startup enable/disable', reason: 'ends the daemon the page depends on, needs a sensitive route and a clear message; not built yet' },
+
+  // machine cli
+  'cli': { kind: 'planned', item: 'P1.8 updates', reason: 'installed and latest version: /status carries the daemon version only, no page yet' },
+  'cli version': { kind: 'planned', item: 'P1.8 updates', reason: 'installed and latest version: /status carries the daemon version only, no page yet' },
+  'cli update': { kind: 'planned', item: 'P3.3 cli update / rollback', reason: 'installs a published version, needs a fresh confirmation (T-23); phase 3' },
+  'cli rollback': { kind: 'planned', item: 'P3.3 cli update / rollback', reason: 'reinstalls the previous version, needs a fresh confirmation (T-23); phase 3' },
+  'cli self-check': { kind: 'planned', item: 'P1.8 updates (self-check)', reason: '/health runs another list of checks and there is no page for the install checks yet' },
+  'cli logs': { kind: 'planned', item: 'P1.8 updates (logs tail)', reason: 'a read of the updater and daemon log, not built yet' },
+  'cli post-update': { kind: 'cli-only', reason: 'a hook run by the updater after an update, internal and never useful from a page (spec section 4)' },
+  'cli register': { kind: 'cli-only', reason: 'offers the module to app-core: if the page is seen, the module is already registered (spec section 4)' },
+
+  // machine policy
+  'policy': { kind: 'planned', item: 'P1.3 policy per machine', reason: 'the mode is in /status but no page shows the installed policy of this machine' },
+  'policy install': { kind: 'cli-only', reason: FILE_MODE },
+  'policy allow': { kind: 'planned', item: 'P2.7 policy mode local', reason: 'mode local signs with a local key the webcrypto package cannot sign with yet (no LOCAL_POLICY_DOMAIN), so the page cannot do it' },
+  'policy local': { kind: 'planned', item: 'P2.7 policy mode local', reason: 'creates the local policy key with a second passphrase; webcrypto lacks the local domain, not built yet' },
+  'policy delegate': { kind: 'planned', item: 'P2.7 policy mode local', reason: 'gives the list back to the admin with the local passphrase; webcrypto lacks the local domain, not built yet' },
+
+  // machine install
+  'install': { kind: 'cli-only', reason: 'a local command run in a terminal on the machine, never remotely, and it asks the sudo password itself (help of `machine install`)' },
+  'install status': { kind: 'cli-only', reason: 'the state of the local installables (sudo rules and files); no spec item makes the page show it' },
+  'install suspend': { kind: 'cli-only', reason: 'installs root-owned files through the sudo password typed in a terminal, which a page cannot ask' },
+  'install idle-suspend': { kind: 'cli-only', reason: 'installs root-owned files and a systemd timer through the sudo password typed in a terminal, which a page cannot ask' },
+};
+// @formatter:on

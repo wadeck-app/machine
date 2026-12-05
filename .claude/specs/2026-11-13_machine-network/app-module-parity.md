@@ -90,7 +90,7 @@ Remembered unlock may cover without the modal: remove an allow entry, retry a di
 
 Each package: tests through the real app-core harness (`backend.realServer.integration.test.ts` pattern: packaged with `app-core-cli package`, served by app-core's own server, daemon and relay faked; a PIN must be set in the harness config dir for sensitive routes, how the harness sets it is not verified) plus an agent-browser check on the real page (the user's rule: variants wired into the normal page, verified with agent-browser on `/`, not a demo route; the A/B switcher applies if a package offers two layouts).
 
-**Prerequisite P0 (S).** Decision 2 (daemon commands vs backend file copies). Parity guard test: assert that every subcommand of `cliHelp.ts` `GROUPS` and the top-level commands appears in a parity map (module route/page or `CLI only` with a reason); a new CLI command without an entry fails the build. This enforces "keep the module up to date". No UI.
+**Prerequisite P0 (S).** Decision 2 (daemon commands vs backend file copies). Parity guard test: assert that every subcommand of `cliHelp.ts` `GROUPS` and the top-level commands appears in a parity map (module route/page or `CLI only` with a reason); a new CLI command without an entry fails the build. This enforces "keep the module up to date". No UI. **Built (2026-12-05):** `packages/machine-cli/src/parityMap.ts` (the map) and `parity.test.ts` (the guard), the command list is `allCommandIds()` in `cliHelp.ts`; to add a command, add its id to `parityMap.ts` as `module` (routes the guard finds in `app-module-machine/src/backend/*.ts`), `cli-only` (reason) or `planned` (spec item + reason).
 
 ### Phase 1: read parity (no write route, no PIN)
 | WP | Content | Size | Acceptance |
