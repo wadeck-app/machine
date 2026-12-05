@@ -125,6 +125,85 @@ function assertCommand(command: unknown, where: string): asserts command is stri
   if (problem) throw new Error(`policy: ${where} ${problem}`);
 }
 
+/**
+ * The text of one entry (exact or typed) read strictly: exactly one of `command` and `template`, parsed, with the canonical form that decides what a
+ * duplicate is. One reader for the allow lists and the deny list (copy of machine-core policy.ts, message for message).
+ */
+function readEntryText(entry: Record<string, unknown>, where: string, version: number): { canonical: string; shown: string } {
+  if (('command' in entry) === ('template' in entry)) {
+    throw new Error(`policy: an entry of ${where} must hold exactly one of command (exact) or template (typed)`);
+  }
+  if ('template' in entry) {
+    if (version < 2) {
+      throw new Error(`policy: ${where} holds a typed entry but the body is version ${version}: typed entries need version 2`);
+    }
+    const text = entry.template;
+    if (typeof text !== 'string') {
+      throw new Error(`policy: ${where} template must be a string`);
+    }
+    let parsed: Template;
+    try {
+      parsed = parseTemplate(text, entry.shell as PolicyEntry['shell']);
+    } catch (e) {
+      if (e instanceof TemplateError) {
+        throw new Error(`policy: ${where} template "${text}" is refused: ${e.detail}`);
+      }
+      throw e;
+    }
+    return { canonical: canonicalEntry(entry.shell as PolicyEntry['shell'], { kind: 'typed', template: parsed }), shown: text };
+  }
+  assertCommand(entry.command, where);
+  // An exact entry that looks like a placeholder would be read differently by a reader that knows typed entries.
+  if (looksLikePlaceholder(entry.command)) {
+    throw new Error(`policy: ${where} exact command "${entry.command}" holds a <label:type> placeholder: write it as a typed entry (policy version 2) or remove the angle brackets`);
+  }
+  return { canonical: canonicalEntry(entry.shell as PolicyEntry['shell'], { kind: 'exact', command: entry.command }), shown: entry.command };
+}
+
+/** At most this many entries in the deny list (machine-core MAX_DENY_ENTRIES). */
+export const MAX_DENY_ENTRIES = 50;
+/** A deny reason: printable ASCII, 1 to this many characters (machine-core MAX_DENY_REASON). */
+export const MAX_DENY_REASON = 120;
+
+/** Why a deny reason is refused, or undefined: printable ASCII, 1 to MAX_DENY_REASON characters. */
+export function denyReasonProblem(reason: unknown): string | undefined {
+  if (typeof reason !== 'string') return 'reason must be a string (omit it when there is none)';
+  if (reason.length === 0) return `reason must not be empty (1 to ${MAX_DENY_REASON} characters, or omit it)`;
+  if (reason.length > MAX_DENY_REASON) return `reason is ${reason.length} characters, the limit is ${MAX_DENY_REASON}: shorten it`;
+  if (!PRINTABLE_ASCII.test(reason)) return 'reason must use printable ASCII only (no control or non-ASCII characters)';
+  return undefined;
+}
+
+function assertDeny(list: unknown): void {
+  if (list === undefined) throw new Error('policy: deny must be omitted, not undefined');
+  if (!Array.isArray(list)) throw new Error('policy: deny must be a list (omit the field when nothing is blocked)');
+  if (list.length === 0) throw new Error('policy: deny is empty: omit the field (a body without block is written without it, at its lowest version)');
+  if (list.length > MAX_DENY_ENTRIES) {
+    throw new Error(`policy: deny has ${list.length} entries, the limit is ${MAX_DENY_ENTRIES}: remove blocks, or cover several commands with one typed entry`);
+  }
+  const where = 'deny';
+  const seen = new Set<string>();
+  for (const raw of list as unknown[]) {
+    const entry = raw as Record<string, unknown>;
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) throw new Error(`policy: every entry of ${where} must be an object`);
+    if ('limits' in entry) throw new Error(`policy: limits are not allowed on an entry of ${where}: a block has no limits (it never expires and counts no call, so that only a signature can lift it)`);
+    if ('input' in entry) throw new Error(`policy: input is not allowed on an entry of ${where}: a block judges the command text only, the payload is never read for it`);
+    for (const key of Object.keys(entry)) {
+      if (!['shell', 'command', 'template', 'reason'].includes(key)) throw new Error(`policy: unknown field "${key}" in an entry of ${where}`);
+    }
+    if (!(SHELLS as readonly unknown[]).includes(entry.shell)) throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    const { canonical, shown } = readEntryText(entry, where, 4);
+    if ('reason' in entry) {
+      const problem = denyReasonProblem(entry.reason);
+      if (problem !== undefined) throw new Error(`policy: an entry of ${where} (${entry.shell as string} "${shown}"): ${problem}`);
+    }
+    if (seen.has(canonical)) {
+      throw new Error(`policy: duplicate entry in ${where}: ${entry.shell as string} "${shown}" (labels and the order of enum members do not make an entry different, the reason does not either)`);
+    }
+    seen.add(canonical);
+  }
+}
+
 function assertEntries(list: unknown, where: string, version: number): void {
   if (!Array.isArray(list)) throw new Error(`policy: ${where} must be a list`);
   if (list.length > MAX_ENTRIES_PER_LIST) throw new Error(`policy: ${where} has more than ${MAX_ENTRIES_PER_LIST} entries`);
@@ -138,39 +217,7 @@ function assertEntries(list: unknown, where: string, version: number): void {
       }
     }
     if (!(SHELLS as readonly unknown[]).includes(entry.shell)) throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
-    if (('command' in entry) === ('template' in entry)) {
-      throw new Error(`policy: an entry of ${where} must hold exactly one of command (exact) or template (typed)`);
-    }
-    let canonical: string;
-    let shown: string;
-    if ('template' in entry) {
-      if (version < 2) {
-        throw new Error(`policy: ${where} holds a typed entry but the body is version ${version}: typed entries need version 2`);
-      }
-      const text = entry.template;
-      if (typeof text !== 'string') {
-        throw new Error(`policy: ${where} template must be a string`);
-      }
-      let parsed: Template;
-      try {
-        parsed = parseTemplate(text, entry.shell as PolicyEntry['shell']);
-      } catch (e) {
-        if (e instanceof TemplateError) {
-          throw new Error(`policy: ${where} template "${text}" is refused: ${e.detail}`);
-        }
-        throw e;
-      }
-      canonical = canonicalEntry(entry.shell as PolicyEntry['shell'], { kind: 'typed', template: parsed });
-      shown = text;
-    } else {
-      assertCommand(entry.command, where);
-      // An exact entry that looks like a placeholder would be read differently by a reader that knows typed entries.
-      if (looksLikePlaceholder(entry.command)) {
-        throw new Error(`policy: ${where} exact command "${entry.command}" holds a <label:type> placeholder: write it as a typed entry (policy version 2) or remove the angle brackets`);
-      }
-      canonical = canonicalEntry(entry.shell as PolicyEntry['shell'], { kind: 'exact', command: entry.command });
-      shown = entry.command;
-    }
+    const { canonical, shown } = readEntryText(entry, where, version);
     if ('input' in entry) {
       if (entry.input === undefined) throw new Error(`policy: input of an entry of ${where} must be omitted, not undefined`);
       if (version < 3) {
@@ -212,7 +259,7 @@ function assertEntries(list: unknown, where: string, version: number): void {
 }
 
 /** The highest policy body version this build reads (the same constants as machine-core policy.ts). */
-const POLICY_MAX_VERSION = 3;
+const POLICY_MAX_VERSION = 4;
 const UPDATE_HINT = 'run `machine cli update` on this machine';
 /** The whole body as JSON: 200 entries of 2048 characters are about 400 KiB. */
 const MAX_BODY_CHARS = 512 * 1024;
@@ -231,19 +278,29 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   }
   const r = value as Record<string, unknown>;
   const fields = ['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers'];
+  // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
+  const known = readsUpTo >= 4 ? [...fields, 'deny'] : fields;
   for (const key of Object.keys(r)) {
-    if (!fields.includes(key)) throw new Error(`policy: unknown field "${key}"`);
+    if (!known.includes(key)) throw new Error(`policy: unknown field "${key}"`);
   }
   for (const key of fields) {
     if (!(key in r)) throw new Error(`policy: missing field "${key}"`);
   }
-  if (r.v !== 1 && r.v !== 2 && r.v !== 3) {
+  if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4) {
     throw new Error(`policy: unsupported version ${String(r.v)} (this build reads versions 1 to ${readsUpTo}): ${UPDATE_HINT}`);
   }
   if (r.v > readsUpTo) {
     throw new Error(`policy: unsupported version ${String(r.v)} (this reader knows versions 1 to ${readsUpTo}): ${UPDATE_HINT}, then apply the policy again`);
   }
   const bodyVersion = r.v;
+  if ('deny' in r) {
+    assertDeny(r.deny);
+    if (bodyVersion < 4) {
+      throw new Error(`policy: deny needs body version 4 but the body is version ${bodyVersion}: write the policy at version 4 (a block is never read by an older build)`);
+    }
+  } else if (bodyVersion === 4) {
+    throw new Error('policy: a version 4 body must hold a deny list (version 4 exists only for it): write the lowest version that holds the lists, or add the blocks');
+  }
   if (typeof r.target !== 'string' || !UUID_V4.test(r.target)) throw new Error('policy: target must be a lowercase version 4 UUID');
   if (typeof r.version !== 'number' || !Number.isSafeInteger(r.version) || r.version < 1) throw new Error('policy: version must be a positive integer');
   if (typeof r.baseVersion !== 'number' || !Number.isSafeInteger(r.baseVersion) || r.baseVersion < 0) throw new Error('policy: baseVersion must be a non-negative integer');

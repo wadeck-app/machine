@@ -1,8 +1,25 @@
-import { commandTextProblem, policyBodyVersion, entryText, isTyped, type Limits, type PolicyBody, type PolicyEntry, type Shell } from './policy.js';
+import {
+  MAX_DENY_ENTRIES,
+  SHELLS,
+  commandTextProblem,
+  denyReasonProblem,
+  denyText,
+  entryText,
+  isTyped,
+  isTypedDeny,
+  matchDeny,
+  policyBodyVersion,
+  type DenyEntry,
+  type DenyMatch,
+  type Limits,
+  type PolicyBody,
+  type PolicyEntry,
+  type Shell,
+} from './policy.js';
 import { inputEqual } from './inputDeclaration.js';
 import { limitsEqual } from './lifetime.js';
-import { canonicalEntry, parseEntryText, parseTemplate, placeholderShape, type EntryText } from './template.js';
-import { TemplateError } from './typedParams.js';
+import { canonicalEntry, parseEntryText, parseTemplate, placeholderShape, templateExamples, type EntryText } from './template.js';
+import { TemplateError, type Platform } from './typedParams.js';
 
 // Pure edit of a policy (no I/O, no signature): `machine admin allow` and `machine policy allow` build the next version from the current
 // one, show the difference, and only then ask for the passphrase. The result is validated and signed by the caller (signPolicy).
@@ -30,6 +47,8 @@ export interface EditContext {
   /** Epoch seconds. */
   now: number;
   windowSeconds?: number;
+  /** The name of the machine the policy is for: written in the messages that tell the person how to remove a block (absent: `<machine>`). */
+  machineName?: string;
 }
 
 export type PolicyEdit =
@@ -128,6 +147,50 @@ export function unallowableCommand(shell: Shell, command: string): UnallowableCo
   }
 }
 
+const PLATFORMS: readonly Platform[] = ['windows', 'posix'];
+
+/** An independent copy of the deny list of a policy, or undefined when it has none (the field is omitted, never an empty list). */
+const denyCopy = (current: Pick<PolicyBody, 'deny'> | undefined): DenyEntry[] | undefined =>
+  current?.deny === undefined || current.deny.length === 0 ? undefined : (JSON.parse(JSON.stringify(current.deny)) as DenyEntry[]);
+const denyField = (deny: DenyEntry[] | undefined): { deny?: DenyEntry[] } => (deny === undefined || deny.length === 0 ? {} : { deny });
+
+/**
+ * The deny entry that blocks this allow entry, or undefined. An exact entry is blocked when a deny matches its text; a typed entry when a deny matches one of
+ * its accepted examples (a SAMPLE, not a proof: a typed allow can still allow values that no example reaches). Both platforms are tried: the stricter reading of
+ * a value must not let a block be missed.
+ */
+function blockerOf(deny: Pick<PolicyBody, 'deny'> | undefined, entry: PolicyEntry): { hit: DenyMatch; sample: string } | undefined {
+  if (deny?.deny === undefined || deny.deny.length === 0) return undefined;
+  if (!isTyped(entry)) {
+    for (const platform of PLATFORMS) {
+      const hit = matchDeny(deny, { shell: entry.shell, command: entry.command }, platform);
+      if (hit !== undefined) return { hit, sample: entry.command };
+    }
+    return undefined;
+  }
+  const template = parseTemplate(entry.template, entry.shell);
+  for (const platform of PLATFORMS) {
+    for (const sample of templateExamples(template, platform).accepted) {
+      const hit = matchDeny(deny, { shell: entry.shell, command: sample }, platform);
+      if (hit !== undefined) return { hit, sample };
+    }
+  }
+  return undefined;
+}
+
+/** Refuses the allow of a command that the deny list blocks (deny-list.md, DL-7): an allow that can never run is a false sense of completion. */
+function assertNotBlocked(current: Pick<PolicyBody, 'deny'> | undefined, entry: PolicyEntry, machineName: string | undefined): void {
+  const found = blockerOf(current, entry);
+  if (found === undefined) return;
+  const name = machineName ?? '<machine>';
+  const { hit, sample } = found;
+  const why = hit.entry.reason === undefined ? '' : ` (reason: ${hit.entry.reason})`;
+  const what = isTyped(entry) ? `${entry.shell} "${entry.template}" (for example "${sample}")` : `${entry.shell} "${entry.command}"`;
+  throw new Error(
+    `${what} is blocked on ${name} by deny entry #${hit.index} (${denyText(hit.entry)}${isTypedDeny(hit.entry) ? ', typed' : ''})${why}: remove the block first (machine admin block ${name} --remove --index ${hit.index}; on a machine that manages its own list: machine policy block --remove --index ${hit.index}). Nothing was signed`,
+  );
+}
+
 /** The next version of the policy of `ctx.target`: version + 1, edited from the current version (0 when there is none). */
 export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext, change: PolicyChange): PolicyEdit {
   if (current !== undefined && current.target !== ctx.target) {
@@ -147,6 +210,8 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
   let leftOut: PolicyEntry[] = [];
   if (change.kind === 'allow') {
     assertSignable(change.entry);
+    // A deny always beats an allow: an allow that a block makes useless is refused here, whoever asks (CLI, page, batch, renewal).
+    assertNotBlocked(current, change.entry, ctx.machineName);
     // No own list yet: the allow creates one, seeded with the PERMANENT default entries so that the peer keeps what it could run until now.
     // An entry with limits is not copied: its counter belongs to the default list and is never carried to another scope.
     seededPeerList = fromDefaults;
@@ -200,9 +265,11 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
   if (change.peer !== undefined) peers[change.peer] = copy;
   const base = current?.version ?? 0;
   const newDefaults = change.peer === undefined ? copy : (JSON.parse(JSON.stringify(defaults)) as PolicyEntry[]);
+  // Every constructor of a body keeps the deny list (DL-10): an editor that rebuilt the body without it would lift every block when the person only meant to allow or remove one entry.
+  const deny = denyCopy(current);
   const body: PolicyBody = {
-    // The lowest version that can hold the lists (typed or renewed entry: 2, input declaration: 3): an exact-only policy stays readable by an older target.
-    v: policyBodyVersion([newDefaults, ...Object.values(peers)]),
+    // The lowest version that can hold the lists (typed or renewed entry: 2, input declaration: 3, deny list: 4): an exact-only policy stays readable by an older target.
+    v: policyBodyVersion([newDefaults, ...Object.values(peers)], deny),
     target: ctx.target,
     version: base + 1,
     baseVersion: base,
@@ -212,6 +279,7 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
     notAfter: ctx.now + (ctx.windowSeconds ?? DEFAULT_APPLY_WINDOW_SECONDS),
     defaults: newDefaults,
     peers,
+    ...denyField(deny),
   };
   return { changed: true, body, added, removed, renewed, peersWithOwnList: Object.keys(peers), seededPeerList, leftOut };
 }
@@ -334,8 +402,9 @@ function resolveRefs(current: PolicyBody | undefined, ctx: EditContext, refs: En
 /** The next version built from lists already edited (the same fields, dates and policy version rule as nextPolicyBody). */
 function editedBody(current: PolicyBody, ctx: EditContext, defaults: PolicyEntry[], peers: PolicyBody['peers']): PolicyBody {
   const lists = [defaults, ...Object.values(peers)];
+  const deny = denyCopy(current);
   return {
-    v: policyBodyVersion(lists),
+    v: policyBodyVersion(lists, deny),
     target: ctx.target,
     version: current.version + 1,
     baseVersion: current.version,
@@ -345,6 +414,7 @@ function editedBody(current: PolicyBody, ctx: EditContext, defaults: PolicyEntry
     notAfter: ctx.now + (ctx.windowSeconds ?? DEFAULT_APPLY_WINDOW_SECONDS),
     defaults,
     peers,
+    ...denyField(deny),
   };
 }
 
@@ -380,6 +450,7 @@ export function nextPolicyBodyRemoveMany(current: PolicyBody | undefined, ctx: E
 export function nextPolicyBodyRenewMany(current: PolicyBody | undefined, ctx: EditContext, refs: EntryRef[], limits: Limits | undefined): PolicyEditEntries {
   const resolved = resolveRefs(current, ctx, refs);
   const base = current as PolicyBody;
+  for (const r of resolved) assertNotBlocked(base, r.entry, ctx.machineName);
   const renewed: Array<{ before: PolicyEntry; after: PolicyEntry }> = [];
   const replace = (list: PolicyEntry[], peer: string | undefined): PolicyEntry[] =>
     (JSON.parse(JSON.stringify(list)) as PolicyEntry[]).map((entry, i) => {
@@ -395,4 +466,109 @@ export function nextPolicyBodyRenewMany(current: PolicyBody | undefined, ctx: Ed
   const defaults = replace(base.defaults, undefined);
   const peers = Object.fromEntries(Object.entries(base.peers).map(([peer, list]) => [peer, replace(list, peer)])) as PolicyBody['peers'];
   return { body: editedBody(base, ctx, defaults, peers), removed: [], renewed, emptiedPeerLists: [], emptiedDefaults: false, peersWithOwnList: Object.keys(peers) };
+}
+
+/** A change of the deny list (deny-list.md): `block` adds an entry, `unblock` removes one by its 1-based place or by its text. */
+export type DenyChange =
+  | { kind: 'block'; entry: DenyEntry }
+  | {
+      kind: 'unblock';
+      /** The text as shown (the command, or the template as signed), narrowed by `shell`. */
+      command?: string;
+      shell?: Shell;
+      /** 1-based place in the deny list as shown; it wins over `command`. */
+      index?: number;
+    };
+
+/** What a new block touches in the allow lists, for the signing review (DL-8). */
+export interface DenyOverlap {
+  /** Allow entries (of the default list or an own list: `list` is `defaults` or the peer UUID) that the new block now refuses. A typed allow is flagged by its accepted examples (a sample). */
+  blockedAllows: Array<{ list: string; index: number; entry: PolicyEntry }>;
+  /** The same text allowed under ANOTHER shell: it stays allowed, the block is per shell. */
+  otherShells: Shell[];
+}
+
+export type DenyEdit =
+  | { changed: false; reason: 'already-blocked' | 'not-blocked' | 'bad-index' }
+  | { changed: false; reason: 'ambiguous'; candidates: Array<{ index: number; entry: DenyEntry }> }
+  | { changed: true; body: PolicyBody; added: DenyEntry[]; removed: DenyEntry[]; overlap: DenyOverlap };
+
+const denyAsEntry = (entry: DenyEntry): PolicyEntry => {
+  const { reason: _reason, ...rest } = entry;
+  return rest as PolicyEntry;
+};
+
+function denyOverlap(current: PolicyBody | undefined, entry: DenyEntry): DenyOverlap {
+  const lists: Array<[string, PolicyEntry[]]> = [['defaults', current?.defaults ?? []], ...Object.entries(current?.peers ?? {})];
+  const blockedAllows: DenyOverlap['blockedAllows'] = [];
+  const otherShells = new Set<Shell>();
+  const alone: Pick<PolicyBody, 'deny'> = { deny: [entry] };
+  const text = denyText(entry);
+  for (const [list, entries] of lists) {
+    entries.forEach((allow, i) => {
+      if (allow.shell !== entry.shell) {
+        if (entryText(allow) === text && isTyped(allow) === isTypedDeny(entry)) otherShells.add(allow.shell);
+        return;
+      }
+      if (blockerOf(alone, allow) !== undefined) blockedAllows.push({ list, index: i + 1, entry: allow });
+    });
+  }
+  return { blockedAllows, otherShells: SHELLS.filter((s) => otherShells.has(s)) };
+}
+
+/**
+ * The next version of the policy with one block added or removed (version + 1, edited from the current one). Adding AND removing need the signature of the
+ * mode (hard rule 4): this function only builds the body. The allow lists are kept as they are; `overlap` tells what the new block touches.
+ */
+export function nextDenyBody(current: PolicyBody | undefined, ctx: EditContext, change: DenyChange): DenyEdit {
+  if (current !== undefined && current.target !== ctx.target) {
+    throw new Error(`the current policy is written for another machine (${current.target}), not for ${ctx.target}: it cannot be edited here`);
+  }
+  const list = current?.deny ?? [];
+  const name = ctx.machineName ?? '<machine>';
+  let next: DenyEntry[];
+  let added: DenyEntry[] = [];
+  let removed: DenyEntry[] = [];
+  if (change.kind === 'block') {
+    assertSignable(denyAsEntry(change.entry));
+    if (change.entry.reason !== undefined) {
+      const problem = denyReasonProblem(change.entry.reason);
+      if (problem !== undefined) throw new Error(`the block of ${change.entry.shell} "${denyText(change.entry)}" is refused: ${problem}. Nothing was signed`);
+    }
+    const wanted = canonicalOf(denyAsEntry(change.entry));
+    if (list.some((e) => canonicalOf(denyAsEntry(e)) === wanted)) return { changed: false, reason: 'already-blocked' };
+    if (list.length >= MAX_DENY_ENTRIES) {
+      throw new Error(`the deny list would hold ${list.length + 1} entries and holds at most ${MAX_DENY_ENTRIES}: remove a block first (machine admin block ${name} --remove), or cover several commands with one typed entry. Nothing was signed`);
+    }
+    added = [change.entry];
+    next = [...list, change.entry];
+  } else if (change.index !== undefined) {
+    if (!Number.isInteger(change.index) || change.index < 1 || change.index > list.length) return { changed: false, reason: 'bad-index' };
+    removed = [list[change.index - 1] as DenyEntry];
+    next = list.filter((_, i) => i !== (change.index as number) - 1);
+  } else {
+    const found = list.flatMap((entry, i) => (denyText(entry) === change.command && (change.shell === undefined || entry.shell === change.shell) ? [{ index: i + 1, entry }] : []));
+    if (found.length === 0) return { changed: false, reason: 'not-blocked' };
+    if (found.length > 1) return { changed: false, reason: 'ambiguous', candidates: found };
+    removed = [(found[0] as { entry: DenyEntry }).entry];
+    next = list.filter((e) => e !== removed[0]);
+  }
+  const base = current?.version ?? 0;
+  const defaults = current === undefined ? [] : (JSON.parse(JSON.stringify(current.defaults)) as PolicyEntry[]);
+  const peers = current === undefined ? {} : (JSON.parse(JSON.stringify(current.peers)) as PolicyBody['peers']);
+  const deny = JSON.parse(JSON.stringify(next)) as DenyEntry[];
+  const body: PolicyBody = {
+    v: policyBodyVersion([defaults, ...Object.values(peers)], deny),
+    target: ctx.target,
+    version: base + 1,
+    baseVersion: base,
+    adminKeyId: ctx.adminKeyId,
+    issuedAt: ctx.now,
+    notBefore: ctx.now,
+    notAfter: ctx.now + (ctx.windowSeconds ?? DEFAULT_APPLY_WINDOW_SECONDS),
+    defaults,
+    peers,
+    ...denyField(deny),
+  };
+  return { changed: true, body, added, removed, overlap: added.length === 0 ? { blockedAllows: [], otherShells: [] } : denyOverlap(current, added[0] as DenyEntry) };
 }

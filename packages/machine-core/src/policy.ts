@@ -70,18 +70,41 @@ export const hasInputEntry = (lists: PolicyEntry[][]): boolean => lists.some((li
 /** True when a list holds a renewed entry (limits.renewals: body version 2). */
 const hasRenewedEntry = (lists: PolicyEntry[][]): boolean => lists.some((list) => list.some((e) => e.limits?.renewals !== undefined));
 
-/** The lowest body version that can hold these lists: 1 exact entries only, 2 a typed entry or a renewal, 3 an input declaration. Older targets keep reading what they can. */
-export function policyBodyVersion(lists: PolicyEntry[][]): 1 | 2 | 3 {
+/** At most this many entries in the deny list (deny-list.md, DL-13). */
+export const MAX_DENY_ENTRIES = 50;
+/** A deny reason: printable ASCII, 1 to this many characters. */
+export const MAX_DENY_REASON = 120;
+
+/** An exact blocked command: same forms as an allow entry, NO limits (a clock must not lift a block) and NO input (the payload is never read for a block). */
+export interface DenyExact {
+  shell: Shell;
+  command: string;
+  template?: never;
+  /** Why it is blocked: admin text, printable ASCII, 1 to MAX_DENY_REASON characters, no secret by contract (the caller reads it). */
+  reason?: string;
+}
+/** A typed blocked command (fixed words and `<label:type>` placeholders), matched by the same whitelist as an allow entry. */
+export interface DenyTyped {
+  shell: Shell;
+  template: string;
+  command?: never;
+  reason?: string;
+}
+export type DenyEntry = DenyExact | DenyTyped;
+
+/** The lowest body version that can hold these lists: 1 exact entries only, 2 a typed entry or a renewal, 3 an input declaration, 4 a non-empty deny list. Older targets keep reading what they can. */
+export function policyBodyVersion(lists: PolicyEntry[][], deny?: readonly DenyEntry[]): 1 | 2 | 3 | 4 {
+  if (deny !== undefined && deny.length > 0) return 4;
   if (hasInputEntry(lists)) return 3;
   return hasTypedEntry(lists) || hasRenewedEntry(lists) ? 2 : 1;
 }
 
 /** The highest policy body version this build reads. */
-export const POLICY_MAX_VERSION = 3;
+export const POLICY_MAX_VERSION = 4;
 export const UPDATE_HINT = 'run `machine cli update` on this machine';
 
 export interface PolicyBody {
-  v: 1 | 2 | 3;
+  v: 1 | 2 | 3 | 4;
   /** UUID of the ONE machine this policy is written for. */
   target: string;
   version: number;
@@ -95,6 +118,11 @@ export interface PolicyBody {
   defaults: PolicyEntry[];
   /** Per-peer lists, keyed by peer UUID; a listed peer uses ONLY its own list. */
   peers: Record<string, PolicyEntry[]>;
+  /**
+   * Version 4 only, omitted when empty: the commands that are refused at once, machine-wide, before any allow entry is looked at (deny-list.md). It wins over
+   * the default list and over every own list of a peer.
+   */
+  deny?: DenyEntry[];
 }
 
 export interface SignedPolicy {
@@ -132,6 +160,80 @@ function assertCommand(command: unknown, where: string): asserts command is stri
   if (problem) throw new Error(`policy: ${where} ${problem}`);
 }
 
+/**
+ * The text of one entry (exact or typed) read strictly: exactly one of `command` and `template`, parsed, with the canonical form that decides what a
+ * duplicate is. One reader for the allow lists and the deny list, so the two cannot disagree on what a text means.
+ */
+function readEntryText(entry: Record<string, unknown>, where: string, version: number): { canonical: string; shown: string } {
+  if (('command' in entry) === ('template' in entry)) {
+    throw new Error(`policy: an entry of ${where} must hold exactly one of command (exact) or template (typed)`);
+  }
+  if ('template' in entry) {
+    if (version < 2) {
+      throw new Error(`policy: ${where} holds a typed entry but the body is version ${version}: typed entries need version 2`);
+    }
+    const text = entry.template;
+    if (typeof text !== 'string') {
+      throw new Error(`policy: ${where} template must be a string`);
+    }
+    let parsed: Template;
+    try {
+      parsed = parseTemplate(text, entry.shell as Shell);
+    } catch (e) {
+      if (e instanceof TemplateError) {
+        throw new Error(`policy: ${where} template "${text}" is refused: ${e.detail}`);
+      }
+      throw e;
+    }
+    return { canonical: canonicalEntry(entry.shell as Shell, { kind: 'typed', template: parsed }), shown: text };
+  }
+  assertCommand(entry.command, where);
+  // An exact entry that looks like a placeholder would be read differently by a reader that knows typed entries.
+  if (looksLikePlaceholder(entry.command)) {
+    throw new Error(`policy: ${where} exact command "${entry.command}" holds a <label:type> placeholder: write it as a typed entry (policy version 2) or remove the angle brackets`);
+  }
+  return { canonical: canonicalEntry(entry.shell as Shell, { kind: 'exact', command: entry.command }), shown: entry.command };
+}
+
+/** Why a deny reason is refused, or undefined: printable ASCII, 1 to MAX_DENY_REASON characters. */
+export function denyReasonProblem(reason: unknown): string | undefined {
+  if (typeof reason !== 'string') return 'reason must be a string (omit it when there is none)';
+  if (reason.length === 0) return `reason must not be empty (1 to ${MAX_DENY_REASON} characters, or omit it)`;
+  if (reason.length > MAX_DENY_REASON) return `reason is ${reason.length} characters, the limit is ${MAX_DENY_REASON}: shorten it`;
+  if (!PRINTABLE_ASCII.test(reason)) return 'reason must use printable ASCII only (no control or non-ASCII characters)';
+  return undefined;
+}
+
+function assertDeny(list: unknown): asserts list is DenyEntry[] {
+  if (list === undefined) throw new Error('policy: deny must be omitted, not undefined');
+  if (!Array.isArray(list)) throw new Error('policy: deny must be a list (omit the field when nothing is blocked)');
+  if (list.length === 0) throw new Error('policy: deny is empty: omit the field (a body without block is written without it, at its lowest version)');
+  if (list.length > MAX_DENY_ENTRIES) {
+    throw new Error(`policy: deny has ${list.length} entries, the limit is ${MAX_DENY_ENTRIES}: remove blocks, or cover several commands with one typed entry`);
+  }
+  const where = 'deny';
+  const seen = new Set<string>();
+  for (const raw of list as unknown[]) {
+    const entry = raw as Record<string, unknown>;
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) throw new Error(`policy: every entry of ${where} must be an object`);
+    if ('limits' in entry) throw new Error(`policy: limits are not allowed on an entry of ${where}: a block has no limits (it never expires and counts no call, so that only a signature can lift it)`);
+    if ('input' in entry) throw new Error(`policy: input is not allowed on an entry of ${where}: a block judges the command text only, the payload is never read for it`);
+    for (const key of Object.keys(entry)) {
+      if (!['shell', 'command', 'template', 'reason'].includes(key)) throw new Error(`policy: unknown field "${key}" in an entry of ${where}`);
+    }
+    if (!SHELLS.includes(entry.shell as Shell)) throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    const { canonical, shown } = readEntryText(entry, where, 4);
+    if ('reason' in entry) {
+      const problem = denyReasonProblem(entry.reason);
+      if (problem !== undefined) throw new Error(`policy: an entry of ${where} (${entry.shell as string} "${shown}"): ${problem}`);
+    }
+    if (seen.has(canonical)) {
+      throw new Error(`policy: duplicate entry in ${where}: ${entry.shell as string} "${shown}" (labels and the order of enum members do not make an entry different, the reason does not either)`);
+    }
+    seen.add(canonical);
+  }
+}
+
 function assertEntries(list: unknown, where: string, version: number): asserts list is PolicyEntry[] {
   if (!Array.isArray(list)) throw new Error(`policy: ${where} must be a list`);
   if (list.length > MAX_ENTRIES_PER_LIST) throw new Error(`policy: ${where} has more than ${MAX_ENTRIES_PER_LIST} entries`);
@@ -145,39 +247,7 @@ function assertEntries(list: unknown, where: string, version: number): asserts l
       }
     }
     if (!SHELLS.includes(entry.shell as Shell)) throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
-    if (('command' in entry) === ('template' in entry)) {
-      throw new Error(`policy: an entry of ${where} must hold exactly one of command (exact) or template (typed)`);
-    }
-    let canonical: string;
-    let shown: string;
-    if ('template' in entry) {
-      if (version < 2) {
-        throw new Error(`policy: ${where} holds a typed entry but the body is version ${version}: typed entries need version 2`);
-      }
-      const text = entry.template;
-      if (typeof text !== 'string') {
-        throw new Error(`policy: ${where} template must be a string`);
-      }
-      let parsed: Template;
-      try {
-        parsed = parseTemplate(text, entry.shell as Shell);
-      } catch (e) {
-        if (e instanceof TemplateError) {
-          throw new Error(`policy: ${where} template "${text}" is refused: ${e.detail}`);
-        }
-        throw e;
-      }
-      canonical = canonicalEntry(entry.shell as Shell, { kind: 'typed', template: parsed });
-      shown = text;
-    } else {
-      assertCommand(entry.command, where);
-      // An exact entry that looks like a placeholder would be read differently by a reader that knows typed entries.
-      if (looksLikePlaceholder(entry.command)) {
-        throw new Error(`policy: ${where} exact command "${entry.command}" holds a <label:type> placeholder: write it as a typed entry (policy version 2) or remove the angle brackets`);
-      }
-      canonical = canonicalEntry(entry.shell as Shell, { kind: 'exact', command: entry.command });
-      shown = entry.command;
-    }
+    const { canonical, shown } = readEntryText(entry, where, version);
     if ('input' in entry) {
       if (entry.input === undefined) throw new Error(`policy: input of an entry of ${where} must be omitted, not undefined`);
       if (version < 3) {
@@ -232,19 +302,29 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   }
   const r = value as Record<string, unknown>;
   const fields = ['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers'];
+  // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
+  const known = readsUpTo >= 4 ? [...fields, 'deny'] : fields;
   for (const key of Object.keys(r)) {
-    if (!fields.includes(key)) throw new Error(`policy: unknown field "${key}"`);
+    if (!known.includes(key)) throw new Error(`policy: unknown field "${key}"`);
   }
   for (const key of fields) {
     if (!(key in r)) throw new Error(`policy: missing field "${key}"`);
   }
-  if (r.v !== 1 && r.v !== 2 && r.v !== 3) {
+  if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4) {
     throw new Error(`policy: unsupported version ${String(r.v)} (this build reads versions 1 to ${readsUpTo}): ${UPDATE_HINT}`);
   }
   if (r.v > readsUpTo) {
     throw new Error(`policy: unsupported version ${String(r.v)} (this reader knows versions 1 to ${readsUpTo}): ${UPDATE_HINT}, then apply the policy again`);
   }
   const bodyVersion = r.v;
+  if ('deny' in r) {
+    assertDeny(r.deny);
+    if (bodyVersion < 4) {
+      throw new Error(`policy: deny needs body version 4 but the body is version ${bodyVersion}: write the policy at version 4 (a block is never read by an older build)`);
+    }
+  } else if (bodyVersion === 4) {
+    throw new Error('policy: a version 4 body must hold a deny list (version 4 exists only for it): write the lowest version that holds the lists, or add the blocks');
+  }
   if (typeof r.target !== 'string' || !UUID_V4.test(r.target)) throw new Error('policy: target must be a lowercase version 4 UUID');
   if (typeof r.version !== 'number' || !Number.isSafeInteger(r.version) || r.version < 1) throw new Error('policy: version must be a positive integer');
   if (typeof r.baseVersion !== 'number' || !Number.isSafeInteger(r.baseVersion) || r.baseVersion < 0) throw new Error('policy: baseVersion must be a non-negative integer');
@@ -402,6 +482,21 @@ export type Decision =
     }
   | {
       allowed: false;
+      /**
+       * The request matches an entry of the deny list (deny-list.md): refused at once, never held, no call counted. NOT a holdable reason: allowing it would not
+       * run it, the block must be removed first (a signed change).
+       */
+      reason: 'deny-listed';
+      message: string;
+      /** The entry that blocked it: 1-based place in the deny list, its text as signed, whether it is typed, and the reason of the admin when there is one. */
+      deny: DenyHit;
+      // Fields of the other refusals, absent here: a reader that looks at them on any refusal keeps compiling (and sees undefined).
+      allowedShells?: undefined;
+      detail?: undefined;
+      renewal?: undefined;
+    }
+  | {
+      allowed: false;
       reason: 'invalid-request' | 'not-listed' | 'expired' | 'exhausted';
       message: string;
       /** `not-listed` only: the other shells under which the SAME command string is listed for this peer (the message says so). */
@@ -414,6 +509,22 @@ export type Decision =
       /** `expired` and `exhausted` only, LOCAL ONLY: the entry whose renewal would allow the request. */
       renewal?: Renewal;
     };
+
+/** The deny entry that matched a request. */
+export interface DenyHit {
+  /** 1-based place in `body.deny`, as the list is shown. */
+  index: number;
+  /** The text of the entry as signed: the command, or the template of a typed entry. */
+  entry: string;
+  typed: boolean;
+  reason?: string;
+}
+
+/** The deny entry that matched, with its 1-based place in `body.deny`. */
+export interface DenyMatch {
+  index: number;
+  entry: DenyEntry;
+}
 
 /** A command as written in a command line the user can paste: quoted when it holds spaces or quotes (the same rule as `machine run`). */
 export const commandForHint = (command: string): string => (/[\s"'`]/.test(command) ? `"${command}"` : command);
@@ -442,12 +553,29 @@ function templateOf(entry: TypedEntry): Template {
 }
 
 /** True when the entry allows exactly this shell and command line (an exact entry: same bytes; a typed one: every token valid). Limits are not looked at. */
-export function entryMatches(entry: PolicyEntry, request: CommandRequest, platform: Platform): boolean {
+export function entryMatches(entry: PolicyEntry | DenyEntry, request: CommandRequest, platform: Platform): boolean {
   if (entry.shell !== request.shell) {
     return false;
   }
-  return isTyped(entry) ? matchTemplate(templateOf(entry), request.command, platform).ok : entry.command === request.command;
+  return entry.template !== undefined ? matchTemplate(templateOf(entry as TypedEntry), request.command, platform).ok : entry.command === request.command;
 }
+
+/**
+ * The FIRST deny entry that matches the request (same matcher as an allow entry: `entryMatches`), with its 1-based place, or undefined. The deny list is
+ * machine-wide: it applies to every peer, whatever list the peer uses. A deny always beats an allow (deny-list.md, DL-6).
+ */
+export function matchDeny(body: Pick<PolicyBody, 'deny'>, request: CommandRequest, platform: Platform): DenyMatch | undefined {
+  const list = body.deny ?? [];
+  for (let i = 0; i < list.length; i++) {
+    const entry = list[i] as DenyEntry;
+    if (entryMatches(entry as PolicyEntry, request, platform)) return { index: i + 1, entry };
+  }
+  return undefined;
+}
+
+/** The text of a deny entry as written and signed: the command of an exact entry, the template of a typed one. */
+export const denyText = (entry: DenyEntry): string => (entry.template !== undefined ? entry.template : (entry.command as string));
+export const isTypedDeny = (entry: DenyEntry): entry is DenyTyped => entry.template !== undefined;
 
 /** The typed entry that shares the most leading words with the request (same shell), and why it fails: for the LOCAL log only. */
 function closestDetail(list: PolicyEntry[], request: CommandRequest, platform: Platform): string | undefined {
@@ -497,6 +625,23 @@ export function authorize(
   const who = mode === 'local' ? 'the owner of this machine (`machine policy allow` here)' : 'the admin';
   if (!SHELLS.includes(request.shell) || typeof request.command !== 'string' || request.command.length === 0 || request.command.length > MAX_COMMAND || !PRINTABLE_ASCII.test(request.command)) {
     return { allowed: false, reason: 'invalid-request', message: 'request refused: the shell must be known and the command must be 1 to 2048 printable ASCII characters' };
+  }
+  // Step 2 (deny-list.md): a block is judged before any allow entry, for every peer, and wins over all of them.
+  const blocked = matchDeny(body, request, platform);
+  if (blocked !== undefined) {
+    const name = selfName ?? '<machine>';
+    const text = denyText(blocked.entry);
+    const typed = isTypedDeny(blocked.entry);
+    const fix =
+      mode === 'local'
+        ? `the owner of this machine: machine policy block --remove --index ${blocked.index}`
+        : `the admin: machine admin block ${name} --remove --index ${blocked.index}`;
+    return {
+      allowed: false,
+      reason: 'deny-listed',
+      message: `${request.shell} "${request.command}" is blocked on ${name} by its deny list (entry: ${text}${typed ? ' [typed]' : ''}${blocked.entry.reason === undefined ? '' : `; reason: ${blocked.entry.reason}`}). Allowing it is not enough: remove the block first (${fix})`,
+      deny: { index: blocked.index, entry: text, typed, ...(blocked.entry.reason === undefined ? {} : { reason: blocked.entry.reason }) },
+    };
   }
   const { entries: list, own } = effectiveList(body, peerUuid);
   const scope = own ? peerUuid : 'default';
