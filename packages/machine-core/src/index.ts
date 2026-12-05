@@ -81,6 +81,7 @@ export { canonicalType, checkValue, describeType, parseTypeSpec, sampleValues, T
 export { candidacyCode, finalCode, formatFinalCode, newCandidacyRandom } from './sas.js';
 export { approvalSealContext, importCandidateSealContext, pairSecretContext, type SealContextParts } from './approvalContext.js';
 export { HINT_MAX_LENGTH, MIN_ITERATIONS, PASSPHRASE_MIN_LENGTH, PASSPHRASE_RECOMMENDED_LENGTH, adminKeyHint, checkHint, checkPassphrase, decryptAdminKey, encryptAdminKey, generatePassphrase, passphraseAdvice, type AdminKeyEnvelope, type PassphraseCheck } from './adminKey.js';
+export { checkRelayUrl, printableAscii, reviewCandidacy, type CandidacyProblem, type CandidacyReview, type RelayUrlCheck, type RelayUrlProblem } from './candidacyReview.js';
 export { isUuid, machineNameProblem, normalizeMachineName, resolveMachineRef, type MachineEntry, type NormalizedName, type Resolution } from './reference.js';
 export { buildRenamedRegistration, buildRenamedSelfRegistration, registrationReplaces, SELF_RENAME_VALIDITY_DAYS, type RenameFailure, type RenameRegistrationInput, type RenameResult, type RenameSelfInput, type ReplaceVerdict } from './renameRegistration.js';
 export { MAX_PING_COUNT, parsePingCount, summarizeSamples, type PingCount, type SampleSummary } from './ping.js';

@@ -5,7 +5,7 @@
 ## 1. Facts that bound the design
 
 - Module today: 4 backend routes, all GET: `/health`, `/status` (daemon `status`), `/machines` (daemon `list`), `/candidacies` (relay, admin token). 2 pages: Machines, Candidacies (read-only, no buttons). `/status` has no page.
-- The daemon local API has only 6 commands: `status`, `list`, `resolve`, `aliasList`, `aliasSet`, `aliasRemove` (+ `quit`). Policy, connections, audit, startup, update state are not behind it: the CLI reads files or runs code from `machine-cli` that is not exported (candidacies.ts already copies logic "keep in step").
+- The daemon local API has only 6 commands: `status`, `list`, `resolve`, `aliasList`, `aliasSet`, `aliasRemove` (+ `quit`). Policy, connections, audit, startup, update state are not behind it: the CLI reads files or runs code from `machine-cli` that is not exported (candidacies.ts reviews a candidacy and checks the relay URL through machine-core `reviewCandidacy` and `checkRelayUrl`, shared with the CLI; only its admin config reader is still a copy).
 - Browser reaches only `/api/modules/machine/...` (CSP `connect-src 'self'`, admin-ui.md). Relay, daemon, files, orch: backend only.
 - Signing pieces exist but are wired to nothing: `PassphraseSigner` (unlock + sign a registration), `machine-webcrypto` (`unlockAdminKey`, `signRegistration`, `signPolicy`, `signRevocation`, `buildDocument`, `derivePairSecretFromSignature`, `sealTo`, `candidacyCode`, `finalCode`). No backend route serves the encrypted admin key file (`keyFileUrl` has no server): grep of `src/backend` finds none.
 - machine-webcrypto has no `LOCAL_POLICY_DOMAIN` (machine-core `policy.ts`) signing: policy mode local cannot be signed in the browser yet.
@@ -118,6 +118,7 @@ Each package: tests through the real app-core harness (`backend.realServer.integ
 | P2.6 Startup enable/disable | via orch | M | disable ends the daemon and the page says so |
 | P2.7 Policy mode local | enable / allow / delegate; needs `LOCAL_POLICY_DOMAIN` in machine-webcrypto with cross-vectors, local key-file route, a second passphrase prompt with its hint | L | webcrypto vs machine-core vectors; daemon refuses an admin-signed doc in mode local |
 | P2.8 Alias set/rm, forget-record | | S | CLI and page agree |
+| P2.9 Deny list (decision 128, spec only) | `admin block` add and `--remove` from the Allowed page; v1 of the page only DISPLAYS the Blocked entries; needs the webcrypto twin of the edit with `deny` kept by every body constructor (`deny-list.md` DL-10) | L | webcrypto vs machine-core vectors with a deny body; batch remove never receives a deny row |
 
 ### Phase 3: admin extras
 P3.1 forget-relay-record (S), P3.2 admin login device flow (M), P3.3 `cli update` / `rollback` (M, fresh confirm), P3.4 ping a machine (M), P3.5 `run` (L, decision 5), P3.6 `stop` (S, likely not offered). CLI only, by recommendation: setup, join, init, daemon, admin init, file-mode commands, cli register/post-update.

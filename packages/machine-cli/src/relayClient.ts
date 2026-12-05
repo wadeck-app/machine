@@ -1,4 +1,4 @@
-import { DOCUMENT_KINDS } from '@wadeck-app/machine-core';
+import { DOCUMENT_KINDS, checkRelayUrl } from '@wadeck-app/machine-core';
 import { adminLoginFix, fullPairingFix, MACHINE_ADMIN_RELAY_COMMIT } from './adminAccess.js';
 // Client of the relay API (relay-api.md v0.2 + pairing claim). The relay is untrusted: this client only moves opaque
 // documents. The token is held in a closure and is never part of an error message, a log line or a returned value.
@@ -163,22 +163,21 @@ export type CandidacyDecision = { decision: 'approve'; approval: unknown } | { d
 
 /** The relay URL as the user typed it, validated: https, except plain http on loopback (tests, local relay). No trailing slash. */
 export function normalizeRelayUrl(input: string): string {
-  let url: URL;
-  try {
-    url = new URL(input);
-  } catch {
-    throw new Error(`invalid relay URL "${input}": expected something like https://relay.example.com`);
+  const { url, problem } = checkRelayUrl(input);
+  if (problem !== undefined) {
+    switch (problem.kind) {
+      case 'not-a-url':
+        throw new Error(`invalid relay URL "${input}": expected something like https://relay.example.com`);
+      case 'localhost-http':
+        throw new Error(`relay URL "${input}" uses the name ${problem.hostname} over plain http: a name is resolved by the system, so it is not accepted as loopback. Use http://127.0.0.1:<port> (or http://[::1]:<port>), or an https URL`);
+      case 'not-https':
+        throw new Error(`relay URL "${input}" must use https (plain http is only accepted for the literals 127.0.0.1 and [::1]): use an https URL such as https://relay.example.com`);
+      case 'credentials':
+        throw new Error('the relay URL must not contain credentials: the token is stored separately');
+      case 'query-or-fragment':
+        throw new Error(`relay URL "${input}" must not contain a query or a fragment`);
+    }
   }
-  // Only the IP literals: the resolver decides where a name (even "localhost") points, so a name is never trusted as loopback.
-  const loopback = url.hostname === '127.0.0.1' || url.hostname === '[::1]';
-  if (url.protocol === 'http:' && /^(.+\.)?localhost$/i.test(url.hostname)) {
-    throw new Error(`relay URL "${input}" uses the name ${url.hostname} over plain http: a name is resolved by the system, so it is not accepted as loopback. Use http://127.0.0.1:<port> (or http://[::1]:<port>), or an https URL`);
-  }
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
-    throw new Error(`relay URL "${input}" must use https (plain http is only accepted for the literals 127.0.0.1 and [::1]): use an https URL such as https://relay.example.com`);
-  }
-  if (url.username !== '' || url.password !== '') throw new Error('the relay URL must not contain credentials: the token is stored separately');
-  if (url.search !== '' || url.hash !== '') throw new Error(`relay URL "${input}" must not contain a query or a fragment`);
   return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
 }
 

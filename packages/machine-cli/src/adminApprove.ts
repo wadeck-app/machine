@@ -1,6 +1,6 @@
 import { adminLoginFix, capitalized, ADMIN_TOKEN_WHY } from './adminAccess.js';
 import { existsSync } from 'node:fs';
-import { candidacyCode, finalCode, isUuid, machineNameProblem, tryKeyId } from '@wadeck-app/machine-core';
+import { finalCode, printableAscii as printable, reviewCandidacy as reviewCoreCandidacy, type CandidacyProblem } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { sealApproval, sealBundle } from './approval.js';
 import { distributeAdminRenewal, distributeMachine, formatDistribution, type DistributionReport, type FormattedDistribution } from './distribute.js';
@@ -86,86 +86,51 @@ export interface CandidacyView {
   blockers: string[];
 }
 
-const asObject = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
-/** Text coming from the relay or from the candidate is shown with printable ASCII only: no escape sequence reaches the terminal. */
-const printable = (text: string): string => text.replace(/[^\x20-\x7e]/g, '?');
-const normalizeCode = (code: string): string => code.toUpperCase().replace(/[\s-]/g, '');
-// Fields in which a relay (or its web UI) might hand over a code of its own: compared, never trusted.
-const RELAY_CODE_FIELDS = ['code', 'verificationCode', 'candidacyCode'];
+/** The words of the terminal for what core found wrong with a candidacy (the page words the same facts its own way). */
+function blockerText(problem: CandidacyProblem, nowSeconds: number): string {
+  switch (problem.kind) {
+    // A date the relay sent in a form that cannot be read is worded as a missing one here (the client already turned the dates into epoch seconds, or failed).
+    case 'missing':
+    case 'bad-date':
+      return `the relay sent no "${problem.field}"`;
+    case 'bad-name':
+      return `the machine name is invalid (${problem.detail})`;
+    case 'bad-key':
+      return 'identityPublicKey is not an Ed25519 public key';
+    case 'code-uncomputable':
+      return `the verification code cannot be computed from the key and random of the relay (${problem.message})`;
+    case 'relay-code-mismatch':
+      return `the relay sent a verification code (${printable(problem.given)}) that does not match the key and random it sent (they give ${problem.computed}): the relay is inconsistent or swapped the key; do NOT approve`;
+    case 'uuid-missing':
+      return 'the candidacy carries no uuid (posted by an older `machine join`, or the relay dropped it): this machine cannot sign a registration without inventing one. Reject it, and ask the candidate to run `machine join --resume` on the machine, which posts a new candidacy with its uuid';
+    case 'uuid-invalid':
+      return 'the uuid sent by the relay is not a lower-case UUID';
+    case 'bad-boolean':
+      return `the relay sent an invalid "${problem.field}" (not true or false): it may be an incompatible version`;
+    case 'expired':
+      return `this candidacy ${expiryText(problem.expiresAt, nowSeconds)}: the candidate must post a new one (\`machine join --resume\`)`;
+  }
+}
 
 export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyView {
-  const o = asObject(raw);
-  const blockers: string[] = [];
-  const text = (key: string): string => {
-    const v = o[key];
-    if (typeof v !== 'string' || v.length === 0) {
-      blockers.push(`the relay sent no "${key}"`);
-      return '';
-    }
-    return v;
+  const r = reviewCoreCandidacy(raw, nowSeconds);
+  return {
+    id: r.id,
+    name: r.name,
+    hostname: r.hostname,
+    identityPublicKey: r.identityPublicKey,
+    random: r.random,
+    observedIp: r.observedIp,
+    // 0 = unknown (a blocker says so): the rest of this file reads 0 as "no date".
+    createdAt: r.createdAt ?? 0,
+    expiresAt: r.expiresAt ?? 0,
+    uuid: r.uuid,
+    uuidBound: r.uuidBound,
+    boundTokenLabel: r.boundTokenLabel,
+    boundToCandidateToken: r.boundToCandidateToken,
+    code: r.code ?? '(cannot be computed)',
+    blockers: r.problems.map((p) => blockerText(p, nowSeconds)),
   };
-  const num = (key: string): number => {
-    const v = o[key];
-    if (typeof v !== 'number' || !Number.isFinite(v)) {
-      blockers.push(`the relay sent no "${key}"`);
-      return 0;
-    }
-    return v;
-  };
-  const id = text('id');
-  const name = text('name');
-  const hostname = typeof o.hostname === 'string' ? o.hostname : '';
-  const identityPublicKey = text('identityPublicKey');
-  const random = text('random');
-  const observedIp = typeof o.observedIp === 'string' ? o.observedIp : '';
-  const createdAt = num('createdAt');
-  const expiresAt = num('expiresAt');
-
-  if (name !== '') {
-    const problem = machineNameProblem(name);
-    if (problem) blockers.push(`the machine name is invalid (${problem})`);
-  }
-  if (identityPublicKey !== '' && tryKeyId(identityPublicKey) === undefined) blockers.push('identityPublicKey is not an Ed25519 public key');
-
-  let code = '(cannot be computed)';
-  if (identityPublicKey !== '' && random !== '') {
-    try {
-      code = candidacyCode(identityPublicKey, random);
-    } catch (e) {
-      blockers.push(`the verification code cannot be computed from the key and random of the relay (${(e as Error).message})`);
-    }
-  }
-  for (const field of RELAY_CODE_FIELDS) {
-    const given = o[field];
-    if (typeof given === 'string' && code !== '(cannot be computed)' && normalizeCode(given) !== normalizeCode(code)) {
-      blockers.push(
-        `the relay sent a verification code (${printable(given)}) that does not match the key and random it sent (they give ${code}): the relay is inconsistent or swapped the key; do NOT approve`,
-      );
-    }
-  }
-
-  let uuid: string | undefined;
-  if (o.uuid === undefined) {
-    blockers.push('the candidacy carries no uuid (posted by an older `machine join`, or the relay dropped it): this machine cannot sign a registration without inventing one. Reject it, and ask the candidate to run `machine join --resume` on the machine, which posts a new candidacy with its uuid');
-  } else if (typeof o.uuid !== 'string' || !isUuid(o.uuid) || o.uuid !== o.uuid.toLowerCase()) {
-    blockers.push('the uuid sent by the relay is not a lower-case UUID');
-  } else {
-    uuid = o.uuid;
-  }
-  let uuidBound: boolean | undefined;
-  if (o.uuidBound !== undefined) {
-    if (typeof o.uuidBound === 'boolean') uuidBound = o.uuidBound;
-    else blockers.push('the relay sent an invalid "uuidBound" (not true or false): it may be an incompatible version');
-  }
-  let boundToCandidateToken: boolean | undefined;
-  if (o.boundToCandidateToken !== undefined) {
-    if (typeof o.boundToCandidateToken === 'boolean') boundToCandidateToken = o.boundToCandidateToken;
-    else blockers.push('the relay sent an invalid "boundToCandidateToken" (not true or false): it may be an incompatible version');
-  }
-  const boundTokenLabel = typeof o.boundTokenLabel === 'string' && o.boundTokenLabel.length > 0 ? o.boundTokenLabel : undefined;
-  if (expiresAt !== 0 && nowSeconds >= expiresAt) blockers.push(`this candidacy ${expiryText(expiresAt, nowSeconds)}: the candidate must post a new one (\`machine join --resume\`)`);
-
-  return { id, name, hostname, identityPublicKey, random, observedIp, createdAt, expiresAt, uuid, uuidBound, boundTokenLabel, boundToCandidateToken, code, blockers };
 }
 
 /** A uuid bound to the token of this very candidacy: approving it again changes nothing (a re-approval). */

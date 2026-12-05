@@ -1,15 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { candidacyCode, isUuid, machineNameProblem, tryKeyId } from '@wadeck-app/machine-core';
+import { checkRelayUrl, printableAscii, reviewCandidacy, type CandidacyProblem } from '@wadeck-app/machine-core';
 import { SECRETS_DIRNAME } from './configDir.js';
 
 // Lists the pending candidacies with the admin token of `machine admin login` (scope machine-admin, or a legacy full-access one; <configDir>/_secrets_/relay-admin.json,
 // read at EVERY call). The relay is untrusted: the verification code is recomputed from the key and random AS RECEIVED, the
 // code a relay may send is only compared, never shown. The token lives in local variables: never in a result, a log or an error.
 //
-// Copy of the minimal pure logic of machine-cli (adminApprove.ts `reviewCandidacy`, relayClient.ts `normalizeRelayUrl`,
-// relayStore.ts `readRelayAdminConfig`): machine-cli exports none of them and this module must not widen it. Keep in step.
-// Binding fields follow the deployed ownership-at-approval contract (uuidBound, boundTokenLabel, boundToCandidateToken), as in adminApprove.ts.
+// The review of a listed candidacy (binding fields included) and the rules of the relay URL are machine-core (`reviewCandidacy`, `checkRelayUrl`), shared with
+// machine-cli; the wording of the page and the error types are this file's. Only `readAdminConfig` (machine-cli relayStore.ts `readRelayAdminConfig`) is still
+// a copy: machine-cli exports it not and this module must not widen it.
 
 const TIMEOUT_MS = 15_000;
 const MAX_BYTES = 1024 * 1024;
@@ -102,40 +102,29 @@ function readAdminConfig(configDir: string): AdminConfig {
 }
 
 function normalizeRelayUrl(input: string, file: string): string {
-  let url: URL;
-  try {
-    url = new URL(input);
-  } catch {
-    throw new RelayNotConfiguredError(`the relay URL in ${file} is not a URL: ${LOGIN_ADVICE}`);
-  }
-  // Only the IP literals: the resolver decides where a name (even "localhost") points. Same rule as machine-cli relayClient.ts.
-  const loopback = url.hostname === '127.0.0.1' || url.hostname === '[::1]';
-  if (url.protocol === 'http:' && /^(.+\.)?localhost$/i.test(url.hostname)) {
-    throw new RelayNotConfiguredError(`the relay URL in ${file} uses the name ${url.hostname} over plain http: a name is resolved by the system, so it is not accepted as loopback. Use http://127.0.0.1:<port> (or http://[::1]:<port>), or an https URL; the token is not sent; ${LOGIN_ADVICE}`);
-  }
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
-    throw new RelayNotConfiguredError(`the relay URL in ${file} must use https (plain http is only accepted for the literals 127.0.0.1 and [::1]): the token is not sent; ${LOGIN_ADVICE}`);
+  // The module has never refused credentials or a query in the saved URL: not widened here (the rule is shared, the check is opted out).
+  const { url, problem } = checkRelayUrl(input, { allowCredentialsAndQuery: true });
+  if (problem !== undefined) {
+    switch (problem.kind) {
+      case 'not-a-url':
+        throw new RelayNotConfiguredError(`the relay URL in ${file} is not a URL: ${LOGIN_ADVICE}`);
+      case 'localhost-http':
+        throw new RelayNotConfiguredError(`the relay URL in ${file} uses the name ${problem.hostname} over plain http: a name is resolved by the system, so it is not accepted as loopback. Use http://127.0.0.1:<port> (or http://[::1]:<port>), or an https URL; the token is not sent; ${LOGIN_ADVICE}`);
+      case 'not-https':
+        throw new RelayNotConfiguredError(`the relay URL in ${file} must use https (plain http is only accepted for the literals 127.0.0.1 and [::1]): the token is not sent; ${LOGIN_ADVICE}`);
+      // Not asked for (allowCredentialsAndQuery): kept so that a new kind is a compile error here.
+      case 'credentials':
+      case 'query-or-fragment':
+        throw new RelayNotConfiguredError(`the relay URL in ${file} is not acceptable (${problem.kind}): ${LOGIN_ADVICE}`);
+    }
   }
   return url.toString().replace(/\/+$/, '');
 }
 
 /** Text from the relay or the candidate is shown with printable ASCII only: no escape sequence reaches the page. */
-const printable = (text: string): string => text.replace(/[^\x20-\x7e]/g, '?');
-const normalizeCode = (code: string): string => code.toUpperCase().replace(/[\s-]/g, '');
-// Fields in which a relay (or its web UI) might hand over a code of its own: compared, never trusted.
-const RELAY_CODE_FIELDS = ['code', 'verificationCode', 'candidacyCode'];
+const printable = printableAscii;
 
 const asObject = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
-
-const typeName = (value: unknown): string => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value);
-
-/** Epoch seconds of an ISO 8601 string (strict start `YYYY-MM-DDT`) or of a positive finite number; undefined for anything else. Same rule as machine-cli relayClient.ts. */
-function epochSecondsOf(value: unknown): number | undefined {
-  if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : undefined;
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return undefined;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
-}
 
 /** "now", "45 s", "10 min", "3 h", "3 days": the wording of machine-cli humanTime.ts without the "ago". No age: "unknown", never a number made up. */
 export function ageText(seconds: number | undefined): string {
@@ -148,104 +137,56 @@ export function ageText(seconds: number | undefined): string {
   return `${Math.round(abs / 86_400)} days`;
 }
 
+/** The words of the page for what core found wrong with a candidacy (the terminal words the same facts its own way). */
+function problemText(problem: CandidacyProblem): string {
+  switch (problem.kind) {
+    case 'missing':
+      return `the relay sent no "${problem.field}"`;
+    case 'bad-date':
+      return `the relay sent an unusable "${problem.field}" (${problem.type}, expected an ISO 8601 date or epoch seconds): it may be an incompatible version`;
+    case 'bad-name':
+      return `the machine name is invalid (${problem.detail})`;
+    case 'bad-key':
+      return 'identityPublicKey is not an Ed25519 public key';
+    case 'code-uncomputable':
+      return `the verification code cannot be computed from the key and random of the relay (${printable(problem.message)})`;
+    // The code the relay sent is never shown on the page.
+    case 'relay-code-mismatch':
+      return 'the relay sent a verification code that does not match the key and random it sent: the relay is inconsistent or swapped the key; do NOT approve';
+    case 'uuid-missing':
+      return 'the candidacy carries no uuid (posted by an older `machine join`, or the relay dropped it): reject it, and ask the candidate to run `machine join --resume`';
+    case 'uuid-invalid':
+      return 'the uuid sent by the relay is not a lower-case UUID';
+    case 'bad-boolean':
+      return `the relay sent an invalid "${problem.field}" (not true or false): it may be an incompatible version`;
+    case 'expired':
+      return 'this candidacy is expired: the candidate must post a new one (`machine join --resume`)';
+  }
+}
+
 function review(raw: unknown, nowSeconds: number): CandidacyListView {
-  const o = asObject(raw);
-  const problems: string[] = [];
-  const text = (key: string): string => {
-    const v = o[key];
-    if (typeof v !== 'string' || v.length === 0) {
-      problems.push(`the relay sent no "${key}"`);
-      return '';
-    }
-    return v;
-  };
-  // The REAL relay dates a candidacy with ISO 8601 strings (poc-node store.js publicCandidacy); epoch seconds numbers are also accepted.
-  const epoch = (key: string): number | undefined => {
-    const v = o[key];
-    if (v === undefined) {
-      problems.push(`the relay sent no "${key}"`);
-      return undefined;
-    }
-    const seconds = epochSecondsOf(v);
-    if (seconds === undefined) {
-      problems.push(`the relay sent an unusable "${key}" (${typeName(v)}, expected an ISO 8601 date or epoch seconds): it may be an incompatible version`);
-    }
-    return seconds;
-  };
-  const id = text('id');
-  const name = text('name');
-  const hostname = typeof o['hostname'] === 'string' ? o['hostname'] : '';
-  const identityPublicKey = text('identityPublicKey');
-  const random = text('random');
-  const observedIp = typeof o['observedIp'] === 'string' ? o['observedIp'] : '';
-  const createdAt = epoch('createdAt');
-  const expiresAt = epoch('expiresAt');
-
-  if (name !== '') {
-    const problem = machineNameProblem(name);
-    if (problem) problems.push(`the machine name is invalid (${problem})`);
-  }
-  if (identityPublicKey !== '' && tryKeyId(identityPublicKey) === undefined) problems.push('identityPublicKey is not an Ed25519 public key');
-
-  let code: string | undefined;
-  if (identityPublicKey !== '' && random !== '') {
-    try {
-      code = candidacyCode(identityPublicKey, random);
-    } catch (e) {
-      problems.push(`the verification code cannot be computed from the key and random of the relay (${printable((e as Error).message)})`);
-    }
-  }
-  for (const field of RELAY_CODE_FIELDS) {
-    const given = o[field];
-    if (typeof given === 'string' && code !== undefined && normalizeCode(given) !== normalizeCode(code)) {
-      problems.push('the relay sent a verification code that does not match the key and random it sent: the relay is inconsistent or swapped the key; do NOT approve');
-    }
-  }
-
-  let uuid: string | undefined;
-  if (o['uuid'] === undefined) {
-    problems.push('the candidacy carries no uuid (posted by an older `machine join`, or the relay dropped it): reject it, and ask the candidate to run `machine join --resume`');
-  } else if (typeof o['uuid'] !== 'string' || !isUuid(o['uuid']) || o['uuid'] !== o['uuid'].toLowerCase()) {
-    problems.push('the uuid sent by the relay is not a lower-case UUID');
-  } else {
-    uuid = o['uuid'];
-  }
-  let uuidBound: boolean | undefined;
-  if (o['uuidBound'] !== undefined) {
-    if (typeof o['uuidBound'] === 'boolean') uuidBound = o['uuidBound'];
-    else problems.push('the relay sent an invalid "uuidBound" (not true or false): it may be an incompatible version');
-  }
-  let boundToCandidateToken: boolean | undefined;
-  if (o['boundToCandidateToken'] !== undefined) {
-    if (typeof o['boundToCandidateToken'] === 'boolean') boundToCandidateToken = o['boundToCandidateToken'];
-    else problems.push('the relay sent an invalid "boundToCandidateToken" (not true or false): it may be an incompatible version');
-  }
-  const rebind = uuidBound === true && boundToCandidateToken !== true;
-  const bindingNote = rebind && boundToCandidateToken === undefined ? 'the relay did not say whether the binding is for the token of this candidacy: read as a rebind' : undefined;
-  const label = o['boundTokenLabel'];
-  const boundTokenLabel = typeof label === 'string' && label.length > 0 ? printable(label) : undefined;
-  if (expiresAt !== undefined && nowSeconds >= expiresAt) problems.push('this candidacy is expired: the candidate must post a new one (`machine join --resume`)');
-
+  const r = reviewCandidacy(raw, nowSeconds);
+  const bindingNote = r.rebind && r.boundToCandidateToken === undefined ? 'the relay did not say whether the binding is for the token of this candidacy: read as a rebind' : undefined;
   return {
-    id: printable(id),
-    name: printable(name),
-    hostname: printable(hostname),
-    observedIp: printable(observedIp),
-    uuid,
-    createdAt,
-    expiresAt,
-    relayStatus: typeof o['status'] === 'string' && o['status'].length > 0 ? printable(o['status']) : undefined,
-    ageSeconds: createdAt === undefined ? undefined : Math.max(0, nowSeconds - createdAt),
-    uuidBound,
-    boundTokenLabel,
-    boundToCandidateToken,
-    rebind,
+    id: printable(r.id),
+    name: printable(r.name),
+    hostname: printable(r.hostname),
+    observedIp: printable(r.observedIp),
+    uuid: r.uuid,
+    createdAt: r.createdAt,
+    expiresAt: r.expiresAt,
+    relayStatus: r.relayStatus === undefined ? undefined : printable(r.relayStatus),
+    ageSeconds: r.createdAt === undefined ? undefined : Math.max(0, nowSeconds - r.createdAt),
+    uuidBound: r.uuidBound,
+    boundTokenLabel: r.boundTokenLabel === undefined ? undefined : printable(r.boundTokenLabel),
+    boundToCandidateToken: r.boundToCandidateToken,
+    rebind: r.rebind,
     bindingNote,
-    code,
+    code: r.code,
     // The text is carried only when the code computed from it: never an arbitrary string of the relay (control characters, wrong size).
-    identityPublicKey: code === undefined ? undefined : identityPublicKey,
-    random: code === undefined ? undefined : random,
-    problems,
+    identityPublicKey: r.code === undefined ? undefined : r.identityPublicKey,
+    random: r.code === undefined ? undefined : r.random,
+    problems: r.problems.map(problemText),
   };
 }
 
