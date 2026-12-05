@@ -175,7 +175,7 @@ export interface RemoteDenyDeps {
 /** Where received notices are kept: the peer service decides WHO sent them and WHEN; a failure here is reported, never thrown at the sender. */
 export interface NoticeStoreDeps {
   record: (notice: StoredNotice, now: number) => void;
-  end: (machine: string, id: string, now: number, outcome: NoticeOutcome) => void;
+  end: (machine: string, id: string, now: number, outcome: NoticeOutcome, failure?: HoldFailure) => void;
 }
 
 /** Why a released hold did not end in a run: the refusal the caller got (`cannot-run`, with the message that names the fix). */
@@ -250,6 +250,13 @@ class PeerService {
   /** Remote commands being executed right now. */
   running(): number {
     return this.inFlight;
+  }
+  /** Set when the daemon starts to stop: why (`update`, `command`, `signal`...). A connection that ends after it ended because of the stop, and the audit says so. */
+  private stoppingFor: string | undefined;
+  /** Written before the listener closes: the audit line says what the stop cuts, so a held request that ends with it is explained (`machine log`). */
+  stopping(reason: string): void {
+    this.stoppingFor = reason;
+    this.recordQuiet({ event: 'daemon-stopping', reason, holds: this.deps.holds?.table.list().length ?? 0, running: this.inFlight });
   }
   /** Peers that sent no hello, already audited once in this process. */
   private readonly helloMissing = new Set<string>();
@@ -488,7 +495,7 @@ class PeerService {
     if (body.issuedAt < this.startedAt) return this.refuse(session, body.id, 'predates-start', 'request refused: it was issued before this machine\'s daemon started; send it again');
     const fresh = this.replay.accept(session.peerId, body.nonce, body.expiresAt, now);
     if (!fresh.ok) return this.refuse(session, body.id, fresh.reason, fresh.message);
-    if (this.listLimiter.hit(session.peerId)) return this.refuse(session, body.id, 'rate-limited', `too many requests lists from this peer (limit ${MAX_REQUESTS_LISTS_PER_MINUTE} per minute): try again in a minute`);
+    if (this.listLimiter.hit(session.peerId)) return this.refuse(session, body.id, 'rate-limited', `too many requests lists from this peer (limit ${MAX_REQUESTS_LISTS_PER_MINUTE} per minute): retry in a minute`);
     // No audit, no disclosure: the exchange is recorded BEFORE the log is read. The commands are not recorded here (they are already in the log).
     try {
       this.recordStrict({ event: 'requests-list', source: session.peerId, id: body.id, limit: body.limit });
@@ -531,22 +538,22 @@ class PeerService {
     }
     this.holdChanged(holds);
     // Best effort and never awaited: the recipients are told once the request is safely held.
-    this.notify((n) => n.held({ id, peer: session.peerId, peerName: this.nameOf(session), shell: shell as Shell, command, deadline: hold.deadline, ...(renewal !== undefined ? { renewal } : {}), ...(ask !== undefined ? { ask } : {}) }));
+    this.notify((n) => n.held({ id, peer: session.peerId, peerName: this.nameOf(session), shell: shell as Shell, command, deadline: hold.deadline, ...(renewal !== undefined ? { renewal } : {}), ...(ask !== undefined ? { ask } : {}), ...(request.inputDecl !== undefined ? { inputDecl: request.inputDecl } : {}) }));
     // The page and the recipients are told by `announce`. For an Allow it is the caller of the run that calls it, once the command started (or could not): "released" is only true then.
     const announce: Announce = (outcome, failure) => {
-      this.notify((n) => n.ended(id, outcome));
+      this.notify((n) => n.ended(id, outcome, failure));
       try {
         holds.onEnded?.(id, outcome, failure);
       } catch (e) {
         this.problem(`cannot record how a hold ended (${(e as Error).message}); the request itself is not affected`);
       }
     };
-    const finish = (outcome: string, extra: Record<string, Json> = {}, announced = true): void => {
+    const finish = (outcome: string, extra: Record<string, Json> = {}, announced = true, failure?: HoldFailure): void => {
       table.end(id);
       this.holdChanged(holds);
       this.recordQuiet({ event: 'hold-ended', source: session.peerId, id, shell, command, outcome, ...inputLog, ...extra });
       if (announced) {
-        announce(outcome as NoticeOutcome);
+        announce(outcome as NoticeOutcome, failure);
       }
     };
     const refusal = (reason: string, text: string, allowedShells?: string[], detail: Record<string, Json> = {}): HoldOutcome => ({
@@ -582,7 +589,8 @@ class PeerService {
         clearTimeout(timer);
         const seen = settled as Watched | undefined;
         if (seen?.kind === 'closed') {
-          finish('disconnected');
+          // Why, in the audit line: the daemon was stopping (a restart cuts every hold, memory only), or the read error of the connection (the caller left, the network broke, a timeout).
+          finish('disconnected', { closedBy: this.stoppingFor !== undefined ? `the daemon was stopping (${this.stoppingFor})` : seen.error.message.slice(0, 200) });
           return { kind: 'dropped' };
         }
         if (seen?.kind === 'message') {
@@ -596,8 +604,9 @@ class PeerService {
           }
         }
         if (!deps.directory.lookup(session.peerPublicKey)) {
-          finish('revoked');
-          return refusal('peer-revoked', 'this machine no longer trusts you: your registration was revoked or removed; nothing was run');
+          const revokedText = 'this machine no longer trusts you: your registration was revoked or removed; nothing was run';
+          finish('revoked', {}, true, { reason: 'peer-revoked', message: revokedText });
+          return refusal('peer-revoked', revokedText);
         }
         const verdict = table.check(id, deps.now());
         if (verdict.state === 'denied') {
@@ -611,21 +620,22 @@ class PeerService {
           return { kind: 'decision', decision: again.decision, announce };
         }
         if (!HOLDABLE_REASONS.includes(again.reason)) {
-          // An invalid request: refused as for a fresh request.
-          finish('refused', { reason: again.reason });
+          // An invalid request: refused as for a fresh request. The recipients (the page) are told the reason and its fix, not only "refused".
+          finish('refused', { reason: again.reason }, true, { reason: again.reason, message: again.message });
           // A block installed during the wait: the audit line of the refusal names the entry and the words of the admin, as for a fresh request.
           const blocked: Record<string, Json> = again.reason === 'deny-listed' ? { entry: again.logged.entry as Json, ...(again.logged.note !== undefined ? { note: again.logged.note } : {}) } : {};
           return refusal(again.reason, again.message, again.allowedShells, blocked);
         }
         // A policy installed during the wait lists the command under ANOTHER shell: the caller used the wrong one, no Allow of this shell is coming. Answered at once, as for a fresh request (the message names the shell).
         if (again.allowedShells !== undefined && again.allowedShells.length > 0) {
-          finish('refused', { reason: again.reason });
+          finish('refused', { reason: again.reason }, true, { reason: again.reason, message: again.message });
           return refusal(again.reason, again.message, again.allowedShells);
         }
         if (verdict.state === 'deadline') {
-          finish('deadline');
           // The cause at the deadline is the one the caller would get now: a command that was not listed and whose entry was since signed used up says so.
-          return refusal(again.reason, `${again.reason === first.reason ? first.message : again.message} (${waitedText(hold.waitSeconds, hold.capped, hold.requestedSeconds)})`);
+          const deadlineText = `${again.reason === first.reason ? first.message : again.message} (${waitedText(hold.waitSeconds, hold.capped, hold.requestedSeconds)})`;
+          finish('deadline', {}, true, { reason: again.reason, message: deadlineText });
+          return refusal(again.reason, deadlineText);
         }
       }
     } finally {
@@ -724,7 +734,7 @@ class PeerService {
     }
     try {
       if (end?.ok === true) {
-        notices.end(session.peerId, id, now, end.end.outcome);
+        notices.end(session.peerId, id, now, end.end.outcome, end.end.reason !== undefined && end.end.message !== undefined ? { reason: end.end.reason, message: end.end.message } : undefined);
       } else {
         const { type: _type, ...notice } = (start as { ok: true; notice: { type: string } & Omit<StoredNotice, 'machine' | 'machineName' | 'receivedAt'> }).notice;
         // The label is the machine authenticated on this connection, never a name inside the frame.
@@ -1097,6 +1107,8 @@ export interface ServicedPeerListener extends PeerListener {
   revalidate(): number;
   /** Remote commands being executed right now (a restart would kill them). */
   running(): number;
+  /** The daemon starts to stop (`reason` of the shutdown): audited with what it cuts, and the holds that end with it say so. Call before `close`. */
+  stopping(reason: string): void;
 }
 
 export async function startPeerListener(deps: PeerServiceDeps, where: { host: string; port: number }): Promise<ServicedPeerListener> {
@@ -1115,7 +1127,7 @@ export async function startPeerListener(deps: PeerServiceDeps, where: { host: st
     onRejected: (reason) => deps.onConnectionRejected?.(reason),
     ...(deps.maxFrameBytes !== undefined ? { maxFrameBytes: deps.maxFrameBytes } : {}),
   });
-  return { port: listener.port, close: () => listener.close(), revalidate: () => service.revalidate(), running: () => service.running() };
+  return { port: listener.port, close: () => listener.close(), revalidate: () => service.revalidate(), running: () => service.running(), stopping: (reason) => service.stopping(reason) };
 }
 
 export interface RunOnPeerInput {

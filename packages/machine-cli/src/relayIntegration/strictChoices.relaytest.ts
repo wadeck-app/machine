@@ -35,7 +35,7 @@ describe('strict relay mode with six codes (real relay)', () => {
     };
     const joiner = w.machineDir('decoy-join');
     let clicked = false;
-    const joined = await w.run('decoy', joiner, ['join', w.relay.url], {
+    const joined = await w.run('decoy', joiner, ['join', w.relay.url, '--policy', 'admin'], {
       hostname: 'Decoy',
       approveDevice: false,
       onWait: async (_n, out) => {

@@ -48,7 +48,7 @@ const state = (peers: PeerEntry[], plan: DeliveryPlan, revoked: MachinesState['r
   networkAliases,
 });
 
-export const MACHINES_SEED_NAMES = ['only-this-machine', 'two-trusted-peers', 'peer-revoked-earlier', 'revoke-delivered', 'revoke-partial', 'revoke-failed', 'relay-unreachable', 'rename-delivered', 'rename-partial', 'rename-failed', 'rename-self-delivered', 'alias-set', 'alias-remove', 'alias-conflict', 'alias-partial'] as const;
+export const MACHINES_SEED_NAMES = ['only-this-machine', 'two-trusted-peers', 'peer-revoked-earlier', 'revoke-delivered', 'revoke-partial', 'revoke-failed', 'relay-unreachable', 'rename-delivered', 'rename-partial', 'rename-failed', 'rename-self-delivered', 'alias-set', 'alias-remove', 'alias-conflict', 'alias-partial', 'self-allow-list-local'] as const;
 
 export type MachinesSeedName = (typeof MACHINES_SEED_NAMES)[number];
 
@@ -89,5 +89,8 @@ export function machinesSeed(name: MachinesSeedName): MachinesState {
       return state([THINKCENTRE, MAC_M2], 'delivered', [], aliasList('alias-set'));
     case 'alias-partial':
       return state([THINKCENTRE, MAC_M2], 'mixed');
+    // This machine took its allow list over (policy mode local): the column says so, the peers stay not reported.
+    case 'self-allow-list-local':
+      return { ...state([THINKCENTRE, MAC_M2], 'delivered'), policyMode: 'local' };
   }
 }

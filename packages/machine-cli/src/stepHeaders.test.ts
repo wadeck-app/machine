@@ -88,8 +88,8 @@ describe('machine setup', () => {
       'Step 1/6: Identity',
       'Step 2/6: Admin passphrase',
       'Step 3/6: Relay login',
-      'Step 4/6: Enrolment of this machine',
-      'Step 5/6: Allow list',
+      'Step 4/6: Allow list',
+      'Step 5/6: Enrolment of this machine',
       'Step 6/6: Summary and next steps',
     ]);
     expectFramed(r.out);
@@ -98,7 +98,7 @@ describe('machine setup', () => {
     expect(r.out.indexOf('Step 2/6')).toBeLessThan(r.out.indexOf('[ok] admin key created'));
     expect(r.out.indexOf('[ok] admin key created')).toBeLessThan(r.out.indexOf('Step 3/6'));
     expect(r.out.indexOf('Step 3/6')).toBeLessThan(r.out.indexOf('[ok] relay token'));
-    expect(r.out.indexOf('Step 5/6')).toBeLessThan(r.out.indexOf('Allow list: managed by the admin'));
+    expect(r.out.indexOf('Step 4/6')).toBeLessThan(r.out.indexOf('Allow list: managed by the admin'));
     expect(r.out.indexOf('Step 6/6')).toBeLessThan(r.out.indexOf('[ok] enrolled'));
     expect(r.out).not.toMatch(/\(already done\)/);
     expect(r.err).not.toMatch(/Step \d|={25}/);
@@ -118,8 +118,8 @@ describe('machine setup', () => {
       'Step 1/6: Identity (already done)',
       'Step 2/6: Admin passphrase (already done)',
       'Step 3/6: Relay login',
-      'Step 4/6: Enrolment of this machine',
-      'Step 5/6: Allow list',
+      'Step 4/6: Allow list',
+      'Step 5/6: Enrolment of this machine',
       'Step 6/6: Summary and next steps',
     ]);
     expectFramed(again.out);
@@ -157,7 +157,7 @@ describe('machine join', () => {
     await adminMachineReady();
     const r = await cli(a, ['join', relay.url], async () => passphrase, { timing: fakeTiming((_ms, n) => n === 1 && relay.deviceApprove()), ask: forbidden('a question') });
     expect(r.code, r.err).toBe(0);
-    expect(headers(r.out)).toEqual(['Step 1/5: Identity (already done)', 'Step 2/5: Relay login', 'Step 3/5: Candidacy posted and approved by this machine', 'Step 4/5: Allow list', 'Step 5/5: Done']);
+    expect(headers(r.out)).toEqual(['Step 1/5: Identity (already done)', 'Step 2/5: Relay login', 'Step 3/5: Allow list', 'Step 4/5: Candidacy posted and approved by this machine', 'Step 5/5: Done']);
     expectFramed(r.out);
   });
 
@@ -185,14 +185,14 @@ describe('machine join', () => {
     expect(headers(r.out)).toEqual([
       'Step 1/6: Identity (already done)',
       'Step 2/6: Relay login',
-      'Step 3/6: Candidacy posted, waiting for the admin',
-      'Step 4/6: Security code comparison',
-      'Step 5/6: Allow list',
+      'Step 3/6: Allow list',
+      'Step 4/6: Candidacy posted, waiting for the admin',
+      'Step 5/6: Security code comparison',
       'Step 6/6: Done',
     ]);
     expectFramed(r.out);
     // The code and the question are under the comparison step, the enrollment summary under the last one.
-    expect(r.out.indexOf('Step 4/6')).toBeLessThan(r.out.indexOf('Security code of'));
+    expect(r.out.indexOf('Step 5/6')).toBeLessThan(r.out.indexOf('Security code of'));
     expect(r.out.indexOf('Step 6/6')).toBeLessThan(r.out.indexOf('[ok] enrolled'));
   });
 
@@ -202,14 +202,14 @@ describe('machine join', () => {
     mkdirSync(fresh);
     const r = await cli(fresh, ['join', SECOND_CODE, '--relay', relay.url, '--no-wait'], forbidden('a prompt'), { ask: forbidden('a question'), hostname: () => 'Third' });
     expect(r.code, r.err).toBe(0);
-    expect(headers(r.out)[0]).toBe('Step 1/4: Identity');
+    expect(headers(r.out)[0]).toBe('Step 1/5: Identity');
   });
 
-  it('--no-wait: no comparison step, the last one is "Next steps"; total 4', async () => {
+  it('--no-wait: no comparison step, the last one is "Next steps"; total 5 (the Allow list question is asked before the candidacy is posted)', async () => {
     await firstEnrolled();
     const r = await cli(b, ['join', SECOND_CODE, '--relay', relay.url, '--no-wait'], forbidden('a prompt'), { ask: forbidden('a question') });
     expect(r.code, r.err).toBe(0);
-    expect(headers(r.out)).toEqual(['Step 1/4: Identity (already done)', 'Step 2/4: Relay login', 'Step 3/4: Candidacy posted', 'Step 4/4: Next steps']);
+    expect(headers(r.out)).toEqual(['Step 1/5: Identity (already done)', 'Step 2/5: Relay login', 'Step 3/5: Allow list', 'Step 4/5: Candidacy posted', 'Step 5/5: Next steps']);
     expectFramed(r.out);
   });
 
@@ -226,9 +226,9 @@ describe('machine join', () => {
     expect(headers(r.out)).toEqual([
       'Step 1/6: Identity (already done)',
       'Step 2/6: Relay login (already done)',
-      'Step 3/6: Candidacy posted, waiting for the admin (already done)',
-      'Step 4/6: Security code comparison',
-      'Step 5/6: Allow list',
+      'Step 3/6: Allow list',
+      'Step 4/6: Candidacy posted, waiting for the admin (already done)',
+      'Step 5/6: Security code comparison',
       'Step 6/6: Done',
     ]);
     expectFramed(r.out);
@@ -239,7 +239,7 @@ describe('machine join', () => {
     await ok(b, ['join', SECOND_CODE, '--relay', relay.url, '--no-wait']);
     const r = await cli(b, ['join', '--resume', '--timeout', '1'], undefined, { timing: fakeTiming(), ask: forbidden('a question') });
     expect(r.code).toBe(1);
-    expect(headers(r.out)).toEqual(['Step 1/6: Identity (already done)', 'Step 2/6: Relay login (already done)', 'Step 3/6: Candidacy posted, waiting for the admin']);
+    expect(headers(r.out)).toEqual(['Step 1/6: Identity (already done)', 'Step 2/6: Relay login (already done)', 'Step 3/6: Allow list', 'Step 4/6: Candidacy posted, waiting for the admin']);
   });
 
   it('--json: the headers go to stderr', async () => {
@@ -248,7 +248,7 @@ describe('machine join', () => {
     expect(r.code, r.err).toBe(0);
     expect(() => JSON.parse(r.out)).not.toThrow();
     expect(r.out).not.toMatch(/Step \d|={25}/);
-    expect(headers(r.err)).toHaveLength(4);
+    expect(headers(r.err)).toHaveLength(5);
   });
 });
 

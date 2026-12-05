@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readAdminKeyHint } from '../../../../dsl-lib-machine/src/lib/allowFlow.js';
 import { describeOutcome } from '../../../../dsl-lib-machine/src/lib/deliveryOutcome.js';
 import { loadRevokeContext } from '../../../../dsl-lib-machine/src/lib/revokeFlow.js';
+import { PEERS_NOT_REPORTED } from '../../commons/allowListText.js';
 import { machinesRoutes } from '../../commons/machinesMock.js';
 import { MACHINES_SEED_NAMES, machinesSeed, type MachinesSeedName } from '../../commons/machinesSeeds.js';
 import type { MachineRow, MachinesAnswer, RevokeApplyAnswer, RevokeContextAnswer } from '../../commons/machinesState.js';
@@ -29,7 +30,7 @@ const names = (routes: MockRoutes): string[] => list(routes).machines.map((m: Ma
 const apply = (uuid: string) => ({ uuid, signed: { body: {}, signature: 'x' }, documents: [], noticeRecipients: null });
 
 describe('the seeds of the Machines page', () => {
-  it('are exactly the fifteen scenarios of the page', () => {
+  it('are exactly the sixteen scenarios of the page', () => {
     expect([...MACHINES_SEED_NAMES]).toEqual([
       'only-this-machine',
       'two-trusted-peers',
@@ -46,7 +47,25 @@ describe('the seeds of the Machines page', () => {
       'alias-remove',
       'alias-conflict',
       'alias-partial',
+      'self-allow-list-local',
     ]);
+  });
+});
+
+describe('the Allow list column (policy-mode-exposure.md, release R1)', () => {
+  const column = (routes: MockRoutes) => list(routes).machines.map((m: MachineRow) => [m.name, m.allowList, m.allowListText]);
+
+  it('this machine reads its own mode (admin by default), the peers are not reported, each with the reason', () => {
+    expect(column(make('two-trusted-peers'))).toEqual([
+      ['midgard2', 'admin', 'admin (the allow list is signed by the admin)'],
+      ['thinkcentre', 'not reported', `not reported: ${PEERS_NOT_REPORTED.reason}`],
+      ['mac-m2', 'not reported', `not reported: ${PEERS_NOT_REPORTED.reason}`],
+    ]);
+  });
+
+  it('self-allow-list-local: this machine manages its own allow list, the peers are still not reported', () => {
+    expect(column(make('self-allow-list-local')).map(([name, value]) => [name, value])).toEqual([['midgard2', 'local'], ['thinkcentre', 'not reported'], ['mac-m2', 'not reported']]);
+    expect(column(make('self-allow-list-local'))[0]?.[2]).toBe('local (this machine manages its own allow list)');
   });
 });
 

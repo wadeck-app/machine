@@ -86,7 +86,7 @@ describe('a recognised read-only request starts from Permanent (inline style, th
   it("the caller's ask wins over read-only: 3 calls stays 3 calls, and the chip does not claim Permanent", () => {
     inline([row('ffff6666', 'hostname', { ask: { times: 3 } })]);
     expect(lifetimeOf('hostname')).toHaveValue('custom');
-    expect(within(itemOf('hostname')).getByLabelText('Number of calls (1 to 10000)')).toHaveValue('3');
+    expect(within(itemOf('hostname')).getByLabelText('Number of calls')).toHaveValue('3');
     expect(chipOf('hostname')).toHaveTextContent('read-only (recognised)');
     expect(chipOf('hostname')).not.toHaveTextContent('permanent by default');
   });

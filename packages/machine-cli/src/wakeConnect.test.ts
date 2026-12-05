@@ -126,7 +126,7 @@ function world(options: Options = {}) {
       const kinds = up ? (options.afterUp as ConnectFailureKind[]) : (options.down ?? ['unreachable']);
       if (log.connects.length > 1) t += options.costMs ?? 0;
       throw new AllAddressesFailedError(
-        `could not connect to any of the 1 address(es): ${address.host}:${address.port}: down`,
+        `cannot connect to the peer: ${address.host}:${address.port} down`,
         kinds.map((kind) => ({ address, reason: `cannot reach ${address.host}:${address.port}: ${kind}`, kind })),
       );
     },

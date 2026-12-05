@@ -37,7 +37,7 @@ Request (client to peer), on the authenticated channel, any time after the hands
 B = { v: 1, id: <uuid>, nonce: <16 bytes base64url>, source: <uuid>, target: <uuid>, limit: 1..100, issuedAt, expiresAt }   (exactly these 8 fields)
 ```
 
-Signed with the ADMIN key, domain `machine/requests-list/v1`. The peer checks, in this order: pinned admin key exists (`no-admin`), well-formed (`malformed`), signature (`bad-signature`), `target` is itself (`wrong-target`), `source` is the machine authenticated on the connection (`source-mismatch`), lifetime at most 60 s (`lifetime-too-long`, default 30 s), clock window with 30 s skew (`not-yet-valid`, `expired`), issued after the daemon started (`predates-start`), nonce unseen (`replay`, the replay cache of `run`), at most 6 per minute per peer (`rate-limited`), audit written (`audit-unavailable`). Each failure is a normal `{ "type": "refused", "id", "reason", "message" }` and an audit entry `refused`.
+Signed with the ADMIN key, domain `machine/requests-list/v1`. The peer checks, in this order: pinned admin key exists (`no-admin`), well-formed (`malformed`), signature (`bad-signature`), `target` is itself (`wrong-target`), `source` is the machine authenticated on the connection (`source-mismatch`), lifetime at most 60 s (`lifetime-too-long`, default 30 s), clock window with 30 s skew (`not-yet-valid`, `expired`), issued after the daemon started (`predates-start`), nonce unseen (`replay`, the replay cache of `run`), at most 30 per minute per peer (`rate-limited`), audit written (`audit-unavailable`). Each failure is a normal `{ "type": "refused", "id", "reason", "message" }` and an audit entry `refused`.
 
 Answer (peer to client):
 
@@ -51,7 +51,7 @@ Answer (peer to client):
 | Groups | at most `limit` (1 to 100); newest first |
 | Frame | the JSON is at most the frame cap minus 1 KiB (1 MiB cap by default); groups are dropped from the oldest end and `truncated` is set (`pendingTotal` stays true) |
 | Command text | at most 2048 printable ASCII characters (already enforced by the policy gate) |
-| Rate | 6 per minute per peer; the first refusal of a minute is audited (`requests-list-rate-limited`) |
+| Rate | 30 per minute per peer (was 6: two open pages or a Retry exceeded it, user 2026-12-05); the first refusal of a minute is audited (`requests-list-rate-limited`) |
 | Lifetime | 30 s (max 60 s) plus 30 s skew; single use |
 | Audit on the peer | `requests-list` `{ source, id, limit }`, written BEFORE the log is read (no audit, no disclosure); the commands are not copied into it |
 | Old peer | answers `refused` `unknown-message`: the client says "update it with `machine cli update`" (`peer-too-old`) |

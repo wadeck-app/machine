@@ -53,3 +53,9 @@
 **Problem:** Overlapping edits by parallel agents made suites show failures that belonged to another piece of work, and one piece (a dependency bump) could not ship while the other was ready.
 **Fix:** Save the unshippable piece as a patch with a README (`.claude/plans/parked-<name>/`), restore the tree to HEAD plus the shippable piece, verify it alone, commit by explicit path list, re-apply the patch when its blocker is gone. Always rerun the full suites yourself.
 **Context:** `git add -u` is only safe when every modified file belongs to the commit; untracked files are added by name.
+
+### MSYS rewrites a leading Unix path in a quoted argument
+
+**Problem:** `machine run thinkcentre -- "/home/x/bin/node ..."` reached the target as `C:/Program Files/Git/home/x/bin/node ...`.
+**Fix:** prefix the call with `MSYS_NO_PATHCONV=1` (or start the command with a word, not a slash).
+**Context:** Git Bash converts any argument starting with `/` for native Windows programs, even inside quotes.

@@ -374,11 +374,11 @@ describe('machine ping <machine>', () => {
   it('no address answers: one line per address with its own cause and fix', async () => {
     const attempts = [
       { address: { host: '10.0.0.7', port: 47921 }, reason: 'cannot reach 10.0.0.7:47921: connect ECONNREFUSED 10.0.0.7:47921', kind: 'unreachable' as const },
-      { address: { host: '192.168.1.20', port: 47921 }, reason: 'no answer from 192.168.1.20:47921 within 3000 ms: check that the peer machine is running and reachable', kind: 'timeout' as const },
+      { address: { host: '192.168.1.20', port: 47921 }, reason: 'no answer from 192.168.1.20:47921 within 3 s', kind: 'timeout' as const },
     ];
     const w = peerWorld({
       resolveTarget: async () => target({ addresses: attempts.map((a) => a.address) }),
-      connect: async () => { throw new AllAddressesFailedError('could not connect to any of the 2 address(es)', attempts); },
+      connect: async () => { throw new AllAddressesFailedError('cannot connect to the peer: 10.0.0.7:47921 refused, 192.168.1.20:47921 no answer (each 3 s)', attempts); },
     });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(false);
@@ -411,7 +411,7 @@ describe('machine ping <machine>', () => {
   });
 
   it('a timeout of the handshake is explained (firewall, wrong address, peer off)', async () => {
-    const w = peerWorld({ connect: async () => { throw new Error('no answer from 192.168.1.30:47921 within 10000 ms: check that the peer machine is running and reachable'); } });
+    const w = peerWorld({ connect: async () => { throw new Error('no answer from 192.168.1.30:47921 within 10 s'); } });
     await pingPeer(w.deps);
     expect(w.said.join('\n')).toMatch(/firewall/);
   });

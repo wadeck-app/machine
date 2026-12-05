@@ -1,4 +1,4 @@
-import { buildRequestNotice, buildRequestNoticeEnd, type Json, type NoticeOutcome, type Shell, type CallerAsk, type WaitingRenewal } from '@wadeck-app/machine-core';
+import { buildRequestNotice, buildRequestNoticeEnd, type Json, type NoticeOutcome, type Shell, type CallerAsk, type WaitingRenewal, type InputDeclaration } from '@wadeck-app/machine-core';
 import type { PeerToReach } from './peerConnect.js';
 
 // The sender side of request notices (request-notices.md, decision 83): when this machine HOLDS a request, refuses one that no Allow can be
@@ -27,6 +27,8 @@ export interface NoticeRequest {
   renewal?: WaitingRenewal;
   /** What the caller asked the owner for (held notices only): its wish, shown as such. */
   ask?: CallerAsk;
+  /** The rule the caller declared for the stdin of the request (held notices only): the Allow of the page writes it into the entry. */
+  inputDecl?: InputDeclaration;
 }
 
 export interface RequestNotifier {
@@ -35,7 +37,8 @@ export interface RequestNotifier {
   /** A request was refused and no Allow is expected to be waited for. */
   refused(request: NoticeRequest): void;
   /** A hold ended. */
-  ended(id: string, outcome: NoticeOutcome): void;
+  /** `failure`: why the request ended without a run (a refusal after the wait), told to the recipients so the page can say it. */
+  ended(id: string, outcome: NoticeOutcome, failure?: { reason: string; message: string }): void;
   /** Tests: resolves when every delivery in progress is over. */
   whenIdle(): Promise<void>;
   /** The daemon stops: no further attempt. */
@@ -305,7 +308,7 @@ export function createRequestNotifier(deps: RequestNotifierDeps): RequestNotifie
             uuid,
             'request-notice',
             request.id,
-            () => buildRequestNotice({ id: request.id, peer: request.peer, peerName: request.peerName, shell: request.shell, command: request.command, state: 'held', deadline: request.deadline, now: deps.now(), ...(request.renewal !== undefined ? { renewal: request.renewal } : {}), ...(request.ask !== undefined ? { ask: request.ask } : {}) }),
+            () => buildRequestNotice({ id: request.id, peer: request.peer, peerName: request.peerName, shell: request.shell, command: request.command, state: 'held', deadline: request.deadline, now: deps.now(), ...(request.renewal !== undefined ? { renewal: request.renewal } : {}), ...(request.ask !== undefined ? { ask: request.ask } : {}), ...(request.inputDecl !== undefined ? { inputDecl: request.inputDecl } : {}) }),
             () => !ended.has(request.id),
           );
         }
@@ -324,14 +327,14 @@ export function createRequestNotifier(deps: RequestNotifierDeps): RequestNotifie
         }
       });
     },
-    ended(id, outcome) {
+    ended(id, outcome, failure) {
       guarded(() => {
         ended.add(id);
         if (ended.size > ENDED_MEMORY) {
           ended.delete(ended.values().next().value as string);
         }
         for (const uuid of recipientUuids()) {
-          enqueue(uuid, 'request-notice-end', id, () => buildRequestNoticeEnd({ id, outcome, now: deps.now() }), () => true);
+          enqueue(uuid, 'request-notice-end', id, () => buildRequestNoticeEnd({ id, outcome, now: deps.now(), ...(failure !== undefined ? { failure } : {}) }), () => true);
         }
       });
     },

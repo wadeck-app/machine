@@ -7,6 +7,11 @@ import { completeDraft } from './approvalDraft.js';
 // lower-case uuids (403 otherwise), compare-and-set on records.
 
 export interface FakeRelayOptions {
+  /**
+   * The optional `policyMode` of a candidacy (poc-node 73b4465, policy-mode-exposure.md): `supported` (default) accepts admin or local and
+   * serves it back; `unsupported` is the relay before that commit, which refuses the unknown field (400 invalid_body naming it).
+   */
+  candidacyPolicyMode?: 'supported' | 'unsupported';
   /** Pairing code accepted once. */
   code?: string;
   /** Scopes of the claimed token: `null` means full access. */
@@ -352,6 +357,13 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
       const given = (body as { uuid?: unknown } | undefined)?.uuid;
       if (typeof given !== 'string' || given !== given.toLowerCase() || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(given)) {
         return err(res, 400, 'invalid_body', 'uuid is required: a lower-case canonical v4 UUID');
+      }
+      const givenMode = (body as { policyMode?: unknown } | undefined)?.policyMode;
+      if (givenMode !== undefined && options.candidacyPolicyMode === 'unsupported') {
+        return err(res, 400, 'invalid_body', 'Unknown field: policyMode. Allowed: name, hostname, identityPublicKey, random, uuid.');
+      }
+      if (givenMode !== undefined && givenMode !== 'admin' && givenMode !== 'local') {
+        return err(res, 400, 'invalid_body', 'policyMode must be one of "admin", "local" (or left out).');
       }
       // The uuid of an identity key never changes: while a candidacy of this key is pending, another uuid is refused.
       const sameKey = [...candidacies.values()].find((c) => c.status === 'pending' && c.identityPublicKey === (body as { identityPublicKey?: unknown }).identityPublicKey && c.uuid !== given);

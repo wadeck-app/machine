@@ -1,6 +1,6 @@
 import { adminLoginFix, capitalized, ADMIN_TOKEN_WHY } from './adminAccess.js';
 import { existsSync } from 'node:fs';
-import { finalCode, printableAscii as printable, reviewCandidacy as reviewCoreCandidacy, type CandidacyProblem } from '@wadeck-app/machine-core';
+import { finalCode, localModeApprovalNotice, printableAscii as printable, reviewCandidacy as reviewCoreCandidacy, type CandidacyProblem, type PolicyMode } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { sealApproval, sealBundle } from './approval.js';
 import { distributeAdminRenewal, distributeMachine, formatDistribution, type DistributionReport, type FormattedDistribution } from './distribute.js';
@@ -80,6 +80,10 @@ export interface CandidacyView {
   boundTokenLabel: string | undefined;
   /** True: the uuid is bound to the token that posted THIS candidacy (a re-approval, not a rebind). Absent: the relay did not say. */
   boundToCandidateToken: boolean | undefined;
+  /** The allow list the candidate says it chose (decision 135): an intent the relay carries, unsigned. Absent: not declared. */
+  policyMode: PolicyMode | undefined;
+  /** The relay sent a value that is neither admin nor local. */
+  policyModeUnusable: boolean;
   /** Recomputed here from identityPublicKey and random, never taken from the relay. */
   code: string;
   /** Why this candidacy must not be approved (reject stays possible). */
@@ -128,6 +132,8 @@ export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyView
     uuidBound: r.uuidBound,
     boundTokenLabel: r.boundTokenLabel,
     boundToCandidateToken: r.boundToCandidateToken,
+    policyMode: r.policyMode,
+    policyModeUnusable: r.policyModeUnusable,
     code: r.code ?? '(cannot be computed)',
     blockers: r.problems.map((p) => blockerText(p, nowSeconds)),
   };
@@ -146,6 +152,12 @@ function bindingWarning(v: CandidacyView): string | undefined {
   return `the uuid is already bound to ${which}`;
 }
 
+/** What the candidate chose, in words (never a silence: a candidacy that says nothing says so). */
+function declaredText(v: CandidacyView): string {
+  if (v.policyMode !== undefined) return v.policyMode;
+  return v.policyModeUnusable ? 'not declared (the relay sent an unusable value)' : 'not declared (older build or relay)';
+}
+
 function age(nowSeconds: number, createdAt: number): string {
   const seconds = Math.max(0, nowSeconds - createdAt);
   return seconds < 120 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
@@ -154,7 +166,7 @@ function age(nowSeconds: number, createdAt: number): string {
 function formatList(views: CandidacyView[], nowSeconds: number, verbose: boolean, readOnly = false): string {
   const lines = [readOnly ? `${views.length} pending candidac${views.length === 1 ? 'y' : 'ies'} waiting for approval:` : `${views.length} pending candidacy(ies); approve one with \`machine admin approve <id>\` (a unique prefix of the id is enough):`];
   for (const v of views) {
-    lines.push('', `  ${printable(v.id)}  ${printable(v.name)}  host ${printable(v.hostname)}  from ${printable(v.observedIp)}  age ${age(nowSeconds, v.createdAt)}${verbose ? `  candidacy code ${v.code}` : ''}`);
+    lines.push('', `  ${printable(v.id)}  ${printable(v.name)}  host ${printable(v.hostname)}  from ${printable(v.observedIp)}  age ${age(nowSeconds, v.createdAt)}${v.policyMode !== undefined ? `  allow list ${v.policyMode}` : ''}${verbose ? `  candidacy code ${v.code}` : ''}`);
     const binding = bindingWarning(v);
     if (binding !== undefined) lines.push(`    [warn] ${binding}: approving replaces that binding (the old token then no longer works for this machine)`);
     for (const b of v.blockers) lines.push(`    [warn] cannot be approved: ${b}`);
@@ -174,6 +186,9 @@ function formatDetail(v: CandidacyView, nowSeconds: number, verbose: boolean): s
     ...(binding !== undefined ? [`  [warn] ${binding}: approving replaces that binding (the old token then no longer works for this machine)`] : []),
     ...(isReapproval(v) ? ['  binding    the uuid is already bound to the same token as this candidacy: a re-approval, nothing is rebound'] : []),
     `  created    ${whenText(v.createdAt, nowSeconds)}, ${expiryText(v.expiresAt, nowSeconds)}`,
+    // Before the question and the passphrase: what the candidate chose, and what that means for the policies this machine signs.
+    `  candidate chose allow list: ${declaredText(v)}${v.policyMode !== undefined ? ' (declared by the machine, not signed)' : ''}`,
+    ...(v.policyMode === 'local' ? [`  [warn] ${localModeApprovalNotice(printable(v.name))}`] : []),
     '',
     // Decision 55: the candidacy code is internal (recomputed here from the key and random received); the one comparison is the security code.
     ...(verbose ? ['Candidacy code (--verbose; recomputed here from the key and random received, there is nothing to compare):', '', `  ${v.code}`, ''] : []),

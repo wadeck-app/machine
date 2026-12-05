@@ -157,6 +157,8 @@ export interface Parsed {
   offset?: string; // run-log
   /** `machine requests --full`: the whole command (wrapped) and the exact allow command of every row. */
   full?: true;
+  /** `machine requests --all-segments`: read every retained segment of a rotated audit log, not only the last 30 days (audit-rotation.md ROT-9). */
+  allSegments?: true;
   /** `machine run --wait <duration>`: hold the request on the target up to this long when it is not allowed yet (hold-for-approval.md). */
   wait?: string;
   /** `machine run --on-refusal wait|fail` and `machine run-defaults --on-refusal wait|fail`: what to do when the target does not allow the command yet (raw text, validated by machine-core). */
@@ -182,6 +184,10 @@ export interface Parsed {
   remove: boolean;
   /** `machine admin allow --renew` / `machine policy allow --renew`: replace an entry that is used up or expired even when its limits are the same (the counter starts again). */
   renew: boolean;
+  /** `machine audit prune --keep <n>` (raw text, validated by the command), `machine audit verify --segment <firstSeq>` and `--active`. */
+  keep?: string;
+  segment?: string;
+  active: boolean;
   /** `machine install <id>`: skip the y/N question, print the plan only, report the state only. */
   yes: boolean;
   dryRun: boolean;

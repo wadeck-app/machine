@@ -1,6 +1,7 @@
 // violations-suppress: ts/no-barrel-index app-core requires the backend entry of an app-module to be src/backend/index.ts (app-core-cli check)
 import { aliasesCellText } from '../commons/aliasCell.js';
 import { boundTokenText } from '../commons/boundToken.js';
+import { PEERS_NOT_REPORTED, candidateAllowListText, selfAllowList } from '../commons/allowListText.js';
 import { ageText, isCandidacyId, listCandidacies, rejectCandidacy, RelayNotConfiguredError, RelayRequestError, type CandidacyListView } from './candidacies.js';
 import { listApprovalCodes, type RecordedApproval } from './approvalCodes.js';
 import { candidacyTimeline } from './candidacyTimeline.js';
@@ -232,6 +233,8 @@ const notInitialized = (value: NotInitialized): Failure => (errorBody(409, 'not_
 interface ListAnswerLike {
   enrolled?: unknown;
   note?: unknown;
+  /** The allow list of THIS machine (daemon `list`). Absent in an older daemon. */
+  policyMode?: unknown;
   self?: { uuid?: unknown; name?: unknown; aliases?: unknown };
   peers?: Array<{ uuid?: unknown; name?: unknown; aliases?: unknown }>;
 }
@@ -241,11 +244,25 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(
 // `aliases` is every alias of the machine (all are network aliases, admin-signed; local aliases were removed, 2026-11-29). A `networkAliases` field of an older daemon is ignored.
 const cellOf = (m: { aliases?: unknown }): string => aliasesCellText(strings(m.aliases));
 
-function machineRows(answer: ListAnswerLike): Array<{ uuid: string; name: string; self: boolean; role: string; aliasesText: string }> {
-  const rows: Array<{ uuid: string; name: string; self: boolean; role: string; aliasesText: string }> = [];
-  if (answer.self !== undefined) rows.push({ uuid: String(answer.self.uuid), name: String(answer.self.name), self: true, role: 'this machine', aliasesText: cellOf(answer.self) });
+interface MachineRowBase {
+  uuid: string;
+  name: string;
+  self: boolean;
+  role: string;
+  aliasesText: string;
+  allowList: string;
+  allowListText: string;
+}
+
+function machineRows(answer: ListAnswerLike): MachineRowBase[] {
+  const rows: MachineRowBase[] = [];
+  if (answer.self !== undefined) {
+    const own = selfAllowList(answer.policyMode);
+    rows.push({ uuid: String(answer.self.uuid), name: String(answer.self.name), self: true, role: 'this machine', aliasesText: cellOf(answer.self), allowList: own.cell, allowListText: own.text });
+  }
   for (const peer of answer.peers ?? []) {
-    rows.push({ uuid: String(peer.uuid), name: String(peer.name), self: false, role: 'peer', aliasesText: cellOf(peer) });
+    // Nobody publishes it yet (policy-mode-exposure.md, release R1 reads the signed record, a later release writes it): said, with the reason, never read as admin.
+    rows.push({ uuid: String(peer.uuid), name: String(peer.name), self: false, role: 'peer', aliasesText: cellOf(peer), allowList: PEERS_NOT_REPORTED.cell, allowListText: `${PEERS_NOT_REPORTED.cell}: ${PEERS_NOT_REPORTED.reason}` });
   }
   return rows;
 }
@@ -341,6 +358,7 @@ function candidacyRow(view: CandidacyListView, nowSeconds: number): CandidacyLis
     `- uuid: ${view.uuid ?? 'unknown'}`,
     `- seen from: ${view.observedIp === '' ? 'unknown' : view.observedIp}`,
     `- age: ${ageText(view.ageSeconds)}`,
+    `- allow list: ${candidateAllowListText(view.policyMode, view.policyModeUnusable)}`,
     `- ${expires === 'unknown' ? 'expires: unknown' : expires === 'expired' ? 'expired' : `expires ${expires}`}`,
     '',
     binding,

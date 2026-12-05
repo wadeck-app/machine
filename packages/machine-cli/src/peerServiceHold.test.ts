@@ -123,7 +123,7 @@ async function world(over: { holds?: HoldTable; capSeconds?: number; noHolds?: b
     session.send({ type: 'run', request: signRequest(body, a.privateKeyPkcs8), ...(waitSeconds !== undefined ? { waitSeconds } : {}) });
     return body.id;
   };
-  return { a, audit, runs, now, state, table, setPolicy, connect, send, usage, ends, notified, helds, refusedNotices };
+  return { a, listener, audit, runs, now, state, table, setPolicy, connect, send, usage, ends, notified, helds, refusedNotices };
 }
 
 const answerOf = async (session: PeerSession): Promise<PeerAnswer> => (await session.next()) as PeerAnswer;
@@ -240,6 +240,33 @@ describe('hold of a refused request', () => {
     await until('the hold to end', () => w.table.list().length === 0);
     expect(w.audit.entries.find((e) => e.event === 'hold-ended')).toMatchObject({ outcome: 'disconnected' });
     expect(w.runs).toHaveLength(0);
+  });
+
+  // Report of queue-owner (2026-12-05): held requests ended after about 4 minutes with "the connection ended while the request was waiting", and nothing in the audit said why.
+  it('says in the audit line why the connection of a held request ended: the read error when the caller went away', async () => {
+    const w = await world();
+    const s = await w.connect();
+    w.send(s, 'echo later', 600);
+    await until('the hold', () => w.table.list().length === 1);
+    s.close();
+    await until('the hold to end', () => w.table.list().length === 0);
+    const ended = w.audit.entries.find((e) => e.event === 'hold-ended');
+    expect(ended).toMatchObject({ outcome: 'disconnected' });
+    expect(typeof ended?.['closedBy']).toBe('string');
+    expect(String(ended?.['closedBy'])).not.toBe('');
+    expect(w.audit.events()).not.toContain('daemon-stopping');
+  });
+
+  it('says that the daemon was stopping (and why, and what it cut) when a restart or a stop ends the held requests', async () => {
+    const w = await world();
+    const s = await w.connect();
+    w.send(s, 'echo later', 600);
+    await until('the hold', () => w.table.list().length === 1);
+    w.listener.stopping('update');
+    w.listener.close();
+    await until('the hold to end', () => w.table.list().length === 0);
+    expect(w.audit.entries.find((e) => e.event === 'daemon-stopping')).toMatchObject({ reason: 'update', holds: 1, running: 0 });
+    expect(w.audit.entries.find((e) => e.event === 'hold-ended')).toMatchObject({ outcome: 'disconnected', closedBy: 'the daemon was stopping (update)' });
   });
 
   it('refuses at once, and runs nothing, when the peer is revoked during the hold', async () => {

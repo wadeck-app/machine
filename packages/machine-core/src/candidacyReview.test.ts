@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { candidacyCode, generateSigningKeyPair, newCandidacyRandom } from './index.js';
-import { checkRelayUrl, printableAscii, reviewCandidacy } from './candidacyReview.js';
+import { checkRelayUrl, localModeApprovalNotice, printableAscii, reviewCandidacy } from './candidacyReview.js';
 
 const NOW = 1_800_000_000;
 const UUID = '0b8a7a52-7f0d-4f0e-8a56-2f0d3a1c9e11';
@@ -134,5 +134,35 @@ describe('checkRelayUrl', () => {
   it('with allowCredentialsAndQuery they are not checked (the scheme and loopback rules still are)', () => {
     expect(checkRelayUrl('https://u:p@example.com/?a=1', { allowCredentialsAndQuery: true }).problem).toBeUndefined();
     expect(checkRelayUrl('http://example.com/?a=1', { allowCredentialsAndQuery: true }).problem?.kind).toBe('not-https');
+  });
+});
+
+describe('reviewCandidacy: the allow list the candidate declared (decision 135, informative, never trusted)', () => {
+  it.each(['admin', 'local'] as const)('carries %s', (mode) => {
+    const v = reviewCandidacy(candidate({ policyMode: mode }), NOW);
+    expect(v.policyMode).toBe(mode);
+    expect(v.policyModeUnusable).toBe(false);
+    expect(v.problems).toEqual([]);
+  });
+  it('a candidacy without it (older build or relay) is not declared, and that is not a problem', () => {
+    const v = reviewCandidacy(candidate(), NOW);
+    expect(v.policyMode).toBeUndefined();
+    expect(v.policyModeUnusable).toBe(false);
+    expect(v.problems).toEqual([]);
+  });
+  it.each([['root'], [''], [null], [3], [true], [['local']]])('an unusable value %j is not declared, flagged, and does not block the approval', (bad) => {
+    const v = reviewCandidacy(candidate({ policyMode: bad }), NOW);
+    expect(v.policyMode).toBeUndefined();
+    expect(v.policyModeUnusable).toBe(true);
+    expect(v.problems).toEqual([]);
+  });
+});
+
+describe('localModeApprovalNotice (shown before signing for a candidate that chose local)', () => {
+  it('names the machine, the refusal and what the owner does instead', () => {
+    const text = localModeApprovalNotice('laptop');
+    expect(text).toContain('"laptop" will manage its own allow list');
+    expect(text).toContain('Policies you sign for it will be refused there');
+    expect(text).toContain('machine policy allow');
   });
 });

@@ -746,7 +746,7 @@ describe('what the caller asked for (decision 96)', () => {
     render(<HeldRequests rows={[ASKED({ times: 3, why: 'rerun' })]} allow={ALLOW} />);
     await user.click(allowBtn('orch deploy'));
     const dialog = await screen.findByRole('dialog');
-    await waitFor(() => expect(within(dialog).getByLabelText('Number of calls (1 to 10000)')).toHaveValue('3'));
+    await waitFor(() => expect(within(dialog).getByLabelText('Number of calls')).toHaveValue('3'));
     expect(within(dialog).getByText(/Requested by the caller/)).toBeInTheDocument();
     expect(dialog).toHaveTextContent('exactly this command on desktop 3 times.');
     expect(dialog).toHaveTextContent('3 calls; reason given: rerun');

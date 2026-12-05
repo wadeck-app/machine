@@ -377,6 +377,32 @@ describe('listCandidacies binding (deployed ownership-at-approval contract)', ()
   });
 });
 
+describe('listCandidacies: the allow list the candidate declared (decision 135)', () => {
+  const list = async (overrides: Record<string, unknown>) => {
+    const relay = await fakeRelay(() => ({ status: 200, body: { candidacies: [candidate(overrides)] } }));
+    writeAdminConfig(relay.url);
+    const [view] = await listCandidacies(configDir, NOW);
+    if (view === undefined) throw new Error('no view');
+    return view;
+  };
+
+  it.each(['admin', 'local'] as const)('carries %s', async (mode) => {
+    expect(await list({ policyMode: mode })).toMatchObject({ policyMode: mode, policyModeUnusable: false, problems: [] });
+  });
+
+  it('is not declared when the relay sends nothing (older build or relay), and that is not a problem', async () => {
+    const view = await list({});
+    expect(view.policyMode).toBeUndefined();
+    expect(view).toMatchObject({ policyModeUnusable: false, problems: [] });
+  });
+
+  it('an unusable value is not declared, flagged, and does not block the approval', async () => {
+    const view = await list({ policyMode: 'root' });
+    expect(view.policyMode).toBeUndefined();
+    expect(view).toMatchObject({ policyModeUnusable: true, problems: [] });
+  });
+});
+
 describe('403 for a token that cannot do the admin calls', () => {
   it.each(['full_access_required', 'scope_denied'])('%s: says the saved token is a plain machine token, with the login advice and no token', async (code) => {
     const relay = await fakeRelay(() => ({ status: 403, body: { success: false, error: code, message: 'needs more' } }));

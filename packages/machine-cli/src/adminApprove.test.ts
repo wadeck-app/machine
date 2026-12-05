@@ -897,3 +897,66 @@ describe('approving a machine that was revoked here earlier', () => {
     expect(asked[0]).toMatch(/revoked here earlier/);
   });
 });
+
+// Decision 135 (policy-mode-exposure.md, R1): the candidate's declared allow list is shown before the question and the passphrase.
+describe('machine admin approve: the allow list the candidate declared', () => {
+  beforeEach(async () => {
+    await login();
+  });
+  const postsWith = async (policy: 'admin' | 'local'): Promise<string> => {
+    await ok(cand, ['join', '12345678', '--relay', relay.url, '--no-wait', '--policy', policy]);
+    return [...relay.candidacies.keys()].at(-1) as string;
+  };
+
+  it('local: the line and the consequence are printed before the question and the passphrase, and the approval is not blocked', async () => {
+    const id = await postsWith('local');
+    const r = await approve([id]);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('candidate chose allow list: local');
+    expect(r.out).toContain('"laptop" will manage its own allow list');
+    expect(r.out).toContain('Policies you sign for it will be refused there');
+    expect(r.out.indexOf('candidate chose allow list: local')).toBeLessThan(r.out.indexOf('Enter the admin passphrase'));
+    expect(decisions()).toHaveLength(1);
+  });
+
+  it('admin: the line is printed, with no warning sentence', async () => {
+    const id = await postsWith('admin');
+    const r = await approve([id]);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('candidate chose allow list: admin');
+    expect(r.out).not.toContain('will manage its own allow list');
+  });
+
+  it('not declared (older build or relay): says so, and why', async () => {
+    const id = await postsWith('admin');
+    delete (relay.candidacies.get(id) as Record<string, unknown>).policyMode;
+    const r = await approve([id]);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('candidate chose allow list: not declared (older build or relay)');
+  });
+
+  it('an unusable value sent by the relay is shown as not declared, with that reason, and does not block', async () => {
+    const id = await postsWith('admin');
+    (relay.candidacies.get(id) as Record<string, unknown>).policyMode = 'root';
+    const r = await approve([id]);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('candidate chose allow list: not declared (the relay sent an unusable value)');
+  });
+
+  it('--json carries policyMode, absent when not declared', async () => {
+    const id = await postsWith('local');
+    await strayPosts();
+    const r = await cli(adminDir, ['admin', 'approve', '--json', '--relay', relay.url]);
+    expect(r.code, r.err).toBe(0);
+    const parsed = JSON.parse(r.out) as { id: string; name: string; policyMode?: string }[];
+    expect(parsed.find((c) => c.id === id)?.policyMode).toBe('local');
+    expect(parsed.find((c) => c.name === 'stray')?.policyMode).toBeUndefined();
+  });
+
+  it('the list marks a local candidate', async () => {
+    await postsWith('local');
+    await strayPosts();
+    const r = await approve();
+    expect(r.out).toMatch(/laptop.*allow list local/);
+  });
+});

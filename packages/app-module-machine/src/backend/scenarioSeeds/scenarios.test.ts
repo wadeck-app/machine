@@ -30,6 +30,9 @@ const CANDIDACY_SEEDS = [
   'approve-slow-sign',
   'approval-codes-recallable',
   'candidate-expired',
+  'candidate-allow-list-admin',
+  'candidate-allow-list-local',
+  'candidate-allow-list-undeclared',
 ];
 
 const CANDIDACY_ROUTES = [

@@ -4,7 +4,7 @@ import { deliveryNotice, noticeRecipientsText, shellAllowApi, type AllowApi, typ
 import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
 import { MachineName } from './MachineName.js';
 import { AllowDialog } from './AllowDialog.js';
-import type { WaitingRenewal } from '@wadeck-app/machine-core';
+import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
 
 export type PendingRequestRow = {
@@ -32,6 +32,8 @@ export type PendingRequestRow = {
   renewal?: WaitingRenewal;
   /** What the caller asked the owner for (a held request only): pre-fills the lifetime of the Allow, never applied by itself. */
   ask?: CallerAsk;
+  /** The rule the CALLER declared for the stdin of the held request (stdin-input.md): the Allow writes it into the entry, otherwise the held run ends `input-not-allowed`. */
+  inputDecl?: InputDeclaration;
 };
 
 export interface AllowRequestsTableProps {

@@ -117,7 +117,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   const stopped = new Promise<void>((resolve) => (markStopped = resolve));
   const handle: DaemonHandle = await createDaemon({
     hooks: {
-      onShutdown: () => {
+      onShutdown: (reason) => {
+        // Before the listener closes: the audit line says why the held requests are about to end (an update restart, a stop command, a signal).
+        listener?.stopping(reason);
         updateCheck?.stop();
         restartGate.stop();
         notifier?.close();
@@ -156,7 +158,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
 
   try {
     // The audit log refuses to open when it was tampered with: the daemon does not start on a broken log.
-    const audit = new FileAuditLog(join(configDir, 'audit.log'));
+    // It rotates and migrates itself (audit-rotation.md): each such event is a line of the daemon log, and what is wrong in the OLD archives is a [warn] here, never silent.
+    const audit = new FileAuditLog(join(configDir, 'audit.log'), { onNotice: (line) => log(line) });
+    for (const warning of audit.warnings) log(warning.startsWith('[warn]') ? warning : `[warn] ${warning}`);
     auditLog = audit;
     const usage = new FileUsageStore(join(configDir, 'usage.json'));
 

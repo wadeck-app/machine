@@ -1,5 +1,6 @@
 import { describeAdminActionFailed } from './adminActionFailed.js';
 import { verifyAuditChain } from './audit.js';
+import { verifySegment } from './auditSegments.js';
 import { askAllowFlags, parseCallerAsk, type CallerAsk } from './callerAsk.js';
 import { assertInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import type { Renewal } from './policy.js';
@@ -174,6 +175,9 @@ export interface SummarizeOptions {
   nameOf?: (uuid: string) => string | undefined;
   pendingLimit?: number;
   history?: HistoryFilter;
+  /** A segment of a rotated audit log (audit-rotation.md): the seq of its first line and the hash of the entry before it. Both or none; the default is the start of the log. */
+  startSeq?: number;
+  startPrev?: string;
 }
 
 /** Printable ASCII, bounded: anything else becomes `?`. */
@@ -234,7 +238,12 @@ function parseHeldInput(raw: unknown): { bytes: number; sha256: string } | undef
 }
 
 export function summarizeRequests(lines: readonly string[], options: SummarizeOptions): RequestsSummary {
-  const verification = verifyAuditChain(lines);
+  if ((options.startSeq === undefined) !== (options.startPrev === undefined)) {
+    throw new Error('summarizeRequests: startSeq and startPrev go together (the seq of the first line of the segment and the hash of the entry before it)');
+  }
+  const verification = options.startSeq === undefined
+    ? verifyAuditChain(lines)
+    : ((r) => (r.ok ? { ok: true as const, entries: r.entries, lastHash: r.lastHash } : { ok: false as const, line: r.index + 1, message: r.message }))(verifySegment(lines, { startSeq: options.startSeq, startPrev: options.startPrev as string }));
   const trusted = verification.ok ? lines.length : verification.line - 1;
   const parsed: Parsed[] = [];
   let unreadable = 0;

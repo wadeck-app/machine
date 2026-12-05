@@ -7,6 +7,7 @@ import { lifetimeInput, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { cardFlags } from '../lib/quickAllow.js';
 import type { AllowDialogEvent } from './AllowDialog.js';
 import { CompactLifetime } from './CompactLifetime.js';
+import { CustomLifetimeFields } from './CustomLifetimeFields.js';
 import { InlineAllow } from './InlineAllow.js';
 import { useAdminKey } from './useAdminKey.js';
 
@@ -67,8 +68,11 @@ export function HeldAnswer({ row, machine, canAllow, inline, saferMode = false, 
       <div className="flex flex-col gap-1.5">
         {/* The lifetime that will be signed stays in view, frozen while the form is open (Cancel to change it). */}
         {showSelect && (
-          <div className="flex flex-wrap items-center gap-2">
-            <CompactLifetime choice={choice} onChange={onChoice} disabled />
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <CompactLifetime choice={choice} onChange={onChoice} disabled />
+            </div>
+            <CustomLifetimeFields choice={choice} onChange={onChoice} disabled />
           </div>
         )}
         <InlineAllow row={row} machine={machine} choice={choice} autoSign={auto} api={api} onEvent={onEvent} onClose={() => setPhase('idle')} onDone={onDone} />
@@ -80,7 +84,7 @@ export function HeldAnswer({ row, machine, canAllow, inline, saferMode = false, 
     <div className="flex flex-col gap-1">
       {/* The buttons say "Allow" and "Deny": the group tells which request they answer (the design-system button has no aria-label). */}
       <div role="group" aria-label={`Answer ${row.command}`} className="flex flex-wrap items-center gap-2">
-        {showSelect && <CompactLifetime choice={choice} onChange={onChoice} disabled={phase === 'confirm'} problem={problem} />}
+        {showSelect && <CompactLifetime choice={choice} onChange={onChoice} disabled={phase === 'confirm'} />}
         {canAllow ? (
           phase === 'confirm' ? (
             <>
@@ -97,6 +101,7 @@ export function HeldAnswer({ row, machine, canAllow, inline, saferMode = false, 
         )}
         {phase !== 'confirm' && <ButtonAction label="Deny" variant="danger-outline" size="sm" onClick={onDeny} />}
       </div>
+      {showSelect && <CustomLifetimeFields choice={choice} onChange={onChoice} disabled={phase === 'confirm'} problem={problem} />}
       {phase === 'confirm' && (
         <div data-testid="flagged-line" className="text-xs text-muted">
           Flagged: {flags.join('; ')}. A flagged lifetime needs a second click: Confirm allow signs it, Cancel signs nothing.

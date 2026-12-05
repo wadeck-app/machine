@@ -172,6 +172,19 @@ describe('a failed source of the page', () => {
     expect(screen.getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
   });
 
+  it('the same daemon failure on the requests and on the machines is ONE alert with ONE Retry, naming both', () => {
+    const down = { message: 'the machine daemon is not running (no daemon.port.json): start it with `machine daemon`', status: 503 };
+    render(<RequestsOverview {...props({ self: undefined, held: undefined, pending: undefined, sourceErrors: { requests: down, machines: down }, onRefresh: async () => undefined })} />);
+    expect(screen.getAllByText(/Could not reach the machine daemon/)).toHaveLength(1);
+    expect(screen.getByText('Could not reach the machine daemon, so the requests and the machines cannot be loaded.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
+  });
+
+  it('two different failures stay two alerts', () => {
+    render(<RequestsOverview {...props({ sourceErrors: { requests: { message: 'boom', status: 500 }, machines: { message: 'the machine daemon is not running (no daemon.port.json): start it', status: 503 } }, onRefresh: async () => undefined })} />);
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(2);
+  });
+
   it('the failure of ANOTHER source is not this page', () => {
     render(<RequestsOverview {...props({ sourceErrors: { candidacies: { message: 'boom', status: 500 } } })} />);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -246,7 +259,7 @@ describe('loading the other machines', () => {
     remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop: no address known; run `machine peer connect laptop --address <host:port>`') : thinkPage);
     render(<RequestsOverview {...props()} />);
     await load();
-    expect(screen.getByText(/Requests of laptop are not shown: cannot reach it: no address known.*peer connect/)).toBeInTheDocument();
+    expect(screen.getByText(/Requests of laptop are not shown: no address known.*peer connect/)).toBeInTheDocument();
     expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
   }, 120_000);
 

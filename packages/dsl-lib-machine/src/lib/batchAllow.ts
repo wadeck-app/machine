@@ -1,6 +1,7 @@
 // Pure part of the batch Allow (inline mode of the Requests page): the selected requests become ONE policy per target machine, signed in a single
 // unlock. Grouping only; the entries are put in the policy by machine-webcrypto `nextPolicyBodyMany`.
 
+import type { InputDeclaration } from '@wadeck-app/machine-core';
 import type { AllowRenewal } from './allowFlow.js';
 
 export interface BatchRow {
@@ -10,6 +11,8 @@ export interface BatchRow {
   command: string;
   /** The request waits for the renewal of an exhausted or expired entry: the policy gets that entry replaced, by ITS text (the template of a typed entry). */
   renewal?: AllowRenewal;
+  /** The rule the caller declared for the stdin of the request: the entry carries it. */
+  input?: InputDeclaration;
 }
 
 export interface BatchGroup {
@@ -17,7 +20,7 @@ export interface BatchGroup {
   /** Every selected request of this machine. */
   rows: BatchRow[];
   /** What the policy gets: one entry per distinct shell and text (two requests for the same command are one entry). */
-  entries: Array<{ shell: string; command: string; renewal?: AllowRenewal }>;
+  entries: Array<{ shell: string; command: string; renewal?: AllowRenewal; input?: InputDeclaration }>;
 }
 
 /** Groups by target machine (first selected first); entries are unique by shell and text. */
@@ -32,8 +35,8 @@ export function groupSelection(rows: BatchRow[]): BatchGroup[] {
     group.rows.push(r);
     // A renewal is named by the entry it renews: two requests answered by one entry are ONE entry (it is renewed once).
     const text = r.renewal?.entry ?? r.command;
-    if (!group.entries.some((e) => e.shell === r.shell && (e.renewal?.entry ?? e.command) === text)) {
-      group.entries.push({ shell: r.shell, command: text, ...(r.renewal !== undefined ? { renewal: r.renewal } : {}) });
+    if (!group.entries.some((e) => e.shell === r.shell && (e.renewal?.entry ?? e.command) === text && JSON.stringify(e.input) === JSON.stringify(r.input))) {
+      group.entries.push({ shell: r.shell, command: text, ...(r.renewal !== undefined ? { renewal: r.renewal } : {}), ...(r.input !== undefined ? { input: r.input } : {}) });
     }
   }
   return [...groups.values()];

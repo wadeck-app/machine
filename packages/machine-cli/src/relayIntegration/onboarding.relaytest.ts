@@ -137,7 +137,7 @@ describe('onboarding with the real relay', () => {
 
   it('join of a second machine: device login, wait, the admin approves, the security codes are identical', async () => {
     let approved: { code: number; out: string; err: string } | undefined;
-    const r = await w.run('laptop', b, ['join', w.relay.url], {
+    const r = await w.run('laptop', b, ['join', w.relay.url, '--policy', 'admin'], {
       hostname: 'Laptop',
       visible: ['y'],
       onWait: async (_n, out) => {

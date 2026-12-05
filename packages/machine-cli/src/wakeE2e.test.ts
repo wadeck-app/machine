@@ -167,7 +167,7 @@ describe('machine run with a sleeping peer', () => {
     expect(r.code).toBe(255);
     expect(world.sent).toEqual([]);
     expect(r.err).toContain(`[info] "laptop" is reachable but nothing listens on 127.0.0.1:${port}: it is awake, so a magic packet would not help. Start the daemon there (\`machine startup enable\` on that machine), then run the command again`);
-    expect(r.err).toMatch(/\[fail\] .*ECONNREFUSED/);
+    expect(r.err).toMatch(/\[fail\] cannot connect to "laptop" at its pinned address 127\.0\.0\.1:\d+ \(refused\)/);
     expect(existsSync(wakeAuditFile(a))).toBe(false);
   });
 
@@ -178,7 +178,7 @@ describe('machine run with a sleeping peer', () => {
     const r = await run(world, ['--no-wake']);
     expect(r.code).toBe(255);
     expect(world.sent).toEqual([]);
-    expect(r.err).toMatch(/pinned address\(es\) of "laptop"/);
+    expect(r.err).toMatch(/cannot connect to "laptop" at its pinned address/);
   });
 
   it('--wake wakes a peer whose type is direct (the settings hold the MAC)', async () => {
@@ -306,7 +306,7 @@ describe('pinned addresses win over the relay record', () => {
     const world = wakeWorld({ asleep: false });
     const pinned = await run(world);
     expect(pinned.code).toBe(255);
-    expect(pinned.err).toMatch(/pinned address\(es\) of "laptop"/);
+    expect(pinned.err).toMatch(/cannot connect to "laptop" at its pinned address/);
     expect(pinned.err).toContain(`127.0.0.1:${dead}`);
 
     expect((await cli(a, ['peer', 'connect', 'laptop', '--remove'])).code).toBe(0);

@@ -174,6 +174,9 @@ export function rawOf(c: RelayCandidacy): Record<string, unknown> {
   if (c.uuidBound !== undefined) raw['uuidBound'] = c.uuidBound;
   if (c.boundTokenLabel !== undefined) raw['boundTokenLabel'] = c.boundTokenLabel;
   if (c.boundToCandidateToken !== undefined) raw['boundToCandidateToken'] = c.boundToCandidateToken;
+  // What the relay serves back: the declared value, or a made-up unusable one for the seed that tests it.
+  if (c.policyMode !== undefined) raw['policyMode'] = c.policyMode;
+  else if (c.policyModeUnusable === true) raw['policyMode'] = 'root';
   return raw;
 }
 
@@ -350,6 +353,12 @@ export async function buildSeeds(): Promise<Record<string, CandidaciesState>> {
   // Posted 20 minutes ago, expired for 5: the relay still lists it, with the problem the review adds.
   const expired = mac(20 * 60);
   seeds['candidate-expired'] = { ...emptyState(), candidacies: [expired] };
+
+  // The allow list the candidate declared with its candidacy (policy-mode-exposure.md, decision 135): admin, local (the approval panel warns before signing) and not declared.
+  for (const [name, declared] of [['candidate-allow-list-admin', 'admin'], ['candidate-allow-list-local', 'local'], ['candidate-allow-list-undeclared', undefined]] as const) {
+    const pending = mac(4 * 60, declared === undefined ? {} : { policyMode: declared });
+    seeds[name] = { ...emptyState(), candidacies: [pending], distributions: { [UUID.macM2]: distributionAnswer('delivered', MACHINE_OF(pending), []) } };
+  }
 
   return seeds;
 }

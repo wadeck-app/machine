@@ -1,5 +1,6 @@
 import { isIPv4, isIPv6 } from 'node:net';
 import type { Json } from './canonical.js';
+import { POLICY_MODES, type PolicyMode } from './policy.js';
 import { signDocument, verifyDocument } from './signed.js';
 
 // The signed address record of a machine (relay-api.md, "Machines resource", threat T-33). The machine signs the places where it can
@@ -26,13 +27,16 @@ export interface AddressEntry {
 }
 
 export interface AddressRecordBody {
-  v: 1;
+  /** 1: the five keys below; 2 (read since release R1, written from R2, decision 132): the same plus `policyMode`. */
+  v: 1 | 2;
   uuid: string;
   addresses: AddressEntry[];
   /** Strictly increasing per machine: a peer never accepts a lower one (rollback), see `verifyAddressRecord`. */
   seq: number;
   /** Epoch seconds. */
   issuedAt: number;
+  /** Version 2 only: the allow list this machine claims to follow (informative, signed by the machine, never used to authorize: decision 133). */
+  policyMode?: PolicyMode;
 }
 
 export interface SignedAddressRecord {
@@ -137,8 +141,13 @@ function assertKeys(o: Record<string, unknown>, allowed: string[], where: string
 /** Throws an Error naming the first problem; the message is meant to be shown to the user. */
 export function assertAddressRecordBody(value: unknown): asserts value is AddressRecordBody {
   if (!isObject(value)) throw new Error('address record: the body must be an object');
-  assertKeys(value, ['v', 'uuid', 'addresses', 'seq', 'issuedAt'], 'address record');
-  if (value.v !== 1) throw new Error(`address record: unsupported version ${String(value.v)} (this build reads version 1): run \`machine cli update\` on this machine`);
+  if (value.v !== 1 && value.v !== 2) {
+    throw new Error(`address record: unsupported version ${String(value.v)} (this build reads versions 1 and 2): run \`machine cli update\` on this machine`);
+  }
+  assertKeys(value, value.v === 2 ? ['v', 'uuid', 'addresses', 'seq', 'issuedAt', 'policyMode'] : ['v', 'uuid', 'addresses', 'seq', 'issuedAt'], 'address record');
+  if (value.v === 2 && (typeof value.policyMode !== 'string' || !(POLICY_MODES as readonly string[]).includes(value.policyMode))) {
+    throw new Error('address record: policyMode must be "admin" or "local"');
+  }
   if (typeof value.uuid !== 'string' || !UUID_V4.test(value.uuid)) throw new Error('address record: uuid must be a lowercase version 4 UUID');
   if (typeof value.seq !== 'number' || !Number.isSafeInteger(value.seq) || value.seq < 1) throw new Error('address record: seq must be a positive integer');
   if (typeof value.issuedAt !== 'number' || !Number.isSafeInteger(value.issuedAt) || value.issuedAt < 1) throw new Error('address record: issuedAt must be epoch seconds');
@@ -172,7 +181,8 @@ export function buildAddressRecord(body: Omit<AddressRecordBody, 'v'>, identityP
 
 export type AddressRecordFailure = 'malformed' | 'too-large' | 'wrong-uuid' | 'bad-signature' | 'rollback' | 'same-seq' | 'not-yet-valid' | 'expired';
 
-export type AddressRecordResult = { ok: true; body: AddressRecordBody; signature: string } | { ok: false; reason: AddressRecordFailure; message: string };
+export type AddressRecordResult =
+  | { ok: true; body: AddressRecordBody; signature: string; /** The claimed allow list; undefined for a version 1 record. */ policyMode?: PolicyMode } | { ok: false; reason: AddressRecordFailure; message: string };
 
 /** What a machine remembers of the highest record it accepted for a peer. */
 export interface LastSeenRecord {
@@ -232,5 +242,5 @@ export function verifyAddressRecord(
   if (now - body.issuedAt > MAX_ADDRESS_RECORD_AGE_SECONDS) {
     return fail('expired', `address record of ${body.uuid} was issued ${new Date(body.issuedAt * 1000).toISOString()}, more than 30 days ago: that machine has not published for a long time (its daemon is not running?), or check the clock of this machine`);
   }
-  return { ok: true, body, signature: record.signature };
+  return body.v === 2 ? { ok: true, body, signature: record.signature, policyMode: body.policyMode } : { ok: true, body, signature: record.signature };
 }

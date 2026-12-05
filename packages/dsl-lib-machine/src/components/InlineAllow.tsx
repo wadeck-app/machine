@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ButtonAction, Notice } from '@wadeck-app/dsl-ui';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { allowRenewalOf, failedAllow, loadContext, prepareAllow, readAdminKeyHint, signAndSubmitAllow, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
-import type { WaitingRenewal } from '@wadeck-app/machine-core';
+import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeResolution } from '../lib/lifetimeChoice.js';
@@ -20,7 +20,7 @@ type Phase =
   | { kind: 'failed'; message: string; auditNote?: AuditNote };
 
 export interface InlineAllowProps {
-  row: { shell: string; command: string; peer?: string; renewal?: WaitingRenewal; ask?: CallerAsk };
+  row: { shell: string; command: string; peer?: string; renewal?: WaitingRenewal; ask?: CallerAsk; inputDecl?: InputDeclaration };
   machine: { uuid: string; name: string };
   /** The lifetime decided on the card (its select): this component never asks for one. A valid choice (the card checked it). */
   choice: LifetimeChoice;
@@ -60,7 +60,7 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
     setPhase((p) => (p.kind === 'ready' ? p : { kind: 'signing' }));
     let signed = false;
     const now = Math.floor(Date.now() / 1000);
-    signAndSubmitAllow(api, context, { shell: row.shell, command: row.command, lifetime: lifetime.flags, ...(renewal !== undefined ? { renewal } : {}) }, passphrase, now, () => {
+    signAndSubmitAllow(api, context, { shell: row.shell, command: row.command, lifetime: lifetime.flags, ...(renewal !== undefined ? { renewal } : {}), ...(row.inputDecl !== undefined ? { input: row.inputDecl } : {}) }, passphrase, now, () => {
       signed = true;
       // The policy is signed and the key locked: the card takes over and the form goes.
       const words = lifetimeWords(lifetime.limits(now), now);
@@ -98,7 +98,7 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
     (async () => {
       try {
         const context = await loadContext(api, machine.uuid);
-        const prepared = await prepareAllow(context, { shell: row.shell, command: row.command, ...(renewal !== undefined ? { renewal } : {}) }, Math.floor(Date.now() / 1000));
+        const prepared = await prepareAllow(context, { shell: row.shell, command: row.command, ...(renewal !== undefined ? { renewal } : {}), ...(row.inputDecl !== undefined ? { input: row.inputDecl } : {}) }, Math.floor(Date.now() / 1000));
         if (!mounted.current) {
           return;
         }

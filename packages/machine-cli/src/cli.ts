@@ -11,6 +11,7 @@ import { readDaemonState } from './daemonPortFile.js';
 import { groupHelpText, helpRequest, LOCAL_ALIASES_REMOVED_MESSAGE, unknownSubcommandMessage } from './cliHelp.js';
 import { warnLocalAliasLeftover } from './localAliasLeftover.js';
 import { runWake, runWakeInfo } from './cliWake.js';
+import { runAuditCommand } from './cliAudit.js';
 import { runHoldLimits } from './cliHoldLimits.js';
 import { runDefaultsDocument, runDefaultsStatusLine, runDefaultsView, runRunDefaults } from './cliRunDefaults.js';
 import { RunDefaultsError } from './runDefaultsStore.js';
@@ -38,7 +39,7 @@ const HELP = `machine - private network between your machines
 
 Usage: machine <command> [options]
 
-Command groups (admin, peer, startup, cli, policy, install):
+Command groups (admin, peer, startup, cli, policy, install, audit):
   machine <group>                    shows the current state of the group, read-only (admin: the candidacies waiting for approval;
                                      peer: the peers; startup: the job status; cli: the versions; policy: its help)
   machine <group> --help             the help of that group (also \`machine help <group>\`); \`machine <group> <subcommand> --help\` for one
@@ -210,6 +211,15 @@ Commands:
   join --resume [--timeout <seconds>] [--yes-final-code "<security code>"]   (quote the code: it has spaces)
                                      continue after Ctrl-C or a timeout with the saved token (posts a new
                                      candidacy when the previous one expired or was posted without uuid)
+  audit verify [--active | --segment <firstSeq>] [--json]
+                                     verify the audit log in full, segment by segment (the active file and every archive in <config dir>/audit-archive),
+                                     the junctions between them and the seal entries; [ok]/[warn]/[fail] per segment, exit 0 clean, 1 broken. Read-only,
+                                     no daemon and no passphrase needed. The chain cannot show a cut at the END of the newest segment (T-27)
+  audit prune --keep <n> [--dry-run] [--yes]
+                                     delete the oldest archived segments and keep the newest n (n >= 1, no default). Lists them, asks y/N (--yes for
+                                     scripts), chains an \`audit-pruned\` entry in the log BEFORE deleting. Needs the daemon stopped. The daemon itself never deletes
+  audit migrate [--dry-run]          cut an audit.log above 4 MiB into segments (the daemon does it by itself at start): no line is rewritten, the original
+                                     sha256 is recorded in the archive folder. Needs the daemon stopped
   cli version                        installed version and the latest published one
   cli update                         install the latest published version now (even with autoUpdate: false in
                                      config.yml), then refresh the startup job and restart the daemon when it runs
@@ -357,11 +367,11 @@ Administration (enrollment through the relay, or by files):
                                      lines are marked UNVERIFIED), the machine-side requirements (suspend not shut down, daemon
                                      at login, same LAN), how to find the MAC, and the \`machine peer connect\` command to run here.
                                      Plain text, reads local files only, sends nothing. Exit 0, 3 unknown machine
-  requests [--limit <n>] [--json]    the commands peers asked THIS machine to run that were refused because they are not allowed, grouped
+  requests [--limit <n>] [--all-segments] [--json] the commands peers asked THIS machine to run that were refused because they are not allowed, grouped
                                      by machine, shell and command (count, first and last time), newest first, with the exact command that
                                      allows each (\`machine admin allow <this machine> ...\`, or \`machine policy allow ...\` in mode local).
                                      Read-only: reads this machine's audit.log (hash chain verified, a broken chain is a warning with its
-                                     line), no daemon needed. A command the policy allows now is not listed. At most 100 groups (--limit)
+                                     line), no daemon needed. A log cut into segments is read over the last 30 days unless --all-segments (said on stderr). A command the policy allows now is not listed. At most 100 groups (--limit)
   requests [<machine>] --deny <id> [--reason <text>]
                                      refuse a request a peer holds (\`run --wait\`), at once; its caller reads the reason. Without a machine: run it
                                      on the machine that holds the request (its daemon must run). With <machine>: from a machine named in the
@@ -465,7 +475,7 @@ function reenrolledBlock(reenrolled: ReenrolledMachine[], nowSeconds: number): s
 }
 
 function parse(argv: string[]): Parsed {
-  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, list: false, remove: false, renew: false, follow: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, optionLike: [] };
+  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, list: false, remove: false, renew: false, follow: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, active: false, optionLike: [] };
   const split = argv.indexOf('--');
   const own = split === -1 ? argv : argv.slice(0, split);
   if (split !== -1) out.passthrough = argv.slice(split + 1);
@@ -486,6 +496,9 @@ function parse(argv: string[]): Parsed {
     else if (a === '--auto-startup') out.autoStartup = true;
     else if (a === '--no-start') out.noStart = true;
     else if (a === '--yes') out.yes = true;
+    else if (a === '--active') out.active = true;
+    else if (a === '--keep') out.keep = valueOf('--keep');
+    else if (a === '--segment') out.segment = valueOf('--segment');
     else if (a === '--dry-run') out.dryRun = true;
     else if (a === '--check') out.check = true;
     else if (a === '--refresh') out.refresh = true;
@@ -513,6 +526,7 @@ function parse(argv: string[]): Parsed {
     else if (a === '--text') out.text = valueOf('--text'); // run-log
     else if (a === '--offset') out.offset = valueOf('--offset'); // run-log
     else if (a === '--full') out.full = true;
+    else if (a === '--all-segments') out.allSegments = true;
     else if (a === '--wait') out.wait = valueOf('--wait');
     else if (a === '--on-refusal') out.onRefusal = valueOf('--on-refusal');
     else if (a === '--reset') out.reset = true;
@@ -718,7 +732,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   if (args.peer !== undefined && !policyAllow && command !== 'requests') {
     return fail('--peer only applies to `machine policy allow` (`machine policy allow --peer <machine> -- <command>` edits the own list of a peer) and to `machine requests --history`', EXIT.usage);
   }
-  const requestsOptions: Array<[string, unknown]> = [['--history', args.history], ['--all', args.all], ['--since', args.since], ['--event', args.event], ['--limit', args.limit], ['--full', args.full]];
+  const requestsOptions: Array<[string, unknown]> = [['--history', args.history], ['--all', args.all], ['--since', args.since], ['--event', args.event], ['--limit', args.limit], ['--full', args.full], ['--all-segments', args.allSegments]];
   const requestsOption = requestsOptions.find(([, v]) => v !== undefined);
   if (requestsOption !== undefined && command !== 'requests' && command !== 'log') { // run-log: --since and --limit are shared with `machine log`
     return fail(`${requestsOption[0] as string} only applies to \`machine requests\` (the requests refused by this machine: pending list, or --history)`, EXIT.usage);
@@ -795,6 +809,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   if (args.width !== undefined && !(command === 'log' && args.follow)) {
     return fail('--width only applies to `machine log --follow` (the columns the rows are fitted to, 40 to 300)', EXIT.usage);
   }
+  if ((args.keep !== undefined || args.segment !== undefined || args.active) && command !== 'audit') return fail('--keep, --segment and --active only apply to `machine audit` (prune --keep <n>, verify --segment <firstSeq> or --active)', EXIT.usage);
   if (args.follow && command !== 'cli' && command !== 'log') return fail('--follow only applies to `machine log` (the live stream of the activity of this machine) and `machine cli logs` (the updater and daemon log)', EXIT.usage);
   if (args.fullAccess && !(command === 'admin' && rest[0] === 'login')) {
     return fail('--full-access only applies to `machine admin login` (a FULL-ACCESS token, which can also manage tokens; without it the admin token is limited to machine rights)', EXIT.usage);
@@ -880,6 +895,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       return await runInstallCommand(ctx);
     }
     if (command === 'cli') return await runCliMeta(ctx);
+    if (command === 'audit') return await runAuditCommand(ctx);
     if (command === 'wake') return await runWake(ctx);
     if (command === 'wake-info') return runWakeInfo(ctx);
     if (command === 'run-defaults') {

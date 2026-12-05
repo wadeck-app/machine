@@ -14,6 +14,9 @@ import approveResultFailed from './scenarioSeeds/approve-result-failed.json';
 import approveResultRefused from './scenarioSeeds/approve-result-refused.json';
 import approveResultPartial from './scenarioSeeds/approve-result-partial.json';
 import approveResultWithAliases from './scenarioSeeds/approve-result-with-aliases.json';
+import candidateAllowListAdmin from './scenarioSeeds/candidate-allow-list-admin.json';
+import candidateAllowListLocal from './scenarioSeeds/candidate-allow-list-local.json';
+import candidateAllowListUndeclared from './scenarioSeeds/candidate-allow-list-undeclared.json';
 import candidateExpired from './scenarioSeeds/candidate-expired.json';
 import empty from './scenarioSeeds/empty.json';
 import onePending from './scenarioSeeds/one-pending.json';
@@ -131,6 +134,24 @@ const candidacies: CandidaciesScenario[] = [
     seed: approvalCodesRecallable as CandidaciesState,
   },
   { id: 'candidate-expired', label: 'Candidacy expired', hint: 'Posted 20 minutes ago, expired for 5: the row says why it cannot be decided (no Approve, no Reject).', seed: candidateExpired as CandidaciesState },
+  {
+    id: 'candidate-allow-list-admin',
+    label: 'Candidate chose: admin allow list',
+    hint: `mac-m2 declared that the admin manages its allow list: open the row ("allow list: admin"), press Approve: no warning in the panel. ${SIGN}`,
+    seed: candidateAllowListAdmin as CandidaciesState,
+  },
+  {
+    id: 'candidate-allow-list-local',
+    label: 'Candidate chose: its own allow list',
+    hint: `mac-m2 declared that it manages its own allow list: open the row ("allow list: local"), press Approve: the panel warns, before the passphrase, that the policies signed here will be refused there. ${SIGN}`,
+    seed: candidateAllowListLocal as CandidaciesState,
+  },
+  {
+    id: 'candidate-allow-list-undeclared',
+    label: 'Candidate did not say (older build or relay)',
+    hint: `mac-m2 posted a candidacy without the allow list type: the row says "allow list: not declared", the approval panel adds no warning. ${SIGN}`,
+    seed: candidateAllowListUndeclared as CandidaciesState,
+  },
 ];
 
 interface MachinesScenario {
@@ -210,6 +231,11 @@ const machines: MachinesScenario[] = [
     id: 'alias-partial',
     label: 'Aliases: delivery partial',
     hint: `Aliases: add an alias; thinkcentre takes the list, mac-m2 does not (failed): Retry delivery delivers it to the relay inbox. ${SIGN}`,
+  },
+  {
+    id: 'self-allow-list-local',
+    label: 'This machine manages its own allow list',
+    hint: `The Allow list column says local for this machine (midgard2) and not reported for the peers (no machine publishes its allow list type yet): open a row for the whole sentence. ${SIGN}`,
   },
 ];
 

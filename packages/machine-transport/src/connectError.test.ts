@@ -53,7 +53,7 @@ describe('typed connection failures (a wake must never fire on an authentication
     closers.push(() => mute.close());
     const e = await failureOf(attempt((mute.address() as net.AddressInfo).port, { timeoutMs: 200 }));
     expect(e.kind).toBe('timeout');
-    expect(e.message).toMatch(/no answer from .* within 200 ms/);
+    expect(e.message).toMatch(/^no answer from .* within 0\.2 s$/);
   });
 
   it('another key answers: pin-mismatch', async () => {

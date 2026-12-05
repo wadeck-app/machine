@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ButtonAction, Checkbox, Notice, Badge, Card, VerticalStack, Text } from '@wadeck-app/dsl-ui';
-import type { WaitingRenewal } from '@wadeck-app/machine-core';
+import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
 import { agoText } from '../lib/agoText.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
@@ -53,6 +53,8 @@ export interface HeldRequestRow {
   renewal?: WaitingRenewal;
   /** What the CALLER asked the owner for (`machine run --times/--for/--why`, decision 96): its wish, untrusted text, only pre-fills the Allow. */
   ask?: CallerAsk;
+  /** The rule the CALLER declared for the stdin of the held request (stdin-input.md): the Allow writes it into the entry, otherwise the held run ends `input-not-allowed`. */
+  inputDecl?: InputDeclaration;
 }
 
 export interface HeldRequestsProps {

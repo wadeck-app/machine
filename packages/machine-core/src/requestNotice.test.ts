@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { InputDeclaration } from './inputDeclaration.js';
 import {
   MAX_NOTICES,
   MAX_NOTICE_AGE_SECONDS,
@@ -169,5 +170,46 @@ describe('expired and dismissed notices', () => {
     expect((r as { list: StoredNotice[] }).list.map((n) => n.id)).toEqual([live.id, refusedAt(4).id]);
     expect((r as { removed: StoredNotice[] }).removed).toHaveLength(2);
     expect(dismissNotices([live], { expired: true }, NOW)).toMatchObject({ ok: false, reason: 'none', message: expect.stringContaining('no expired') });
+  });
+});
+
+describe('request-notice frame: the stdin declaration of the caller (queue-owner report, 2026-12-05)', () => {
+  const DECL: InputDeclaration = { format: 'text', maxBytes: 16384, chars: ['letters', 'digits', 'slash', 'plus', 'equal'] };
+  it('carries the rule the caller declared for stdin, so the Allow of the page can write it into the entry, and refuses an invalid one naming the field', () => {
+    const frame = buildRequestNotice({ id: ID, peer: PEER, peerName: 'agent-box', shell: 'sh', command: 'base64 -d | tar xzf -', state: 'held', deadline: NOW + 600, now: NOW, inputDecl: DECL });
+    expect(frame.inputDecl).toEqual(DECL);
+    expect(parseRequestNotice(frame)).toEqual({ ok: true, notice: frame });
+    expect(parseRequestNotice({ ...frame, inputDecl: { format: 'text', maxBytes: 1, chars: ['nope'] } })).toMatchObject({ ok: false, message: expect.stringContaining('inputDecl') });
+  });
+  it('a notice without one has no key', () => {
+    expect(held()).not.toHaveProperty('inputDecl');
+  });
+});
+
+describe('request-notice frame size with the largest stdin declaration', () => {
+  it('stays under the frame cap with a 2048-character command, the longest ask and every character name', async () => {
+    const { INPUT_CHAR_NAMES } = await import('./inputDeclaration.js');
+    const names = INPUT_CHAR_NAMES.filter((n) => n !== 'utf8-text') as unknown as string[];
+    const frame = buildRequestNotice({ id: ID, peer: PEER, peerName: 'agent-box-agent-box-agent-box-ab', shell: 'sh', command: 'x'.repeat(2048), state: 'held', deadline: NOW + 600, now: NOW, ask: { times: 5, why: 'w'.repeat(200) }, inputDecl: { format: 'json', maxBytes: 524288, chars: [...names] as never } });
+    expect(Buffer.byteLength(JSON.stringify(frame))).toBeLessThan(MAX_NOTICE_FRAME_BYTES);
+    expect(parseRequestNotice(frame)).toMatchObject({ ok: true });
+  });
+});
+
+describe('request-notice-end frame: why the target refused it after all (user screenshot 124, 2026-12-05)', () => {
+  const failure = { reason: 'input-not-allowed', message: 'this command is allowed without an input: its entry declares none' };
+  it('carries the reason and the message of the refusal, and parses them back', () => {
+    const frame = buildRequestNoticeEnd({ id: ID, outcome: 'refused', now: NOW, failure });
+    expect(frame).toMatchObject({ outcome: 'refused', reason: failure.reason, message: failure.message });
+    expect(parseRequestNoticeEnd(frame)).toEqual({ ok: true, end: frame });
+  });
+  it('without a failure there are no extra keys (an older recipient keeps reading it)', () => {
+    expect(Object.keys(buildRequestNoticeEnd({ id: ID, outcome: 'allowed', now: NOW })).sort()).toEqual(['id', 'outcome', 'ts', 'type']);
+  });
+  it('refuses a reason without a message, or texts that are not text, naming the field', () => {
+    const frame = buildRequestNoticeEnd({ id: ID, outcome: 'refused', now: NOW, failure });
+    const { message: _m, ...onlyReason } = frame;
+    expect(parseRequestNoticeEnd(onlyReason)).toMatchObject({ ok: false, message: expect.stringContaining('message') });
+    expect(parseRequestNoticeEnd({ ...frame, reason: 5 })).toMatchObject({ ok: false, message: expect.stringContaining('reason') });
   });
 });

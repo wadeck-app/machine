@@ -80,8 +80,7 @@ describe('machine run without --address', () => {
     joinRelay(a, relay.addMachineToken());
     const r = await runHello();
     expect(r.code).toBe(255);
-    expect(r.err).toMatch(/127\.0\.0\.1:1: /);
-    expect(r.err).toMatch(/127\.0\.0\.1:2: /);
+    expect(r.err).toMatch(/127\.0\.0\.1:1 refused, 127\.0\.0\.1:2 refused/);
     expect(r.err).toContain('--address');
     expect(r.out).toBe('');
   });

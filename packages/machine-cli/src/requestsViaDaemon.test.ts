@@ -110,7 +110,7 @@ describe('remoteRequests (daemon command for the module backend)', () => {
     const r = await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: await signed() });
     expect(r).toMatchObject({ ok: false, reason: 'unreachable' });
     // The cause AND the way to proceed, in plain words (the page shows this line as it is).
-    if (!r.ok) expect(r.message).toMatch(/^cannot reach laptop: .+ Check that .*machine status.*machine peer connect laptop --address/);
+    if (!r.ok) expect(r.message).toMatch(/^cannot reach laptop: cannot connect to "laptop" at its pinned address 127\.0\.0\.1:1 \(.+\); see: machine peer connect laptop --show$/);
   });
 });
 

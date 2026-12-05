@@ -41,7 +41,7 @@ describe(`a relay limited to ${LIMIT} machines per token`, () => {
     await setupFirst(w, a);
     b = await machineWithSharedToken('laptop');
     let approved: { code: number; out: string; err: string } | undefined;
-    const joined = await w.run('laptop', b, ['join', '--resume'], {
+    const joined = await w.run('laptop', b, ['join', '--resume', '--policy', 'admin'], {
       visible: ['y'],
       onWait: async (_n, out) => {
         if (approved === undefined && /Candidacy \S+ posted/.test(out)) approved = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
@@ -54,7 +54,7 @@ describe(`a relay limited to ${LIMIT} machines per token`, () => {
 
   it('the third machine is refused at `admin approve`: the message quotes the limit, names the exact command, says the candidacy stays pending', async () => {
     c = await machineWithSharedToken('nas');
-    const posted = await w.run('nas', c, ['join', '--resume', '--no-wait']);
+    const posted = await w.run('nas', c, ['join', '--resume', '--no-wait', '--policy', 'admin']);
     expect(posted.code, posted.err).toBe(0);
     const refused = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
     expect(refused.code).toBe(1);

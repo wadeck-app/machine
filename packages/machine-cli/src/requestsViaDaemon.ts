@@ -56,7 +56,7 @@ export async function remoteRequestsCommand(configDir: string, payload: unknown,
     const target = await resolvePeerTarget(configDir, peer, { pinned: pinnedOf(connection), now, allowLocal: false, warn: (line) => warnings.push(line) });
     ({ session } = await connectToTarget(self.identity, peer, target));
   } catch (e) {
-    return fail('unreachable', `cannot reach ${peer.name}: ${(e as Error).message}${warnings.length > 0 ? ` (${warnings.join('; ')})` : ''}. Check that its daemon is running (\`machine status\` on that machine) and that this machine knows its address (\`machine peer connect ${peer.name} --address <host:port>\`)`);
+    return fail('unreachable', `cannot reach ${peer.name}: ${(e as Error).message}${warnings.length > 0 ? ` (${warnings.join('; ')})` : ''}`);
   }
   try {
     const result = await sendSignedRequestsList(session, p.request as SignedRequestsList);

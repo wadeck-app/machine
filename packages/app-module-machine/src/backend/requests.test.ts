@@ -147,6 +147,16 @@ describe('requestsPage: request notices (request-notices.md, phase 2)', () => {
   const REQ = 'aaaa1111-0000-4000-8000-000000000000';
   const stored = (over: Record<string, unknown> = {}) => ({ machine: REPORTER, machineName: 'laptop', receivedAt: NOW - 20, id: REQ, peer: PEER, peerName: 'thinkcentre', shell: 'sh', command: 'ls -l', commandTruncated: false, state: 'held', deadline: NOW + 580, ts: NOW - 30, ...over });
 
+  // Queue-owner report 2026-12-05: the Allow of a notice row wrote an entry that declares no input, the held run ended input-not-allowed.
+  it('keeps the stdin declaration of the caller on the notice row, and does not show a notice whose declaration is not valid (counted, never shown as a request that needs no input)', () => {
+    const decl = { format: 'text', maxBytes: 16384, chars: ['letters', 'digits', 'slash', 'plus', 'equal'] };
+    expect(requestsPage(daemonAnswer([], { notices: [stored({ inputDecl: decl })] }), NOW).notices[0]?.inputDecl).toEqual(decl);
+    expect(requestsPage(daemonAnswer([], { notices: [stored()] }), NOW).notices[0]).not.toHaveProperty('inputDecl');
+    const bad = requestsPage(daemonAnswer([], { notices: [stored({ inputDecl: { format: 'text', maxBytes: 1, chars: ['nope'] } })] }), NOW);
+    expect(bad.notices).toEqual([]);
+    expect(bad.noticesError).not.toBe('');
+  });
+
   it('turns a held notice into a row of the machine that REPORTED it, counting down from the hold length minus the time since it arrived (no clock of the target needed)', () => {
     const page = requestsPage(daemonAnswer([], { notices: [stored()] }), NOW);
     expect(page.noticesError).toBe('');

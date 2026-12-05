@@ -1,4 +1,5 @@
-import type { WaitingRenewal } from '@wadeck-app/machine-core';
+import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
+import { declarationFlags } from './inputFlags.js';
 import type { PendingRequestRow } from '../components/AllowRequestsTable.js';
 import type { ExpiredRow } from '../components/ExpiredNotices.js';
 import type { HeldRequestRow } from '../components/HeldRequests.js';
@@ -27,6 +28,8 @@ export interface NoticeData {
   renewal?: WaitingRenewal;
   /** What the caller asked the owner for (held notices): its wish, never applied by itself. */
   ask?: CallerAsk;
+  /** The rule the caller declared for stdin (held notices): written into the entry by the Allow. */
+  inputDecl?: InputDeclaration;
 }
 
 export interface RefusedSection {
@@ -63,7 +66,7 @@ const nextFor = (n: NoticeData): string => {
     return TRUNCATED_NEXT;
   }
   return n.renewal === undefined
-    ? `machine admin allow ${n.machineName} --shell ${n.shell}${askAllowFlags(n.ask)} -- ${quote(n.command)}`
+    ? `machine admin allow ${n.machineName} --shell ${n.shell}${askAllowFlags(n.ask)}${n.inputDecl !== undefined ? ` ${declarationFlags(n.inputDecl)}` : ''} -- ${quote(n.command)}`
     : `machine admin allow ${n.machineName} --renew --shell ${n.shell}${askAllowFlags(n.ask) !== '' ? askAllowFlags(n.ask) : limitsFlag(n.renewal)} -- ${quote(n.renewal.entry)}`;
 };
 
@@ -108,6 +111,7 @@ export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | 
         commandTruncated: n.commandTruncated,
         ...(n.renewal !== undefined ? { renewal: n.renewal } : {}),
         ...(n.ask !== undefined ? { ask: n.ask } : {}),
+        ...(n.inputDecl !== undefined ? { inputDecl: n.inputDecl } : {}),
       });
       continue;
     }

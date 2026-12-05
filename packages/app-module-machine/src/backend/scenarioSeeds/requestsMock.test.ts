@@ -37,7 +37,8 @@ describe('requests scenarios', () => {
   it('an unreachable peer and a peer that is too old answer a refusal that names the cause and the fix', () => {
     const unreachable = call(make('requests-peer-unreachable').routes, 'POST /requests/remote', { body: { machine: MAC } });
     expect(unreachable.status).toBe(502);
-    expect(unreachable.body.message).toMatch(/^cannot reach mac-m2: .*machine status.*machine peer connect mac-m2/);
+    expect(unreachable.body.message).toMatch(/^cannot reach mac-m2: cannot connect to "mac-m2".*machine peer connect mac-m2 --show$/);
+    expect(unreachable.body.message.length).toBeLessThan(200);
     const old = call(make('requests-peer-too-old').routes, 'POST /requests/remote', { body: { machine: MAC } });
     expect(old.status).toBe(502);
     expect(old.body.message).toMatch(/too old.*machine cli update/);

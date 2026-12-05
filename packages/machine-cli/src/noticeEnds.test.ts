@@ -103,3 +103,11 @@ describe('notice ends', () => {
     expect(findNoticeEnd(dir, MACHINE, id(1))).toMatchObject({ outcome: 'allowed', at: NOW });
   });
 });
+
+describe('notice ends that carry the refusal (user screenshot 124)', () => {
+  it('a received end keeps the reason and the message of the refusal, and the page can read them', () => {
+    const dir = tmp();
+    recordNoticeEnd(dir, MACHINE, id(7), NOW, 'refused', { reason: 'input-not-allowed', message: 'this command is allowed without an input' });
+    expect(findNoticeEnd(dir, MACHINE, id(7))).toMatchObject({ outcome: 'refused', failure: { reason: 'input-not-allowed', message: 'this command is allowed without an input' } });
+  });
+});

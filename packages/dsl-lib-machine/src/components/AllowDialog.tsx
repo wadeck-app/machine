@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { describeInput } from '@wadeck-app/machine-webcrypto';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { allowRenewalOf, failedAllow, loadContext, prepareAllow, readAdminKeyHint, renewalSummary, signAndSubmitAllow, type AllowApi, type AllowContext, type AllowPrepared, type AllowResult } from '../lib/allowFlow.js';
 import type { ProgressEvent } from '../lib/allowProgress.js';
@@ -84,7 +85,7 @@ export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', 
     (async () => {
       try {
         const context = await loadContext(api, machine.uuid);
-        const prepared = await prepareAllow(context, { shell: row.shell, command: row.command, ...(renewal !== undefined ? { renewal } : {}) }, Math.floor(Date.now() / 1000));
+        const prepared = await prepareAllow(context, { shell: row.shell, command: row.command, ...(renewal !== undefined ? { renewal } : {}), ...(row.inputDecl !== undefined ? { input: row.inputDecl } : {}) }, Math.floor(Date.now() / 1000));
         if (!mounted.current) {
           return;
         }
@@ -150,7 +151,7 @@ export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', 
     if (onEvent !== undefined) {
       onClose();
     }
-    signAndSubmitAllow(api, context, { shell: row.shell, command: row.command, lifetime: resolution.flags, ...(renewal !== undefined ? { renewal } : {}) }, passphrase, Math.floor(Date.now() / 1000), () => onEvent?.({ type: 'signed' })).then(
+    signAndSubmitAllow(api, context, { shell: row.shell, command: row.command, lifetime: resolution.flags, ...(renewal !== undefined ? { renewal } : {}), ...(row.inputDecl !== undefined ? { input: row.inputDecl } : {}) }, passphrase, Math.floor(Date.now() / 1000), () => onEvent?.({ type: 'signed' })).then(
       result => {
         passphrase = '';
         // The owner learns the result even when the dialog was closed meanwhile: the progress goes on in its card.
@@ -191,6 +192,8 @@ export function AllowDialog({ row, machine, api, defaultLifetime = 'permanent', 
     `Machine: ${machine.name}`,
     `Shell: ${row.shell}`,
     ...(renewalLine !== undefined ? [renewalLine] : []),
+    // The entry accepts a payload on stdin because the caller declared it: said before the passphrase, the owner decides.
+    ...(row.inputDecl !== undefined ? [`The entry accepts a payload on stdin, as the caller declared it: ${describeInput(row.inputDecl)}.`] : []),
     `Policy version ${prepared.fromVersion} -> ${prepared.toVersion}. Every trusted peer may then run ${prepared.defaultCount} command${prepared.defaultCount === 1 ? '' : 's'} on ${machine.name}.`,
     ...(prepared.peersWithOwnList.length > 0 ? [`Not affected (their own list): ${prepared.peersWithOwnList.join(', ')}.`] : []),
     context.delivery === 'install' ? `Signed here, then installed on ${machine.name} (this machine).` : `Signed here, then sent to ${machine.name} directly, or stored in its relay inbox when it is not reachable.`,

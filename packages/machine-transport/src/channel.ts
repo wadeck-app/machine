@@ -413,7 +413,7 @@ export function connectToPeer(options: ConnectOptions): Promise<PeerSession> {
       socket.destroy();
       reject(new ConnectError(message, kind, code));
     };
-    const timer = setTimeout(() => fail(`no answer from ${where} within ${timeoutMs} ms: check that the peer machine is running and reachable`, secure ? 'protocol' : 'timeout'), timeoutMs);
+    const timer = setTimeout(() => fail(`no answer from ${where} within ${+(timeoutMs / 1000).toFixed(1)} s`, secure ? 'protocol' : 'timeout'), timeoutMs);
     socket.on('error', (e) => {
       const code = (e as NodeJS.ErrnoException).code;
       fail(`cannot reach ${where}: ${e.message}`, secure ? 'protocol' : classifySocketError(code), code);

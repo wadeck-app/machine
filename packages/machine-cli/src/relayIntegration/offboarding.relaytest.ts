@@ -147,7 +147,7 @@ describe('a candidacy that is rejected, interrupted or cut short', () => {
 
   it('the admin rejects: the candidate is told, its token is kept, and `join --resume` posts a new candidacy', async () => {
     let rejected: { code: number; out: string; err: string } | undefined;
-    const r = await w.run('nas', c, ['join', w.relay.url], {
+    const r = await w.run('nas', c, ['join', w.relay.url, '--policy', 'admin'], {
       hostname: 'Nas',
       onWait: async (_n, out) => {
         const id = /Candidacy (\S+) posted/.exec(out)?.[1];
@@ -195,7 +195,7 @@ describe('a candidacy that is rejected, interrupted or cut short', () => {
 
   it('a candidacy that the client considers expired (clock 16 minutes ahead) is dropped and a new one is posted', async () => {
     const d = w.machineDir('tablet');
-    await w.run('tablet', d, ['join', w.relay.url, '--no-wait'], { hostname: 'Tablet' });
+    await w.run('tablet', d, ['join', w.relay.url, '--no-wait', '--policy', 'admin'], { hostname: 'Tablet' });
     const r = await w.run('tablet', d, ['join', '--resume', '--verbose'], { nowMs: () => Date.now() + 16 * 60_000, visible: [] });
     // Real relay: re-posting the same identity key with the same token replaces the entry (a new random, so a new candidacy code, shown with --verbose).
     expect(r.out).toMatch(/\[warn\] the previous candidacy expired: posting a new one/);

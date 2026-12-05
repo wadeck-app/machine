@@ -86,5 +86,11 @@ export const PARITY: Record<string, Parity> = {
   'install status': { kind: 'cli-only', reason: 'the state of the local installables (sudo rules and files); no spec item makes the page show it' },
   'install suspend': { kind: 'cli-only', reason: 'installs root-owned files through the sudo password typed in a terminal, which a page cannot ask' },
   'install idle-suspend': { kind: 'cli-only', reason: 'installs root-owned files and a systemd timer through the sudo password typed in a terminal, which a page cannot ask' },
+
+  // machine audit
+  'audit': { kind: 'planned', item: 'P1.5 audit history (list + verify)', reason: 'the group itself only prints its subcommands; the page needs a daemon command that runs the verification of machine-core over the segment files' },
+  'audit verify': { kind: 'planned', item: 'P1.5 audit history (list + verify)', reason: 'the same pure verification (machine-core auditSegments) can serve a page once a daemon command exposes it; no route reads the archive folder yet' },
+  'audit prune': { kind: 'cli-only', reason: 'deletes history, needs the daemon stopped (it holds the chain head) and a y/N a person answers in a terminal' },
+  'audit migrate': { kind: 'cli-only', reason: 'a one-time local repair of an oversized file that needs the daemon stopped; the daemon migrates by itself at start' },
 };
 // @formatter:on

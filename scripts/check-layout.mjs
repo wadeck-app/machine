@@ -22,9 +22,15 @@ const WRAP_OK = new Set(['Command', 'Status']);
 /** The pages: a scenario of the dock and a route. `real`: no scenario, the real daemon answers. */
 const CASES = [
   { name: 'requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests' },
-  { name: 'requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests' },
+  // `custom`: after the table check, the first held card chooses "Custom" in its lifetime select; the form is measured and shot.
+  { name: 'requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests', custom: true },
   { name: 'candidacies-several-pending', scenario: 'several-pending', route: '/modules/machine/candidacies' },
   { name: 'machines-two-trusted-peers', scenario: 'two-trusted-peers', route: '/modules/machine/' },
+  // The Allow list column (policy-mode-exposure.md): this machine local, the peers not reported; and the candidate that declared admin, local or nothing.
+  { name: 'machines-self-allow-list-local', scenario: 'self-allow-list-local', route: '/modules/machine/' },
+  { name: 'candidacies-allow-list-admin', scenario: 'candidate-allow-list-admin', route: '/modules/machine/candidacies' },
+  { name: 'candidacies-allow-list-local', scenario: 'candidate-allow-list-local', route: '/modules/machine/candidacies' },
+  { name: 'candidacies-allow-list-undeclared', scenario: 'candidate-allow-list-undeclared', route: '/modules/machine/candidacies' },
   // Every outcome of the Result column, a long refusal detail, a long error cause and a long command: the table must neither scroll sideways nor wrap a cell (Command excepted).
   { name: 'activity-several', scenario: 'activity-several', route: '/modules/machine/activity' },
   { name: 'allowed (real daemon)', scenario: 'requests-notices', route: '/modules/machine/allowed', real: true },
@@ -69,6 +75,38 @@ const MEASURE = `(() => {
   return JSON.stringify(out);
 })()`;
 
+// Runs in the page: the first held card chooses "Custom" in its lifetime select.
+const OPEN_CUSTOM = `(() => {
+  const sel = [...document.querySelectorAll('select')].find((s) => s.getAttribute('aria-label') === 'Lifetime' && [...s.options].some((o) => o.value === 'custom'));
+  if (!sel) return JSON.stringify({ error: 'no select named Lifetime with a Custom choice on the page (is a held request in the scenario?)' });
+  const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+  set.call(sel, 'custom');
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+  return JSON.stringify({ ok: true });
+})()`;
+
+// Runs in the page once the Custom form is open: the form is ONE line under the row of the select and the buttons, the field is short and as tall as the select,
+// no text wraps (the help text included), nothing overflows the viewport.
+const MEASURE_CUSTOM = `(() => {
+  const lifetime = [...document.querySelectorAll('select')].find((s) => s.getAttribute('aria-label') === 'Lifetime' && s.value === 'custom');
+  const kind = [...document.querySelectorAll('select')].find((s) => s.getAttribute('aria-label') === 'Limit by');
+  const field = document.querySelector('input[name="machine-allow-lifetime"]');
+  if (!lifetime || !kind || !field) return JSON.stringify({ error: 'the Custom form did not open (Lifetime=' + !!lifetime + ', Limit by=' + !!kind + ', field=' + !!field + ')' });
+  const group = lifetime.closest('[role="group"]');
+  const allow = group && [...group.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Allow');
+  const r = (e) => e.getBoundingClientRect();
+  const lines = (root) => { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const out = []; let n; while ((n = w.nextNode())) { if (n.textContent.trim() === '') continue; const rg = document.createRange(); rg.selectNodeContents(n); const tops = new Set(); for (const q of rg.getClientRects()) { if (q.width > 0) tops.add(Math.round(q.top / 4)); } out.push({ text: n.textContent.trim(), lines: tops.size }); } return out; };
+  const block = field.closest('.w-48') || field.parentElement;
+  return JSON.stringify({
+    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    fieldWidth: Math.round(r(field).width), fieldHeight: Math.round(r(field).height), selectHeight: Math.round(r(lifetime).height),
+    formBelowRow: r(kind).top >= r(lifetime).bottom - 1,
+    allowOnFirstRow: allow ? Math.abs(r(allow).top - r(lifetime).top) < 12 : null,
+    texts: lines(block),
+    inGroup: !!(group && group.contains(field)),
+  });
+})()`;
+
 const session = `check-layout-${process.pid}`;
 const ab = (args, input) => {
   const r = spawnSync('agent-browser', ['--session', session, ...args], { input, encoding: 'utf8', shell: process.platform === 'win32', maxBuffer: 64 * 1024 * 1024 });
@@ -85,6 +123,38 @@ const waitForRows = (where) => {
     ab(['wait', '500']);
   }
   throw new Error(`${where}: no table row after 25 s (the page did not load its data: is the server started with --scenarios?)`);
+};
+
+const parse = (raw) => {
+  let data = JSON.parse(raw.trim());
+  if (typeof data === 'string') data = JSON.parse(data);
+  return data;
+};
+
+let checkedCustom = 0;
+
+const checkCustom = (where, shots, name, width, failures) => {
+  const opened = parse(ab(['eval', '--stdin'], OPEN_CUSTOM));
+  if (opened.error) {
+    failures.push(`${where}: ${opened.error}`);
+    return;
+  }
+  ab(['wait', '500']);
+  const m = parse(ab(['eval', '--stdin'], MEASURE_CUSTOM));
+  if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-custom-${width}.png`)]);
+  if (m.error) {
+    failures.push(`${where} (Custom): ${m.error}`);
+    return;
+  }
+  checkedCustom++;
+  if (m.overflowX > 1) failures.push(`${where} (Custom): the page scrolls horizontally (${m.overflowX}px)`);
+  if (m.fieldWidth > 220) failures.push(`${where} (Custom): the field is ${m.fieldWidth}px wide, a short field is expected (at most 220px)`);
+  if (m.fieldHeight > m.selectHeight + 4) failures.push(`${where} (Custom): the field is ${m.fieldHeight}px tall, the lifetime select ${m.selectHeight}px`);
+  if (!m.formBelowRow) failures.push(`${where} (Custom): the form is not on its own line under the lifetime select`);
+  if (m.allowOnFirstRow === false) failures.push(`${where} (Custom): the Allow button left the row of the lifetime select`);
+  if (m.allowOnFirstRow === null) failures.push(`${where} (Custom): no Allow button in the answer group of the card`);
+  if (m.inGroup) failures.push(`${where} (Custom): the field sits inside the row of the buttons`);
+  for (const t of m.texts) if (t.lines > 1) failures.push(`${where} (Custom): the text ${JSON.stringify(t.text)} wraps on ${t.lines} lines`);
 };
 
 const main = () => {
@@ -115,6 +185,7 @@ const main = () => {
         let data = JSON.parse(raw);
         if (typeof data === 'string') data = JSON.parse(data);
         if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${c.name.replace(/[^a-z0-9-]+/gi, '_')}-${width}.png`)]);
+        if (c.custom) checkCustom(where, shots, c.name, width, failures);
         if (data.tables.length === 0) failures.push(`${where}: no table on the page`);
         if (data.overflowX > 1) failures.push(`${where}: the page scrolls horizontally (${data.overflowX}px wider than the viewport)`);
         for (const t of data.tables) {
@@ -141,11 +212,11 @@ const main = () => {
   if (emptyTables.length > 0) console.log(`not measured (empty table, the scenario has no row there): ${[...new Set(emptyTables.map((e) => e.replace(/@d+/, '')))].join('; ')}`);
   if (notChecked.length > 0) console.log(`NOT CHECKED (no scenario, real daemon data; pass --with-real): ${notChecked.join(', ')}`);
   if (failures.length > 0) {
-    console.error(`check-layout FAILED: ${failures.length} problem(s), ${checkedCells} cells measured`);
+    console.error(`check-layout FAILED: ${failures.length} problem(s), ${checkedCells} cells and ${checkedCustom} Custom forms measured`);
     for (const f of failures) console.error(`  - ${f}`);
     return 1;
   }
-  console.log(`check-layout OK: ${checkedCells} cells measured at ${WIDTHS.join(' and ')} px`);
+  console.log(`check-layout OK: ${checkedCells} cells and ${checkedCustom} Custom lifetime forms measured at ${WIDTHS.join(' and ')} px`);
   return 0;
 };
 

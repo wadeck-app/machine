@@ -1,4 +1,5 @@
 import { hostname as osHostname } from 'node:os';
+import type { AllowListMode } from './allowListStep.js';
 import { candidacyCode, finalCode, newCandidacyRandom } from '@wadeck-app/machine-core';
 import { applyApproval, checkApproval, isAlreadyPinned } from './approval.js';
 import type { Timing } from './cliTypes.js';
@@ -21,8 +22,19 @@ const DEFAULT_POLL_MS = 3_000;
 // Used when the relay rate limits without saying for how long.
 const DEFAULT_RETRY_MS = 30_000;
 
+/**
+ * The allow list this machine takes (decision 135): `choose` asks the person, AFTER the relay login and BEFORE the candidacy is posted, and the
+ * candidacy carries the answer. `warn` is called when the relay refuses the field (a relay older than poc-node 73b4465): the candidacy is then posted once
+ * more without it, and the caller says it again in its summary.
+ */
+export interface CandidacyPolicy {
+  choose: () => Promise<AllowListMode>;
+  warn: (text: string, mode: AllowListMode) => void;
+}
+
 export interface JoinOptions {
   code: string;
+  policy?: CandidacyPolicy;
   relayUrl: string;
   force: boolean;
   /** Tests inject a client; the default talks to the relay over the network. */
@@ -48,12 +60,24 @@ export function sanitizeHostname(raw: string): string {
 }
 
 /** Post a fresh candidacy (new random) and remember it, so that `--resume` can continue later. */
-async function postNewCandidacy(configDir: string, client: RelayClient, info: MachineInfo, hostname: () => string): Promise<CandidacyState> {
+async function postNewCandidacy(configDir: string, client: RelayClient, info: MachineInfo, hostname: () => string, policy?: { mode: AllowListMode; warn: CandidacyPolicy['warn'] }): Promise<CandidacyState> {
   const random = newCandidacyRandom();
   // Canonical lower-case: the relay refuses anything else, and the admin signs the registration for exactly this uuid.
   const uuid = info.uuid.toLowerCase();
-  const posted = await client.postCandidacy({ name: info.name, hostname: sanitizeHostname(hostname()), identityPublicKey: info.identityPublicKey, random, uuid });
-  const state: CandidacyState = { v: 1, id: posted.id, random, name: info.name, identityPublicKey: info.identityPublicKey, createdAt: posted.createdAt, expiresAt: posted.expiresAt, uuid };
+  const base = { name: info.name, hostname: sanitizeHostname(hostname()), identityPublicKey: info.identityPublicKey, random, uuid };
+  let posted;
+  try {
+    posted = await client.postCandidacy({ ...base, ...(policy !== undefined ? { policyMode: policy.mode } : {}) });
+  } catch (e) {
+    // A relay older than poc-node 73b4465 refuses the unknown field with a 400 that names it; a refused post creates nothing, so it is posted again without it (once, no loop). Any other 400 stays an error.
+    if (policy === undefined || !(e instanceof RelayError) || e.status !== 400 || e.code !== 'invalid_body' || !(e.humanText ?? '').includes('policyMode')) throw e;
+    policy.warn(
+      `[warn] this relay does not carry the allow-list type yet: the admin will see "not declared" on the candidacy; tell them you chose ${policy.mode}\n`,
+      policy.mode,
+    );
+    posted = await client.postCandidacy(base);
+  }
+  const state: CandidacyState = { v: 1, id: posted.id, random, name: info.name, identityPublicKey: info.identityPublicKey, createdAt: posted.createdAt, expiresAt: posted.expiresAt, uuid, ...(policy !== undefined ? { policyMode: policy.mode } : {}) };
   writeCandidacy(configDir, state);
   return state;
 }
@@ -91,7 +115,7 @@ function refuseIfAlreadyJoined(configDir: string, force: boolean): void {
 }
 
 /** Store the claimed token (the same way for a pairing code and for a device login), then post this machine's candidacy. */
-async function storeTokenAndPost(configDir: string, relayUrl: string, claimed: { token: string; label: string }, info: MachineInfo, options: Pick<JoinOptions, 'force' | 'client' | 'now' | 'hostname'>): Promise<JoinResult> {
+async function storeTokenAndPost(configDir: string, relayUrl: string, claimed: { token: string; label: string }, info: MachineInfo, options: Pick<JoinOptions, 'force' | 'client' | 'now' | 'hostname' | 'policy'>): Promise<JoinResult> {
   const claimedAt = (options.now?.() ?? new Date()).toISOString();
   writeRelayConfig(configDir, { relayUrl, token: claimed.token, label: claimed.label, claimedAt }, options.force);
   // A candidacy of the previous token is of no use any more.
@@ -99,8 +123,10 @@ async function storeTokenAndPost(configDir: string, relayUrl: string, claimed: {
 
   const client = options.client ?? createRelayClient({ baseUrl: relayUrl, token: claimed.token });
   let state: CandidacyState;
+  // The question comes after the login and before the post. A question left unanswered in time propagates as such: the token is saved, `--resume` continues.
+  const policy = options.policy !== undefined ? { mode: await options.policy.choose(), warn: options.policy.warn } : undefined;
   try {
-    state = await postNewCandidacy(configDir, client, info, options.hostname ?? osHostname);
+    state = await postNewCandidacy(configDir, client, info, options.hostname ?? osHostname, policy);
   } catch (e) {
     throw new Error(
       `the token was claimed and saved in ${relayFile(configDir)}, but the candidacy could not be posted: ${(e as Error).message}. Run \`machine join --resume\` to post it again with the saved token`,
@@ -148,6 +174,7 @@ export interface DeviceLoginOptions {
   client?: RelayClient;
   now?: () => Date;
   hostname?: () => string;
+  policy?: CandidacyPolicy;
 }
 
 /**
@@ -345,6 +372,8 @@ export interface FlowOptions {
   client?: RelayClient;
   now?: () => Date;
   hostname?: () => string;
+  /** The allow-list question and what is done when the relay refuses the field. Absent: the candidacy carries no `policyMode`. */
+  policy?: CandidacyPolicy;
   /** Human text of the progress (stdout, or stderr with --json). */
   say: (text: string) => void;
   /** Where the candidacy is announced (its candidacy code is shown only with --verbose). */
@@ -399,8 +428,15 @@ export async function runJoin(configDir: string, o: FlowOptions): Promise<FlowRe
     // A candidacy saved by an older version was posted without the uuid: it cannot be approved, so a new one carries it.
     if (saved !== undefined && saved.uuid !== undefined) {
       state = saved;
+      // Already posted: the answer is only kept (it is applied after the enrolment). A file without it (an older version) gets the question now.
+      const mode = o.policy !== undefined ? await o.policy.choose() : undefined;
+      if (mode !== undefined && state.policyMode !== mode) {
+        state = { ...state, policyMode: mode };
+        writeCandidacy(configDir, state);
+      }
     } else {
-      state = await postNewCandidacy(configDir, client, info, hostname);
+      const mode = o.policy !== undefined ? await o.policy.choose() : undefined;
+      state = await postNewCandidacy(configDir, client, info, hostname, o.policy !== undefined && mode !== undefined ? { mode, warn: o.policy.warn } : undefined);
     }
     resumed = o.resume;
   } else {
@@ -410,6 +446,7 @@ export async function runJoin(configDir: string, o: FlowOptions): Promise<FlowRe
       ...(o.client ? { client: o.client } : {}),
       ...(o.now ? { now: o.now } : {}),
       hostname,
+      ...(o.policy ? { policy: o.policy } : {}),
     };
     o.step?.('login');
     // No pairing code: device login, the user approves in the relay console.
@@ -464,7 +501,7 @@ export async function runJoin(configDir: string, o: FlowOptions): Promise<FlowRe
       }
       // Resume: the old candidacy is gone, a new one with a fresh random replaces it.
       o.say('[warn] the previous candidacy expired: posting a new one (the admin approves it again with \`machine admin approve\`)\n');
-      state = await postNewCandidacy(configDir, client, info, hostname);
+      state = await postNewCandidacy(configDir, client, info, hostname, o.policy !== undefined && state.policyMode !== undefined ? { mode: state.policyMode, warn: o.policy.warn } : undefined);
       o.onPosted({ ...resultOf(relayUrl, label, state), resumed: true });
     } else if (outcome.kind === 'timeout') {
       throw stopped(`no decision after ${Math.round(o.timeoutMs / 1000)} s`);

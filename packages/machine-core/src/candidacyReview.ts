@@ -1,4 +1,5 @@
 import { tryKeyId } from './keys.js';
+import { POLICY_MODES, type PolicyMode } from './policy.js';
 import { isUuid, machineNameProblem } from './reference.js';
 import { candidacyCode } from './sas.js';
 
@@ -60,10 +61,18 @@ export interface CandidacyReview {
   boundToCandidateToken: boolean | undefined;
   /** Approving replaces a binding to ANOTHER token: `uuidBound && !boundToCandidateToken`. An unknown boundToCandidateToken is read as a rebind (safe reading). */
   rebind: boolean;
+  /** The allow list the candidate says it will follow (decision 135): an intent, unsigned, shown and never trusted. Undefined: not declared (older build or relay), or an unusable value (see `policyModeUnusable`). */
+  policyMode: PolicyMode | undefined;
+  /** The relay sent a `policyMode` that is neither "admin" nor "local": shown as not declared, with that reason. It never blocks an approval. */
+  policyModeUnusable: boolean;
   /** Recomputed from identityPublicKey and random, never taken from the relay. Undefined when it cannot be computed. */
   code: string | undefined;
   problems: CandidacyProblem[];
 }
+
+/** What the admin reads before signing for a candidate that chose to manage its own allow list (decisions 68, 135). `name` must be sanitized by the caller. */
+export const localModeApprovalNotice = (name: string): string =>
+  `"${name}" will manage its own allow list (policy mode local). Policies you sign for it will be refused there, and you will not be able to allow commands for it from here: its owner allows them on that machine (\`machine policy allow\`).`;
 
 export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyReview {
   const o = asObject(raw);
@@ -136,6 +145,8 @@ export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyRevi
   const boundToCandidateToken = flag('boundToCandidateToken');
   const label = o['boundTokenLabel'];
   const boundTokenLabel = typeof label === 'string' && label.length > 0 ? label : undefined;
+  const declared = o['policyMode'];
+  const policyMode = typeof declared === 'string' && (POLICY_MODES as readonly string[]).includes(declared) ? (declared as PolicyMode) : undefined;
   if (expiresAt !== undefined && nowSeconds >= expiresAt) problems.push({ kind: 'expired', expiresAt });
 
   return {
@@ -153,6 +164,8 @@ export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyRevi
     boundTokenLabel,
     boundToCandidateToken,
     rebind: uuidBound === true && boundToCandidateToken !== true,
+    policyMode,
+    policyModeUnusable: declared !== undefined && policyMode === undefined,
     code,
     problems,
   };

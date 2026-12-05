@@ -85,6 +85,8 @@ export interface CandidacyPost {
   random: string;
   /** Canonical lower-case v4 UUID of this machine: the admin signs the registration for it (relay-api.md, Candidacy). */
   uuid: string;
+  /** Optional (poc-node 73b4465): who manages the allow list of this machine. An intent shown to the admin, never signed or trusted (decision 135). */
+  policyMode?: 'admin' | 'local';
 }
 
 /** Answer of `POST /api/device-login/start`. `deviceCode` is a secret: kept in memory, never printed or stored. */
@@ -131,7 +133,8 @@ export interface PendingCandidacy extends Omit<CandidacyPost, 'uuid'> {
 }
 
 export interface SignedAddressRecord {
-  body: { v: 1; uuid: string; addresses: { host: string; port: number }[]; seq: number; issuedAt: number };
+  // Version 1, or 2 (read since release R1: it adds `policyMode`, policy-mode-exposure.md); this build writes version 1 only.
+  body: { v: 1 | 2; uuid: string; addresses: { host: string; port: number }[]; seq: number; issuedAt: number; policyMode?: 'admin' | 'local' };
   signature: string;
 }
 

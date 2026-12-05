@@ -12,7 +12,7 @@ export async function setupFirst(w: World, dir: string, hostname = 'Desktop'): P
 /** `machine join` on the new machine while the admin machine approves during its wait. Returns both results. */
 export async function joinSecond(w: World, adminDir: string, dir: string, who = 'laptop', hostname = 'Laptop') {
   let approved: { code: number; out: string; err: string } | undefined;
-  const joined = await w.run(who, dir, ['join', w.relay.url], {
+  const joined = await w.run(who, dir, ['join', w.relay.url, '--policy', 'admin'], {
     hostname,
     visible: ['y'],
     onWait: async (_n, out) => {

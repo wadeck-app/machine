@@ -1,6 +1,7 @@
 import { SHELLS, commandTextProblem, type Shell } from './policy.js';
 import { isUuid } from './reference.js';
 import { parseCallerAsk, type CallerAsk } from './callerAsk.js';
+import { assertInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import { parseWaitingRenewal, type WaitingRenewal } from './requests.js';
 
 // Request notices (request-notices.md, decisions 83 and 84): a target tells a notice recipient that it HOLDS a request, or refused one, so the
@@ -37,6 +38,8 @@ export interface RequestNotice {
   renewal?: WaitingRenewal;
   /** Only when the caller asked something (`--times`, `--for`, `--why`): its wish, shown to the owner as such. An older recipient refuses the frame (unknown field): update it. */
   ask?: CallerAsk;
+  /** Only when the request carries a payload for stdin: the rule the CALLER declared for it (stdin-input.md), never data of the payload. The Allow writes it into the entry; without it the entry declares no input and the held run ends `input-not-allowed`. An older recipient refuses the frame (unknown field): update it. */
+  inputDecl?: InputDeclaration;
 }
 
 export interface RequestNoticeEnd {
@@ -44,7 +47,15 @@ export interface RequestNoticeEnd {
   id: string;
   outcome: NoticeOutcome;
   ts: number;
+  /** Only when the target knows why the request ended without a run (a refusal after the wait): the code and the sentence with its fix, bounded printable ASCII. Both or neither. An older recipient refuses the frame (unknown field): update it. */
+  reason?: string;
+  message?: string;
 }
+
+/** Bounds of the refusal an end carries (the recipient keeps the same ones, see machine-cli noticeEnds). */
+export const MAX_END_REASON = 40;
+export const MAX_END_MESSAGE = 300;
+const printableText = (text: string, max: number): string => text.replace(/[^ -~]/g, '?').slice(0, max);
 
 /** What the recipient keeps: the notice, who sent it (the authenticated machine of the connection) and when it arrived (its own clock). */
 export interface StoredNotice extends Omit<RequestNotice, 'type'> {
@@ -57,10 +68,11 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 const isEpoch = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const FIELDS = ['type', 'id', 'peer', 'peerName', 'shell', 'command', 'commandTruncated', 'state', 'deadline', 'ts'];
-const OPTIONAL_FIELDS = ['renewal', 'ask'];
+const OPTIONAL_FIELDS = ['renewal', 'ask', 'inputDecl'];
 const END_FIELDS = ['type', 'id', 'outcome', 'ts'];
+const END_OPTIONAL_FIELDS = ['reason', 'message'];
 
-export function buildRequestNotice(input: { id: string; peer: string; peerName: string; shell: Shell; command: string; state: NoticeState; deadline: number | null; now: number; renewal?: WaitingRenewal; ask?: CallerAsk }): RequestNotice {
+export function buildRequestNotice(input: { id: string; peer: string; peerName: string; shell: Shell; command: string; state: NoticeState; deadline: number | null; now: number; renewal?: WaitingRenewal; ask?: CallerAsk; inputDecl?: InputDeclaration }): RequestNotice {
   const truncated = input.command.length > MAX_NOTICE_COMMAND;
   return {
     type: 'request-notice',
@@ -75,11 +87,12 @@ export function buildRequestNotice(input: { id: string; peer: string; peerName: 
     ts: input.now,
     ...(input.renewal !== undefined ? { renewal: input.renewal } : {}),
     ...(input.ask !== undefined ? { ask: input.ask } : {}),
+    ...(input.inputDecl !== undefined ? { inputDecl: input.inputDecl } : {}),
   };
 }
 
-export function buildRequestNoticeEnd(input: { id: string; outcome: NoticeOutcome; now: number }): RequestNoticeEnd {
-  return { type: 'request-notice-end', id: input.id, outcome: input.outcome, ts: input.now };
+export function buildRequestNoticeEnd(input: { id: string; outcome: NoticeOutcome; now: number; failure?: { reason: string; message: string } }): RequestNoticeEnd {
+  return { type: 'request-notice-end', id: input.id, outcome: input.outcome, ts: input.now, ...(input.failure !== undefined ? { reason: printableText(input.failure.reason, MAX_END_REASON), message: printableText(input.failure.message, MAX_END_MESSAGE) } : {}) };
 }
 
 function keysProblem(o: Record<string, unknown>, allowed: string[], what: string, optional: string[] = []): string | undefined {
@@ -159,6 +172,13 @@ export function parseRequestNotice(message: unknown): { ok: true; notice: Reques
       return fail(`request-notice: ask is not a valid ask (${asked.message})`);
     }
   }
+  if ('inputDecl' in message) {
+    try {
+      assertInputDeclaration(message.inputDecl, 'request-notice inputDecl');
+    } catch (e) {
+      return fail(`request-notice: inputDecl is not a valid stdin declaration (${(e as Error).message})`);
+    }
+  }
   return { ok: true, notice: message as unknown as RequestNotice };
 }
 
@@ -167,7 +187,7 @@ export function parseRequestNoticeEnd(message: unknown): { ok: true; end: Reques
   if (!isObject(message)) {
     return fail('request-notice-end: the frame must be an object');
   }
-  const problem = keysProblem(message, END_FIELDS, 'request-notice-end');
+  const problem = keysProblem(message, END_FIELDS, 'request-notice-end', END_OPTIONAL_FIELDS);
   if (problem !== undefined) {
     return fail(problem);
   }
@@ -182,6 +202,17 @@ export function parseRequestNoticeEnd(message: unknown): { ok: true; end: Reques
   }
   if (!isEpoch(message.ts)) {
     return fail('request-notice-end: ts must be epoch seconds');
+  }
+  if ('reason' in message !== 'message' in message) {
+    return fail('request-notice-end: reason and message go together (the code of the refusal and its sentence), one is missing');
+  }
+  if ('reason' in message) {
+    if (typeof message.reason !== 'string' || message.reason === '' || message.reason.length > MAX_END_REASON) {
+      return fail(`request-notice-end: reason must be a text of 1 to ${MAX_END_REASON} characters`);
+    }
+    if (typeof message.message !== 'string' || message.message.length > MAX_END_MESSAGE) {
+      return fail(`request-notice-end: message must be a text of at most ${MAX_END_MESSAGE} characters`);
+    }
   }
   return { ok: true, end: message as unknown as RequestNoticeEnd };
 }

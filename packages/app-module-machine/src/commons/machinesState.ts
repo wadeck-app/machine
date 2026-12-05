@@ -1,3 +1,4 @@
+import { PEERS_NOT_REPORTED, selfAllowList } from './allowListText.js';
 import { aliasesCellText } from './aliasCell.js';
 import { nothingRetained, retriedAnswer, retryUuid } from './deliveryRetryMock.js';
 import type { DistributeAnswer, RouteAnswer, SignedDocumentWire, SignedRegistrationWire } from './routeContracts.js';
@@ -33,6 +34,8 @@ export interface SignedAliasesWire {
 
 export interface MachinesState {
   admin: { uuid: string; name: string; identityPublicKey: string; publicKey: string; keyId: string };
+  /** The allow list THIS machine follows (daemon `list`): absent in a seed, read as `admin`. */
+  policyMode?: 'admin' | 'local';
   /** MOCK memory of the serial this machine recorded for itself (identity nameSerial): absent in a seed (0), set when the admin machine is renamed (decision 120). */
   adminSerial?: number;
   /** The text of the encrypted admin key file served by `GET /admin-key`. */
@@ -58,6 +61,8 @@ export interface MachineRow {
   self: boolean;
   role: string;
   aliasesText: string;
+  allowList: string;
+  allowListText: string;
   reachableState: string;
   reachable: string;
   receivesNotices: 'yes' | 'no';
@@ -135,13 +140,16 @@ function aliasesOf(state: MachinesState, uuid: string): string {
 
 /** `GET /machines`. */
 export function listMachines(state: MachinesState): MachinesStep<MachinesAnswer> {
-  const self: MachineRow = { uuid: state.admin.uuid, name: state.admin.name, self: true, role: 'this machine', aliasesText: aliasesOf(state, state.admin.uuid), reachableState: 'self', reachable: 'this machine', receivesNotices: 'yes', listHeldText: 'holds the list' };
+  const own = selfAllowList(state.policyMode ?? 'admin');
+  const self: MachineRow = { uuid: state.admin.uuid, name: state.admin.name, self: true, role: 'this machine', aliasesText: aliasesOf(state, state.admin.uuid), allowList: own.cell, allowListText: own.text, reachableState: 'self', reachable: 'this machine', receivesNotices: 'yes', listHeldText: 'holds the list' };
   const peers = state.peers.map((p): MachineRow => ({
     uuid: p.registration.body.uuid,
     name: p.registration.body.name,
     self: false,
     role: 'peer',
     aliasesText: aliasesOf(state, p.registration.body.uuid),
+    allowList: PEERS_NOT_REPORTED.cell,
+    allowListText: `${PEERS_NOT_REPORTED.cell}: ${PEERS_NOT_REPORTED.reason}`,
     reachableState: p.reachableState,
     reachable: p.reachable,
     receivesNotices: p.receivesNotices ? 'yes' : 'no',

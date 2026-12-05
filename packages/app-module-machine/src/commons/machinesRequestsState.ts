@@ -149,7 +149,7 @@ export function remoteRequests(state: RequestsState, body: unknown, nowMs: numbe
   const { uuid: peerUuid, name } = peer.registration.body;
   const seed = state.byMachine[peerUuid] as RequestsMachineSeed;
   if (seed.mode === 'unreachable') {
-    return { state, answer: err(502, 'unreachable', `cannot reach ${name}: connection timed out after 8 addresses (192.0.2.10:7411 timed out, 198.51.100.20:7411 refused). Check that its daemon is running (\`machine status\` on that machine) and that this machine knows its address (\`machine peer connect ${name} --address <host:port>\`)`) };
+    return { state, answer: err(502, 'unreachable', `cannot reach ${name}: cannot connect to "${name}": 192.0.2.10:7411 no answer, 198.51.100.20:7411 refused (each 3 s); see: machine peer connect ${name} --show`) };
   }
   if (seed.mode === 'too-old') {
     return { state, answer: err(502, 'peer-too-old', 'the peer is too old to list its requests (it does not know the requests-list message): update it with `machine cli update` on that machine') };

@@ -18,6 +18,7 @@ import type {
 } from './routeContracts.js';
 import { nothingRetained, REFUSAL_CODES, retriedAnswer, retryUuid } from './deliveryRetryMock.js';
 import { boundTokenText } from './boundToken.js';
+import { candidateAllowListText } from './allowListText.js';
 
 // The pure state machine of the Candidacies page: what the relay and the daemon of the admin machine hold, and what every route of the page answers from it. No
 // React, no Node API, no import of another package (the mock of the page runs it in the browser). Every function takes the state and returns a NEW state with the
@@ -39,6 +40,10 @@ export interface RelayCandidacy {
   uuidBound?: boolean;
   boundTokenLabel?: string;
   boundToCandidateToken?: boolean;
+  /** The allow list the candidate declared (decision 135). Absent: not declared. */
+  policyMode?: 'admin' | 'local';
+  /** The relay sent a value that is neither admin nor local. */
+  policyModeUnusable?: boolean;
   identityPublicKey: string;
   random: string;
   /** `candidacyCode(identityPublicKey, random)`. */
@@ -140,6 +145,7 @@ function rowOf(c: RelayCandidacy, now: number): CandidacyRow {
     `- uuid: ${c.uuid ?? 'unknown'}`,
     `- seen from: ${c.observedIp === '' ? 'unknown' : c.observedIp}`,
     `- age: ${ageText(ageSeconds)}`,
+    `- allow list: ${candidateAllowListText(c.policyMode, c.policyModeUnusable === true)}`,
     `- ${expires === 'expired' ? 'expired' : `expires ${expires}`}`,
     '',
     binding,
@@ -172,6 +178,8 @@ function rowOf(c: RelayCandidacy, now: number): CandidacyRow {
     boundTokenLabel: c.boundTokenLabel,
     boundToCandidateToken: c.boundToCandidateToken,
     rebind,
+    policyMode: c.policyMode,
+    policyModeUnusable: c.policyModeUnusable === true,
     bindingNote,
     code: c.code,
     identityPublicKey: c.identityPublicKey,

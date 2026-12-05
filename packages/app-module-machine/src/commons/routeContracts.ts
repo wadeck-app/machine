@@ -28,6 +28,9 @@ export interface CandidacyView {
   boundTokenLabel: string | undefined;
   boundToCandidateToken: boolean | undefined;
   rebind: boolean;
+  /** The allow list the candidate says it chose (an unsigned intent, decision 135). Undefined: not declared. */
+  policyMode: 'admin' | 'local' | undefined;
+  policyModeUnusable: boolean;
   bindingNote: string | undefined;
   /** Recomputed by the backend from the key and random; undefined when it cannot be. */
   code: string | undefined;

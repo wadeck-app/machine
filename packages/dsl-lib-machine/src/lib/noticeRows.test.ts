@@ -163,6 +163,14 @@ describe('mergeNotices: a notice that carries what the caller asked for (decisio
     expect(at({ for: 'permanent' })?.nextCommand).toBe('machine admin allow laptop --shell sh -- "orch deploy"');
   });
 
+  it('the held row carries the stdin declaration of the caller, and its exact command suggests the same flags (queue-owner report, 2026-12-05)', () => {
+    const inputDecl = { format: 'text' as const, maxBytes: 16384, chars: ['letters', 'digits', 'slash', 'plus', 'equal'] as never };
+    const row = merge([notice({ command: 'tar xzf -', inputDecl })]).held[0];
+    expect(row?.inputDecl).toEqual(inputDecl);
+    expect(row?.nextCommand).toBe('machine admin allow laptop --shell sh --stdin text --stdin-max 16k --stdin-chars letters+digits+slash+plus+equal -- "tar xzf -"');
+    expect(merge([notice({ command: 'ls' })]).held[0]).not.toHaveProperty('inputDecl');
+  });
+
   it('a notice without an ask has no ask key', () => {
     expect(merge([notice({ command: 'ls' })]).held[0]).not.toHaveProperty('ask');
   });

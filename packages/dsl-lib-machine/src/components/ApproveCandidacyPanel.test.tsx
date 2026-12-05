@@ -187,6 +187,22 @@ describe('ApproveCandidacyPanel: before the passphrase', () => {
     expect(colouredBoxes()).toHaveLength(2);
   });
 
+  it('a candidate that chose its own allow list: the notice is above the passphrase field, and Sign and approve stays available', async () => {
+    setup(stubApi(), { row: row({ policyMode: 'local' }) });
+    const field = await screen.findByLabelText('Admin passphrase');
+    const notice = screen.getByText(/will manage its own allow list/);
+    expect(notice.textContent).toContain('Policies you sign for it will be refused there');
+    // Before the field in the document: read before typing.
+    expect(notice.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign and approve' })).toBeEnabled();
+  });
+
+  it('a candidate that chose the admin, or declared nothing: no allow-list notice', async () => {
+    setup(stubApi(), { row: row({ policyMode: 'admin' }) });
+    await screen.findByLabelText('Admin passphrase');
+    expect(screen.queryByText(/manage its own allow list/)).toBeNull();
+  });
+
   it('asks the passphrase even while a key is held in this page (no unlock window), with no "Keep unlocked for"', async () => {
     adminKeyHolder.hold({ privateKey: {} as CryptoKey, publicKeyRaw: new Uint8Array(32), publicKey: 'p', keyId: 'k'.repeat(32), lock: () => undefined, isLocked: () => false });
     setup(stubApi());

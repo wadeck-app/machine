@@ -6,6 +6,7 @@ import {
   finalCode as coreFinalCode,
   generateSigningKeyPair,
   importCandidateSealContext,
+  localModeApprovalNotice,
   keyId,
   newCandidacyRandom,
   openSealed,
@@ -126,6 +127,18 @@ describe('loadApproveContext', () => {
   it('refuses an answer that is not a context, with the fix (an older module backend)', async () => {
     const api = stubApi({ get: { [`/approve-context/${CANDIDATE.uuid}`]: { ok: true } } });
     await expect(loadApproveContext(api, row())).rejects.toThrow(/unexpected answer.*update the machine module/s);
+  });
+});
+
+describe('checkApprovable: the allow list the candidate declared (decision 135)', () => {
+  it('a candidate that chose local is warned before signing, with the sentence of machine-core (the terminal says the same)', async () => {
+    const out = await checkApprovable(row({ policyMode: 'local' }), context());
+    expect(out.warnings).toEqual([localModeApprovalNotice(CANDIDATE.name)]);
+  });
+
+  it.each([['admin' as const], [undefined]])('declared %s: no warning, and the approval is not blocked', async (policyMode) => {
+    const out = await checkApprovable(row({ policyMode }), context());
+    expect(out.warnings).toEqual([]);
   });
 });
 

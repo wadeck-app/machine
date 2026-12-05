@@ -19,6 +19,10 @@ export type MachineTableRow = {
   self: boolean;
   role: string;
   aliasesText?: string;
+  /** Which allow list the machine follows: `admin`, `local` or `not reported` (policy-mode-exposure.md). Absent: read as `not reported`. */
+  allowList?: string;
+  /** The whole sentence of the row details: the value and where it comes from (or why it is not reported). */
+  allowListText?: string;
   reachable?: string;
   receivesNotices?: string;
   listHeldText?: string;
@@ -40,7 +44,7 @@ export interface MachinesTableProps {
   onRefresh?: (source?: string) => Promise<void>;
 }
 
-// Four columns, then one narrow column for the action: whatever the text, the actions stay in view (no sideways scroll, UX reviews 4 and 6). Every cell is ONE line cut at a
+// Five columns, then one narrow column for the action: whatever the text, the actions stay in view (no sideways scroll, UX reviews 4 and 6). Every cell is ONE line cut at a
 // fixed width (the whole text is the tooltip and in the row details): the name, the FIRST alias with "+N" for the others (a machine with several 60-character aliases took the
 // room of the actions), and the Reachable headline (it wrapped into three lines when the table was squeezed). The UUID (36 characters), "Receives notices" and "Notice list held"
 // are in the row details: as columns they made the table scroll sideways.
@@ -59,9 +63,21 @@ function AliasesCell({ text }: { text: string }) {
 }
 
 const COLUMNS_BASE: Array<TableColumn<MachineTableRow>> = [
-  { key: 'name', label: 'Name', nowrap: true, render: (r) => <CellText text={r.name} width="max-w-32" /> },
-  { key: 'role', label: 'Role', nowrap: true, render: (r) => r.role },
+  // The Role column went when Allow list came (at 1024 px the actions were pushed out of view): this machine is marked next to its name, the role is in the row details.
+  {
+    key: 'name',
+    label: 'Name',
+    nowrap: true,
+    render: (r) => (
+      <span className="flex items-center gap-1">
+        <CellText text={r.name} width="max-w-32" />
+        {r.self && <span className="shrink-0 text-xs text-muted" title="this machine">(this)</span>}
+      </span>
+    ),
+  },
   { key: 'aliasesText', label: 'Aliases', nowrap: true, render: (r) => <AliasesCell text={r.aliasesText ?? ''} /> },
+  // One short value (admin, local, not reported): never blank, so a missing value is not read as the default.
+  { key: 'allowList', label: 'Allow list', nowrap: true, render: (r) => r.allowList ?? 'not reported' },
   // A short headline on one line; the daemon's whole sentence is in the row details.
   { key: 'reachable', label: 'Reachable', nowrap: true, render: (r) => <CellText text={splitHeadline(r.reachable ?? '').headline} width="max-w-40" /> },
 ];
@@ -70,9 +86,12 @@ const COLUMNS_BASE: Array<TableColumn<MachineTableRow>> = [
 // that are not in the table (an empty value is not listed).
 function detailsText(row: MachineTableRow): string {
   const { detail } = splitHeadline(row.reachable ?? '');
-  const lines = [`- name: ${row.name}`, `- uuid: ${row.uuid}`];
+  const lines = [`- name: ${row.name}`, `- role: ${row.role}`, `- uuid: ${row.uuid}`];
   if ((row.aliasesText ?? '') !== '') {
     lines.push(`- aliases: ${row.aliasesText ?? ''}`);
+  }
+  if ((row.allowListText ?? '') !== '') {
+    lines.push(`- allow list: ${row.allowListText ?? ''}`);
   }
   if (detail !== '') {
     lines.push(`- reachable: ${row.reachable ?? ''}`);

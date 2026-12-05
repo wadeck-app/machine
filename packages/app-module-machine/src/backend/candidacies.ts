@@ -55,6 +55,10 @@ export interface CandidacyListView {
   boundTokenLabel: string | undefined;
   /** The uuid is bound to the token of THIS candidacy (a re-approval). Absent: the relay did not say, or sent a non-boolean. */
   boundToCandidateToken: boolean | undefined;
+  /** The allow list the candidate says it chose (decision 135): an unsigned intent. Undefined: not declared. */
+  policyMode: 'admin' | 'local' | undefined;
+  /** The relay sent a value that is neither admin nor local (shown as not declared, with that reason). */
+  policyModeUnusable: boolean;
   /** Approving replaces a binding to ANOTHER token: `uuidBound && !boundToCandidateToken`. An unknown or invalid boundToCandidateToken is read as a rebind (safe reading). */
   rebind: boolean;
   /** Set when the rebind reading rests on a missing or invalid boundToCandidateToken. */
@@ -181,6 +185,8 @@ function review(raw: unknown, nowSeconds: number): CandidacyListView {
     boundTokenLabel: r.boundTokenLabel === undefined ? undefined : printable(r.boundTokenLabel),
     boundToCandidateToken: r.boundToCandidateToken,
     rebind: r.rebind,
+    policyMode: r.policyMode,
+    policyModeUnusable: r.policyModeUnusable,
     bindingNote,
     code: r.code,
     // The text is carried only when the code computed from it: never an arbitrary string of the relay (control characters, wrong size).

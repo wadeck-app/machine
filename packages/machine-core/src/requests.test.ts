@@ -288,3 +288,32 @@ describe('a failed admin action in the history (decision 125)', () => {
     expect(describeHistory(r.history[0] as HistoryEntry)).toBe('Allow on mac-m2 failed at derive: sh "git <name>": token 2 is not a valid fixed word [not-signable] (reported by the page)');
   });
 });
+
+describe('summarizeRequests: a segment of a rotated log (audit-rotation.md ROT-9)', () => {
+  it('verifies a suffix of the chain from startSeq and startPrev, and groups refusals across what was read', () => {
+    const all = log([refused(0, THINK), refused(1, THINK), refused(2, THINK), refused(3, THINK)]);
+    const second = JSON.parse(all[2] as string) as { seq: number; prev: string };
+    const r = summarizeRequests(all.slice(2), base({ startSeq: second.seq, startPrev: second.prev }));
+    expect(r.chain).toEqual({ ok: true, entries: 2 });
+    expect(r.pending[0]?.count).toBe(2);
+  });
+
+  it('a suffix without its start is refused as before (the default start is the genesis)', () => {
+    const all = log([refused(0, THINK), refused(1, THINK)]);
+    const r = summarizeRequests(all.slice(1), base());
+    expect(r.chain.ok).toBe(false);
+  });
+
+  it('a wrong startPrev is a broken chain at the first line of the segment', () => {
+    const all = log([refused(0, THINK), refused(1, THINK), refused(2, THINK)]);
+    const r = summarizeRequests(all.slice(1), base({ startSeq: 1, startPrev: 'a'.repeat(64) }));
+    expect(r.chain).toMatchObject({ ok: false, line: 1 });
+  });
+
+  it('an unknown audit-rotated, audit-pruned or audit-migrated entry is a session row, never a crash or a pending group', () => {
+    const lines = log([refused(0, THINK), { event: 'audit-rotated', archive: 'a.log', firstSeq: 0, lastSeq: 0, lastHash: 'b'.repeat(64), entries: 1, bytes: 10 }, { event: 'audit-pruned', firstSeq: 0, lastSeq: 0, lastHash: 'b'.repeat(64), entries: 1, oldestTs: 'x', newestTs: 'y', via: 'cli' }, { event: 'audit-migrated', segments: 1, entries: 1, originalSha256: 'c'.repeat(64) }]);
+    const r = summarizeRequests(lines, base());
+    expect(r.chain.ok).toBe(true);
+    expect(r.pending).toHaveLength(1);
+  });
+});

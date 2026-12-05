@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ButtonAction, Notice } from '@wadeck-app/dsl-ui';
-import type { WaitingRenewal } from '@wadeck-app/machine-core';
+import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { failedBatch, loadContexts, prepareBatch, readAdminKeyHint, signAndSubmitBatch, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
 import { groupSelection, selectionSummary } from '../lib/batchAllow.js';
@@ -11,7 +11,7 @@ import { InlineAllowForm } from './InlineAllowForm.js';
 
 /** One selected request, with the machine it is signed for and how the progress hook names that machine. */
 export interface BatchItem<R> {
-  row: R & { id: string; shell: string; command: string; peer?: string; renewal?: WaitingRenewal };
+  row: R & { id: string; shell: string; command: string; peer?: string; renewal?: WaitingRenewal; inputDecl?: InputDeclaration };
   machine: { uuid: string; name: string };
   /** `self` for this machine, else the uuid: what the hold polling asks the daemon about. */
   machineRef: string;
@@ -60,7 +60,7 @@ export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: Batch
     };
   }, []);
 
-  const groups = groupSelection(items.map((i) => ({ id: i.row.id, machine: i.machine, shell: i.row.shell, command: i.row.command, ...(i.row.renewal !== undefined ? { renewal: { entry: i.row.renewal.entry, typed: i.row.renewal.typed, own: i.row.renewal.own, ...(i.row.renewal.own && i.row.peer !== undefined ? { peer: i.row.peer } : {}) } } : {}) })));
+  const groups = groupSelection(items.map((i) => ({ id: i.row.id, machine: i.machine, shell: i.row.shell, command: i.row.command, ...(i.row.inputDecl !== undefined ? { input: i.row.inputDecl } : {}), ...(i.row.renewal !== undefined ? { renewal: { entry: i.row.renewal.entry, typed: i.row.renewal.typed, own: i.row.renewal.own, ...(i.row.renewal.own && i.row.peer !== undefined ? { peer: i.row.peer } : {}) } } : {}) })));
   const entriesOf = (contexts: AllowContext[]) => groups.map((g, i) => ({ context: contexts[i] as AllowContext, entries: g.entries }));
 
   const open = async () => {

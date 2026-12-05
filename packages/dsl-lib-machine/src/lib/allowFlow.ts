@@ -23,7 +23,7 @@ import {
   type UnlockedAdminKey,
 } from '@wadeck-app/machine-webcrypto';
 import { adminKeyHolder } from './adminKeyHolder.js';
-import type { PolicyBody, PolicyEntry, SignedNoticeRecipients, SignedPolicy } from '@wadeck-app/machine-core';
+import type { InputDeclaration, PolicyBody, PolicyEntry, SignedNoticeRecipients, SignedPolicy } from '@wadeck-app/machine-core';
 import { reportAdminFailure, stagedApi, withFailureReport, type AuditNote } from './adminFailure.js';
 import { appFetcher, elevate } from './shellApi.js';
 
@@ -108,6 +108,8 @@ export interface AllowChange {
   command: string;
   /** Present: the Allow renews the entry named here (same shell and text, new limits, the counter starts again); `command` is only the request it releases. */
   renewal?: AllowRenewal;
+  /** The rule the CALLER declared for the stdin of the held request (`machine run --stdin-format ... --stdin-chars ...`): the entry declares it, otherwise the held run ends `input-not-allowed`. Never derived from a payload. */
+  input?: InputDeclaration;
   /**
    * The lifetime as the CLI flags (`--times`, `--for`): parsed by the same pure code at the time of the signature (a duration counts from then). Absent or
    * empty: a permanent entry, no `limits` key. Invalid: the parser's sentence is thrown before anything is read or signed.
@@ -213,11 +215,12 @@ export function renewalSummary(entry: string, before: LifetimeLimits | undefined
 }
 
 /** The entry an Allow writes: a renewal writes the entry that exists (its text), an allow writes the exact command. */
-function entryOf(shell: string, command: string, renewal: AllowRenewal | undefined, limits: LifetimeLimits | undefined): PolicyEntry {
+function entryOf(shell: string, command: string, renewal: AllowRenewal | undefined, limits: LifetimeLimits | undefined, input?: InputDeclaration): PolicyEntry {
+  const declared = input === undefined ? {} : { input };
   if (renewal === undefined) {
-    return { shell: shell as PolicyEntry['shell'], command, ...(limits === undefined ? {} : { limits }) };
+    return { shell: shell as PolicyEntry['shell'], command, ...(limits === undefined ? {} : { limits }), ...declared };
   }
-  return entryFromText(renewal.entry, shell as PolicyEntry['shell'], limits);
+  return { ...entryFromText(renewal.entry, shell as PolicyEntry['shell'], limits), ...declared };
 }
 
 /** The signed policy the next one is edited from must be one the pinned admin key signed, for this machine: a base a backend wrote is never used. */
@@ -247,7 +250,7 @@ export async function prepareAllow(context: AllowContext, change: AllowChange, n
   if (renewal?.own === true && renewal.peer === undefined) {
     throw new Error(`the renewal of "${renewal.entry}" is in the own list of a peer but the peer is not named: reload the page (the module and the page are not the same version)`);
   }
-  const entry = entryOf(change.shell, change.command, renewal, limits);
+  const entry = entryOf(change.shell, change.command, renewal, limits, change.input);
   const edit: PolicyEdit = nextPolicyBody(current?.body, { target: context.target.uuid, adminKeyId: context.adminKeyId, now }, {
     kind: 'allow',
     entry,
@@ -436,7 +439,7 @@ export async function loadContexts(api: AllowApi, machineUuids: string[]): Promi
 export interface BatchGroupInput {
   context: AllowContext;
   /** What the policy of this machine gets: one entry per distinct shell and text (duplicates are skipped anyway). A renewal replaces the entry its `renewal` names. */
-  entries: Array<{ shell: string; command: string; renewal?: AllowRenewal }>;
+  entries: Array<{ shell: string; command: string; renewal?: AllowRenewal; input?: InputDeclaration }>;
 }
 
 export type BatchOutcome =
@@ -458,7 +461,7 @@ interface BatchPlan {
  * The batch when some entries are renewals: the same rule as `nextPolicyBodyMany` (ONE version, an entry already allowed is skipped, a duplicate counts once,
  * the list limit is checked), with `renew` for the entries that renew. A copy of that loop because the shared one adds, it does not renew.
  */
-function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: string; adminKeyId: string; now: number }, entries: Array<{ shell: string; command: string; renewal?: AllowRenewal }>, limits: LifetimeLimits | undefined): { changed: false } | { changed: true; body: PolicyBody } {
+function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: string; adminKeyId: string; now: number }, entries: Array<{ shell: string; command: string; renewal?: AllowRenewal; input?: InputDeclaration }>, limits: LifetimeLimits | undefined): { changed: false } | { changed: true; body: PolicyBody } {
   let working = current;
   const seen = new Set<string>();
   for (const e of entries) {
@@ -473,7 +476,7 @@ function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: st
     }
     const edit = nextPolicyBody(working, ctx, {
       kind: 'allow',
-      entry: entryOf(e.shell, e.command, e.renewal, limits === undefined ? undefined : { ...limits }),
+      entry: entryOf(e.shell, e.command, e.renewal, limits === undefined ? undefined : { ...limits }, e.input),
       ...(e.renewal !== undefined ? { renew: true } : {}),
       ...(e.renewal?.own === true ? { peer: e.renewal.peer as string } : {}),
     });
@@ -507,7 +510,7 @@ async function planBatch(groups: BatchGroupInput[], lifetime: LifetimeInput, now
       const ctx = { target: context.target.uuid, adminKeyId: context.adminKeyId, now };
       const edit = group.entries.some((e) => e.renewal !== undefined)
         ? nextBodyWithRenewals(context.current?.body, ctx, group.entries, limits)
-        : nextPolicyBodyMany(context.current?.body, ctx, group.entries.map((e): PolicyEntry => entryOf(e.shell, e.command, undefined, limits === undefined ? undefined : { ...limits })));
+        : nextPolicyBodyMany(context.current?.body, ctx, group.entries.map((e): PolicyEntry => entryOf(e.shell, e.command, undefined, limits === undefined ? undefined : { ...limits }, e.input)));
       if (!edit.changed) {
         plans.push({ context, entries: group.entries });
         continue;

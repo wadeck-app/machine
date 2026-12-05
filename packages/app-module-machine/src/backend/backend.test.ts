@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ageText } from './candidacies.js';
 import register from './index.js';
 import { makeTempDir, removeTempDir } from './tempDir.testUtil.js';
+import { PEERS_NOT_REPORTED } from '../commons/allowListText.js';
 
 const DAEMON_TOKEN = 'daemon-health-token-value';
 const ADMIN_TOKEN = 'admin-token-secret-value';
@@ -133,6 +134,7 @@ describe('GET /machines', () => {
       list: {
         initialized: true,
         enrolled: true,
+        policyMode: 'local',
         self: { uuid: UUID, name: 'alpha' },
         peers: [{ uuid: '11111111-1111-4111-8111-111111111111', name: 'beta', aliases: ['b', 'bee'], networkAliases: ['bee'] }],
       },
@@ -140,8 +142,8 @@ describe('GET /machines', () => {
     const out = await call(routes(), 'GET /machines');
     expect(out.status).toBe(200);
     expect(out.body.machines).toEqual([
-      { uuid: UUID, name: 'alpha', self: true, role: 'this machine', aliasesText: '', reachableState: 'self', reachable: 'this machine' },
-      { uuid: '11111111-1111-4111-8111-111111111111', name: 'beta', self: false, role: 'peer', aliasesText: 'b, bee', reachableState: 'unknown', reachable: 'unknown' },
+      { uuid: UUID, name: 'alpha', self: true, role: 'this machine', aliasesText: '', allowList: 'local', allowListText: 'local (this machine manages its own allow list)', reachableState: 'self', reachable: 'this machine' },
+      { uuid: '11111111-1111-4111-8111-111111111111', name: 'beta', self: false, role: 'peer', aliasesText: 'b, bee', allowList: 'not reported', allowListText: `not reported: ${PEERS_NOT_REPORTED.reason}`, reachableState: 'unknown', reachable: 'unknown' },
     ]);
     expect(out.body.enrolled).toBe(true);
     expect(out.body.count).toBe(2);
@@ -149,6 +151,22 @@ describe('GET /machines', () => {
     expect(out.body.presenceNote).toContain('not shown');
     expect(out.body.presenceNote).not.toMatch(/daemon/);
     expect(out.body.nextStep).toBeUndefined();
+  });
+
+  it('the Allow list of this machine is the mode its daemon reports (admin and local); an older daemon that reports none is said, never read as admin', async () => {
+    const BETA = '11111111-1111-4111-8111-111111111111';
+    const rowsFor = async (policyMode: unknown) => {
+      await withDaemon({ list: { initialized: true, enrolled: true, ...(policyMode === undefined ? {} : { policyMode }), self: { uuid: UUID, name: 'alpha' }, peers: [{ uuid: BETA, name: 'beta', aliases: [] }] } });
+      return (await call(routes(), 'GET /machines')).body.machines.map((m: { allowList: string; allowListText: string }) => [m.allowList, m.allowListText]);
+    };
+    expect((await rowsFor('admin'))[0]).toEqual(['admin', 'admin (the allow list is signed by the admin)']);
+    expect((await rowsFor('local'))[0]).toEqual(['local', 'local (this machine manages its own allow list)']);
+    const older = await rowsFor(undefined);
+    expect(older[0]?.[0]).toBe('not reported');
+    expect(older[0]?.[1]).toMatch(/daemon.*cannot tell.*machine cli update/);
+    const garbled = await rowsFor('root');
+    expect(garbled[0]?.[0]).toBe('not reported');
+    expect(garbled[0]?.[1]).toMatch(/unexpected/);
   });
 
   it('the Aliases cell marks the origin of each alias when one is a network alias (the daemon list carries `aliases` and `networkAliases`), for this machine too (UX review 5)', async () => {
@@ -202,8 +220,8 @@ describe('GET /machines', () => {
     const out = await call(routes(), 'GET /machines');
     expect(out.status).toBe(200);
     expect(out.body.machines).toEqual([
-      { uuid: UUID, name: 'alpha', self: true, role: 'this machine', aliasesText: '', receivesNotices: 'yes', listHeldText: '', reachableState: 'self', reachable: 'this machine' },
-      { uuid: BETA, name: 'beta', self: false, role: 'peer', aliasesText: '', receivesNotices: 'no', listHeldText: 'sent 2026-11-21T10:00:00.000Z, not confirmed', reachableState: 'unknown', reachable: 'unknown' },
+      { uuid: UUID, name: 'alpha', self: true, role: 'this machine', aliasesText: '', allowList: 'not reported', allowListText: expect.stringContaining('older than this module'), receivesNotices: 'yes', listHeldText: '', reachableState: 'self', reachable: 'this machine' },
+      { uuid: BETA, name: 'beta', self: false, role: 'peer', aliasesText: '', allowList: 'not reported', allowListText: expect.stringContaining('does not publish'), receivesNotices: 'no', listHeldText: 'sent 2026-11-21T10:00:00.000Z, not confirmed', reachableState: 'unknown', reachable: 'unknown' },
     ]);
     expect(out.body.noticesText).toBe('Request notices go to alpha (this machine) (list serial 42).');
     expect(out.body.noticesNote).toBeUndefined();
@@ -371,6 +389,19 @@ describe('GET /candidacies', () => {
     expect(row.bindingText).toMatch(/expires in \d+ min/);
     // Decision 55: the candidacy code is not displayed
     expect(row.bindingText).not.toContain(row.code);
+  });
+
+  it.each([
+    [{ policyMode: 'admin' }, '- allow list: admin'],
+    [{ policyMode: 'local' }, '- allow list: local'],
+    [{}, '- allow list: not declared'],
+    [{ policyMode: 'root' }, '- allow list: not declared (the relay sent an unusable value)'],
+  ])('the row details say what the candidate chose for its allow list (%j)', async (extra, line) => {
+    await withRelay([{ ...pending(), ...extra }]);
+    const row = (await call(routes(), 'GET /candidacies')).body.candidacies[0];
+    expect(row.bindingText.split('\n')).toContain(line);
+    const declared = (extra as { policyMode?: string }).policyMode;
+    expect(row.policyMode).toBe(declared === 'admin' || declared === 'local' ? declared : undefined);
   });
 
   it('does not claim the uuid is unbound when the relay did not say', async () => {

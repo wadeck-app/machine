@@ -1,5 +1,6 @@
 import { buildApproval, buildDistribution, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import type { SignedAliases, SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
+import { LOCAL_MODE_NOTICE } from './policyModeNotice.js';
 import { stagedApi, withFailureReport } from './adminFailure.js';
 import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
 import { dedupeReport, type DeliveryMachine } from './approvalResult.js';
@@ -37,6 +38,8 @@ export type ApproveRow = {
   rebind: boolean;
   boundTokenLabel?: string | undefined;
   bindingNote?: string | undefined;
+  /** The allow list the candidate says it chose (decision 135, unsigned): "local" gets a notice before signing. Absent: not declared. */
+  policyMode?: 'admin' | 'local' | undefined;
   /** Why this candidacy must not be approved (it can still be rejected). */
   problems: string[];
 };
@@ -128,6 +131,10 @@ export async function checkApprovable(row: ApproveRow, context: ApproveContext):
     // The relay's placeholder for a revoked token is not a label: it read as an error when quoted as one (UX review 6, 9).
     const which = row.boundTokenLabel === undefined ? 'another token (the relay did not say which)' : row.boundTokenLabel === '(revoked token)' ? 'a revoked token' : `the token labelled "${row.boundTokenLabel}"`;
     warnings.push(`The relay says this uuid is already bound to ${which}: approving replaces that binding.${row.bindingNote !== undefined ? ` Note: ${row.bindingNote}.` : ''}`);
+  }
+  // A candidate that manages its own allow list refuses what this machine signs for it: said before the passphrase, never a block (decision 68: it is the owner's right).
+  if (row.policyMode === 'local') {
+    warnings.push(LOCAL_MODE_NOTICE(row.name));
   }
   return { finalCode: proof.finalCode, warnings, peersToInform: context.others.map((r) => ({ uuid: r.body.uuid, name: r.body.name })), selfApproval, noCode: context.candidate.revokedSerial !== undefined };
 }

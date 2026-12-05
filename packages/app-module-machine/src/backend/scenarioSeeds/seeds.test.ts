@@ -42,6 +42,9 @@ const NAMES = [
   'approve-result-with-aliases',
   'approval-codes-recallable',
   'candidate-expired',
+  'candidate-allow-list-admin',
+  'candidate-allow-list-local',
+  'candidate-allow-list-undeclared',
 ] as const;
 
 const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;

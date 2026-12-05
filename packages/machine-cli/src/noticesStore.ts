@@ -33,6 +33,7 @@ function canonical(n: StoredNotice): StoredNotice {
     ts: n.ts,
     ...(n.renewal !== undefined ? { renewal: n.renewal } : {}),
     ...(n.ask !== undefined ? { ask: n.ask } : {}),
+    ...(n.inputDecl !== undefined ? { inputDecl: n.inputDecl } : {}),
   };
 }
 
@@ -85,10 +86,10 @@ export function recordNotice(configDir: string, notice: StoredNotice, now: numbe
  * The end of a request: its notice is dropped (also ages the others out). With `outcome`, how it ended is kept as well (notice-ends.json), so the Requests page
  * can tell the person that the held command was released, denied or timed out (decision 86).
  */
-export function recordNoticeEnd(configDir: string, machine: string, id: string, now: number, outcome?: NoticeOutcome): void {
+export function recordNoticeEnd(configDir: string, machine: string, id: string, now: number, outcome?: NoticeOutcome, failure?: { reason: string; message: string }): void {
   update(configDir, (list) => endNotice(list, machine, id).filter((n) => now - n.receivedAt <= 7 * 86_400));
   if (outcome !== undefined) {
-    recordNoticeEndOutcome(configDir, { machine, id, outcome, at: now }, now);
+    recordNoticeEndOutcome(configDir, { machine, id, outcome, at: now, ...(failure !== undefined ? { failure } : {}) }, now);
   }
 }
 

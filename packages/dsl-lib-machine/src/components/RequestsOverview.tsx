@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
-import { ButtonAction, DataTable, FieldSelect, Notice, type TableColumn } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Collapsible, DataTable, FieldSelect, Notice, Text, type TableColumn } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
 import { elevateForRemote, type RemoteOutcome } from '../lib/remoteRequestsFlow.js';
@@ -11,7 +11,7 @@ import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { ExpiredNotices } from './ExpiredNotices.js';
 import { MachineName } from './MachineName.js';
 import { HeldRequests, type HeldRequestRow } from './HeldRequests.js';
-import type { SourceError } from '../lib/loadFailure.js';
+import { SOURCE_SUBJECTS, type SourceError } from '../lib/loadFailure.js';
 import { SaferModeSwitch } from './SaferModeSwitch.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
 import { useAllowStyle } from './useAllowStyle.js';
@@ -75,9 +75,26 @@ const NO_PENDING: PendingRequestRow[] = [];
 const NO_NOTICES: NoticeData[] = [];
 const NO_MACHINES: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string }> = [];
 
-/** One line for a peer that did not answer: whose requests are missing, then the cause and the fix as the daemon words them (its own "cannot reach <name>:" is not said twice). */
-export function failureLine(name: string, message: string): string {
-  return `Requests of ${name} are not shown: ${message.replace(`cannot reach ${name}: `, 'cannot reach it: ')}`;
+/** One line per cause for the peers that did not answer: whose requests are missing, then the cause and the fix as the daemon words them (its own "cannot reach <name>: " prefix is dropped: the line already says whose requests). */
+const HTTP_ANSWER = /^(?:GET|POST|PUT|PATCH|DELETE) \S+ answered (\d{3})\b/;
+
+/** The headline of one failure; `details` is the whole message when the headline is a short form of it (an HTTP answer of the module backend: route and body are not for the line). */
+function failureCause(name: string, message: string): { headline: string; details?: string } {
+  const http = HTTP_ANSWER.exec(message);
+  if (http !== null) return { headline: `the module backend answered ${http[1]}: retry in a few seconds`, details: message };
+  return { headline: message.replace(`cannot reach ${name}: `, '') };
+}
+
+/** The failed machines, identical causes merged: one line per cause naming every machine, the whole message once in `details`. */
+export function failureGroups(failures: Array<{ name: string; message: string }>): Array<{ names: string[]; line: string; details?: string }> {
+  const groups = new Map<string, { names: string[]; details?: string }>();
+  for (const f of failures) {
+    const cause = failureCause(f.name, f.message);
+    const group = groups.get(cause.headline) ?? { names: [], ...(cause.details !== undefined ? { details: cause.details } : {}) };
+    group.names.push(f.name);
+    groups.set(cause.headline, group);
+  }
+  return [...groups].map(([headline, g]) => ({ names: g.names, line: `Requests of ${g.names.join(', ')} are not shown: ${headline}`, ...(g.details !== undefined ? { details: g.details } : {}) }));
 }
 
 const clock = (ms: number): string => new Date(ms).toTimeString().slice(0, 8);
@@ -199,7 +216,14 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
     ['requests', sourceErrors?.['requests']],
     ['machines', sourceErrors?.['machines']],
   ];
-  const alerts = failed.flatMap(([key, error]) => (error === undefined ? [] : [<SourceFailureNotice key={key} source={key} error={error} onRefresh={refresh} />]));
+  const present = failed.flatMap(([key, error]) => (error === undefined ? [] : [{ key, error }]));
+  // The same cause for both sources (the daemon is down: both reads fail the same way) is ONE alert with ONE Retry, naming both.
+  const first = present[0];
+  const second = present[1];
+  const sameCause = first !== undefined && second !== undefined && first.error.message === second.error.message && first.error.status === second.error.status;
+  const alerts = sameCause
+    ? [<SourceFailureNotice key={first.key} source={first.key} subject={`${SOURCE_SUBJECTS[first.key] ?? first.key} and ${SOURCE_SUBJECTS[second.key] ?? second.key}`} error={first.error} onRefresh={refresh} />]
+    : present.map(({ key, error }) => <SourceFailureNotice key={key} source={key} error={error} onRefresh={refresh} />);
   if (sourceErrors?.['requests'] !== undefined && self === undefined) {
     return <div className="flex flex-col gap-4">{alerts}</div>;
   }
@@ -229,8 +253,17 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       {noticesError !== '' && (
         <Notice variant="danger" label={`Request notices from the other machines may be missing: ${noticesError}`} />
       )}
-      {failures.filter((f) => filter === ALL || filter === f.peer.uuid).map((f) => (
-        <Notice key={f.peer.uuid} variant="warning" label={failureLine(f.peer.name, f.message)} />
+      {failureGroups(failures.filter((f) => filter === ALL || filter === f.peer.uuid).map((f) => ({ name: f.peer.name, message: f.message }))).map((g) => (
+        <div key={g.line} className="flex flex-col gap-1">
+          <Notice variant="warning" label={g.line} />
+          {g.details !== undefined && (
+            <Collapsible title="Details">
+              <div className="break-words">
+                <Text mono size="xs" text={g.details} />
+              </div>
+            </Collapsible>
+          )}
+        </div>
       ))}
 
       <HeldRequests rows={rows} allow={allow} reachability={reachability} allowStyle={allowStyle.style} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />

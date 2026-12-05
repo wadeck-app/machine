@@ -41,6 +41,8 @@ async function world(entries: PolicyEntry[]) {
   const runs: RunOptions[] = [];
   const now = { value: 1_800_000_000 };
   const table = new HoldTable();
+  const helds: Array<{ id: string; inputDecl?: InputDeclaration }> = [];
+  const ends: Array<{ id: string; outcome: string; failure?: { reason: string; message: string } }> = [];
   let policy: PolicyBody | undefined;
   const setPolicy = (list: PolicyEntry[]) => {
     const body: PolicyBody = {
@@ -72,6 +74,7 @@ async function world(entries: PolicyEntry[]) {
       return okResult();
     },
     holds: { table, pollMs: 3 },
+    notifier: { held: (n) => void helds.push(n), refused: () => undefined, ended: (id, outcome, failure) => void ends.push({ id, outcome, ...(failure !== undefined ? { failure } : {}) }), whenIdle: async () => undefined, close: () => undefined },
     onProblem: () => undefined,
   };
   const listener = await startPeerListener(deps, { host: '127.0.0.1', port: 0 });
@@ -89,7 +92,7 @@ async function world(entries: PolicyEntry[]) {
     session.send({ type: 'run', request: signRequest(body, a.privateKeyPkcs8), ...(travels !== undefined ? { input: Buffer.from(travels).toString('base64') } : {}) });
     return (await session.next()) as PeerAnswer;
   };
-  return { a, audit, runs, table, setPolicy, connect, run, sendRaw, now, counts };
+  return { a, audit, runs, table, setPolicy, connect, run, sendRaw, now, counts, helds, ends };
 }
 
 describe('an entry that declares an input', () => {
@@ -279,6 +282,8 @@ describe('a held request keeps its payload in memory only', () => {
     expect(r).toMatchObject({ type: 'refused', reason: 'input-not-allowed' });
     expect(w.runs).toHaveLength(0);
     expect(w.table.inputOf(id)).toBeUndefined();
+    // User screenshot 124: the notice recipients (the page) are told WHY, not only that it was refused after all.
+    expect(w.ends).toEqual([{ id, outcome: 'refused', failure: { reason: 'input-not-allowed', message: expect.stringContaining('its entry declares none') } }]);
   });
 
   it('a Deny drops the payload with the hold', async () => {
@@ -311,6 +316,19 @@ describe('the caller declares the input as a rule', () => {
     w.setPolicy([entry(JSON_INPUT)]);
     expect(await pending).toMatchObject({ type: 'result' });
     expect(Buffer.from(w.runs[0]?.stdin as Uint8Array).equals(Buffer.from(payload))).toBe(true);
+  });
+
+  // The notice the page lists (muted row) must carry the caller's rule, otherwise its Allow writes an entry that declares no input (queue-owner report, 2026-12-05).
+  it('the held notice sent to the recipients carries the declaration of the caller (never the payload)', async () => {
+    const w = await world([entry(undefined, 'something else')]);
+    const s = await w.connect();
+    const pending = w.run(s, payload, { waitSeconds: 600, decl: DECL });
+    await until('the hold', () => w.table.list().length === 1);
+    expect(w.helds).toHaveLength(1);
+    expect(w.helds[0]?.inputDecl).toEqual(DECL);
+    expect(JSON.stringify(w.helds)).not.toContain('"op"');
+    w.setPolicy([entry(JSON_INPUT)]);
+    await pending;
   });
 
   it.each([

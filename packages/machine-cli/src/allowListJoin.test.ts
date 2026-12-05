@@ -69,7 +69,8 @@ describe('Allow list step: the question', () => {
     const r = await setup([], h);
     expect(r.code, r.err).toBe(0);
     expect(h.asked.filter((l) => l.startsWith('Choice'))).toEqual(['Choice [1]: ']);
-    expect(headers(r.out).at(-2)).toBe('Step 5/6: Allow list');
+    // Decision 135: the question comes before the candidacy is posted (step 4 of 6, the enrolment is step 5).
+    expect(headers(r.out)[3]).toBe('Step 4/6: Allow list');
     expect(r.out).toContain('[1] the admin (default): delegated, nothing to set up here; on the admin machine run `machine admin allow desktop -- <command>`');
     expect(r.out).toContain('[2] this machine itself: independent of any other machine');
     expect(r.out).toContain('[ok] the admin manages the allow list of this machine');
@@ -106,7 +107,7 @@ describe('Allow list step: --policy', () => {
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('Allow list: managed by the admin (--policy admin).');
     expect(r.out).not.toContain('Who manages the allow list');
-    expect(headers(r.out).at(-2)).toBe('Step 5/6: Allow list');
+    expect(headers(r.out)[3]).toBe('Step 4/6: Allow list');
   });
 
   it('--policy local skips the question and goes straight to the local passphrase', async () => {
@@ -131,10 +132,12 @@ describe('Allow list step: --policy', () => {
     expect(r.err).toContain('--policy only applies to `machine join` and `machine setup`');
   });
 
-  it('refused with --no-wait: the choice needs the enrolment', async () => {
+  it('with --no-wait the answer is sent with the candidacy and the local key waits for the enrolment (decision 135)', async () => {
+    expect((await cliRaw(a, ['init', '--name', 'laptop'])).code).toBe(0);
     const r = await cliRaw(a, ['join', MACHINE_CODE, '--relay', relay.url, '--no-wait', '--policy', 'local'], refuseHidden, { ask: async () => '' });
-    expect(r.code).toBe(2);
-    expect(r.err).toContain('--policy cannot be combined with --no-wait');
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('allow list chosen: local (sent with the candidacy; the local key is created by `machine join --resume` once the admin approved)');
+    expect(readPolicyMode(a).mode).toBe('admin');
   });
 
   it('--policy admin on a machine already in mode local says how to give the list back', async () => {

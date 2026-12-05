@@ -202,13 +202,34 @@ describe('key unlocked', () => {
 
 describe('what a peer answers', () => {
   it('an unreachable peer is one line in the same area with its cause and fix; the other peer is still listed', async () => {
-    remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop: connection timed out. Check that its daemon is running (`machine status` on that machine)') : remoteAnswerOf(THINK));
+    remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop: cannot connect to "laptop" at its pinned address 192.168.1.212:47921 (no answer within 3 s); see: machine peer connect laptop --show') : remoteAnswerOf(THINK));
     await unlockHolder();
     render(<RequestsOverview {...props()} />);
     await screen.findByRole('listitem', { name: 'Held request hostname' });
-    const line = screen.getByText(/Requests of laptop are not shown: cannot reach it: connection timed out/);
-    expect(line).toHaveTextContent(/machine status/);
-    expect(screen.getAllByText(/cannot reach/)).toHaveLength(1);
+    const line = screen.getByText(/^Requests of laptop are not shown: cannot connect to "laptop" at its pinned address 192\.168\.1\.212:47921 \(no answer within 3 s\); see: machine peer connect laptop --show$/);
+    expect(line).toHaveTextContent(/machine peer connect laptop --show/);
+    expect(screen.queryAllByText(/cannot reach/)).toHaveLength(0);
+  }, 120_000);
+
+  it('the same cause for several machines is ONE line naming them all; the HTTP route and body are in Details, not in the line', async () => {
+    const http = 'POST /api/modules/machine/requests/remote answered 500 Internal Server Error with no JSON body. app-core or the module backend may be restarting or down: retry in a few seconds, and read the server log if it persists.';
+    remoteAnswer = () => new Error(http);
+    await unlockHolder();
+    render(<RequestsOverview {...props()} />);
+    const line = await screen.findByText(/^Requests of (laptop, thinkcentre|thinkcentre, laptop) are not shown: the module backend answered 500: retry in a few seconds$/);
+    expect(line.textContent).not.toMatch(/POST|JSON|app-core/);
+    expect(screen.getAllByText(/are not shown/)).toHaveLength(1);
+    const group = line.closest('div.flex-col.gap-1') as HTMLElement;
+    await userEvent.click(within(group).getByRole('button', { name: /Details/ }));
+    expect(within(group).getByText(http)).toBeInTheDocument();
+  }, 120_000);
+
+  it('different causes stay one line each', async () => {
+    remoteAnswer = (machine) => new Error(machine === LAPTOP ? 'cannot reach laptop: cannot connect to "laptop": x' : 'cannot reach thinkcentre: cannot connect to "thinkcentre": y');
+    await unlockHolder();
+    render(<RequestsOverview {...props()} />);
+    await screen.findByText(/^Requests of laptop are not shown: /);
+    expect(screen.getAllByText(/are not shown/)).toHaveLength(2);
   }, 120_000);
 
   it('a peer that is too old says so with the fix', async () => {

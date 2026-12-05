@@ -94,18 +94,40 @@ describe('the table', () => {
     expect(within(tableRow('desktop')).queryByRole('button', { name: /^Revoke/ })).toBeNull();
   });
 
-  it('keeps five columns so the Revoke button is reachable at 1024 px without scrolling sideways (name, role, aliases, reachable, the action): the UUID, "Receives notices" and "Notice list held" are in the row details', async () => {
+  it('keeps five columns so the Revoke button is reachable at 1024 px without scrolling sideways (name, aliases, allow list, reachable, the action; the role is next to the name and in the details): the UUID, "Receives notices" and "Notice list held" are in the row details', async () => {
     render(<MachinesTable rows={ROWS} />);
     const headers = within(screen.getByRole('table')).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers).toEqual(expect.arrayContaining(['Name', 'Role', 'Aliases', 'Reachable']));
+    expect(headers).toEqual(expect.arrayContaining(['Name', 'Aliases', 'Allow list', 'Reachable']));
     expect(headers).not.toContain('UUID');
     expect(headers).not.toContain('Receives notices');
     expect(headers).not.toContain('Notice list held');
+    expect(headers).not.toContain('Role');
     expect(headers.filter((h) => h !== '')).toHaveLength(4);
+    expect(within(tableRow('desktop')).getByText('(this)')).toBeInTheDocument();
+    expect(within(tableRow('laptop')).queryByText('(this)')).toBeNull();
     expect(within(tableRow('laptop')).queryByText(LAPTOP.uuid)).toBeNull();
     await userEvent.click(within(tableRow('laptop')).getByRole('button', { name: /expand row/i }));
     expect(screen.getByText(new RegExp(LAPTOP.uuid))).toBeInTheDocument();
     expect(within(tableRow('laptop')).getByRole('button', { name: 'Revoke laptop' }).closest('td')?.className).toMatch(/whitespace-nowrap/);
+  });
+
+  it('the Allow list column is one short nowrap value per row, and the details say what it means and where it comes from (decisions 135 to 137)', async () => {
+    const rows: MachineTableRow[] = [
+      { ...ROWS[0]!, allowList: 'local', allowListText: 'local (this machine manages its own allow list)' },
+      { ...ROWS[1]!, allowList: 'not reported', allowListText: 'not reported: this machine does not publish its allow list type yet' },
+    ];
+    render(<MachinesTable rows={rows} />);
+    const header = within(screen.getByRole('table')).getAllByRole('columnheader').find((h) => h.textContent === 'Allow list');
+    expect(header).toBeDefined();
+    expect(within(tableRow('desktop')).getByText('local').closest('td')?.className).toMatch(/whitespace-nowrap/);
+    expect(within(tableRow('laptop')).getByText('not reported')).toBeInTheDocument();
+    await userEvent.click(within(tableRow('laptop')).getByRole('button', { name: /expand row/i }));
+    expect(document.body.textContent).toMatch(/allow list: not reported: this machine does not publish its allow list type yet/);
+  });
+
+  it('a row without the field (an older module) says "not reported", never an empty cell that reads as admin', () => {
+    render(<MachinesTable rows={[ROWS[1]!]} />);
+    expect(within(tableRow('laptop')).getByText('not reported')).toBeInTheDocument();
   });
 
   it('the columns moved out of the table are in the row details, with their value', async () => {

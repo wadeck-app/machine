@@ -1,4 +1,4 @@
-import { allowCommand, clockSkewProblem, describeHistory, parseCallerAsk, parseWaitingRenewal, type HistoryEntry, type PendingGroup, type RequestsListAnswer, type RequestsSummary, type CallerAsk, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
+import { assertInputDeclaration, allowCommand, clockSkewProblem, describeHistory, parseCallerAsk, parseWaitingRenewal, type InputDeclaration, type HistoryEntry, type PendingGroup, type RequestsListAnswer, type RequestsSummary, type CallerAsk, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
 import { ageText } from './candidacies.js';
 
 // The Requests page (decision 73): what the peers asked THIS machine to run and what became of it. The data is the answer of the daemon
@@ -54,6 +54,8 @@ export interface NoticeRow {
   renewal?: WaitingRenewal;
   /** What the caller asked the owner for (`machine run --times/--for/--why`): its wish, untrusted text, only pre-fills the Allow. */
   ask?: CallerAsk;
+  /** The rule the caller declared for the stdin of the held request (from the notice): the Allow writes it into the entry. */
+  inputDecl?: InputDeclaration;
 }
 
 export interface PendingRow {
@@ -89,6 +91,8 @@ export interface WaitingRow {
   renewal?: WaitingRenewal;
   /** What the caller asked the owner for (decision 96): its wish, untrusted text, only pre-fills the Allow. */
   ask?: CallerAsk;
+  /** The rule the CALLER declared for the stdin of the held request: the Allow writes it into the entry (otherwise the run ends `input-not-allowed`). */
+  inputDecl?: InputDeclaration;
 }
 
 export interface HistoryRow {
@@ -180,6 +184,7 @@ function waitingRow(w: WaitingRequest, machine: { name: string; policyMode: 'adm
     nextWhere: nextWhere(machine),
     ...(w.renewal !== undefined ? { renewal: w.renewal } : {}),
     ...(w.ask !== undefined ? { ask: w.ask } : {}),
+    ...(w.inputDecl !== undefined ? { inputDecl: w.inputDecl } : {}),
   };
 }
 
@@ -219,9 +224,19 @@ function noticeRow(n: unknown, now: number): NoticeRow | undefined {
   if (asked !== undefined && !asked.ok) {
     return undefined;
   }
+  // The stdin declaration of the caller: a notice whose declaration is not valid is not shown (counted), never shown as a request that needs no input.
+  let inputDecl: InputDeclaration | undefined;
+  if (n['inputDecl' as never] !== undefined) {
+    try {
+      assertInputDeclaration(n['inputDecl' as never], 'a notice');
+      inputDecl = n['inputDecl' as never] as InputDeclaration;
+    } catch {
+      return undefined;
+    }
+  }
   // The hold length is deadline - ts (both the target's clock); the time since it arrived is on this clock: no clock of the target is compared with this one.
   const secondsLeft = state === 'held' ? Math.max(0, (deadline as number) - ts - Math.max(0, now - receivedAt)) : null;
-  return { id, machine, machineName, peerText: typeof peerName === 'string' && peerName !== '' ? peerName : peer.slice(0, 8), peer, shell, command, commandTruncated, state, secondsLeft, receivedAt, ...(renewal !== undefined ? { renewal } : {}), ...(asked?.ok === true ? { ask: asked.ask } : {}) };
+  return { id, machine, machineName, peerText: typeof peerName === 'string' && peerName !== '' ? peerName : peer.slice(0, 8), peer, shell, command, commandTruncated, state, secondsLeft, receivedAt, ...(renewal !== undefined ? { renewal } : {}), ...(asked?.ok === true ? { ask: asked.ask } : {}), ...(inputDecl !== undefined ? { inputDecl } : {}) };
 }
 
 function noticesOf(answer: RequestsAnswerLike, now: number): { notices: NoticeRow[]; expired: NoticeRow[]; noticesError: string } {

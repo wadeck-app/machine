@@ -129,13 +129,13 @@ describe('requests-list on the peer service', () => {
     expect(r).toMatchObject({ ok: false, reason: 'predates-start' });
   });
 
-  it('limits a peer to 6 lists per minute and audits the limit once', async () => {
+  it('limits a peer to MAX_REQUESTS_LISTS_PER_MINUTE (30) lists per minute and audits the limit once', async () => {
     const w = await world();
     const session = await w.connect();
     const results = [];
-    for (let i = 0; i < 8; i++) results.push(await listRequestsOnPeer(session, input(w)));
-    expect(results.filter((r) => r.ok)).toHaveLength(6);
-    expect(results[6]).toMatchObject({ ok: false, reason: 'rate-limited' });
+    for (let i = 0; i < 32; i++) results.push(await listRequestsOnPeer(session, input(w)));
+    expect(results.filter((r) => r.ok)).toHaveLength(30);
+    expect(results[30]).toMatchObject({ ok: false, reason: 'rate-limited' });
     expect(w.entries.filter((e) => e['event'] === 'requests-list-rate-limited')).toHaveLength(1);
   });
 

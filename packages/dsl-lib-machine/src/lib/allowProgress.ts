@@ -104,6 +104,22 @@ const OUTCOME_TEXT: Record<string, string> = {
   revoked: 'the caller was revoked on the target: nothing ran',
 };
 
+/**
+ * Why a hold ended without a run, in one sentence. With the reason and the message of the target (the refusal and its fix), they follow the outcome: the owner
+ * reads what to change ("the target refused it after all: input-not-allowed: ..."), never only that something was refused. `cannot-run` is the one case where the
+ * request WAS allowed and the daemon could not start the command.
+ */
+function endedText(ended: { outcome: string; reason?: string; message?: string }): string {
+  const base = OUTCOME_TEXT[ended.outcome] ?? `the request ended: ${ended.outcome}`;
+  if (ended.reason === undefined || ended.message === undefined) {
+    return base;
+  }
+  if (ended.reason === 'cannot-run') {
+    return `the target allowed it but could not run it, ${ended.reason}: ${ended.message}`;
+  }
+  return `${base.replace(/: nothing ran$/, '')}: ${ended.reason}: ${ended.message}`;
+}
+
 /** The steps as they stand now. */
 export function stepsOf(record: ProgressRecord, _now: number): ProgressStep[] {
   const name = record.machineName;
@@ -146,8 +162,7 @@ export function stepsOf(record: ProgressRecord, _now: number): ProgressStep[] {
     if (ended?.outcome === 'allowed') {
       steps.push({ id: 'released', short: 'Released', label: 'The held command was released', state: 'done' });
     } else if (ended !== undefined) {
-      const cause = ended.reason !== undefined && ended.message !== undefined ? `the target allowed it but could not run it, ${ended.reason}: ${ended.message}` : undefined;
-      steps.push({ id: 'released', short: 'Released', label: 'The held command was not released', state: 'failed', detail: cause ?? OUTCOME_TEXT[ended.outcome] ?? `the request ended: ${ended.outcome}` });
+      steps.push({ id: 'released', short: 'Released', label: 'The held command was not released', state: 'failed', detail: endedText(ended) });
     } else if (record.timedOut) {
       steps.push({ id: 'released', short: 'Released', label: 'The held command was not confirmed', state: 'failed', detail: noConfirmationMessage(name) });
     } else if (steps[2]?.state === 'done') {

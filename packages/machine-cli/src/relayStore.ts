@@ -91,6 +91,8 @@ export interface CandidacyState {
   expiresAt: number;
   /** The uuid sent with the candidacy. Absent in a file written by an older version: `--resume` then posts a new candidacy that carries it. */
   uuid?: string;
+  /** The allow list the person chose for this machine (decision 135): sent with the candidacy, and applied after the enrolment (`--resume` reuses it). Absent in a file written by an older version. */
+  policyMode?: 'admin' | 'local';
   /** The approval as received from the relay, kept so that a refused or interrupted enrollment can be run again. */
   approval?: unknown;
   /** Epoch seconds at which the approval was received. Absent with an approval: written by an older version, treated as too old. */
@@ -132,6 +134,7 @@ export function readCandidacy(configDir: string): CandidacyState | undefined {
     createdAt: o.createdAt as number,
     expiresAt: o.expiresAt as number,
     ...(typeof o.uuid === 'string' ? { uuid: o.uuid } : {}),
+    ...(o.policyMode === 'admin' || o.policyMode === 'local' ? { policyMode: o.policyMode } : {}),
     ...(o.approval !== undefined ? { approval: o.approval } : {}),
     ...(typeof o.approvalReceivedAt === 'number' ? { approvalReceivedAt: o.approvalReceivedAt } : {}),
   };

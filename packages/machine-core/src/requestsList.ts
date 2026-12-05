@@ -4,6 +4,7 @@ import { decodeBase64urlStrict, verifyBytes } from './keys.js';
 import type { PolicyMode } from './policy.js';
 import { isUuid } from './reference.js';
 import { parseCallerAsk } from './callerAsk.js';
+import { assertInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import { DEFAULT_PENDING_LIMIT, parseWaitingRenewal, printable, type PendingGroup, type WaitingRequest } from './requests.js';
 import { signDocument } from './signed.js';
 
@@ -26,8 +27,8 @@ export const REQUESTS_LIST_MAX_WAITING = 50;
 export const REQUESTS_LIST_LIFETIME_SECONDS = 30;
 export const REQUESTS_LIST_MAX_LIFETIME_SECONDS = 60;
 export const REQUESTS_LIST_SKEW_SECONDS = 30;
-/** Requests a peer may send per minute on a server (like the revocation exchanges). */
-export const MAX_REQUESTS_LISTS_PER_MINUTE = 6;
+/** Requests lists a peer may send per minute on a server: a page polls every 15 s (4 per minute per open page) and a Retry or a second tab adds some; a list is a cheap read-only answer. */
+export const MAX_REQUESTS_LISTS_PER_MINUTE = 30;
 
 export interface RequestsListBody {
   v: 1;
@@ -194,6 +195,25 @@ export function parseRequestsListAnswer(raw: unknown, expectedId: string): Parse
     if (asked !== undefined && !asked.ok) {
       return bad('the ask of a held request');
     }
+    // The stdin of a held request (stdin-input.md): size and hash of the payload, and the rule the CALLER declared. Another shape is another version, said loudly;
+    // dropping it would make the Allow of the page write an entry that declares no input, and the run would end `input-not-allowed`.
+    let input: { bytes: number; sha256: string } | undefined;
+    if (w['input'] !== undefined) {
+      const i = asRecord(w['input']);
+      if (i === undefined || Object.keys(i).length !== 2 || !isInt(i['bytes']) || typeof i['sha256'] !== 'string' || !/^[0-9a-f]{64}$/.test(i['sha256'])) {
+        return bad('the stdin payload of a held request');
+      }
+      input = { bytes: i['bytes'], sha256: i['sha256'] };
+    }
+    let inputDecl: InputDeclaration | undefined;
+    if (w['inputDecl'] !== undefined) {
+      try {
+        assertInputDeclaration(w['inputDecl'], 'the answer');
+      } catch {
+        return bad('the stdin declaration of a held request');
+      }
+      inputDecl = w['inputDecl'];
+    }
     waiting.push({
       id: w['id'],
       peer: w['peer'],
@@ -204,6 +224,8 @@ export function parseRequestsListAnswer(raw: unknown, expectedId: string): Parse
       deadline: w['deadline'],
       ...(renewal !== undefined ? { renewal } : {}),
       ...(asked?.ok === true ? { ask: asked.ask } : {}),
+      ...(input !== undefined ? { input } : {}),
+      ...(inputDecl !== undefined ? { inputDecl } : {}),
     });
   }
   const serial = a['noticeRecipientsSerial'];

@@ -1,6 +1,6 @@
 # Relay as fallback: peers carry documents and addresses
 
-**Status:** PROPOSED (decision 118). Nothing is built. Part 1 is a design ready to review; Part 2 is NOT DECIDED, owner decision required.
+**Status:** PROPOSED (decision 118). Nothing is built. Part 1 is a design ready to review; Part 2 is WANTED by the user (2026-12-05: "the goal is precisely to avoid the relay for EVERYTHING"), designed in [relay-free.md](relay-free.md) (decisions 144 to 152), which answers the 8 questions below.
 **Idea (user, 2026-11-29):** the relay is used only when the machines already known cannot be reached. If one machine of the network is known and reachable, the network works without the relay.
 
 Replication algorithm study (strategies compared, measured cost, findings F1-F9, open questions): [replication-algorithm.md](replication-algorithm.md).
@@ -114,7 +114,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 
 | Task | Why a peer cannot take it over |
 |---|---|
-| Enrollment of a NEW machine (candidacy, approval, 25-digit code, device login, token) | Part 2: no trust anchor exists on the new machine yet |
+| Enrollment of a NEW machine (candidacy, approval, 25-digit code, device login, token) | Part 2, now designed in relay-free.md: a typed introduction key gives the new machine a trust anchor for the channel, the security code stays the one comparison |
 | First address of a machine nobody knows yet, and address changes when no peer is reachable | A hint needs one reachable peer to start from |
 | Presence and heartbeats for machines that share no peer | There is no gossip in this design |
 | Inbox for machines that no carrier will meet within 30 days | The relay is always up; carriers are not |
@@ -123,7 +123,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 
 ## Part 2. Enrollment of a new machine through an existing peer, without the relay
 
-**NOT DECIDED, owner decision required.** Not designed here on purpose.
+**WANTED by the user, designed in [relay-free.md](relay-free.md)** (section 3 answers the 8 questions; the recommendations in the last column are superseded where they differ). The analysis below is kept as the reason the design is separate.
 
 Why it needs its own threat model: today the relay hosts the candidacy, the token gate and the rate limits, and the admin reads candidacies over an authenticated, scoped API. Without it, every peer becomes a pre-trust entry point: an unauthenticated party must be able to reach a peer and post a candidacy BEFORE any key is pinned, which breaks hard rule 1 (nothing parsed before the handshake) and the premise of T-34 (the listener answers nothing to an unknown caller). The existing controls (device-login code, `machine` token, 5 starts per 10 minutes per address, 5 wrong codes deny) are relay code and do not exist on a peer.
 

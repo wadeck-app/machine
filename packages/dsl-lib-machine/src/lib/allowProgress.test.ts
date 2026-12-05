@@ -278,3 +278,24 @@ describe('summaryOf: the one line a finished or running request is read from', (
     expect(summaryOf(r, T0)).toMatchObject({ tone: 'danger', text: 'Not confirmed', cause: noConfirmationMessage('thinkcentre'), retryable: false });
   });
 });
+
+describe('a request the target refused after all (user screenshot 124): the card says why', () => {
+  const failure = { reason: 'input-not-allowed', message: 'this command is allowed without an input: its entry declares none' };
+  const endedWith = (outcome: string, extra: Record<string, unknown>): ProgressRecord => {
+    let r = reduceProgress(held(), { type: 'signed' }, T0);
+    r = reduceProgress(r, { type: 'result', result: direct }, T0);
+    return reduceProgress(r, { type: 'hold', answer: { state: 'ended', outcome, ...extra } as never }, T0 + 2000);
+  };
+  it('names the reason and the message, in one sentence', () => {
+    const last = stepsOf(endedWith('refused', failure), T0 + 2000)[3];
+    expect(last?.detail).toBe('the target refused it after all: input-not-allowed: this command is allowed without an input: its entry declares none');
+    expect(summaryOf(endedWith('refused', failure), T0 + 2000).cause).toContain('input-not-allowed: this command is allowed without an input');
+  });
+  it('says it for every ended outcome that has a reason', () => {
+    expect(stepsOf(endedWith('deadline', { reason: 'not-listed', message: 'm' }), T0 + 2000)[3]?.detail).toBe('the deadline of the caller passed: not-listed: m');
+    expect(stepsOf(endedWith('revoked', { reason: 'peer-revoked', message: 'm' }), T0 + 2000)[3]?.detail).toBe('the caller was revoked on the target: peer-revoked: m');
+  });
+  it('without a reason the generic text stays', () => {
+    expect(stepsOf(endedWith('refused', {}), T0 + 2000)[3]?.detail).toBe('the target refused it after all: nothing ran');
+  });
+});

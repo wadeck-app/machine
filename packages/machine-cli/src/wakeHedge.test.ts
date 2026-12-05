@@ -80,7 +80,7 @@ function world(options: Options) {
     });
   const failure = (address: AddressEntry, kinds: ConnectFailureKind[]): AllAddressesFailedError =>
     new AllAddressesFailedError(
-      `could not connect to any of the 1 address(es): ${address.host}:${address.port}: down`,
+      `cannot connect to the peer: ${address.host}:${address.port} down`,
       kinds.map((kind) => ({ address, reason: `cannot reach ${address.host}:${address.port}: ${kind}`, kind })),
     );
   const sender: WakeSender = {

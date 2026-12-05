@@ -129,7 +129,7 @@ describe('inline Allow of one request', () => {
     await screen.findByLabelText('Admin passphrase');
     const item = itemOf('make ls');
     expect(within(item).getByLabelText('Lifetime')).toHaveValue('custom');
-    expect(within(item).getByLabelText('Number of calls (1 to 10000)')).toHaveValue('3');
+    expect(within(item).getByLabelText('Number of calls')).toHaveValue('3');
     expect(within(item).getByTestId('held-status')).toHaveTextContent('Caller asked: 3 calls; reason given: rerun');
     expect(posts()).toEqual([]);
   });
@@ -454,7 +454,7 @@ describe('ONE-CLICK Allow, admin key unlocked (inline style)', () => {
     render_([LS]);
     await userEvent.selectOptions(lifetimeSelect('make ls'), 'custom');
     await userEvent.selectOptions(within(itemOf('make ls')).getByLabelText('Limit by'), 'calls');
-    await userEvent.type(within(itemOf('make ls')).getByLabelText('Number of calls (1 to 10000)'), '3');
+    await userEvent.type(within(itemOf('make ls')).getByLabelText('Number of calls'), '3');
     await userEvent.click(allowBtn('make ls'));
     await posted(1);
     expect(posts()[0]?.policy.body.defaults[0]?.limits).toEqual({ maxCalls: 3 });

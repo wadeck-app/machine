@@ -339,6 +339,48 @@ const GROUPS: GroupHelp[] = [
     ],
     examples: ['machine install', 'machine install status', 'machine install suspend --dry-run', 'machine install suspend', 'machine install suspend --refresh'],
   },
+  {
+    name: 'audit',
+    summary: 'the audit log of this machine: its segments, its hash chain, its size (local files, no relay)',
+    bare: 'needs a subcommand (verify, prune or migrate): it prints the list of them and exits 2',
+    subs: [
+      {
+        name: 'verify',
+        usage: 'verify [--active | --segment <firstSeq>] [--json]',
+        text: 'verify the hash chain of the audit log in full: every segment from its own first entry, the junctions between segments, the seal entries against the files',
+        options: [
+          '--active   only the active file (<config dir>/audit.log)',
+          '--segment <firstSeq>   only the archive that starts at that seq (the first number of its name, audit.<firstSeq>-<lastSeq>.log)',
+          'Read-only; needs no daemon, no relay and no passphrase; exit 0 when clean (warnings are not failures), 1 when broken, 2 for a usage error',
+          'A failure names the file, the entry and the fix. The chain cannot show a cut at the END of the newest segment (T-27): the command says so',
+        ],
+        examples: ['machine audit verify', 'machine audit verify --active', 'machine audit verify --segment 0 --json'],
+      },
+      {
+        name: 'prune',
+        usage: 'prune --keep <n> [--dry-run] [--yes]',
+        text: 'delete the oldest archived segments, keep the newest n; the deletion is chained in the log (an `audit-pruned` entry) BEFORE any file is deleted',
+        options: [
+          '--keep <n>   the number of newest archives to keep (1 or more, no default: pruning deletes history; machine warns above 20 archives)',
+          '--dry-run   list what would be deleted, change nothing',
+          '--yes   skip the y/N question (scripts); without it a terminal is required',
+          'The daemon never deletes a segment. Needs the daemon stopped (it keeps the chain head in memory). After the first prune a build older than segments can never verify the log again',
+        ],
+        examples: ['machine audit prune --keep 20 --dry-run', 'machine audit prune --keep 20'],
+      },
+      {
+        name: 'migrate',
+        usage: 'migrate [--dry-run]',
+        text: 'cut an audit.log above 4 MiB into segments of at most 4 MiB, byte for byte (no line is rewritten, the original sha256 is recorded in audit-archive/migration.json)',
+        options: [
+          '--dry-run   print the plan, write nothing',
+          'The daemon migrates a log above 4 MiB by itself when it starts; this command is for a machine where it does not run. Needs the daemon stopped',
+        ],
+        examples: ['machine audit migrate --dry-run', 'machine audit migrate'],
+      },
+    ],
+    examples: ['machine audit verify', 'machine audit prune --keep 20 --dry-run'],
+  },
 ];
 
 export const GROUP_NAMES: string[] = GROUPS.map((g) => g.name);

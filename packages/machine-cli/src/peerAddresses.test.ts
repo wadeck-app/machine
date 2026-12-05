@@ -241,12 +241,28 @@ describe('connectFirst', () => {
     expect(r.failures).toEqual(['10.0.0.7:47921: cannot reach 10.0.0.7:47921: connect ECONNREFUSED']);
   });
 
-  it('when none works the error lists every address and every reason, and the way around the relay', async () => {
-    await expect(
-      connectFirst(A2, async (address) => {
-        throw new Error(`no answer from ${describeAddress(address)} within 3000 ms`);
-      }),
-    ).rejects.toThrow(/10\.0\.0\.7:47921: no answer from 10\.0\.0\.7:47921 within 3000 ms.*192\.168\.1\.20:47921: no answer/s);
+  it('when none works the error is one short sentence: every address with its short reason, the peer may be off, the way around the relay once', async () => {
+    const e = await connectFirst(A2, async (address) => {
+      throw new ConnectError(`no answer from ${describeAddress(address)} within 3 s`, 'timeout');
+    }).catch((x: unknown) => x);
+    expect((e as Error).message).toBe(
+      'cannot connect to the peer: 10.0.0.7:47921 no answer, 192.168.1.20:47921 no answer (each 3 s); the peer may be off or on another network; pass --address <host:port> to connect without the relay',
+    );
+  });
+
+  it('a plain error that says no answer is shortened the same way; a refusal says refused', async () => {
+    const e = await connectFirst(A2, async (address) => {
+      if (address.host === '10.0.0.7') throw new Error(`no answer from ${describeAddress(address)} within 3 s`);
+      throw new ConnectError('cannot reach 192.168.1.20:47921: connect ECONNREFUSED', 'refused', 'ECONNREFUSED');
+    }).catch((x: unknown) => x);
+    expect((e as Error).message).toMatch(/^cannot connect to the peer: 10\.0\.0\.7:47921 no answer, 192\.168\.1\.20:47921 refused \(each 3 s\); /);
+  });
+
+  it('a single published address names the reason once and carries no repeated advice', async () => {
+    const e = await connectFirst([A2[0] as AddressEntry], async () => {
+      throw new ConnectError('cannot reach 10.0.0.7:47921: connect ECONNREFUSED', 'refused', 'ECONNREFUSED');
+    }).catch((x: unknown) => x);
+    expect((e as Error).message).toBe('cannot connect to the peer at 10.0.0.7:47921 (refused); the peer may be off or on another network; pass --address <host:port> to connect without the relay');
   });
 
   it('the error of a total failure also carries each address with its own reason (machine ping prints one line per address)', async () => {
@@ -276,7 +292,30 @@ describe('connectFirst', () => {
     expect(kindsOfConnectFailure(new PeerAddressError('the relay has no record'))).toEqual(['unknown']);
   });
 
-  it('with a pinned origin the total failure says the addresses are pinned, that the relay record is not used, and how to change them', async () => {
+  it('a pinned single address: one short sentence, one fix', async () => {
+    const e = await connectFirst(
+      [A2[0] as AddressEntry],
+      async () => {
+        throw new ConnectError('no answer from 10.0.0.7:47921 within 3 s', 'timeout');
+      },
+      { pinnedFor: 'mac-m2' },
+    ).catch((x: unknown) => x);
+    expect((e as Error).message).toBe('cannot connect to "mac-m2" at its pinned address 10.0.0.7:47921 (no answer within 3 s); see: machine peer connect mac-m2 --show');
+  });
+
+  it('several pinned addresses: each with its short reason, one fix', async () => {
+    const e = await connectFirst(
+      A2,
+      async (address) => {
+        if (address.host === '10.0.0.7') throw new ConnectError('no answer from 10.0.0.7:47921 within 3 s', 'timeout');
+        throw new ConnectError('cannot reach 192.168.1.20:47921: connect ECONNREFUSED', 'refused', 'ECONNREFUSED');
+      },
+      { pinnedFor: 'mac-m2' },
+    ).catch((x: unknown) => x);
+    expect((e as Error).message).toBe('cannot connect to "mac-m2": 10.0.0.7:47921 no answer, 192.168.1.20:47921 refused (each 3 s); see: machine peer connect mac-m2 --show');
+  });
+
+  it('with a pinned origin the total failure names the pinned machine and the one command that shows the addresses, nothing more', async () => {
     const e = await connectFirst(
       A2,
       async () => {
@@ -284,10 +323,9 @@ describe('connectFirst', () => {
       },
       { pinnedFor: 'linux-box' },
     ).catch((x: unknown) => x);
-    expect((e as Error).message).toMatch(/pinned address\(es\) of "linux-box"/);
-    expect((e as Error).message).toMatch(/machine peer connect linux-box --show/);
-    expect((e as Error).message).toMatch(/relay record is not used/);
-    expect((e as Error).message).not.toMatch(/the peer published/);
+    expect((e as Error).message).toMatch(/^cannot connect to "linux-box": /);
+    expect((e as Error).message).toMatch(/machine peer connect linux-box --show$/);
+    expect((e as Error).message).not.toMatch(/relay record|--remove|--address|may be off/);
   });
 
   it('writes an IPv6 address in brackets', () => {

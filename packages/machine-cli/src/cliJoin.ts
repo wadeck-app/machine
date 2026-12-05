@@ -11,7 +11,7 @@ import { ensureMachine, machineExists, readMachine } from './identity.js';
 import { createSteps, trackedSay, type StepDef } from './steps.js';
 import { classifyJoinArgument, DEFAULT_TIMEOUT_SECONDS, realTiming, runJoin } from './join.js';
 import { PromptTimeoutError } from './prompt.js';
-import { chooseAllowList, type AllowListMode } from './allowListStep.js';
+import { chooseAllowList, type AllowListHow, type AllowListMode } from './allowListStep.js';
 import { readPolicyMode } from './policyMode.js';
 import { runLocalEnable } from './policyLocal.js';
 import { AccessLoginUnsupportedError, normalizeRelayUrl, RelayError } from './relayClient.js';
@@ -111,17 +111,15 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   const timeoutSeconds = args.timeout === undefined ? DEFAULT_TIMEOUT_SECONDS : Number(args.timeout);
   if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 86_400) return fail(`--timeout must be a whole number of seconds from 1 to 86400, got "${args.timeout}"`, EXIT.usage);
 
-  // Decision 70: who manages the allow list of this machine. The choice is asked after the enrolment; the flag answers it up front.
+  // Decisions 70 and 135: who manages the allow list of this machine. The question is asked after the relay login and BEFORE the candidacy is posted
+  // (the candidacy carries the answer); the flag answers it up front. The local key itself is created after the enrolment.
   const policyFlag = args.policy as AllowListMode | undefined;
-  if (policyFlag !== undefined && args.noWait) {
-    return fail('--policy cannot be combined with --no-wait: the allow list is chosen once this machine is enrolled; give --policy to `machine join --resume` (or answer the question there)', EXIT.usage);
-  }
   const alreadyLocal = readPolicyMode(configDir).mode === 'local';
   if (policyFlag === 'admin' && alreadyLocal) {
     return fail('--policy admin: this machine already manages its own allow list (policy mode local); `machine policy delegate` gives it back to the admin', EXIT.usage);
   }
   // The steps of the path this command takes (decision 67): known now, so that the total is exact. A step already done is shown as one line.
-  const allowListStep: StepDef[] = args.noWait ? [] : [{ key: 'allow-list', title: 'Allow list', ...(alreadyLocal ? { skipped: 'policy mode local' } : {}) }];
+  const allowListStep: StepDef[] = [{ key: 'allow-list', title: 'Allow list', ...(alreadyLocal ? { skipped: 'policy mode local' } : {}) }];
   const holdsKey = existsSync(adminKeyFile(configDir));
   const selfApproving = o.setup || (holdsKey && !args.noWait);
   const identityDone = machineExists(configDir);
@@ -131,13 +129,14 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
         { key: 'identity', title: 'Identity', ...(identityDone ? { skipped: true as const } : {}) },
         { key: 'admin-key', title: 'Admin passphrase', ...(holdsKey ? { skipped: true as const } : {}) },
         { key: 'login', title: 'Relay login', ...(readRelayAdminConfig(configDir) !== undefined ? { skipped: true as const } : {}) },
-        { key: 'candidacy', title: 'Enrolment of this machine' },
         ...allowListStep,
+        { key: 'candidacy', title: 'Enrolment of this machine' },
         { key: 'done', title: 'Summary and next steps' },
       ]
     : [
         { key: 'identity', title: 'Identity', ...(identityDone ? { skipped: true as const } : {}) },
         { key: 'login', title: 'Relay login', ...(args.resume ? { skipped: true as const } : {}) },
+        ...allowListStep,
         {
           key: 'candidacy',
           title: args.noWait ? 'Candidacy posted' : selfApproving ? 'Candidacy posted and approved by this machine' : 'Candidacy posted, waiting for the admin',
@@ -145,7 +144,6 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
         },
         // Nothing to compare when this machine approves itself, and no approval to compare before the admin acted.
         ...(selfApproving || args.noWait ? [] : [{ key: 'compare', title: 'Security code comparison' }]),
-        ...allowListStep,
         { key: 'done', title: args.noWait ? 'Next steps' : 'Done' },
       ];
   const steps = createSteps(say, plan);
@@ -241,6 +239,34 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     }
   }
 
+  // The answer saved with the pending candidacy (--resume, or a `setup` run again on a saved token): reused, the question is not asked twice.
+  const savedChoice = args.resume || (o.setup && readRelayConfig(configDir) !== undefined) ? readCandidacy(configDir)?.policyMode : undefined;
+  let chosenMode: AllowListMode | undefined;
+  // Widened on purpose: it is assigned inside decideAllowList, which TypeScript does not follow in the narrowing below.
+  let chosenHow = 'already-local' as AllowListHow | 'saved' | 'already-local';
+  let relayLacksPolicyMode = false;
+  const decideAllowList = async (): Promise<AllowListMode> => {
+    if (chosenMode !== undefined) return chosenMode;
+    if (alreadyLocal) {
+      chosenMode = 'local';
+      return chosenMode;
+    }
+    enter('allow-list');
+    if (policyFlag === undefined && savedChoice !== undefined) {
+      say(`Allow list: managed by ${savedChoice === 'admin' ? 'the admin' : 'this machine'} (the answer saved with the pending candidacy).\n`);
+      chosenMode = savedChoice;
+      chosenHow = 'saved';
+      return chosenMode;
+    }
+    if (policyFlag !== undefined && savedChoice !== undefined && savedChoice !== policyFlag) {
+      io.stderr(`[warn] --policy ${policyFlag} differs from the answer saved with the pending candidacy (${savedChoice}): the admin may have seen ${savedChoice} on it. ${policyFlag} applies to this machine\n`);
+    }
+    const chosen = await chooseAllowList({ ...(policyFlag !== undefined ? { flag: policyFlag } : {}), selfName: readMachine(configDir).name, ask: o.ask, say, warn: io.stderr });
+    chosenMode = chosen.mode;
+    chosenHow = chosen.how;
+    return chosenMode;
+  };
+
   if (io.timing === undefined) process.once('SIGINT', onSigint);
   let distributionFailed = false;
   let result;
@@ -261,6 +287,14 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       ...(io.hostname ? { hostname: io.hostname } : {}),
       say,
       step: enter,
+      // Decision 135: the question comes before the candidacy is posted, and the candidacy carries the answer.
+      policy: {
+        choose: decideAllowList,
+        warn: (text) => {
+          relayLacksPolicyMode = true;
+          io.stderr(text);
+        },
+      },
       // Decision 55: the candidacy code is internal (the admin machine recomputes it and refuses a different one); a person compares the security code only.
       onPosted: (p) => {
         if (args.json && args.noWait) return;
@@ -328,9 +362,8 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   let allowKeyId: string | undefined;
   let allowProblem: string | undefined;
   if (result.status === 'enrolled' && !alreadyLocal) {
-    enter('allow-list');
-    const selfName = readMachine(configDir).name;
-    const chosen = await chooseAllowList({ ...(policyFlag !== undefined ? { flag: policyFlag } : {}), selfName, ask: o.ask, say, warn: io.stderr });
+    // The question was asked before the candidacy (decideAllowList); only what it chose is done here.
+    const chosen = { mode: await decideAllowList(), how: chosenHow };
     if (chosen.mode === 'local') {
       try {
         say('\n');
@@ -346,10 +379,14 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       say('[ok] the admin manages the allow list of this machine\n');
     }
   }
-  const allowLine = allowMode === 'local' ? `allow list: managed by this machine (policy mode local${allowKeyId !== undefined ? `, key ${allowKeyId}` : ''})\n` : 'allow list: managed by the admin (policy mode admin)\n';
+  // Said again here: the warning of a relay that did not carry the choice scrolls away.
+  const relayLine = relayLacksPolicyMode ? `allow list: the relay did not carry it, so the admin sees "not declared" on the candidacy: tell them you chose ${chosenMode ?? allowMode}\n` : '';
+  const allowLine = relayLine + (allowMode === 'local' ? `allow list: managed by this machine (policy mode local${allowKeyId !== undefined ? `, key ${allowKeyId}` : ''})\n` : 'allow list: managed by the admin (policy mode admin)\n');
   enter('done');
   if (result.status === 'posted') {
-    emit(result.posted, 'next: on the admin machine run `machine admin approve`; it prints a security code for this machine. Then run `machine join --resume` here: it shows the security code, which must read exactly the same on the admin machine\n' + startupSpaced);
+    const chosenMode2 = chosenMode ?? allowMode;
+    const chosenLine = `allow list chosen: ${chosenMode2} (sent with the candidacy${chosenMode2 === 'local' && !alreadyLocal ? '; the local key is created by `machine join --resume` once the admin approved' : ''})\n`;
+    emit(result.posted, relayLine + chosenLine + 'next: on the admin machine run `machine admin approve`; it prints a security code for this machine. Then run `machine join --resume` here: it shows the security code, which must read exactly the same on the admin machine\n' + startupSpaced);
   } else {
     const e = result.enrolled;
     const peerLines =
