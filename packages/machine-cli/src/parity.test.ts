@@ -14,7 +14,8 @@ const HOW = 'add it to parityMap.ts: module route, or cli-only with a reason, or
 
 function readText(file: string, what: string): string {
   try {
-    return readFileSync(file, 'utf8');
+    // A Windows checkout may use CRLF line endings: the parsers below split on LF.
+    return readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   } catch (e) {
     throw new Error(`parity guard cannot read ${what} (${file}): ${(e as Error).message}. Run the test from a full checkout (packages/app-module-machine and packages/machine-cli side by side)`);
   }
