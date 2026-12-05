@@ -78,7 +78,8 @@ const NOTHING_TO_REJECT = '- Nothing to reject: the relay drops an expired candi
 
 // The row expansion: the whole name (the cell cuts it), the status sentence when the cell shows only its headline, then the details of the module.
 function expansionText(row: CandidacyTableRow): string {
-  const lines = [`- name: ${row.name}`];
+  // The details of the module start with the name already: it is added only when they do not carry it (never twice).
+  const lines = /^- name: /m.test(row.bindingText) ? [] : [`- name: ${row.name}`];
   if (statusHeadlineOf(row) !== row.statusText) {
     lines.push(`- status: ${row.statusText}`);
   }

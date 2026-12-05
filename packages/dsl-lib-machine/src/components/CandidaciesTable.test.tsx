@@ -101,6 +101,12 @@ describe('the table', () => {
     expect(screen.getByText(/MACBOOK-PRO-DE-WADECK/)).toBeInTheDocument();
   });
 
+  it('the row expansion shows the name once (the details of the module already start with it)', async () => {
+    render(<CandidaciesTable rows={[rowOf('c1', A)]} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Expand row' }));
+    expect(screen.getAllByText('name: laptop')).toHaveLength(1);
+  });
+
   it('Reject asks first, in a dialog that names the machine ("Reject laptop?", buttons Cancel and Reject), then goes through the page action of the view with the row (its reload stays the page\'s)', async () => {
     const onAction = vi.fn();
     render(<CandidaciesTable rows={[rowOf('c1', A)]} onAction={onAction} />);
