@@ -47,6 +47,7 @@ import { safe, type ApplyResult } from './documentApply.js';
 import type { MachineIdentity } from './identity.js';
 import { MAX_CATCHUPS_PER_MINUTE, RATE_LIMITED_MESSAGE, UNAVAILABLE_FRAME_MESSAGE, listsOfFrame, type RevocationSyncDeps } from './revocationSync.js';
 import { MAX_FUTURE_SECONDS } from './network.js';
+import { PeerRateLimiter } from './peerRateLimiter.js';
 import { noPolicyMessage } from './noPolicy.js';
 import type { RequestNotifier } from './requestNotifier.js';
 
@@ -356,9 +357,7 @@ class PeerService {
     }
   }
 
-  /** Starts of catch-up exchanges per peer in the last minute, and the minute in which a rate limit was last audited. */
-  private readonly exchanges = new Map<string, number[]>();
-  private readonly rateAudited = new Map<string, number>();
+  private readonly catchupLimiter = new PeerRateLimiter(MAX_CATCHUPS_PER_MINUTE, 'revocation-catchup-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
   /** Open authenticated sessions: when a peer becomes revoked, every one of its sessions is closed. */
   private readonly open = new Set<PeerSession>();
 
@@ -375,42 +374,10 @@ class PeerService {
     return closed;
   }
 
-  /** Starts of `run` requests per peer in the last minute, and the time a limit was last audited (same pattern as the catch-up limit). */
-  private readonly runStarts = new Map<string, number[]>();
-  private readonly runRateAudited = new Map<string, number>();
-
-  private runRateLimited(peerId: string): boolean {
-    const now = this.deps.now();
-    const recent = (this.runStarts.get(peerId) ?? []).filter((t) => now - t < 60);
-    if (recent.length >= MAX_RUNS_PER_PEER_PER_MINUTE) {
-      this.runStarts.set(peerId, recent);
-      const last = this.runRateAudited.get(peerId);
-      if (last === undefined || now - last >= 60) {
-        this.runRateAudited.set(peerId, now);
-        this.recordQuiet({ event: 'run-rate-limited', source: peerId, limit: MAX_RUNS_PER_PEER_PER_MINUTE });
-      }
-      return true;
-    }
-    recent.push(now);
-    this.runStarts.set(peerId, recent);
-    return false;
-  }
+  private readonly runLimiter = new PeerRateLimiter(MAX_RUNS_PER_PEER_PER_MINUTE, 'run-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
 
   private rateLimited(peerId: string): boolean {
-    const now = this.deps.now();
-    const recent = (this.exchanges.get(peerId) ?? []).filter((t) => now - t < 60);
-    if (recent.length >= MAX_CATCHUPS_PER_MINUTE) {
-      this.exchanges.set(peerId, recent);
-      const last = this.rateAudited.get(peerId);
-      if (last === undefined || now - last >= 60) {
-        this.rateAudited.set(peerId, now);
-        this.recordQuiet({ event: 'revocation-catchup-rate-limited', source: peerId, limit: MAX_CATCHUPS_PER_MINUTE });
-      }
-      return true;
-    }
-    recent.push(now);
-    this.exchanges.set(peerId, recent);
-    return false;
+    return this.catchupLimiter.hit(peerId);
   }
 
   /** The revocation frames of a session: `hello` (answered with ours, then ALL our lists when the digests differ) and `revocations` (no answer). */
@@ -504,26 +471,7 @@ class PeerService {
     return { type: 'refused', ...(id ? { id } : {}), reason, message, ...(allowedShells !== undefined ? { allowedShells } : {}) };
   }
 
-  /** Starts of `requests-list` exchanges per peer in the last minute, and the minute in which a limit was last audited. */
-  private readonly listExchanges = new Map<string, number[]>();
-  private readonly listRateAudited = new Map<string, number>();
-
-  private listRateLimited(peerId: string): boolean {
-    const now = this.deps.now();
-    const recent = (this.listExchanges.get(peerId) ?? []).filter((t) => now - t < 60);
-    if (recent.length >= MAX_REQUESTS_LISTS_PER_MINUTE) {
-      this.listExchanges.set(peerId, recent);
-      const last = this.listRateAudited.get(peerId);
-      if (last === undefined || now - last >= 60) {
-        this.listRateAudited.set(peerId, now);
-        this.recordQuiet({ event: 'requests-list-rate-limited', source: peerId, limit: MAX_REQUESTS_LISTS_PER_MINUTE });
-      }
-      return true;
-    }
-    recent.push(now);
-    this.listExchanges.set(peerId, recent);
-    return false;
-  }
+  private readonly listLimiter = new PeerRateLimiter(MAX_REQUESTS_LISTS_PER_MINUTE, 'requests-list-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
 
   /** The gates of a `requests-list` request: admin signature, target, connection, start time, replay, rate, audit, then the read. */
   private requestsList(session: PeerSession, message: unknown, requests: RequestsListDeps): ServiceAnswer {
@@ -539,7 +487,7 @@ class PeerService {
     if (body.issuedAt < this.startedAt) return this.refuse(session, body.id, 'predates-start', 'request refused: it was issued before this machine\'s daemon started; send it again');
     const fresh = this.replay.accept(session.peerId, body.nonce, body.expiresAt, now);
     if (!fresh.ok) return this.refuse(session, body.id, fresh.reason, fresh.message);
-    if (this.listRateLimited(session.peerId)) return this.refuse(session, body.id, 'rate-limited', `too many requests lists from this peer (limit ${MAX_REQUESTS_LISTS_PER_MINUTE} per minute): try again in a minute`);
+    if (this.listLimiter.hit(session.peerId)) return this.refuse(session, body.id, 'rate-limited', `too many requests lists from this peer (limit ${MAX_REQUESTS_LISTS_PER_MINUTE} per minute): try again in a minute`);
     // No audit, no disclosure: the exchange is recorded BEFORE the log is read. The commands are not recorded here (they are already in the log).
     try {
       this.recordStrict({ event: 'requests-list', source: session.peerId, id: body.id, limit: body.limit });
@@ -845,26 +793,7 @@ class PeerService {
     return { type: 'deny-ack', id: hold.id };
   }
 
-  /** `deliver-document` frames per sender in the last minute, and the minute in which the limit was last audited. */
-  private readonly deliverTimes = new Map<string, number[]>();
-  private readonly deliverRateAudited = new Map<string, number>();
-
-  private deliverRateLimited(peerId: string): boolean {
-    const now = this.deps.now();
-    const recent = (this.deliverTimes.get(peerId) ?? []).filter((t) => now - t < 60);
-    if (recent.length >= MAX_DELIVERS_PER_MINUTE) {
-      this.deliverTimes.set(peerId, recent);
-      const last = this.deliverRateAudited.get(peerId);
-      if (last === undefined || now - last >= 60) {
-        this.deliverRateAudited.set(peerId, now);
-        this.recordQuiet({ event: 'document-delivery-rate-limited', source: peerId, limit: MAX_DELIVERS_PER_MINUTE });
-      }
-      return true;
-    }
-    recent.push(now);
-    this.deliverTimes.set(peerId, recent);
-    return false;
-  }
+  private readonly deliverLimiter = new PeerRateLimiter(MAX_DELIVERS_PER_MINUTE, 'document-delivery-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
 
   /** The refusal of a delivery: audited (never silent), with the cause and the fix for the sender. The document itself is never logged. */
   private refuseDelivery(session: PeerSession, reason: string, message: string, detail: Record<string, Json> = {}): ServiceAnswer {
@@ -880,7 +809,7 @@ class PeerService {
    * serial rules); it must be a trusted, non-revoked peer (checked for every message of the session), bounded and rate limited. Grants nothing by itself.
    */
   private deliverFrame(session: PeerSession, message: unknown, documents: DocumentDeliveryDeps): ServiceAnswer {
-    if (this.deliverRateLimited(session.peerId)) {
+    if (this.deliverLimiter.hit(session.peerId)) {
       return { type: 'refused', reason: 'rate-limited', message: `too many documents from this machine (limit ${MAX_DELIVERS_PER_MINUTE} per minute): the document was not looked at; it is stored in the relay inbox instead, or send it again in a minute` };
     }
     const parsed = parseDeliverDocument(message);
@@ -958,7 +887,7 @@ class PeerService {
     const id = typeof claimedId === 'string' ? claimedId : undefined;
 
     // Before any signature check: a flood costs one counter, not a verification. No `refused` audit line per dropped request: the minute has its own (runRateLimited).
-    if (this.runRateLimited(session.peerId)) {
+    if (this.runLimiter.hit(session.peerId)) {
       return { type: 'refused', ...(id ? { id } : {}), reason: 'rate-limited', message: `too many run requests from this machine (limit ${MAX_RUNS_PER_PEER_PER_MINUTE} run requests per minute): nothing was run; wait a minute, then send the request again` };
     }
 
