@@ -81,7 +81,7 @@ A request whose command is recognised as read-only (`classifyReadOnly(shell, tex
 | `--wait` | 10 s to 60 min on the CLI; the target caps it at its own maximum (default 30 min) and says so in the answer when it capped |
 | held requests per peer / per machine | 5 / 10 by default (decision 93), set by the owner of the target with `machine hold-limits` (1 to 20 / 1 to 50, per machine at least per peer; file `<configDir>/hold-limits.json`, local only, never from a peer or a signed policy, T-64); separate from the 4 concurrent runs; a held request is not running |
 | a held request counts as a refusal for the session cap of 20 only once, when it is finally refused |
-| per-peer request rate limit | unchanged: a hold is one request |
+| per-peer request rate limit | 60 `run` frames per peer per rolling minute (`MAX_RUNS_PER_PEER_PER_MINUTE`, task #75), accepted, refused or held alike, counted before any signature check; a hold is one request. Above it: `refused rate-limited` at once (the message names the limit: wait a minute, send again), counted in the session cap of 20, audited ONCE per peer per minute as `run-rate-limited` (no `refused` line per dropped request). Same sliding window and audit-once pattern as the 30 catch-ups per minute |
 | listed text | the command is shown as sent (2048 characters max, already bounded) |
 
 ## Decisions (reversible)

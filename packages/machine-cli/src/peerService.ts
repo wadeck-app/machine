@@ -58,6 +58,13 @@ export const DEFAULT_TIMEOUT_MS = 60_000;
 export const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
 export const DEFAULT_MAX_CONCURRENT = 4;
 export const DEFAULT_MAX_REFUSALS_PER_SESSION = 20;
+/**
+ * Run requests (`run` frames, accepted, refused or held alike) one peer may send per rolling minute. 60 is one a second: a legit caller (a task project
+ * firing several `machine run` per minute, a held request retried by hand) stays far below it, while a registered peer that loops cannot flood the audit
+ * log or the CPU of this machine with signature checks. The revocation catch-up allows 30 per minute and the requests list 6: this one is the least strict
+ * because it is the main traffic.
+ */
+export const MAX_RUNS_PER_PEER_PER_MINUTE = 60;
 /** Client-side deadline: the server's command timeout plus a margin for the network and the output. */
 export const DEFAULT_ANSWER_TIMEOUT_MS = DEFAULT_TIMEOUT_MS + 30_000;
 /** How often a held request looks at the policy, the owner's Deny, the peer registration and the deadline. */
@@ -366,6 +373,27 @@ class PeerService {
       closed += 1;
     }
     return closed;
+  }
+
+  /** Starts of `run` requests per peer in the last minute, and the time a limit was last audited (same pattern as the catch-up limit). */
+  private readonly runStarts = new Map<string, number[]>();
+  private readonly runRateAudited = new Map<string, number>();
+
+  private runRateLimited(peerId: string): boolean {
+    const now = this.deps.now();
+    const recent = (this.runStarts.get(peerId) ?? []).filter((t) => now - t < 60);
+    if (recent.length >= MAX_RUNS_PER_PEER_PER_MINUTE) {
+      this.runStarts.set(peerId, recent);
+      const last = this.runRateAudited.get(peerId);
+      if (last === undefined || now - last >= 60) {
+        this.runRateAudited.set(peerId, now);
+        this.recordQuiet({ event: 'run-rate-limited', source: peerId, limit: MAX_RUNS_PER_PEER_PER_MINUTE });
+      }
+      return true;
+    }
+    recent.push(now);
+    this.runStarts.set(peerId, recent);
+    return false;
   }
 
   private rateLimited(peerId: string): boolean {
@@ -928,6 +956,11 @@ class PeerService {
     const request = (message as { request?: unknown }).request;
     const claimedId = (request as { body?: { id?: unknown } } | null)?.body?.id;
     const id = typeof claimedId === 'string' ? claimedId : undefined;
+
+    // Before any signature check: a flood costs one counter, not a verification. No `refused` audit line per dropped request: the minute has its own (runRateLimited).
+    if (this.runRateLimited(session.peerId)) {
+      return { type: 'refused', ...(id ? { id } : {}), reason: 'rate-limited', message: `too many run requests from this machine (limit ${MAX_RUNS_PER_PEER_PER_MINUTE} run requests per minute): nothing was run; wait a minute, then send the request again` };
+    }
 
     const verified = verifyRequest(request, { sourcePublicKey: session.peerPublicKey, selfUuid: deps.self.uuid, now });
     if (!verified.ok) return this.refuse(session, id, verified.reason, verified.message);

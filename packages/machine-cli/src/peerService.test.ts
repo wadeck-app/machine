@@ -13,7 +13,7 @@ import {
 import { connectToPeer } from '@wadeck-app/machine-transport';
 import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runOnPeer, startPeerListener, type PeerServiceDeps } from './peerService.js';
+import { MAX_RUNS_PER_PEER_PER_MINUTE, runOnPeer, startPeerListener, type PeerServiceDeps } from './peerService.js';
 
 const A = '1b4e28ba-2fa1-4d3b-a3f4-0123456789ab';
 const B = '9c5d1e2f-3a4b-4c6d-8e7f-abcdef012345';
@@ -59,6 +59,8 @@ interface World {
   port: number;
   setPolicy: (entries: PolicyEntry[], peerEntries?: Record<string, PolicyEntry[]>) => void;
   connect: (secret?: Buffer) => ReturnType<typeof connectToPeer>;
+  c: ReturnType<typeof generateSigningKeyPair>;
+  connectAsC: () => ReturnType<typeof connectToPeer>;
   now: { value: number };
   /** Remote commands being executed right now (the daemon asks it before it restarts for an update). */
   running: () => number;
@@ -68,6 +70,8 @@ async function world(over: { run?: (o: RunOptions) => Promise<RunResult>; realRu
   const admin = generateSigningKeyPair();
   const a = generateSigningKeyPair();
   const b = generateSigningKeyPair();
+  // A second registered peer (uuid C): the per-peer limits must never mix two peers.
+  const c = generateSigningKeyPair();
   const secret = randomBytes(32);
   const usage = new MemoryUsage();
   const audit = new MemoryAudit();
@@ -101,7 +105,7 @@ async function world(over: { run?: (o: RunOptions) => Promise<RunResult>; realRu
   const deps: PeerServiceDeps = {
     self: { uuid: B, name: 'b', createdAt: '', identity: b },
     directory: {
-      lookup: (key) => (key === a.publicKey ? { peerId: A, name: 'a', pairSecret: secret } : undefined),
+      lookup: (key) => (key === a.publicKey ? { peerId: A, name: 'a', pairSecret: secret } : key === c.publicKey ? { peerId: C, name: 'c', pairSecret: secret } : undefined),
     },
     policy: () => policy,
     usage,
@@ -131,6 +135,8 @@ async function world(over: { run?: (o: RunOptions) => Promise<RunResult>; realRu
     now,
     running: () => listener.running(),
     connect: (s = secret) => connectToPeer({ identity: a, host: '127.0.0.1', port: listener.port, expectedPeerPublicKey: b.publicKey, pairSecret: s }),
+    c,
+    connectAsC: () => connectToPeer({ identity: c, host: '127.0.0.1', port: listener.port, expectedPeerPublicKey: b.publicKey, pairSecret: secret }),
   };
 }
 
@@ -384,6 +390,78 @@ describe('peer service resilience', () => {
     for (let i = 0; i < 3; i++) expect(await ask(w, `echo nope ${i}`, SHELL, session)).toMatchObject({ type: 'refused', reason: 'not-listed' });
     await expect(session.next()).rejects.toThrow();
     expect(w.audit.events()).toContain('session-closed');
+  });
+
+  describe('run rate limit (per peer, rolling minute)', () => {
+    const sendRun = async (w: World, session: Awaited<ReturnType<World['connect']>>, source: string, identity: ReturnType<typeof generateSigningKeyPair>) =>
+      runOnPeer(session, { identity, source, target: B, shell: SHELL as 'cmd', command: 'echo hello', now: w.now.value });
+
+    it('changes nothing up to the limit: every request is served', async () => {
+      const w = await world();
+      const session = await w.connect();
+      closers.push(() => session.close());
+      for (let i = 0; i < MAX_RUNS_PER_PEER_PER_MINUTE; i++) {
+        expect(await sendRun(w, session, A, w.a)).toMatchObject({ type: 'result', exitCode: 0 });
+      }
+      expect(w.audit.events()).not.toContain('run-rate-limited');
+    });
+
+    it('refuses the request after the limit at once with rate-limited, the limit and the fix, and runs nothing', async () => {
+      const w = await world();
+      const session = await w.connect();
+      closers.push(() => session.close());
+      for (let i = 0; i < MAX_RUNS_PER_PEER_PER_MINUTE; i++) await sendRun(w, session, A, w.a);
+      const runsBefore = w.runs.length;
+      const answer = (await sendRun(w, session, A, w.a)) as { type: string; reason: string; message: string };
+      expect(answer).toMatchObject({ type: 'refused', reason: 'rate-limited' });
+      expect(answer.message).toMatch(new RegExp(`${MAX_RUNS_PER_PEER_PER_MINUTE} run requests per minute`));
+      expect(answer.message).toMatch(/wait a minute/);
+      expect(w.runs).toHaveLength(runsBefore);
+    });
+
+    it('does not affect another peer, and counts the refused requests of a peer too', async () => {
+      const w = await world();
+      const session = await w.connect();
+      closers.push(() => session.close());
+      // Refused requests (not listed) count like accepted ones.
+      for (let i = 0; i < 11; i++) {
+        expect(await ask(w, `echo nope ${i}`, SHELL, session)).toMatchObject({ reason: 'not-listed' });
+      }
+      for (let i = 11; i < MAX_RUNS_PER_PEER_PER_MINUTE; i++) await sendRun(w, session, A, w.a);
+      expect(await sendRun(w, session, A, w.a)).toMatchObject({ type: 'refused', reason: 'rate-limited' });
+      const other = await w.connectAsC();
+      closers.push(() => other.close());
+      expect(await sendRun(w, other, C, w.c)).toMatchObject({ type: 'result', exitCode: 0 });
+    });
+
+    it('slides: a request is served again once the oldest ones are more than a minute old', async () => {
+      const w = await world();
+      const session = await w.connect();
+      closers.push(() => session.close());
+      for (let i = 0; i < MAX_RUNS_PER_PEER_PER_MINUTE; i++) await sendRun(w, session, A, w.a);
+      expect(await sendRun(w, session, A, w.a)).toMatchObject({ reason: 'rate-limited' });
+      w.now.value += 59;
+      expect(await sendRun(w, session, A, w.a)).toMatchObject({ reason: 'rate-limited' });
+      w.now.value += 2;
+      expect(await sendRun(w, session, A, w.a)).toMatchObject({ type: 'result', exitCode: 0 });
+    });
+
+    it('audits the excess once per peer per minute, not once per refused request, and again in the next minute', async () => {
+      const w = await world();
+      const session = await w.connect();
+      closers.push(() => session.close());
+      for (let i = 0; i < MAX_RUNS_PER_PEER_PER_MINUTE; i++) await sendRun(w, session, A, w.a);
+      for (let i = 0; i < 5; i++) await sendRun(w, session, A, w.a);
+      const lines = w.audit.entries.filter((e) => e['event'] === 'run-rate-limited');
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({ source: A, limit: MAX_RUNS_PER_PEER_PER_MINUTE });
+      // No per-request `refused` line for the dropped requests.
+      expect(w.audit.entries.filter((e) => e['event'] === 'refused' && e['reason'] === 'rate-limited')).toHaveLength(0);
+      w.now.value += 61;
+      for (let i = 0; i < MAX_RUNS_PER_PEER_PER_MINUTE; i++) await sendRun(w, session, A, w.a);
+      await sendRun(w, session, A, w.a);
+      expect(w.audit.entries.filter((e) => e['event'] === 'run-rate-limited')).toHaveLength(2);
+    });
   });
 
   it('gives up waiting for an answer after the client deadline, with an actionable message', async () => {
