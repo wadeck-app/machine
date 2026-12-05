@@ -317,7 +317,10 @@ describe('request notices (reported by other machines, no passphrase)', () => {
     expect(screen.getByRole('heading', { name: 'Waiting for approval on laptop' })).toBeInTheDocument();
     const row = screen.getByTestId('notice-note').closest('tr') as HTMLElement;
     expect(row).toHaveTextContent('whoami');
-    expect(within(row).getByTestId('notice-note')).toHaveTextContent(NOTE);
+    // One short line in the cell (a boxed sentence wrapped on two lines in the real browser); the full sentence is the description of the info tip.
+    expect(within(row).getByTestId('notice-note')).toHaveTextContent('Reported, not verified live');
+    expect(within(within(row).getByTestId('notice-note')).getByText('Reported, not verified live')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'About this report' })).toHaveAccessibleDescription(NOTE);
     expect(within(row).getByRole('button', { name: 'Allow whoami' })).toBeInTheDocument();
   });
 

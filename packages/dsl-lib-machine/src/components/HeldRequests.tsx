@@ -45,6 +45,8 @@ export interface HeldRequestRow {
   fetchedAtMs?: number;
   /** Present: this row is a NOTICE another machine reported (not verified live); the text says by whom and when. Shown muted, the row has no "asked" text. */
   note?: string;
+  /** The one-line form of `note` for a table cell. */
+  noteShort?: string;
   /** The notice carries only the first part of the command. */
   commandTruncated?: boolean;
   /** The request waits for the renewal of an exhausted or expired entry (hold-for-approval.md, "Renewal"): the Allow replaces that entry. */

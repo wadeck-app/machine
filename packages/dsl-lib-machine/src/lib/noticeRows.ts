@@ -46,6 +46,14 @@ export function noticeNote(machineName: string, receivedAtSeconds: number): stri
   return `reported by ${machineName} at ${clock(receivedAtSeconds)}; not verified live: unlock the admin key on this page to confirm`;
 }
 
+/**
+ * The note of a table cell: ONE short line, the words of the held card ("Reported, not verified live."). No machine name (the section heading is that machine) and no
+ * time (First and Last say it). The full sentence (`noticeNote`) is reachable from an info tip next to it.
+ */
+export function noticeNoteShort(): string {
+  return 'Reported, not verified live';
+}
+
 const TRUNCATED_NEXT = 'The command is truncated: Allow is not offered for it. Unlock the admin key on this page to see the whole command.';
 const quote = (command: string): string => (/^[A-Za-z0-9_./:=@%+,-]+$/.test(command) ? command : `"${command.replace(/(["\\$`])/g, '\\$1')}"`);
 // A renewal replaces the entry (its text, --renew) with the limits it had; an expired entry cannot give its duration back, the owner writes it.
@@ -78,6 +86,7 @@ export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | 
     }
     seen.add(key);
     const note = noticeNote(n.machineName, n.receivedAt);
+    const noteShort = noticeNoteShort();
     const canAllow = input.allowAvailable && !n.commandTruncated;
     const machine = { uuid: n.machine, name: n.machineName };
     if (n.state === 'held') {
@@ -95,6 +104,7 @@ export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | 
         machine,
         canAllow,
         note,
+        noteShort,
         commandTruncated: n.commandTruncated,
         ...(n.renewal !== undefined ? { renewal: n.renewal } : {}),
         ...(n.ask !== undefined ? { ask: n.ask } : {}),
@@ -115,6 +125,7 @@ export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | 
       nextWhere: '',
       canAllow,
       note,
+      noteShort,
       commandTruncated: n.commandTruncated,
       // What Dismiss names (decision 100): the machine that reported it and the request id.
       notice: { machine: n.machine, id: n.id },

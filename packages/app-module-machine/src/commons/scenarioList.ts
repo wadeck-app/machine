@@ -5,6 +5,7 @@ import { machinesRoutes } from './machinesMock.js';
 import { requestsRoutes } from './machinesRequestsMock.js';
 import { requestsSeed, type RequestsSeedName } from './machinesRequestsSeeds.js';
 import { requestsLongSeed } from './machinesRequestsLongSeed.js';
+import { requestsNoticesSeed } from './machinesRequestsNoticesSeed.js';
 import { machinesSeed, type MachinesSeedName } from './machinesSeeds.js';
 import approvalCodesRecallable from './scenarioSeeds/approval-codes-recallable.json';
 import approveResultDelivered from './scenarioSeeds/approve-result-delivered.json';
@@ -274,6 +275,13 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     hint: `Unlock: this machine and thinkcentre each hold a request whose command is longer than 80 characters: see the Allow form of the card, the batch bar and the dialog with it. ${SIGN}`,
     pages: ['/requests'],
     create: () => ({ routes: requestsRoutes(requestsLongSeed(Date.now())) }),
+  },
+  {
+    id: 'requests-notices',
+    label: 'Requests: notices of another machine',
+    hint: `thinkcentre reported a held and a refused request: they are listed at once, without unlocking the key, with the note "Reported by thinkcentre, not verified live". Unlock to sign an Allow. ${SIGN}`,
+    pages: ['/requests'],
+    create: () => ({ routes: requestsRoutes(requestsNoticesSeed(Date.now())) }),
   },
   ...machines.map((s) => ({
     id: s.id,

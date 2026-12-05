@@ -45,6 +45,23 @@ export interface RequestsState {
   denyRefused: boolean;
   /** Request ids answered (allowed or denied) so far. */
   gone: string[];
+  /** What other machines reported (the notices of the page, same shape as the backend sends); none by default. */
+  notices?: NoticeSeed[];
+}
+
+/** A notice as the backend sends it (`NoticeData` of dsl-lib-machine). */
+export interface NoticeSeed {
+  id: string;
+  machine: string;
+  machineName: string;
+  peerText: string;
+  peer: string;
+  shell: string;
+  command: string;
+  commandTruncated: boolean;
+  state: 'held' | 'refused';
+  secondsLeft: number | null;
+  receivedAt: number;
 }
 
 export interface RequestsStep<T> {
@@ -105,7 +122,7 @@ export function listRequests(state: RequestsState, nowMs: number): RequestsStep<
       waiting,
       pending,
       pendingTotal: own.pendingTotal ?? pending.length,
-      notices: [],
+      notices: state.notices ?? [],
       expired: [],
       noticesError: '',
       history: [],

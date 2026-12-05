@@ -12,6 +12,7 @@
     "test:relay": "npm run test:relay --workspace machine-cli",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "violations": "violations check",
+    "check:layout": "node scripts/check-layout.mjs",
     "bundle": "npm run bundle --workspace machine-cli",
     "bundle:all": "npm run bundle --workspace machine-cli && npm run bundle:app-module --workspace machine-cli"
   },

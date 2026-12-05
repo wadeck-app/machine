@@ -1,0 +1,18 @@
+import { requestsSeed } from './machinesRequestsSeeds.js';
+import type { RequestsState } from './machinesRequestsState.js';
+
+// The scenario `requests-notices`: the `requests-two-peers` state plus two notices thinkcentre reported (one held, one refused), listed without unlocking the key.
+// Made-up data only. BROWSER-SAFE.
+
+const THINKCENTRE = '22222222-2222-4222-8222-222222222222';
+
+export function requestsNoticesSeed(startedAtMs: number): RequestsState {
+  const state = requestsSeed('requests-two-peers', startedAtMs);
+  const receivedAt = Math.floor(startedAtMs / 1000) - 600;
+  const base = { machine: THINKCENTRE, machineName: 'thinkcentre', peerText: 'mac-m2', peer: '33333333-3333-4333-8333-333333333333', shell: 'sh', commandTruncated: false, receivedAt };
+  state.notices = [
+    { ...base, id: 'notice-held-01', command: 'systemctl restart nginx', state: 'held', secondsLeft: 1200 },
+    { ...base, id: 'notice-refused-01', command: 'df -h /srv/data', state: 'refused', secondsLeft: null },
+  ];
+  return state;
+}

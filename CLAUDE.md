@@ -32,4 +32,6 @@ npm run violations  # violations check (global binary, not in CI: backlog of 219
 MACHINE_TEST_RELAY_MODULE=<poc-node>/tests/helpers/test-relay.mjs npm run test:relay   # init, onboarding, offboarding against the REAL relay (needs the poc-node checkout, `npm ci` done there; not part of `npm test`)
 ```
 
+`npm run check:layout -- <dev server url> [--with-real] [--shots <absolute dir>]` measures the wrapping of every table cell in a real browser (agent-browser, 1280 and 1024 px; jsdom cannot see layout). It needs a running dev server (`node_modules/.bin/app-core-cli dev packages/app-module-machine --port <free port> --ab-tests --scenarios`, restarted after every source change: it packages dist-module at start) and agent-browser; it is not part of `npm test`: run it before any change to a table or a dialog. `--with-real` adds Allowed and Activity, which have no scenario and show the real daemon data.
+
 `test:relay` fails loudly when the variable is unset or the file is missing. `MACHINE_RELAY_TRANSCRIPT=<dir>` also writes what every command printed (JSON per suite), the input of the UX audit.

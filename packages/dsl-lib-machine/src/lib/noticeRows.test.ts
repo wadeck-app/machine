@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeNotices, noticeNote, type NoticeData } from './noticeRows.js';
+import { mergeNotices, noticeNote, noticeNoteShort, type NoticeData } from './noticeRows.js';
 
 const SELF = '22222222-2222-4222-8222-222222222222';
 const LAPTOP = '33333333-3333-4333-8333-333333333333';
@@ -26,6 +26,24 @@ const merge = (notices: NoticeData[], over: Partial<Parameters<typeof mergeNotic
 describe('noticeNote', () => {
   it('names the machine that reported, the time, and how to confirm', () => {
     expect(noticeNote('laptop', RECEIVED)).toBe('reported by laptop at 14:02; not verified live: unlock the admin key on this page to confirm');
+  });
+});
+
+describe('noticeNoteShort', () => {
+  // The note of a table cell: ONE short line (a table cell is narrow); the full sentence stays in `note`, reachable from an info tip.
+  it('says it is reported and not verified, in one short line (at most 30 characters: a cell of a 1024 px page is about 250 px)', () => {
+    expect(noticeNoteShort()).toBe('Reported, not verified live');
+    expect(noticeNoteShort().length).toBeLessThanOrEqual(30);
+  });
+
+  it('holds no machine name, no time and no instruction: the section heading, First/Last and the full note say them', () => {
+    expect(noticeNoteShort()).not.toMatch(/[0-9]|unlock|laptop/i);
+  });
+
+  it('a notice row carries both: the short line for the cell and the full sentence', () => {
+    const { held, refused } = merge([notice(), notice({ id: 'bbbb2222-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null })]);
+    expect(held[0]).toMatchObject({ noteShort: 'Reported, not verified live', note: noticeNote('laptop', RECEIVED) });
+    expect(refused[0]?.rows[0]).toMatchObject({ noteShort: 'Reported, not verified live', note: noticeNote('laptop', RECEIVED) });
   });
 });
 

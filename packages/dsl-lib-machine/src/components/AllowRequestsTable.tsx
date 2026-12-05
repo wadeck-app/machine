@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ButtonAction, DataTable, HorizontalStack, Notice, type TableColumn, Text } from '@wadeck-app/dsl-ui';
+import { ButtonAction, DataTable, HorizontalStack, InfoTip, Notice, type TableColumn, Text } from '@wadeck-app/dsl-ui';
 import { deliveryNotice, noticeRecipientsText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
 import { MachineName } from './MachineName.js';
@@ -22,6 +22,8 @@ export type PendingRequestRow = {
   canAllow?: boolean;
   /** Present: this row is a NOTICE another machine reported (not verified live); the text says by whom and when. */
   note?: string;
+  /** The one-line form of `note` (a table cell is narrow): shown in the cell, the full `note` is the text of the info tip next to it. */
+  noteShort?: string;
   /** The notice carries only the first part of the command. */
   commandTruncated?: boolean;
   /** A notice row only (decision 100): what Dismiss names, the machine that reported it and the request id. Present: the row has a Dismiss button. */
@@ -117,10 +119,18 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
         <>
           {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
           {r.command}
-          {r.commandTruncated === true && <Notice variant="default" label="Truncated: only the first part of the command was reported." />}
+          {r.commandTruncated === true && (
+            <div>
+              <Text tone="muted" size="xs" text="Truncated: only the first part of the command was reported." />
+            </div>
+          )}
           {r.note !== undefined && (
             <div data-testid="notice-note">
-              <Notice variant="default" label={r.note} />
+              {/* One short muted line; the full sentence (how to confirm) is the text of the info tip, never lost. */}
+              <HorizontalStack gap="gap-1" align="items-center">
+                <Text tone="muted" size="xs" text={r.noteShort ?? r.note} />
+                {r.noteShort !== undefined && <InfoTip label="About this report" text={r.note} />}
+              </HorizontalStack>
             </div>
           )}
         </>
@@ -133,13 +143,14 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
       key: 'action',
       label: canAllow ? 'Action' : 'To allow it',
       render: (r) => (
-        <HorizontalStack gap="gap-2" align="items-center" wrap>
+        // A row of buttons never wraps: the column takes the width of both (stacked buttons in the real browser, scripts/check-layout.mjs).
+        <HorizontalStack gap="gap-2" align="items-center">
           {rowCanAllow(r) ? (
             <ButtonAction label="Allow" ariaLabel={`Allow ${r.command}`} size="xs" onClick={() => setSelected(r)} />
           ) : (
             <Text mono text={r.nextCommand} />
           )}
-          {r.notice !== undefined && <ButtonAction label="Dismiss" variant="secondary" size="sm" disabled={dismissing} onClick={() => dismiss(r, r.notice as NonNullable<PendingRequestRow['notice']>)} />}
+          {r.notice !== undefined && <ButtonAction label="Dismiss" variant="secondary" size="xs" disabled={dismissing} onClick={() => dismiss(r, r.notice as NonNullable<PendingRequestRow['notice']>)} />}
         </HorizontalStack>
       ),
     },

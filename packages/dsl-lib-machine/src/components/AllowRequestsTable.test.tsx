@@ -362,6 +362,14 @@ describe('a notice row whose command is already allowed (decision 100)', () => {
     Object.defineProperty(globalThis, '__APP_CORE_SHELL__', { value: { elevate, fetcher }, configurable: true, writable: true });
   });
 
+  it('Allow and Dismiss sit side by side in one row that never wraps (stacked buttons in the real browser)', () => {
+    render(<AllowRequestsTable rows={[NOTICE_ROW]} allow={ALLOW} />);
+    const allow = screen.getByRole('button', { name: 'Allow ls' });
+    const dismiss = screen.getByRole('button', { name: 'Dismiss' });
+    expect(allow.parentElement).toBe(dismiss.parentElement);
+    expect(allow.parentElement).not.toHaveClass('flex-wrap');
+  });
+
   it('removes the row at once (the same dismiss as the Dismiss button) and says the notice was removed, not that a refresh will catch up', async () => {
     answers.context = context({ current: allowedPolicy() });
     const onRefresh = vi.fn(async () => undefined);
