@@ -25,7 +25,7 @@ What THIS machine sent with `machine run` and what it received, in one list. The
 - A rotation another process already did (rename finds no file) is not an error.
 - A log that cannot be written never blocks the run: one `[warn] this run is NOT recorded in the run log <dir>: <cause>` names the folder and the fix.
 - The reader skips a damaged line (crash cut, edit, newer format) and counts it; `machine log` prints one `[warn]` with the count.
-- The audit log of the target does not rotate (a hash chain cannot); it is read from its end, a page at a time (see Reading).
+- The audit log of the target does not rotate TODAY; it is read from its end, a page at a time (see Reading). A chain CAN rotate with no re-hash: decision 129, `audit-rotation.md` (spec only, not built).
 
 ## Privacy
 
