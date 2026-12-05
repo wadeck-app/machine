@@ -99,6 +99,24 @@ describe('the holder of the unlocked admin key', () => {
     expect(key.lockCalls).toBe(1);
   });
 
+  it('extend(ms) pushes the lock time of the held key forward once, the next signature restarts the idle timeout from the choice; it does nothing when locked', () => {
+    const key = fakeKey();
+    adminKeyHolder.extend(5 * MIN);
+    expect(adminKeyHolder.snapshot().expiresAt).toBeNull();
+    adminKeyHolder.hold(key);
+    vi.advanceTimersByTime(2 * MIN);
+    adminKeyHolder.extend(5 * MIN);
+    expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 8 * MIN);
+    vi.advanceTimersByTime(7 * MIN);
+    expect(adminKeyHolder.current()).toBe(key);
+    vi.advanceTimersByTime(1 * MIN);
+    expect(adminKeyHolder.current()).toBeNull();
+    adminKeyHolder.hold(fakeKey());
+    adminKeyHolder.extend(5 * MIN);
+    adminKeyHolder.touch();
+    expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 5 * MIN);
+  });
+
   it('a key locked from outside is never handed out', () => {
     const key = fakeKey();
     adminKeyHolder.hold(key);

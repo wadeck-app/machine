@@ -169,8 +169,10 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
   it('the time is a role=status that does not announce every second; the lock itself is announced once', () => {
     render(<UnlockedKeyBar variant="chip" />, { wrapper: HeaderActionsHost });
     act(() => void adminKeyHolder.hold(fakeKey()));
-    const time = screen.getByRole('status');
+    // The chip also holds an empty polite region for the confirmation of a choice (UnlockedKeyChip.test.tsx).
+    const time = screen.getAllByRole('status').find((s) => s.getAttribute('aria-live') === 'off')!;
     expect(time).toHaveAttribute('aria-live', 'off');
+    expect(screen.getAllByRole('status').filter((s) => s.getAttribute('aria-live') === 'polite')).toHaveLength(1);
     expect(time).toHaveTextContent('Key unlocked 5:00');
     const tip = 'The admin key stays in this page only; it locks when the time runs out, on Lock, or on reload';
     expect(screen.getByTestId('unlocked-key-chip')).toHaveAttribute('title', tip);

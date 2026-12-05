@@ -8,8 +8,8 @@ import { adminKeyHolder, formatClock } from '../lib/adminKeyHolder.js';
 import { AdminKeyChip } from './AdminKeyChip.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 
-// The admin key chip in the breadcrumb row of the shell: next to the page name (never instead of it), at the right end, three variants of the
-// "keep unlocked for" choice (A/B test "keychip", dev only): a Save applies the choice, a change alone does not.
+// The admin key chip in the breadcrumb row of the shell: next to the page name (never instead of it), at the right end, five variants of the
+// "keep unlocked for" choice (A/B test "keychip", dev only): a choice applies at once.
 
 const MIN = 60_000;
 const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
@@ -41,7 +41,7 @@ function Shell({ children, abEnabled = true }: { children: React.ReactNode; abEn
   );
 }
 
-const chooseVariant = (v: 'A' | 'B' | 'C') => window.localStorage.setItem('ab.keychip', v);
+const chooseVariant = (v: string) => window.localStorage.setItem('ab.keychip', v);
 const unlock = () => act(() => void adminKeyHolder.hold(fakeKey()));
 const clockIn = (ms: number) => formatClock(Date.now() + ms);
 
@@ -109,218 +109,282 @@ describe('the chip next to the page name in the breadcrumb row', () => {
   });
 });
 
-describe('variant A (default): chevron button next to the badge opens a popup with a Save', () => {
-  it('is the variant used when nothing was chosen, and the badge has no select any more', () => {
+// The five proposals of the popup (A/B test "keychip", dev only). All of them: the same trigger, a choice applies at once (no Save, no Cancel), Escape closes
+// and gives the focus back, a polite live region says what was applied, "Ask every time" says before the click that it locks now.
+type Variant = 'A' | 'B' | 'C' | 'D' | 'E';
+const VARIANTS: Variant[] = ['A', 'B', 'C', 'D', 'E'];
+const TRIGGER = 'Change how long the key stays unlocked';
+const ASK = 'Ask every time (locks now)';
+
+const openPopup = () => fireEvent.click(screen.getByRole('button', { name: TRIGGER }));
+const popup = () => screen.getByRole(screen.queryByRole('menu') ? 'menu' : 'dialog');
+const openCollapsible = () => {
+  const toggle = screen.queryByRole('button', { name: 'Auto-lock settings' });
+  if (toggle && toggle.getAttribute('aria-expanded') === 'false') {
+    fireEvent.click(toggle);
+  }
+};
+const live = () => screen.getAllByRole('status').map((s) => s.textContent);
+
+// How each variant chooses a duration (`1`, `5`, `15`, `30`, `60`, `ask`), starting from the held 5 min.
+const LABELS: Record<string, string> = { '1': '1 min', '5': '5 min', '15': '15 min', '30': '30 min', '60': '1 h' };
+const STEPS = ['1', '5', '15', '30', '60'];
+function choose(v: Variant, value: string) {
+  if (v === 'A') {
+    fireEvent.click(screen.getByRole('menuitem', { name: value === 'ask' ? ASK : LABELS[value]! }));
+  } else if (v === 'B') {
+    fireEvent.click(within(popup()).getByRole('button', { name: value === 'ask' ? ASK : LABELS[value]! }));
+  } else if (v === 'C' || v === 'D') {
+    if (v === 'D') {
+      openCollapsible();
+    }
+    fireEvent.change(within(popup()).getByLabelText('Auto-lock after'), { target: { value } });
+  } else if (value === 'ask') {
+    fireEvent.click(within(popup()).getByRole('switch'));
+  } else {
+    const thumb = within(popup()).getByRole('slider');
+    const steps = STEPS.indexOf(value) - STEPS.indexOf('5');
+    for (let i = 0; i < Math.abs(steps); i++) {
+      fireEvent.keyDown(thumb, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
+    }
+  }
+}
+function lockNow(v: Variant) {
+  fireEvent.click(v === 'A' ? screen.getByRole('menuitem', { name: 'Lock now' }) : within(popup()).getByRole('button', { name: 'Lock now' }));
+}
+
+describe.each(VARIANTS)('variant %s: what the five proposals share', (v) => {
+  beforeEach(() => chooseVariant(v));
+
+  it('opens from the chevron next to the badge (the same trigger everywhere) and has no Save or Cancel', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Key unlocked 5:00');
-    expect(screen.queryByLabelText('Keep unlocked for')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Change how long the key stays unlocked' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: TRIGGER })).toHaveAttribute('aria-expanded', 'false');
+    openPopup();
+    expect(screen.getByRole('button', { name: TRIGGER })).toHaveAttribute('aria-expanded', 'true');
+    expect(popup()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
-  it('opens "Keep the key unlocked": the choices, the lock time of the choice, Cancel, Save disabled while nothing changed', () => {
+  it('a choice applies at once through the holder and the chip follows, with a polite live confirmation', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
-    fireEvent.click(screen.getByRole('button', { name: 'Change how long the key stays unlocked' }));
-    const dialog = screen.getByRole('dialog', { name: 'Keep the key unlocked' });
-    // The popover is named by its ariaLabel (dsl-ui 444), not only by the heading inside.
-    expect(within(dialog).getByRole('heading', { name: 'Keep the key unlocked' })).toBeInTheDocument();
-    expect(within(dialog).getAllByRole('radio').map((r) => r.getAttribute('aria-label') ?? r.closest('label')?.textContent)).toEqual(['1 min', '5 min', '15 min', '30 min', '1 h', 'Ask every time']);
-    expect(within(dialog).getByRole('radio', { name: '5 min' })).toBeChecked();
-    expect(within(dialog).getByText(`Locks at ${clockIn(5 * MIN)}`)).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    openPopup();
+    choose(v, '15');
+    expect(adminKeyHolder.keepChoice()).toBe('15');
+    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Key unlocked 15:00');
+    expect(live()).toContain('Locks 15 min after your last signature.');
+    expect(screen.getAllByRole('status').find((s) => s.textContent === 'Locks 15 min after your last signature.')).toHaveAttribute('aria-live', 'polite');
   });
 
-  it('a change alone does nothing: the lock time follows the draft, the holder keeps its choice until Save', () => {
+  it('"Ask every time" says before the click that it locks the key now, and locks it', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
-    fireEvent.click(screen.getByRole('button', { name: 'Change how long the key stays unlocked' }));
-    const dialog = screen.getByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('radio', { name: '1 h' }));
-    expect(within(dialog).getByText(`Locks at ${clockIn(60 * MIN)}`)).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled();
-    expect(adminKeyHolder.keepChoice()).toBe('5');
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Key unlocked 5:00');
-  });
-
-  it('Save applies the choice from now, closes the popup and gives the focus back to the trigger', () => {
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    advance(3 * MIN);
-    const trigger = screen.getByRole('button', { name: 'Change how long the key stays unlocked' });
-    trigger.focus();
-    fireEvent.click(trigger);
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: '1 h' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
-    expect(adminKeyHolder.keepChoice()).toBe('60');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Key unlocked 60:00');
-    advance(50);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change how long the key stays unlocked' }));
-  });
-
-  it('Cancel drops the draft: nothing changes, the next opening starts from the held choice', () => {
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Change how long the key stays unlocked' }));
-    open();
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: '15 min' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(adminKeyHolder.keepChoice()).toBe('5');
-    open();
-    expect(within(screen.getByRole('dialog')).getByRole('radio', { name: '5 min' })).toBeChecked();
-  });
-
-  it('Escape cancels like Cancel and the focus returns to the trigger', () => {
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    const trigger = screen.getByRole('button', { name: 'Change how long the key stays unlocked' });
-    trigger.focus();
-    fireEvent.click(trigger);
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: '15 min' }));
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(adminKeyHolder.keepChoice()).toBe('5');
-    advance(50);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change how long the key stays unlocked' }));
-  });
-
-  it('"Ask every time" says that Save locks the key now, and Save does lock it', () => {
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    fireEvent.click(screen.getByRole('button', { name: 'Change how long the key stays unlocked' }));
-    const dialog = screen.getByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'Ask every time' }));
-    expect(within(dialog).getByText('Saving locks the key now: the passphrase is asked for every signature.')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    openPopup();
+    if (v === 'D') {
+      openCollapsible();
+    }
+    const told = v === 'E' ? /Turning it off locks the key now/ : v === 'B' ? /Every time locks now/ : /locks now/;
+    expect(within(popup()).queryAllByText(told).length + within(popup()).queryAllByRole(v === 'A' ? 'menuitem' : 'option', { name: told }).length).toBeGreaterThan(0);
+    choose(v, 'ask');
     expect(adminKeyHolder.current()).toBeNull();
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
   });
 
-  it('"Lock now" in the popup and the Lock icon (one click) both lock the key', () => {
+  it('Lock now is one click, and so is the Lock icon', () => {
     render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    openPopup();
+    lockNow(v);
+    expect(adminKeyHolder.current()).toBeNull();
+    expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
     unlock();
     fireEvent.click(screen.getByRole('button', { name: 'Lock' }));
     expect(adminKeyHolder.current()).toBeNull();
-    unlock();
-    fireEvent.click(screen.getByRole('button', { name: 'Change how long the key stays unlocked' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Lock now' }));
-    expect(adminKeyHolder.current()).toBeNull();
-    expect(screen.queryByRole('dialog')).toBeNull();
   });
-});
 
-describe('variant B: the chip is one button that opens a small dialog', () => {
-  it('the badge text is the button; the dialog has the same content and Save at the bottom right', () => {
-    chooseVariant('B');
+  it('Escape closes the popup, changes nothing, and the focus returns to the trigger', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
-    expect(screen.queryByRole('button', { name: 'Change how long the key stays unlocked' })).toBeNull();
-    const trigger = screen.getByRole('button', { name: /^Key unlocked 5:00$/ });
+    const trigger = screen.getByRole('button', { name: TRIGGER });
     trigger.focus();
     fireEvent.click(trigger);
-    const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveAttribute('aria-modal', 'true');
-    expect(within(dialog).getByRole('radio', { name: '5 min' })).toBeChecked();
-    expect(within(dialog).getByText(`Locks at ${clockIn(5 * MIN)}`)).toBeInTheDocument();
-    const save = within(dialog).getByRole('button', { name: 'Save' });
-    expect(save).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole('radio', { name: '1 h' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
-    expect(adminKeyHolder.keepChoice()).toBe('60');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Key unlocked 60:00');
-    advance(50);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Key unlocked 60:00$/ }));
-  });
-
-  it('Escape and Cancel change nothing; the Lock icon stays one click', () => {
-    chooseVariant('B');
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    fireEvent.click(screen.getByRole('button', { name: /^Key unlocked/ }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: '15 min' }));
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(adminKeyHolder.keepChoice()).toBe('5');
-    fireEvent.click(screen.getByRole('button', { name: /^Key unlocked/ }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Lock' }));
-    expect(adminKeyHolder.current()).toBeNull();
-  });
-});
-
-describe('variant C: a settings icon opens a popup with a select and a Save', () => {
-  it('shows the sentence of the choice, a change alone does nothing, Save restarts the countdown', () => {
-    chooseVariant('C');
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    advance(3 * MIN);
-    const trigger = screen.getByRole('button', { name: 'Key unlocked settings' });
-    trigger.focus();
-    fireEvent.click(trigger);
-    const dialog = screen.getByRole('dialog', { name: 'Keep the key unlocked' });
-    expect(within(dialog).getByText('The key locks 5 min after your last signature.')).toBeInTheDocument();
-    const select = within(dialog).getByLabelText('Keep unlocked for') as HTMLSelectElement;
-    expect(select.value).toBe('5');
-    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
-    fireEvent.change(select, { target: { value: '60' } });
-    expect(within(dialog).getByText('The key locks 1 h after your last signature.')).toBeInTheDocument();
-    expect(adminKeyHolder.keepChoice()).toBe('5');
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Key unlocked 2:00');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(adminKeyHolder.keepChoice()).toBe('60');
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Key unlocked 60:00');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    advance(50);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Key unlocked settings' }));
-  });
-
-  it('Escape cancels, and the Lock icon stays one click', () => {
-    chooseVariant('C');
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    fireEvent.click(screen.getByRole('button', { name: 'Key unlocked settings' }));
-    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Keep unlocked for'), { target: { value: '15' } });
+    expect(popup()).toBeInTheDocument();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(adminKeyHolder.keepChoice()).toBe('5');
-    fireEvent.click(screen.getByRole('button', { name: 'Lock' }));
-    expect(adminKeyHolder.current()).toBeNull();
+    advance(50);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: TRIGGER }));
+  });
+
+  it('is at most w-72 wide', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    openPopup();
+    const panel = (screen.queryByTestId('context-menu-content') ?? screen.getByRole('dialog')) as HTMLElement;
+    expect(panel.className).toMatch(/w-72|min-w-\[10rem\]/);
+  });
+});
+
+describe('variant A: quick menu', () => {
+  beforeEach(() => chooseVariant('A'));
+
+  it('lists "Unlocked until", Extend, the durations with a check on the current one, Ask every time, then Lock now in danger tone', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    openPopup();
+    const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual([`Unlocked until ${clockIn(5 * MIN)}`, 'Extend by 5 min', '1 min', '5 min', '15 min', '30 min', '1 h', ASK, 'Lock now']);
+    expect(items[0]).toBeDisabled();
+    expect(items[8]).toHaveAttribute('data-danger', 'true');
+    expect(items[3]!.querySelector('svg')).not.toHaveClass('invisible');
+    expect(items[4]!.querySelector('svg')).toHaveClass('invisible');
+  });
+
+  it('Extend by 5 min pushes the lock time once, closes the menu and says so', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    openPopup();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Extend by 5 min' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 10 * MIN);
+    expect(adminKeyHolder.keepChoice()).toBe('5');
+    expect(live().join('|')).toContain(`Extended by 5 min: locks at ${clockIn(10 * MIN)} unless you sign.`);
+  });
+
+  it('a choice closes the menu', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    openPopup();
+    choose('A', '30');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});
+
+describe('variant B: segmented control and countdown', () => {
+  beforeEach(() => chooseVariant('B'));
+
+  it('shows the time left, one pressed toggle per choice and one muted line', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    advance(60_000);
+    openPopup();
+    const dialog = screen.getByRole('dialog', { name: 'Keep the key unlocked' });
+    expect(within(dialog).getByRole('progressbar')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('4:00');
+    const toggles = within(dialog).getAllByRole('button').filter((b) => b.hasAttribute('aria-pressed'));
+    expect(toggles.map((b) => b.textContent)).toEqual(['1m', '5m', '15m', '30m', '1h', 'Every time']);
+    expect(toggles.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false', 'false', 'false', 'false']);
+    expect(within(dialog).getByText(`Locks at ${clockIn(4 * MIN)} unless you sign. Every time locks now.`)).toBeInTheDocument();
+  });
+
+  it('the muted line follows a choice at once', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    openPopup();
+    choose('B', '60');
+    expect(within(screen.getByRole('dialog')).getByText(`Locks at ${clockIn(60 * MIN)} unless you sign. Every time locks now.`)).toBeInTheDocument();
+  });
+});
+
+describe('variant C: one select', () => {
+  beforeEach(() => chooseVariant('C'));
+
+  it('has a label "Auto-lock after", one select applied on change and the sentence of the choice', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    openPopup();
+    const dialog = screen.getByRole('dialog', { name: 'Keep the key unlocked' });
+    const select = within(dialog).getByLabelText('Auto-lock after') as HTMLSelectElement;
+    expect(select.value).toBe('5');
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['1 min', '5 min', '15 min', '30 min', '1 h', ASK]);
+    expect(within(dialog).getByText('Locks 5 min after your last signature.')).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: '60' } });
+    expect(within(dialog).getByText('Locks 1 h after your last signature.')).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('combobox')).toHaveLength(1);
+  });
+});
+
+describe('variant D: sudo mode card', () => {
+  beforeEach(() => chooseVariant('D'));
+
+  it('shows the success notice, Extend, and the settings folded', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    openPopup();
+    const dialog = screen.getByRole('dialog', { name: 'Keep the key unlocked' });
+    expect(within(dialog).getByText(`Unlocked until ${clockIn(5 * MIN)}`)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Extend by 5 min' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Auto-lock settings' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(dialog).queryByLabelText('Auto-lock after')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Auto-lock settings' }));
+    expect(within(dialog).getByLabelText('Auto-lock after')).toBeInTheDocument();
+  });
+
+  it('Extend by 5 min pushes the lock time once and the notice follows', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    openPopup();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Extend by 5 min' }));
+    expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 10 * MIN);
+    expect(within(screen.getByRole('dialog')).getByText(`Unlocked until ${clockIn(10 * MIN)}`)).toBeInTheDocument();
+  });
+});
+
+describe('variant E: switch and steps', () => {
+  beforeEach(() => chooseVariant('E'));
+
+  it('has the switch on, the stepped slider with its value, and says what turning off does', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    openPopup();
+    const dialog = screen.getByRole('dialog', { name: 'Keep the key unlocked' });
+    expect(within(dialog).getByRole('switch', { name: 'Keep the key unlocked between signatures' })).toBeChecked();
+    const slider = within(dialog).getByRole('slider');
+    expect(slider).toHaveAttribute('aria-valuemin', '0');
+    expect(slider).toHaveAttribute('aria-valuemax', '4');
+    expect(slider).toHaveAttribute('aria-valuenow', '1');
+    expect(within(dialog).getByText('Locks 5 min after your last signature.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Turning it off locks the key now and asks the passphrase for every signature.')).toBeInTheDocument();
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(adminKeyHolder.keepChoice()).toBe('15');
+    expect(within(dialog).getByText('Locks 15 min after your last signature.')).toBeInTheDocument();
   });
 });
 
 describe('the A/B test is the dev dock of the host, never active elsewhere', () => {
-  it('registers one row "Key chip" in the dock of the host, with the three variants and A first', () => {
+  it('registers one row "Key chip" in the dock of the host, with the five variants', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     const row = screen.getByRole('group', { name: 'Key chip' });
-    expect(within(row).getAllByRole('button').map((b) => b.textContent?.charAt(0))).toEqual(['A', 'B', 'C']);
+    expect(within(row).getAllByRole('button').map((b) => b.textContent?.charAt(0))).toEqual(['A', 'B', 'C', 'D', 'E']);
     expect(within(row).getAllByRole('button')[0]).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('switching in the dock changes the chip and is kept (localStorage ab.keychip)', () => {
+  it('switching in the dock changes the popup and is kept (localStorage ab.keychip)', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
-    fireEvent.click(within(screen.getByRole('group', { name: 'Key chip' })).getAllByRole('button')[2]!);
-    expect(window.localStorage.getItem('ab.keychip')).toBe('C');
-    expect(screen.getByRole('button', { name: 'Key unlocked settings' })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Key chip' })).getAllByRole('button')[4]!);
+    expect(window.localStorage.getItem('ab.keychip')).toBe('E');
+    openPopup();
+    expect(within(screen.getByRole('dialog')).getByRole('switch')).toBeInTheDocument();
   });
 
-  it('where the host did not enable experiments a stored choice is ignored: variant A, no dock', () => {
-    chooseVariant('C');
+  it('where the host did not enable experiments a stored choice is ignored: the reference variant (A), no dock', () => {
+    chooseVariant('E');
     render(<Shell abEnabled={false}><AdminKeyChip /></Shell>);
     unlock();
-    expect(screen.getByRole('button', { name: 'Change how long the key stays unlocked' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Key unlocked settings' })).toBeNull();
+    openPopup();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
     expect(screen.queryByTestId('ab-dock')).toBeNull();
   });
 
-  it('without any A/B host (a test, a plain app) the chip is variant A and does not throw', () => {
-    chooseVariant('B');
+  it('without any A/B host (a test, a plain app) the chip is the reference variant and does not throw', () => {
+    chooseVariant('E');
     render(
       <HeaderActionsProvider>
         <HeaderActionsSlot />
@@ -328,7 +392,8 @@ describe('the A/B test is the dev dock of the host, never active elsewhere', () 
       </HeaderActionsProvider>,
     );
     unlock();
-    expect(screen.getByRole('button', { name: 'Change how long the key stays unlocked' })).toBeInTheDocument();
+    openPopup();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
   });
 });
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ButtonAction, HeaderActions, HorizontalStack, Notice, useAbExperiments, useAbTest, useRegisterAbTests } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder, formatCountdown, type KeepChoice } from '../lib/adminKeyHolder.js';
-import { KeyChipA, KeyChipB, KeyChipC, type KeyChipVariant } from './KeyChipVariants.js';
+import { KeyChipA, KeyChipB, KeyChipC, KeyChipD, KeyChipE, type KeyChipVariant } from './KeyChipVariants.js';
 // The indicator exists once per page: while a pill is mounted, a bar (the dialogs and inline prompts) only says that no passphrase is needed.
 // The chips mounted in the page, in mount order: only the first one is drawn (a page that writes two shows one).
 const pills: symbol[] = [];
@@ -95,10 +95,14 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
 }
 
 const KEEP_CHIP_OPTIONS = {
-  A: { label: 'A: chevron', hint: 'Badge, a chevron button that opens a popover (choices, lock time, Cancel and Save), Lock icon.' },
-  B: { label: 'B: chip button', hint: 'The chip itself is the button: it opens a small dialog with the same content and Save at the bottom right.' },
-  C: { label: 'C: settings icon', hint: 'Badge, a settings icon that opens a popover with a select and the sentence of the choice, Save.' },
+  A: { label: 'A: quick menu', hint: 'A menu: Unlocked until, Extend by 5 min, the durations with a check, Ask every time, Lock now. One click applies and closes.' },
+  B: { label: 'B: segmented', hint: 'Time left bar, one toggle per duration (1m 5m 15m 30m 1h Every time), one muted line, Lock now.' },
+  C: { label: 'C: one select', hint: 'Auto-lock after: one select applied on change, one muted line, a Lock now link. The smallest.' },
+  D: { label: 'D: sudo card', hint: 'Notice Unlocked until, Extend by 5 min, Lock now, and the select folded under Auto-lock settings.' },
+  E: { label: 'E: switch + steps', hint: 'A switch for holding the key between signatures, a stepped slider of durations, Lock now.' },
 } as const;
+
+const CHIP_OF = { A: KeyChipA, B: KeyChipB, C: KeyChipC, D: KeyChipD, E: KeyChipE } as const;
 
 // The variants are an A/B test of the dock of the host (dev only, `dev --ab-tests`): the host does not run experiments in production, and the chip is then
 // the reference variant A whatever a browser stored.
@@ -119,7 +123,7 @@ function KeyChip({ expiresAt, now, keep, drawn }: { expiresAt: number; now: numb
     <HeaderActions>
       {/* Pushed to the end of the row of the shell, never squeezed by a long page subtitle. */}
       <div data-testid="unlocked-key-chip" title={PILL_TIP} className="ml-auto shrink-0">
-        {variant === 'B' ? <KeyChipB {...props} /> : variant === 'C' ? <KeyChipC {...props} /> : <KeyChipA {...props} />}
+        {React.createElement(CHIP_OF[variant], props)}
       </div>
     </HeaderActions>
   );

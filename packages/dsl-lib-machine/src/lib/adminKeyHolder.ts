@@ -127,6 +127,17 @@ export const adminKeyHolder = {
     }
   },
 
+  /** Pushes the lock time of the held key forward by `ms`, once (the "Extend" action of the key chip): the next `touch()` restarts the idle timeout from the choice. Nothing while locked. */
+  extend(ms: number): void {
+    if (held === null || expiresAt === null) {
+      return;
+    }
+    clearTimer();
+    expiresAt += ms;
+    timer = setTimeout(() => adminKeyHolder.lock(), expiresAt - Date.now());
+    publish();
+  },
+
   /** Wipes and locks the key (the Lock now button, the idle timeout, pagehide). */
   lock(): void {
     lockEpoch++;
