@@ -129,11 +129,17 @@ export const adminKeyHolder = {
 
   /** Pushes the lock time of the held key forward by `ms`, once (the "Extend" action of the key chip): the next `touch()` restarts the idle timeout from the choice. Nothing while locked. */
   extend(ms: number): void {
+    // A bad duration is a bug of the caller: loud, and the key stays as it was (never silently kept longer or locked).
+    if (!Number.isFinite(ms) || ms <= 0) {
+      throw new Error(`extend(ms): the duration must be a positive finite number of milliseconds, got ${String(ms)}`);
+    }
     if (held === null || expiresAt === null) {
       return;
     }
     clearTimer();
-    expiresAt += ms;
+    // Never more than the longest choice of the chip from now: the extension cannot turn a one-hour key into an open-ended one.
+    const longest = Math.max(...KEEP_CHOICES.map((c) => c.ms ?? 0));
+    expiresAt = Math.min(expiresAt + ms, Date.now() + longest);
     timer = setTimeout(() => adminKeyHolder.lock(), expiresAt - Date.now());
     publish();
   },

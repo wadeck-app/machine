@@ -117,6 +117,17 @@ describe('the holder of the unlocked admin key', () => {
     expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 5 * MIN);
   });
 
+  it('extend(ms) refuses a duration that is not a positive finite number (loud, the key stays as it was) and never keeps the key more than the longest choice (1 h) from now', () => {
+    adminKeyHolder.hold(fakeKey());
+    const before = adminKeyHolder.snapshot().expiresAt;
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => adminKeyHolder.extend(bad)).toThrow(/positive/);
+    }
+    expect(adminKeyHolder.snapshot().expiresAt).toBe(before);
+    adminKeyHolder.extend(10 * 60 * MIN);
+    expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 60 * MIN);
+  });
+
   it('a key locked from outside is never handed out', () => {
     const key = fakeKey();
     adminKeyHolder.hold(key);
