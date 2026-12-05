@@ -46,8 +46,8 @@ export interface ScenarioDef {
  */
 export const SCENARIO_PASSPHRASE = 'scenario-passphrase-2026';
 
-// What every scenario where something can be signed says: the signature is real (a throwaway key, signed registrations), so the dialog goes up to the result view.
-const SIGN = `Scenario key: passphrase ${SCENARIO_PASSPHRASE}, trusted by nothing. Type it in the dialog to reach the result view; any other passphrase shows the "wrong passphrase" message.`;
+// What every scenario where something can be signed says: the signature is real (a throwaway key, signed registrations), so the flow goes up to the result view.
+const SIGN = `Scenario key: passphrase ${SCENARIO_PASSPHRASE}, trusted by nothing. Type it in the passphrase field to reach the result view; any other passphrase shows the "wrong passphrase" message.`;
 
 interface CandidaciesScenario {
   id: string;
@@ -64,13 +64,13 @@ const candidacies: CandidaciesScenario[] = [
   {
     id: 'several-pending',
     label: 'Several candidacies pending',
-    hint: `Two rows, the timeline follows the oldest; thinkcentre reuses a uuid bound to a revoked token (warning in the dialog). ${SIGN}`,
+    hint: `Two rows, the timeline follows the oldest; thinkcentre reuses a uuid bound to a revoked token (warning in the approval panel under the table). ${SIGN}`,
     seed: severalPending as CandidaciesState,
   },
   {
     id: 'pending-revoked-earlier',
     label: 'Candidate revoked earlier',
-    hint: `mac-m2 was revoked at serial 3: the dialog warns REVOKED and prints no code to compare. ${SIGN}`,
+    hint: `mac-m2 was revoked at serial 3: the approval panel warns REVOKED and prints no code to compare. ${SIGN}`,
     seed: pendingRevokedEarlier as CandidaciesState,
   },
   {
@@ -120,7 +120,7 @@ const candidacies: CandidaciesScenario[] = [
   {
     id: 'approve-slow-sign',
     label: 'Approval: slow signature and delivery',
-    hint: `As the delivered result, but the approval and the delivery answer after 10 seconds each: look at the "Signing" and "Sending the documents" lines of the dialog. ${SIGN}`,
+    hint: `As the delivered result, but the approval and the delivery answer after 10 seconds each: look at the "Signing" and "Sending the documents" lines of the approval panel under the table. ${SIGN}`,
     seed: approveResultDelivered as CandidaciesState,
     writeDelayMs: 10_000,
   },
@@ -189,7 +189,7 @@ const machines: MachinesScenario[] = [
   {
     id: 'rename-self-delivered',
     label: 'Rename this machine: delivered',
-    hint: `Rename midgard2 (this machine, the first row): the dialog says its new registration lasts 365 days and replaces the one every peer holds; thinkcentre and mac-m2 take the document directly. Try a refused name first: thinkcentre (taken), think-centre (lookalike), work (network alias of thinkcentre). ${SIGN}`,
+    hint: `Rename midgard2 (this machine, the first row): the dialog says its new registration has no expiry and replaces the one every peer holds; thinkcentre and mac-m2 take the document directly. Try a refused name first: thinkcentre (taken), think-centre (lookalike), work (network alias of thinkcentre). ${SIGN}`,
   },
   {
     id: 'alias-set',

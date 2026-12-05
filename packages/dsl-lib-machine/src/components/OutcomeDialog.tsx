@@ -7,6 +7,9 @@ import { MONO_STYLE } from '../lib/styleTokens.js';
 // outcome, ONE sentence says what happened (coloured only when something needs attention), a plain list names ONLY the machines that need attention, and the footer is
 // [Close] and, when the page can send the documents again, the primary [Retry delivery]. The raw report is behind "Details", only when the list has a line (it holds
 // the causes). Nothing is signed here: no passphrase.
+//
+// `OutcomeView` is the same content and buttons with the frame left to the caller: the Dialog here, a panel of the page for the Approve of the Candidacies page (no overlay
+// over a page that has a timeline).
 
 export interface OutcomeDialogProps {
   /** The outcome in the title ("laptop revoked"). Plain text. */
@@ -31,7 +34,35 @@ export interface OutcomeDialogProps {
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function OutcomeDialog({ title, outcome, text, retryCommand, commandNote, onRetry, onClose, children }: OutcomeDialogProps) {
+export interface OutcomeViewProps extends Omit<OutcomeDialogProps, 'title'> {
+  /** Puts the content and the buttons in their frame (a Dialog, a panel). */
+  frame: (content: React.ReactNode, actions: React.ReactNode) => React.ReactNode;
+}
+
+export function OutcomeDialog({ title, ...rest }: OutcomeDialogProps) {
+  return (
+    <OutcomeView
+      {...rest}
+      frame={(content, actions) => (
+        <Dialog
+          open
+          title={title}
+          size="lg"
+          actions={actions}
+          onOpenChange={(open) => {
+            if (!open) {
+              rest.onClose();
+            }
+          }}
+        >
+          {content}
+        </Dialog>
+      )}
+    />
+  );
+}
+
+export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry, onClose, children, frame }: OutcomeViewProps) {
   const [retrying, setRetrying] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | undefined>(undefined);
@@ -79,18 +110,7 @@ export function OutcomeDialog({ title, outcome, text, retryCommand, commandNote,
     </>
   );
 
-  return (
-    <Dialog
-      open
-      title={title}
-      size="lg"
-      actions={actions}
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-    >
+  return <>{frame(
       <VerticalStack gap="gap-3">
         {outcome.tone === 'plain' ? <Text text={outcome.sentence} /> : <Notice variant={outcome.tone} label={outcome.sentence} />}
         {outcome.attention.length > 0 && (
@@ -129,7 +149,7 @@ export function OutcomeDialog({ title, outcome, text, retryCommand, commandNote,
             </VerticalStack>
           </Collapsible>
         )}
-      </VerticalStack>
-    </Dialog>
-  );
+      </VerticalStack>,
+    actions,
+  )}</>;
 }

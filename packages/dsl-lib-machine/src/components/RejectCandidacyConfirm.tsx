@@ -1,0 +1,42 @@
+import React, { useEffect, useRef } from 'react';
+import { ButtonAction, Card, HorizontalStack, Text } from '@wadeck-app/dsl-ui';
+
+// The confirmation of a rejection, INLINE on the Candidacies page (a modal over the page hid the timeline): a named region under the table that NAMES the machine
+// ("Reject mac-m2?"), with the consequence, Cancel and a Reject button. It replaces the generic "Please confirm" of the page action, whose text cannot say which machine it is
+// about. A rejection only restricts (hard rule 4): no signature, no passphrase. Nothing blocks the page while it is open.
+
+export interface RejectCandidacyConfirmProps {
+  /** The name the candidate chose for itself. */
+  name: string;
+  /** The person confirmed: the page action runs. */
+  onConfirm: () => void;
+  /** Cancel. */
+  onCancel: () => void;
+}
+
+export function RejectCandidacyConfirm({ name, onConfirm, onCancel }: RejectCandidacyConfirmProps) {
+  const region = useRef<HTMLElement>(null);
+// The focus goes to the region itself (its name is read, maybe far below the row): Enter without thinking never rejects, the person reaches Cancel or Reject by Tab.
+  useEffect(() => {
+    region.current?.focus();
+  }, []);
+  const title = `Reject ${name}?`;
+  return (
+    <section ref={region} tabIndex={-1} aria-label={title} className="focus:outline-none">
+      <Card
+        padding="md"
+        header={<h3 className="m-0 text-sm font-medium text-content">{title}</h3>}
+        footer={
+          <HorizontalStack gap="gap-2" justify="justify-end">
+            <ButtonAction label="Cancel" variant="secondary" onClick={onCancel} />
+            <ButtonAction label="Reject" variant="danger" onClick={onConfirm} />
+          </HorizontalStack>
+        }
+      >
+        <p className="m-0 mb-4 break-words text-sm">
+          <Text inlineCode text={`${name} is refused and must post a new candidacy to ask again (\`machine join --resume\` on it).`} />
+        </p>
+      </Card>
+    </section>
+  );
+}

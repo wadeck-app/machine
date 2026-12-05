@@ -2,7 +2,8 @@ import type { TimelineStep } from '@wadeck-app/dsl-ui';
 
 // What the page itself proves while it approves a candidacy, laid over the steps the module computed from the relay data (candidacyTimeline.ts). A step is
 // marked only on a proof this page holds: the passphrase was used for the signature, the relay answered 2xx to the approval, the daemon's delivery report, the
-// person's own answer on the codes. Never on a guess: a delivery that failed stays current with the exact command, codes that differ are not done.
+// delivery report. The security code is compared on the CANDIDATE machine (`machine join` asks there and pins the admin key only after the person's own yes): this page cannot
+// prove it, so that step is never done here, it waits on that machine. Never on a guess: a delivery that failed stays current with the exact command.
 
 export interface ApprovalProgress {
   candidate: { name: string; uuid: string };
@@ -18,8 +19,6 @@ export interface ApprovalProgress {
   waiting?: number;
   /** The candidate was enrolled before (revoked here earlier): its admin key is already pinned, it prints no security code and there is nothing to compare. */
   noCode?: boolean;
-  /** What the person answered about the two security codes. Absent: not answered yet. */
-  codes?: 'match' | 'differ';
 }
 
 const DONE: Record<string, true> = { received: true, checked: true };
@@ -50,21 +49,11 @@ export function overlayApproval(steps: TimelineStep[], progress: ApprovalProgres
           ? { ...step, status: 'current', description: 'No other machine to compare with: this machine enrolls itself, run `machine join --resume` here.' }
           : { ...step, status: 'todo' };
       }
-      if (progress.codes === 'differ') {
-        return { ...step, status: 'current', description: `The codes differ: run \`machine admin revoke ${progress.candidate.name}\`.` };
-      }
-      if (progress.delivery === undefined) {
+      if (!delivered) {
         return { ...step, status: 'todo' };
       }
-      if (!delivered) {
-        return progress.codes === 'match'
-          ? { ...step, status: 'current', description: 'The codes match. Done once every machine has its documents.' }
-          : { ...step, status: 'todo' };
-      }
-      if (progress.codes === 'match') {
-        return { ...step, status: 'done' };
-      }
-      return { ...step, status: 'current', description: 'Compare the code with the candidate screen.' };
+      const name = progress.candidate.name;
+      return { ...step, status: 'current', description: `Waiting for you on ${name}: compare the code with the one it shows and answer there (N if they differ, then run \`machine admin revoke ${name}\`).` };
     }
     if (step.id === 'distributed') {
       if (progress.delivery === 'delivered' || progress.delivery === 'none') {

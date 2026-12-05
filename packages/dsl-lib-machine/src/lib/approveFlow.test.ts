@@ -1,4 +1,5 @@
 import {
+  NO_EXPIRY_SECONDS,
   approvalSealContext,
   candidacyCode,
   encryptAdminKey,
@@ -194,6 +195,8 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
     // The candidate opens its approval; the admin machine opens its import (the pair secret is the same one).
     const inner = JSON.parse(new TextDecoder().decode(openSealed(CANDIDATE.identity.privateKeyPkcs8, approve.approval.sealed, approvalSealContext(CANDIDATE.uuid, RANDOM)))) as { admin: { adminPublicKey: string } };
     expect(inner.admin.adminPublicKey).toBe(admin.publicKey);
+    // No expiry (decision 130): the page passes no number of days, the registration ends 100 years out.
+    expect((approve.adminImport['registration'] as { body: { validFrom: number; validTo: number } }).body.validTo).toBe(NOW + NO_EXPIRY_SECONDS);
     expect(openSealed(ADMIN_MACHINE.identity.privateKeyPkcs8, approve.adminImport['sealedPairSecret'] as string, importCandidateSealContext(ADMIN_MACHINE.uuid, CANDIDATE.uuid, RANDOM))).toHaveLength(32);
 
     const distribute = api.sent[2]?.body as { candidateUuid: string; documents: SignedDocument[]; noticeRecipients: unknown };

@@ -16,10 +16,11 @@ import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import type { AllowApi } from '../lib/allowFlow.js';
 import type { ApproveContext, ApproveRow } from '../lib/approveFlow.js';
 import type { ApprovalProgress } from '../lib/approvalTimeline.js';
-import { ApproveCandidacyDialog } from './ApproveCandidacyDialog.js';
+import { validitySentence } from '../lib/approveFlow.js';
+import { ApproveCandidacyPanel } from './ApproveCandidacyPanel.js';
 import { recordAuditReport } from '../lib/auditReports.testUtil.js';
 
-// The confirmation of ONE approval: loads the context (after the PIN), checks what needs no passphrase, shows who is enrolled and who is told, asks the passphrase
+// The INLINE panel of ONE approval (no overlay: the Candidacies page has a timeline that must stay readable): loads the context (after the PIN), checks what needs no passphrase, shows who is enrolled and who is told, asks the passphrase
 // (taken once, never kept), signs in the page, posts, then shows the result: one headline, the security code first, one line per machine, the raw report folded.
 
 const PASSPHRASE = 'correct horse battery staple 7391';
@@ -106,9 +107,10 @@ function stubApi(answers: { context?: unknown; post?: Record<string, unknown> } 
 
 const setup = (api: AllowApi, props: { row?: ApproveRow; onProgress?: (p: ApprovalProgress | undefined) => void } = {}) => {
   const onClose = vi.fn();
+  const onRunning = vi.fn();
   const onProgress = props.onProgress ?? vi.fn();
-  render(<ApproveCandidacyDialog row={props.row ?? row()} api={api} onClose={onClose} onProgress={onProgress} />);
-  return { onClose, onProgress };
+  render(<ApproveCandidacyPanel row={props.row ?? row()} api={api} onClose={onClose} onProgress={onProgress} onRunning={onRunning} />);
+  return { onClose, onProgress, onRunning };
 };
 
 const approve = async (passphrase = PASSPHRASE): Promise<void> => {
@@ -116,26 +118,29 @@ const approve = async (passphrase = PASSPHRASE): Promise<void> => {
   await userEvent.click(screen.getByRole('button', { name: 'Sign and approve' }));
 };
 
-// The text of the dialog without the raw report of the CLI (the details are a <pre>, shown as the daemon wrote it).
+// The panel of the approval: a named region of the page, never a dialog.
+const panel = (): HTMLElement => screen.getByRole('region', { name: /^Approval of / });
+
+// The text of the panel without the raw report of the CLI (the details are a <pre>, shown as the daemon wrote it).
 const withoutReport = (): string => {
-  const copy = screen.getByRole('dialog').cloneNode(true) as HTMLElement;
+  const copy = panel().cloneNode(true) as HTMLElement;
   copy.querySelectorAll('pre').forEach((p) => p.remove());
   return copy.textContent ?? '';
 };
 
 // One coloured element per outcome (fact: a class bg-success / info / warning / danger or text-success / danger); the buttons keep their own look.
 const COLOURED = '[class*="bg-success"], [class*="bg-info"], [class*="bg-warning"], [class*="bg-danger"], [class*="text-success"], [class*="text-danger"]';
-const colouredBoxes = (): HTMLElement[] => Array.from(screen.getByRole('dialog').querySelectorAll<HTMLElement>(COLOURED)).filter((e) => e.closest('button') === null);
+const colouredBoxes = (): HTMLElement[] => Array.from(panel().querySelectorAll<HTMLElement>(COLOURED)).filter((e) => e.closest('button') === null);
 
 const CODE = coreFinalCode(CANDIDATE.identity.publicKey, admin.publicKey, RANDOM);
 const resultShown = async () => screen.findByLabelText('Security code', {}, { timeout: 20_000 });
 
-describe('ApproveCandidacyDialog: before the passphrase', () => {
+describe('ApproveCandidacyPanel: before the passphrase', () => {
   it('is short: ONE help sentence (who trusts it, for how long, what happens after), the passphrase field from the first render, no Details toggle, no hostname or uuid (the page row has them)', async () => {
     setup(stubApi());
     const field = await screen.findByLabelText('Admin passphrase');
-    const dialog = screen.getByRole('dialog');
-    const help = screen.getByText('Enrolls laptop for 365 days: this machine and server will trust it. After that they stop trusting it until you approve it again.');
+    const dialog = panel();
+    const help = screen.getByText(validitySentence('laptop', ['server']));
     // The field is there with the primary button at once: one click on it validates and signs, no intermediate step.
     expect(screen.getByRole('button', { name: 'Sign and approve' })).toBeEnabled();
     expect(help.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -155,7 +160,7 @@ describe('ApproveCandidacyDialog: before the passphrase', () => {
     const api = stubApi({ context: context({ others: [] }) });
     api.get = async (path: string) => (path === '/admin-key' ? { ok: true, file: keyFile } : context({ others: [] }));
     setup(api, { row: self });
-    expect(await screen.findByText('Enrolls desktop for 365 days: this machine will trust it. After that it stops trusting it until you approve it again.')).toBeInTheDocument();
+    expect(await screen.findByText(validitySentence('desktop', []))).toBeInTheDocument();
   });
 
   it('the key hint is the description of the passphrase field', async () => {
@@ -166,7 +171,7 @@ describe('ApproveCandidacyDialog: before the passphrase', () => {
     expect(screen.queryByTestId('passphrase-hint')).toBeNull();
   });
 
-  it('a code that does not match the key and random: the dialog refuses loudly, there is no passphrase field and nothing was signed', async () => {
+  it('a code that does not match the key and random: the panel refuses loudly, there is no passphrase field and nothing was signed', async () => {
     const api = stubApi();
     setup(api, { row: row({ identityPublicKey: generateSigningKeyPair().publicKey }) });
     expect(await screen.findByRole('alert')).toHaveTextContent(/does not match/);
@@ -200,7 +205,7 @@ describe('ApproveCandidacyDialog: before the passphrase', () => {
 
   it('has no timeline of its own, in no phase: the progress is the timeline of the page (admin-ui.md, "Approve flow UX fixes")', async () => {
     setup(stubApi());
-    const dialog = screen.getByRole('dialog');
+    const dialog = panel();
     expect(within(dialog).queryByText('Documents distributed')).toBeNull();
     await screen.findByLabelText('Admin passphrase');
     expect(within(dialog).queryByText('Passphrase and signature')).toBeNull();
@@ -209,7 +214,7 @@ describe('ApproveCandidacyDialog: before the passphrase', () => {
   });
 });
 
-describe('ApproveCandidacyDialog: the approval', () => {
+describe('ApproveCandidacyPanel: the approval', () => {
   it('signs in the page, posts the approval then the documents, shows the result; the passphrase is nowhere afterwards', async () => {
     const api = stubApi();
     const { onProgress } = setup(api);
@@ -248,21 +253,22 @@ describe('ApproveCandidacyDialog: the approval', () => {
     await resultShown();
   }, 60_000);
 
-  it('the result: ONE plain sentence (no colour at all when everything was delivered or waits in the relay inbox), THEN the security code with its sentence and both buttons; no per-machine list, no details', async () => {
+  it('the result: ONE plain sentence (no colour at all when everything was delivered or waits in the relay inbox), THEN the security code with its sentence and NO comparison button (the comparison is made on the candidate machine); no per-machine list, no details', async () => {
     setup(stubApi());
     await approve();
     await resultShown();
-    const dialog = screen.getByRole('dialog', { name: 'laptop approved' });
-    const text = dialog.textContent ?? '';
+    const text = panel().textContent ?? '';
+    expect(panel()).toHaveTextContent('laptop approved');
     const at = (s: string): number => text.indexOf(s);
     expect(at('1 machine took the documents; laptop has the documents waiting in the relay inbox')).toBeGreaterThan(-1);
     expect(at('took the documents')).toBeLessThan(at(CODE));
-    expect(at(CODE)).toBeLessThan(at('Codes match'));
-    expect(screen.getByRole('button', { name: 'Codes match' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Codes differ' })).toBeInTheDocument();
-    // The sentence that says what the button does NOT do, next to the code.
+    expect(at(CODE)).toBeLessThan(at('Compare it with the code shown on laptop'));
+    // The page records nothing about the comparison: no button, the instruction says where to answer and what to run when the codes differ.
+    expect(screen.queryByRole('button', { name: /Codes match|Codes differ/ })).toBeNull();
     expect(text).toMatch(/must read exactly the same on laptop/);
-    expect(text).toMatch(/only records your comparison on this page/);
+    expect(text).toContain('Compare it with the code shown on laptop and answer there: N if they differ, then run machine admin revoke laptop on this machine.');
+    expect(screen.getByText('machine admin revoke laptop').tagName).toBe('CODE');
+    expect(text).not.toContain('`');
     expect(text).toMatch(/decisive confirmation is made on laptop/);
     // The machine that waits is named in the sentence, never listed, never "offline".
     expect(text).toMatch(/no direct connection when sent/);
@@ -272,11 +278,11 @@ describe('ApproveCandidacyDialog: the approval', () => {
     expect(colouredBoxes()).toEqual([]);
   }, 60_000);
 
-  it('the result view takes the focus (Close), the page body never has it', async () => {
+  it('the result view takes the focus (the region of the panel: its name is read, Enter presses nothing), the page body never has it', async () => {
     setup(stubApi());
     await approve();
     await resultShown();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
+    await waitFor(() => expect(panel()).toHaveFocus());
     expect(document.body).not.toHaveFocus();
   }, 60_000);
 
@@ -306,7 +312,7 @@ describe('ApproveCandidacyDialog: the approval', () => {
     expect((onProgress as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0]).toMatchObject({ noCode: true, delivery: 'delivered' });
   }, 60_000);
 
-  it('a wrong passphrase: the error is shown with the dialog still open, the field is empty and back in the form, nothing was posted, and the person can type again', async () => {
+  it('a wrong passphrase: the error is shown with the panel still open, the field is empty and back in the form, nothing was posted, and the person can type again', async () => {
     const api = stubApi();
     const { onProgress } = setup(api);
     await approve('not the passphrase');
@@ -349,8 +355,7 @@ describe('ApproveCandidacyDialog: the approval', () => {
     expect(screen.getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
     expect(withoutReport()).not.toContain('`');
     // The documents are not delivered: the comparison is not offered, one line says why, the code is still readable.
-    expect(screen.queryByRole('button', { name: 'Codes match' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Codes differ' })).toBeNull();
+    expect(screen.queryByText(/Compare it with the code shown on laptop/)).toBeNull();
     expect(screen.getByText(/Comparing the codes waits until every machine has its documents/)).toBeInTheDocument();
     expect(screen.getByLabelText('Security code')).toHaveTextContent(CODE);
   }, 60_000);
@@ -366,9 +371,9 @@ describe('ApproveCandidacyDialog: the approval', () => {
     const items = within(screen.getByRole('list', { name: 'Machines that need attention' })).getAllByRole('listitem');
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent('server: was not told: documents not stored. Use "Retry delivery".');
-    expect(screen.getByRole('dialog')).toHaveTextContent('laptop has the documents waiting in the relay inbox');
+    expect(panel()).toHaveTextContent('laptop has the documents waiting in the relay inbox');
     expect(document.body.textContent).not.toContain(RETRY);
-    expect(screen.queryByRole('button', { name: 'Codes match' })).toBeNull();
+    expect(screen.queryByText(/Compare it with the code shown on laptop/)).toBeNull();
     expect(screen.queryByText(/relay down/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText(/relay down/)).toBeInTheDocument();
@@ -380,7 +385,8 @@ describe('ApproveCandidacyDialog: the approval', () => {
     expect(screen.queryByRole('button', { name: 'Retry delivery' })).toBeNull();
     expect(screen.queryByRole('button', { name: /details/i })).toBeNull();
     expect(colouredBoxes()).toEqual([]);
-    expect(screen.getByRole('button', { name: 'Codes match' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Security code')).toHaveTextContent(CODE);
+    expect(screen.getByText(/Compare it with the code shown on laptop/)).toBeInTheDocument();
     expect((onProgress as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0]).toMatchObject({ delivery: 'delivered' });
   }, 60_000);
 
@@ -392,7 +398,7 @@ describe('ApproveCandidacyDialog: the approval', () => {
     await resultShown();
     const item = screen.getByRole('listitem');
     expect(item).toHaveTextContent('server: refused the documents (the registration of this machine expired).');
-    expect(screen.getByRole('dialog').textContent).not.toMatch(/waiting|offline/i);
+    expect(panel().textContent).not.toMatch(/waiting|offline/i);
     expect(colouredBoxes()).toHaveLength(1);
   }, 60_000);
 
@@ -417,29 +423,57 @@ describe('ApproveCandidacyDialog: the approval', () => {
     expect(await screen.findByText(/could not be kept for later.*damaged.*note it now/s)).toBeInTheDocument();
   }, 60_000);
 
-  it('"Codes differ" is the ONE danger Notice, says what to run (monospace, no backtick) and reports it; the buttons are gone', async () => {
+  it('there is NO "Codes match" / "Codes differ" button and nothing about a recorded answer: the comparison is made on the candidate machine, the progress never claims it', async () => {
     const api = stubApi();
     const { onProgress } = setup(api);
     await approve();
     await resultShown();
-    await userEvent.click(screen.getByRole('button', { name: 'Codes differ' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Codes differ: do NOT use "laptop".');
-    expect(screen.getByText('machine admin revoke laptop')).toBeInTheDocument();
-    expect(withoutReport()).not.toContain('`');
-    expect(colouredBoxes()).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Codes match' })).toBeNull();
-    expect((onProgress as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0]).toMatchObject({ codes: 'differ' });
+    expect(screen.queryByRole('button', { name: /Codes match|Codes differ/ })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Comparison recorded|Codes differ: do NOT/);
+    expect(colouredBoxes()).toEqual([]);
+    for (const call of (onProgress as ReturnType<typeof vi.fn>).mock.calls) {
+      expect(call[0]).not.toHaveProperty('codes');
+    }
   }, 60_000);
 
-  it('"Codes match" is reported to the timeline and recorded as PLAIN text (no coloured box) that says the decisive confirmation is on the candidate machine', async () => {
-    const api = stubApi();
-    const { onProgress } = setup(api);
+  it('an approval without a code to compare (enrolled before) shows no instruction to compare either', async () => {
+    setup(stubApi({ context: context({ candidate: { trusted: false, revokedSerial: 3 } }) }));
     await approve();
+    await screen.findByText('No code to compare: this machine already trusts your admin key.', {}, { timeout: 20_000 });
+    expect(screen.queryByText(/Compare it with the code shown/)).toBeNull();
+  }, 60_000);
+});
+
+describe('ApproveCandidacyPanel: never an overlay', () => {
+  const noDialog = (): void => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('[aria-modal="true"]')).toBeNull();
+    expect(document.querySelector('[data-state="open"][role="dialog"]')).toBeNull();
+  };
+
+  it('no dialog, no modal in any phase: checking, the passphrase, signing, sending the documents, the result', async () => {
+    const api = stubApi();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const post = api.post.bind(api);
+    api.post = async (path: string, body: unknown) => {
+      if (path === '/approve-distribute') {
+        await gate;
+      }
+      return post(path, body);
+    };
+    const { onRunning } = setup(api);
+    noDialog();
+    await screen.findByLabelText('Admin passphrase');
+    noDialog();
+    await approve();
+    expect(await screen.findByRole('status', { name: 'Sending the documents...' }, { timeout: 20_000 })).toBeInTheDocument();
+    noDialog();
+    // The page is told an approval is running (it refuses a second one), then that it is not.
+    expect(onRunning).toHaveBeenLastCalledWith(true);
+    release();
     await resultShown();
-    await userEvent.click(screen.getByRole('button', { name: 'Codes match' }));
-    expect((onProgress as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0]).toMatchObject({ codes: 'match' });
-    expect(document.body.textContent).toMatch(/Comparison recorded on this page\. The decisive confirmation is still to be made on laptop: machine join there asks you to confirm its code/);
-    expect(colouredBoxes()).toEqual([]);
-    expect(screen.queryByRole('button', { name: 'Codes match' })).toBeNull();
+    noDialog();
+    expect(onRunning).toHaveBeenLastCalledWith(false);
   }, 60_000);
 });

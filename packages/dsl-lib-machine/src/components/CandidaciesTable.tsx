@@ -6,10 +6,10 @@ import type { ApproveRow } from '../lib/approveFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { statusHeadlineOf } from '../lib/problemHeadline.js';
 import { CellText } from './CellText.js';
-import { ApproveCandidacyDialog } from './ApproveCandidacyDialog.js';
+import { ApproveCandidacyPanel } from './ApproveCandidacyPanel.js';
 import { CommandNotice } from './CommandNotice.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
-import { RejectCandidacyDialog } from './RejectCandidacyDialog.js';
+import { RejectCandidacyConfirm } from './RejectCandidacyConfirm.js';
 import { SecurityCodeCompare } from './SecurityCodeCompare.js';
 import { useFocusReturn } from './useFocusReturn.js';
 
@@ -91,7 +91,8 @@ function expansionText(row: CandidacyTableRow): string {
 
 /**
  * The Candidacies page: the timeline of the approval and the table of the candidacies, with Approve and Reject on each pending row. Approve signs IN THE BROWSER
- * with the admin passphrase asked at every approval (admin-ui.md, "Approve from the page"); Reject is the action of the view, as before.
+ * with the admin passphrase asked at every approval (admin-ui.md, "Approve from the page"); Reject is the action of the view, as before. Both ask and report INLINE, in a
+ * panel under the table: never an overlay over the timeline that follows the approval, and nothing of the page is blocked while an approval runs.
  *
  * @registryCategory composite
  * @registryTags candidacies approve reject admin enrollment
@@ -100,12 +101,22 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
   const [selected, setSelected] = useState<CandidacyTableRow | null>(null);
   const [progress, setProgress] = useState<ApprovalProgress | undefined>(undefined);
   const [problem, setProblem] = useState<string | null>(null);
-  // The candidacy whose rejection waits for the person's confirmation (a dialog that names it).
+  // The candidacy whose rejection waits for the person's confirmation (an inline region that names it).
   const [rejecting, setRejecting] = useState<CandidacyTableRow | null>(null);
+  // An approval is signing, sending the documents or retrying: no other one may start, and the person is told why.
+  const [running, setRunning] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const latest = useRef<ApprovalProgress | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
-  // A dialog gives the focus back to the button that opened it (to the list when the row is gone), never to the page body.
+  // A closed panel gives the focus back to the button that opened it (to the list when the row is gone), never to the page body.
   const focus = useFocusReturn(root, rows);
+  // Stable for the panel: it is told when an approval runs, and the refusal said for a second one goes when it stops.
+  const onRunning = (value: boolean) => {
+    setRunning(value);
+    if (!value) {
+      setRefusal(null);
+    }
+  };
   const api = useRef<AllowApi | null>(null);
   api.current ??= shellAllowApi();
 
@@ -113,15 +124,44 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
     latest.current = next;
     setProgress(next);
   };
+  // The relay holds the approval: the list catches up (the candidacy leaves the pending ones). A failure is reported by the page's notifier.
+  const catchUp = () => {
+    if (latest.current?.approved === true) {
+      void onRefresh?.('candidacies');
+    }
+  };
   const close = () => {
     if (selected !== null) {
       focus.leave(`Approve ${selected.name}`);
     }
     setSelected(null);
-    // The relay holds the approval: the list catches up (the candidacy leaves the pending ones). A failure is reported by the page's notifier.
-    if (latest.current?.approved === true) {
-      void onRefresh?.('candidacies');
+    catchUp();
+  };
+  const approve = (row: CandidacyTableRow) => {
+    setProblem(null);
+    if (running && selected !== null) {
+      // ONE approval at a time: the timeline follows one candidacy, and a second signature would race the first one's delivery.
+      setRefusal(`Approving ${selected.name} is still running: wait for it to finish before approving ${row.name}. Nothing was started for ${row.name}.`);
+      return;
     }
+    if (selected?.id === row.id && latest.current?.approved === true) {
+      setRefusal(`${row.name} is already approved: close its panel (Close) to refresh the list.`);
+      return;
+    }
+    setRefusal(null);
+    // Another row whose panel was approved: the list catches up before the new panel takes the place.
+    catchUp();
+    track(undefined);
+    setRejecting(null);
+    setSelected(row);
+  };
+  const askReject = (row: CandidacyTableRow) => {
+    if (running && selected?.id === row.id) {
+      setRefusal(`Approving ${row.name} is still running: wait for it to finish before rejecting it.`);
+      return;
+    }
+    setRefusal(null);
+    setRejecting(row);
   };
   const reject = (row: CandidacyTableRow) => {
     if (onAction === undefined) {
@@ -141,8 +181,8 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
       nowrap: true,
       render: (r) => (
         <span className="flex items-center justify-end gap-2">
-          {r.canApprove && <ButtonAction label="Approve" ariaLabel={`Approve ${r.name}`} variant="primary" size="xs" onClick={() => { setProblem(null); track(undefined); setSelected(r); }} />}
-          {r.canDecide && <ButtonAction label="Reject" ariaLabel={`Reject ${r.name}`} variant="danger-outline" size="xs" onClick={() => setRejecting(r)} />}
+          {r.canApprove && <ButtonAction label="Approve" ariaLabel={`Approve ${r.name}`} variant="primary" size="xs" onClick={() => approve(r)} />}
+          {r.canDecide && <ButtonAction label="Reject" ariaLabel={`Reject ${r.name}`} variant="danger-outline" size="xs" onClick={() => askReject(r)} />}
         </span>
       ),
     },
@@ -160,6 +200,7 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
       )}
       <div className="min-w-0 flex-1 flex flex-col gap-2">
         {problem !== null && <CommandNotice variant="danger" label={problem} />}
+        {refusal !== null && <CommandNotice variant="danger" label={refusal} />}
         {failure !== undefined && <SourceFailureNotice source="candidacies" error={failure} onRefresh={onRefresh} />}
         {/* A failed load with nothing to show is the alert above, never the empty message (it would say "nothing pending"). */}
         {/* Nothing pending: a padded block that says it and names the next step (an empty table header says nothing, and its message is plain text: no command in monospace). */}
@@ -177,6 +218,23 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
             renderNode={(_node, ctx) => <Markdown text={expansionText(ctx['row'] as CandidacyTableRow)} />}
           />
         )}
+        {/* The approval and the confirmation of a rejection are regions of the page, under the table: nothing overlays the timeline, nothing is locked. */}
+        {selected !== null && <ApproveCandidacyPanel key={selected.id} row={selected} api={api.current} onClose={close} onProgress={track} onRunning={onRunning} />}
+        {rejecting !== null && (
+          <RejectCandidacyConfirm
+            name={rejecting.name}
+            onCancel={() => {
+              focus.leave(`Reject ${rejecting.name}`);
+              setRejecting(null);
+            }}
+            onConfirm={() => {
+              const row = rejecting;
+              focus.leave(`Reject ${row.name}`);
+              setRejecting(null);
+              reject(row);
+            }}
+          />
+        )}
         {approvalsProblem !== '' && <Notice variant="warning" label={approvalsProblem} />}
         {approvals.length > 0 && (
           <div className="flex flex-col gap-1">
@@ -189,22 +247,6 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
           </div>
         )}
       </div>
-      {rejecting !== null && (
-        <RejectCandidacyDialog
-          name={rejecting.name}
-          onCancel={() => {
-            focus.leave(`Reject ${rejecting.name}`);
-            setRejecting(null);
-          }}
-          onConfirm={() => {
-            const row = rejecting;
-            focus.leave(`Reject ${row.name}`);
-            setRejecting(null);
-            reject(row);
-          }}
-        />
-      )}
-      {selected !== null && <ApproveCandidacyDialog row={selected} api={api.current} onClose={close} onProgress={track} />}
     </div>
   );
 }

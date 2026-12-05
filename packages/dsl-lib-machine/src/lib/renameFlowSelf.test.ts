@@ -2,6 +2,7 @@ import {
   encryptAdminKey,
   generateSigningKeyPair,
   keyId,
+  NO_EXPIRY_SECONDS,
   openPairSecret,
   pairSecretDocumentContext,
   sealTo,
@@ -116,7 +117,7 @@ describe('signAndRename of the admin machine', () => {
     expect(posted.noticeRecipients).toBeNull();
     expect(posted.uuid).toBe(ME.uuid);
     expect(verifyRegistration(posted.signed, { adminPublicKey: admin.publicKey, now: NOW })).toMatchObject({ ok: true });
-    expect(posted.signed.body).toMatchObject({ uuid: ME.uuid, name: 'main', serial: NOW, identityPublicKey: ME.identity.publicKey, validTo: NOW + 365 * 86_400 });
+    expect(posted.signed.body).toMatchObject({ uuid: ME.uuid, name: 'main', serial: NOW, identityPublicKey: ME.identity.publicKey, validTo: NOW + NO_EXPIRY_SECONDS });
     expect(posted.documents.map((d) => `${d.body.to}:${d.body.kind}`).sort()).toEqual([`${LAPTOP.uuid}:peer`, `${SERVER.uuid}:peer`].sort());
     for (const m of [LAPTOP, SERVER]) {
       const d = posted.documents.find((x) => x.body.to === m.uuid);

@@ -162,8 +162,11 @@ export interface ApproveHooks {
   onApproved?: (finalCode: string) => void;
 }
 
-/** The days an approval is valid for: the default of `machine admin approve` (`--days`). Then the other machines stop trusting the machine until it is approved again. */
-export const VALID_FOR_DAYS = 365;
+/** The ONE sentence of the approval form about the validity: who trusts the new machine, and that it lasts until revoked. `informed`: the names of the other machines told. */
+export function validitySentence(name: string, informed: string[]): string {
+  const who = informed.length === 0 ? 'this machine will trust it' : `this machine and ${informed.join(', ')} will trust it`;
+  return `Enrolls ${name} until you revoke it: ${who}.`;
+}
 
 /** `machine admin distribute <uuid>`: finishes what a failed or partial delivery left. */
 const retryCommand = (uuid: string): string => `machine admin distribute ${uuid}`;
@@ -198,7 +201,6 @@ async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: Ap
       candidate: { uuid, name: row.name, identityPublicKey, random },
       adminMachine: context.adminMachine,
       now,
-      validForDays: VALID_FOR_DAYS,
     });
     // Two paths to the same code (the proof of the checks, the builder): a difference is a bug or an alteration, never shown as a code to compare.
     if (built.finalCode !== checked.finalCode) {

@@ -3,7 +3,7 @@ import { overlayApproval, type ApprovalProgress } from './approvalTimeline.js';
 import type { TimelineStep } from '@wadeck-app/dsl-ui';
 
 // The timeline of the Candidacies page is computed by the module from what the relay proves; while this page approves a candidacy it adds only what the page itself
-// proves (admin-ui.md, "Approve from the page"): the passphrase was used, the relay accepted the approval, the delivery report, the person's answer on the codes.
+// proves (admin-ui.md, "Approve from the page"): the passphrase was used, the relay accepted the approval, the delivery report, the code comparison is made on the candidate machine, never on this page.
 // The steps are in the real chronology: the documents are delivered to the peers BEFORE the admin compares the codes with the candidate.
 
 const server = (): TimelineStep[] => [
@@ -33,10 +33,14 @@ describe('overlayApproval', () => {
     expect(statuses(overlayApproval(server(), progress({ signed: true, approved: true })))).toEqual({ received: 'done', checked: 'done', signed: 'done', distributed: 'current', 'final-code': 'todo' });
   });
 
-  it('delivered: distributed is done and the code is the current step; it is done only when the person says both machines show the same', () => {
+  it('delivered: distributed is done and the code is the current step, worded as waiting on the candidate machine; nothing on this page can make it done', () => {
     const delivered = progress({ signed: true, approved: true, delivery: 'delivered' });
-    expect(statuses(overlayApproval(server(), delivered))).toMatchObject({ signed: 'done', distributed: 'done', 'final-code': 'current' });
-    expect(statuses(overlayApproval(server(), { ...delivered, codes: 'match' }))).toMatchObject({ distributed: 'done', 'final-code': 'done' });
+    const out = overlayApproval(server(), delivered);
+    expect(statuses(out)).toMatchObject({ signed: 'done', distributed: 'done', 'final-code': 'current' });
+    const step = out.find((s) => s.id === 'final-code');
+    expect(step?.description).toBe('Waiting for you on laptop: compare the code with the one it shows and answer there (N if they differ, then run `machine admin revoke laptop`).');
+    // The page records no answer: a stale `codes` field of an older caller changes nothing.
+    expect(statuses(overlayApproval(server(), { ...delivered, codes: 'match' } as ApprovalProgress))['final-code']).toBe('current');
   });
 
   it('documents queued in the relay inbox count as distributed, and the step says how many wait', () => {
@@ -63,19 +67,10 @@ describe('overlayApproval', () => {
     }
   });
 
-  it('a failed delivery: the codes cannot be marked done before it (they stay to do, or current with the reason once the person answered)', () => {
-    const failed = progress({ signed: true, approved: true, delivery: 'failed' });
-    expect(statuses(overlayApproval(server(), failed))['final-code']).toBe('todo');
-    const match = overlayApproval(server(), { ...failed, codes: 'match' }).find((s) => s.id === 'final-code');
-    expect(match?.status).toBe('current');
-    expect(match?.description).toMatch(/documents/);
-  });
-
-  it('the codes differ: the step is not done and says what to run', () => {
-    const out = overlayApproval(server(), progress({ signed: true, approved: true, delivery: 'delivered', codes: 'differ' }));
-    const step = out.find((s) => s.id === 'final-code');
-    expect(step?.status).toBe('current');
-    expect(step?.description).toContain('machine admin revoke laptop');
+  it('a failed delivery: the code comparison waits for it (to do)', () => {
+    for (const delivery of ['failed', 'partial'] as const) {
+      expect(statuses(overlayApproval(server(), progress({ signed: true, approved: true, delivery })))['final-code']).toBe('todo');
+    }
   });
 
   it('the first machine approving itself: nothing to deliver (done), nothing to compare with (never marked done)', () => {
@@ -107,16 +102,15 @@ describe('overlayApproval', () => {
   it('INVARIANT: in every state of the approval flow, no later step is done while an earlier one is not', () => {
     const bools = [false, true];
     const deliveries = [undefined, 'delivered', 'partial', 'failed', 'none'] as const;
-    const answers = [undefined, 'match', 'differ'] as const;
-    let checked = 0;
+        let checked = 0;
     for (const signed of bools) {
       for (const approved of bools) {
         for (const selfApproval of bools) {
           for (const delivery of deliveries) {
-            for (const answer of answers) {
+            {
               for (const waiting of [undefined, 0, 2]) {
                 for (const noCode of bools) {
-                  const state = progress({ signed, approved, selfApproval, noCode, ...(delivery === undefined ? {} : { delivery }), ...(answer === undefined ? {} : { codes: answer }), ...(waiting === undefined ? {} : { waiting }) });
+                  const state = progress({ signed, approved, selfApproval, noCode, ...(delivery === undefined ? {} : { delivery }), ...(waiting === undefined ? {} : { waiting }) });
                   const out = overlayApproval(server(), state);
                   expect(out.map((s) => s.id)).toEqual(ORDER);
                   // A step that does not apply ("Not needed") never blocks the ones after it, but nothing can be done after a step still to do or current.
@@ -132,6 +126,6 @@ describe('overlayApproval', () => {
         }
       }
     }
-    expect(checked).toBe(2 * 2 * 2 * 5 * 3 * 3 * 2);
+    expect(checked).toBe(2 * 2 * 2 * 5 * 3 * 2);
   });
 });
