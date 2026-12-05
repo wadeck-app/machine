@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { allowedLists, blockedList, lastAcceptedUses, useKey, ACTIVITY_MAX_COUNT_LINES, type AllowedEntryView, type AllowedListView, type BlockedEntryView, type PolicyMode } from '@wadeck-app/machine-core';
-import { reverseLines } from './activityLogs.js';
+import { auditLinesNewestFirst } from './activityLogs.js';
+import { historyPruned } from './auditStore.js';
 import { auditLogFile } from './requestsView.js';
 import { FileUsageStore } from './stores.js';
 import { recordedPolicy, REMOTE_VIEW_LINE } from './allowedView.js';
@@ -116,8 +117,9 @@ export function allowedAnswer(configDir: string, nowSeconds: number): AllowedAns
       if (lists !== undefined) {
         const file = auditLogFile(configDir);
         try {
-          const uses = lastAcceptedUses(existsSync(file) ? reverseLines(file, () => undefined) : [], lists, ACTIVITY_MAX_COUNT_LINES);
-          lastUse = { scanned: uses.scanned, damaged: uses.damaged, complete: uses.complete };
+          const uses = lastAcceptedUses(existsSync(file) ? auditLinesNewestFirst(file, () => undefined) : [], lists, ACTIVITY_MAX_COUNT_LINES);
+          // A prune removed the oldest entries: a use before the oldest retained one is unknowable, so the scan is not complete.
+          lastUse = { scanned: uses.scanned, damaged: uses.damaged, complete: uses.complete && !historyPruned(file) };
           shownLists = lists.map((l) => ({ ...l, entries: l.entries.map((e) => { const at = uses.at.get(useKey(l, e.index)); return at === undefined ? e : { ...e, lastUsedAt: at }; }) }));
         } catch (e) {
           warnings.push(`${(e as Error).message}; the last use of the allowed commands is not shown`);

@@ -105,6 +105,7 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
     const kinds = parseKinds(args.event);
     query = {
       ...(args.history === true ? { ...(limit !== undefined ? { limit } : {}), ...(args.peer !== undefined ? { peer: args.peer } : {}), ...(args.since !== undefined ? { since: parseSince(args.since, nowSeconds) } : {}), ...(kinds !== undefined ? { kinds } : {}) } : { ...(limit !== undefined ? { pendingLimit: limit } : {}) }),
+      ...(args.allSegments === true ? { allSegments: true } : {}),
     };
   } catch (e) {
     return fail(`${(e as Error).message}. ${usage}`, EXIT.usage);
@@ -130,6 +131,10 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
     io.stderr(`[warn] audit log is broken at line ${summary.chain.line}: ${summary.chain.message}. The ${summary.chain.trustedEntries} entries before it are verified; ${summary.chain.unverifiedEntries} after it are shown as [UNVERIFIED] and never listed as pending${summary.chain.unreadableLines > 0 ? `; ${summary.chain.unreadableLines} line(s) cannot be read at all` : ''}. Keep a copy of ${answer.logFile} for the investigation, then move it away to start a new log (the daemon refuses to start on a broken log)\n`);
   }
   if (summary.skipped > 0) io.stderr(`[warn] ${summary.skipped} verified entr${summary.skipped === 1 ? 'y has' : 'ies have'} no usable time or event name and ${summary.skipped === 1 ? 'is' : 'are'} not shown\n`);
+  // ROT-9: a rotated audit log is read over the last 30 days only; what was left out is said, never silent.
+  if (answer.coverage !== undefined && answer.coverage.segmentsRead < answer.coverage.segmentsTotal) {
+    io.stderr(`[info] the audit log is cut into ${answer.coverage.segmentsTotal} segments: this view covers the last ${answer.coverage.windowDays ?? 30} days (${answer.coverage.segmentsRead} of ${answer.coverage.segmentsTotal} segments); older refusals: machine requests --all-segments\n`);
+  }
   for (const p of answer.problems) io.stderr(`[warn] ${p}\n`);
   if (answer.noticesError !== undefined) {
     io.stderr(`[warn] ${answer.noticesError}\n`);

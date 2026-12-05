@@ -588,3 +588,10 @@ describe('planMigration (ROT-13 cut)', () => {
     if (!r.ok) expect(r.message).toMatch(/2000/);
   });
 });
+
+describe('coupling with the idle-suspend script (ROT-2)', () => {
+  it('the lines kept in the active audit file are the lines the idle script reads (tail -n)', async () => {
+    const { IDLE_AUDIT_TAIL_LINES } = await import('./idleSuspend.js');
+    expect(AUDIT_KEEP_TAIL_LINES).toBe(IDLE_AUDIT_TAIL_LINES);
+  });
+});

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { authorize, expiredNotices as expiredNoticesOf, isUuid, resolveMachineRef, summarizeRequests, visibleNotices, type HistoryKind, type PolicyBody, type PolicyMode, type RequestsSummary, type StoredNotice } from '@wadeck-app/machine-core';
 import { adminKeyFile, adminPinFile, readAdminPin } from './admin.js';
@@ -9,11 +9,54 @@ import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
 import { readNotices } from './noticesStore.js';
 import { networkAliasMap } from './aliasesStore.js';
+import { auditLayout, listArchives, parseEdge, readLines } from './auditStore.js';
 
 // `machine requests` and the Requests page of the module: the audit log of THIS machine, read and summarized (the reader is
 // machine-core's summarizeRequests). Read-only: nothing is written, no daemon is needed, nothing is sent to a peer.
 
 export const auditLogFile = (configDir: string): string => join(configDir, 'audit.log');
+
+/** ROT-9: `machine requests` and the Requests page read the newest segments until the entries span this many days. */
+export const REQUESTS_WINDOW_DAYS = 30;
+
+/**
+ * The lines the Requests view works on, oldest first: the active segment, then the archives newest first until one starts at least REQUESTS_WINDOW_DAYS
+ * days before `now` (a hold or a refusal group that straddles a boundary is inside the window), or every archive with `all`. `start` is the seq and the
+ * `prev` of the first line read when the log is cut into segments: the chain is verified from there, over exactly what was read. The junction between the
+ * first segment read and the one before it is not checked here (`machine audit verify` does).
+ */
+function readRequestsLines(file: string, now: number, all: boolean): { lines: string[]; start?: { seq: number; prev: string }; coverage?: NonNullable<RequestsView['coverage']> } {
+  const active = existsSync(file) ? readLines(file) : [];
+  const { archives } = listArchives(auditLayout(file));
+  if (archives.length === 0) return { lines: active };
+  const cutoffMs = (now - REQUESTS_WINDOW_DAYS * 86_400) * 1000;
+  let lines = active;
+  let read = existsSync(file) ? 1 : 0;
+  let from: string | null = null;
+  for (let i = archives.length - 1; i >= 0; i--) {
+    const archive = archives[i];
+    if (archive === undefined) break;
+    const segment = readLines(archive.path);
+    lines = [...segment, ...lines];
+    read += 1;
+    const ts = parseEdge(segment[0])?.ts;
+    from = ts ?? from;
+    const firstMs = ts === undefined ? Number.NaN : Date.parse(ts);
+    if (!all && !Number.isNaN(firstMs) && firstMs <= cutoffMs) break;
+  }
+  let start: { seq: number; prev: string } | undefined;
+  try {
+    const p = JSON.parse(lines[0] ?? '') as { seq?: unknown; prev?: unknown };
+    if (typeof p.seq === 'number' && typeof p.prev === 'string') start = { seq: p.seq, prev: p.prev };
+  } catch {
+    start = undefined;
+  }
+  return {
+    lines,
+    ...(start !== undefined ? { start } : {}),
+    coverage: { segmentsRead: read, segmentsTotal: archives.length + (existsSync(file) ? 1 : 0), windowDays: all ? null : REQUESTS_WINDOW_DAYS, from },
+  };
+}
 
 export interface RequestsQuery {
   /** Machine reference (name, alias, uuid or unique prefix) whose history is wanted. */
@@ -23,6 +66,8 @@ export interface RequestsQuery {
   kinds?: HistoryKind[];
   limit?: number;
   pendingLimit?: number;
+  /** Read every retained segment of a rotated audit log instead of the last REQUESTS_WINDOW_DAYS days (`machine requests --all-segments`). */
+  allSegments?: boolean;
 }
 
 export interface RequestsView {
@@ -38,6 +83,8 @@ export interface RequestsView {
   /** Epoch seconds of the answer, so that a reader humanizes ages against the same clock. */
   now: number;
   summary: RequestsSummary;
+  /** Set when the audit log is cut into segments: how many were read. A refusal older than the window is not listed (`--all-segments` reads them all). */
+  coverage?: { segmentsRead: number; segmentsTotal: number; windowDays: number | null; from: string | null };
   /** Requests held or refused on OTHER machines, as they reported them (request-notices.md): visible ones, newest first. Not verified live. */
   notices: StoredNotice[];
   /** Held notices past their deadline with no end notice received, newest first (decision 100): not live; the Requests page shows them as expired, to dismiss. */
@@ -84,14 +131,12 @@ export function requestsAnswer(configDir: string, query: RequestsQuery, now: num
 
   const file = auditLogFile(configDir);
   const logPresent = existsSync(file);
-  let lines: string[] = [];
-  if (logPresent) {
-    const text = readFileSync(file, 'utf8');
-    lines = text.length === 0 ? [] : text.replace(/\n$/, '').split('\n');
-  }
+  const read = readRequestsLines(file, now, query.allSegments === true);
+  const lines = read.lines;
 
   const summary = summarizeRequests(lines, {
     now,
+    ...(read.start !== undefined ? { startSeq: read.start.seq, startPrev: read.start.prev } : {}),
     isAllowed: (source, shell, command) => isListed(network.policy, source, shell, command, now, network.policyMode),
     nameOf: (uuid) => names.get(uuid),
     ...(query.pendingLimit !== undefined ? { pendingLimit: query.pendingLimit } : {}),
@@ -123,6 +168,7 @@ export function requestsAnswer(configDir: string, query: RequestsQuery, now: num
     logPresent,
     now,
     summary,
+    ...(read.coverage !== undefined ? { coverage: read.coverage } : {}),
     notices,
     expiredNotices,
     ...(noticesError !== undefined ? { noticesError } : {}),

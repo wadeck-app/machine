@@ -77,7 +77,9 @@ export function installFlagProblem(command: string, rest: string[], args: Parsed
       return (e as Error).message;
     }
   }
-  const used: string[] = [...(args.yes ? ['--yes'] : []), ...(args.dryRun ? ['--dry-run'] : []), ...(args.check ? ['--check'] : []), ...(args.refresh ? ['--refresh'] : [])];
+  // `machine audit prune|migrate` also takes --yes and --dry-run (validated by the audit command itself).
+  const auditCommand = command === 'audit';
+  const used: string[] = [...(args.yes && !auditCommand ? ['--yes'] : []), ...(args.dryRun && !auditCommand ? ['--dry-run'] : []), ...(args.check ? ['--check'] : []), ...(args.refresh ? ['--refresh'] : [])];
   if (command !== 'install') {
     return used.length === 0 ? undefined : `${used.join(', ')} only apply to \`machine install <id>\` (see \`machine install --help\`)`;
   }

@@ -1,6 +1,9 @@
 # Audit log rotation compatible with the hash chain
 
 **Status:** v0.1, 2026-12-05, SPEC ONLY (todo #99, decision 129). Nothing is built. Facts are read from code at commit `f8f2499` (paths under `packages/`); `file:line` cites that tree. Nothing was run, no benchmark (no load on the user's machine): every cost below is a code path, not a measurement. Section 9 lists what was not grounded.
+**Build status (2026-12-05):** stage 1 (pure functions, `machine-core/src/auditSegments.ts`) and stage 2 (files) are built, stage 2 PARTIAL.
+Built: rotation in `FileAuditLog.write` (6 crash-safe steps, `audit-rotated` seal, sidecars, `wake-audit-archive/` by the same class), open with junction checks and warnings, automatic migration with `migration.json`, `machine audit verify|prune|migrate`, the readers (Requests view over the 30 day window with `--all-segments`, Activity lines and totals, Allowed last use). Code: `machine-cli/src/auditStore.ts`, `auditAdmin.ts`, `cliAudit.ts`, `stores.ts`.
+NOT built: `machine audit merge`; `prune` and `migrate` through the daemon (they refuse while it runs); `machine log --follow` across a rotation (section 5, still the old `replaced` restart); the `machine status` line and warning; the Activity page chain note for archives and the `audit-pruned` row; the junction between the first segment read and the one before it in the Requests view; module routes (parity `audit verify` stays planned).
 **Problem (todo #99):** `<configDir>/audit.log` never rotates; some readers read it whole. `run-log.md:28` states "a hash chain cannot" rotate: that is wrong, section 2 shows the chain splits at any line boundary with no re-hash.
 
 ## 1. How the chain works today (code)

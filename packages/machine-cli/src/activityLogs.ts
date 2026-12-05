@@ -1,5 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { classifyAuditLine, parseRunLogLine, type ActivityPhase, type ActivitySources } from '@wadeck-app/machine-core';
+import { auditLayout, listArchives, readSidecar, type ArchiveInfo } from './auditStore.js';
 import { runLogFilesNewestFirst } from './runLogStore.js';
 
 // The files behind the Activity page and `machine log` (run-log.md). The logs can be big (the run log is 5 files of 5 MiB, the audit log never
@@ -292,6 +293,13 @@ function* guarded<T>(reason: ActivityReadError['reason'], inner: Generator<T>): 
   }
 }
 
+/** Every line of the audit log newest first: the active file, then the archives newest first (lazy: a file is opened when the reader reaches it). */
+export function* auditLinesNewestFirst(auditFile: string, onBytes: (n: number) => void, options: ReadOptions = {}): Generator<string> {
+  if (existsSync(auditFile)) yield* reverseLines(auditFile, onBytes, options);
+  const { archives } = listArchives(auditLayout(auditFile));
+  for (let i = archives.length - 1; i >= 0; i--) yield* reverseLines((archives[i] as ArchiveInfo).path, onBytes, options);
+}
+
 export function openActivityLogs(configDir: string, cache: CountCache, auditFile: string, options: ReadOptions = {}): ActivityLogs {
   let files: string[];
   try {
@@ -300,6 +308,13 @@ export function openActivityLogs(configDir: string, cache: CountCache, auditFile
     throw new ActivityReadError('run-log-unreadable', (e as Error).message);
   }
   const auditPresent = existsSync(auditFile);
+  // A rotated audit log (audit-rotation.md): the archives are immutable segments, listed once, newest last.
+  let archives: ArchiveInfo[];
+  try {
+    archives = listArchives(auditLayout(auditFile)).archives;
+  } catch (e) {
+    throw new ActivityReadError('audit-log-unreadable', (e as Error).message);
+  }
   const bytes: ActivityBytes = { page: 0, count: 0, cache: 0 };
   const notes: string[] = [];
 
@@ -311,6 +326,10 @@ export function openActivityLogs(configDir: string, cache: CountCache, auditFile
   function* auditLines(phase: ActivityPhase): Generator<string> {
     if (auditPresent) {
       yield* reverseLines(auditFile, (n) => { bytes[phase] += n; }, options);
+    }
+    // The archives are opened only when the reader asks for a line past the active segment (a generator opens its file at its first `next()`).
+    for (let i = archives.length - 1; i >= 0; i--) {
+      yield* reverseLines((archives[i] as ArchiveInfo).path, (n) => { bytes[phase] += n; }, options);
     }
   }
   const knownRows = (): { sent: number; received: number; damaged: { sent: number; received: number } } => {
@@ -325,12 +344,23 @@ export function openActivityLogs(configDir: string, cache: CountCache, auditFile
       throw new ActivityReadError('run-log-unreadable', (e as Error).message);
     }
     let received: Tally = { rows: 0, damaged: 0 };
-    if (auditPresent) {
-      try {
-        received = countLogFile(cache, auditFile, 'audit', (n) => { bytes.cache += n; }, notes, options);
-      } catch (e) {
-        throw new ActivityReadError('audit-log-unreadable', (e as Error).message);
+    try {
+      if (auditPresent) received = countLogFile(cache, auditFile, 'audit', (n) => { bytes.cache += n; }, notes, options);
+      // ROT-10: an archive never changes, its rows are in its sidecar; a missing or unreadable sidecar is recounted from the archive and said.
+      for (const archive of archives) {
+        const sidecar = readSidecar(archive);
+        let t: Tally;
+        if (sidecar !== undefined) {
+          t = { rows: sidecar.rows, damaged: sidecar.damaged };
+        } else {
+          const note = `the sidecar ${archive.path}.meta.json of the audit archive ${archive.name} is missing or unreadable: its entries were recounted from the archive`;
+          if (!notes.includes(note)) notes.push(note);
+          t = countLogFile(cache, archive.path, 'audit', (n) => { bytes.cache += n; }, notes, options);
+        }
+        received = { rows: received.rows + t.rows, damaged: received.damaged + t.damaged };
       }
+    } catch (e) {
+      throw new ActivityReadError('audit-log-unreadable', (e as Error).message);
     }
     return { sent: sent.rows, received: received.rows, damaged: { sent: sent.damaged, received: received.damaged } };
   };
