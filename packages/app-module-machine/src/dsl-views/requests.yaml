@@ -17,7 +17,7 @@ $sources:
 # ONLY in the browser (machine:RequestsOverview, confirmation modal, signature in the page, only the signed documents posted). Elsewhere (no admin key
 # here, mode local) the row shows the CLI command instead and the capability note says why. Deny is a button on every row; for a request
 # held on another machine the daemon of this one tells that machine (decision 85). Notices (request-notices.md, phase 2): held or refused requests that
-# OTHER machines reported are listed in the same sections without a passphrase, labelled with the machine that reported them; the 10s poll above refreshes them. History stays read-only and local (the CLI shows it).
+# OTHER machines reported are listed in the same sections without a passphrase, labelled with the machine that reported them; the 10s poll above refreshes them. History stays read-only and local (the CLI shows it; the component hides it under a peer filter).
 $type: PageContent
 sections:
   - $type: PageHeader
@@ -54,15 +54,5 @@ sections:
     noticesError: $sources.requests.noticesError
     expired: $sources.requests.expired
     emptyMessage: $sources.requests.emptyMessage
-  - $type: Markdown
-    $if: $sources.requests
-    text: "### History of this machine"
-  - $type: DataTable
-    $if: $sources.requests
-    rows: $sources.requests.history
-    emptyMessage: No entry in the audit log
-    columns:
-      - { key: "whenText", label: "When", nowrap: true }
-      - { key: "peerText", label: "From", nowrap: true }
-      - { key: "kind", label: "Kind", nowrap: true }
-      - { key: "text", label: "What" }
+    # The audit log of THIS machine: the component shows it for "All machines" and "this machine" only, never under a peer filter.
+    history: $sources.requests.history

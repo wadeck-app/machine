@@ -536,3 +536,31 @@ describe('expired notices and Dismiss (decision 100)', () => {
     expect(screen.queryByRole('button', { name: /Dismiss/ })).toBeNull();
   });
 });
+
+// #98: the history is the audit log of THIS machine only.
+describe('history of this machine (#98)', () => {
+  const HISTORY = [{ whenText: '2 min ago', peerText: 'laptop', kind: 'run', text: 'ran uname', unverified: false }];
+  const view = () => render(<RequestsOverview {...props({ history: HISTORY })} />);
+
+  it('is shown for all machines and for this machine', async () => {
+    view();
+    expect(screen.getByRole('heading', { name: 'History of this machine' })).toBeInTheDocument();
+    expect(screen.getByText('ran uname')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Machine'), SELF);
+    expect(screen.getByText('ran uname')).toBeInTheDocument();
+  });
+
+  it('is hidden while a peer filter is active, and comes back with All machines', async () => {
+    view();
+    await userEvent.selectOptions(screen.getByLabelText('Machine'), THINK);
+    expect(screen.queryByRole('heading', { name: 'History of this machine' })).toBeNull();
+    expect(screen.queryByText('ran uname')).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText('Machine'), 'all');
+    expect(screen.getByText('ran uname')).toBeInTheDocument();
+  });
+
+  it('keeps the empty message when this machine has no entry', () => {
+    render(<RequestsOverview {...props({ history: [] })} />);
+    expect(screen.getByText('No entry in the audit log')).toBeInTheDocument();
+  });
+});

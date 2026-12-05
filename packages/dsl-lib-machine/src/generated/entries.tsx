@@ -2262,9 +2262,10 @@ export const RequestsOverviewEntry: ComponentRegistryEntry = {
 		const noticesError = coerceProp(resolveExpressionValue(node['noticesError'], ctx), 'RequestsOverview.noticesError', 'string', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['noticesError']
 		const expired = coerceProp(resolveExpressionValue(node['expired'], ctx), 'RequestsOverview.expired', 'array', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['expired']
 		const emptyMessage = coerceProp(resolveExpressionValue(node['emptyMessage'], ctx), 'RequestsOverview.emptyMessage', 'string', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['emptyMessage']
+		const history = coerceProp(resolveExpressionValue(node['history'], ctx), 'RequestsOverview.history', 'array', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['history']
 		const sourceErrors = coerceProp(resolveExpressionValue(node['sourceErrors'], ctx) ?? ctx['$sourceErrors'], 'RequestsOverview.sourceErrors', 'object', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['sourceErrors']
 		const onRefresh = coerceProp(resolveExpressionValue(node['onRefresh'], ctx) ?? ctx['$refresh'], 'RequestsOverview.onRefresh', 'function', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['onRefresh']
-		return <RequestsOverview self={self} machines={machines} held={held} pending={pending} allow={allow} remote={remote} notices={notices} noticesError={noticesError} expired={expired} emptyMessage={emptyMessage} sourceErrors={sourceErrors} onRefresh={onRefresh} />
+		return <RequestsOverview self={self} machines={machines} held={held} pending={pending} allow={allow} remote={remote} notices={notices} noticesError={noticesError} expired={expired} emptyMessage={emptyMessage} history={history} sourceErrors={sourceErrors} onRefresh={onRefresh} />
 	},
 }
 // ─── All entries ──────────────────────────────────────────────────────────────
@@ -2555,4 +2556,4 @@ FinalCodeDisplayEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["admi
 HeldRequestsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","allowStyle","onRefresh","reachability","rows","saferMode"] : [];
 MachinesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["emptyMessage","onRefresh","rows","sourceErrors"] : [];
 PassphraseSignerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["keyFileUrl","onSigned","onUnlocked","registration","unlockSeconds"] : [];
-RequestsOverviewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","expired","held","machines","notices","noticesError","onRefresh","pending","remote","self","sourceErrors"] : [];
+RequestsOverviewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","expired","held","history","machines","notices","noticesError","onRefresh","pending","remote","self","sourceErrors"] : [];

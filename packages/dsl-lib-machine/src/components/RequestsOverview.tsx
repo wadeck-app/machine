@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
-import { ButtonAction, FieldSelect, Notice } from '@wadeck-app/dsl-ui';
+import { ButtonAction, DataTable, FieldSelect, Notice, type TableColumn } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
 import { elevateForRemote, type RemoteOutcome } from '../lib/remoteRequestsFlow.js';
@@ -16,6 +16,16 @@ import { SaferModeSwitch } from './SaferModeSwitch.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
 import { useAllowStyle } from './useAllowStyle.js';
 import { useSaferMode } from './useSaferMode.js';
+
+/** One entry of the audit log of THIS machine (`$sources.requests.history`, newest first). */
+export type HistoryRow = {
+  whenText: string;
+  peerText: string;
+  kind: string;
+  text: string;
+  unverified?: boolean;
+};
+type HistoryTableRow = HistoryRow & { rowId: string };
 
 type Capability = { available: boolean; machine: { uuid: string; name: string }; note: string };
 
@@ -39,6 +49,8 @@ export interface RequestsOverviewProps {
   /** Held requests of other machines whose deadline passed with no end notice (`$sources.requests.expired`): shown as Expired with Dismiss, never as live cards (decision 100). */
   expired?: NoticeData[];
   emptyMessage?: string;
+  /** The audit log of THIS machine (`$sources.requests.history`). Shown only for "All machines" and "this machine": the log of another machine is not here, so a peer filter hides it. Absent: no section. */
+  history?: HistoryRow[];
   /**
    * The failed sources of the page (`$ctx.$sourceErrors`): a failed read of `requests` or `machines` is the notice of the page (what it is, Retry) instead of lists that read as empty.
    * @ctxDefault $sourceErrors
@@ -52,6 +64,12 @@ export interface RequestsOverviewProps {
 }
 
 const ALL = 'all';
+const HISTORY_COLUMNS: Array<TableColumn<HistoryTableRow>> = [
+  { key: 'whenText', label: 'When', nowrap: true, render: (r) => r.whenText },
+  { key: 'peerText', label: 'From', nowrap: true, render: (r) => r.peerText },
+  { key: 'kind', label: 'Kind', nowrap: true, render: (r) => r.kind },
+  { key: 'text', label: 'What', render: (r) => r.text },
+];
 const NO_HELD: HeldRequestRow[] = [];
 const NO_PENDING: PendingRequestRow[] = [];
 const NO_NOTICES: NoticeData[] = [];
@@ -73,7 +91,7 @@ const clock = (ms: number): string => new Date(ms).toTimeString().slice(0, 8);
  * @registryCategory composite
  * @registryTags requests allow hold policy admin machines
  */
-export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD, pending = NO_PENDING, allow, remote, notices = NO_NOTICES, noticesError = '', expired = NO_NOTICES, emptyMessage = 'No request is waiting for approval', sourceErrors, onRefresh }: RequestsOverviewProps) {
+export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD, pending = NO_PENDING, allow, remote, notices = NO_NOTICES, noticesError = '', expired = NO_NOTICES, emptyMessage = 'No request is waiting for approval', history, sourceErrors, onRefresh }: RequestsOverviewProps) {
   const allowStyle = useAllowStyle();
   const saferMode = useSaferMode();
   const [filter, setFilter] = useState(ALL);
@@ -244,6 +262,14 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
           <AllowRequestsTable rows={section.rows} allow={{ available: allow?.available === true, machine: section.machine, note: '' }} emptyMessage={`No refused request on ${section.machine.name}`} {...(onRefresh !== undefined ? { onRefresh } : {})} />
         </div>
       ))}
+
+      {/* The audit log is the one of THIS machine: under a peer filter it would read as that peer's history, so it is not shown (the Machine filter says which machine the page is about). */}
+      {showSelf && history !== undefined && (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-base font-semibold text-content">History of this machine</h3>
+          <DataTable<HistoryTableRow> rows={history.map((h, i) => ({ ...h, rowId: String(i) }))} columns={HISTORY_COLUMNS} rowKey="rowId" emptyMessage="No entry in the audit log" />
+        </div>
+      )}
 
       {asking && (
         <ConfirmSignModal

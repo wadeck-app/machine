@@ -243,3 +243,21 @@ describe('what a peer answers', () => {
 function remoteAnswerOf(uuid: string): unknown {
   return uuid === THINK ? pageOf(THINK, 'thinkcentre', [heldRow('bbbb2222-0000-4000-8000-000000000000', 'hostname')]) : pageOf(LAPTOP, 'laptop', []);
 }
+
+// #98: on a card of another machine, the countdown and "asked X ago" follow the same clock.
+describe('a card of another machine ticks as a whole (#98)', () => {
+  it('"asked X ago" and the countdown both move with the same timer', async () => {
+    await unlockHolder();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    remoteAnswer = (machine) => (machine === THINK ? pageOf(THINK, 'thinkcentre', [{ ...heldRow('bbbb2222-0000-4000-8000-000000000000', 'hostname'), askedSecondsAgo: 10 }]) : pageOf(LAPTOP, 'laptop', []));
+    render(<RequestsOverview {...props()} />);
+    await vi.waitFor(() => expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument());
+    const card = () => screen.getByRole('listitem', { name: 'Held request hostname' });
+    expect(within(card()).getByText(/asked 10 s ago/)).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(within(card()).getByText('8 min 50 s left')).toBeInTheDocument();
+    expect(within(card()).getByText(/asked 20 s ago/)).toBeInTheDocument();
+  });
+});
