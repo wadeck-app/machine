@@ -128,6 +128,10 @@ jobs:
             - name: Generate the package
               run: node packages/machine-cli/ci/scripts/generate-dist-package.mjs --out "$PKG_OUT" --version "${{ steps.version.outputs.version }}"
 
+            # The version is the computed one (never 0.0.0) and the package holds no native file (by name or magic bytes).
+            - name: Verify the generated package
+              run: node packages/machine-cli/ci/scripts/verify-package.mjs --dir "$PKG_OUT/machine-cli-dist" --version "${{ steps.version.outputs.version }}"
+
             - name: Upload artifacts
               uses: actions/upload-artifact@v4
               with:
