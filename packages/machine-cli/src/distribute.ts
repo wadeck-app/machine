@@ -606,8 +606,23 @@ export interface FormattedDistribution {
 const SEALED_NOTICE =
   '[info] the documents are sealed to each machine (the relay cannot read them). A machine on an older build deletes them unread and counts them as failed verification: run `machine cli update` on every machine, then send what they lost with `machine admin distribute` (`machine --help` lists the forms)';
 
+/** The policy being sent holds blocks (deny-list.md): `machine` is the target, named in the hint of a target that may predate the deny list. */
+export interface DenyContext {
+  denyPolicy: boolean;
+  machine: string;
+}
+
+/**
+ * A document with blocks (body version 4) is refused by a target that predates the deny list, as malformed or naming the field: nothing changes there and its PREVIOUS list stays in force
+ * (fail closed on the new document, threat model T-80). The admin cannot know a target's build, so the report says it when the refusal looks like that one (a2).
+ */
+function predatesDenyList(causes: string[], deny: DenyContext): string {
+  if (!deny.denyPolicy || !causes.some((c) => /malformed|unknown field "deny"/.test(c))) return '';
+  return `[warn] ${deny.machine} may predate the deny list: run \`machine cli update\` ON ${deny.machine}; the block is NOT in force there until then (its previous list still applies)\n`;
+}
+
 /** `what` names what was decided ("the approval", "the revocation", "the policy"); `retry` is the exact command that finishes the job. */
-export function formatDistribution(report: DistributionReport, what: string, retry: string): FormattedDistribution {
+export function formatDistribution(report: DistributionReport, what: string, retry: string, deny?: DenyContext): FormattedDistribution {
   const failed = report.failures.length > 0;
   const already = report.alreadyThere > 0 ? `, ${report.alreadyThere} already there` : '';
   let out = '';
@@ -618,7 +633,7 @@ export function formatDistribution(report: DistributionReport, what: string, ret
   else if (report.delivered > 0 || report.alreadyThere > 0) {
     out = `[ok] ${report.delivered} document(s) stored by the relay for ${storedMachines} machine(s)${already}${failed ? ', but some failed (see below)' : ''}\n`;
   }
-  out = `${pathLines}${out}`;
+  out = `${pathLines}${out}${deny === undefined ? '' : predatesDenyList(report.fallbacks?.map((f) => f.cause) ?? [], deny)}`;
 
   // The admin cannot know the build of a target: say what an older one does (distribution.md, "Rollout of sealed documents").
   if (report.delivered > 0) {
@@ -635,8 +650,10 @@ export function formatDistribution(report: DistributionReport, what: string, ret
   if (!failed) {
     return { out: `${out}${warned}`, err: '', failed: false };
   }
+  const hint = deny === undefined ? '' : predatesDenyList(report.failures.map((f) => f.message), deny);
   const lines = report.failures.map((f) => `[error] ${f.toName} (${f.toUuid}): ${f.kind === 'machine' ? '' : `${f.kind} document${f.id ? ` ${f.id}` : ''} not stored: `}${f.message}`);
   if (report.aborted) lines.push('[error] the relay or the admin token cannot be used: the remaining documents were not attempted');
+  if (hint !== '') lines.push(hint.trimEnd());
   lines.push(`[warn] ${what} stands: nothing was undone. The machines above do not know it yet (they learn it when the document reaches them). Run \`${retry}\` to send what is missing; it is safe to run again`);
   return { out, err: `${warned}${lines.join('\n')}\n`, failed: true };
 }

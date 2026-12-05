@@ -74,6 +74,7 @@ export const DEFAULT_HOLD_POLL_MS = 1000;
  * The refusals a hold waits out: the command is not on the list yet, or its entry is used up or expired (an Allow fixes it: for the second kind it RENEWS the entry,
  * hold-for-approval.md "Renewal"). Anything else is refused as for a fresh request.
  */
+// `deny-listed` (deny-list.md) is deliberately NOT here nor in NOTIFIED_REASONS: a block is final, nobody is asked, nothing is held.
 const HOLDABLE_REASONS: readonly string[] = ['not-listed', 'no-policy', 'expired', 'exhausted'];
 /** What the owner is told of a refusal that was answered without a hold (`--no-wait`): the command is not on the list. An used-up entry is a known one, not news. */
 const NOTIFIED_REASONS: readonly string[] = ['not-listed', 'no-policy'];
@@ -612,7 +613,9 @@ class PeerService {
         if (!HOLDABLE_REASONS.includes(again.reason)) {
           // An invalid request: refused as for a fresh request.
           finish('refused', { reason: again.reason });
-          return refusal(again.reason, again.message, again.allowedShells);
+          // A block installed during the wait: the audit line of the refusal names the entry and the words of the admin, as for a fresh request.
+          const blocked: Record<string, Json> = again.reason === 'deny-listed' ? { entry: again.logged.entry as Json, ...(again.logged.note !== undefined ? { note: again.logged.note } : {}) } : {};
+          return refusal(again.reason, again.message, again.allowedShells, blocked);
         }
         // A policy installed during the wait lists the command under ANOTHER shell: the caller used the wrong one, no Allow of this shell is coming. Answered at once, as for a fresh request (the message names the shell).
         if (again.allowedShells !== undefined && again.allowedShells.length > 0) {
@@ -970,6 +973,11 @@ class PeerService {
       const logged: Record<string, Json> = { shell: body.shell, command: body.command, ...inputLog };
       if (result.detail !== undefined) {
         logged.detail = result.detail;
+      }
+      // A block (deny-list.md, section 4d): the audit line names the entry as signed and the words of the admin, never the policy. Not holdable, not notified (HOLDABLE_REASONS, NOTIFIED_REASONS).
+      if (result.reason === 'deny-listed') {
+        logged.entry = result.deny.entry;
+        if (result.deny.reason !== undefined) logged.note = result.deny.reason;
       }
       return {
         ok: false,

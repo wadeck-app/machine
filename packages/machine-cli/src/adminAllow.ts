@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertPolicyBody, commandForHint, type InputDeclaration, isTyped, nextPolicyBody, parseTemplate, POLICY_DOMAIN, resolveMachineRef, resolveRunShell, signPolicy, templateExamples, verifyDocument, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
+import { assertPolicyBody, blockedList, checkPolicySize, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, parseTemplate, POLICY_DOMAIN, resolveMachineRef, resolveRunShell, signPolicy, templateExamples, verifyDocument, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
 import type { Json } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { blockedSection } from './blockText.js';
 import { buildAllowEntry, entryLine, inputSummary, platformOfShell, renewalLines, typedSummary } from './allowText.js';
 import { unsafeTypedWarnings } from './allowSafety.js';
 import { missingAdminTokenMessage } from './adminApprove.js';
@@ -76,7 +77,7 @@ export interface AllowOptions {
 }
 
 export type AllowResult =
-  | { kind: 'listed'; uuid: string; version: number }
+  | { kind: 'listed'; uuid: string; version: number; blocked?: BlockedEntryView[] }
   | { kind: 'unchanged'; reason: 'already-allowed' | 'not-allowed' | 'bad-index' | 'ambiguous' }
   | { kind: 'signed'; uuid: string; name: string; version: number; delivery: 'inbox' | 'direct' | 'installed' | 'file'; failed: boolean; out: string };
 
@@ -115,30 +116,38 @@ export function unchangedMessage(edit: Extract<PolicyEdit, { changed: false }>, 
   }
 }
 
-export async function runAllow(configDir: string, o: AllowOptions): Promise<AllowResult> {
+/** What every edit of the policy of ONE machine starts from (`admin allow`, `admin block`): the admin key, the target, and the policy it is edited from. */
+export interface AdminEditBase {
+  pin: ReturnType<typeof readAdminPin>;
+  network: ReturnType<typeof loadNetwork>;
+  target: { uuid: string; name: string };
+  toSelf: boolean;
+  nameOf: (uuid: string) => string;
+  /** The base of the edit: this machine's own policy when it is the target (authoritative), else the last one signed here. */
+  current: PolicyBody | undefined;
+  source: string;
+}
+
+export function adminEditBase(configDir: string, reference: string, now: number): AdminEditBase {
   if (!existsSync(adminKeyFile(configDir))) {
     throw new Error(`this machine has no admin key (${adminKeyFile(configDir)} does not exist): run this command on the machine that holds the admin key (\`machine setup <relay>\` creates it)`);
   }
   const pin = readAdminPin(configDir);
   const self = exportMachineInfo(configDir);
-  const network = loadNetwork(configDir, o.now());
+  const network = loadNetwork(configDir, now);
   const everyone = [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()];
-  const resolved = resolveMachineRef(o.reference, everyone, networkAliasMap(configDir));
+  const resolved = resolveMachineRef(reference, everyone, networkAliasMap(configDir));
   if (!resolved.ok) throw new UnresolvedReferenceError(resolved.message);
   const target = everyone.find((m) => m.uuid === resolved.uuid) as { uuid: string; name: string };
   const toSelf = target.uuid === self.uuid;
   const nameOf = (uuid: string): string => everyone.find((m) => m.uuid === uuid)?.name ?? uuid;
+  return toSelf
+    ? { pin, network, target, toSelf, nameOf, current: network.policy, source: 'installed on this machine' }
+    : { pin, network, target, toSelf, nameOf, current: readPolicyRecord(configDir, target.uuid, pin.adminPublicKey)?.body, source: 'the last one signed here' };
+}
 
-  // The base of the edit: this machine's own policy when it is the target (authoritative), else the last one signed here.
-  let current: PolicyBody | undefined;
-  let source: string;
-  if (toSelf) {
-    current = network.policy;
-    source = 'installed on this machine';
-  } else {
-    current = readPolicyRecord(configDir, target.uuid, pin.adminPublicKey)?.body;
-    source = 'the last one signed here';
-  }
+export async function runAllow(configDir: string, o: AllowOptions): Promise<AllowResult> {
+  const { pin, network, target, toSelf, nameOf, current, source } = adminEditBase(configDir, o.reference, o.now());
 
   if (o.mode === 'list') {
     if (current === undefined) {
@@ -150,7 +159,11 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     const numbered = (entries: PolicyEntry[], indent: string): string => entries.map((e, i) => `${indent}#${i + 1} ${entryLine(e, o.now())}`).join('\n');
     o.say(current.defaults.length === 0 ? '  (nothing by default)\n' : `${numbered(current.defaults, '  ')}\n`);
     for (const [peer, entries] of Object.entries(current.peers)) o.say(`  only for ${nameOf(peer)} (own list, it replaces the default):\n${numbered(entries, '    ')}\n`);
-    return { kind: 'listed', uuid: target.uuid, version: current.version };
+    // The blocks win over every allow above: shown after them (deny-list.md, section 5), then the size of the sealed document the next change is built from (DL-13).
+    const blocked = blockedSection(current, '  ');
+    if (blocked.length > 0) o.say(`${blocked.join('\n')}\n`);
+    o.say(`  ${checkPolicySize(current, target.name).line}\n`);
+    return { kind: 'listed', uuid: target.uuid, version: current.version, blocked: blockedList(current) };
   }
 
   if (toSelf && network.policyMode === 'local') {
@@ -168,7 +181,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   const hintCommand = entry !== undefined && isTyped(entry) ? (templateExamples(parseTemplate(entry.template, shell), platformOfShell(shell)).accepted[0] ?? command) : command;
   const edit = nextPolicyBody(
     current,
-    { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now() },
+    { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name },
     entry !== undefined ? { kind: 'allow', entry, ...(o.renew === true ? { renew: true } : {}) } : { kind: 'remove', ...(o.index !== undefined ? { index: o.index } : { command }), ...(o.shell !== undefined ? { shell: o.shell } : {}) },
   );
   if (!edit.changed) {
@@ -245,7 +258,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     delivery = 'inbox';
     const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
     const retry = `machine admin distribute --policy ${o.out ?? policyRecordFile(configDir, target.uuid)}`;
-    const formatted = formatDistribution(report, 'the signed policy', retry);
+    const formatted = formatDistribution(report, 'the signed policy', retry, { denyPolicy: (body.deny ?? []).length > 0, machine: target.name });
     failed = formatted.failed;
     out += formatted.out;
     // The path is said by formatDistribution above (directly, or the relay inbox with the cause); this line says what it means for the target.

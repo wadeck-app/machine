@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { keyId, newCandidacyRandom, openPairSecret, signRegistration, signRevocation, verifyInboxDocument } from '@wadeck-app/machine-core';
+import { keyId, NO_EXPIRY_SECONDS, newCandidacyRandom, openPairSecret, signRegistration, signRevocation, verifyInboxDocument } from '@wadeck-app/machine-core';
 import { readAdminPin, unlockAdminKey } from './admin.js';
 import { createDocumentApplier } from './documentApply.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
@@ -38,7 +38,7 @@ async function peerHoldsAdmin(name: string) {
   const key = await unlockAdminKey(adminDir, pass);
   const issuedAt = nowSeconds() - 86_400 * 30;
   const registration = signRegistration(
-    { v: 1, uuid: uuidOf('desktop'), name: 'desktop', identityPublicKey: identityKeyOf(adminDir), serial: issuedAt, validFrom: issuedAt, validTo: issuedAt + 365 * 86_400, adminKeyId: readAdminPin(adminDir).adminKeyId },
+    { v: 1, uuid: uuidOf('desktop'), name: 'desktop', identityPublicKey: identityKeyOf(adminDir), serial: issuedAt, validFrom: issuedAt, validTo: issuedAt + NO_EXPIRY_SECONDS, adminKeyId: readAdminPin(adminDir).adminKeyId },
     key.privateKeyPkcs8,
   );
   const secret = loadNetwork(adminDir, nowSeconds()).directory.find(uuidOf(name))?.pairSecret.toString('base64url') as string;
@@ -93,13 +93,11 @@ describe('machine admin rename of THIS machine: what the admin sees, signs and k
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('desktop -> main');
     expect(r.out).toContain(uuidOf('desktop'));
-    expect(r.out).toMatch(/registration\s+valid 365 days/);
+    expect(r.out).toMatch(/registration +no expiry \(until you revoke it\)/);
     expect(r.out).toMatch(/replaces every registration its peers hold/);
-    // M2: the renewal of the trust is said plainly, with the date, before the y/N, and never called "the same expiry".
-    const until = new Date((nowSeconds() + 365 * 86_400) * 1000);
-    const day = `${until.getFullYear()}-${String(until.getMonth() + 1).padStart(2, '0')}-${String(until.getDate()).padStart(2, '0')}`;
-    expect(r.out).toContain(`This also renews the trust of this machine on every peer until ${day}`);
-    expect(r.out).toContain('365 days from now');
+    // M2 (decision 130): the renewal of the trust is said plainly before the y/N, with no date and no number of days, and never called "the same expiry".
+    expect(r.out).toContain('This also renews the trust of this machine on every peer, with no expiry (until you revoke it), whatever each peer held before');
+    expect(r.out).not.toMatch(/365|36500|until \d{4}-/);
     expect(r.out).not.toMatch(/same expiry|unchanged|never extends/i);
     expect(r.asked[0]).toMatch(/renews/);
     expect(r.asked).toHaveLength(1);

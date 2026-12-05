@@ -20,6 +20,7 @@ export const RUN_CODES = [
   'failed',
   'refused:input-declaration-missing',
   'refused:cannot-be-allowed',
+  'refused:deny-listed',
 ] as const;
 export type RunCode = (typeof RUN_CODES)[number];
 
@@ -79,6 +80,8 @@ function refusalCode(reason: string, sentInput: boolean): RunCode {
       return 'refused:input-declaration-missing';
     case 'cannot-be-allowed':
       return 'refused:cannot-be-allowed';
+    case 'deny-listed':
+      return 'refused:deny-listed';
     case 'denied':
       return 'denied';
     // An older target reads the signed body of a request with an input as malformed: it never ignores an input (fail closed). A current target also answers

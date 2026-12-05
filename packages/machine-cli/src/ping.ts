@@ -1,6 +1,6 @@
-import { destinationProblem, summarizeSamples, verifyAddressRecord, type AddressEntry, type SampleSummary } from '@wadeck-app/machine-core';
+import { destinationProblem, hasNoExpiry, summarizeSamples, verifyAddressRecord, type AddressEntry, type SampleSummary } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
-import { clockText, whenText } from './humanTime.js';
+import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
 import { AllAddressesFailedError, describeAddress, PeerAddressError } from './peerAddresses.js';
 import type { Connected, PeerTarget } from './peerConnect.js';
 import { WakeError, type WakeSummary } from './wakeConnect.js';
@@ -283,7 +283,7 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
   const reg = deps.registration;
   if (reg) {
     report.peer = { ...report.peer, registrationSerial: reg.serial, adminKeyId: reg.adminKeyId, registrationValidTo: reg.validTo };
-    deps.say(`[ok] machine: "${deps.name}" (${deps.uuid}), registration serial ${reg.serial} signed by admin key ${reg.adminKeyId.slice(0, 8)}..., valid until ${clockText(reg.validTo, deps.now())}`);
+    deps.say(`[ok] machine: "${deps.name}" (${deps.uuid}), registration serial ${reg.serial} signed by admin key ${reg.adminKeyId.slice(0, 8)}..., ${hasNoExpiry(reg.validTo, deps.now()) ? NO_EXPIRY_TEXT : `valid until ${clockText(reg.validTo, deps.now())}`}`);
   } else {
     deps.say(`[ok] machine: "${deps.name}" (${deps.uuid})`);
   }

@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateSigningKeyPair, keyId, mergeRevocations, revocationDigest, signPolicy, signRegistration, signRevocation, type PolicyBody, type RegistrationBody } from '@wadeck-app/machine-core';
+import { generateSigningKeyPair, keyId, mergeRevocations, NO_EXPIRY_SECONDS, revocationDigest, signPolicy, signRegistration, signRevocation, type PolicyBody, type RegistrationBody } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { exportMachineInfo, installPolicy, installRevocation, loadNetwork, readRevocationSeen, recordRevocationSeen, registerMachine, importPeer, revocationState, signAndInstallRevocation, untoldPeers } from './network.js';
 import { adminInit, signPolicyFile, unlockAdminKey } from './admin.js';
@@ -46,6 +46,28 @@ describe('manual enrollment (file based, before the relay exists)', () => {
       expect(net.directory.lookup(b.identity.publicKey)).toMatchObject({ peerId: b.uuid, name: 'laptop' });
       expect(net.directory.problems).toEqual([]);
       expect(a.uuid).not.toBe(b.uuid);
+    } finally {
+      rmSync(adminDir, { recursive: true, force: true });
+      rmSync(peerDir, { recursive: true, force: true });
+    }
+  });
+
+  it('without validForDays the registration has no expiry (decision 130); with it the explicit limit; days outside 1 to 3650 are refused before the passphrase', async () => {
+    const { adminDir, peerDir } = twoMachines();
+    try {
+      initMachine(adminDir, 'desktop');
+      const admin = adminInit(adminDir);
+      initMachine(peerDir, 'laptop');
+      const info = exportMachineInfo(peerDir);
+      const prompt = async () => admin.passphrase;
+      const open = await registerMachine(adminDir, info, { now: NOW, prompt });
+      expect(open.registration.body.validTo).toBe(NOW + NO_EXPIRY_SECONDS);
+      const limited = await registerMachine(adminDir, info, { now: NOW + 1, prompt, validForDays: 30 });
+      expect(limited.registration.body.validTo).toBe(NOW + 1 + 30 * 86_400);
+      const never = async () => {
+        throw new Error('the passphrase must not be asked');
+      };
+      await expect(registerMachine(adminDir, info, { now: NOW, prompt: never, validForDays: 0 })).rejects.toThrow(/the validity must be 1 to 3650 days; omit it for no expiry/);
     } finally {
       rmSync(adminDir, { recursive: true, force: true });
       rmSync(peerDir, { recursive: true, force: true });

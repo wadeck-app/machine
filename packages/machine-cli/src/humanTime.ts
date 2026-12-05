@@ -1,6 +1,8 @@
 // Times shown to a person: local clock time with a relative hint ("in 12 min (14:32)"). The machine-readable output (--json) keeps
 // its own numbers and ISO strings; UTC never appears in the human text.
 
+import { hasNoExpiry } from '@wadeck-app/machine-core';
+
 const pad = (n: number): string => String(n).padStart(2, '0');
 
 function relative(deltaSeconds: number): string {
@@ -26,6 +28,14 @@ export function clockText(at: number, now: number): string {
 /** "expires in 12 min (14:32)" or, once it passed, "expired 3 min ago (14:17)". */
 export function expiryText(at: number, now: number): string {
   return `${at > now ? 'expires' : 'expired'} ${whenText(at, now)}`;
+}
+
+/** Words for a registration whose validTo is the far-future date of "no expiry" (decision 130). */
+export const NO_EXPIRY_TEXT = 'no expiry (until you revoke it)';
+
+/** The expiry of a registration: "no expiry (until you revoke it)" for the far-future date, else "expires in 12 days (2026-12-17 14:32)" or "expired ...". */
+export function registrationExpiryText(validTo: number, now: number): string {
+  return hasNoExpiry(validTo, now) ? NO_EXPIRY_TEXT : expiryText(validTo, now);
 }
 
 /** "in 12 min (14:32)","3 min ago (14:17)", "3 days ago (2026-11-12 14:20)". Both arguments are epoch seconds. */

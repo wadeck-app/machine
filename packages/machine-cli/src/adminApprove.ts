@@ -5,7 +5,7 @@ import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin
 import { sealApproval, sealBundle } from './approval.js';
 import { distributeAdminRenewal, distributeMachine, formatDistribution, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
-import { expiryText, whenText } from './humanTime.js';
+import { clockText, expiryText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
 import { PromptTimeoutError } from './prompt.js';
 import { createSteps, trackedSay } from './steps.js';
 import { NotInitializedError } from './errors.js';
@@ -197,7 +197,8 @@ export interface ApproveOptions {
   listOnly?: boolean;
   /** Absent: the relay of the saved admin token; a different one is refused. */
   relayUrl?: string;
-  days: number;
+  /** An explicit limit of the registration, 1 to 3650 days. Absent: no expiry (decision 130). */
+  days?: number | undefined;
   reject: boolean;
   /** Also show the candidacy code (internal by default, decision 55). */
   verbose?: boolean;
@@ -378,6 +379,8 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   stepsOf?.begin('sign');
   o.say(o.signingNote ?? `${stepsOf === undefined ? '\n' : ''}Enter the admin passphrase to sign this registration, Ctrl-C to cancel.\n`);
   const self = await registerMachine(configDir, { v: 1, uuid, name: view.name, identityPublicKey: view.identityPublicKey }, { now: o.now, prompt, validForDays: o.days });
+  // What the admin is told the registration lasts: no expiry by default, the date when a limit was asked.
+  const validity = o.days === undefined ? `with ${NO_EXPIRY_TEXT}` : `for ${o.days} day(s), until ${clockText(self.registration.body.validTo, o.now())}: after that the machines stop trusting it until you approve it again`;
 
   // The candidate also gets this machine as a peer, with the SAME pair secret, and this machine trusts the candidate with it
   // (the pairing of `machine admin register --secret-from`). The pair secrets this machine shares with its existing peers
@@ -425,10 +428,10 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   const code = finalCode(view.identityPublicKey, pin.adminPublicKey, view.random);
   stepsOf?.begin('code');
   if (joining !== undefined) {
-    o.say(`\n[ok] "${printable(view.name)}" approved for ${o.days} day(s), registered with admin key ${pin.adminKeyId}.\n\n`);
+    o.say(`\n[ok] "${printable(view.name)}" approved ${validity}, registered with admin key ${pin.adminKeyId}.\n\n`);
   } else {
     o.say(
-      `${stepsOf === undefined ? '\n' : ''}[ok] "${printable(view.name)}" approved for ${o.days} day(s), registered with admin key ${pin.adminKeyId}.\n\n` +
+      `${stepsOf === undefined ? '\n' : ''}[ok] "${printable(view.name)}" approved ${validity}, registered with admin key ${pin.adminKeyId}.\n\n` +
         `Security code of "${printable(view.name)}" (admin key ${pin.adminKeyId}):\n\n  ${code}\n\n` +
         (selfApproval
           ? 'This machine is the admin machine: it created the admin key it enrolls with, so there is no other machine to compare the code with. Run `machine join --resume` here to finish.\n'

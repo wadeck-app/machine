@@ -5,7 +5,7 @@ import { UnresolvedReferenceError } from './adminRevoke.js';
 import { NotInitializedError } from './errors.js';
 import { EXIT, parseIndex, type CommandContext } from './cliTypes.js';
 import { readPolicyMode } from './policyMode.js';
-import { runDelegate, runLocalAllow, runLocalEnable, type LocalIo } from './policyLocal.js';
+import { runDelegate, runLocalAllow, runLocalBlock, runLocalEnable, type LocalIo } from './policyLocal.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
 
 // `machine policy local enable | local | delegate | allow` (hard rule 4 as amended): the machine manages its own allow list.
@@ -62,6 +62,32 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
           '',
         ].join('\n'),
       );
+      return EXIT.ok;
+    }
+
+    if (sub === 'block') {
+      const blockUsage = 'usage: machine policy block [--shell cmd|ps|bash|sh] [--reason <text>] -- <command> | machine policy block --remove [--shell <shell>] (-- <command> | --index <n>)';
+      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
+      const blockWords = args.passthrough.length > 0 ? args.passthrough : rest.slice(1);
+      const blockIndex = parseIndex(args.index);
+      if (!blockIndex.ok) return fail(blockIndex.message, EXIT.usage);
+      if (blockIndex.index !== undefined && blockWords.length > 0) return fail(`--index replaces the command: give one or the other. ${blockUsage}`, EXIT.usage);
+      if (blockIndex.index === undefined) {
+        if (blockWords.length === 0) return fail(blockUsage, EXIT.usage);
+        if (blockWords.length > 1 && blockWords.some((word) => /[s"'`]/.test(word))) {
+          return fail('the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep \'foo bar\' file", so that it is blocked exactly as written', EXIT.usage);
+        }
+      }
+      if (args.remove && args.reason !== undefined) return fail(`--reason is the words of a block you add: it cannot be combined with --remove. ${blockUsage}`, EXIT.usage);
+      const r = await runLocalBlock(configDir, {
+        ...local,
+        mode: args.remove ? 'remove' : 'block',
+        ...(blockIndex.index === undefined ? { command: blockWords.join(' ') } : { index: blockIndex.index }),
+        ...(args.shell !== undefined ? { shell: args.shell as Shell } : {}),
+        ...(args.reason !== undefined ? { reason: args.reason } : {}),
+        defaultShell: process.platform === 'win32' ? 'cmd' : 'sh',
+      });
+      emit(r, '');
       return EXIT.ok;
     }
 

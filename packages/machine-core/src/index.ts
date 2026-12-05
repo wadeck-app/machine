@@ -3,6 +3,10 @@ export { INVALID_ADMIN_KEY_MESSAGE, decodeBase64urlStrict, generateSigningKeyPai
 export { signDocument, verifyDocument } from './signed.js';
 export {
   REGISTRATION_DOMAIN,
+  MAX_VALID_DAYS,
+  NO_EXPIRY_SECONDS,
+  hasNoExpiry,
+  registrationValidTo,
   assertRegistrationBody,
   signRegistration,
   verifyRegistration,
@@ -85,7 +89,7 @@ export { DEFAULT_APPLY_WINDOW_SECONDS, POLICY_MAX_ENTRIES_PER_LIST, entryFromTex
 export { SIZE_WARNING_PERCENT, checkPolicySize, sealedSizeEstimate, type PolicySize } from './policyBudget.js';
 export { MAX_ASK_WHY, ASK_LARGE_TIMES, askAllowFlags, askFromFlags, askRisk, askSummary, parseCallerAsk, type AskFlags, type AskResult, type CallerAsk } from './callerAsk.js';
 export { describeLimits, limitsEqual, MAX_LIFETIME_SECONDS, MAX_TIMES, parseLifetime, type LifetimeInput, type LifetimeLimits } from './lifetime.js';
-export { allowedLists, type AllowedEntryView, type AllowedListView } from './allowedList.js';
+export { allowedLists, blockedList, type AllowedEntryView, type AllowedListView, type BlockedEntryView } from './allowedList.js';
 export { lastAcceptedUses, useKey, type LastUses } from './allowedUse.js';
 export { MAX_READ_ONLY_TEXT, READ_ONLY_COMMANDS, SECRET_NAME_MARKERS, classifyReadOnly, type ReadOnlyRule, type ReadOnlyVerdict } from './readOnly.js';
 export { canonicalEntry, hasAngleBracket, looksLikePlaceholder, matchTemplate, MAX_PLACEHOLDERS, MAX_TEXT, parseEntryText, parseTemplate, templateExamples, type EntryText, type Template, type TemplateMatch, type Token } from './template.js';
@@ -95,7 +99,7 @@ export { approvalSealContext, importCandidateSealContext, pairSecretContext, typ
 export { HINT_MAX_LENGTH, MIN_ITERATIONS, PASSPHRASE_MIN_LENGTH, PASSPHRASE_RECOMMENDED_LENGTH, adminKeyHint, checkHint, checkPassphrase, decryptAdminKey, encryptAdminKey, generatePassphrase, passphraseAdvice, type AdminKeyEnvelope, type PassphraseCheck } from './adminKey.js';
 export { checkRelayUrl, printableAscii, reviewCandidacy, type CandidacyProblem, type CandidacyReview, type RelayUrlCheck, type RelayUrlProblem } from './candidacyReview.js';
 export { isUuid, machineNameProblem, normalizeMachineName, resolveMachineRef, type MachineEntry, type NormalizedName, type Resolution } from './reference.js';
-export { buildRenamedRegistration, buildRenamedSelfRegistration, registrationReplaces, SELF_RENAME_VALIDITY_DAYS, type RenameFailure, type RenameRegistrationInput, type RenameResult, type RenameSelfInput, type ReplaceVerdict } from './renameRegistration.js';
+export { buildRenamedRegistration, buildRenamedSelfRegistration, registrationReplaces, type RenameFailure, type RenameRegistrationInput, type RenameResult, type RenameSelfInput, type ReplaceVerdict } from './renameRegistration.js';
 export { MAX_PING_COUNT, parsePingCount, summarizeSamples, type PingCount, type SampleSummary } from './ping.js';
 export {
   DEFAULT_REQUEST_LIFETIME_SECONDS,
@@ -114,6 +118,40 @@ export {
   type VerifyRequestContext,
 } from './request.js';
 export { GENESIS_HASH, appendAudit, verifyAuditChain, type AuditVerification } from './audit.js';
+export {
+  AUDIT_ARCHIVE_WARN_SEGMENTS,
+  AUDIT_KEEP_TAIL_LINES,
+  AUDIT_KEEP_TAIL_MAX_BYTES,
+  AUDIT_SEGMENT_MAX_BYTES,
+  archiveName,
+  archiveSidecarName,
+  buildSealLine,
+  parseArchiveName,
+  planMigration,
+  planPrune,
+  planRotation,
+  retentionWarning,
+  shouldRotate,
+  verifyAuditSegments,
+  verifyJunction,
+  verifySegment,
+  type ChainHead,
+  type CutOptions,
+  type MigrationPiece,
+  type MigrationPlan,
+  type ParsedArchiveName,
+  type Problem as AuditSegmentProblem,
+  type PrunePlan,
+  type PruneCandidate,
+  type RotationPlan,
+  type SealFields,
+  type SegmentEnds,
+  type SegmentInput,
+  type SegmentReport,
+  type SegmentSetResult,
+  type SegmentVerification,
+  type SetWarning as AuditSegmentWarning,
+} from './auditSegments.js';
 export {
   DEFAULT_HISTORY_LIMIT,
   DEFAULT_PENDING_LIMIT,

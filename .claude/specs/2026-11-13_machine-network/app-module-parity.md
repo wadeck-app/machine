@@ -28,6 +28,7 @@ Module today: Full / Partial / None. "Browser" = feasible at all; "B" means via 
 | 7 | `alias list` | aliases | Full (Aliases column) | B | no | - | - |
 | 8 | `alias set` / `rm` | local labels; a label decides where `run <alias>` goes | None; daemon commands exist | B | yes (retargets `run`) | P2.8 | S |
 | 9 | `ping` (no machine) | relay path, token level, daemon, address record | Partial: `/health` has the same family of checks, different list, no page | B | no | P1.9 | S |
+| P1.10 Policy mode of every machine (decisions 131 to 137, spec only) | Machines column `Allow list`, candidacy detail, Approve notice, Allowed hint for a `local` peer; same values and texts as `machine list` / `admin allow` / `admin approve` | S | agent-browser on the real Machines page against `machine list --json` of the same config dir: v1, v2 admin and v2 local records; self row equals `machine status`; `policy-mode-exposure.md` section 3 |
 | 10 | `ping <machine>` | real channel to a peer | None | B (needs identity key + peer channel; code not exported: not verified) | no | P3.4 | M |
 | 11 | `run` | run an allowed command on a peer | None | B | yes, and fresh confirm | P3.5 | L; decision 5 |
 | 12 | `wake-info` | checklist to prepare a target | None | B | no | P1.6 | S |

@@ -53,12 +53,13 @@ export {
   type NoticeRecipientsBody,
   type SignedNoticeRecipients,
 } from './noticeRecipients.js';
+export { MAX_VALID_DAYS, NO_EXPIRY_SECONDS, hasNoExpiry, registrationValidTo } from './validity.js';
 export { MAX_LIFETIME_SECONDS, MAX_TIMES, describeLimits, limitsEqual, parseLifetime, type LifetimeInput, type LifetimeLimits } from './lifetime.js';
 export { MAX_READ_ONLY_TEXT, READ_ONLY_COMMANDS, SECRET_NAME_MARKERS, classifyReadOnly, type ReadOnlyRule, type ReadOnlyVerdict } from './readOnly.js';
 export { buildDistribution, type BuildDistributionInput, type BuiltDistribution, type DistributionBuildFailure } from './distributionBuilder.js';
 export { buildRevocation, type BuildRevocationInput, type BuiltRevocation, type RevocationBuildFailure } from './revocationBuilder.js';
 export { machineNameProblem, normalizeMachineName, type MachineEntry, type NormalizedName } from './reference.js';
-export { buildRenamedRegistration, buildRenamedSelfRegistration, SELF_RENAME_VALIDITY_DAYS, type RenameFailure, type RenameRegistrationInput, type RenameResult, type RenameSelfInput } from './renameRegistration.js';
+export { buildRenamedRegistration, buildRenamedSelfRegistration, type RenameFailure, type RenameRegistrationInput, type RenameResult, type RenameSelfInput } from './renameRegistration.js';
 export {
   ALIASES_DOMAIN,
   MAX_ALIASES,

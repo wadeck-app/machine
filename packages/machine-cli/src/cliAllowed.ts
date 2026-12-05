@@ -1,7 +1,8 @@
 import { join } from 'node:path';
-import { entryKey, resolveMachineRef, type PolicyBody, type PolicyEntry } from '@wadeck-app/machine-core';
+import { blockedList, entryKey, resolveMachineRef, type PolicyBody, type PolicyEntry } from '@wadeck-app/machine-core';
 import { FileUsageStore } from './stores.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
+import { blockedSection } from './blockText.js';
 import { allowedByShell, recordedPolicy, REMOTE_VIEW_LINE } from './allowedView.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { NotInitializedError } from './errors.js';
@@ -23,6 +24,8 @@ function peerBlocks(body: PolicyBody, nameOf: (uuid: string) => string, now: num
   const usedIn = (scope: string) => (counters === undefined ? undefined : (e: PolicyEntry): number | undefined => (e.limits?.maxCalls === undefined ? undefined : counters.count(entryKey(scope, e))));
   const lines = ['  by default, for every trusted peer without a list of its own:', ...allowedByShell(body.defaults, '    ', now, usedIn('default'))];
   for (const [peer, entries] of Object.entries(body.peers)) lines.push(`  only for ${nameOf(peer)} (own list, it replaces the default):`, ...allowedByShell(entries, '    ', now, usedIn(peer)));
+  // The blocks win over every list above: shown after them, read-only (deny-list.md, section 5).
+  lines.push(...blockedSection(body, '  '));
   return lines;
 }
 
@@ -44,7 +47,7 @@ export function runAllowed(ctx: CommandContext): number {
       for (const problem of network.problems) io.stderr(`[warn] ${problem}\n`);
       const body = network.policy;
       if (args.json) {
-        emit({ uuid: target.uuid, name: target.name, source: 'installed', mode: network.policyMode, version: body?.version ?? 0, defaults: body?.defaults ?? [], peers: body?.peers ?? {} }, '');
+        emit({ uuid: target.uuid, name: target.name, source: 'installed', mode: network.policyMode, version: body?.version ?? 0, defaults: body?.defaults ?? [], peers: body?.peers ?? {}, blocked: body === undefined ? [] : blockedList(body) }, '');
         return EXIT.ok;
       }
       if (body === undefined) {
@@ -64,7 +67,7 @@ export function runAllowed(ctx: CommandContext): number {
 
     const record = recordedPolicy(configDir, target.uuid);
     if (args.json) {
-      emit({ uuid: target.uuid, name: target.name, source: 'signed-here', version: record?.body.version ?? 0, issuedAt: record?.body.issuedAt ?? null, defaults: record?.body.defaults ?? [], peers: record?.body.peers ?? {} }, '');
+      emit({ uuid: target.uuid, name: target.name, source: 'signed-here', version: record?.body.version ?? 0, issuedAt: record?.body.issuedAt ?? null, defaults: record?.body.defaults ?? [], peers: record?.body.peers ?? {}, blocked: record === undefined ? [] : blockedList(record.body) }, '');
       return EXIT.ok;
     }
     if (record === undefined) {

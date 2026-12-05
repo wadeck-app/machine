@@ -1,9 +1,9 @@
-import { buildRenamedRegistration, buildRenamedSelfRegistration, DOCUMENT_SKEW_SECONDS, normalizeMachineName, NOT_YET_VALID_LEEWAY_SECONDS, registrationReplaces, resolveMachineRef, SELF_RENAME_VALIDITY_DAYS, signRegistration, verifyRegistration, type RegistrationBody, type SignedRegistration } from '@wadeck-app/machine-core';
+import { buildRenamedRegistration, buildRenamedSelfRegistration, DOCUMENT_SKEW_SECONDS, normalizeMachineName, NOT_YET_VALID_LEEWAY_SECONDS, registrationReplaces, resolveMachineRef, signRegistration, verifyRegistration, type RegistrationBody, type SignedRegistration } from '@wadeck-app/machine-core';
 import { readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { adminMachineIdentity, adminMachineUuid, adminRelayAccess, distributeRename, distributeSelfRename, formatDistribution, requireAdminKeyFile, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
-import { clockText, expiryText } from './humanTime.js';
+import { NO_EXPIRY_TEXT, registrationExpiryText } from './humanTime.js';
 import { readMachine, readNameSerial, readSelfRegistration, setMachineName } from './identity.js';
 import { importPeer, installedRevocations, loadNetwork, registeredSerial, resolveRevokedMachine, trustedRegistrations } from './network.js';
 import { PromptTimeoutError } from './prompt.js';
@@ -102,7 +102,7 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
         `  name          ${printable(current.body.name)} -> ${newName}`,
         `  uuid          ${current.body.uuid}`,
         `  serial        ${current.body.serial} -> ${planned.body.serial}`,
-        `  registration  ${expiryText(current.body.validTo, o.now())} (unchanged: a rename never extends it)`,
+        `  registration  ${registrationExpiryText(current.body.validTo, o.now())} (unchanged: a rename never extends it)`,
         '',
         '',
       ].join('\n'),
@@ -164,7 +164,7 @@ type Network = ReturnType<typeof loadNetwork>;
 
 /**
  * `machine admin rename <this machine> <new-name>` (decision 120). The admin machine holds no registration of itself: each peer holds the one issued at its own approval
- * (own serial, own expiry). ONE new registration replaces them all: same uuid and identity key, the new name, `serial` = now, valid SELF_RENAME_VALIDITY_DAYS days from now,
+ * (own serial, own expiry). ONE new registration replaces them all: same uuid and identity key, the new name, `serial` = now, with no expiry (decision 130),
  * signed by the admin key: unlike the rename of another machine, this one RENEWS the trust of this machine on every peer (the peers' expiries differ and none is kept), so the
  * prompt says so with the date. This machine applies it itself (identity.json: name, serial and the registration, one atomic write: a `self-registration` document sent to
  * oneself would be pointless), then every peer gets it as a normal `peer` document (direct first, relay inbox as fallback) carrying the pair secret it already shares with
@@ -228,15 +228,15 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
         `  name          ${printable(self.name)} -> ${newName}`,
         `  uuid          ${self.uuid}`,
         `  serial        ${planned.body.serial} (above every registration of this machine its peers hold)`,
-        `  registration  valid ${SELF_RENAME_VALIDITY_DAYS} days, ${expiryText(planned.body.validTo, o.now())}: it replaces every registration its peers hold (each was issued at its own approval, with its own expiry)`,
-        `  trust         This also renews the trust of this machine on every peer until ${clockText(planned.body.validTo, o.now())} (${SELF_RENAME_VALIDITY_DAYS} days from now), whatever each peer held before`,
+        `  registration  ${registrationExpiryText(planned.body.validTo, o.now())}: it replaces every registration its peers hold (each was issued at its own approval, with its own expiry)`,
+        `  trust         This also renews the trust of this machine on every peer, with ${NO_EXPIRY_TEXT}, whatever each peer held before`,
         '',
         '',
       ].join('\n'),
     );
     let answer: string;
     try {
-      answer = await o.ask(`Rename "${printable(self.name)}" to "${newName}" (this also renews its trust on every peer until ${clockText(planned.body.validTo, o.now())})? [y/N] `);
+      answer = await o.ask(`Rename "${printable(self.name)}" to "${newName}" (this also renews its trust on every peer, with ${NO_EXPIRY_TEXT})? [y/N] `);
     } catch (e) {
       if (e instanceof PromptTimeoutError) throw e;
       throw new Error(`no terminal to confirm the rename of "${printable(self.name)}": run \`machine admin rename ${o.reference} ${newName}\` in a terminal window. Nothing was signed`);

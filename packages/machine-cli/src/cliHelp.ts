@@ -48,7 +48,7 @@ const GROUPS: GroupHelp[] = [
         name: 'approve',
         usage: 'approve [<id>] [--relay <url>] [--days <n>] [--reject] [--verbose]',
         text: 'list the pending candidacies, or approve one (details, y/N, passphrase, security code)',
-        options: ['<id>   the candidacy (a unique prefix is enough); with exactly one pending it is optional', '--days <n>   validity of the registration, 1 to 3650 (default 365)', '--reject   refuse the candidacy (needs the id, no passphrase)', '--verbose   also show the candidacy code'],
+        options: ['<id>   the candidacy (a unique prefix is enough); with exactly one pending it is optional', '--days <n>   limit the registration to n days, 1 to 3650 (default: no expiry, until you revoke it; after the limit the machines stop trusting it until you approve it again)', '--reject   refuse the candidacy (needs the id, no passphrase)', '--verbose   also show the candidacy code'],
         examples: ['machine admin approve', 'machine admin approve k3Fz', 'machine admin approve k3Fz --reject'],
       },
       {
@@ -63,7 +63,7 @@ const GROUPS: GroupHelp[] = [
         usage: 'rename <machine> <new-name>',
         text: 'rename a trusted machine without enrolling it again: re-issues its signed registration (same uuid and key, new name, serial + 1, same expiry), tells every machine',
         options: [
-          '<machine>   name, alias, uuid or unique uuid prefix; this machine (the admin machine) too: it signs ONE new registration valid 365 days from now that replaces the one each peer holds (this RENEWS its trust on every peer, the prompt says until when), and keeps every pair secret',
+          '<machine>   name, alias, uuid or unique uuid prefix; this machine (the admin machine) too: it signs ONE new registration with no expiry that replaces the one each peer holds (this RENEWS its trust on every peer, the prompt says so), and keeps every pair secret',
           '<new-name>   lowercase letters, digits and hyphens, at most 32 (a typed name is normalised, and said); refused when another machine has it, when it only differs from one by hyphens, or when it is a network alias of another machine',
           'asks y/N, then the admin passphrase (typed once, never kept); needs the admin relay token to tell the others',
           'when the machine already has that name, the documents of the last rename are sent again (the retry of a failed sending, nothing is signed again)',
@@ -116,6 +116,22 @@ const GROUPS: GroupHelp[] = [
         ],
       },
       {
+        name: 'block',
+        usage: 'block <machine> [--shell cmd|ps|bash|sh] [--reason <text>] [--out <file>] [--remove [--index <n>]] -- <command...>',
+        text: 'BLOCK one command on a machine (signed policy): a request that matches is refused at once, never held, whatever the allow lists say; exact, or a typed template; withdraw a block with --remove',
+        options: [
+          '--shell   the shell of the command, part of the entry (default: this machine platform, said); a block is per shell: the same text under another shell stays allowed (the review names it)',
+          'template   the same <label:type> placeholders as `admin allow`; a typed block matches only the values its types accept, a value outside them is NOT blocked. Prefer ONE typed block to several exact ones: the signed document holds 16 KiB and at most 50 blocks',
+          '--reason <text>   why (printable ASCII, 1 to 120 characters, no secret): the caller who is refused and the audit log of the machine read it',
+          '--out <file>   write the signed policy to a file instead of sending it',
+          '--remove   withdraw a block by its text (--shell narrows it) or --index <n>, the number `machine admin allow <machine> --list` shows under "Blocked". Removing WIDENS what the machine can run: it needs your signature like every change that widens',
+          'review   before the passphrase: the difference, the allow entries the block now refuses, the same text allowed under another shell, the size of the signed document (a warning from 80 percent of 16 KiB)',
+          'a block has no --times, --for, --until (an expiring block would be lifted by the clock without your signature), no --stdin and no --peer (it applies to every peer)',
+          'effect   the policy becomes version 4: a machine on a build older than the deny list refuses it and keeps its previous list (the block is NOT in force there): run `machine cli update` on it. It is in force only once the machine has applied the version',
+        ],
+        examples: ['machine admin block laptop --shell sh --reason "never from an agent" -- "systemctl reboot"', 'machine admin block laptop --shell sh -- "kill <p:int(1,99999)>"', 'machine admin block laptop --remove --index 1'],
+      },
+      {
         name: 'distribute',
         usage: 'distribute <machine|uuid> | distribute --policy <signed.json>',
         text: 'send again what an approval, a revocation or a signed policy sends (safe to repeat)',
@@ -140,7 +156,7 @@ const GROUPS: GroupHelp[] = [
         name: 'register',
         usage: 'register <info.json> --out <bundle.json> [--days <n>] [--secret-from <bundle.json>]',
         text: 'sign the registration of a machine (file mode, no relay); the bundle holds a secret',
-        options: ['<info.json>   written by `machine peer info` on the other machine', '--out <file>   the bundle to write (required, never printed)', '--days <n>   validity, 1 to 3650 (default 365)', '--secret-from <bundle.json>   reuse the pair secret of another bundle'],
+        options: ['<info.json>   written by `machine peer info` on the other machine', '--out <file>   the bundle to write (required, never printed)', '--days <n>   limit the registration to n days, 1 to 3650 (default: no expiry, until you revoke it)', '--secret-from <bundle.json>   reuse the pair secret of another bundle'],
         examples: ['machine admin register laptop-info.json --out laptop-bundle.json'],
       },
       {
@@ -247,6 +263,19 @@ const GROUPS: GroupHelp[] = [
           '--list   show what is allowed here, numbered, with the calls left (no passphrase)',
         ],
         examples: ['machine policy allow -- "ipconfig /all"', 'machine policy allow --peer desktop --shell ps --for 1h -- "Get-Date"', 'machine policy allow --list', 'machine policy allow --remove --index 3'],
+      },
+      {
+        name: 'block',
+        usage: 'block [--shell <s>] [--reason <text>] [--remove [--index <n>]] -- <command>',
+        text: 'mode local: BLOCK one command on THIS machine (signed with the local policy key, asks the local passphrase every time): a request that matches is refused at once, never held, whatever the allow list says',
+        options: [
+          '--shell   the shell of the command (default: this machine platform, said); a block is per shell',
+          '--reason <text>   why (printable ASCII, 1 to 120 characters): the caller who is refused and the audit log read it',
+          '--remove   withdraw a block by its text (--shell narrows it) or --index <n>, the number `machine policy allow --list` shows under "Blocked"; it WIDENS what runs here and asks the passphrase',
+          'template   the same typed <label:type> placeholders as `machine admin allow --help`: a value outside the types is NOT blocked',
+          'a block has no --times, --for, --until, no --stdin and no --peer (machine-wide); mode delegate: use `machine admin block <this machine>` on the admin machine',
+        ],
+        examples: ['machine policy block --shell sh --reason "never from an agent" -- "systemctl reboot"', 'machine policy block --remove --index 1'],
       },
       {
         name: 'local',

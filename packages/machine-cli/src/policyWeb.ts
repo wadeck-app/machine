@@ -128,19 +128,24 @@ function resolveTarget(configDir: string, reference: string, now: number): { ok:
 
 /** The admin line of THIS machine's own installed policy, verified like loadNetwork does. */
 function readInstalledPolicy(configDir: string, adminPublicKey: string): SignedPolicy | undefined {
-  const file = policyFiles(configDir, 'admin').policy;
-  if (!existsSync(file)) return undefined;
-  let signed: SignedPolicy;
-  try {
-    signed = JSON.parse(readFileSync(file, 'utf8')) as SignedPolicy;
-    assertPolicyBody(signed.body);
-  } catch (e) {
-    throw new Error(`${file} is not a valid policy (${(e as Error).message}): reinstall one with \`machine policy install <file>\``);
+  // Both names (a list with blocks is stored apart, deny-list.md Q1): a base read from `policy.json` alone would lack the blocks, and the next edit would drop them. The higher version wins.
+  const files = policyFiles(configDir, 'admin');
+  const found: SignedPolicy[] = [];
+  for (const file of [files.denyPolicy, files.policy]) {
+    if (!existsSync(file)) continue;
+    let signed: SignedPolicy;
+    try {
+      signed = JSON.parse(readFileSync(file, 'utf8')) as SignedPolicy;
+      assertPolicyBody(signed.body);
+    } catch (e) {
+      throw new Error(`${file} is not a valid policy (${(e as Error).message}): reinstall one with \`machine policy install <file>\``);
+    }
+    if (!verifyDocument(POLICY_DOMAIN, signed.body as unknown as Json, adminPublicKey, signed.signature)) {
+      throw new Error(`${file} does not match the admin key of this machine: reinstall one with \`machine policy install <file>\``);
+    }
+    found.push(signed);
   }
-  if (!verifyDocument(POLICY_DOMAIN, signed.body as unknown as Json, adminPublicKey, signed.signature)) {
-    throw new Error(`${file} does not match the admin key of this machine: reinstall one with \`machine policy install <file>\``);
-  }
-  return signed;
+  return found.sort((x, y) => y.body.version - x.body.version)[0];
 }
 
 type Base = { ok: true; current: SignedPolicy | undefined; source: AllowContextOk['source'] } | Failure;

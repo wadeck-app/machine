@@ -1,16 +1,18 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   DOCUMENT_SKEW_SECONDS,
   NOT_YET_VALID_LEEWAY_SECONDS,
   applyPolicy,
   applyRevocation,
+  assertPolicyBody,
   canonicalSignedRevocation,
   decodeBase64urlStrict,
   isUuid,
   machineNameProblem,
   mergeRevocations,
+  registrationValidTo,
   revocationDigest,
   verifyRevocation,
   signRegistration,
@@ -58,8 +60,7 @@ const revocationSeenFile = (configDir: string) => join(configDir, 'revocation-se
 // When each revocation was installed on THIS machine (epoch seconds, the first time): the revocation entries carry only uuid and serial, and the
 // signed lists are pruned, so the date of a revocation is not derivable from them. Informational: shown by `machine status`.
 const revocationTimesFile = (configDir: string) => join(configDir, 'revocation-times.json');
-// The policy files of the line of the current mode (policyMode.ts): admin-signed (policy.json) or signed by the local policy key (policy-local.json).
-const policyFile = (configDir: string, mode: PolicyMode) => policyFiles(configDir, mode).policy;
+// The policy files of the line of the current mode (policyMode.ts): admin-signed (policy.json, policy-deny.json) or signed by the local policy key (policy-local.json, policy-local-deny.json).
 const policyStateFile = (configDir: string, mode: PolicyMode) => policyFiles(configDir, mode).state;
 
 function readJsonObject(file: string, what: string): Record<string, unknown> | undefined {
@@ -107,7 +108,8 @@ export interface RegisterOptions {
   /** Epoch seconds, or a function read AFTER the passphrase was typed (a slow prompt must not backdate the registration). */
   now: number | (() => number);
   prompt: Prompt;
-  validForDays: number;
+  /** An explicit limit, 1 to 3650 days. Absent: no expiry (decision 130). */
+  validForDays?: number | undefined;
   /** Reuse the pair secret of an existing pairing (so both sides of a pair hold the same secret). */
   pairSecret?: string;
 }
@@ -118,7 +120,8 @@ export async function registerMachine(configDir: string, info: MachineInfo, opti
   const nameProblem = typeof info.name === 'string' ? machineNameProblem(info.name) : 'a name is required';
   if (nameProblem) throw new Error(`machine info: invalid name: ${nameProblem}`);
   if (typeof info.identityPublicKey !== 'string' || tryKeyId(info.identityPublicKey) === undefined) throw new Error('machine info: "identityPublicKey" is missing or not an Ed25519 public key');
-  if (!Number.isSafeInteger(options.validForDays) || options.validForDays < 1 || options.validForDays > 3650) throw new Error('the validity must be 1 to 3650 days');
+  // Throws before the passphrase is asked when the limit is outside 1 to 3650 days.
+  registrationValidTo(0, options.validForDays);
   const pairSecret = options.pairSecret ?? randomBytes(32).toString('base64url');
   decodeBase64urlStrict(pairSecret, 32, 'pair secret');
 
@@ -133,7 +136,7 @@ export async function registerMachine(configDir: string, info: MachineInfo, opti
     // A later registration of the same machine always has a higher serial.
     serial: issuedAt,
     validFrom: issuedAt,
-    validTo: issuedAt + options.validForDays * 86_400,
+    validTo: registrationValidTo(issuedAt, options.validForDays),
     adminKeyId: pin.adminKeyId,
   };
   return { registration: signRegistration(body, admin.privateKeyPkcs8), pairSecret };
@@ -529,9 +532,24 @@ export function installPolicy(configDir: string, signed: SignedPolicy, options: 
   const highestSeen = Math.max(state.highestSeen, applied.body.version);
   const stateFile = policyStateFile(configDir, info.mode);
   writeFileAtomic(stateFile, `${JSON.stringify({ v: 1, version: state.version, highestSeen }, null, 2)}\n`, 0o644);
-  writeFileAtomic(policyFile(configDir, info.mode), `${JSON.stringify(signed, null, 2)}\n`, 0o644);
+  // A policy with blocks goes under ANOTHER name and the usual one is removed (deny-list.md, Q1): a build that predates the deny list reads only `policy.json`, finds none and refuses
+  // everything, instead of enforcing the allow list and ignoring the blocks. The new file is written first, so this build never sees a moment without a policy.
+  const files = policyFiles(configDir, info.mode);
+  const withBlocks = (applied.body.deny?.length ?? 0) > 0;
+  writeFileAtomic(withBlocks ? files.denyPolicy : files.policy, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
+  removeStalePolicyFile(withBlocks ? files.policy : files.denyPolicy, withBlocks ? files.denyPolicy : files.policy);
   writeFileAtomic(stateFile, `${JSON.stringify({ v: 1, version: applied.body.version, highestSeen }, null, 2)}\n`, 0o644);
   return applied.body;
+}
+
+/** The file of the other name is removed once the new one is stored. A file that cannot be removed is an error naming it: the loader takes the higher version, but a rolled-back build would read it. */
+function removeStalePolicyFile(stale: string, current: string): void {
+  try {
+    unlinkSync(stale);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw new Error(`the new policy is stored in ${current}, but ${stale} (the previous one) cannot be removed: ${(e as Error).message}. Remove it by hand, otherwise a build older than the deny list would keep reading it`);
+  }
 }
 
 export interface Network {
@@ -558,18 +576,36 @@ function modeForLoad(configDir: string, problems: string[]): ModeInfo | 'damaged
   }
 }
 
-function loadPolicy(configDir: string, info: ModeInfo, adminPublicKey: string, problems: string[]): PolicyBody | undefined {
-  const file = policyFile(configDir, info.mode);
+/** One policy file, verified: the body, or undefined with the cause in `problems`. A file that is there and not usable is never skipped silently. */
+function loadPolicyFile(file: string, info: ModeInfo, adminPublicKey: string, problems: string[]): { present: boolean; body?: PolicyBody } {
   const raw = readJsonObject(file, 'reinstall the policy');
-  if (!raw) return undefined;
+  if (!raw) return { present: false };
   const signed = raw as unknown as SignedPolicy;
   const publicKey = info.mode === 'local' ? info.localPublicKey : adminPublicKey;
   // Re-verified at every load: a policy file edited by hand is not a policy.
   if (typeof signed.signature !== 'string' || typeof signed.body !== 'object' || signed.body === null || !verifyPolicySignature(signed, publicKey, info.mode)) {
     problems.push(`${file} does not match its ${info.mode === 'local' ? 'local policy key' : 'admin'} signature: it is ignored and every command is refused until a valid policy is installed`);
-    return undefined;
+    return { present: true };
   }
-  return signed.body;
+  // The body is read as strictly as the one that was installed (a damaged or too-new body is never read in part): unknown field, bad version, bad deny list.
+  try {
+    assertPolicyBody(signed.body);
+  } catch (e) {
+    problems.push(`${file} is signed but is not a policy this build reads (${(e as Error).message}): it is ignored and every command is refused until a valid policy is installed (\`machine policy install <file>\`)`);
+    return { present: true };
+  }
+  return { present: true, body: signed.body };
+}
+
+/**
+ * The policy in force: the file of the list with blocks, or the usual one (policyMode.ts). When both are there (an install that stopped between its two steps) the higher
+ * version wins. A file that is there and not usable gives NO policy, and the other file is never used instead: a stale list must not stand in for a damaged one.
+ */
+function loadPolicy(configDir: string, info: ModeInfo, adminPublicKey: string, problems: string[]): PolicyBody | undefined {
+  const files = policyFiles(configDir, info.mode);
+  const found = [loadPolicyFile(files.denyPolicy, info, adminPublicKey, problems), loadPolicyFile(files.policy, info, adminPublicKey, problems)].filter((f) => f.present);
+  if (found.some((f) => f.body === undefined)) return undefined;
+  return (found as Array<{ body: PolicyBody }>).map((f) => f.body).sort((x, y) => y.version - x.version)[0];
 }
 
 export function loadNetwork(configDir: string, now: number): Network {

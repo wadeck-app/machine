@@ -6,6 +6,7 @@ import { keyId } from './keys.js';
 import { derivePairSecretFromSignature } from './pairSecret.js';
 import { finalCode } from './sas.js';
 import { sealTo } from './seal.js';
+import { registrationValidTo } from './validity.js';
 
 // Approve from the page, lot 2 (admin-ui.md): the admin side of the approval of a candidacy, built in the browser with the non-extractable admin key.
 // Pure: no I/O, no clock (`now` is given), no storage. Twin of machine-cli `adminApprove.ts` (registrations, bundles) and `approval.ts` (sealing); the
@@ -48,7 +49,8 @@ export interface BuildApprovalInput {
   adminMachine: ApprovalMachine | null;
   /** Epoch seconds: serial and start of both registrations. */
   now: number;
-  validForDays: number;
+  /** An explicit limit, 1 to 3650 days. Absent: no expiry (decision 130, `NO_EXPIRY_SECONDS` after `now`). */
+  validForDays?: number | undefined;
 }
 
 /** What the relay stores as the approval of a candidacy (decision 78): the whole approval sealed to the candidate. */
@@ -89,14 +91,15 @@ function registrationBody(machine: ApprovalMachine, input: BuildApprovalInput): 
     // A later registration of the same machine always has a higher serial.
     serial: input.now,
     validFrom: input.now,
-    validTo: input.now + input.validForDays * 86_400,
+    validTo: registrationValidTo(input.now, input.validForDays),
     adminKeyId: input.adminKeyId,
   };
 }
 
 export async function buildApproval(input: BuildApprovalInput): Promise<BuiltApproval> {
   const { candidate, adminMachine } = input;
-  if (!Number.isSafeInteger(input.validForDays) || input.validForDays < 1 || input.validForDays > 3650) throw new Error('the validity must be 1 to 3650 days');
+  // Throws before anything is signed when the limit is outside 1 to 3650 days.
+  registrationValidTo(input.now, input.validForDays);
   decodeBase64urlStrict(candidate.random, 16, 'candidacy random');
   const actualKeyId = await keyId(input.adminPublicKey);
   if (actualKeyId !== input.adminKeyId) {

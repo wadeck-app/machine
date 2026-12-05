@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { generateSigningKeyPair, keyId } from './keys.js';
-import { buildRenamedSelfRegistration, SELF_RENAME_VALIDITY_DAYS, type RenameSelfInput } from './renameRegistration.js';
+import { buildRenamedSelfRegistration, type RenameSelfInput } from './renameRegistration.js';
 import { registrationReplaces, buildRenamedRegistration } from './renameRegistration.js';
-import { signRegistration, verifyRegistration, type RegistrationBody } from './registration.js';
+import { NO_EXPIRY_SECONDS, signRegistration, verifyRegistration, type RegistrationBody } from './registration.js';
 
 // Rename of THE ADMIN MACHINE (decision 120): no single registration of it is held here (each peer holds the one issued at its own approval), so the plan starts from the identity.
 
@@ -32,13 +32,12 @@ function setup() {
 }
 
 describe('buildRenamedSelfRegistration', () => {
-  it('re-issues the registration of this machine: same uuid and key, new name, serial = now, valid 365 days from now', () => {
+  it('re-issues the registration of this machine: same uuid and key, new name, serial = now, no expiry (decision 130)', () => {
     const { admin, me, input } = setup();
     const r = buildRenamedSelfRegistration(input());
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.body).toEqual({ v: 1, uuid: SELF, name: 'desktop', identityPublicKey: me.publicKey, serial: NOW, validFrom: NOW, validTo: NOW + SELF_RENAME_VALIDITY_DAYS * 86_400, adminKeyId: keyId(admin.publicKey) });
-    expect(SELF_RENAME_VALIDITY_DAYS).toBe(365);
+    expect(r.body).toEqual({ v: 1, uuid: SELF, name: 'desktop', identityPublicKey: me.publicKey, serial: NOW, validFrom: NOW, validTo: NOW + NO_EXPIRY_SECONDS, adminKeyId: keyId(admin.publicKey) });
     const signed = signRegistration(r.body, admin.privateKeyPkcs8);
     expect(verifyRegistration(signed, { adminPublicKey: admin.publicKey, now: NOW }).ok).toBe(true);
   });

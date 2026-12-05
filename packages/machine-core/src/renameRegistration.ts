@@ -1,6 +1,6 @@
 import { keyId } from './keys.js';
 import { machineNameProblem, type MachineEntry } from './reference.js';
-import type { RegistrationBody } from './registration.js';
+import { registrationValidTo, type RegistrationBody } from './registration.js';
 
 // Rename of a machine (decision 114): the admin re-issues its registration with the SAME uuid and identity key, the new name and serial + 1.
 // Pure: no I/O, no signature (the caller signs the body with `signRegistration`).
@@ -99,9 +99,6 @@ export function registrationReplaces(stored: Pick<RegistrationBody, 'uuid' | 'id
   return { ok: true, action: 'replace' };
 }
 
-/** Validity of the registration a rename of the admin machine issues (the default of `machine admin approve`). */
-export const SELF_RENAME_VALIDITY_DAYS = 365;
-
 export interface RenameSelfInput {
   /** The identity of the admin machine (identity.json): the only place it keeps its own name and key. */
   self: { uuid: string; name: string; identityPublicKey: string };
@@ -121,12 +118,12 @@ export interface RenameSelfInput {
 /**
  * The registration body of a rename of THE ADMIN MACHINE (decision 120). It holds no registration of itself: each peer holds the one issued at its own approval
  * (own serial, own expiry), so there is no expiry to keep: this rename RENEWS the trust of this machine on every peer (callers must say so before asking consent). ONE registration replaces them all: same uuid and key, new name, `serial` = now (above every
- * earlier one, which were all dated by the clock; one above the recorded serial when that is later), valid `SELF_RENAME_VALIDITY_DAYS` days from now. Every other
+ * earlier one, which were all dated by the clock; one above the recorded serial when that is later), with no expiry (decision 130: `NO_EXPIRY_SECONDS` after now). Every other
  * rule is `buildRenamedRegistration`'s, word for word.
  */
 export function buildRenamedSelfRegistration(input: RenameSelfInput): RenameResult {
   const { self, now } = input;
-  const validTo = now + SELF_RENAME_VALIDITY_DAYS * 86_400;
+  const validTo = registrationValidTo(now);
   const basis: RegistrationBody = { v: 1, uuid: self.uuid, name: self.name, identityPublicKey: self.identityPublicKey, serial: input.heldSerial, validFrom: now, validTo, adminKeyId: input.adminKeyId };
   const planned = buildRenamedRegistration({
     uuid: self.uuid,

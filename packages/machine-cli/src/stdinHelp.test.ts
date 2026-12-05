@@ -51,7 +51,7 @@ describe('help', () => {
   it('the global help describes --json: one document for every outcome, and the codes', async () => {
     const r = await cliRaw(NOWHERE, ['--help']);
     expect(r.out).toMatch(/one document|ONE document/);
-    for (const code of ['refused:not-allowed', 'refused:input-not-allowed', 'refused:input-too-large', 'refused:input-chars', 'refused:input-format', 'refused:input-declaration-missing', 'refused:cannot-be-allowed', 'unreachable', 'timeout', 'denied', 'target-too-old', 'unknown-machine', 'usage']) expect(r.out, code).toContain(code);
+    for (const code of ['refused:not-allowed', 'refused:input-not-allowed', 'refused:input-too-large', 'refused:input-chars', 'refused:input-format', 'refused:input-declaration-missing', 'refused:cannot-be-allowed', 'refused:deny-listed', 'unreachable', 'timeout', 'denied', 'target-too-old', 'unknown-machine', 'usage']) expect(r.out, code).toContain(code);
   });
 });
 

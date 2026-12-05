@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { allowedLists, lastAcceptedUses, useKey, ACTIVITY_MAX_COUNT_LINES, type AllowedEntryView, type AllowedListView, type PolicyMode } from '@wadeck-app/machine-core';
+import { allowedLists, blockedList, lastAcceptedUses, useKey, ACTIVITY_MAX_COUNT_LINES, type AllowedEntryView, type AllowedListView, type BlockedEntryView, type PolicyMode } from '@wadeck-app/machine-core';
 import { reverseLines } from './activityLogs.js';
 import { auditLogFile } from './requestsView.js';
 import { FileUsageStore } from './stores.js';
@@ -40,7 +40,7 @@ export interface AllowedMachineView {
   /** Installed: who manages the list of this machine. Signed here: always the admin. */
   mode: PolicyMode;
   /** Null: nothing is known here (no policy installed, or none signed here). */
-  policy: { version: number; issuedAt: number; lists: AllowedListUseView[] } | null;
+  policy: { version: number; issuedAt: number; lists: AllowedListUseView[]; /** The deny list (deny-list.md): read-only, never part of `lists` so that no row selection or batch edit can reach it. Absent when the policy has no block. */ blocked?: BlockedEntryView[] } | null;
   lastUse?: AllowedLastUse;
   /** A policy that could not be read, with its file and the fix. The machine has no list shown, never an empty one. */
   problem?: string;
@@ -74,6 +74,12 @@ export function editRights(input: { source: 'installed' | 'signed-here'; mode: P
 export type AllowedAnswer =
   | { initialized: false; message: string }
   | { initialized: true; ok: true; self: { uuid: string; name: string }; now: number; machines: AllowedMachineView[]; warnings: string[] };
+
+/** `{ blocked }` only when the policy has a block: a machine without one keeps the shape it had. */
+const blockedOf = (body: Parameters<typeof blockedList>[0]): { blocked?: BlockedEntryView[] } => {
+  const blocked = blockedList(body);
+  return blocked.length === 0 ? {} : { blocked };
+};
 
 export function allowedAnswer(configDir: string, nowSeconds: number): AllowedAnswer {
   let self;
@@ -123,7 +129,7 @@ export function allowedAnswer(configDir: string, nowSeconds: number): AllowedAns
         isSelf: true,
         source: 'installed',
         mode: network.policyMode,
-        policy: body === undefined || shownLists === undefined ? null : { version: body.version, issuedAt: body.issuedAt, lists: shownLists },
+        policy: body === undefined || shownLists === undefined ? null : { version: body.version, issuedAt: body.issuedAt, lists: shownLists, ...blockedOf(body) },
         ...(lastUse === undefined ? {} : { lastUse }),
         fillCommand,
         ...editRights({ source: 'installed', mode: network.policyMode, hasAdminKey, hasPolicy: body !== undefined && shownLists !== undefined }),
@@ -137,7 +143,7 @@ export function allowedAnswer(configDir: string, nowSeconds: number): AllowedAns
         return { ...base, policy: null, ...nothing };
       }
       const { body } = record;
-      return { ...base, policy: { version: body.version, issuedAt: body.issuedAt, lists: allowedLists(body, nameOf, nowSeconds) }, remoteViewLine: REMOTE_VIEW_LINE(m.name), ...editRights({ source: 'signed-here', mode: 'admin', hasAdminKey, hasPolicy: true }) };
+      return { ...base, policy: { version: body.version, issuedAt: body.issuedAt, lists: allowedLists(body, nameOf, nowSeconds), ...blockedOf(body) }, remoteViewLine: REMOTE_VIEW_LINE(m.name), ...editRights({ source: 'signed-here', mode: 'admin', hasAdminKey, hasPolicy: true }) };
     } catch (e) {
       // A record that cannot be read names its file and the fix (readPolicyRecord): shown on its machine, never as "no policy".
       return { ...base, policy: null, problem: (e as Error).message, ...nothing };

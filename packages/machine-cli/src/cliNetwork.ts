@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { askFromFlags, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, resolveRunShell, resolveRunWait, type RunWait, type Shell } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
-import { whenText } from './humanTime.js';
+import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
 import { describeAddress, PeerAddressError } from './peerAddresses.js';
 import { adminKeyFile, assertCanInitAdminKey, pinAdminKey, signPolicyFile } from './admin.js';
 import { createSteps, trackedSay, type Steps } from './steps.js';
@@ -17,6 +17,8 @@ import { runNotifyTo } from './adminNotifyTo.js';
 import { runForgetRelayRecord } from './adminForget.js';
 import { runForgetPeerRecord } from './peerForget.js';
 import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution } from './distribute.js';
+import { storedWithBlocksNote } from './blockText.js';
+import { runBlock } from './adminBlock.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { runRevoke, UnresolvedReferenceError } from './adminRevoke.js';
 import { runRename } from './adminRename.js';
@@ -49,6 +51,14 @@ import { failureOfError, failureOfExit, reportCliFailure, watchedAction } from '
 // The commands that deal with the network: admin signing, peers, policy and remote execution.
 
 const epochSeconds = () => Math.floor(Date.now() / 1000);
+
+/** `--days` is an OPTIONAL explicit limit of a registration (decision 130): absent means no expiry. A bad value is a usage error naming the fix. */
+function daysOption(raw: string | undefined): { days: number | undefined } | { error: string } {
+  if (raw === undefined) return { days: undefined };
+  const days = Number(raw);
+  if (!Number.isInteger(days) || days < 1 || days > 3650) return { error: `--days must be a whole number from 1 to 3650, got "${raw}" (leave it out for a registration with no expiry)` };
+  return { days };
+}
 
 function readJson(file: string, what: string): unknown {
   let text: string;
@@ -177,7 +187,6 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         const result = await runApprove(configDir, {
           listOnly: true,
           ...(args.relay !== undefined ? { relayUrl: args.relay } : {}),
-          days: 365,
           reject: false,
           verbose: args.verbose,
           prompt: never('the passphrase'),
@@ -250,6 +259,45 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           ...(mode === 'allow' && args.renew ? { renew: true } : {}),
           ...(declared !== undefined ? { input: declared.declaration, inputAdded: declared.added } : {}),
           ...(args.shell !== undefined ? { shell: args.shell as Shell } : {}),
+          ...(args.out !== undefined ? { out: args.out } : {}),
+          prompt,
+          ask: askLine,
+          say: args.json ? io.stderr : io.stdout,
+          now: epochSeconds,
+        });
+        emit(r, '');
+        return r.kind === 'signed' && r.failed ? EXIT.failure : EXIT.ok;
+      } catch (e) {
+        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+        if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
+        throw e;
+      }
+    }
+    if (sub === 'block') {
+      const usage = 'usage: machine admin block <machine> [--shell cmd|ps|bash|sh] [--reason <text>] [--out <file>] -- <command...> | machine admin block <machine> --remove [--shell <shell>] (-- <command...> | --index <n>)';
+      if (first === undefined) return fail(usage, EXIT.usage);
+      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
+      const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(2);
+      const parsedIndex = parseIndex(args.index);
+      if (!parsedIndex.ok) return fail(parsedIndex.message, EXIT.usage);
+      const index = parsedIndex.index;
+      if (index !== undefined && words.length > 0) return fail(`--index replaces the command: give one or the other. ${usage}`, EXIT.usage);
+      if (index === undefined) {
+        if (words.length === 0) return fail(usage, EXIT.usage);
+        if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
+          return fail('the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep \'foo bar\' file", so that it is blocked exactly as written', EXIT.usage);
+        }
+      }
+      if (args.remove && args.reason !== undefined) return fail(`--reason is the words of a block you add: it cannot be combined with --remove. ${usage}`, EXIT.usage);
+      if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      const mode = args.remove ? 'remove' : 'block';
+      try {
+        const r = await runBlock(configDir, {
+          reference: first,
+          mode,
+          ...(index === undefined ? { command: words.join(' ') } : { index }),
+          ...(args.shell !== undefined ? { shell: args.shell as Shell } : {}),
+          ...(args.reason !== undefined ? { reason: args.reason } : {}),
           ...(args.out !== undefined ? { out: args.out } : {}),
           prompt,
           ask: askLine,
@@ -373,14 +421,15 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       // The bundle holds a pair secret: it is only ever written to a file, never to stdout or a log.
       if (!args.out) return fail('register needs --out <bundle.json>: the bundle contains a secret and is never printed', EXIT.usage);
       if (existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
-      const days = args.days === undefined ? 365 : Number(args.days);
       // Everything that can be checked is checked before the admin is asked to type the passphrase.
-      if (!Number.isInteger(days) || days < 1 || days > 3650) return fail(`--days must be a whole number from 1 to 3650, got "${args.days}"`, EXIT.usage);
+      const limit = daysOption(args.days);
+      if ('error' in limit) return fail(limit.error, EXIT.usage);
+      const days = limit.days;
       const reused = args.secretFrom ? readObject(args.secretFrom, 'bundle').pairSecret : undefined;
       if (args.secretFrom && typeof reused !== 'string') return fail(`${args.secretFrom} has no pair secret: pass the bundle produced by \`machine admin register\``);
       const info = readObject(first, 'machine info') as unknown as MachineInfo;
-      io.stderr(`Registering "${String(info.name)}" for ${days} day(s). Enter the admin passphrase to sign, Ctrl-C to cancel.\n`);
-      const bundle = await registerMachine(configDir, info, { now: epochSeconds, prompt, validForDays: days, ...(typeof reused === 'string' ? { pairSecret: reused } : {}) });
+      io.stderr(`Registering "${String(info.name)}" ${days === undefined ? `with ${NO_EXPIRY_TEXT}` : `for ${days} day(s), until ${clockText(epochSeconds() + days * 86_400, epochSeconds())}`}. Enter the admin passphrase to sign, Ctrl-C to cancel.\n`);
+      const bundle = await registerMachine(configDir, info, { now: epochSeconds, prompt, ...(days !== undefined ? { validForDays: days } : {}), ...(typeof reused === 'string' ? { pairSecret: reused } : {}) });
       writeFileAtomic(args.out, `${JSON.stringify(bundle, null, 2)}\n`, 0o600);
       emit({ uuid: bundle.registration.body.uuid, out: args.out }, `[ok] registration written to ${args.out}: copy it to the machine that must trust "${bundle.registration.body.name}" (it contains a secret)\n`);
       return EXIT.ok;
@@ -443,8 +492,9 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       // Options of `join` are refused rather than silently ignored: the comparison of the code is never skippable.
       if (args.yesFinalCode !== undefined) return fail('`machine admin approve` has no option to skip the comparison of the code: confirm it at the prompt, in a terminal', EXIT.usage);
       if (args.resume || args.noWait || args.timeout !== undefined) return fail('--resume, --no-wait and --timeout belong to `machine join`, not to `machine admin approve`', EXIT.usage);
-      const days = args.days === undefined ? 365 : Number(args.days);
-      if (!Number.isInteger(days) || days < 1 || days > 3650) return fail(`--days must be a whole number from 1 to 3650, got "${args.days}"`, EXIT.usage);
+      const limit = daysOption(args.days);
+      if ('error' in limit) return fail(limit.error, EXIT.usage);
+      const days = limit.days;
       if (args.reject && first === undefined) return fail('--reject needs the id of the candidacy to reject: run `machine admin approve` to list them', EXIT.usage);
       if (first !== undefined && first.trim().length === 0) return fail('the candidacy id is empty', EXIT.usage);
       try {
@@ -589,11 +639,11 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
 
   if (command === 'policy') {
     const [sub, first, second] = rest;
-    if (sub === 'local' || sub === 'delegate' || sub === 'allow') return await runPolicyModeCommand(ctx, { prompt, ask: askLine });
+    if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block') return await runPolicyModeCommand(ctx, { prompt, ask: askLine });
     if (sub !== 'install') return fail(unknownSubcommandMessage('policy', sub), EXIT.usage);
     if (first === undefined || second !== undefined) return fail('usage: machine policy install <signed-policy.json>; see `machine policy --help`', EXIT.usage);
     const body = installPolicy(configDir, readObject(first, 'policy') as never, { now });
-    emit({ version: body.version }, `[ok] policy version ${body.version} installed (${body.defaults.length} default entries, ${Object.keys(body.peers).length} peer-specific lists)\n`);
+    emit({ version: body.version }, `[ok] policy version ${body.version} installed (${body.defaults.length} default entries, ${Object.keys(body.peers).length} peer-specific lists)\n${storedWithBlocksNote(configDir, body)}`);
     return EXIT.ok;
   }
 

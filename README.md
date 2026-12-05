@@ -66,7 +66,7 @@ It prints a relay login code (machine level: it only gives this machine access t
 machine admin approve
 ```
 
-Once enrolled, `join` asks the same "Allow list" question as `setup` (step before the end; `--policy admin|local` answers it; not asked with `--no-wait`). On the admin machine, `approve` shows the new machine, asks y/N and the admin passphrase, then prints a security code. With several pending machines it lists them: pass the id (`machine admin approve <id>`). A candidacy expires after 15 minutes. After Ctrl-C or a timeout: `machine join --resume`.
+Once enrolled, `join` asks the same "Allow list" question as `setup` (step before the end; `--policy admin|local` answers it; not asked with `--no-wait`). On the admin machine, `approve` shows the new machine, asks y/N and the admin passphrase, then prints a security code. With several pending machines it lists them: pass the id (`machine admin approve <id>`). A candidacy expires after 15 minutes. After Ctrl-C or a timeout: `machine join --resume`. The enrollment has no expiry: trust ends when you revoke the machine (`machine admin revoke`); `--days <n>` (1 to 3650) sets a limit, after which the other machines stop trusting it until you approve it again.
 
 ### The three kinds of code
 

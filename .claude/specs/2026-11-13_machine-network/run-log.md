@@ -103,6 +103,7 @@ Since decision 114 (D5) `machine run --json` prints exactly ONE document on stdo
 | `refused:input-format` | refused | not UTF-8, not JSON, too deep, duplicate or forbidden key, or the payload does not match the signed size and hash |
 | `refused:input-declaration-missing` | refused | the command is not allowed yet, a payload was sent and `--stdin-format`, `--stdin-chars` were not given: add them (`--stdin-max` optional); never held. Appended after `failed` (codes are never reordered) |
 | `refused:cannot-be-allowed` | refused | the text of the command can never be allowed (an angle bracket text read as a typed parameter, decision 123): refused at once, never held; the message names the word and character. Appended after `refused:input-declaration-missing` |
+| `refused:deny-listed` | refused | the command matches a block (deny list, `deny-list.md`): refused at once, never held, whatever the allow lists say; the message names the entry and the reason of the admin. Appended last, after `refused:cannot-be-allowed` |
 | `refused:other` | refused | any other refusal (`busy`, `rate-limited`, `peer-revoked`, hold limits...): see `reason` |
 | `denied` | refused | the owner of the target denied a held request |
 | `target-too-old` | refused | an input was sent and the target refused the signed body as malformed: it does not know stdin, or the request is damaged (the protocol carries no version of the target: the text says both, fail closed, nothing ran) |

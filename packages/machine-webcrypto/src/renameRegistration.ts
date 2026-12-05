@@ -1,5 +1,6 @@
 import type { RegistrationBody } from '@wadeck-app/machine-core';
 import { machineNameProblem, type MachineEntry } from './reference.js';
+import { registrationValidTo } from './validity.js';
 
 // Copy of machine-core `buildRenamedRegistration` (renameRegistration.ts, decision 114), message for message: what the page plans is what `machine admin rename` plans.
 // Pure: no I/O, no signature (the caller signs the body with `signRegistration`). renameRegistration.test.ts proves it equal.
@@ -69,9 +70,6 @@ export function buildRenamedRegistration(input: RenameRegistrationInput): Rename
   return { ok: true, body: { ...current, name: newName, serial: current.serial + 1, validFrom: input.now } };
 }
 
-/** Validity of the registration a rename of the admin machine issues (the default of `machine admin approve`). */
-export const SELF_RENAME_VALIDITY_DAYS = 365;
-
 export interface RenameSelfInput {
   self: { uuid: string; name: string; identityPublicKey: string };
   adminKeyId: string;
@@ -84,10 +82,10 @@ export interface RenameSelfInput {
   now: number;
 }
 
-/** Copy of machine-core `buildRenamedSelfRegistration` (decision 120): the rename of the admin machine, one registration valid 365 days from now with serial = max(now, held + 1). */
+/** Copy of machine-core `buildRenamedSelfRegistration` (decision 120): the rename of the admin machine, one registration with no expiry (decision 130) with serial = max(now, held + 1). */
 export function buildRenamedSelfRegistration(input: RenameSelfInput): RenameResult {
   const { self, now } = input;
-  const validTo = now + SELF_RENAME_VALIDITY_DAYS * 86_400;
+  const validTo = registrationValidTo(now);
   const basis: RegistrationBody = { v: 1, uuid: self.uuid, name: self.name, identityPublicKey: self.identityPublicKey, serial: input.heldSerial, validFrom: now, validTo, adminKeyId: input.adminKeyId };
   const planned = buildRenamedRegistration({
     uuid: self.uuid,

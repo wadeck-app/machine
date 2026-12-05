@@ -175,10 +175,11 @@ describe('an entry that declares an input', () => {
   it('the refusal of a character names its code point and place, never the character or the payload', async () => {
     const w = await world([entry({ format: 'text', maxBytes: 100, chars: ['letters'] })]);
     const s = await w.connect();
-    const r = (await w.run(s, enc('abc;def'))) as { message: string };
+    // Letters outside the hex alphabet: a random request id (hex digits) can never contain this marker by chance.
+    const r = (await w.run(s, enc('xyz;qrs'))) as { message: string };
     expect(r.message).toMatch(/U\+003B/);
-    expect(r.message).not.toContain('abc');
-    expect(JSON.stringify(w.audit)).not.toContain('abc');
+    expect(r.message).not.toContain('xyz');
+    expect(JSON.stringify(w.audit)).not.toContain('xyz');
   });
 
   it('a payload made of shell metacharacters and newlines is accepted by utf8-text and reaches stdin untouched', async () => {

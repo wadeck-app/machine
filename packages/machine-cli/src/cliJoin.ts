@@ -288,7 +288,6 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
                   id: state.id,
                   selfJoin: { id: state.id, uuid: own.uuid, identityPublicKey: own.identity.publicKey, random: state.random, name: state.name },
                   ...(effectiveRelay !== undefined ? { relayUrl: effectiveRelay } : {}),
-                  days: 365,
                   reject: false,
                   verbose: args.verbose,
                   prompt: signPrompt,

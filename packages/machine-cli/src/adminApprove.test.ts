@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { candidacyCode, finalCode, generateSigningKeyPair, newCandidacyRandom, openSealed } from '@wadeck-app/machine-core';
+import { candidacyCode, finalCode, generateSigningKeyPair, NO_EXPIRY_SECONDS, newCandidacyRandom, openSealed } from '@wadeck-app/machine-core';
 import { pairSecretContext } from './approval.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAdminPin } from './admin.js';
@@ -395,7 +395,7 @@ describe('machine admin approve: deciding', () => {
     expect(approved.out).toContain('Security code of "laptop"');
     expect(approved.out).toContain('It must read exactly the same on "laptop". If it differs, run: machine admin revoke laptop');
     // The final code comes after the decision, in the output.
-    expect(approved.out.indexOf(expectedFinal)).toBeGreaterThan(approved.out.indexOf('approved for'));
+    expect(approved.out.indexOf(expectedFinal)).toBeGreaterThan(approved.out.indexOf('approved with no expiry'));
 
     // The candidate side, the existing code: it shows the same final code, pins, imports the admin machine as a peer.
     const candidateAsked: string[] = [];
@@ -411,6 +411,25 @@ describe('machine admin approve: deciding', () => {
     const adminPeer = loadNetwork(adminDir, Math.floor(Date.now() / 1000)).directory.machines();
     expect(adminPeer.map((m) => m.name)).toEqual(['laptop']);
     noToken(joined.out, joined.err);
+  });
+
+  it('without --days the registration has no expiry (decision 130): said "until you revoke it", never a number of days, never "stop trusting"', async () => {
+    const r = await approve([id]);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('approved with no expiry (until you revoke it)');
+    expect(r.out).not.toMatch(/365|36500|stop trusting|day\(s\)/);
+    const approval = decisions()[0]?.body as unknown as { approval: unknown };
+    const sent = openApprovalFor(cand, approval.approval) as { self: { registration: { body: { validFrom: number; validTo: number } } } };
+    expect(sent.self.registration.body.validTo - sent.self.registration.body.validFrom).toBe(NO_EXPIRY_SECONDS);
+  });
+
+  it('--days is an optional explicit limit: the answer names the date and the consequence', async () => {
+    const r = await approve([id, '--days', '30']);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toMatch(/approved for 30 day\(s\), until \d{4}-\d{2}-\d{2} \d{2}:\d{2}: after that the machines stop trusting it until you approve it again/);
+    const approval = decisions()[0]?.body as unknown as { approval: unknown };
+    const sent = openApprovalFor(cand, approval.approval) as { self: { registration: { body: { validFrom: number; validTo: number } } } };
+    expect(sent.self.registration.body.validTo - sent.self.registration.body.validFrom).toBe(30 * 86_400);
   });
 
   it('the pair secrets travel sealed to the identity key of the candidate, bound to admin, candidate, candidacy random and slot', async () => {

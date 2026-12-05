@@ -1,5 +1,5 @@
 import { describeLimits } from './lifetime.js';
-import { entryKey, entryText, isTyped, type PolicyBody, type PolicyEntry, type Shell } from './policy.js';
+import { denyText, entryKey, entryText, isTyped, isTypedDeny, type PolicyBody, type PolicyEntry, type Shell } from './policy.js';
 
 // The allow list of a policy as data: what `machine allowed` prints and the Allowed page of the module shows. Pure, no I/O: the caller says
 // which names the peers have and, only on the target machine, how many calls each entry has used.
@@ -48,4 +48,20 @@ export function allowedLists(body: Pick<PolicyBody, 'defaults' | 'peers'>, nameO
     { scope: 'default', entries: entriesOf('default', body.defaults) },
     ...Object.entries(body.peers).map(([uuid, list]): AllowedListView => ({ scope: 'peer', peer: { uuid, name: nameOf(uuid) }, entries: entriesOf(uuid, list) })),
   ];
+}
+
+/** An entry of the deny list as shown (deny-list.md, section 5): `index` is the place in `body.deny` from 1, what `--remove --index` takes. */
+export interface BlockedEntryView {
+  index: number;
+  shell: Shell;
+  /** The command, or the template as signed. */
+  text: string;
+  typed: boolean;
+  /** The words of the admin, when there are some. */
+  reason?: string;
+}
+
+/** The deny list of a body, numbered in the signed order; empty when the body has none. Read-only: nothing here edits a block. */
+export function blockedList(body: Pick<PolicyBody, 'deny'>): BlockedEntryView[] {
+  return (body.deny ?? []).map((entry, i): BlockedEntryView => ({ index: i + 1, shell: entry.shell, text: denyText(entry), typed: isTypedDeny(entry), ...(entry.reason === undefined ? {} : { reason: entry.reason }) }));
 }

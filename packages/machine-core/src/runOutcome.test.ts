@@ -22,6 +22,7 @@ describe('the codes are a closed, stable list', () => {
       'failed',
       'refused:input-declaration-missing',
       'refused:cannot-be-allowed',
+      'refused:deny-listed',
     ]);
   });
 });

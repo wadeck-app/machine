@@ -187,10 +187,18 @@ describe('buildApproval: what the admin machine imports', () => {
 });
 
 describe('buildApproval: refusals name the cause and the fix', () => {
+  it('no validity given: no expiry (decision 130), the same date as machine-core registrationValidTo', async () => {
+    const s = await setup();
+    const { validForDays: _unused, ...rest } = s.input;
+    const built = await buildApproval(rest);
+    expect(built.registrations.candidate.body.validTo).toBe(NOW + 100 * 365 * 86_400);
+    expect(built.registrations.adminMachine?.body.validTo).toBe(NOW + 100 * 365 * 86_400);
+  });
+
   it('a validity outside 1 to 3650 days', async () => {
     const s = await setup();
     for (const days of [0, 3651, 1.5, Number.NaN]) {
-      await expect(buildApproval({ ...s.input, validForDays: days })).rejects.toThrow(/the validity must be 1 to 3650 days/);
+      await expect(buildApproval({ ...s.input, validForDays: days })).rejects.toThrow(/the validity must be 1 to 3650 days; omit it for no expiry/);
     }
   });
 

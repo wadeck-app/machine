@@ -278,6 +278,17 @@ function peerWorld(over: Partial<PeerPingDeps> = {}): PeerWorld {
 }
 
 describe('machine ping <machine>', () => {
+  it('a registration without expiry is shown as "no expiry", an explicit limit keeps its date (decision 130)', async () => {
+    const open = peerWorld({ registration: { serial: 2, adminKeyId: 'ab5e0000000000000000000000000000', validTo: NOW + 100 * 365 * 86_400 } });
+    await pingPeer(open.deps);
+    const line = open.said.find((l) => l.includes('registration serial')) as string;
+    expect(line).toContain('no expiry');
+    expect(line).not.toMatch(/valid until|36500/);
+    const limited = peerWorld();
+    await pingPeer(limited.deps);
+    expect(limited.said.find((l) => l.includes('registration serial'))).toMatch(/valid until /);
+  });
+
   it('one round: resolves, connects, shows handshake and hello times, the registration and the revocation state, executes nothing', async () => {
     const w = peerWorld();
     const r = await pingPeer(w.deps);

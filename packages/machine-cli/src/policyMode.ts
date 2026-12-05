@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { keyId, type PolicyMode } from '@wadeck-app/machine-core';
 import { SECRETS_DIRNAME } from './paths.js';
@@ -7,21 +7,33 @@ import { SECRETS_DIRNAME } from './paths.js';
 // The mode file pins the PUBLIC key of the local policy key: it has the trust level of the admin pin file (admin.json), nothing more.
 //
 // Two policy lines never share a file or a counter, so that a mode change cannot lower a version (T-16):
-//   admin line: policy.json + policy-state.json          (signed by the admin key, domain machine/policy/v1)
-//   local line: policy-local.json + policy-local-state.json (signed by the local policy key, domain machine/policy-local/v1)
+//   admin line: policy.json (policy-deny.json when the list holds blocks) + policy-state.json          (signed by the admin key, domain machine/policy/v1)
+//   local line: policy-local.json (policy-local-deny.json when it holds blocks) + policy-local-state.json (signed by the local policy key, domain machine/policy-local/v1)
 
 export const policyModeFile = (configDir: string): string => join(configDir, 'policy-mode.json');
 export const localPolicyKeyFile = (configDir: string): string => join(configDir, SECRETS_DIRNAME, 'policy.key.json');
 
 export interface PolicyFiles {
+  /** The signed policy of a list WITHOUT blocks: the name every build reads. */
   policy: string;
+  /**
+   * The signed policy of a list WITH blocks (deny-list.md, Q1): another name, so that a build that predates the deny list (after `machine cli rollback`) finds no policy and
+   * refuses everything instead of enforcing the allow list and ignoring the blocks. At most one of the two files is current; when both are there the higher version wins.
+   */
+  denyPolicy: string;
   state: string;
 }
 
 export const policyFiles = (configDir: string, mode: PolicyMode): PolicyFiles =>
   mode === 'local'
-    ? { policy: join(configDir, 'policy-local.json'), state: join(configDir, 'policy-local-state.json') }
-    : { policy: join(configDir, 'policy.json'), state: join(configDir, 'policy-state.json') };
+    ? { policy: join(configDir, 'policy-local.json'), denyPolicy: join(configDir, 'policy-local-deny.json'), state: join(configDir, 'policy-local-state.json') }
+    : { policy: join(configDir, 'policy.json'), denyPolicy: join(configDir, 'policy-deny.json'), state: join(configDir, 'policy-state.json') };
+
+/** The policy files of a line that exist now (both names): what a mode change moves aside. */
+export const existingPolicyFiles = (configDir: string, mode: PolicyMode): string[] => {
+  const files = policyFiles(configDir, mode);
+  return [files.policy, files.denyPolicy].filter((file) => existsSync(file));
+};
 
 export type ModeInfo = { mode: 'admin' } | { mode: 'local'; localPublicKey: string; localKeyId: string; since: number };
 
@@ -66,7 +78,9 @@ export function modeFileContent(info: Extract<ModeInfo, { mode: 'local' }>): str
 
 /** A cheap fingerprint of every file that decides what is allowed: the daemon reloads its network when it changes (a `policy allow` applies at once). */
 export function policyFingerprint(configDir: string): string {
-  const files = [policyModeFile(configDir), policyFiles(configDir, 'admin').policy, policyFiles(configDir, 'local').policy];
+  const admin = policyFiles(configDir, 'admin');
+  const local = policyFiles(configDir, 'local');
+  const files = [policyModeFile(configDir), admin.policy, admin.denyPolicy, local.policy, local.denyPolicy];
   return files
     .map((file) => {
       try {

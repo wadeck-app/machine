@@ -108,6 +108,17 @@ describe('admin register input checks', () => {
     }
   });
 
+  it('says what the validity is before the passphrase: no expiry by default (never 365 days), the date when --days is given', async () => {
+    await run('init', '--name', 'desktop');
+    await run('admin', 'init', '--generate');
+    writeFileSync(join(dir, 'info.json'), '{}');
+    const open = await run('admin', 'register', join(dir, 'info.json'), '--out', join(dir, 'b.json'));
+    expect(open.err).toContain('with no expiry (until you revoke it)');
+    expect(open.err).not.toMatch(/365|36500/);
+    const limited = await run('admin', 'register', join(dir, 'info.json'), '--out', join(dir, 'b.json'), '--days', '30');
+    expect(limited.err).toMatch(/for 30 day\(s\), until \d{4}-\d{2}-\d{2} \d{2}:\d{2}\. Enter/);
+  });
+
   it.each([['null'], ['5'], ['[]']])('reports an input file holding %s by name instead of a TypeError', async (content) => {
     await run('init', '--name', 'desktop');
     await run('admin', 'init', '--generate');

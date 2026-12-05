@@ -16,6 +16,7 @@ import { runDefaultsDocument, runDefaultsStatusLine, runDefaultsView, runRunDefa
 import { RunDefaultsError } from './runDefaultsStore.js';
 import { noticeRecipientsStatus } from './noticeRecipientsStatus.js';
 import { runRequests } from './cliRequests.js';
+import { blockFlagProblem } from './blockFlags.js';
 import { logOnlyFlagProblem, runActivityLog } from './cliActivity.js'; // run-log
 import { runActivityFollow } from './cliFollow.js'; // run-log
 import { EXIT, UsageError, type CliIo, type CommandContext, type Parsed } from './cliTypes.js';
@@ -54,7 +55,9 @@ Getting started (one command per machine; the name of a machine is the computer 
   allow a command on a machine (admin machine):
     machine admin allow <machine> -- <command>      (--list shows what is allowed, --remove withdraws it; a typed template such as
                                                     "orch logs <job:name> --tail <n:int(1,500)>" allows values of a type, --times/--for/--until limit it)
-    machine allowed <machine>                       what is allowed there per the policy signed here (read-only)
+    machine allowed <machine>                       what is allowed there per the policy signed here, and what is blocked (read-only)
+    machine admin block <machine> -- <command>      refuse a command at once whatever the allow lists say, never held (--reason <text> tells the caller why, --remove
+                                                    withdraws it and WIDENS what runs; a typed template blocks the values of a type)
     The shell is part of the exact entry: \`--shell sh\` on a Linux target even from Windows, then \`machine run <machine> --shell sh -- <command>\`
     (or once: \`machine peer connect <machine> --shell sh\`, the default shell of that machine on this one)
   then, on each machine: machine startup enable (starts the daemon now and at each login; never done by itself unless join/setup --auto-startup)
@@ -250,7 +253,7 @@ Administration (enrollment through the relay, or by files):
                                      line says how to inform the others
   admin rename <machine> <new-name> rename a trusted machine WITHOUT enrolling it again: shows old -> new name and the uuid,
                                      asks y/N, admin passphrase, signs its registration again (same uuid and key, new name,
-                                     serial + 1, same expiry; for THIS machine a new 365-day one that renews its trust on every peer), trusts it here, then (with the admin relay token) sends it to
+                                     serial + 1, same expiry; for THIS machine a new one with no expiry that renews its trust on every peer), trusts it here, then (with the admin relay token) sends it to
                                      every other machine and to the machine itself, which takes its new name. Policies, aliases
                                      and connection settings follow through the uuid; references by the OLD name stop working.
                                      A failed sending exits 1 and prints the retry: the same command with the new name twice
@@ -282,6 +285,13 @@ Administration (enrollment through the relay, or by files):
                                      stolen machine could allow offline guessing, an encrypted copy of the key is on every
                                      machine). --generate, or an empty answer, makes a random one (100 bits, shown once). An optional hint
                                      (Enter = none, or --hint) is shown above every passphrase prompt on every machine
+  admin block <machine> [--shell cmd|ps|bash|sh] [--reason <text>] [--out <file>] [--remove [--index <n>]] -- <command...>
+                                     BLOCK one command on a machine (deny list): builds the next policy version (version 4: a machine older than the
+                                     deny list refuses it and keeps its previous list), shows the difference, the allow entries it now refuses, the same
+                                     text allowed under another shell and the size of the signed document (16 KiB), asks y/N and the admin passphrase,
+                                     signs and sends it. A request that matches a block is refused at once with the entry and your --reason, never
+                                     held, whatever is allowed. --remove (by text or --index <n>, the number shown under "Blocked" by \`admin allow
+                                     <machine> --list\`) WIDENS what the machine can run. Max 50 blocks, reason 1-120 printable ASCII characters
   admin allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] -- <command...>
                                      allow ONE command on a machine (for every trusted peer): builds the next policy
                                      version from the last one signed here, shows the difference, asks y/N and the admin
@@ -392,6 +402,10 @@ Administration (enrollment through the relay, or by files):
                                      --remove withdraws it (by text, or --index <n>); --peer edits the own list of one registered
                                      peer (a new list copies only the PERMANENT default entries and names the ones it leaves out);
                                      --list shows what is allowed with the calls left (read-only, no passphrase, any mode)
+  policy block [--shell <s>] [--reason <text>] -- <command>
+                                     mode local: BLOCK one command on THIS machine (exact, or typed): refused at once whatever the allow list says, never held
+                                     (difference, y/N, local passphrase, signed with the local key, installed here); --remove withdraws it (by text or
+                                     --index <n>) and WIDENS what runs here; the blocks are listed after the allowed entries by --list and \`machine allowed\`
   policy delegate                    mode local: give the list back to the admin (asks the local passphrase). The list becomes EMPTY
                                      until the admin signs one; the local key is archived next to its place
 
@@ -420,7 +434,7 @@ no connection) are 255 with the reason on stderr.
 \`run --json\` prints exactly ONE document for every outcome (exit codes unchanged). A command that ran: type "result", code, message, id, exitCode (RAW, null when
 timed out or cut), stdout, stderr, timedOut, truncated, outputNotUtf8, decodedFrom (only when converted from a code page), durationMs. A refusal or a failure of machine:
 type "refused" or "error", code, message, exitCode null, empty output. Stable codes: ok, refused:not-allowed, refused:input-not-allowed, refused:input-too-large,
-refused:input-chars, refused:input-format, refused:other, unreachable, timeout, denied, target-too-old, unknown-machine, usage, failed, refused:input-declaration-missing, refused:cannot-be-allowed (shape pinned by tests).
+refused:input-chars, refused:input-format, refused:other, unreachable, timeout, denied, target-too-old, unknown-machine, usage, failed, refused:input-declaration-missing, refused:cannot-be-allowed, refused:deny-listed (a command its owner blocked, never held; shape pinned by tests).
 `;
 
 /** The revoked machines of `machine status`, apart from the peers: not trusted here, each with the uuid that names it for `forget-relay-record`. */
@@ -648,11 +662,17 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     return fail(`unexpected argument "${rest[allowed]}" for \`machine ${command}\`: see \`machine --help\``, EXIT.usage);
   }
   const policyAllow = command === 'policy' && rest[0] === 'allow';
-  if (args.passthrough.length > 0 && command !== 'run' && !(command === 'admin' && rest[0] === 'allow') && !policyAllow) {
-    return fail('"--" is only used by `machine run`, `machine admin allow` and `machine policy allow` (it introduces the command line)', EXIT.usage);
+  // The deny list (deny-list.md): `machine admin block` and `machine policy block`. A block has no lifetime, no input and no peer list (DL-2, DL-4, DL-5), and no --list (the lists show it).
+  const blockCommand = (command === 'admin' || command === 'policy') && rest[0] === 'block';
+  if (blockCommand) {
+    const blockProblem = blockFlagProblem(command, args);
+    if (blockProblem !== undefined) return fail(blockProblem, EXIT.usage);
+  }
+  if (args.passthrough.length > 0 && command !== 'run' && !(command === 'admin' && rest[0] === 'allow') && !policyAllow && !blockCommand) {
+    return fail('"--" is only used by `machine run`, `machine admin allow`, `machine policy allow`, `machine admin block` and `machine policy block` (it introduces the command line)', EXIT.usage);
   }
   const peerConnect = command === 'peer' && rest[0] === 'connect';
-  if ((args.list || args.remove) && !(command === 'admin' && (rest[0] === 'allow' || (rest[0] === 'notify-to' && args.list && !args.remove))) && !policyAllow && !(peerConnect && args.remove && !args.list) && !(command === 'install' && args.remove && !args.list)) {
+  if ((args.list || args.remove) && !(command === 'admin' && (rest[0] === 'allow' || (rest[0] === 'notify-to' && args.list && !args.remove))) && !policyAllow && !(blockCommand && args.remove && !args.list) && !(peerConnect && args.remove && !args.list) && !(command === 'install' && args.remove && !args.list)) {
     return fail('--list and --remove only apply to `machine admin allow` and `machine policy allow` (`machine admin allow <machine> --list`, `machine policy allow --remove -- <command>`); --remove also applies to `machine peer connect <machine> --remove`', EXIT.usage);
   }
   const installProblem = installFlagProblem(command, rest, args);
@@ -692,8 +712,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   if (args.renew && (args.list || args.remove)) {
     return fail('--renew replaces an entry you allow (its counter starts again): it cannot be combined with --list or --remove', EXIT.usage);
   }
-  if (args.index !== undefined && !((adminAllow || policyAllow) && args.remove)) {
-    return fail('--index only applies to `machine admin allow <machine> --remove --index <n>` and `machine policy allow --remove --index <n>` (<n> is the number `machine allowed` shows before the entry)', EXIT.usage);
+  if (args.index !== undefined && !((adminAllow || policyAllow || blockCommand) && args.remove)) {
+    return fail('--index only applies to `machine admin allow <machine> --remove --index <n>`, `machine policy allow --remove --index <n>` and the same of `machine admin block` / `machine policy block` (<n> is the number `machine allowed` shows before the entry)', EXIT.usage);
   }
   if (args.peer !== undefined && !policyAllow && command !== 'requests') {
     return fail('--peer only applies to `machine policy allow` (`machine policy allow --peer <machine> -- <command>` edits the own list of a peer) and to `machine requests --history`', EXIT.usage);
@@ -735,8 +755,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   if (args.deny !== undefined && rest.length > 1) {
     return fail('--deny takes one machine at most: `machine requests <machine> --deny <id> [--reason <text>]` (the machine that holds the request)', EXIT.usage);
   }
-  if (args.reason !== undefined && args.deny === undefined) {
-    return fail('--reason only applies to `machine requests --deny <id>` (the text the agent reads in the refusal)', EXIT.usage);
+  if (args.reason !== undefined && args.deny === undefined && !blockCommand) {
+    return fail('--reason only applies to `machine requests --deny <id>` (the text the agent reads in the refusal) and to `machine admin block` / `machine policy block` (why the command is blocked: the caller reads it)', EXIT.usage);
   }
   if (args.wake && args.noWake) return fail('--wake and --no-wake cannot be combined: --wake forces the wake of a peer that cannot be reached, --no-wake forbids it', EXIT.usage);
   if ((args.wake || args.noWake) && command !== 'run' && command !== 'ping') {
@@ -794,8 +814,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       return fail(`--prompt-timeout must be a whole number of seconds from 1 to ${MAX_PROMPT_TIMEOUT_SECONDS}, got "${args.promptTimeout}"`, EXIT.usage);
     }
     // Refused rather than silently ignored: a command that never prompts has nothing to limit.
-    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'approve', 'revoke', 'alias', 'sign-policy', 'distribute', 'notify-to', 'register', 'login', 'forget-relay-record'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
-    if (!prompts) return fail('--prompt-timeout only applies to the commands that ask a question: join, setup, admin init, admin approve, admin allow, admin revoke, admin rename, admin alias, admin sign-policy, admin distribute, admin register, admin login, admin forget-relay-record, policy allow, policy delegate, policy local enable, requests <machine>', EXIT.usage);
+    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'approve', 'revoke', 'alias', 'sign-policy', 'distribute', 'notify-to', 'register', 'login', 'forget-relay-record', 'block'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'block' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
+    if (!prompts) return fail('--prompt-timeout only applies to the commands that ask a question: join, setup, admin init, admin approve, admin allow, admin revoke, admin rename, admin alias, admin sign-policy, admin distribute, admin register, admin login, admin forget-relay-record, admin block, policy allow, policy block, policy delegate, policy local enable, requests <machine>', EXIT.usage);
   }
 
   // `machine policy` alone: no read-only view of the policy exists, so the help of the group (decision 66). Needs no configuration directory.

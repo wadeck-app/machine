@@ -12,7 +12,6 @@ import {
   NOT_YET_VALID_LEEWAY_SECONDS,
   pairSecretDocumentContext,
   registrationReplaces,
-  SELF_RENAME_VALIDITY_DAYS,
   sealTo,
   verifyDocumentEnvelope,
   verifyNoticeRecipients,
@@ -37,7 +36,7 @@ import type { RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
 
 // Rename from the page, daemon side (admin-ui.md, "Rename from the page"). The BROWSER holds the passphrase and signs (machine-webcrypto `buildRename`): the re-issued
-// registration of the machine (same uuid, same identity key, new name, serial + 1, same expiry; for THIS machine, decision 120: a new registration valid 365 days from now, which renews its trust on every peer) and the documents that carry it. This machine, the one that holds the
+// registration of the machine (same uuid, same identity key, new name, serial + 1, same expiry; for THIS machine, decision 120: a new registration with no expiry (decision 130), which renews its trust on every peer) and the documents that carry it. This machine, the one that holds the
 // admin key file, only verifies, installs and delivers, like `machine admin rename`. It never receives a passphrase or an unlocked key and signs nothing.
 //
 // Hard rule 4: the only thing installed is a registration signed by the PINNED admin key that is EXACTLY what `buildRenamedRegistration` plans from what this machine
@@ -463,8 +462,8 @@ async function deliverRename(configDir: string, now: number, options: { client?:
 }
 
 /**
- * The apply of the rename of THE ADMIN MACHINE (decision 120): the page signed ONE registration (same uuid and identity key, new name, serial above the one held, valid 365
- * days from its date: exactly what `buildRenamedSelfRegistration` plans from what this machine holds) and one `peer` document per trusted peer. The registration is applied
+ * The apply of the rename of THE ADMIN MACHINE (decision 120): the page signed ONE registration (same uuid and identity key, new name, serial above the one held, no expiry
+ * (decision 130): exactly what `buildRenamedSelfRegistration` plans from what this machine holds) and one `peer` document per trusted peer. The registration is applied
  * to THIS machine's identity file (name, serial and the registration, one atomic write), the daemon takes the name through `onSelfRenamed`, then the documents are delivered. No
  * pair secret, key or peer is touched; this machine is sent no document, and no list of notice recipients (it holds uuids, which do not change).
  */
@@ -517,7 +516,7 @@ async function applyToThisMachine(
   if (JSON.stringify(sortedBody(planned.body)) !== JSON.stringify(sortedBody(body))) {
     return fail(
       'bad-registration',
-      `the registration is not the rename this machine plans (same machine, same identity key, the new name, a serial above the one held, valid ${SELF_RENAME_VALIDITY_DAYS} days from its date): reload the page and rename again. ${nothing}`,
+      `the registration is not the rename this machine plans (same machine, same identity key, the new name, a serial above the one held, no expiry): reload the page and rename again. ${nothing}`,
     );
   }
   const retry = retryRename(body.name);

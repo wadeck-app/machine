@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { expiryText, whenText } from './humanTime.js';
+import { NO_EXPIRY_SECONDS } from '@wadeck-app/machine-core';
+import { expiryText, registrationExpiryText, whenText } from './humanTime.js';
 
 // Built from LOCAL components so the expectations hold in any time zone.
 const local = (y: number, mo: number, d: number, h: number, mi: number, s = 0): number => Math.floor(new Date(y, mo - 1, d, h, mi, s).getTime() / 1000);
@@ -42,5 +43,24 @@ describe('whenText (local time with a relative hint)', () => {
 
   it('refuses a value that is not a finite number of seconds', () => {
     expect(() => whenText(Number.NaN, now)).toThrow(/epoch seconds/);
+  });
+});
+
+describe('registrationExpiryText (decision 130: a far-future date is "no expiry")', () => {
+  const now = local(2026, 12, 5, 14, 20);
+
+  it('a registration without a limit says so, never "36500 days" and never an expiry warning', () => {
+    const text = registrationExpiryText(now + NO_EXPIRY_SECONDS, now);
+    expect(text).toBe('no expiry (until you revoke it)');
+    expect(text).not.toMatch(/\d+ days|expires/);
+  });
+
+  it('a rename keeps the date while now moves: still no expiry years later', () => {
+    expect(registrationExpiryText(now + NO_EXPIRY_SECONDS, now + 3 * 365 * 86_400)).toBe('no expiry (until you revoke it)');
+  });
+
+  it('an explicit limit keeps the expiry wording', () => {
+    expect(registrationExpiryText(now + 30 * 86_400, now)).toMatch(/^expires in 30 days \(/);
+    expect(registrationExpiryText(now - 3600, now)).toMatch(/^expired 60 min ago/);
   });
 });

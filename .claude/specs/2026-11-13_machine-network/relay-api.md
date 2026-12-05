@@ -100,6 +100,8 @@ Signed address record, at most 2 KiB, stored as is:
   "signature": "<base64url Ed25519 over the canonical body, signed by the machine identity key>" }
 ```
 
+PLANNED (decisions 131 and 132, `policy-mode-exposure.md`, spec only): a v2 body adds `policyMode` (`"admin"` or `"local"`); builds that read it ship first, builds that write it later. Open: does the relay accept that key inside `body`? The candidacy gets an optional `policyMode` too (asked of poc-owner, todo #195).
+
 The relay cannot verify the signature (it does not know which key is registered); peers do, against the admin-signed registration, and ignore a record that does not verify or whose `seq` is lower than the highest they saw (T-33). The relay only checks the JSON shape, the size and that `body.uuid` equals the path `{uuid}`.
 
 Writes are compare-and-set: `If-Match: <etag>` is honoured when present (as the other file-based resources). A machine token writes a `uuid` only if the uuid is bound to it at approval (see "Ownership bound at approval"); a full-access token always may.
