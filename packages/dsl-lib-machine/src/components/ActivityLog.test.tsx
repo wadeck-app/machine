@@ -81,12 +81,14 @@ describe('the timeline', () => {
     // header + 2
     expect(rows).toHaveLength(3);
     const sent = within(rows[1] as HTMLElement);
-    expect(sent.getByText('Sent')).toBeInTheDocument();
+    // The direction and the shell are the muted second line of the route cell.
+    expect(sent.getByText('sent, sh')).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByText('received, sh')).toBeInTheDocument();
     expect(sent.getByText('desktop')).toBeInTheDocument();
     expect(sent.getByText('laptop')).toBeInTheDocument();
-    expect(sent.getByText('sh')).toBeInTheDocument();
     expect(sent.getByText('ran').className).toMatch(/bg-success-bg/);
-    expect(within(rows[2] as HTMLElement).getByText('refused (not-listed)').className).toMatch(/bg-warning-bg/);
+    // A result longer than the badge allows (the reason of a refusal) shows its outcome; the reason is the text of the info tip.
+    expect(within(rows[2] as HTMLElement).getByText('refused').className).toMatch(/bg-warning-bg/);
     expect(sent.getByText('1 min ago')).toHaveAttribute('title', '2026-11-21T10:01:00.000Z');
   });
 
@@ -99,10 +101,10 @@ describe('the timeline', () => {
     expect(command.querySelector('span')).toBeNull();
   });
 
-  it('has a column each for the result, the exit code, the run time and the wait', async () => {
+  it('has a column each for the time, the route, the command, the result, the exit code and the run time (direction, shell and wait are second lines)', async () => {
     render(<ActivityLog />);
     await screen.findByText('echo 1');
-    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['When', 'Direction', 'From \u2192 To', 'Shell', 'Command', 'Result', 'Exit', 'Ran for', 'Waited']);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['When', 'From \u2192 To', 'Command', 'Result', 'Exit', 'Ran for']);
   });
 
   it('shows the exit code green for 0 and red for any other code, a timeout or a kill, and a muted dash when no command ran', async () => {
@@ -128,7 +130,29 @@ describe('the timeline', () => {
     expect(cell(1, '0').closest('[data-exit]')?.closest('td')).not.toBeNull();
   });
 
-  it('shows the run time of the command and the wait in their own columns, with a subtle ~ and an explanation on an estimate', async () => {
+  // The Result cell is one short badge (a table cell must not wrap or push the table past the page, scripts/check-layout.mjs): the sentence of the detail is the text of an info tip next to it.
+  it('the Result cell holds the badge only: the detail sentence is the accessible description of an info tip', async () => {
+    const detail = 'command cut in the log, UNVERIFIED: after a break of the audit chain';
+    answer = () => page({ rows: [row(1), row(2, { ...REFUSED, detailText: detail })] });
+    render(<ActivityLog />);
+    await screen.findByText('echo 1');
+    const [, plain, refused] = screen.getAllByRole('row') as [HTMLElement, HTMLElement, HTMLElement];
+    expect(within(plain).queryByRole('button', { name: /result/i })).toBeNull();
+    const cell = within(refused).getByText('refused').closest('td') as HTMLElement;
+    expect(within(cell).getByRole('button', { name: 'About this result' })).toHaveAccessibleDescription(`refused (not-listed). ${detail}`);
+  });
+
+  it('a long result (an error with its cause) shows its outcome as the badge and the whole sentence, then the detail, in the info tip', async () => {
+    const cause = 'error (the peer thinkcentre did not answer within 30 s: its daemon is stopped or the network between the two machines is down)';
+    answer = () => page({ rows: [row(1, { outcome: 'error', resultText: cause, tone: 'danger', detailText: 'command cut in the log' })] });
+    render(<ActivityLog />);
+    const rows = await screen.findAllByRole('row');
+    const cell = within(rows[1] as HTMLElement).getByText('error').closest('td') as HTMLElement;
+    expect(within(rows[1] as HTMLElement).queryByText(cause)).toBeNull();
+    expect(within(cell).getByRole('button', { name: 'About this result' })).toHaveAccessibleDescription(`${cause}. command cut in the log`);
+  });
+
+  it('shows the run time of the command and, as a second line, the wait, with a subtle ~ and an explanation on an estimate', async () => {
     answer = () => page({
       rows: [
         row(1, { ranText: '312 ms', waitedText: '1 min 47 s' }),
@@ -140,18 +164,24 @@ describe('the timeline', () => {
     const first = within(screen.getAllByRole('row')[1] as HTMLElement);
     const second = within(screen.getAllByRole('row')[2] as HTMLElement);
     expect(first.getByText('312 ms')).toBeInTheDocument();
-    expect(first.getByText('1 min 47 s')).toBeInTheDocument();
+    expect(first.getByText('wait 1 min 47 s')).toBeInTheDocument();
     expect(second.getByText('~300 ms')).toHaveAttribute('title', expect.stringContaining('Estimated'));
     // Numbers never wrap (the nowrap column of the DataTable).
     expect(first.getByText('312 ms').closest('td')?.className).toMatch(/whitespace-nowrap/);
-    expect(first.getByText('1 min 47 s').closest('td')?.className).toMatch(/whitespace-nowrap/);
+    expect(first.getByText('wait 1 min 47 s').closest('td')?.className).toMatch(/whitespace-nowrap/);
   });
 
-  it('is the standard DataTable of the design system: nine column headers in one table, no scroll box of its own around it', async () => {
+  it('a request that was not held shows no wait line', async () => {
+    render(<ActivityLog />);
+    await screen.findByText('echo 1');
+    expect(screen.queryByText(/^wait /)).toBeNull();
+  });
+
+  it('is the standard DataTable of the design system: six column headers in one table, no scroll box of its own around it', async () => {
     const { container } = render(<ActivityLog />);
     await screen.findByText('echo 1');
     expect(screen.getAllByRole('table')).toHaveLength(1);
-    expect(screen.getAllByRole('columnheader')).toHaveLength(9);
+    expect(screen.getAllByRole('columnheader')).toHaveLength(6);
     expect(container.querySelector('[class*="max-h-"]')).toBeNull();
   });
 

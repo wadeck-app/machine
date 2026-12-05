@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Badge, type BadgeVariant, ButtonAction, CompactSelect, DataTable, Notice, RefreshButton, SearchBar, type TableColumn, Text } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, CompactSelect, DataTable, HorizontalStack, InfoTip, Notice, RefreshButton, SearchBar, type TableColumn, Text } from '@wadeck-app/dsl-ui';
 import { appFetcher } from '../lib/shellApi.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { MachineName } from './MachineName.js';
@@ -24,11 +24,11 @@ export type ActivityRowData = {
   exitText: string;
   exitTone: 'ok' | 'fail' | 'none';
   exitTitle: string;
-  /** The Ran for column: the run time of the command on the target; a leading ~ marks an estimate. */
+  /** The Ran for column (the direction and the shell are the second line of From -> To): the run time of the command on the target; a leading ~ marks an estimate. */
   ranText: string;
   ranDerived: boolean;
   ranTitle: string;
-  /** The Waited column: how long the request was held waiting for approval. */
+  /** The muted second line of the Ran for column: how long the request was held waiting for approval (`-`: not held). */
   waitedText: string;
   detailText: string;
   verified: boolean;
@@ -144,27 +144,61 @@ const grouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g
 const RESULT_VARIANT: Record<ActivityRowData['tone'], BadgeVariant> = { success: 'success', warning: 'warning', danger: 'danger', neutral: 'default' };
 const EXIT_VARIANT: Record<ActivityRowData['exitTone'], BadgeVariant> = { ok: 'success', fail: 'danger', none: 'default' };
 
-const COLUMNS: Array<TableColumn<ActivityRowData>> = [
+/** A result longer than this (`connection-lost` is 15) is shown as its outcome; the whole text goes to the info tip. */
+const MAX_BADGE_CHARS = 16;
+
+const COLUMNS:Array<TableColumn<ActivityRowData>> = [
   { key: 'whenText', label: 'When', muted: true, nowrap: true, render: (r) => <span title={r.ts}>{r.whenText}</span> },
-  { key: 'directionText', label: 'Direction', nowrap: true, render: (r) => r.directionText },
-  { key: 'fromText', label: 'From → To', nowrap: true, render: (r) => <><MachineName name={r.fromText} /> &rarr; <MachineName name={r.toText} /></> },
-  { key: 'shell', label: 'Shell', muted: true, nowrap: true, render: (r) => (r.shell === '' ? '-' : r.shell) },
+  {
+    key: 'fromText',
+    label: 'From → To',
+    nowrap: true,
+    // Two intentional lines (the direction and the shell are short facts of the route, a column each made the table scroll sideways): the second one is muted.
+    render: (r) => (
+      <>
+        <MachineName name={r.fromText} /> &rarr; <MachineName name={r.toText} />
+        <div>
+          <Text tone="muted" size="xs" text={`${r.directionText.toLowerCase()}, ${r.shell === '' ? '-' : r.shell}`} />
+        </div>
+      </>
+    ),
+  },
   // `wrap: 'words'`: the cell breaks between words (the DataTable default breaks at ANY character: "versi/on"); a token longer than the cell is still broken.
   { key: 'command', label: 'Command', mono: true, wrap: 'words', render: (r) => (r.command === '' ? '-' : r.command) },
   {
     key: 'resultText',
     label: 'Result',
     nowrap: true,
+    render: (r) => {
+      // One short badge (a cell must neither wrap nor push the table past the page, scripts/check-layout.mjs): a long result (an error with its cause) shows its outcome only.
+      const long = r.resultText.length > MAX_BADGE_CHARS;
+      const explanation = [long ? r.resultText : '', r.detailText].filter((s) => s !== '').join('. ');
+      return (
+        <HorizontalStack gap="gap-1" align="items-center">
+          <Badge label={long ? r.outcome : r.resultText} variant={RESULT_VARIANT[r.tone]} tone="subtle" />
+          {/* The sentence is never lost: it is the text of the info tip. */}
+          {explanation !== '' && <InfoTip label="About this result" text={explanation} />}
+        </HorizontalStack>
+      );
+    },
+  },
+  { key: 'exitText', label: 'Exit', nowrap: true, render: (r) => <span data-exit=""><Badge label={r.exitText} variant={EXIT_VARIANT[r.exitTone]} tone="subtle" title={r.exitTitle} /></span> },
+  {
+    key: 'ranText',
+    label: 'Ran for',
+    nowrap: true,
     render: (r) => (
       <>
-        <Badge label={r.resultText} variant={RESULT_VARIANT[r.tone]} tone="subtle" {...(r.detailText === '' ? {} : { title: r.detailText })} />
-        {r.detailText !== '' ? <div>{r.detailText}</div> : null}
+        <span title={r.ranTitle}>{r.ranText}</span>
+        {/* The wait for approval: a muted second line, nothing when the request was not held. */}
+        {r.waitedText !== '-' && r.waitedText !== '' ? (
+          <div>
+            <Text tone="muted" size="xs" text={`wait ${r.waitedText}`} />
+          </div>
+        ) : null}
       </>
     ),
   },
-  { key: 'exitText', label: 'Exit', nowrap: true, render: (r) => <span data-exit=""><Badge label={r.exitText} variant={EXIT_VARIANT[r.exitTone]} tone="subtle" title={r.exitTitle} /></span> },
-  { key: 'ranText', label: 'Ran for', nowrap: true, render: (r) => <span title={r.ranTitle}>{r.ranText}</span> },
-  { key: 'waitedText', label: 'Waited', nowrap: true, render: (r) => r.waitedText },
 ];
 
 /** A failed read as the page's `$sourceErrors` carries it: the message and, when the fetcher gives one, the HTTP status. */

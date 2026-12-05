@@ -71,7 +71,8 @@ describe('the list of scenarios', () => {
     expect(onPage('/candidacies').map((s) => s.id)).toEqual(CANDIDACY_SEEDS);
     expect(onPage('/').map((s) => s.id)).toEqual([...MACHINES_SEED_NAMES]);
     expect(onPage('/requests').map((s) => s.id)).toEqual([...REQUESTS_SEED_NAMES, 'requests-long-command', 'requests-notices']);
-    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length + REQUESTS_SEED_NAMES.length + 2);
+    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length + REQUESTS_SEED_NAMES.length + 3);
+    expect(onPage('/activity').map((s) => s.id)).toEqual(['activity-several']);
   });
 
   it('every scenario names its page (none is offered on a page it does not fit), has unique ids, a label and a one-line hint', () => {

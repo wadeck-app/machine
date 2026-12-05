@@ -25,6 +25,8 @@ const CASES = [
   { name: 'requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests' },
   { name: 'candidacies-several-pending', scenario: 'several-pending', route: '/modules/machine/candidacies' },
   { name: 'machines-two-trusted-peers', scenario: 'two-trusted-peers', route: '/modules/machine/' },
+  // Every outcome of the Result column, a long refusal detail, a long error cause and a long command: the table must neither scroll sideways nor wrap a cell (Command excepted).
+  { name: 'activity-several', scenario: 'activity-several', route: '/modules/machine/activity' },
   { name: 'allowed (real daemon)', scenario: 'requests-notices', route: '/modules/machine/allowed', real: true },
   { name: 'activity (real daemon)', scenario: 'requests-notices', route: '/modules/machine/activity', real: true },
 ];

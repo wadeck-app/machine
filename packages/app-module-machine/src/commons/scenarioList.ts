@@ -1,4 +1,5 @@
-import type { MockRoutes } from './mockRoutes.js';
+import { MODULE_PREFIX, type MockRoutes } from './mockRoutes.js';
+import { activitySeveralSeed } from './activitySeveralSeed.js';
 import { candidaciesRoutes } from './candidaciesMock.js';
 import type { CandidaciesState } from './candidaciesState.js';
 import { machinesRoutes } from './machinesMock.js';
@@ -282,6 +283,20 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     hint: `thinkcentre reported a held and a refused request: they are listed at once, without unlocking the key, with the note "Reported by thinkcentre, not verified live". Unlock to sign an Allow. ${SIGN}`,
     pages: ['/requests'],
     create: () => ({ routes: requestsRoutes(requestsNoticesSeed(Date.now())) }),
+  },
+  {
+    id: 'activity-several',
+    label: 'Activity: every outcome, long texts',
+    hint: 'Read-only: one row of every outcome (ran with exit 0 and 1, refused, denied, deadline, timeout, connection-lost, error, an admin action that failed), a long command and long details. The filters and the pages are not mocked: every filter shows the same rows.',
+    pages: ['/activity'],
+    create: () => ({
+      routes: {
+        [`GET ${MODULE_PREFIX}/activity`]: () => ({ body: activitySeveralSeed(Date.now()) }),
+        // The tab counts of the manifest (the shell reads them whatever page is faked): a fake 0, never the real backend.
+        [`GET ${MODULE_PREFIX}/requests`]: () => ({ status: 200, body: { count: 0 } }),
+        [`GET ${MODULE_PREFIX}/candidacies`]: () => ({ status: 200, body: { count: 0 } }),
+      },
+    }),
   },
   ...machines.map((s) => ({
     id: s.id,
