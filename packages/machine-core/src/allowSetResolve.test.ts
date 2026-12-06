@@ -69,9 +69,9 @@ describe('entry states renew-needed and different', () => {
     expect(authorize(policy, PEER_A, { shell: 'sh', command: 'flow status' }, NOW, () => 0, 'admin', undefined, 'posix').allowed).toBe(false);
   });
 
-  it('an entry in force wins over a leftover note: it is allowed', () => {
+  it('an entry in force wins over a leftover note: it is already-allowed', () => {
     const policy = policyOf([{ shell: 'sh', command: 'flow status', limits: { expiresAt: NOW - 1 } }, { shell: 'sh', command: 'flow status' }]);
-    expect(submit(empty(), { ctx: ctxOf(policy) }).ack.entries[0]?.state).toBe('allowed');
+    expect(submit(empty(), { ctx: ctxOf(policy) }).ack.entries[0]?.state).toBe('already-allowed');
   });
 });
 

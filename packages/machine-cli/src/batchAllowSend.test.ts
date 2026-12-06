@@ -73,7 +73,7 @@ describe('machine batch-allow <machine> --manifest (send)', () => {
     expect(r.out).not.toContain(stored[0]?.digest as string);
     expect(r.out.match(/waiting/g)?.length).toBeGreaterThanOrEqual(2);
     // plain command is already allowed by the policy of the target
-    expect(r.out).toMatch(/plain command[^\n]*allowed/);
+    expect(r.out).toMatch(/plain command[^\n]*already-allowed/);
     expect(r.out).toMatch(/--status/);
     expect(r.out).toMatch(/--withdraw/);
   });
@@ -107,7 +107,7 @@ describe('machine batch-allow <machine> --manifest (send)', () => {
     expect(d).toMatchObject({ v: 1, ok: true, machine: 'laptop', set: { state: 'partial', created: true, name: 'task remote' }, adminView: { available: true, cli: true, page: false } });
     expect(d.set.digest).toMatch(/^[0-9a-f]{64}$/);
     expect(d.set.digestShort).toBe(d.set.digest.slice(0, 12));
-    expect(d.entries.map((e: { state: string }) => e.state)).toEqual(['waiting', 'waiting', 'allowed']);
+    expect(d.entries.map((e: { state: string }) => e.state)).toEqual(['waiting', 'waiting', 'already-allowed']);
     expect(d.entries[0]).toMatchObject({ index: 1, id: 'flow-status', shell: SHELL, text: 'flow status' });
     expect(typeof d.nextStep).toBe('string');
   });

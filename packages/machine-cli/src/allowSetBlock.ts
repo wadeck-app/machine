@@ -11,7 +11,7 @@ export const STATUS_TEXT: Record<SetEntryStatus, string> = {
   new: 'new',
   renew: 'renew (expired)',
   'already-allowed': 'already allowed',
-  different: 'new (allowed for another shell)',
+  different: 'different (see note)',
   refused: 'refused',
   declined: 'declined',
 };
@@ -44,7 +44,10 @@ export function entryLines(p: SetEntryPlan, indent: string): string[] {
   if (head.length + text.length + tail.length <= WIDTH) {
     lines.push(`${head}${text}${tail}`);
   } else {
-    lines.push(`${head.trimEnd()}${tail}`.slice(0, WIDTH));
+    // The status ends the line and must never be cut (a stdin rule and a long status can pass 100 columns): wrap, never slice.
+    const first = `${head.trimEnd()}${tail}`;
+    if (first.length <= WIDTH) lines.push(first);
+    else lines.push(...wrapText(`${p.index}. ${p.shell}${tail}`, WIDTH, `${indent}  `));
     lines.push(...wrapText(text, WIDTH, `${indent}     `));
   }
   if (p.flag !== undefined) lines.push(`${indent}     ! asked by the caller, not decided by you: ${p.flag}`);

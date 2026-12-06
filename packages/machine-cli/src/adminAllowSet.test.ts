@@ -160,7 +160,7 @@ describe('machine admin allow-set <machine> <set-id> --entries ...', () => {
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/declined: 2, 4|marked declined/);
     await install(out);
-    expect(await states()).toEqual(['allowed', 'declined', 'allowed', 'declined']);
+    expect(await states()).toEqual(['allowed', 'declined', 'already-allowed', 'declined']);
     const s = JSON.parse((await status()).out) as { set: { state: string } };
     expect(s.set.state).toBe('partial');
   });
@@ -175,7 +175,7 @@ describe('machine admin allow-set <machine> <set-id> --entries ...', () => {
     expect(r.out).toMatch(/already allowed 1/);
     expect(r.out).toMatch(/chosen by you/);
     await install(out);
-    expect(await states()).toEqual(['allowed', 'allowed', 'allowed', 'allowed']);
+    expect(await states()).toEqual(['allowed', 'allowed', 'already-allowed', 'allowed']);
     const byId = await allowSet(id, ['--entries', 'flow-status', '--out', join(root, 'again.json')]);
     expect(byId.code).not.toBe(0);
   });
@@ -224,7 +224,7 @@ describe('machine admin allow-set <machine> <set-id> --entries ...', () => {
     expect(r.code).not.toBe(0);
     expect(r.err).toMatch(/not confirmed/i);
     expect(existsSync(out)).toBe(false);
-    expect(await states()).toEqual(['waiting', 'waiting', 'allowed', 'waiting']);
+    expect(await states()).toEqual(['waiting', 'waiting', 'already-allowed', 'waiting']);
   });
 
   it('a set id that matches nothing names the sets that wait; an older or empty target says how to check', async () => {
@@ -272,7 +272,7 @@ describe('machine admin allow-set <machine> <set-id> --deny', () => {
     expect(caller.out).toMatch(/state denied/);
     expect(caller.out).toMatch(/not on this machine/);
     expect(runs).toHaveLength(0);
-    expect(await states()).toEqual(['declined', 'declined', 'allowed', 'declined']);
+    expect(await states()).toEqual(['declined', 'declined', 'already-allowed', 'declined']);
   });
 
   it('is refused with the fix when the target does not list this machine as a notice recipient', async () => {
@@ -321,7 +321,7 @@ describe('--wait on the caller side while the owner decides', () => {
     expect(waited.err).toMatch(/denied/);
     expect(waited.err).toMatch(/not on this machine/);
     expect(runs).toHaveLength(0);
-    expect(await states()).toEqual(['declined', 'declined', 'allowed', 'declined']);
+    expect(await states()).toEqual(['declined', 'declined', 'already-allowed', 'declined']);
   });
 
   it('exit 4 at once when the owner decided every entry and some are declined (the wait does not run to its end)', async () => {

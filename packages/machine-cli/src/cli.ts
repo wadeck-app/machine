@@ -161,8 +161,8 @@ Commands:
                                      shell, the lifetime hint, the stdin rule, the typed form when a changing value is found). Exit 0 valid, 1 invalid (--json: one document
                                      {"v":1,"valid":true,"summary":...} or {"v":1,"valid":false,"errors":[...]}), 2 usage. Entries without a shell use --shell, else the platform (printed).
                                      WITHOUT --check the set is SENT to <machine>: the caller key signs ONE allow-set-request frame, the target stores the set (allow-sets.json, kept
-                                     across a restart), tells its notice recipients once, and answers the state of every entry: waiting, allowed (an entry of its signed list covers
-                                     it today), renew-needed (its entry expired or ran out), different (the same command is allowed for another shell), declined (the owner declined it), refused (it can never be allowed,
+                                     across a restart), tells its notice recipients once, and answers the state of every entry: waiting, already-allowed (an entry of its signed list, exact or typed, covered it when the set was sent), allowed (covered since the owner signed, after the set was sent),
+                                     renew-needed (its entry expired or ran out), different (the same command is allowed for another shell, or with another stdin rule than the manifest declares), declined (the owner declined it), refused (it can never be allowed,
                                      or it is blocked), withdrawn, expired. The set itself is open, partial, granted, denied (the owner refused it: the reason is printed), withdrawn or expired. The same manifest from the same caller is the SAME set
                                      (idempotent; the digest is shown as 12 hex). The shell of an entry without one is --shell, else the default of that machine (\`machine peer connect
                                      <m> --shell\`), never guessed. --ttl is how long the target keeps the set (default 24h). --why is your reason for the owner (printable ASCII, 200).

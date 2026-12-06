@@ -14,6 +14,7 @@ import {
   SHELLS,
   formatManifestError,
   formatManifestSummary,
+  isInForce,
   manifestSizeError,
   parseManifest,
   parseSetWhy,
@@ -95,14 +96,14 @@ async function readManifest(source: string, io: CommandContext['io']): Promise<M
 
 /** The exit code a `--wait` ends with, or undefined while it goes on. Pure. */
 export function waitEnd(ack: Pick<AllowSetAck, 'state' | 'entries'>, timeUp: boolean): number | undefined {
-  if (ack.state === 'granted' || ack.entries.every((e) => e.state === 'allowed')) return EXIT.ok;
+  if (ack.state === 'granted' || ack.entries.every((e) => isInForce(e.state))) return EXIT.ok;
   if (ack.state === 'withdrawn') return BATCH_EXIT.withdrawn;
   if (ack.state === 'expired') return BATCH_EXIT.expired;
   if (ack.state === 'denied') return BATCH_EXIT.denied;
   // The owner decided every entry (allowed or declined) and some are not allowed: nothing more will come, so the wait ends now.
-  if (!ack.entries.some((e) => UNDECIDED.includes(e.state)) && ack.entries.some((e) => e.state === 'allowed')) return BATCH_EXIT.partial;
+  if (!ack.entries.some((e) => UNDECIDED.includes(e.state)) && ack.entries.some((e) => isInForce(e.state))) return BATCH_EXIT.partial;
   if (!timeUp) return undefined;
-  return ack.entries.some((e) => e.state === 'allowed') ? BATCH_EXIT.partial : BATCH_EXIT.waiting;
+  return ack.entries.some((e) => isInForce(e.state)) ? BATCH_EXIT.partial : BATCH_EXIT.waiting;
 }
 
 /** The entry states that still wait for the owner. */
@@ -136,7 +137,7 @@ function nextStep(machine: string, ack: AllowSetAck): string {
   const waiting = ack.entries.filter((e) => UNDECIDED.includes(e.state)).length;
   if (waiting === 0) {
     const declined = ack.entries.filter((e) => e.state === 'declined').length;
-    return `the owner of ${machine} decided: ${ack.entries.filter((e) => e.state === 'allowed').length} allowed, ${declined} declined${ack.entries.some((e) => e.state === 'refused') ? ', some can never be allowed (see the notes)' : ''}. Nothing more will change; send the manifest again to ask for the declined ones`;
+    return `the owner of ${machine} decided: ${ack.entries.filter((e) => isInForce(e.state)).length} allowed, ${declined} declined${ack.entries.some((e) => e.state === 'refused') ? ', some can never be allowed (see the notes)' : ''}. Nothing more will change; send the manifest again to ask for the declined ones`;
   }
   return `ask the owner of ${machine} to decide the ${waiting} waiting ${waiting === 1 ? 'command' : 'commands'}: ${ADMIN_VIEW.replace(/<machine>/g, machine)}. A set grants nothing by itself`;
 }
@@ -342,7 +343,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
       }
       if (nowMs() - lastProgress >= BATCH_PROGRESS_MS) {
         lastProgress = nowMs();
-        const done = ack.entries.filter((e) => e.state === 'allowed').length;
+        const done = ack.entries.filter((e) => isInForce(e.state)).length;
         io.stderr(`[info] still waiting for the owner of ${peer.name}: ${done} of ${ack.entries.length} allowed (set ${ack.setId ?? '-'}, ${Math.max(0, Math.round((flags.waitSeconds * 1000 - (nowMs() - started)) / 1000))} s of --wait left)\n`);
       }
       await sleep(BATCH_POLL_MS, io.timing?.signal);
@@ -385,7 +386,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
 }
 
 function waitMessage(outcome: string, machine: string, ack: AllowSetAck): string {
-  const done = ack.entries.filter((e) => e.state === 'allowed').length;
+  const done = ack.entries.filter((e) => isInForce(e.state)).length;
   switch (outcome) {
     case 'partial':
       return ack.entries.some((e) => UNDECIDED.includes(e.state))

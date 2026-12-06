@@ -124,7 +124,7 @@ const GROUPS: GroupHelp[] = [
         options: [
           '<set-id>   the first 8 or more characters of the id that `machine requests <machine>` prints; the machine is asked with a read-only request signed with the admin key (one passphrase)',
           '--entries <numbers or ids>   the entries to sign: numbers (1,3), ranges (2-4) or entry ids (flow-show), as listed; an entry that is already allowed, declined or refused cannot be picked',
-          '--all-entries   every entry that can be signed (new, renewed, or allowed for another shell); no per-entry review: read the table first with `machine requests <machine>`',
+          '--all-entries   every entry that can be signed (new, renewed, or allowed for another shell or with another stdin rule); no per-entry review: read the table first with `machine requests <machine>`',
           '--times <n> | --for <duration> | --until <date>   the lifetime of EVERY picked entry; without it each entry uses the lifetime hint of the caller (said as asked by the caller, not decided by you); an entry with no hint and no flag is refused (--for permanent says explicitly that it never expires)',
           '--out <file>   also write the signed policy to a file (the only delivery without an admin relay token)',
           '--deny   refuse the whole set: no signature, no passphrase; the machine must list this one as a notice recipient (`machine admin notify-to`); the caller reads denied and the reason, and `machine batch-allow --wait` exits 5',

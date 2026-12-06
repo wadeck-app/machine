@@ -3,7 +3,8 @@ import { canonicalize, signingInput, type Json } from './canonical.js';
 import { decodeBase64urlStrict, verifyBytes } from './keys.js';
 import { MANIFEST_MAX_ENTRIES, MANIFEST_MAX_NAME, formatManifestError, parseManifest, type Manifest } from './manifest.js';
 import { checkDenyReason } from './hold.js';
-import { effectiveList, entryKey, entryText, isTyped, matchDeny, type PolicyBody } from './policy.js';
+import { describeInput, inputEqual, type InputDeclaration } from './inputDeclaration.js';
+import { authorize, effectiveList, entryKey, entryText, isTyped, type PolicyBody, type PolicyEntry } from './policy.js';
 import { unallowableCommand } from './policyEdit.js';
 import { isUuid } from './reference.js';
 import { signDocument } from './signed.js';
@@ -39,8 +40,11 @@ export const MAX_ALLOW_SET_NOTICE_BYTES = 4096;
 /** The manifest (64 KiB) plus the signed envelope: well under the 1 MiB frame of the channel. */
 export const MAX_ALLOW_SET_FRAME_BYTES = 160 * 1024;
 
-export const ENTRY_STATES = ['waiting', 'allowed', 'renew-needed', 'different', 'declined', 'refused', 'withdrawn', 'expired'] as const;
+export const ENTRY_STATES = ['waiting', 'allowed', 'already-allowed', 'renew-needed', 'different', 'declined', 'refused', 'withdrawn', 'expired'] as const;
 export type EntryState = (typeof ENTRY_STATES)[number];
+
+/** An entry of the policy in force covers it: `allowed` (signed after the set was stored) or `already-allowed` (in force when the set was sent). */
+export const isInForce = (state: string): boolean => state === 'allowed' || state === 'already-allowed';
 export const SET_STATES = ['open', 'granted', 'partial', 'denied', 'withdrawn', 'expired'] as const;
 export type SetState = (typeof SET_STATES)[number];
 
@@ -469,6 +473,8 @@ export interface StoredAllowSet {
   manifest: Json;
   /** 1-based entries the owner declined (allow-set-resolve), sorted, no duplicate. A restriction only: the policy decides what is allowed. */
   declined?: number[];
+  /** 1-based entries of the manifest that were already in force when the set was stored (sorted, no duplicate): they read `already-allowed`, not `allowed`. Display only: the policy decides. */
+  already?: number[];
   closed?: { state: 'withdrawn' | 'expired' | 'denied'; at: number; /** The owner's words of a Deny. */ reason?: string };
 }
 
@@ -478,7 +484,7 @@ export interface AllowSetsData {
 }
 
 const SET_KEYS = ['id', 'peer', 'peerName', 'digest', 'name', 'createdAt', 'expiresAt', 'manifest'];
-const SET_OPTIONAL = ['why', 'closed', 'declined'];
+const SET_OPTIONAL = ['why', 'closed', 'declined', 'already'];
 
 const unusable = (why: string): Error =>
   new Error(`allow-sets.json cannot be used (${why}): it holds the sets of commands other machines asked for, nothing secret and nothing that grants a right. Delete <configDir>/allow-sets.json: the callers send their manifest again (\`machine batch-allow <machine> --manifest <file|->\`)`);
@@ -515,6 +521,11 @@ export function parseAllowSetsData(raw: unknown): AllowSetsData {
       const sorted = Array.isArray(list) && list.every((n, k) => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= parsed.manifest.entries.length && (k === 0 || (n as number) > (list[k - 1] as number)));
       if (!sorted) throw unusable(`${at} has a bad declined list (1-based entry numbers of its manifest, ascending, no duplicate)`);
     }
+    if ('already' in item) {
+      const list = item.already;
+      const sorted = Array.isArray(list) && list.every((n, k) => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= parsed.manifest.entries.length && (k === 0 || (n as number) > (list[k - 1] as number)));
+      if (!sorted) throw unusable(`${at} has a bad already list (1-based entry numbers of its manifest, ascending, no duplicate)`);
+    }
     if (allowSetDigest(parsed.manifest) !== item.digest) throw unusable(`${at}: its digest does not match its manifest`);
     if (item.name !== parsed.manifest.name) throw unusable(`${at}: its name does not match its manifest`);
     return {
@@ -528,6 +539,7 @@ export function parseAllowSetsData(raw: unknown): AllowSetsData {
       expiresAt: item.expiresAt,
       manifest: manifestToWire(parsed.manifest),
       ...(item.declined === undefined || (item.declined as number[]).length === 0 ? {} : { declined: [...(item.declined as number[])] }),
+      ...(item.already === undefined || (item.already as number[]).length === 0 ? {} : { already: [...(item.already as number[])] }),
       ...(closed === undefined ? {} : { closed: { state: (closed as { state: 'withdrawn' | 'expired' | 'denied' }).state, at: (closed as { at: number }).at, ...((closed as { reason?: string }).reason === undefined ? {} : { reason: (closed as { reason: string }).reason }) } }),
     };
   });
@@ -552,50 +564,83 @@ interface Item {
   index: number;
   shell: Manifest['entries'][number]['shell'];
   text: string;
+  /** The stdin the caller declares for it (display data of the manifest, compared with the input rule of the entry in force). */
+  input?: InputDeclaration;
 }
 
-const itemsOf = (manifest: Manifest): Item[] => manifest.entries.map((e) => ({ index: e.index, shell: e.shell, text: e.text }));
+const itemsOf = (manifest: Manifest): Item[] => manifest.entries.map((e) => ({ index: e.index, shell: e.shell, text: e.text, ...(e.stdin === undefined ? {} : { input: e.stdin }) }));
 
-/** The entries of a stored set, as the file validated them (every shell explicit). */
+/** The entries of a stored set, as the file validated them (every shell explicit): re-read by the strict parser, so an `input` is the one the caller declared. */
 function itemsOfStored(set: StoredAllowSet): Item[] {
-  const entries = ((set.manifest as { entries?: Array<{ shell: Item['shell']; text: string }> }).entries ?? []);
-  return entries.map((e, i) => ({ index: i + 1, shell: e.shell, text: e.text }));
+  const parsed = manifestOfWire(set.manifest);
+  // The file was validated when it was read (parseAllowSetsData): a failure here is a bug or a file edited while the daemon runs, never silent.
+  if (!parsed.ok) throw unusable(`the manifest of set ${set.id} cannot be read again: ${parsed.message}`);
+  return itemsOf(parsed.manifest);
 }
 
 const cut = (text: string): string => ascii(text, MAX_ENTRY_NOTE);
 
-/** What the CURRENT policy says about one entry (derived, never stored as a promise). */
-function policyState(item: Item, ctx: EntryContext): { state: 'allowed' | 'refused' | 'renew-needed' | 'different' | 'unknown'; note?: string } {
+type PolicyReading = { state: 'in-force' | 'refused' | 'renew-needed' | 'different' | 'unknown'; note?: string };
+
+/** The entry in force governs the input of a run (the first match in force, as `authorize` picks it): the manifest must declare the same rule. */
+function readInput(entry: PolicyEntry, item: Item): PolicyReading {
+  if (inputEqual(entry.input, item.input)) return { state: 'in-force' };
+  const rule = (input: InputDeclaration | undefined): string => (input === undefined ? 'no stdin' : describeInput(input));
+  return { state: 'different', note: cut(`this text is allowed on this machine with ${rule(entry.input)}, the manifest declares ${rule(item.input)}: the admin signs the entry with the input rule the caller needs`) };
+}
+
+const renewNote = (what: 'expired' | 'exhausted', maxCalls: number | undefined): string =>
+  what === 'expired' ? 'an entry covering this text exists but it expired: the admin renews it' : `an entry covering this text exists but it reached its limit of ${String(maxCalls)} call(s): the admin renews it`;
+
+/**
+ * What the CURRENT policy says about one entry (derived, never stored as a promise).
+ *
+ * An exact text goes through `authorize`, the very function that decides a run: an exact entry or a typed entry that accepts the text, the deny list, expiry and the
+ * call counter (`ctx.usage`, the counter of the target) are judged exactly as a `run` would be. A typed text (a template in the manifest) is not a command, so
+ * `authorize` cannot judge it: it is in force when an entry of the list that applies to the caller has the same shell and the same template; the same limits apply.
+ */
+function policyState(item: Item, ctx: EntryContext): PolicyReading {
   // A typed text was validated as a template by the manifest parser; the exact-command check applies to an exact text only.
   const exact = !hasAngleBracket(item.text);
   const unallowable = exact ? unallowableCommand(item.shell, item.text) : undefined;
   if (unallowable !== undefined) return { state: 'refused', note: cut(`this text can never be allowed: ${unallowable.message}`) };
   const policy = ctx.policy;
   if (policy === undefined) return { state: 'unknown' };
-  if (exact && matchDeny(policy, { shell: item.shell, command: item.text }, ctx.platform ?? 'windows') !== undefined) {
-    return { state: 'refused', note: 'blocked by the deny list of this machine: allowing it is not enough, the owner removes the block first' };
+  if (exact) {
+    const d = authorize(policy, ctx.peer, { shell: item.shell, command: item.text }, ctx.now, ctx.usage, 'admin', undefined, ctx.platform ?? 'windows');
+    if (d.allowed) return readInput(d.entry, item);
+    switch (d.reason) {
+      case 'deny-listed':
+        return { state: 'refused', note: 'blocked by the deny list of this machine: allowing it is not enough, the owner removes the block first' };
+      case 'expired':
+      case 'exhausted':
+        return { state: 'renew-needed', note: renewNote(d.reason, d.renewal?.maxCalls) };
+      case 'not-listed':
+        // The same exact command under ANOTHER shell: what a refused `run` already tells the caller about its own command (T-03), never another entry of the list.
+        if (d.allowedShells !== undefined && d.allowedShells.length > 0) {
+          return { state: 'different', note: cut(`this command is allowed on this machine for the shell ${d.allowedShells.join(', ')}, not for "${item.shell}": the admin allows it for "${item.shell}" too, or the manifest names the right shell`) };
+        }
+        return { state: 'unknown' };
+      default:
+        return { state: 'refused', note: cut(`this text can never be allowed: ${d.message}`) };
+    }
   }
   const { entries, own } = effectiveList(policy, ctx.peer);
   const scope = own ? ctx.peer : 'default';
-  let note: string | undefined;
+  let renew: { what: 'expired' | 'exhausted'; maxCalls?: number } | undefined;
   for (const entry of entries) {
-    if (entry.shell !== item.shell || entryText(entry) !== item.text) continue;
+    if (entry.shell !== item.shell || !isTyped(entry) || entryText(entry) !== item.text) continue;
     if (entry.limits?.expiresAt !== undefined && ctx.now > entry.limits.expiresAt) {
-      note ??= 'an entry for this text exists but it expired: the admin renews it';
+      renew ??= { what: 'expired' };
       continue;
     }
     if (entry.limits?.maxCalls !== undefined && ctx.usage(entryKey(scope, entry)) >= entry.limits.maxCalls) {
-      note ??= `an entry for this text exists but it reached its limit of ${entry.limits.maxCalls} call(s): the admin renews it`;
+      renew ??= { what: 'exhausted', maxCalls: entry.limits.maxCalls };
       continue;
     }
-    return { state: 'allowed' };
+    return readInput(entry, item);
   }
-  if (note !== undefined) return { state: 'renew-needed', note };
-  // The same exact command under ANOTHER shell: what a refused `run` already tells the caller about its own command (T-03), never another entry of the list.
-  if (exact) {
-    const shells = [...new Set(entries.filter((e) => !isTyped(e) && entryText(e) === item.text && e.shell !== item.shell).map((e) => e.shell))];
-    if (shells.length > 0) return { state: 'different', note: cut(`this command is allowed on this machine for the shell ${shells.join(', ')}, not for "${item.shell}": the admin allows it for "${item.shell}" too, or the manifest names the right shell`) };
-  }
+  if (renew !== undefined) return { state: 'renew-needed', note: renewNote(renew.what, renew.maxCalls) };
   return { state: 'unknown' };
 }
 
@@ -605,10 +650,16 @@ const keyOf = (item: Pick<Item, 'shell' | 'text'>): string => `${item.shell}\u00
 const NO_DECLINED: DeclinedKeys = new Set();
 const declinedKeysOf = (set: StoredAllowSet | undefined): DeclinedKeys => (set?.declined === undefined || set.declined.length === 0 ? NO_DECLINED : new Set(itemsOfStored(set).filter((i) => (set.declined as number[]).includes(i.index)).map(keyOf)));
 
-function resultsOf(items: Item[], closed: StoredAllowSet['closed'], declined: DeclinedKeys, ctx: EntryContext): AllowSetEntryResult[] {
+/** The entries that were in force when the set was stored (`already-allowed`), by identity; `all`: no set is stored, so every entry in force was already there. */
+type AlreadyKeys = ReadonlySet<string> | 'all';
+const NO_ALREADY: AlreadyKeys = new Set();
+const alreadyKeysOf = (set: StoredAllowSet | undefined): AlreadyKeys =>
+  set === undefined ? 'all' : set.already === undefined || set.already.length === 0 ? NO_ALREADY : new Set(itemsOfStored(set).filter((i) => (set.already as number[]).includes(i.index)).map(keyOf));
+
+function resultsOf(items: Item[], closed: StoredAllowSet['closed'], declined: DeclinedKeys, already: AlreadyKeys, ctx: EntryContext): AllowSetEntryResult[] {
   return items.map((item): AllowSetEntryResult => {
     const p = policyState(item, ctx);
-    if (p.state === 'allowed') return { index: item.index, state: 'allowed' };
+    if (p.state === 'in-force') return { index: item.index, state: already === 'all' || already.has(keyOf(item)) ? 'already-allowed' : 'allowed' };
     const note = p.note === undefined ? {} : { note: p.note };
     if (p.state === 'refused') return { index: item.index, state: 'refused', ...note };
     if (closed !== undefined) return { index: item.index, state: closed.state === 'denied' ? 'declined' : closed.state, ...note };
@@ -624,12 +675,12 @@ const undecided = (entries: AllowSetEntryResult[]): number => entries.filter((e)
 
 /** Every entry allowed or declined (and at least one of them decided by a person or a policy): nothing is left to wait for. */
 function isDecided(entries: AllowSetEntryResult[]): boolean {
-  return undecided(entries) === 0 && entries.some((e) => e.state === 'allowed' || e.state === 'declined');
+  return undecided(entries) === 0 && entries.some((e) => isInForce(e.state) || e.state === 'declined');
 }
 
 function setStateOf(set: StoredAllowSet | undefined, entries: AllowSetEntryResult[]): SetState {
   if (set?.closed !== undefined) return set.closed.state;
-  const allowed = entries.filter((e) => e.state === 'allowed').length;
+  const allowed = entries.filter((e) => isInForce(e.state)).length;
   if (allowed === entries.length) return 'granted';
   if (isDecided(entries)) return allowed > 0 ? 'partial' : 'denied';
   return allowed > 0 ? 'partial' : 'open';
@@ -637,7 +688,7 @@ function setStateOf(set: StoredAllowSet | undefined, entries: AllowSetEntryResul
 
 /** The states of a stored set, from the CURRENT policy. */
 function entriesOfSet(set: StoredAllowSet, ctx: EntryContext): AllowSetEntryResult[] {
-  return resultsOf(itemsOfStored(set), set.closed, declinedKeysOf(set), { ...ctx, peer: set.peer });
+  return resultsOf(itemsOfStored(set), set.closed, declinedKeysOf(set), alreadyKeysOf(set), { ...ctx, peer: set.peer });
 }
 
 /** Waiting for the owner: not ended, not past its deadline, not decided. A decided set takes no slot and is not offered to the admin. */
@@ -705,14 +756,14 @@ export function decideAllowSetRequest(input: DecideRequestInput): AllowSetDecisi
   const own = swept.data.sets.filter((s) => s.peer === peer.id && s.digest === digest);
   const open = own.find((s) => isOpen(s, ctx));
   const ackOf = (set: StoredAllowSet | undefined, created: boolean): AllowSetAck => {
-    const entries = resultsOf(items, set?.closed, declinedKeysOf(set), ctx);
+    const entries = resultsOf(items, set?.closed, declinedKeysOf(set), alreadyKeysOf(set), ctx);
     return buildAllowSetAck({ id: requestId, digest, ...(set === undefined ? {} : { setId: set.id, expiresAt: set.expiresAt }), state: setStateOf(set, entries), created, name: set?.name ?? input.manifest.name, ...(set?.closed?.reason === undefined ? {} : { reason: set.closed.reason }), entries });
   };
   if (open !== undefined) {
     return { kind: 'ack', ack: ackOf(open, false), created: false, set: open, ...base() };
   }
   const newest = [...own].sort((a, b) => b.createdAt - a.createdAt)[0];
-  const everyAllowed = resultsOf(items, undefined, NO_DECLINED, ctx).every((e) => e.state === 'allowed');
+  const everyAllowed = resultsOf(items, undefined, NO_DECLINED, 'all', ctx).every((e) => e.state === 'already-allowed');
   if (input.mode === 'status') {
     if (newest === undefined && !everyAllowed) {
       return { kind: 'refused', reason: 'unknown-set', message: `this machine holds no set from you for this manifest (it was never sent, it ended and aged out, or its manifest changed): send it with \`machine batch-allow <machine> --manifest <file|->\` (without --status)`, ...base() };
@@ -739,6 +790,8 @@ export function decideAllowSetRequest(input: DecideRequestInput): AllowSetDecisi
     }
     sets = sets.filter((s) => s !== oldestClosed);
   }
+  // What is in force right now stays `already-allowed` on every later read: an entry signed AFTER the set was stored reads `allowed`.
+  const inForceNow = resultsOf(items, undefined, NO_DECLINED, 'all', ctx).filter((e) => e.state === 'already-allowed').map((e) => e.index);
   const set: StoredAllowSet = {
     id: input.newId(),
     peer: peer.id,
@@ -749,6 +802,7 @@ export function decideAllowSetRequest(input: DecideRequestInput): AllowSetDecisi
     createdAt: ctx.now,
     expiresAt: ctx.now + input.ttl,
     manifest: manifestToWire(input.manifest),
+    ...(inForceNow.length === 0 ? {} : { already: inForceNow }),
   };
   sets.push(set);
   return { kind: 'ack', ack: ackOf(set, true), created: true, set, data: { v: 1, sets }, changed: true, expired: swept.expired };

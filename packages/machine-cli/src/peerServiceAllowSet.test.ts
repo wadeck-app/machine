@@ -19,6 +19,7 @@ import {
   type Json,
   type Manifest,
   type PolicyBody,
+  type PolicyEntry,
 } from '@wadeck-app/machine-core';
 import { connectToPeer, type PeerSession } from '@wadeck-app/machine-transport';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -47,7 +48,7 @@ const manifestOf = (entries: unknown[] = [{ id: 'flow-status', text: 'flow statu
   return r.manifest;
 };
 
-async function world(over: { allowSets?: boolean; store?: AllowSetStore; notifier?: boolean; now?: { value: number } } = {}) {
+async function world(over: { allowSets?: boolean; store?: AllowSetStore; notifier?: boolean; now?: { value: number }; defaults?: PolicyEntry[] } = {}) {
   const admin = generateSigningKeyPair();
   const a = generateSigningKeyPair();
   const c = generateSigningKeyPair();
@@ -58,7 +59,7 @@ async function world(over: { allowSets?: boolean; store?: AllowSetStore; notifie
   const runs: unknown[] = [];
   const told: AllowSetSummary[] = [];
   const now = over.now ?? { value: 1_800_000_000 };
-  const body: PolicyBody = { v: 1, target: B, version: 1, baseVersion: 0, adminKeyId: keyId(admin.publicKey), issuedAt: now.value, notBefore: now.value - 10, notAfter: now.value + 100_000, defaults: [{ shell: SHELL, command: 'echo listed' }], peers: {} };
+  const body: PolicyBody = { v: (over.defaults ?? []).some((e) => e.template !== undefined || e.limits !== undefined) ? 2 : 1, target: B, version: 1, baseVersion: 0, adminKeyId: keyId(admin.publicKey), issuedAt: now.value, notBefore: now.value - 10, notAfter: now.value + 100_000, defaults: over.defaults ?? [{ shell: SHELL, command: 'echo listed' }], peers: {} };
   const applied = applyPolicy({ version: 0, highestSeen: 0 }, signPolicy(body, admin.privateKeyPkcs8), { adminPublicKey: admin.publicKey, now: now.value, targetUuid: B });
   if (!applied.ok) throw new Error(applied.message);
   const policy = applied.body;
@@ -147,8 +148,30 @@ describe('allow-set-request on the target', () => {
   it('the state of an entry follows the policy in force, not a stored promise', async () => {
     const w = await world();
     const ack = await w.exchange(w.request(w.a, A, manifestOf([{ id: 'listed', text: 'echo listed' }, { id: 'other', text: 'flow status' }])));
-    expect(ack.entries.map((e: { state: string }) => e.state)).toEqual(['allowed', 'waiting']);
+    expect(ack.entries.map((e: { state: string }) => e.state)).toEqual(['already-allowed', 'waiting']);
     expect(ack.state).toBe('partial');
+  });
+
+  it('an entry covered by a typed entry of the signed policy reads already-allowed on the submit and on every --status; a set of such entries stores nothing', async () => {
+    const w = await world({ defaults: [{ shell: SHELL, template: 'flow show <flowId:name> --json' }, { shell: SHELL, command: 'echo listed' }] });
+    const mixed = manifestOf([{ id: 'show', text: 'flow show abc --json' }, { id: 'listed', text: 'echo listed' }, { id: 'new', text: 'flow list' }]);
+    const sent = await w.exchange(w.request(w.a, A, mixed));
+    expect(sent.entries.map((e: { state: string }) => e.state)).toEqual(['already-allowed', 'already-allowed', 'waiting']);
+    const status = await w.exchange(w.request(w.a, A, mixed, { mode: 'status' }));
+    expect(status.entries.map((e: { state: string }) => e.state)).toEqual(['already-allowed', 'already-allowed', 'waiting']);
+    const none = await w.exchange(w.request(w.a, A, manifestOf([{ id: 'show', text: 'flow show abc --json' }, { id: 'listed', text: 'echo listed' }])));
+    expect(none).toMatchObject({ type: 'allow-set-ack', state: 'granted', created: false });
+    expect(none.setId).toBeUndefined();
+    expect(none.entries.map((e: { state: string }) => e.state)).toEqual(['already-allowed', 'already-allowed']);
+    expect(w.sets().sets).toHaveLength(1);
+    expect(w.told).toHaveLength(1);
+  });
+
+  it('an expired entry reads renew-needed and another input rule reads different, with the note, through the real handler', async () => {
+    const w = await world({ defaults: [{ shell: SHELL, command: 'flow old', limits: { expiresAt: 1_800_000_000 - 5 } }, { shell: SHELL, command: 'flow in' }] });
+    const ack = await w.exchange(w.request(w.a, A, manifestOf([{ id: 'old', text: 'flow old' }, { id: 'in', text: 'flow in', stdin: { format: 'json', chars: ['letters'], max: '8k' } }])));
+    expect(ack.entries[0]).toMatchObject({ state: 'renew-needed', note: expect.stringMatching(/expired/) });
+    expect(ack.entries[1]).toMatchObject({ state: 'different', note: expect.stringMatching(/no stdin.*stdin: json/) });
   });
 
   it('refuses a request that claims another source, another target, a bad signature or an expired date', async () => {

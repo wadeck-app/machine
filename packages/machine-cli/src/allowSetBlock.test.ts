@@ -60,4 +60,39 @@ describe('setBlockLines', () => {
     expect(out).toMatch(/1\.[^\n]*already allowed/);
     expect(out).toMatch(/2\.[^\n]*declined/);
   });
+
+  it('shows the states of the target the same way: covered by a typed entry is already allowed, another input rule is different with the note, an expired entry is renew', () => {
+    const stdin = { format: 'json', chars: ['letters', 'digits', 'space', 'punct'], max: '64k' };
+    const v = viewOf([
+      { id: 'a', shell: 'sh', text: 'flow show abc --json' },
+      { id: 'b', shell: 'sh', text: 'flow in', stdin },
+      { id: 'c', shell: 'sh', text: 'flow old' },
+      { id: 'd', shell: 'sh', text: 'flow new' },
+    ]);
+    const policy: PolicyBody = {
+      v: 3,
+      target: SELF,
+      version: 1,
+      baseVersion: 0,
+      adminKeyId: 'k',
+      issuedAt: NOW,
+      notBefore: NOW,
+      notAfter: NOW + 10_000,
+      defaults: [
+        { shell: 'sh', template: 'flow show <flowId:name> --json' },
+        { shell: 'sh', command: 'flow in' },
+        { shell: 'sh', command: 'flow old', limits: { expiresAt: NOW - 5 } },
+      ],
+      peers: {},
+    };
+    const out = setBlockLines({ machine: 'thinkcentre', view: v, plan: planOf(v, policy), now: NOW }).join('\n');
+    expect(out).toMatch(/1\. sh  "flow show abc --json"[^\n]*\[already allowed\]/);
+    // With a stdin rule the line wraps (the status is never cut), so the status may sit on the next line.
+    expect(out).toMatch(/2\. sh[\s\S]*?\[different \(see\s+note\)\]/);
+    expect(out).toContain('"flow in"');
+    expect(out.replace(/\s+/g, ' ')).toMatch(/note: this text is allowed on this machine with no stdin, the manifest declares stdin: json/);
+    expect(out).toMatch(/3\. sh  "flow old"[^\n]*\[renew \(expired\)\]/);
+    expect(out).toMatch(/4\. sh  "flow new"[^\n]*\[new\]/);
+    for (const l of out.split('\n')) expect(l.length, l).toBeLessThanOrEqual(100);
+  });
 });

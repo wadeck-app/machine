@@ -337,19 +337,19 @@ describe('decideAllowSetRequest: the store logic', () => {
     expect(spy).toMatchObject({ kind: 'refused', reason: 'unknown-set' });
   });
 
-  it('states come from the CURRENT policy: an entry in force is allowed, the other waits', () => {
+  it('states come from the CURRENT policy: an entry in force is already-allowed, the other waits', () => {
     const policy = policyOf([{ shell: 'sh', command: 'flow status' }]);
     const r = submit(empty(), { ctx: ctxOf(policy) });
     if (r.kind !== 'ack') throw new Error('expected ack');
-    expect(r.ack.entries.map((e) => e.state)).toEqual(['allowed', 'waiting']);
+    expect(r.ack.entries.map((e) => e.state)).toEqual(['already-allowed', 'waiting']);
     expect(r.ack.state).toBe('partial');
   });
 
-  it('a typed entry is allowed only by the same template text; another shell does not count', () => {
+  it('a typed entry is already-allowed only by the same template text; another shell does not count', () => {
     const typed = policyOf([{ shell: 'sh', template: 'flow show <flowId:name> --json' }, { shell: 'bash', command: 'flow status' }]);
     const r = submit(empty(), { ctx: ctxOf(typed) });
     if (r.kind !== 'ack') throw new Error('expected ack');
-    expect(r.ack.entries.map((e) => e.state)).toEqual(['different', 'allowed']);
+    expect(r.ack.entries.map((e) => e.state)).toEqual(['different', 'already-allowed']);
   });
 
   it('uses the list that applies to the caller: its own list replaces the defaults', () => {
@@ -548,5 +548,135 @@ describe('parseAllowSetsData (the file)', () => {
     const extra = JSON.parse(JSON.stringify(a.data));
     extra.sets[0].admin = true;
     expect(() => parseAllowSetsData(extra)).toThrow(/unknown/);
+  });
+});
+
+// Target-side states computed from the CURRENT policy through `authorize` (typed templates included): already-allowed, different, renew-needed, waiting.
+describe('entry states of the target (already-allowed, different, renew-needed, waiting)', () => {
+  const stdinOf = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ format: 'json', chars: ['letters', 'digits', 'space', 'punct'], max: '64k', ...over });
+  const inputOf = (stdin: Record<string, unknown>) => {
+    const declared = manifestOf([entry({ stdin })]).entries[0]?.stdin;
+    if (declared === undefined) throw new Error('test stdin invalid');
+    return declared;
+  };
+  const JSON64 = inputOf(stdinOf());
+  const TEXT8 = inputOf(stdinOf({ format: 'text', chars: ['letters'], max: '8k' }));
+  const TYPED = 'flow show <flowId:name> --json';
+  const stateOf = (entries: unknown[], policy: PolicyBody | undefined, over: Partial<EntryContext> = {}) => {
+    const r = submit(empty(), { manifest: manifestOf(entries), ctx: ctxOf(policy, over) });
+    if (r.kind !== 'ack') throw new Error('expected ack');
+    return r.ack.entries[0];
+  };
+
+  const table: Array<{ name: string; manifest: Record<string, unknown>; policy: PolicyEntry[]; state: string; note?: RegExp }> = [
+    { name: 'the exact entry is in force', manifest: entry(), policy: [{ shell: 'sh', command: 'flow status' }], state: 'already-allowed' },
+    { name: 'a typed entry of the policy covers the exact text', manifest: entry({ text: 'flow show abc --json' }), policy: [{ shell: 'sh', template: TYPED }], state: 'already-allowed' },
+    { name: 'the same template is in force', manifest: entry({ text: TYPED }), policy: [{ shell: 'sh', template: TYPED }], state: 'already-allowed' },
+    { name: 'a template that is not in the policy waits', manifest: entry({ text: TYPED }), policy: [{ shell: 'sh', template: 'flow show <flowId:name> --yaml' }], state: 'waiting' },
+    { name: 'a typed entry that does not accept the value does not cover the exact text', manifest: entry({ text: 'flow show a/b --json' }), policy: [{ shell: 'sh', template: TYPED }], state: 'waiting' },
+    { name: 'a typed entry of another shell does not cover it', manifest: entry({ text: 'flow show abc --json' }), policy: [{ shell: 'bash', template: TYPED }], state: 'waiting' },
+    { name: 'an exact entry of another shell is different, naming the shell', manifest: entry(), policy: [{ shell: 'bash', command: 'flow status' }], state: 'different', note: /bash/ },
+    { name: 'the same input rule is compatible', manifest: entry({ stdin: stdinOf() }), policy: [{ shell: 'sh', command: 'flow status', input: JSON64 }], state: 'already-allowed' },
+    { name: 'a policy entry with another input rule is different, saying what differs', manifest: entry({ stdin: stdinOf() }), policy: [{ shell: 'sh', command: 'flow status', input: TEXT8 }], state: 'different', note: /stdin: text, letters, up to 8 KiB.*stdin: json/ },
+    { name: 'a policy entry with no input while the manifest declares one is different', manifest: entry({ stdin: stdinOf() }), policy: [{ shell: 'sh', command: 'flow status' }], state: 'different', note: /no stdin.*stdin: json/ },
+    { name: 'a policy entry that accepts input while the manifest declares none is different', manifest: entry(), policy: [{ shell: 'sh', command: 'flow status', input: JSON64 }], state: 'different', note: /stdin: json.*no stdin/ },
+    { name: 'a typed entry covering the text with another input rule is different', manifest: entry({ text: 'flow show abc --json', stdin: stdinOf() }), policy: [{ shell: 'sh', template: TYPED, input: TEXT8 }], state: 'different', note: /stdin: text/ },
+    { name: 'an expired entry needs a renewal', manifest: entry(), policy: [{ shell: 'sh', command: 'flow status', limits: { expiresAt: NOW - 1 } }], state: 'renew-needed', note: /expired/ },
+    { name: 'a typed entry that expired needs a renewal for the exact text it covers', manifest: entry({ text: 'flow show abc --json' }), policy: [{ shell: 'sh', template: TYPED, limits: { expiresAt: NOW - 1 } }], state: 'renew-needed', note: /expired/ },
+    { name: 'an entry that is not yet expired is in force', manifest: entry(), policy: [{ shell: 'sh', command: 'flow status', limits: { expiresAt: NOW + 5 } }], state: 'already-allowed' },
+    { name: 'a live typed entry wins over an expired exact one', manifest: entry({ text: 'flow show abc --json' }), policy: [{ shell: 'sh', command: 'flow show abc --json', limits: { expiresAt: NOW - 1 } }, { shell: 'sh', template: TYPED }], state: 'already-allowed' },
+    { name: 'nothing in the policy: waiting', manifest: entry(), policy: [], state: 'waiting' },
+  ];
+  for (const row of table) {
+    it(row.name, () => {
+      const result = stateOf([row.manifest], policyOf(row.policy));
+      expect(result).toMatchObject({ index: 1, state: row.state });
+      if (row.note !== undefined) expect(result?.note).toMatch(row.note);
+      else expect(result?.note).toBeUndefined();
+    });
+  }
+
+  it('an entry that ran out of calls needs a renewal, also through a typed entry (the counter is read from the usage of the caller)', () => {
+    const exact = stateOf([entry()], policyOf([{ shell: 'sh', command: 'flow status', limits: { maxCalls: 2 } }]), { usage: () => 2 });
+    const typed = stateOf([entry({ text: 'flow show abc --json' })], policyOf([{ shell: 'sh', template: TYPED, limits: { maxCalls: 2 } }]), { usage: () => 2 });
+    const left = stateOf([entry()], policyOf([{ shell: 'sh', command: 'flow status', limits: { maxCalls: 2 } }]), { usage: () => 1 });
+    expect(exact).toMatchObject({ state: 'renew-needed', note: expect.stringMatching(/limit of 2/) });
+    expect(typed).toMatchObject({ state: 'renew-needed', note: expect.stringMatching(/limit of 2/) });
+    expect(left?.state).toBe('already-allowed');
+  });
+
+  it('the entry list of the caller replaces the default list for the states too', () => {
+    const policy = policyOf([{ shell: 'sh', command: 'flow status' }], { peers: { [PEER_A]: [{ shell: 'sh', template: TYPED }] } });
+    const r = submit(empty(), { manifest: manifestOf([entry(), entry({ id: 'show', text: 'flow show abc --json' })]), ctx: ctxOf(policy) });
+    if (r.kind !== 'ack') throw new Error('expected ack');
+    expect(r.ack.entries.map((e) => e.state)).toEqual(['waiting', 'already-allowed']);
+  });
+
+  it('a mix: the set is stored, the states are per entry and the already-allowed ones keep that state on every later read', () => {
+    const policy = policyOf([{ shell: 'sh', template: TYPED }]);
+    const manifest = manifestOf([entry({ id: 'a', text: 'flow show abc --json' }), entry({ id: 'b', text: 'flow status' })]);
+    const created = submit(empty(), { manifest, ctx: ctxOf(policy) });
+    if (created.kind !== 'ack') throw new Error('expected ack');
+    expect(created.created).toBe(true);
+    expect(created.ack.entries.map((e) => e.state)).toEqual(['already-allowed', 'waiting']);
+    expect(created.ack.state).toBe('partial');
+    const status = submit(created.data, { manifest, mode: 'status', ctx: ctxOf(policy) });
+    if (status.kind !== 'ack') throw new Error('expected ack');
+    expect(status.ack.entries.map((e) => e.state)).toEqual(['already-allowed', 'waiting']);
+    // The owner signs the second one later: that one is `allowed` (granted by a signature after the set), the first stays `already-allowed`.
+    const later = policyOf([{ shell: 'sh', template: TYPED }, { shell: 'sh', command: 'flow status' }]);
+    const after = submit(created.data, { manifest, mode: 'status', ctx: ctxOf(later) });
+    if (after.kind !== 'ack') throw new Error('expected ack');
+    expect(after.ack.entries.map((e) => e.state)).toEqual(['already-allowed', 'allowed']);
+    expect(after.ack.state).toBe('granted');
+  });
+
+  it('the states follow the CURRENT policy: an already-allowed entry that later expires reads renew-needed', () => {
+    const policy = policyOf([{ shell: 'sh', command: 'flow status', limits: { expiresAt: NOW + 10 } }]);
+    const manifest = manifestOf([entry(), entry({ id: 'b', text: 'flow list' })]);
+    const created = submit(empty(), { manifest, ctx: ctxOf(policy) });
+    if (created.kind !== 'ack') throw new Error('expected ack');
+    const later = submit(created.data, { manifest, mode: 'status', now: NOW + 11, ctx: ctxOf(policy) });
+    if (later.kind !== 'ack') throw new Error('expected ack');
+    expect(later.ack.entries.map((e) => e.state)).toEqual(['renew-needed', 'waiting']);
+  });
+
+  it('every entry already allowed: decided, nothing stored, state granted, every entry already-allowed (also on --status)', () => {
+    const policy = policyOf([{ shell: 'sh', command: 'flow status' }, { shell: 'sh', template: TYPED }]);
+    const manifest = manifestOf([entry(), entry({ id: 'b', text: 'flow show abc --json' })]);
+    for (const mode of ['submit', 'status'] as const) {
+      const r = submit(empty(), { manifest, mode, ctx: ctxOf(policy) });
+      if (r.kind !== 'ack') throw new Error('expected ack');
+      expect(r.ack.state).toBe('granted');
+      expect(r.ack.setId).toBeUndefined();
+      expect(r.ack.entries.map((e) => e.state)).toEqual(['already-allowed', 'already-allowed']);
+      expect(r.data.sets).toHaveLength(0);
+    }
+  });
+
+  it('an entry with another input rule is not "already allowed": the set is stored and waits for the owner', () => {
+    const policy = policyOf([{ shell: 'sh', command: 'flow status', input: TEXT8 }]);
+    const r = submit(empty(), { manifest: manifestOf([entry({ stdin: stdinOf() })]), ctx: ctxOf(policy) });
+    if (r.kind !== 'ack') throw new Error('expected ack');
+    expect(r.created).toBe(true);
+    expect(r.ack.state).toBe('open');
+  });
+
+  it('the file keeps which entries were already allowed, strictly: out of range or unsorted is refused', () => {
+    const policy = policyOf([{ shell: 'sh', command: 'flow status' }]);
+    const created = submit(empty(), { ctx: ctxOf(policy) });
+    if (created.kind !== 'ack') throw new Error('expected ack');
+    expect(created.data.sets[0]?.already).toEqual([1]);
+    expect(parseAllowSetsData(JSON.parse(JSON.stringify(created.data)))).toEqual(created.data);
+    const bad = JSON.parse(JSON.stringify(created.data));
+    bad.sets[0].already = [3];
+    expect(() => parseAllowSetsData(bad)).toThrow(/already/);
+  });
+
+  it('a set grants nothing: the policy is never modified by the computation of the states', () => {
+    const policy = policyOf([{ shell: 'sh', template: TYPED }]);
+    const before = JSON.stringify(policy);
+    submit(empty(), { manifest: manifestOf([entry({ text: 'flow show abc --json' }), entry({ id: 'b', text: 'flow list' })]), ctx: ctxOf(policy) });
+    expect(JSON.stringify(policy)).toBe(before);
   });
 });

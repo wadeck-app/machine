@@ -50,6 +50,25 @@ describe('planSetEntries: the status of every entry', () => {
     expect(plan[0]?.note).toMatch(/deny list/);
   });
 
+  it('an exact text that a typed entry of the policy covers is already-allowed (the target says the same), not a new exact entry', () => {
+    const m = manifestOf([entry({ text: 'flow show abc --json' }), entry({ id: 'other', text: 'flow show a/b --json' })]);
+    const plan = planSetEntries(m.entries, [], policyOf([{ shell: 'sh', template: 'flow show <flowId:name> --json' }]), NOW, 'posix');
+    expect(plan.map((p) => p.status)).toEqual(['already-allowed', 'new']);
+    expect(plan.map((p) => p.pickable)).toEqual([false, true]);
+  });
+
+  it('the same text allowed with another input rule is different and can be picked (the target says different too); the same rule is already-allowed', () => {
+    const stdin = { format: 'json', chars: ['letters', 'digits', 'space', 'punct'], max: '64k' };
+    const other = manifestOf([entry({ id: 'o', text: 'flow other', stdin: { format: 'text', chars: ['letters'], max: '8k' } })]).entries[0]?.stdin;
+    const m = manifestOf([entry({ stdin }), entry({ id: 'b', text: 'flow b', stdin }), entry({ id: 'c', text: 'flow c' })]);
+    const same = m.entries[0]?.stdin;
+    const plan = planSetEntries(m.entries, [], policyOf([{ shell: 'sh', command: 'flow status', input: same }, { shell: 'sh', command: 'flow b', input: other }, { shell: 'sh', command: 'flow c', input: other }]), NOW, 'posix');
+    expect(plan.map((p) => p.status)).toEqual(['already-allowed', 'different', 'different']);
+    expect(plan.map((p) => p.pickable)).toEqual([false, true, true]);
+    expect(plan[1]?.note).toMatch(/stdin: text.*stdin: json/);
+    expect(plan[2]?.note).toMatch(/stdin: text.*no stdin/);
+  });
+
   it('a declined entry reads declined and cannot be picked; without a policy everything is new', () => {
     const plan = planSetEntries(entries, [2], undefined, NOW, 'posix');
     expect(plan.map((p) => p.status)).toEqual(['new', 'declined', 'new', 'new', 'new', 'new']);
@@ -97,6 +116,28 @@ describe('setEntryLifetime: a hint is a default, never applied in silence', () =
     const r = setEntryLifetime(bare as never, {});
     expect(r).toMatchObject({ ok: false });
     expect(r.ok === false && r.message).toMatch(/flow b.*--times.*--for.*--until/s);
+  });
+});
+
+describe('a subset that includes already-allowed entries never signs a duplicate', () => {
+  const m = manifestOf([entry(), entry({ id: 'flow-list', text: 'flow list' }), entry({ id: 'flow-show', text: 'flow show <flowId:name> --json' })]);
+  const asked = (): PolicyEntry[] => m.entries.map((e) => entryFromText(e.text, 'sh', parseLifetime({ for: 'permanent' }, NOW)));
+
+  it('the entries in force are skipped: one version, only the missing ones added, each text once', () => {
+    const policy = policyOf([{ shell: 'sh', command: 'flow list' }]);
+    const edit = nextPolicyBodyMany(policy, ctx, asked());
+    if (!edit.changed) throw new Error('expected a change');
+    expect(edit.added).toHaveLength(2);
+    expect(edit.skipped).toHaveLength(1);
+    expect(edit.body.version).toBe(4);
+    const texts = edit.body.defaults.map((e) => `${e.shell}:${'template' in e && e.template !== undefined ? e.template : e.command}`);
+    expect(texts).toHaveLength(3);
+    expect(new Set(texts).size).toBe(3);
+  });
+
+  it('when every picked entry is already in force nothing is signed', () => {
+    const policy = policyOf([{ shell: 'sh', command: 'flow status' }, { shell: 'sh', command: 'flow list' }, { shell: 'sh', template: 'flow show <flowId:name> --json' }]);
+    expect(nextPolicyBodyMany(policy, ctx, asked())).toEqual({ changed: false, reason: 'already-allowed' });
   });
 });
 

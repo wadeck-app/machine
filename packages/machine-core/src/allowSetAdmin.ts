@@ -1,8 +1,8 @@
 import { askRisk } from './callerAsk.js';
-import { describeInput, type InputDeclaration } from './inputDeclaration.js';
+import { describeInput, inputEqual, type InputDeclaration } from './inputDeclaration.js';
 import type { LifetimeInput } from './lifetime.js';
 import type { ManifestEntry } from './manifest.js';
-import { entryText, isTyped, matchDeny, type PolicyBody, type Shell } from './policy.js';
+import { entryMatches, entryText, isTyped, matchDeny, type PolicyBody, type Shell } from './policy.js';
 import { unallowableCommand } from './policyEdit.js';
 import { hasAngleBracket } from './template.js';
 import type { Platform } from './typedParams.js';
@@ -68,9 +68,14 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
       return done('refused', false, 'blocked by the deny list of this machine: allowing it is not enough, remove the block first (machine admin block --remove)');
     }
     const list = current?.defaults ?? [];
-    const same = list.filter((x) => x.shell === e.shell && entryText(x) === e.text);
+    // An exact text is covered by an exact entry or by a typed entry that accepts it (`entryMatches`, the matcher of `authorize`); a typed text only by the same template.
+    const same = list.filter((x) => (exact ? entryMatches(x, { shell: e.shell, command: e.text }, platform) : x.shell === e.shell && isTyped(x) && entryText(x) === e.text));
     if (same.length > 0) {
       const live = same.find((x) => x.limits?.expiresAt === undefined || x.limits.expiresAt >= now);
+      if (live !== undefined && !inputEqual(live.input, e.stdin)) {
+        const rule = (input: InputDeclaration | undefined): string => (input === undefined ? 'no stdin' : describeInput(input));
+        return done('different', true, `this text is allowed on this machine with ${rule(live.input)}, the manifest declares ${rule(e.stdin)}: picking it signs the entry with the input rule the caller declared`);
+      }
       if (live !== undefined) return done('already-allowed', false, 'already allowed on this machine: nothing to sign for it (an entry that is used up is renewed with `machine admin allow <machine> --renew`)');
       return done('renew', true, 'an entry for this text exists but it expired: signing it again renews it');
     }
