@@ -2225,7 +2225,8 @@ export const HeldRequestsEntry: ComponentRegistryEntry = {
 		const onRefresh = coerceProp(resolveExpressionValue(node['onRefresh'], ctx) ?? ctx['$refresh'], 'HeldRequests.onRefresh', 'function', false) as import('../components/HeldRequests.js').HeldRequestsProps['onRefresh']
 		const allowStyle = coerceProp(resolveExpressionValue(node['allowStyle'], ctx), 'HeldRequests.allowStyle', 'primitive', false) as import('../components/HeldRequests.js').HeldRequestsProps['allowStyle']
 		const saferMode = coerceProp(resolveExpressionValue(node['saferMode'], ctx), 'HeldRequests.saferMode', 'primitive', false) as import('../components/HeldRequests.js').HeldRequestsProps['saferMode']
-		return <HeldRequests rows={rows} allow={allow} reachability={reachability} onRefresh={onRefresh} allowStyle={allowStyle} saferMode={saferMode} />
+		const emptyLabel = coerceProp(resolveExpressionValue(node['emptyLabel'], ctx), 'HeldRequests.emptyLabel', 'string', false) as import('../components/HeldRequests.js').HeldRequestsProps['emptyLabel']
+		return <HeldRequests rows={rows} allow={allow} reachability={reachability} onRefresh={onRefresh} allowStyle={allowStyle} saferMode={saferMode} emptyLabel={emptyLabel} />
 	},
 }
 
@@ -2573,7 +2574,7 @@ AllowRequestsTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["al
 AllowedListEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","loading","onRefresh","refreshing","search","sourceErrors"] : [];
 CandidaciesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["approvals","approvalsProblem","emptyMessage","onAction","onRefresh","rows","sourceErrors","timeline"] : [];
 FinalCodeDisplayEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["adminPublicKey","candidatePublicKey","onConfirm","random"] : [];
-HeldRequestsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","allowStyle","onRefresh","reachability","rows","saferMode"] : [];
+HeldRequestsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","allowStyle","emptyLabel","onRefresh","reachability","rows","saferMode"] : [];
 MachinesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["emptyMessage","onRefresh","rows","sourceErrors"] : [];
 NoticeRecipientsPanelEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["onRefresh","rows","text"] : [];
 PassphraseSignerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["keyFileUrl","onSigned","onUnlocked","registration","unlockSeconds"] : [];

@@ -237,7 +237,7 @@ describe('loading the other machines', () => {
     expect(within(item).queryByText(/machine requests --deny/)).toBeNull();
     // This machine's own row keeps its Deny button.
     expect(within(screen.getByRole('listitem', { name: 'Held request ls' })).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Waiting for approval on thinkcentre' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Refused earlier on thinkcentre: nobody is waiting' })).toBeInTheDocument();
     expect(screen.getByText('ver')).toBeInTheDocument();
   }, 120_000);
 
@@ -328,7 +328,7 @@ describe('request notices (reported by other machines, no passphrase)', () => {
 
   it('a refused notice is a row of the machine, in its own section, with the note and Allow', () => {
     render(<RequestsOverview {...props({ notices: [notice({ state: 'refused', secondsLeft: null, command: 'whoami' })] })} />);
-    expect(screen.getByRole('heading', { name: 'Waiting for approval on laptop' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Refused earlier on laptop: nobody is waiting' })).toBeInTheDocument();
     const row = screen.getByTestId('notice-note').closest('tr') as HTMLElement;
     expect(row).toHaveTextContent('whoami');
     // One short line in the cell (a boxed sentence wrapped on two lines in the real browser); the full sentence is the description of the info tip.
@@ -340,7 +340,7 @@ describe('request notices (reported by other machines, no passphrase)', () => {
 
   it('shows the machine name of a section heading in the machine font', () => {
     render(<RequestsOverview {...props({ notices: [notice({ state: 'refused', secondsLeft: null, command: 'whoami' })] })} />);
-    const heading = screen.getByRole('heading', { name: 'Waiting for approval on laptop' });
+    const heading = screen.getByRole('heading', { name: 'Refused earlier on laptop: nobody is waiting' });
     expect(within(heading).getByText('laptop')).toHaveClass('font-mono');
   });
 
@@ -489,7 +489,7 @@ describe('expired notices and Dismiss (decision 100)', () => {
     expect(within(row).queryByRole('button', { name: /Allow|Deny/ })).toBeNull();
     // Not a live card: no "Held request" item and no live heading.
     expect(screen.queryByRole('listitem', { name: 'Held request echo 1' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: /Held requests/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /A caller is waiting now/ })).toBeNull();
   });
 
   it('a live row is unaffected: no Dismiss on it, and it stays next to the expired ones', () => {
@@ -655,5 +655,32 @@ describe('clear history (a view filter)', () => {
     render(<RequestsOverview {...props({ history: HISTORY })} />);
     expect(screen.getByText('ran oldest')).toBeInTheDocument();
     expect(screen.getByText(/"yesterday" is not a time/)).toBeInTheDocument();
+  });
+});
+
+describe('what each section of the page says about its state', () => {
+  it('a caller waits and an earlier refusal is listed: two sections, each with its one line, neither says "held requests"', () => {
+    render(<RequestsOverview {...props()} />);
+    expect(screen.getByRole('heading', { name: 'A caller is waiting now' })).toBeInTheDocument();
+    expect(screen.getByText('Allow answers it at once.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Refused earlier on midgard2: nobody is waiting' })).toBeInTheDocument();
+    expect(screen.getByText('Allow only adds the command to the list for next time.')).toBeInTheDocument();
+    expect(screen.queryByText(/No held request/)).toBeNull();
+    expect(screen.queryByText(/Held requests/)).toBeNull();
+    expect(screen.queryByText(/Waiting for approval/)).toBeNull();
+  });
+
+  it('only a refused table: no "waiting now" section, and "No held request." says nobody is waiting', () => {
+    render(<RequestsOverview {...props({ held: [] })} />);
+    expect(screen.queryByRole('heading', { name: 'A caller is waiting now' })).toBeNull();
+    expect(screen.getByText('No held request.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Refused earlier on midgard2: nobody is waiting' })).toBeInTheDocument();
+  });
+
+  it('nothing at all: the "No held request." line only, no section heading of the held requests', () => {
+    render(<RequestsOverview {...props({ held: [], pending: [] })} />);
+    expect(screen.getByText('No held request.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'A caller is waiting now' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Answered just now' })).toBeNull();
   });
 });

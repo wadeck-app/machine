@@ -81,6 +81,8 @@ export interface HeldRequestsProps {
   allowStyle?: AllowStyle;
   /** Safer mode (default off): with the admin key unlocked, a flagged lifetime (permanent, 50 calls or more, over 7 days) needs a second click. The Requests page passes the person's choice. */
   saferMode?: boolean;
+  /** Said when nothing waits and no answered card is left (the page decides: it also knows the allow sets). Absent: nothing is rendered. */
+  emptyLabel?: string;
 }
 
 const NO_ROWS: HeldRequestRow[] = [];
@@ -103,7 +105,7 @@ function leftText(seconds: number): string {
  * @registryCategory composite
  * @registryTags requests allow deny hold policy admin
  */
-export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, allowStyle = 'dialog', saferMode = false }: HeldRequestsProps) {
+export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, allowStyle = 'dialog', saferMode = false, emptyLabel }: HeldRequestsProps) {
   const inline = allowStyle === 'inline';
   const [selected, setSelected] = useState<HeldRequestRow | null>(null);
   // Inline style: the cards ticked for one batch.
@@ -213,17 +215,19 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
       return next;
     });
 
+  // Answered: the card shows the progress of an Allow. (A card that moves between the two groups when its signing fails loses that failure: the test 'a wrong passphrase after the dialog closed' broke, so the group follows the existence of the progress only.)
+  const isAnswered = (r: HeldRequestRow): boolean => {
+    const record = progress.entries[r.id]?.record;
+    return record !== undefined;
+  };
+  const waiting = visible.filter((r) => !isAnswered(r));
+  const answeredCards = visible.filter(isAnswered);
+
   if (visible.length === 0 && result === null) {
-    return null;
+    return emptyLabel === undefined ? null : <Notice variant="default" label={emptyLabel} />;
   }
 
-  return (
-    <div className="flex flex-col gap-2">
-      <h3 className="text-base font-semibold text-content">Held requests: a caller is waiting for your answer</h3>
-      {result !== null && <Notice variant="success" label={result} />}
-      {allow !== undefined && !canAllow && allow.note !== '' && visible.length > 0 && <Notice variant="default" label={allow.note} />}
-      <ul className="flex flex-col gap-2">
-        {visible.map((r) => {
+  const renderCard = (r: HeldRequestRow) => {
           const left = Math.max(0, r.secondsLeft - elapsedSince(r.fetchedAtMs ?? fetchedAt));
           const rowCanAllow = r.canAllow ?? canAllow;
           const progressOf = progress.entries[r.id]?.record;
@@ -322,8 +326,27 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
               </Card>
             </li>
           );
-        })}
-      </ul>
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      {result !== null && <Notice variant="success" label={result} />}
+      {waiting.length > 0 && (
+        <section aria-label="A caller is waiting now" className="flex flex-col gap-2">
+          <div>
+            <h3 className="text-base font-semibold text-content">A caller is waiting now</h3>
+            <p className="text-sm text-muted">Allow answers it at once.</p>
+          </div>
+          {allow !== undefined && !canAllow && allow.note !== '' && <Notice variant="default" label={allow.note} />}
+          <ul className="flex flex-col gap-2">{waiting.map(renderCard)}</ul>
+        </section>
+      )}
+      {answeredCards.length > 0 && (
+        <section aria-label="Answered just now" className="flex flex-col gap-2">
+          <h3 className="text-base font-semibold text-content">Answered just now</h3>
+          <ul className="flex flex-col gap-2">{answeredCards.map(renderCard)}</ul>
+        </section>
+      )}
       {inline && batchItems.length > 0 && api.current !== null && (
         <BatchAllowBar
           key={batchItems.map((i) => i.row.id).join('|')}

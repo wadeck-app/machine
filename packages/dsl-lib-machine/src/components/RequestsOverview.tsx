@@ -91,6 +91,16 @@ const NO_MACHINES: Array<{ uuid: string; name: string; self?: boolean; reachable
 /** One line per cause for the peers that did not answer: whose requests are missing, then the cause and the fix as the daemon words them (its own "cannot reach <name>: " prefix is dropped: the line already says whose requests). */
 const HTTP_ANSWER = /^(?:GET|POST|PUT|PATCH|DELETE) \S+ answered (\d{3})\b/;
 
+/** The heading of a table of commands refused earlier, with its one muted line: no caller waits on these, so Allow only changes the list for the next call. */
+function RefusedTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <div>
+      <h3 className="text-base font-semibold text-content">{children}</h3>
+      <p className="text-sm text-muted">Allow only adds the command to the list for next time.</p>
+    </div>
+  );
+}
+
 /** The headline of one failure; `details` is the whole message when the headline is a short form of it (an HTTP answer of the module backend: route and body are not for the line). */
 function failureCause(name: string, message: string): { headline: string; details?: string } {
   const http = HTTP_ANSWER.exec(message);
@@ -299,21 +309,20 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
         </div>
       ))}
 
-      <HeldRequests rows={rows} allow={allow} reachability={reachability} allowStyle={allowStyle.style} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
-      {rows.length === 0 && setItems.length === 0 && <Notice variant="default" label={`No held request${filter === ALL ? '' : ' for this machine'}.`} />}
+      <HeldRequests rows={rows} allow={allow} {...(setItems.length === 0 ? { emptyLabel: `No held request${filter === ALL ? '' : ' for this machine'}.` } : {})} reachability={reachability} allowStyle={allowStyle.style} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
       <AllowSets items={setItems} errors={setErrors} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
       <ExpiredNotices rows={expiredRows} {...(onRefresh !== undefined ? { onRefresh } : {})} />
 
       {showSelf && (
         <div className="flex flex-col gap-2">
-          <h3 className="text-base font-semibold text-content">Waiting for approval{self !== undefined && <> on <MachineName name={self.name} /></>}</h3>
+          <RefusedTitle>Refused earlier{self !== undefined && <> on <MachineName name={self.name} /></>}: nobody is waiting</RefusedTitle>
           <AllowRequestsTable rows={pending} allow={allow} emptyMessage={emptyMessage} {...(onRefresh !== undefined ? { onRefresh } : {})} />
         </div>
       )}
       {/* A machine with nothing refused has no section: an empty table per machine would only repeat "nothing". Its failures and notes (a cut list, a broken log) still show. */}
       {pages.filter((page) => page.pending.length > 0 || !page.chainOk || page.notes.length > 0).map((page) => (
         <div key={page.machine.uuid} className="flex flex-col gap-2">
-          <h3 className="text-base font-semibold text-content">Waiting for approval on <MachineName name={page.machine.name} /></h3>
+          <RefusedTitle>Refused earlier on <MachineName name={page.machine.name} />: nobody is waiting</RefusedTitle>
           {!page.chainOk && <Notice variant="warning" label={page.chainText} />}
           {/* The cut list is told first: 100 rows below would hide it. */}
           {page.notes.map((n) => (
@@ -325,7 +334,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
 
       {noticeRows.refused.map((section) => (
         <div key={section.machine.uuid} className="flex flex-col gap-2">
-          <h3 className="text-base font-semibold text-content">Waiting for approval on <MachineName name={section.machine.name} /></h3>
+          <RefusedTitle>Refused earlier on <MachineName name={section.machine.name} />: nobody is waiting</RefusedTitle>
           <AllowRequestsTable rows={section.rows} allow={{ available: allow?.available === true, machine: section.machine, note: '' }} emptyMessage={`No refused request on ${section.machine.name}`} {...(onRefresh !== undefined ? { onRefresh } : {})} />
         </div>
       ))}

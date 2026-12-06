@@ -103,9 +103,19 @@ describe('the list', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('says the state on the heading and one muted line, and shows the empty label (when given) only when nothing is there', () => {
+    const view = render(<HeldRequests rows={ROWS} allow={ALLOW} emptyLabel="No held request." />);
+    expect(screen.getByRole('heading', { name: 'A caller is waiting now' })).toBeInTheDocument();
+    expect(screen.getByText('Allow answers it at once.')).toBeInTheDocument();
+    expect(screen.queryByText('No held request.')).toBeNull();
+    view.rerender(<HeldRequests rows={[]} allow={ALLOW} emptyLabel="No held request." />);
+    expect(screen.queryByRole('heading', { name: 'A caller is waiting now' })).toBeNull();
+    expect(screen.getByText('No held request.')).toBeInTheDocument();
+  });
+
   it('shows each held request with the command prominent, the peer, the shell and Allow and Deny buttons that name the command', () => {
     render(<HeldRequests rows={ROWS} allow={ALLOW} />);
-    expect(screen.getByRole('heading', { name: /waiting for your answer/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'A caller is waiting now' })).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     const item = itemOf('df -h');
     const command = within(item).getByText('df -h');
@@ -629,6 +639,33 @@ describe('the progress after Allow (decision 86)', () => {
     expect(within(card).getAllByText('Released')).toHaveLength(1);
     await userEvent.click(within(card).getByRole('button', { name: /Dismiss/ }));
     expect(screen.queryByRole('listitem', { name: 'Held request ls' })).toBeNull();
+  }, 120_000);
+
+  it('an answered card sits under its own heading, apart from the requests still waited on; the empty label is not shown while a card is there', async () => {
+    const view = render(<HeldRequests rows={ROWS} allow={ALLOW} emptyLabel="No held request." />);
+    expect(screen.getByRole('heading', { name: 'A caller is waiting now' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Answered just now' })).toBeNull();
+    holdAnswer = { state: 'ended', outcome: 'allowed' };
+    await userEvent.click(allowBtn('ls'));
+    await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
+    await closeDone();
+    // Both groups: the answered card is under "Answered just now", the other one still waits.
+    const waiting = screen.getByRole('region', { name: 'A caller is waiting now' });
+    const answered = screen.getByRole('region', { name: 'Answered just now' });
+    expect(within(waiting).getByRole('listitem', { name: 'Held request df -h' })).toBeInTheDocument();
+    expect(within(waiting).queryByRole('listitem', { name: 'Held request ls' })).toBeNull();
+    expect(within(answered).getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
+    expect(await within(answered).findByRole('button', { name: /Dismiss/ }, { timeout: 8000 })).toBeInTheDocument();
+    // Only answered: the waiting heading goes away, and the empty label stays hidden.
+    view.rerender(<HeldRequests rows={[]} allow={ALLOW} emptyLabel="No held request." />);
+    expect(screen.queryByRole('heading', { name: 'A caller is waiting now' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Answered just now' })).toBeInTheDocument();
+    expect(screen.queryByText('No held request.')).toBeNull();
+    // Dismissed: nothing is left, the label comes back.
+    await userEvent.click(within(itemOf('ls')).getByRole('button', { name: /Dismiss/ }));
+    expect(screen.queryByRole('heading', { name: 'Answered just now' })).toBeNull();
+    expect(screen.getByText('No held request.')).toBeInTheDocument();
   }, 120_000);
 
   it('an end that is not allowed is a failure with its cause, never a success', async () => {
