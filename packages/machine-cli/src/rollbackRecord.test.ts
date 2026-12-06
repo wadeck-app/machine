@@ -29,7 +29,10 @@ describe('prepareRollback', () => {
     writeState();
     writeRecord();
     expect(new UpdateManager('@wadeck-app/machine-cli', dir).readAndClearState()?.status).toBe('success');
-    expect(existsSync(stateFile())).toBe(false);
+    // shared-cli >= 054 keeps a success state (marked noticeShown) so the rollback still works; the record covers a state removed by anything else.
+    expect(existsSync(stateFile())).toBe(true);
+    expect(prepareRollback(dir, TARGET).restored).toBe(false);
+    rmSync(stateFile());
 
     const r = prepareRollback(dir, TARGET);
     expect(r.restored).toBe(true);
@@ -121,7 +124,9 @@ describe('recordUpdateFromState', () => {
     // What the daemon does: record from the state still on disk, then consume it.
     expect(recordUpdateFromState(dir, readUpdateStateReadOnly(dir)).action).toBe('written');
     expect(new UpdateManager('@wadeck-app/machine-cli', dir).readAndClearState()?.status).toBe('success');
-    expect(existsSync(stateFile())).toBe(false);
+    // Kept by shared-cli >= 054 (noticeShown); removed here to prove the record alone makes the rollback work.
+    expect(existsSync(stateFile())).toBe(true);
+    rmSync(stateFile());
     expect(prepareRollback(dir, TARGET).restored).toBe(true);
     expect((JSON.parse(readFileSync(stateFile(), 'utf8')) as { previousVersion: string }).previousVersion).toBe(PREVIOUS);
   });

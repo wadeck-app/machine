@@ -234,7 +234,7 @@ jobs:
                   NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     # What was just published is installed from the registry on the three systems, in an isolated temp environment (npm prefix, config folder,
-    # app-core folder, home). Skipped when publish did not run. The same scripts can be run locally: see the header of verify-install.sh.
+    # app-core folder, home). Skipped when publish did not run. The scripts are the shared ones of @wadeck-app/shared-cli (ci/verify/README.md); what is specific to machine is in packages/machine-cli/ci/scripts/verify-hooks.sh (see its header to run them locally).
     verify-install:
         needs: [publish]
         strategy:
@@ -259,12 +259,21 @@ jobs:
                   registry-url: 'https://npm.pkg.github.com'
                   scope: '@wadeck-app'
 
+            - name: Install dependencies (the shared verify-install script comes from node_modules)
+              run: npm ci --prefer-offline
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
             - name: Install the published version and check it works (install, --version, self-check, daemon, app-module)
               run: |
                   set -o pipefail
-                  bash packages/machine-cli/ci/scripts/verify-install.sh "${{ needs.publish.outputs.version }}" 2>&1 | tee "${{ runner.temp }}/verify-install.log"
+                  bash node_modules/@wadeck-app/shared-cli/ci/verify/verify-install.sh "${{ needs.publish.outputs.version }}" 2>&1 | tee "${{ runner.temp }}/verify-install.log"
               env:
                   NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  VERIFY_PACKAGE: "@wadeck-app/machine-cli"
+                  VERIFY_BIN: machine
+                  VERIFY_CONFIG_DIR_VAR: MACHINE_CONFIG_DIR
+                  VERIFY_HOOKS: packages/machine-cli/ci/scripts/verify-hooks.sh
 
             - name: Annotate the failure of the install check
               if: failure()
@@ -296,12 +305,24 @@ jobs:
                   registry-url: 'https://npm.pkg.github.com'
                   scope: '@wadeck-app'
 
+            - name: Install dependencies (the shared verify-update script comes from node_modules)
+              run: npm ci --prefer-offline
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
             - name: Update from the previous published version, roll back, update again
               run: |
                   set -o pipefail
-                  bash packages/machine-cli/ci/scripts/verify-update.sh "${{ needs.publish.outputs.version }}" 2>&1 | tee "${{ runner.temp }}/verify-update.log"
+                  bash node_modules/@wadeck-app/shared-cli/ci/verify/verify-update.sh "${{ needs.publish.outputs.version }}" 2>&1 | tee "${{ runner.temp }}/verify-update.log"
               env:
                   NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  VERIFY_PACKAGE: "@wadeck-app/machine-cli"
+                  VERIFY_BIN: machine
+                  VERIFY_CONFIG_DIR_VAR: MACHINE_CONFIG_DIR
+                  VERIFY_HOOKS: packages/machine-cli/ci/scripts/verify-hooks.sh
+                  # The previous published build predates `cli update --allow-blocked` (shared-cli >= 056): the block of the rollback is removed by hand.
+                  # Drop this line once the previous published build has shared-cli >= 056.
+                  VERIFY_UNBLOCK: remove
 
             - name: Annotate the failure of the update check
               if: failure()

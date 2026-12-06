@@ -49,7 +49,6 @@ const TimeBrushLazy = React.lazy(() => import('@wadeck-app/dsl-ui/dist/component
 const TimeBrush = (props: React.ComponentProps<typeof TimeBrushLazy>) => <LazyBoundary><TimeBrushLazy {...props} /></LazyBoundary>
 const TimeSeriesChartLazy = React.lazy(() => import('@wadeck-app/dsl-ui/dist/components/display/TimeSeriesChart.js').then(m => ({ default: m.TimeSeriesChart })))
 const TimeSeriesChart = (props: React.ComponentProps<typeof TimeSeriesChartLazy>) => <LazyBoundary><TimeSeriesChartLazy {...props} /></LazyBoundary>
-import { TopRibbon } from '@wadeck-app/dsl-ui/dist/components/display/TopRibbon.js'
 import { VerticalTimeline } from '@wadeck-app/dsl-ui/dist/components/display/VerticalTimeline.js'
 import { ButtonCancel } from '@wadeck-app/dsl-ui/dist/components/form/ButtonCancel.js'
 import { ButtonSave } from '@wadeck-app/dsl-ui/dist/components/form/ButtonSave.js'
@@ -1189,19 +1188,6 @@ export const TimeSeriesChartEntry: ComponentRegistryEntry = {
 	},
 }
 
-export const TopRibbonEntry: ComponentRegistryEntry = {
-	name: 'TopRibbon', category: 'atomic', tags: ["ribbon","label","badge","edge","tag","kind"],
-	nodeSchema: null as never,
-	propSchema: process.env.NODE_ENV !== 'production' ? (nodeSchemas0 as Record<string, unknown>)['TopRibbonNodeSchema'] as ComponentRegistryEntry['propSchema'] : undefined,
-	render: ({ node, ctx }: RegistryRenderProps) => {
-		const label = coerceProp(resolveExpressionValue(node['label'], ctx), 'TopRibbon.label', 'string', true) as import('@wadeck-app/dsl-ui/dist/components/display/TopRibbon.js').TopRibbonProps['label']
-		const icon = (resolveExpressionValue(node['icon'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/display/TopRibbon.js').TopRibbonProps['icon']
-		const variant = coerceProp(resolveExpressionValue(node['variant'], ctx), 'TopRibbon.variant', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/TopRibbon.js').TopRibbonProps['variant']
-		const title = coerceProp(resolveExpressionValue(node['title'], ctx), 'TopRibbon.title', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/TopRibbon.js').TopRibbonProps['title']
-		return <TopRibbon label={label} icon={icon} variant={variant} title={title} />
-	},
-}
-
 export const VerticalTimelineEntry: ComponentRegistryEntry = {
 	name: 'VerticalTimeline', category: 'atomic', tags: ["timeline","steps","progress"],
 	nodeSchema: null as never,
@@ -2325,7 +2311,6 @@ export const allEntries: ComponentRegistryEntry[] = [
 	ThresholdValueEntry,
 	TimeBrushEntry,
 	TimeSeriesChartEntry,
-	TopRibbonEntry,
 	VerticalTimelineEntry,
 	ButtonCancelEntry,
 	ButtonSaveEntry,
@@ -2457,7 +2442,6 @@ ThresholdValueEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["exceed
 TimeBrushEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","domain","height","initialWindow","kind","marginRight","syncGroup","valueKey","xKey","yAxisWidth"] : [];
 TimeSeriesChartEntry.itemKeys = {"series":{"keys":["key","name","color","width","dots","pointColorKey","detailKey","gapDash","legend","kind","fromKey","decimals","showValue","axis"]},"bands":{"keys":["from","to","color","opacity","label"]},"rangeAreas":{"keys":["lowKey","highKey","name","color","opacity","legend"]},"legendItems":{"keys":["label","color"]}};
 TimeSeriesChartEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bands","data","domain","emptyMessage","gapDashAfterDays","height","initialWindow","legendItems","marginRight","rangeAreas","series","syncGroup","title","xFormat","xKey","yAxisWidth","yDecimals","yFormat","yIncludeZero","yRightAxisWidth","yRightDecimals","yRightFormat","yRightIncludeZero","yRightUnit","yUnit"] : [];
-TopRibbonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["icon","label","title","variant"] : [];
 VerticalTimelineEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","infoLabel","statusLabels","steps"] : [];
 ButtonCancelEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["disabled","disabledReason","label","onCancel"] : [];
 ButtonSaveEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["disabledReason","hasChanges","isPending","label","loadingStyle","onClick"] : [];

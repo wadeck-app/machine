@@ -228,8 +228,12 @@ describe('the record of the last update (rollback after the daemon consumed upda
     const f = fakes();
     realManager(f);
     await start(RELEASE, f);
-    expect(existsSync(join(dir, 'update-state.json'))).toBe(false);
+    // shared-cli >= 054 no longer deletes update-state.json when it shows its notice (it used to, which is why the record file exists): the state survives.
+    expect(existsSync(join(dir, 'update-state.json'))).toBe(true);
     expect(JSON.parse(readFileSync(recordFile(), 'utf8'))).toEqual({ previousVersion: OLDER, targetVersion: RELEASE, timestamp: 5 });
+    // The state itself still serves the rollback (nothing to restore from the record); the record covers the case where something else removed it.
+    expect(prepareRollback(dir, RELEASE).restored).toBe(false);
+    rmSync(join(dir, 'update-state.json'));
     expect(prepareRollback(dir, RELEASE).restored).toBe(true);
   });
 
