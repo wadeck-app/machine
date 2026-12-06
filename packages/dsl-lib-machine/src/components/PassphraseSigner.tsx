@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { adminKeyHint, signRegistration, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
-import { ButtonAction, FieldSecret, type FieldSecretHandle, Notice } from '@wadeck-app/dsl-ui';
+import { ButtonAction, type FieldSecretHandle, Notice } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
-import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
-import { hintHelpText } from '../lib/passphraseHint.js';
+import { PassphraseRow } from './PassphraseRow.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 import { useAdminKey } from './useAdminKey.js';
 
@@ -147,8 +146,7 @@ export function PassphraseSigner({ keyFileUrl, registration, unlockSeconds, onSi
           {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
           <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
           {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read at submit and cleared at once. */}
-          <FieldSecret ref={passphraseInput} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" />
-          <KeepUnlockedSelect busy={busy} />
+          <PassphraseRow passphrase={passphraseInput} hint={hint} busy={busy} />
           <div>
             <ButtonAction type="submit" label={busy ? 'Unlocking...' : 'Unlock'} variant="primary" disabled={busy} />
           </div>

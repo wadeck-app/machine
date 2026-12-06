@@ -24,6 +24,8 @@ const CASES = [
   { name: 'requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests' },
   // `custom`: after the table check, the first held card chooses "Custom" in its lifetime select; the form is measured and shot.
   { name: 'requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests', custom: true },
+  // `passphrase`: after the table check, the Allow button of the first held card opens the inline form; its passphrase row (field + Keep unlocked for) is measured and shot.
+  { name: 'requests-two-peers-passphrase', scenario: 'requests-two-peers', route: '/modules/machine/requests', passphrase: true },
   // `clearHistory`: after the table check, Clear history is pressed (the empty sentence and Show cleared must show, shot), then Show cleared (the rows come back).
   { name: 'requests-history', scenario: 'requests-history', route: '/modules/machine/requests', clearHistory: true },
   { name: 'candidacies-several-pending', scenario: 'several-pending', route: '/modules/machine/candidacies' },
@@ -114,6 +116,36 @@ const pressButton = (label) => `(() => { const b = [...document.querySelectorAll
 // Runs in the page: the History section (its text, its body rows, its buttons).
 const HISTORY_STATE = `(() => { const h = [...document.querySelectorAll('h3')].find((x) => x.innerText.trim() === 'History of this machine'); const s = h && h.parentElement && h.parentElement.parentElement; if (!s) return JSON.stringify({ error: 'no History of this machine section' }); return JSON.stringify({ text: s.innerText, rows: s.querySelectorAll('tbody tr').length, buttons: [...s.querySelectorAll('button')].map((b) => b.innerText.trim()), overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth }); })()`;
 
+// Runs in the page: presses the Allow button of the first held card (the one of its answer group).
+const OPEN_ALLOW = `(() => {
+  const b = [...document.querySelectorAll('[role="group"] button')].find((x) => x.innerText.trim() === 'Allow');
+  if (!b) return JSON.stringify({ error: 'no Allow button in an answer group on the page (is a held request in the scenario?)' });
+  b.click();
+  return JSON.stringify({ ok: true });
+})()`;
+
+// Runs in the page once the inline Allow form is open: the label and the box of the passphrase field against the label and the box of "Keep unlocked for".
+// Tops and heights are rounded to 0.5 px. The label of a field is the <label> whose `for` is the control id.
+const MEASURE_PASSPHRASE = `(() => {
+  const row = document.querySelector('[data-testid="passphrase-row"]');
+  if (!row) return JSON.stringify({ error: 'no passphrase row on the page: the inline Allow form did not open (check the scenario and the server log)' });
+  const field = row.querySelector('input[name="machine-admin-passphrase"]');
+  const select = row.querySelector('select');
+  if (!field || !select) return JSON.stringify({ error: 'the passphrase row has field=' + !!field + ' select=' + !!select });
+  const r = (e) => e.getBoundingClientRect();
+  const q = (n) => Math.round(n * 2) / 2;
+  const labelOf = (c) => document.querySelector('label[for="' + c.id + '"]');
+  const l1 = labelOf(field), l2 = labelOf(select);
+  if (!l1 || !l2) return JSON.stringify({ error: 'a label is missing (field label=' + !!l1 + ', select label=' + !!l2 + ')' });
+  // The box of the select is the select itself: no ancestor between it and the label's block may add height around it.
+  let wrapperExtra = 0;
+  for (let e = select.parentElement; e && e !== row && !e.contains(l2); e = e.parentElement) { wrapperExtra = Math.max(wrapperExtra, r(e).height - r(select).height); }
+  return JSON.stringify({
+    labelTop: [q(r(l1).top), q(r(l2).top)], boxTop: [q(r(field).top), q(r(select).top)], boxHeight: [q(r(field).height), q(r(select).height)],
+    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth, wrapperExtra: q(wrapperExtra),
+  });
+})()`;
+
 const session = `check-layout-${process.pid}`;
 const ab = (args, input) => {
   const r = spawnSync('agent-browser', ['--session', session, ...args], { input, encoding: 'utf8', shell: process.platform === 'win32', maxBuffer: 64 * 1024 * 1024 });
@@ -139,6 +171,7 @@ const parse = (raw) => {
 };
 
 let checkedCustom = 0;
+let checkedPassphrase = 0;
 let checkedClear = 0;
 
 // Clear history, then Show cleared: the sentence, the count and the restored rows (the shot of the cleared state is `<name>-cleared-<width>.png`).
@@ -163,6 +196,28 @@ const checkClear = (where, shots, name, width, failures) => {
   const restored = state();
   if (restored.rows !== total) failures.push(`${where} (Clear): Show cleared left ${restored.rows} rows instead of ${total}`);
   checkedClear++;
+};
+
+// The passphrase row: both labels on one line, both boxes on one top and one height (a hint under the left field must not push the right label down).
+const checkPassphrase = (where, shots, name, width, failures) => {
+  const opened = parse(ab(['eval', '--stdin'], OPEN_ALLOW));
+  if (opened.error) {
+    failures.push(`${where} (Passphrase): ${opened.error}`);
+    return;
+  }
+  ab(['wait', '900']);
+  const m = parse(ab(['eval', '--stdin'], MEASURE_PASSPHRASE));
+  if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-${width}.png`)]);
+  if (m.error) {
+    failures.push(`${where} (Passphrase): ${m.error}`);
+    return;
+  }
+  checkedPassphrase++;
+  if (m.labelTop[0] !== m.labelTop[1]) failures.push(`${where} (Passphrase): the labels are not on one line (tops ${m.labelTop.join(' vs ')})`);
+  if (m.boxTop[0] !== m.boxTop[1]) failures.push(`${where} (Passphrase): the input and the select do not share a top (${m.boxTop.join(' vs ')})`);
+  if (m.boxHeight[0] !== m.boxHeight[1]) failures.push(`${where} (Passphrase): the input is ${m.boxHeight[0]}px tall, the select ${m.boxHeight[1]}px`);
+  if (m.wrapperExtra > 0) failures.push(`${where} (Passphrase): a wrapper around the select adds ${m.wrapperExtra}px of height`);
+  if (m.overflowX > 1) failures.push(`${where} (Passphrase): the page scrolls horizontally (${m.overflowX}px)`);
 };
 
 const checkCustom = (where, shots, name, width, failures) => {
@@ -219,6 +274,7 @@ const main = () => {
         if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${c.name.replace(/[^a-z0-9-]+/gi, '_')}-${width}.png`)]);
         if (c.clearHistory) checkClear(where, shots, c.name, width, failures);
         if (c.custom) checkCustom(where, shots, c.name, width, failures);
+        if (c.passphrase) checkPassphrase(where, shots, c.name, width, failures);
         if (data.tables.length === 0) failures.push(`${where}: no table on the page`);
         if (data.overflowX > 1) failures.push(`${where}: the page scrolls horizontally (${data.overflowX}px wider than the viewport)`);
         for (const t of data.tables) {
@@ -249,7 +305,7 @@ const main = () => {
     for (const f of failures) console.error(`  - ${f}`);
     return 1;
   }
-  console.log(`check-layout OK: ${checkedCells} cells and ${checkedCustom} Custom lifetime forms and ${checkedClear} Clear history cycles measured at ${WIDTHS.join(' and ')} px`);
+  console.log(`check-layout OK: ${checkedCells} cells and ${checkedCustom} Custom lifetime forms and ${checkedClear} Clear history cycles and ${checkedPassphrase} passphrase rows measured at ${WIDTHS.join(' and ')} px`);
   return 0;
 };
 

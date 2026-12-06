@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ButtonAction, Collapsible, FieldSecret, type FieldSecretHandle, Notice, Text } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Collapsible, type FieldSecretHandle, Notice, Text } from '@wadeck-app/dsl-ui';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeResolution } from '../lib/lifetimeChoice.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
-import { hintHelpText } from '../lib/passphraseHint.js';
+import { PassphraseRow } from './PassphraseRow.js';
 import { useAdminKey } from './useAdminKey.js';
 
 // The form of an Allow made in place (no modal): the lifetime, the key hint, the admin passphrase, one consequence sentence, Sign and allow / Cancel. It is NOT a
@@ -107,14 +107,8 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
           {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
           {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
           <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-48 flex-1">
-              {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read by take() and cleared at once. */}
-              <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" disabled={busy} />
-            </div>
-            {/* With the lifetime select on screen, the unlock time is a setting, not a question: it sits in Details. */}
-            {fixedChoice !== undefined && <div className="w-40"><KeepUnlockedSelect busy={busy} /></div>}
-          </div>
+          {/* With the lifetime select on screen, the unlock time is a setting, not a question: it sits in Details. */}
+          <PassphraseRow passphrase={passphrase} hint={hint} busy={busy} showKeep={fixedChoice !== undefined} />
           {fixedChoice === undefined && (
             <Collapsible title="Details">
               <div className="w-40"><KeepUnlockedSelect busy={busy} /></div>

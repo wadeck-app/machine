@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
-import { ButtonAction, Collapsible, Dialog, FieldReadOnly, FieldSecret, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Collapsible, Dialog, FieldReadOnly, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
-import { hintHelpText } from '../lib/passphraseHint.js';
+import { PassphraseRow } from './PassphraseRow.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
@@ -220,9 +220,7 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
                   {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
                   {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
                   <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
-                  {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read by take() and cleared at once. */}
-                  <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" disabled={busy} />
-                  {!askEveryTime && !compact && <KeepUnlockedSelect busy={busy} />}
+                  <PassphraseRow passphrase={passphrase} hint={hint} busy={busy} showKeep={!askEveryTime && !compact} />
                 </>
               )}
               {/* The alert about the passphrase has its place reserved (two lines): when it appears the buttons below do not jump, which would move them under the pointer. */}
