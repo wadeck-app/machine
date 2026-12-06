@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { isReleaseVersion } from '@wadeck-app/shared-cli/ReleaseVersion';
 import { UPDATER_BUNDLE_NAME } from './updateScheduling.js';
 import { SUPPORTED_PLATFORMS } from './platforms.js';
-import { legacyPlatformPackageName } from './legacyLauncher.js';
+import { leftoverPlatformPackageWarnings, nestedScopeDir, scanLeftoverPlatformPackages, unreadableLeftoverWarnings } from '@wadeck-app/shared-cli';
 import { getAppCoreConfigDir } from './appCoreRegistration.js';
 import { appCoreStatusView } from './appCoreStatus.js';
 
@@ -76,21 +76,24 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<SelfCheckResult
   add('app-core-module', true, appCoreProblem ? appCore.line.replace(/^app-core module: /, '') : undefined, appCoreProblem);
 
   // The unsigned Go launcher of the releases before decision 126 is no longer used. Its platform package installed on its own (a top-level copy of an older
-  // global install) is not removed by an update of the main package: a warning with the command, never a failure, nothing deleted here.
-  const scope = dirname(deps.packageRoot);
+  // global install, next to the main package) or nested in the main package is not removed by an update of the main package: a warning with the command,
+  // never a failure, nothing deleted here. A folder that cannot be read is reported too (it could hide a leftover).
   const stat = deps.stat ?? statSync;
-  for (const key of SUPPORTED_PLATFORMS) {
-    const name = legacyPlatformPackageName(key);
-    const folder = join(scope, name.slice(name.indexOf('/') + 1));
-    try {
-      stat(folder);
-      add(`leftover-platform-package ${name}`, true, `${name} is still installed at ${folder}: it holds the old unsigned machine executable, which machine no longer uses and a company MDM can flag. Fix: npm uninstall -g ${name}`, true);
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT' || code === 'ENOTDIR') continue;
-      add(`leftover-platform-package ${name}`, true, `could not look for the old package ${name} at ${folder}: ${(e as Error).message}. Fix: check the permissions of that folder, then run: machine cli self-check`, true);
-    }
-  }
+  const scan = scanLeftoverPlatformPackages([dirname(deps.packageRoot), nestedScopeDir(deps.packageRoot)], {
+    cliName: 'machine-cli',
+    platforms: SUPPORTED_PLATFORMS,
+    probe: (path) => {
+      try {
+        stat(path);
+        return 'present';
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        return code === 'ENOENT' || code === 'ENOTDIR' ? 'absent' : { unreadable: (e as Error).message };
+      }
+    },
+  });
+  leftoverPlatformPackageWarnings(scan.found, 'machine').forEach((line, i) => add(`leftover-platform-package ${scan.found[i]!.name}`, true, line, true));
+  unreadableLeftoverWarnings(scan.unreadable).forEach((line, i) => add(`leftover-platform-package unreadable ${scan.unreadable[i]!.path}`, true, line, true));
 
   // Information only: the daemon still runs the previous version at this point (post-update restarts it).
   try {

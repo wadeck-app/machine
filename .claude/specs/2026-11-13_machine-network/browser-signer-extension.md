@@ -1,0 +1,299 @@
+# Browser signer extension (idea 2026-12-06, DESIGN ONLY)
+
+Status: nothing built, no decision taken, `_index.md` and `threat-model.md` NOT edited (rows to append are in sections 8 and 9; chosen direction in 1A). Tags: `[V code]` read in this repo today; `[V url]` read on the cited page today; `[spec]` stated by the W3C WebCrypto spec; `[inference]` derived, not tested; `[UNVERIFIED]` not established, test it in the spike.
+
+## 1. Problem (facts of today)
+
+- The passphrase is typed in page JS and `unlockAdminKey(file, passphrase, { extractable: false })` runs in the app-core origin [V code `machine-webcrypto/src/adminKey.ts`, `PassphraseSigner.tsx:96`, `allowFlow.ts:371`].
+- The non-extractable CryptoKey sits in a module-level variable of the module bundle (`adminKeyHolder`, decision 92), for 1 / 5 / 15 / 30 / 60 min, wiped on `pagehide` [V code `adminKeyHolder.ts`]. While held, Allow signs with ONE click: anyone who can click the page (an agent driving it, a script of the origin that calls the module) signs a policy without the passphrase.
+- Non-extractable only stops reading the bytes. It does not stop USING the key: the code that holds the object can call `sign` [V url MDN CryptoKey: `extractable` only governs `exportKey()` / `wrapKey()`].
+- Already accepted: other modules share the origin and capture the passphrase (T-13, T-14, AR-2, decision 19). The admin key file is readable by same-user processes, the passphrase is its only protection (AR-7, `GET /admin-key` is a `SENSITIVE` route, `index.ts:533`).
+- The signing surface in the page is wide [V code]: `withAdminKey` / `unlockAdminKey` in `allowFlow.ts` (signAndSubmitAllow, `nextPolicyBodyMany` batch at :541, renewals), `allowedEdit.ts:133`, `approveFlow.ts:199` (candidacy approval + distribution), `revokeFlow.ts:110`, `renameFlow.ts:196`, `aliasesFlow.ts:122`, `remoteRequestsFlow.ts:90` (requests-list, one document per peer, 15 s timer pull), `PassphraseSigner.tsx` (registration). Signature domains in `machine-webcrypto`: `policy/v1`, `registration/v1`, `revocation/v1`, `aliases/v1`, `document/v2`, `notice-recipients/v1`, `requests-list/v1`, plus the raw PRF `pair-secret/v2` (`derivePairSecretFromSignature`, called by `approvalBuilder.ts:122` and `distributionBuilder.ts:127`) and `unlock-check/v1`.
+
+## 1A. Chosen direction (user, 2026-12-06; supersedes the parts of 4 to 6 and 12 that say otherwise)
+
+- The page route stays as it is today: passphrase typed in the page, `adminKeyHolder`, chip, durations 1 / 5 / 15 / 30 / 60 min and "Ask every time". Nothing breaks until the user pairs the extension; migration at his pace.
+- The extension is an ALTERNATIVE route. The passphrase is typed in the extension window, the key is unlocked there, the passphrase is forgotten right after the unlock (the extension keeps the non-extractable key, never the passphrase; the same discipline as `unlockAdminKey`, which zeroes the bytes it owns), the unlock follows the SAME timing choices (`KEEP_CHOICES`, idle timeout restarted by a signature, Extend bounded by the longest choice, Lock now, "Ask every time" keeps nothing).
+- Both routes sit behind ONE page interface `Signer { status(), sign(domain, body) }` (PageSigner = today's code, ExtensionSigner = messages): the flows of section 5 call the interface, tests use a fake of it (P-7).
+- Every signature still needs a human click INSIDE the extension window (user requirement of the same day), whatever the unlock window: the timing only decides when the passphrase is asked again. Q6 and Q12 keep the consequence for the timer pulls.
+- Downgrade protection: a setting `signOnlyWithExtension` held BY THE EXTENSION (extension `storage.local`; no content script is used, so the page cannot reach it [V url storage: `storage.local` is exposed to content scripts by default; the design has none]). It is switched on when the pairing completes, and switched off only by a click in the extension UI (options page, confirmation text naming the effect). No message of the page can change it (the schema has no such message).
+
+### Pairing (proposed)
+
+1. Page: `Pair the extension` (shown when the extension answers `status` with `paired: false`) sends `{ v:1, type:'pair', adminKeyId, adminPublicKey }`.
+2. Extension window: shows the origin that asked (`sender.origin`), the key id to pin, requests the passphrase and unlocks the key file (the file source is open question Q3), checks the key matches the pinned id (`unlockAdminKey` already proves the header's public key belongs to the private key), and shows one click `Pair and sign only with this extension`.
+3. Extension stores `{ paired: true, keyId, origins: [sender.origin], signOnlyWithExtension: true }` and answers `{ ok: true }`. Cancel answers `declined`; nothing changes.
+4. The page records a HINT that this machine's admin signing is paired: backend module state (a file in the module state, like the other module state) AND `localStorage`; the hint is a convenience for the case where the extension is absent, never an authority (see below).
+
+### What the page learns, and what it shows
+
+`status` answer: `{ v:1, paired, signOnlyWithExtension, unlocked, expiresAt, keep, keyId, extVersion }`. The page asks at load and on focus. Only the extension's answer clears the hint (an answer with `signOnlyWithExtension: false` from a verified `onMessage` reply to the page's own call); the page never clears it on its own.
+
+| Extension | Paired / hint | Page shows |
+|---|---|---|
+| unreachable (not installed, disabled, origin not allowed) | no hint | The page route as today, plus one quiet line `Signer extension not detected` with the install action (section 11). No block: nothing is paired |
+| unreachable | hint says paired | LOUD blocking message where the passphrase field would be, NO page route, NO passphrase field: `This machine signs only with the Machine signer extension, and the extension is not reachable` + cause (not installed / disabled / this origin not allowed) + fix (enable or reinstall it, reload the page). The recovery for a lost extension is open question Q16. Never a fallback to the page route |
+| reachable, `paired: false` | n/a | The page route as today, plus `Pair the extension` |
+| reachable, `paired: true`, `signOnlyWithExtension: true` | hint set | Button `Sign with extension` INSTEAD of the passphrase field everywhere (Allow dialog, batch, revoke, rename, aliases, approve, PassphraseSigner). The chip shows the extension's lock state and countdown from `status`; its Lock now / Extend / Keep unlocked for are messages to the extension |
+| reachable, `paired: true`, `signOnlyWithExtension: false` (user switched it off in the extension) | cleared by this answer | Both: the page route and `Sign with extension` (the extension holds the key in the chosen window, the page route works as before) |
+| reachable but the schema version is not understood, or the extension says the origin is not paired | any | Loud message naming `extVersion`, the page's expected version and the fix (update the extension or the module) |
+
+### What this protects, and what it cannot
+
+- It protects the GENUINE page from being downgraded: with the setting on, no state of the page shows a passphrase field, so an agent that cannot make the genuine page type the passphrase cannot make a human believe the page route is the normal one; the human learns a rule (the passphrase is typed only in the extension window).
+- It does NOT stop a hostile script or module of the same origin that draws its own passphrase field and runs `unlockAdminKey` itself: the encrypted key file opens with the passphrase anywhere (T-13, T-14, AR-2 are not removed, only made detectable by the rule above). An agent that wipes the page hint (localStorage and the backend file are editable by a same-user process, A-3) gets the page route back, where only a human typing the passphrase signs.
+- A stronger form exists, not chosen: an extension-held second secret that the key file also needs, so the passphrase alone no longer opens it. It changes the key file format and the copy of the admin key on every machine (P-6, decision 23) and the CLI path; Q17.
+- Hard rule 4 unchanged: a policy, registration or revocation is valid only with the admin signature, whichever route produced it; the daemon cannot tell the routes apart.
+
+## 2. What an extension isolates, and what it does not
+
+### Isolates (Chrome facts)
+
+| Claim | Fact | Source |
+|---|---|---|
+| Page JS cannot read extension memory | Extension pages (service worker, offscreen, popup) are separate documents on origin `chrome-extension://<id>`; the page reaches them only by messages | [V url] runtime / messaging pages: web pages talk to an extension only through `runtime.sendMessage` / `connect` with the extension id, received in `onMessageExternal` |
+| Content script isolated world | "JavaScript variables in an extension's content scripts are not visible to the host page"; DOM is shared; default `world` is `ISOLATED` | [V url] content-scripts page |
+| Content scripts are the weak part | "Assume that messages from a content script might have been crafted by an attacker"; a malicious page might compromise the renderer running them | [V url] messaging page. Consequence: the design uses NO content script |
+| Page access is opt-in and per site | Without `externally_connectable`, "no web pages can connect"; `matches` empty = none. A port may be written in a pattern and is honoured; omitted = any port; `http://localhost/*` matches any localhost port | [V url] externally-connectable and match-patterns pages |
+| Sender is identifiable | `MessageSender.origin` (Chrome 80+) and `.url` are given to the receiver | [V url] runtime page |
+| Only the extension can open its UI | `action.openPopup` (Chrome 127+) opens the popup in the active window; `windows.create({type:'popup'})` opens a window | [V url] action, windows pages. Not stated there: whether a user gesture is required [UNVERIFIED] |
+| No remote or evaluated code | MV3: all logic in the package, no `eval` / `new Function` / remote scripts, `extension_pages` CSP limited to `self`, `none`, `wasm-unsafe-eval` | [V url] improve-security page |
+| A CDP route to the daily profile is closed | Since Chrome 136 `--remote-debugging-port` / `--remote-debugging-pipe` are ignored for the DEFAULT user data dir; they need `--user-data-dir` (a different profile, a different encryption key). Chrome for Testing keeps the old behaviour | [V url] developer.chrome.com/blog/remote-debugging-port. The page says nothing about extension state |
+
+Net: an agent that can only run page JS, or that drives a browser it launched itself (agent-browser style, own profile) cannot reach a key held in the extension, nor read a passphrase typed in an extension window. [inference: whether agent-browser launches its own profile or attaches to the user's Chrome is [UNVERIFIED]; ask]
+
+### Does NOT isolate
+
+| Threat | Why the extension does not stop it |
+|---|---|
+| Same-user process reading the profile folder / the encrypted key file | A-3 / AR-1 / AR-7 unchanged: the file is on disk anyway (offline guessing of the passphrase). What the extension stores on disk is a new question (section 4) |
+| CDP or automation on a profile that HAS the extension | An automation target can attach to `chrome-extension://` pages and send trusted input events [inference, [UNVERIFIED] in Chrome]. Applies to a Chrome for Testing / non-default profile with the extension loaded (developer mode allows it) |
+| OS-level input injection (same user, e.g. SendInput, UI automation) | A click or keystroke in the extension window is not proof of a human (P-5 scope: the policy protects against agents, not malware with the user's OS rights, A-3). Only the passphrase, which the agent does not know, is a human-only factor |
+| Another extension with the right permissions | `chrome.debugger` can name an `extensionId`, but "attaching to an extension background page is only possible when the `--silent-debugger-extension-api` command-line switch is used" [V url debugger]. Whether other extension pages (offscreen, popup) or the `management` API give another extension control: [UNVERIFIED]. A same-user process that edits the unpacked folder (developer mode) owns the signer [inference] |
+| The user approving a prompt blindly | The summary only helps if read; same residual as today's confirmation (decision 92 keeps the summary) |
+| A hostile extension renderer bug | The summary is code we write; a wrong summary signs something else. Mitigation: render from the exact canonical bytes that are signed (section 4) |
+| Other modules of the same ORIGIN | `externally_connectable` matches an origin, not a module: every script of `http://localhost:<port>` can message the extension. The extension must not use the origin as authority; the click in the extension UI is |
+
+## 3. Which hard rules and threats it touches
+
+- Hard rule 4 (signature needed to widen rights): unchanged. The daemon still verifies the signature against the pinned admin key [V code `assertPinnedKey`, daemon]. Hard rule 8: passphrase never in logs/errors: the extension must follow it (no passphrase in a message, a `console` line or an error).
+- The host/daemon/backend never holds the key (T-39 f, D25): unchanged, the key lives in the browser either way.
+- T-13 (passphrase captured in the shared origin) and T-14 (fake admin page): narrowed. A fake module can no longer read the passphrase; it can still ask the extension to sign, and then the extension window shows what it signs.
+- T-11 (local agent widens the allowlist): improved only against an agent that has page-JS access or its own profile. NOT against an agent that can type and click in the user's real browser (section 2).
+
+## 4. Design that adds security
+
+### 4.1 Rule: the extension decides, the page proposes
+
+- The passphrase is typed ONLY in an extension-owned window (popup or `windows.create` popup window, `chrome-extension://` origin). The page never has a text field for it and never sees it. [Passphrase hint (`adminKeyHint`, shown before authentication, decision 57) is shown in that window.]
+- The page sends `sign-request { domain, body, context }`. The extension: validates `body` against a strict per-domain schema, calls the same `canonicalize` as `machine-webcrypto`, builds the summary FROM THAT parsed body (what you see is what is signed by construction), displays it, requires the user action in its own UI, signs the canonical bytes, returns `{ signed }`. The page cannot send raw bytes to sign.
+- The `pair-secret/v2` PRF and `unlock-check/v1` are never exposed as raw sign: the PRF derives secrets from any string, so a raw-sign endpoint would make the key a signing oracle for every domain. Pair secrets are derived inside the extension (open question Q4: the approve/distribution builders then also run in the extension).
+- The extension reuses `packages/machine-webcrypto` unchanged (no `node:` imports, "its own package", D26) bundled into the extension: one implementation, vectors already tested. A bundler is needed [UNVERIFIED which one the repo has for the extension target].
+
+### 4.2 Summary content (policy)
+
+- `PolicyBody` carries the FULL lists (`defaults`, `peers`, `target`, `version`, `baseVersion`, expiries) [V code `machine-core/src/policy.ts:106-120`], so the extension can always show the complete resulting list, entry by entry (escaped, printable ASCII, the rules of T-42).
+- A DIFF needs the previous body. The page-supplied "current" body is untrusted. The extension can keep the last body it signed per (target uuid, version) in its own storage and diff against it only when `baseVersion` equals it; otherwise it says "no previous version known to the signer: full list shown" (loud, no silent fallback, P-2). Versions signed by the CLI or another machine are therefore shown in full. [inference]
+- Other domains show: registration (machine name, uuid, key fingerprint, the security-code rule of decision 55 stays in the page for the human comparison), revocation (who), rename, aliases, notice recipients, requests-list (peer, 30 s, read-only), document/v2 (kind, addressee, id).
+
+### 4.3 Where the unlocked key lives (the hard fact)
+
+| Place | Facts | Fit |
+|---|---|---|
+| Service worker global variable | Terminated after 30 s idle, or one event > 5 min, or a `fetch` > 30 s; "Any global variables you set will be lost" [V url service-workers lifecycle]. Chrome 110+: extension API calls reset the idle timer; 114+: a long-lived message port keeps it alive | Not durable alone |
+| `chrome.storage.session` | RAM only, cleared on disable/reload/update/browser restart, 10 MB; default not exposed to content scripts (`setAccessLevel`) [V url storage]. It stores JSON-like values, not CryptoKey [inference from "JSON objects" in the lifecycle page] | Fine for the expiry timestamp and the pinned key id; NOT for the key (storing the PKCS8 bytes would make it extractable) |
+| IndexedDB (extension origin) | CryptoKey is `Serializable`; serialization copies `[[Extractable]]` and the opaque `[[Handle]]`; an extractable=false key stays non-extractable after clone [V spec w3c.github.io/webcrypto section 13.5]. So a non-extractable key CAN be stored in IDB and structured-cloned between worker and offscreen document [spec]. Survives a service worker restart: [inference from the spec, NOT tested in Chrome]. IDB is on disk: how Chrome persists the key handle, and whether another process reading the profile can use it: [UNVERIFIED, likely readable] | Persisting defeats "lock" and "memory only" (decision 92): do not, unless the spike shows the handle is protected |
+| Offscreen document | One per extension; reasons enum has no crypto reason (WORKERS, LOCAL_STORAGE, ... listed); no lifetime limit except AUDIO_PLAYBACK (30 s without audio); only the `runtime` API inside; Chrome 109+; closed by `closeDocument()` [V url offscreen]. Lives in memory until closed. Whether Chrome enforces that the declared reason matches the usage, and whether it can close it under memory pressure: [UNVERIFIED] | Best candidate: key in its memory only; the service worker is a stateless router that can restart without losing it. Survives page reloads and module hot reloads by construction |
+| Popup page | Closed when the popup closes | No (prompt UI only) |
+
+Proposed shape [inference]: service worker = router + `onMessageExternal` + sender check; offscreen document = holds the unlocked key + signs + countdown; extension window = passphrase + summary + click.
+
+### 4.4 Unlock window and per-signature confirmation
+
+- Two levels, both in the extension UI: (a) unlock: passphrase typed in the extension window, window length chosen there (same 1 min .. 1 h and "Ask every time" as the key chip, `KEEP_CHOICES`); (b) per signature or per window: a click on "Sign" in the extension window showing the summary. Per window = the summary of the first request plus a counter, the later requests of the same domain auto-sign (that is today's one-click behaviour, weaker); per signature = every request opens the window.
+- What each level stops: per-signature click stops an agent that only has page-JS access; it does NOT stop an agent that can click in the user's browser (section 2). "Ask every time" with the passphrase typed per signature is the only level an agent that does not know the passphrase cannot pass at all.
+- User requirement 2026-12-06: NO automatic signing, every signature needs a human click INSIDE the extension UI (so the "per window auto-sign" variant above is out). Consequence, stated not decided: the 15 s timer pull of `requests-list` (T-39, `useRemoteRequests.ts`) and the "auto-sign" paths (`ConfirmSignModal`, `InlineAllow` autoSign when `adminKeyHolder.current() !== null`) cannot exist as today: one window per document (one per peer for requests-list), or a batch signature of N documents with one summary (open question Q6).
+- Lock: Lock now, idle expiry, browser exit, extension reload/disable (memory is gone). `pagehide` of the page no longer locks (the key is no longer in the page): a deliberate change of decision 92 (chip semantics must say "page reload keeps the key").
+
+### 4.5 What the extension must pin
+
+- It pins the admin public key / key id the first time the user imports the key file in the extension window (TOFU, shown as the 32-hex key id and checked by the user against `machine status`). Every `sign-request` carries the expected `adminKeyId`; mismatch is refused loudly. The daemon's pinned-key check stays the real gate (`assertPinnedKey`).
+- Key file source: either the page fetches `GET /admin-key` (PIN-protected route, sealed with the passphrase) and passes the encrypted text in the message, or the extension stores the encrypted file once in `storage.local` (it is already readable on disk by same-user processes, AR-7; `storage.local` encryption is not stated in the docs [V url storage]). A page-supplied file is validated by the same AAD/public-key proof `unlockAdminKey` already does, plus the pinned key id. Open question Q3.
+
+## 5. What moves out of `dsl-lib-machine`
+
+| Today | After |
+|---|---|
+| `adminKeyHolder` (module singleton, timer, `pagehide`) | A thin client of the extension: `current()` becomes `status()` (async: locked/unlocked/expiresAt), `hold/touch/extend/lock/setKeep` become messages. The key chip stays as a display and a Lock button |
+| `unlockAdminKey` in 6 flows + `PassphraseSigner` | Removed from the page. `withAdminKey(api, passphrase, use)` (`allowFlow.ts`) becomes `withSigner(api, request)`: the passphrase parameter disappears from `signAndSubmitAllow` and its twins |
+| `signPolicy`, `signRegistration`, `signRevocation`, `signAliases`, document signers, `signNoticeRecipients`, `signRequestsList`, `buildApproval`, `buildDistribution`, `buildRename*`, `buildRevocation` called with a `CryptoKey` | Page builds the unsigned BODY (pure functions stay in `machine-webcrypto`, tested), the extension signs. Builders that mix body construction and key use (`buildApproval`, `buildDistribution`: they sign registrations AND derive pair secrets AND seal) are the hard part: either split into body builders + signer calls, or run whole in the extension (Q4) |
+| `ConfirmSignModal` summary read BEFORE the passphrase (hard rule 4 text) | Summary in the extension window, built by the extension. The page may keep its own preview; the extension's is the authoritative one |
+| `nextPolicyBodyMany`, `checkPolicySize` before the passphrase (decision 160) | Stay in the page (pure, cheap, before the extension window opens); the extension re-validates size and schema |
+
+### Message schema (strict, versioned; page -> extension, `externally_connectable`)
+
+- `{ v: 1, type: 'status' }` -> `{ unlocked, expiresAt, keyId, keep }`.
+- `{ v: 1, type: 'sign', domain, body, adminKeyId, label }` -> `{ ok: true, signed } | { ok: false, code, message }`. `domain` is a closed enum (the 7 body domains); unknown field, unknown domain, non-integer number, body above 64 KiB (document cap, decision 222-era `checkPolicySize`) are refused with a named code and the fix.
+- `{ v: 1, type: 'lock' }`, `{ v: 1, type: 'extend', ms }` (same bounds as `adminKeyHolder.extend`, refuses non-positive).
+- Responses never contain a passphrase or key material (hard rule 8). The extension checks `sender.origin` against its allow-list on every message (the manifest filter alone is not the gate) and rejects `sender.frameId !== 0` or a missing `sender.origin`.
+
+## 6. Extension absent: fail loudly
+
+- Page-side detection: `chrome.runtime.sendMessage(extensionId, { v:1, type:'status' })` fails with `lastError` when the extension is missing, disabled, or does not list this origin [V url runtime/messaging pages describe the call; the exact error text is [UNVERIFIED]]. The admin pages that sign show a blocking notice, never a passphrase field: cause (extension not reachable) and fix (install/enable, reload the page, or use the CLI `machine admin ...`, which does not need the extension).
+- No fallback to page-side passphrase (P-2). A dev/test build may keep the in-page signer behind an explicit flag only if the user accepts it (Q9), named in the UI.
+- The extension id must be stable and known to the page: the manifest `key` field fixes the id for unpacked loads [V url manifest/key]; obtaining the public key goes through the Chrome Developer Dashboard upload (account, no publication) [V url]. A local alternative [UNVERIFIED]. Unpacked id otherwise derives from the folder path.
+- Install, for the user: `chrome://extensions` -> Developer mode on -> Load unpacked -> choose the folder [V url hello-world tutorial]. **This is installing software in the user's Chrome: needs his explicit approval, and I will not do it.** Developer mode extensions stay a same-user-editable folder (section 2); a packed/store distribution is a different cost and not evaluated here. `--load-extension` behaviour in recent Chrome: [UNVERIFIED, not fetched].
+- Browser scope: Chrome only. Ed25519 WebCrypto is verified only on Chrome 156 localhost [V admin-ui.md]; Edge/Firefox [UNVERIFIED].
+
+## 7. Costs, spike, reversal
+
+### Work packages (estimates, not measured)
+
+| WP | Content | Size |
+|---|---|---|
+| E1 | Extension skeleton: MV3 manifest, `externally_connectable`, router, offscreen holder, extension window, bundling of `machine-webcrypto`, id pinning | M |
+| E2 | Message schema + strict validators + per-domain schemas and summary renderers (7 domains), tests first (P-7) | L |
+| E3 | Page adapter: `withSigner`, `adminKeyHolder` as client, chip, absent-extension notices, removal of `unlockAdminKey` from 6 flows and `PassphraseSigner` | L |
+| E4 | `buildApproval`/`buildDistribution` split or move (pair secrets) | M |
+| E5 | Fake-extension port for jsdom tests (every signing test today goes through `unlockAdminKey`); real-Chrome e2e (needs the user's approval: loads the extension, extends `npm run check:layout`-style runs) | L |
+| E6 | Spec updates: threat rows, decisions, admin-ui (chip semantics), install doc | S |
+
+Order of magnitude: spike 1 day; E1-E6 about 8 to 12 working days [estimate, no basis in a prior similar change].
+
+### Spike (smallest proof, throwaway, outside `packages/`)
+
+Needs the user's approval before anything is loaded into Chrome.
+1. Unpacked extension: service worker + offscreen document (reason WORKERS) holding a non-extractable Ed25519 key generated in memory (no passphrase yet, fixed test key).
+2. `externally_connectable` for the dev-server origin; a page button sends `sign` of a toy body, an extension window shows the body summary and a Sign button, the signature is verified in the page with the public key.
+3. Proofs to record as facts: (a) reload the page: `status` still unlocked; (b) page JS tries `crypto.subtle.exportKey`, enumerating `window`, `indexedDB`: nothing reachable; (c) force service worker termination (`chrome://serviceworker-internals` or idle 30 s): offscreen key still signs; (d) a second origin (other port) gets the "not allowed" error; (e) whether a CDP-driven page click can trigger the extension window click (expected yes on a profile with the extension; this decides how much "per-signature click" is worth); (f) whether `windows.create` works without a user gesture.
+
+### Reverse
+
+Pages call `withSigner`; if the extension is dropped, restore `withAdminKey`/`unlockAdminKey` from git history (they are pure functions of `machine-webcrypto`, unchanged). Signed documents are identical (same domains, same canonical bytes), so no data migration, no daemon change, no relay change. Cost of reversing after E3 lands: the page flows' signatures changed (tests), not the wire.
+
+## 8. Decision rows to append (next free number 170: 157-163 used, 164-169 `allow-set-request.md`, 153-156 reserved)
+
+| # | Decision (proposed wording, all UNDECIDED) |
+|---|---|
+| 170 | SPEC ONLY: browser signer extension: passphrase typed only in an extension window; page proposes `{domain, body}`, the extension validates, renders the summary from the canonical body, signs. No raw-sign endpoint |
+| 171 | SPEC ONLY: key held in the extension (offscreen document memory), never in IndexedDB or storage; survives page reload; locks on timeout, Lock now, browser exit |
+| 172 | SPEC ONLY: absent extension is a loud blocking notice with the fix and the CLI alternative; no in-page passphrase fallback |
+| 173 | SPEC ONLY: developer-mode unpacked install requires the user's explicit approval; the id is fixed by the manifest `key` |
+
+## 9. Threat rows to append (next free T-109: T-93..98 reserved, T-99..104 used, T-105..108 reserved by `allow-set-request.md`)
+
+| ID | STRIDE | Threat | Mitigation (proposed) | Status |
+|---|---|---|---|---|
+| T-109 | E, S | A script of the shared origin (other module) or a page-JS agent sends `sign` requests to the extension | Schema + `sender.origin` check, summary and click in the extension window; no raw sign; closed domain enum | Spec only |
+| T-110 | T | The summary differs from what is signed (renderer bug, body re-serialized differently) | The extension signs the exact canonical bytes it parsed and rendered; renderers tested against `machine-webcrypto` vectors | Spec only |
+| T-111 | E | An agent with trusted input (CDP on a profile that has the extension, OS input) clicks Sign | Not stopped by the click; "Ask every time" with the passphrase per signature is the only level it cannot pass; accepted residual, same scope as A-3 | Accepted proposal |
+| T-112 | I | The extension stores key material or the encrypted file on disk (IDB, `storage.local`) | Key only in offscreen memory; encrypted file only if Q3 chooses it, with the AR-7 residual restated | Spec only |
+| T-113 | E | The unpacked extension folder is edited by a same-user process (or another extension acts) | Not stopped (A-3); `machine status` could show the extension version/hash if reported [UNVERIFIED feasible]; packed distribution is an open question | Open |
+| T-114 | D | Extension absent/disabled blocks all administration | Loud notice, CLI path unchanged, no hidden fallback | Spec only |
+
+## 10. Comparison
+
+| Option | Passphrase in page JS | Key usable by page JS / agent clicking the page | Survives page reload | Agent with browser input | Host/daemon holds key | Cost | Notes |
+|---|---|---|---|---|---|---|---|
+| Key in page memory (today, decision 92) | Yes | Yes, for the window | No (pagehide locks) | Signs freely while unlocked | No | 0 | The accepted AR-2 / T-13 state |
+| Extension (this doc) | No | No (messages only, summary + click) | Yes | Not stopped by a click; stopped by "Ask every time" + passphrase | No | L (8-12 d est.) | New: install of an extension, own renderer code, Chrome only |
+| WebAuthn PRF wrapped blob (discussed before) | No (authenticator) | Page can call the WebAuthn API, the user-presence/verification gesture is the human factor | Per use | A tap or PIN is needed per assertion: a human factor an agent cannot supply [inference; not re-verified here] | No | M-L, key file format changes (hard rule 4 intact) | Needs an authenticator with PRF [UNVERIFIED availability on the user's machines]; changes AR-7 (no passphrase to guess) |
+| Daemon-held key | n/a (CLI or page passphrase to the daemon) | Any local process with `health_token` | Yes | Yes (token readable, A-2) | Yes: violates D25 and T-39 f | S | Rejected before: the daemon process is shared and reachable by any same-user process |
+| Native helper process (native messaging) | Prompt in helper window | Only via the extension/native channel | Yes | Same-user process can start the helper | No (helper, not daemon) | L+ | Needs an installed executable and a native-messaging manifest registration (system install, user approval) [UNVERIFIED details]; a still bigger supply chain |
+
+## 11. Install from the machine page when the extension is absent (user addition 2026-12-06)
+
+What a web page can do in Chrome:
+
+| Capability | Fact |
+|---|---|
+| Detect by message | `chrome.runtime.sendMessage(extensionId, ping)` reaches the extension only if its manifest lists this origin in `externally_connectable.matches`; a page not matched cannot connect [V url externally-connectable, messaging]. The exact failure signal when the extension is missing ([UNVERIFIED]: `chrome.runtime` itself is undefined on a page when no extension targets it, or `lastError`) is to be recorded in the spike |
+| Detect by resource probe | `web_accessible_resources` with `matches` makes `chrome-extension://<id>/<path>` fetchable by matched pages with CORS headers; by default nothing is exposed because exposure lets "a malicious website" fingerprint extensions; `use_dynamic_url` gives a per-session id [V url web-accessible-resources]. Rejected as the primary signal: it widens what any matched page learns, and `externally_connectable` already gives a ping |
+| Install from the page | Chrome Web Store inline installation (`chrome.webstore.install`) is removed: [UNVERIFIED this session, the doc URL I tried returned 404; general knowledge says removed in Chrome 71, verify before writing it in a user-facing message]. So the page can only LINK: to the store listing, or show the unpacked-install steps (Developer mode -> Load unpacked, section 6) |
+| Enterprise force-install | Policy `ExtensionInstallForcelist` exists ("Configure the list of force-installed apps and extensions" [V title only, body did not load]); platform support, need for a managed device, and the warnings on non-Store extensions on Windows: [UNVERIFIED] |
+| Store visibility | Public: everyone sees and installs. Unlisted: no listing, "allows anyone to install your item if they know its Chrome Web Store URL". Private: specified users only (trusted testers by Google account, or Google Groups). All three "go through the same review process" [V url cws-dashboard-distribution]. Publishing in ANY visibility is a public, outward-facing act on an account (a name, a description, the code reviewed by Google): **needs the user's explicit approval; not done**. Whether a developer account fee applies: not stated on the page [UNVERIFIED] |
+
+UX when absent (proposed, not decided): one concise blocking notice where the passphrase field is today, `Signing needs the Machine signer extension, which this browser does not report`, with ONE install action and the CLI alternative (`machine admin ...`). The install action opens the store listing, or, before any listing exists, shows the three unpacked-install steps with the folder path from `machine status` [UNVERIFIED feasible: the folder path would be a new `machine` output]. After install the page re-pings (no reload needed if the extension is detectable on the next message; [UNVERIFIED]). The extension id and the origin list are build-time facts of the page.
+
+## 12. UX when present: `Sign with extension` (user addition 2026-12-06)
+
+- The passphrase field disappears from every admin page and dialog. Where the page asks for the passphrase today (`PassphraseSigner`, the Allow dialog, `ConfirmSignModal`, the batch, revoke, rename, aliases, approve), a button `Sign with extension` replaces it.
+- It is NOT "insert the passphrase into the page": the page never receives a passphrase. The extension returns only `{ ok: true, signed }` or `{ ok: false, code, message }` (section 5), and the key chip keeps showing locked/unlocked/countdown from `status` messages.
+- Click flow: page button -> `sign` message -> the extension opens its window (`windows.create` popup, or `action.openPopup`, section 13) with the summary and, when locked, the passphrase field -> the human clicks Sign inside that window -> signed body back -> the page posts it to the daemon route as today. A cancelled window returns `{ ok: false, code: 'declined' }` and the page says `Nothing was signed` (decision-92 wording kept).
+- Hint: the passphrase hint (`adminKeyHint`, decision 57) moves into the extension window.
+
+## 13. Can an agent drive the extension? (user question 2026-12-06)
+
+| Question | Facts | Tag |
+|---|---|---|
+| Can the page click or read an extension window? | No: the window is a `chrome-extension://` document; the page can only send messages and receive the replies the extension chooses; "It is not possible to send a message from an extension to a web page" (the page gets a reply only to its own call) | [V url messaging page] |
+| Can the page open it? | `action.openPopup()` exists since Chrome 127 (before: policy-installed extensions only), opens in the active window unless `windowId`; the page says nothing about a user gesture. `windows.create({type:'popup'})` has no stated gesture rule either. These are extension-side calls (made by the service worker after the page's message), so a page message CAN make the extension open its window: the open itself is not a gate | [V url action, windows; gesture requirement UNVERIFIED, spike item f] |
+| Can the page forge the human's click? | No: the click lands in a different document. Inside that document `isTrusted` is `true` for user actions and false for `dispatchEvent()` and `HTMLElement.click()` [V url MDN isTrusted], but this is a defence only against scripts in the SAME document | [V url] |
+| CDP: when can an agent attach to extension targets? | CDP `Target.getTargets` lists targets, `attachToTarget` returns a session; the default getTargets filter excludes only `browser` and `tab` types [V url devtools-protocol Target.pdl], so service-worker and extension page targets are listed when the debugger endpoint is reachable (the target type values live in Chromium source, not fetched: [UNVERIFIED] that extension offscreen/popup pages appear). Precondition: a CDP endpoint on that browser. Since Chrome 136 `--remote-debugging-port` / `--remote-debugging-pipe` are ignored on the DEFAULT user data dir and need `--user-data-dir` [V url blog] | [V url] |
+| agent-browser | It runs headless by default ("HEADLESS ONLY" rule of the user's skill), can `connect <port>` / `--cdp <port>` to an existing browser, can start with `--executable-path` and `--extension <path>` (load an extension) [V `~/.claude/skills/agent-browser/SKILL.md` lines 10, 56, 258-263]. Whether its own browser starts with an empty profile (so it does NOT see the user's extensions): the doc does not say [UNVERIFIED]. An agent can therefore load OUR extension into its own browser, or any extension, with `--extension` | [V code/doc] |
+| Detect or refuse a debugged browser from the extension | Not established. No Chrome extension API fetched reports "this browser has a CDP client attached". `chrome.debugger.onDetach` is for the extension's own attachment [V url debugger]. Treat as impossible to rely on until a source says otherwise | [UNVERIFIED] |
+| Synthetic input over CDP | `Input.dispatchMouseEvent` "Dispatches a mouse event to the page", `dispatchKeyEvent`, `insertText`; the PDL never says trusted or synthetic [V url Input.pdl]. Whether such events carry `isTrusted: true`: [UNVERIFIED here, expected true because they go through the browser's input pipeline; test in the spike] | UNVERIFIED |
+| OS-level automation (SendInput, UI Automation, computer-use screenshot + typing) | Not a browser fact: same-user processes can move the mouse and type, and a click in the extension window cannot tell it from a human (P-5 scope, A-3). No source needed for the claim that Chrome cannot distinguish; recorded as [inference] | [inference] |
+
+What still helps, and what does not [inference unless tagged]:
+
+| Measure | Stops a CDP/OS agent without the secret? |
+|---|---|
+| Passphrase TYPED in the extension window at each unlock (agent must know it) | Yes: the only gate it cannot pass without the secret. It can still shoulder-surf the file, guess offline (AR-7), or read the screen if the human types it |
+| "Ask every time" (passphrase per signature) | Yes, same reason, at the price of a retype per signature |
+| Short unlock window | Reduces the window an agent can act in after a human unlock; does not stop it inside the window |
+| Visible per-signature summary + click inside the extension | Stops page-JS-only actors. Does not stop an actor that can click. Helps a human catch a wrong request |
+| WebAuthn user verification as an extra factor (touch/PIN on an authenticator) | Yes if the authenticator needs a physical touch the agent cannot supply; availability on the user's machines, browser support inside an extension page, and PRF support: [UNVERIFIED] |
+| `isTrusted` check, minimum delays, "wait 3 seconds" buttons, random button positions | No: synthetic input through the browser or the OS yields trusted events or can wait; checks only stop in-document scripts [V url MDN for the isTrusted scope] |
+
+Honest residual (to be written in the docs of the feature): a local agent with desktop control or with CDP on a browser that has the extension loaded can click Sign. The passphrase typed by the human is the only gate it cannot pass without the secret, and it applies only at unlock (or each signature in "Ask every time"). Not an extra: signing in the extension while the key is unlocked is as exposed to such an agent as the page is today.
+
+## 14. The same idea for the app-core sudo-mode PIN (user question 2026-12-06)
+
+Facts [V code/doc, in `C:/Workspace_Tooling/app-core`, read only]:
+
+- A route declared `{ effect: 'sensitive' }` answers only with `Authorization: Bearer <access token>` [V `server/src/auth/guard.ts`, `app-core-cli/docs/pin.md`]. `GET /admin-key` of this module is one (`index.ts:533`).
+- The PIN (4 to 12 characters) is stored as a scrypt hash in `<config dir>/auth.json`. `POST /api/auth/pin` with the PIN returns `{ accessToken, expiresInSeconds }` and sets the refresh cookie [V `routes.ts:67-68`, `pin.md`].
+- Access token: JWT HS256, 10 minutes, kept by the shell in `localStorage` key `app-core.access-token`: "Readable by the scripts of the page" (the source says so itself) [V `frontend-shell/src/auth/accessToken.ts`, `pin.md`].
+- Refresh token: random, cookie `app-core-refresh`, `HttpOnly; SameSite=Strict; Path=/api/auth`, 7 days sliding, no absolute cap, no `Secure` [V `routes.ts:23`, `pin.md`]. `POST /api/auth/refresh` mints a new access token from the cookie alone [V `routes.ts:164`].
+- Signing secret of the access tokens: `<config dir>/auth-secret` (32 random bytes); files not protected by modes on Windows [V `pin.md` "Files", "Limits"]. A same-user process that reads `auth-secret` can sign an access token itself [inference from "access = JWT HS256 signed with auth-secret"; not tried]. The doc lists the PIN guess offline from `auth.json` (4 digits "in minutes") [V `pin.md`].
+- The guard stops a bare `curl` only: it accepts an own `Origin` (the port is not compared) or `Sec-Fetch-Site: same-origin`; "a script can forge both headers" [V `requestGuard.ts`]. `pin.md` also states that module code in the shell page can reach the PIN session through `appFetcher`/`elevate`.
+
+What an extension could do, and does not fix:
+
+| Idea | Fact / assessment |
+|---|---|
+| Extension holds the access token and the page never sees it | The shell stores it in localStorage today: the shell would have to stop doing that (app-core change). The page could also call `POST /api/auth/refresh`: `HttpOnly` hides the cookie from reading, not from use, so a page script keeps minting 10-minute tokens for 7 days sliding without the PIN [V code, inference on the consequence]. HttpOnly gives no protection against an agent in the page |
+| Extension types the PIN in its own window and calls `/api/auth/pin` | Needs `host_permissions` for the server origin (service-worker fetches to other hosts need them [V url network-requests]); the server's `Set-Cookie` would still land in the browser's cookie jar for that host (cookies are not isolated per port: [UNVERIFIED here]), so the page could refresh. A response-header rewrite (`declarativeNetRequest` `modifyHeaders` on `responseHeaders`, `remove` is a generic operation [V url]; removing `set-cookie` itself: [UNVERIFIED]) or a new server mode "no cookie, token to extension only" would be needed |
+| Extension injects `Authorization` on sensitive module routes only | `declarativeNetRequest` `modifyHeaders` can `set` a request header, with host permissions (`declarativeNetRequestWithHostAccess`), session rules are in memory and cleared at browser shutdown or extension update, limit 5000, Chrome 120+; whether the page can observe the injected header is not stated [V url declarativeNetRequest]. Sensitive routes would be called by the page with no token and be given one on the wire. Page JS cannot read the injected value (probable, UNVERIFIED), but page JS could still make the request itself: injection is per request, not per human act, so any page script then performs sensitive calls while the session lives. Not a gate |
+| Per-call approval by the human in the extension | Possible only per request: the injection would wait for a click, a different feature (confirm every sensitive call), with the same click-forgery residual as section 13 |
+
+What app-core would need (described, NOT edited; owner: app-core-owner):
+
+1. The shell stops storing the access token in `localStorage` and stops calling `/api/auth/*` from page scripts, or exposes an `elevate` hook the extension can answer.
+2. A server route or mode that issues the access token without the refresh cookie (or that rejects `refresh` unless a header only the extension can add is present), plus an origin allow-list for `chrome-extension://<id>` in `requestGuard.ts` (today the guard compares hostnames of `Origin`, a `chrome-extension` origin has none of the loopback hosts [inference from `isOwnOrigin`]).
+3. A decision on the PIN's goal: the PIN is a gate for HTTP callers, not a cryptographic secret ("Only routes declared `sensitive` are protected"); every module of the shell shares the session (`pin.md` Limits). Moving it out of the page protects it only from page scripts and agents in the page, not from a same-user process reading `auth-secret`.
+
+Compared with the admin passphrase: the passphrase decrypts a key (offline-guess protected by 600k PBKDF2 iterations, `MIN_ITERATIONS`) and the extension becomes the only place that holds the unlocked key, a real boundary. The PIN session is a bearer token whose value is also reachable by the cookie refresh and by `auth-secret`, so an extension adds a boundary only if app-core also removes the page-reachable refresh path. Not decided here; section 15, Q11 to Q13.
+
+## 15. Open questions (security posture / irreversible, NOT decided)
+
+1. Per signature vs per unlock window: how many signatures may follow one click, and is "Ask every time" with the passphrase required for widening domains (`policy/v1`, `registration/v1`, `document/v2` carrying them) while read-only (`requests-list/v1`) rides the window? Weakening later is silent for the user; strengthening is a UX regression.
+2. Distribution: developer-mode unpacked folder (same-user editable, Chrome shows developer-mode warnings [UNVERIFIED]) vs a packed/store/enterprise-policy install. Irreversible in effect: the stable extension id and the origin allow-list ship with it, and a leaked `key` private part lets a rogue extension take the id.
+3. Key file location: page supplies the encrypted file per request, or the extension stores a copy in `storage.local` (pins the key, adds an on-disk artifact, encryption unknown). Whether the first import is TOFU with a human key-id check.
+4. Pair secrets and approval/distribution: derive inside the extension and return the secret to the page (page sees every pair secret: allowed today, T-36 consequence), or move `buildApproval`/`buildDistribution` whole into the extension (bigger signer surface, summary of N distributions).
+5. Allowed origins: exact dev port patterns (`http://localhost:5173/*`) vs `http://localhost/*` (any local web server could message the extension; dev servers use free ports per CLAUDE.md `--port`). The packaged host origin is not known to this doc [UNVERIFIED]; any module of that origin can message.
+6. Timer pulls (requests-list every 15 s, T-39) need a click-free read-only grant: is it acceptable that a window of one domain signs without a click, given it reveals each peer's request log to anyone who obtains those signatures? (They are signed for a named peer and valid 30 s; the answer comes back to the extension caller.)
+7. Keeping the key in an offscreen document: acceptable if Chrome may close it at will [UNVERIFIED]; otherwise what is the fallback (re-prompt the passphrase, never a silent persistent key)?
+8. Does an agent-driven browser in this environment run on a profile with the extension loaded? If yes, the click gives no protection against it and Section 4.4's levels must be re-ranked.
+9. Test/dev builds: keep an in-page signer behind an explicit dev flag, or require the real extension even in the dev server (cost to every jsdom test and to `check:layout`)?
+10. Scope of the guarantee in the docs: stating P-5 as "agents cannot sign" would be false (T-111); the wording must say "an agent without browser input and without the passphrase".
+11. Install channel: unpacked folder only, an unlisted/private/public Web Store item (outward-facing publication on a developer account; needs the user's explicit approval; irreversible in effect: the id and the listing exist), or an enterprise force-install policy (managed-device facts unverified).
+12. Is "no automatic signing" a rule for ALL domains (requests-list read-only pulls included, which removes the 15 s timer pull and the auto-sign of InlineAllow/ConfirmSignModal), or only for widening domains? Either way a batch signature of N documents with one summary needs a decision.
+13. App-core PIN: does the user want the PIN session moved into the extension at all, given the page-reachable `refresh` route and `auth-secret` on disk (section 14)? It needs an app-core owner decision and an app-core change; machine can only ask.
+14. Should the extension refuse to run when it detects it is driven (impossible to detect reliably, section 13), or should `machine` document that its guarantee excludes any agent with CDP or desktop control on that browser profile?
+15. WebAuthn user verification as a required factor for widening signatures: in or out of this design (availability, PRF, changes the key file format, hard rule 4 unchanged)?
+16. Recovery when the extension is lost, reset or the browser profile is wiped while the hint says paired: a local CLI reset (`machine admin signer-reset`, terminal only, clears the hint; an agent of the same user can run it, which reopens the page route, but the page route still needs the passphrase), or only reinstalling and re-pairing (no reset, lockout risk like T-24)?
+17. Should the key file ALSO need an extension-held secret (real enforcement of "sign only with the extension")? It breaks the CLI path on that machine and the copy of the key on every machine (P-6), and is hard to reverse once the key file is rewrapped.
+18. Can the page lengthen the unlock window or change `Keep unlocked for` by message (as the chip does today), or must lengthening need a click in the extension (an agent could otherwise ask for 1 h)? Is the `signOnlyWithExtension` switch-off protected by the passphrase as well as a click?
+19. Where the hint of the paired state lives (backend module state plus localStorage as proposed, or only the extension): a page-side hint can be wiped by an agent, an extension-only state cannot be read when the extension is gone.

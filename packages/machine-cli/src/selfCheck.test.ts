@@ -154,6 +154,36 @@ describe('machine cli self-check', () => {
     });
   });
 
+  describe('a platform package nested inside the main package', () => {
+    const nestedScope = (d: SelfCheckDeps) => join(d.packageRoot, 'node_modules', '@wadeck-app');
+    const nested = (d: SelfCheckDeps, name: string) => mkdirSync(join(nestedScope(d), name), { recursive: true });
+
+    it('is found too: a warning naming the nested folder and the npm uninstall -g command, the self-check still passes', async () => {
+      const d = deps();
+      nested(d, 'machine-cli-linux-x64');
+      const r = await runSelfCheck(d);
+      expect(r.ok).toBe(true);
+      const c = r.checks.find((x) => x.warn === true);
+      expect(c?.detail).toContain(join(nestedScope(d), 'machine-cli-linux-x64'));
+      expect(c?.detail).toContain('npm uninstall -g @wadeck-app/machine-cli-linux-x64');
+    });
+
+    it('an unreadable nested folder is reported with its path and cause, never silent', async () => {
+      const d = deps({
+        stat: (p: string) => {
+          if (p.includes('node_modules')) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+          throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+        },
+      });
+      const r = await runSelfCheck(d);
+      expect(r.ok).toBe(true);
+      const detail = r.checks.filter((x) => x.warn === true).map((x) => x.detail ?? '').join('\n');
+      expect(detail).toContain(nestedScope(d));
+      expect(detail).toMatch(/EACCES.*permission/);
+      expect(detail).toMatch(/Fix:/);
+    });
+  });
+
   it('reports the running daemon version as information and never fails on it (it still runs the old version before post-update)', async () => {
     const r = await runSelfCheck(deps({ daemonVersion: async () => '2026.11.14-590-aaaaaaaa' }));
     expect(r.ok).toBe(true);

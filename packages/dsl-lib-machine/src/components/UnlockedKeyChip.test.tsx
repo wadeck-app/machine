@@ -245,8 +245,8 @@ describe('the menu items give feedback on hover and keyboard focus', () => {
     const items = within(screen.getByRole('menu')).getAllByRole('menuitem').filter((i) => !(i as HTMLButtonElement).disabled);
     expect(items).toHaveLength(8);
     for (const i of items.slice(0, -1)) {
-      expect(i.className).toContain('hover:bg-surface-subtle');
-      expect(i.className).toContain('focus:bg-surface-subtle');
+      expect(i.className).toContain('hover:bg-muted-bg');
+      expect(i.className).toContain('focus:bg-muted-bg');
     }
     expect(items[items.length - 1]!.className).toContain('hover:bg-danger/10');
     expect(items[items.length - 1]!.className).toContain('focus:bg-danger/10');

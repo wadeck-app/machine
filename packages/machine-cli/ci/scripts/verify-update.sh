@@ -72,6 +72,15 @@ run_machine cli rollback || fail "machine cli rollback exited with status $?"
 ACTUAL="$(installed_version)"
 assert_equals "installed version after the rollback" "$PREVIOUS" "$ACTUAL"
 
+# A rollback blocks the version it left (shared-cli blocked-versions.json, on purpose: the same version is not re-installed by accident). An updater that has
+# the blocklist refuses the next update to $VERSION; this step is a deliberate re-install, so the block is lifted explicitly and said.
+if [ -f "$MACHINE_CONFIG_DIR/blocked-versions.json" ]; then
+  echo "info: the rollback blocked $VERSION (blocked-versions.json); lifting the block for the deliberate second update"
+  rm -f "$MACHINE_CONFIG_DIR/blocked-versions.json"
+else
+  echo "info: no blocked-versions.json after the rollback (the installed updater predates the blocklist)"
+fi
+
 step "(e4) machine cli update installs $VERSION again"
 update_to "$VERSION"
 run_machine cli self-check || fail "machine cli self-check exited with status $?"
