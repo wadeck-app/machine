@@ -4,7 +4,7 @@
 // --check is OFFLINE: it validates a manifest and prints a summary (no connection, no daemon, no key, no configuration directory needed, nothing written).
 // Without it the command SENDS the set to the target (frames allow-set-request / allow-set-ack / allow-set-withdraw), prints what the target answered, and
 // names the next step. A set grants NOTHING: only an admin-signed allow list adds an entry. The admin side of sets (`machine requests` block,
-// `machine admin allow-set`, the page) is NOT built: the output says so every time, it never implies that someone can already allow the set in one step.
+// `machine admin allow-set`) exists since slice 2; the Requests page card is NOT built, and the output says so (it never implies a page can sign a set).
 
 import { readFileSync, statSync } from 'node:fs';
 import {
@@ -38,13 +38,13 @@ import { describeAddress } from './peerAddresses.js';
 import { readProcessStdin } from './stdinSource.js';
 import { connectWithWake } from './wakeConnect.js';
 
-/** `--wait` ends (the poll is every 5 s, a progress line every 30 s, on stderr). 0 is only for every entry allowed. 5 is reserved for a Deny of a set (not built). */
-export const BATCH_EXIT = { partial: 4, expired: 6, withdrawn: 7, waiting: 8 } as const;
+/** `--wait` ends (the poll is every 5 s, a progress line every 30 s, on stderr). 0 is only for every entry allowed. 5: the owner denied the set. 4: the owner decided and some entries are not allowed, or time is up with some allowed. */
+export const BATCH_EXIT = { partial: 4, denied: 5, expired: 6, withdrawn: 7, waiting: 8 } as const;
 export const BATCH_POLL_MS = 5000;
 export const BATCH_PROGRESS_MS = 30_000;
 
-/** Said by every output that leaves a set waiting: the admin side of sets does not exist, so nobody can allow a set in one step. */
-export const ADMIN_VIEW_MISSING = 'the admin view of sets is not available yet: `machine requests <machine>` does not list sets, `machine admin allow-set` does not exist and the Requests page shows nothing about them';
+/** Said by every output that leaves a set waiting: where the owner decides it, and what does not exist yet. */
+export const ADMIN_VIEW = 'the owner decides it on the admin machine: `machine requests <machine>` lists the set and `machine admin allow-set <machine> <set-id> --entries <numbers> | --all-entries | --deny` signs the chosen entries in ONE policy or refuses the set (the Requests page does not show sets yet)';
 
 type ManifestText = { ok: true; text: string } | { ok: false; kind: 'usage' | 'invalid'; message: string; errors?: ManifestError[] };
 
@@ -98,9 +98,15 @@ export function waitEnd(ack: Pick<AllowSetAck, 'state' | 'entries'>, timeUp: boo
   if (ack.state === 'granted' || ack.entries.every((e) => e.state === 'allowed')) return EXIT.ok;
   if (ack.state === 'withdrawn') return BATCH_EXIT.withdrawn;
   if (ack.state === 'expired') return BATCH_EXIT.expired;
+  if (ack.state === 'denied') return BATCH_EXIT.denied;
+  // The owner decided every entry (allowed or declined) and some are not allowed: nothing more will come, so the wait ends now.
+  if (!ack.entries.some((e) => UNDECIDED.includes(e.state)) && ack.entries.some((e) => e.state === 'allowed')) return BATCH_EXIT.partial;
   if (!timeUp) return undefined;
   return ack.entries.some((e) => e.state === 'allowed') ? BATCH_EXIT.partial : BATCH_EXIT.waiting;
 }
+
+/** The entry states that still wait for the owner. */
+const UNDECIDED: readonly string[] = ['waiting', 'renew-needed', 'different'];
 
 const SET_ID = /^[0-9a-f][0-9a-f-]{7,35}$/;
 const stamp = (epoch: number): string => `${new Date(epoch * 1000).toISOString().slice(0, 16).replace('T', ' ')}Z`;
@@ -122,12 +128,17 @@ function rowsOf(ack: AllowSetAck, manifest: Manifest | undefined): Row[] {
 }
 
 /** Everything a person needs to read next, in one place: also the sentence about the admin side that does not exist yet. */
-function nextStep(machine: string, ack: AllowSetAck, shell: Shell | undefined): string {
+function nextStep(machine: string, ack: AllowSetAck): string {
   if (ack.state === 'granted') return 'every command is allowed: nothing more to do';
+  if (ack.state === 'denied') return `the owner of ${machine} denied the set${ack.reason === undefined ? ' (no reason given)' : `: ${printable(ack.reason, 200)}`}; nothing was allowed by it. Change what you ask, then send the manifest again`;
   if (ack.state === 'withdrawn') return `the set was withdrawn: nothing is asked of the owner of ${machine} any more; send the manifest again to ask again`;
   if (ack.state === 'expired') return `the set expired on ${machine} without a decision: send the manifest again (\`machine batch-allow ${machine} --manifest <file|-> [--ttl <10m..7d>]\`)`;
-  const waiting = ack.entries.filter((e) => e.state === 'waiting').length;
-  return `ask the owner of ${machine} to allow the ${waiting} waiting ${waiting === 1 ? 'command' : 'commands'}. ${ADMIN_VIEW_MISSING.replace('<machine>', machine)}. Today the owner allows them one by one on the admin machine: \`machine admin allow ${machine} --shell ${shell ?? '<shell>'} -- "<text>"\` with the shell and the text listed above for each waiting entry. A set grants nothing by itself`;
+  const waiting = ack.entries.filter((e) => UNDECIDED.includes(e.state)).length;
+  if (waiting === 0) {
+    const declined = ack.entries.filter((e) => e.state === 'declined').length;
+    return `the owner of ${machine} decided: ${ack.entries.filter((e) => e.state === 'allowed').length} allowed, ${declined} declined${ack.entries.some((e) => e.state === 'refused') ? ', some can never be allowed (see the notes)' : ''}. Nothing more will change; send the manifest again to ask for the declined ones`;
+  }
+  return `ask the owner of ${machine} to decide the ${waiting} waiting ${waiting === 1 ? 'command' : 'commands'}: ${ADMIN_VIEW.replace(/<machine>/g, machine)}. A set grants nothing by itself`;
 }
 
 export async function runBatchAllow(ctx: CommandContext): Promise<number> {
@@ -219,7 +230,7 @@ async function runCheck(ctx: CommandContext, machine: string): Promise<number> {
       formatManifestSummary(summary).trimEnd(),
       `shell for the entries without one: ${chosen.shell} (${shellWhy})`,
       `checked offline: ${machine} was not resolved or contacted, nothing was sent, no key was read`,
-      `to send this set to ${machine}, remove --check (the owner still allows the commands; ${ADMIN_VIEW_MISSING.replace('<machine>', machine)})`,
+      `to send this set to ${machine}, remove --check (the owner still decides: ${ADMIN_VIEW.replace(/<machine>/g, machine)})`,
       '',
     ].join('\n'),
   );
@@ -326,7 +337,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
       const end = waitEnd(ack, timeUp);
       if (end !== undefined) {
         code = end;
-        outcome = end === EXIT.ok ? 'granted' : end === BATCH_EXIT.partial ? 'partial' : end === BATCH_EXIT.withdrawn ? 'withdrawn' : end === BATCH_EXIT.expired ? 'expired' : 'waiting';
+        outcome = end === EXIT.ok ? 'granted' : end === BATCH_EXIT.partial ? 'partial' : end === BATCH_EXIT.denied ? 'denied' : end === BATCH_EXIT.withdrawn ? 'withdrawn' : end === BATCH_EXIT.expired ? 'expired' : 'waiting';
         break;
       }
       if (nowMs() - lastProgress >= BATCH_PROGRESS_MS) {
@@ -341,8 +352,8 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     }
   }
   const rows = rowsOf(ack, manifest);
-  const step = nextStep(peer.name, ack, rows.find((r) => r.state === 'waiting')?.shell);
-  const setLine = ack.setId === undefined ? 'no set was stored: every command was already allowed' : `set ${ack.setId}   digest ${shortDigest(ack.digest)}   state ${ack.state}${ack.expiresAt !== undefined ? `   until ${stamp(ack.expiresAt)}` : ''}`;
+  const step = nextStep(peer.name, ack);
+  const setLine = ack.setId === undefined ? 'no set was stored: every command was already allowed' : `set ${ack.setId}   digest ${shortDigest(ack.digest)}   state ${ack.state}${ack.reason === undefined ? '' : ` (${printable(ack.reason, 200)})`}${ack.expiresAt !== undefined ? `   until ${stamp(ack.expiresAt)}` : ''}`;
   if (json) {
     io.stdout(
       `${JSON.stringify(
@@ -351,10 +362,10 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
           ok: true,
           machine: peer.name,
           ...(shell === undefined ? {} : { shell }),
-          set: { ...(ack.setId === undefined ? {} : { id: ack.setId }), digest: ack.digest, digestShort: shortDigest(ack.digest), state: ack.state, created: ack.created, ...(ack.expiresAt === undefined ? {} : { expiresAt: ack.expiresAt }), name: ack.name },
+          set: { ...(ack.setId === undefined ? {} : { id: ack.setId }), digest: ack.digest, digestShort: shortDigest(ack.digest), state: ack.state, created: ack.created, ...(ack.expiresAt === undefined ? {} : { expiresAt: ack.expiresAt }), name: ack.name, ...(ack.reason === undefined ? {} : { reason: printable(ack.reason, 200) }) },
           entries: rows,
           nextStep: step,
-          adminView: { available: false, note: ADMIN_VIEW_MISSING.replace('<machine>', peer.name) },
+          adminView: { available: true, cli: true, page: false, note: ADMIN_VIEW.replace(/<machine>/g, peer.name) },
           ...(outcome === undefined ? {} : { wait: { outcome, exitCode: code } }),
         },
         null,
@@ -377,7 +388,11 @@ function waitMessage(outcome: string, machine: string, ack: AllowSetAck): string
   const done = ack.entries.filter((e) => e.state === 'allowed').length;
   switch (outcome) {
     case 'partial':
-      return `the wait is over and the set is only partly allowed: ${done} of ${ack.entries.length} commands are allowed on ${machine}, the others still wait for its owner (exit ${BATCH_EXIT.partial}); read the state again with \`machine batch-allow ${machine} --manifest <file|-> --status\``;
+      return ack.entries.some((e) => UNDECIDED.includes(e.state))
+        ? `the wait is over and the set is only partly allowed: ${done} of ${ack.entries.length} commands are allowed on ${machine}, the others still wait for its owner (exit ${BATCH_EXIT.partial}); read the state again with \`machine batch-allow ${machine} --manifest <file|-> --status\``
+        : `the owner of ${machine} decided and the set is only partly allowed: ${done} of ${ack.entries.length} commands are allowed, the others were declined or can never be allowed (exit ${BATCH_EXIT.partial}); the states and notes are above`;
+    case 'denied':
+      return `the owner of ${machine} denied the set (exit ${BATCH_EXIT.denied})${ack.reason === undefined ? ' without a reason' : `: ${printable(ack.reason, 200)}`}; nothing was allowed by it: change what you ask, then send the manifest again`;
     case 'withdrawn':
       return `the set was withdrawn while waiting (exit ${BATCH_EXIT.withdrawn}): ask again by sending the manifest`;
     case 'expired':
@@ -405,7 +420,7 @@ function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw
     lines.push(`  ${r.index}. ${what}${r.state}${r.note === undefined ? '' : ` (${r.note})`}`);
   }
   lines.push(`next: ${i.step}`);
-  if (ack.setId !== undefined && ack.state !== 'withdrawn' && ack.state !== 'expired' && ack.state !== 'granted') {
+  if (ack.setId !== undefined && ack.state !== 'withdrawn' && ack.state !== 'expired' && ack.state !== 'granted' && ack.state !== 'denied') {
     lines.push(`read it again: machine batch-allow ${machine} --manifest ${i.manifestLabel ?? '<file|->'} --status    withdraw it: machine batch-allow ${machine} --withdraw ${ack.setId}`);
   }
   lines.push('a set grants nothing and runs nothing: only an admin-signed allow list adds an entry');

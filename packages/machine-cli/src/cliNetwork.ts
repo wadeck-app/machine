@@ -8,6 +8,7 @@ import { adminKeyFile, assertCanInitAdminKey, pinAdminKey, signPolicyFile } from
 import { createSteps, trackedSay, type Steps } from './steps.js';
 import { createAdminKey, runJoinCommand } from './cliJoin.js';
 import { recordSignedPolicy, runAllow } from './adminAllow.js';
+import { runAllowSet } from './adminAllowSet.js';
 import { enableAfterJoin } from './cliStartup.js';
 import { adminLogin, runApprove } from './adminApprove.js';
 import { adminLoginByConsole, AdminLoginInputError, adminLoginName } from './adminDeviceLogin.js';
@@ -277,6 +278,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         throw e;
       }
     }
+    if (sub === 'allow-set') return await runAllowSet(ctx, prompt, askLine);
     if (sub === 'block') {
       const usage = 'usage: machine admin block <machine> [--shell cmd|ps|bash|sh] [--reason <text>] [--out <file>] -- <command...> | machine admin block <machine> --remove [--shell <shell>] (-- <command...> | --index <n>)';
       if (first === undefined) return fail(usage, EXIT.usage);

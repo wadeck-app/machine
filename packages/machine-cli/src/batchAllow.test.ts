@@ -212,7 +212,9 @@ describe('machine batch-allow in the help and the parity guard', () => {
     expect(out).toMatch(/batch-allow <machine> --manifest <file\|-> \[--check \| --status\].*\[--json\]/);
     expect(out).toContain('batch-allow <machine> --withdraw <set-id>');
     expect(out).toContain('OFFLINE');
-    expect(out).toContain('NOT BUILT: the admin side of sets');
+    expect(out).toContain('machine admin allow-set');
+    expect(out).toContain('NOT BUILT: the Requests page card of a set');
+    expect(out).toContain('5 denied by the owner');
     expect(out).toContain('Exit 0 valid, 1 invalid');
   });
 

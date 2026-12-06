@@ -61,6 +61,8 @@ Getting started (one command per machine; the name of a machine is the computer 
   allow a command on a machine (admin machine):
     machine admin allow <machine> -- <command>      (--list shows what is allowed, --remove withdraws it; a typed template such as
                                                     "orch logs <job:name> --tail <n:int(1,500)>" allows values of a type, --times/--for/--until limit it)
+    machine requests <machine>                      also lists the SETS of commands callers asked for (machine batch-allow), one block per set
+    machine admin allow-set <machine> <set-id> --entries 1,3 | --all-entries | --deny   sign the entries you pick in ONE policy, or refuse the whole set
     machine allowed <machine>                       what is allowed there per the policy signed here, and what is blocked (read-only)
     machine admin block <machine> -- <command>      refuse a command at once whatever the allow lists say, never held (--reason <text> tells the caller why, --remove
                                                     withdraws it and WIDENS what runs; a typed template blocks the values of a type)
@@ -159,17 +161,18 @@ Commands:
                                      {"v":1,"valid":true,"summary":...} or {"v":1,"valid":false,"errors":[...]}), 2 usage. Entries without a shell use --shell, else the platform (printed).
                                      WITHOUT --check the set is SENT to <machine>: the caller key signs ONE allow-set-request frame, the target stores the set (allow-sets.json, kept
                                      across a restart), tells its notice recipients once, and answers the state of every entry: waiting, allowed (an entry of its signed list covers
-                                     it today), refused (it can never be allowed, or it is blocked), withdrawn, expired. The same manifest from the same caller is the SAME set
+                                     it today), renew-needed (its entry expired or ran out), different (the same command is allowed for another shell), declined (the owner declined it), refused (it can never be allowed,
+                                     or it is blocked), withdrawn, expired. The set itself is open, partial, granted, denied (the owner refused it: the reason is printed), withdrawn or expired. The same manifest from the same caller is the SAME set
                                      (idempotent; the digest is shown as 12 hex). The shell of an entry without one is --shell, else the default of that machine (\`machine peer connect
                                      <m> --shell\`), never guessed. --ttl is how long the target keeps the set (default 24h). --why is your reason for the owner (printable ASCII, 200).
                                      --status sends the same question and creates nothing. --withdraw <set-id> (or its first 8 characters) withdraws YOUR set: restricting, no signature
                                      of an admin; another machine's set answers like an unknown one. --wait polls --status every 5 s (progress on stderr every 30 s) and exits 0 only
-                                     when every entry is allowed; 4 partly allowed, 6 expired, 7 withdrawn, 8 nothing allowed when the wait is over. Without --wait: exit 0 = the target
+                                     when every entry is allowed; 4 partly allowed (at once when the owner decided every entry), 5 denied by the owner, 6 expired, 7 withdrawn, 8 nothing allowed when the wait is over. Without --wait: exit 0 = the target
                                      answered (it does NOT mean allowed), 1 the target refused (cause and fix printed), 2 usage, 3 unknown machine, 255 unreachable or a target that is too
                                      old (\`machine cli update\` there: allow sets are never degraded to single requests). --json: one document.
-                                     NOT BUILT: the admin side of sets. \`machine requests <machine>\` does not list sets, \`machine admin allow-set\` does not exist, the Requests page shows
-                                     no card, there is no Deny of a set, and typed phase 2 values (path, host, ref) do not exist. The owner allows the commands one by one with
-                                     \`machine admin allow <machine> -- "<text>"\`; the state of the set follows the policy (allowed) when they do.
+                                     The owner decides on the admin machine: \`machine requests <machine>\` lists the sets, \`machine admin allow-set\` signs or refuses one.
+                                     NOT BUILT: the Requests page card of a set, the recipient side of the summary notice (an older recipient answers unknown-message), the per-entry
+                                     state already-allowed (an entry already in force reads allowed) and typed phase 2 values (path, host, ref).
   run-defaults [--on-refusal wait|fail] [--wait <10s..60m>] [--reset] [--json]
                                      shows what \`machine run\` does when the target does not allow the command yet, with where each
                                      value comes from (flag, setting, built-in), and changes the machine setting
@@ -577,7 +580,12 @@ function parse(argv: string[]): Parsed {
     else if (a === '--reset') out.reset = true;
     else if (a === '--per-peer') out.perPeer = valueOf('--per-peer');
     else if (a === '--per-machine') out.perMachine = valueOf('--per-machine');
-    else if (a === '--deny') out.deny = valueOf('--deny');
+    else if (a === '--deny') {
+      // `machine admin allow-set <machine> <set-id> --deny` is a flag; `machine requests --deny <id>` takes the id of a held request.
+      if (out.positional[0] === 'admin' && out.positional[1] === 'allow-set') out.denySet = true;
+      else out.deny = valueOf('--deny');
+    } else if (a === '--entries') out.entries = valueOf('--entries');
+    else if (a === '--all-entries') out.allEntries = true;
     else if (a === '--reason') out.reason = valueOf('--reason');
     else if (a === '--timeout') out.timeout = valueOf('--timeout');
     else if (a === '--minutes') out.minutes = valueOf('--minutes');
@@ -744,12 +752,16 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     return fail(installProblem, EXIT.usage);
   }
   const adminAllow = command === 'admin' && rest[0] === 'allow';
+  const adminAllowSet = command === 'admin' && rest[0] === 'allow-set';
+  if ((args.entries !== undefined || args.allEntries === true || args.denySet === true) && !adminAllowSet) {
+    return fail('--entries, --all-entries and --deny (of a set) only apply to `machine admin allow-set <machine> <set-id>` (`machine requests <machine>` lists the sets and their entries; `machine requests --deny <id>` takes the id of a held request)', EXIT.usage);
+  }
   const lifetimeFlags: Array<[string, string | undefined]> = [['--times', args.times], ['--for', args.for], ['--until', args.until]];
   const lifetimeFlag = lifetimeFlags.find(([, v]) => v !== undefined);
   // `machine run` also takes --times and --for (and --why): what the CALLER asks of the owner of a held request (the owner decides, decision 96). --until is not a request.
   const runAsk = command === 'run' && args.until === undefined;
-  if (lifetimeFlag !== undefined && !adminAllow && !policyAllow && !runAsk) {
-    return fail(`${lifetimeFlag[0]} only applies to \`machine admin allow\` and \`machine policy allow\` (the lifetime of an allowed entry: permanent by default, --times N, --for <duration> or --until <date>) and to \`machine run\` (what you ask its owner for: --times, --for, --why; the owner decides)`, EXIT.usage);
+  if (lifetimeFlag !== undefined && !adminAllow && !adminAllowSet && !policyAllow && !runAsk) {
+    return fail(`${lifetimeFlag[0]} only applies to \`machine admin allow\`, \`machine admin allow-set\` and \`machine policy allow\` (the lifetime of an allowed entry: permanent by default, --times N, --for <duration> or --until <date>) and to \`machine run\` (what you ask its owner for: --times, --for, --why; the owner decides)`, EXIT.usage);
   }
   const allowCommand = adminAllow || policyAllow;
   if (args.stdin !== undefined && command !== 'run' && !allowCommand) {
@@ -838,7 +850,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   if (args.deny !== undefined && rest.length > 1) {
     return fail('--deny takes one machine at most: `machine requests <machine> --deny <id> [--reason <text>]` (the machine that holds the request)', EXIT.usage);
   }
-  if (args.reason !== undefined && args.deny === undefined && !blockCommand) {
+  if (args.reason !== undefined && args.deny === undefined && !blockCommand && !adminAllowSet) {
     return fail('--reason only applies to `machine requests --deny <id>` (the text the agent reads in the refusal) and to `machine admin block` / `machine policy block` (why the command is blocked: the caller reads it)', EXIT.usage);
   }
   if (args.wake && args.noWake) return fail('--wake and --no-wake cannot be combined: --wake forces the wake of a peer that cannot be reached, --no-wake forbids it', EXIT.usage);
@@ -901,7 +913,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       return fail(`--prompt-timeout must be a whole number of seconds from 1 to ${MAX_PROMPT_TIMEOUT_SECONDS}, got "${args.promptTimeout}"`, EXIT.usage);
     }
     // Refused rather than silently ignored: a command that never prompts has nothing to limit.
-    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'approve', 'revoke', 'alias', 'sign-policy', 'distribute', 'notify-to', 'register', 'login', 'forget-relay-record', 'block'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'block' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
+    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'allow-set', 'approve', 'revoke', 'alias', 'sign-policy', 'distribute', 'notify-to', 'register', 'login', 'forget-relay-record', 'block'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'block' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
     if (!prompts) return fail('--prompt-timeout only applies to the commands that ask a question: join, setup, admin init, admin approve, admin allow, admin revoke, admin rename, admin alias, admin sign-policy, admin distribute, admin register, admin login, admin forget-relay-record, admin block, policy allow, policy block, policy delegate, policy local enable, requests <machine>', EXIT.usage);
   }
 

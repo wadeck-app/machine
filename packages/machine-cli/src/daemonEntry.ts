@@ -237,7 +237,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         notices: makeNoticeStoreDeps(configDir),
         notifier,
         // The sets of commands that callers ask for (allow-set-request.md): kept in allow-sets.json, they grant nothing.
-        ...(options.allowSets === false ? {} : { allowSets: { store: makeAllowSetStore(configDir) } }),
+        ...(options.allowSets === false ? {} : { allowSets: { store: makeAllowSetStore(configDir), recipients: makeNoticeRecipients(configDir) } }),
         // A machine of the notice-recipients list may refuse a held request (decision 85).
         remoteDeny: { recipients: makeNoticeRecipients(configDir) },
         documents: { apply: applyDocument },

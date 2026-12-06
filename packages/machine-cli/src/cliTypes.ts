@@ -189,6 +189,12 @@ export interface Parsed {
   perMachine?: string;
   /** `machine requests --deny <id> [--reason <text>]`: refuse a request that a peer holds. */
   deny?: string;
+  /** `machine admin allow-set <machine> <set-id> --entries <numbers or ids>` (allow-set-request.md, slice 2): the entries to sign. */
+  entries?: string;
+  /** `machine admin allow-set ... --all-entries`: every entry of the set that can be signed. */
+  allEntries?: boolean;
+  /** `machine admin allow-set ... --deny`: refuse the whole set (a flag here; `--deny <id>` of `machine requests` takes the id of a held request). */
+  denySet?: boolean;
   reason?: string;
   /** `--verbose` (join, setup, admin approve): also shows the candidacy code, which is internal by default (decision 55). */
   verbose: boolean;

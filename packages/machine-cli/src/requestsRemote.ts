@@ -1,4 +1,4 @@
-import { newRequestsList, parseRequestsListAnswer, printable, signRequestsList, type RequestsListAnswer, type SignedRequestsList } from '@wadeck-app/machine-core';
+import { newRequestsList, parseRequestsListAnswer, printable, signRequestsList, type ReadRequestsListAnswer, type SignedRequestsList } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
 
 // Client side of the `requests-list` frame pair (machine-core requestsList.ts, decision 74): the admin machine asks a peer for the
@@ -21,7 +21,7 @@ export interface ListRequestsInput {
 }
 
 /** `warnings`: problems of this machine's own bookkeeping that do not change the answer (shown, never fatal). */
-export type ListRequestsResult = { ok: true; answer: RequestsListAnswer; warnings?: string[] } | { ok: false; reason: string; message: string };
+export type ListRequestsResult = { ok: true; answer: ReadRequestsListAnswer; warnings?: string[] } | { ok: false; reason: string; message: string };
 
 /** Signs a request with the admin key (CLI path) and sends it. */
 export async function listRequestsOnPeer(session: PeerSession, input: ListRequestsInput): Promise<ListRequestsResult> {

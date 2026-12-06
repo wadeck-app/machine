@@ -349,7 +349,7 @@ describe('decideAllowSetRequest: the store logic', () => {
     const typed = policyOf([{ shell: 'sh', template: 'flow show <flowId:name> --json' }, { shell: 'bash', command: 'flow status' }]);
     const r = submit(empty(), { ctx: ctxOf(typed) });
     if (r.kind !== 'ack') throw new Error('expected ack');
-    expect(r.ack.entries.map((e) => e.state)).toEqual(['waiting', 'allowed']);
+    expect(r.ack.entries.map((e) => e.state)).toEqual(['different', 'allowed']);
   });
 
   it('uses the list that applies to the caller: its own list replaces the defaults', () => {
@@ -359,14 +359,14 @@ describe('decideAllowSetRequest: the store logic', () => {
     expect(r.ack.entries.map((e) => e.state)).toEqual(['waiting', 'waiting']);
   });
 
-  it('an entry that exists but expired or ran out is waiting, with the note that the admin renews it', () => {
+  it('an entry that exists but expired or ran out is renew-needed (slice 2), with the note that the admin renews it', () => {
     const expired = policyOf([{ shell: 'sh', command: 'flow status', limits: { expiresAt: NOW - 1 } }]);
     const used = policyOf([{ shell: 'sh', command: 'flow status', limits: { maxCalls: 2 } }]);
     const a = submit(empty(), { ctx: ctxOf(expired) });
     const b = submit(empty(), { ctx: ctxOf(used, { usage: () => 2 }) });
     if (a.kind !== 'ack' || b.kind !== 'ack') throw new Error('expected ack');
-    expect(a.ack.entries[0]).toMatchObject({ state: 'waiting', note: expect.stringMatching(/expired/) });
-    expect(b.ack.entries[0]).toMatchObject({ state: 'waiting', note: expect.stringMatching(/limit|used up|exhausted/) });
+    expect(a.ack.entries[0]).toMatchObject({ state: 'renew-needed', note: expect.stringMatching(/expired/) });
+    expect(b.ack.entries[0]).toMatchObject({ state: 'renew-needed', note: expect.stringMatching(/limit|used up|exhausted/) });
   });
 
   it('an exact entry blocked by the deny list is refused, with the cause', () => {

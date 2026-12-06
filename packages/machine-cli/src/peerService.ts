@@ -2,13 +2,20 @@ import {
   DEFAULT_TARGET_WAIT_CAP_SECONDS,
   MAX_ALLOW_SET_FRAMES_PER_MINUTE,
   MAX_ALLOW_SET_FRAME_BYTES,
+  REQUESTS_LIST_MAX_SETS,
   decideAllowSetRequest,
+  decideAllowSetResolve,
   decideAllowSetWithdraw,
+  openSetViews,
+  parseAllowSetResolve,
   shortDigest,
   verifyAllowSetRequest,
   verifyAllowSetWithdraw,
   type AllowSetAck,
   type AllowSetDecision,
+  type AllowSetView,
+  type AllowSetResolveAck,
+  type AllowSetResolveDecision,
   type StoredAllowSet,
   HoldTable,
   ReplayCache,
@@ -184,6 +191,8 @@ export interface PeerServiceDeps {
 export interface AllowSetDeps {
   /** Where the sets are kept (a file: they outlive a restart). A damaged file throws with the fix. */
   store: AllowSetStore;
+  /** The uuids of the signed notice-recipients list (the machines that may resolve a set); undefined when this machine holds none. May throw (damaged file). Absent: no machine may resolve. */
+  recipients?: () => string[] | undefined;
 }
 
 export interface CarryDeps {
@@ -266,7 +275,7 @@ type Announce = (outcome: NoticeOutcome, failure?: HoldFailure) => void;
 type HoldOutcome = { kind: 'decision'; decision: AllowedDecision; announce: Announce } | { kind: 'answer'; answer: PeerAnswer } | { kind: 'dropped' };
 
 /** What the service sends: the answer of a `run`, or the answer of a `requests-list` (read-only, decision 74).*/
-type ServiceAnswer = PeerAnswer | RequestsListAnswer | AllowSetAck | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
+type ServiceAnswer = PeerAnswer | RequestsListAnswer | AllowSetAck | AllowSetResolveAck | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
 
 
 interface SyncState {
@@ -552,7 +561,30 @@ class PeerService {
       this.problem(`cannot write the audit log (${(e as Error).message}): the requests list is refused until it works again`);
       return this.refuse(session, body.id, 'audit-unavailable', 'this machine cannot write its audit log; nothing was sent. Fix the disk or permissions of the machine\'s audit log');
     }
-    return buildRequestsListAnswer({ id: body.id, now, ...requests.list(body.limit) }, (this.deps.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES) - 1024);
+    return buildRequestsListAnswer({ id: body.id, now, ...requests.list(body.limit), ...this.setsForAdmin(now) }, (this.deps.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES) - 1024);
+  }
+
+  private setsListFailed = false;
+
+  /**
+   * The sets that wait for the owner, for the admin machine (allow-set-request.md): the stored manifests as they are, whole or not at all. A file that cannot be read
+   * never hides the rest of the list: the answer says so (`setsError`, with the file and the fix) and the daemon log tells it once.
+   */
+  private setsForAdmin(now: number): { sets?: AllowSetView[]; setsTotal?: number; setsError?: string } {
+    const sets = this.deps.allowSets;
+    if (sets === undefined) return {};
+    try {
+      const data = sets.store.transact((d) => ({ data: d, changed: false, result: d }));
+      const { views, total } = openSetViews(data, { policy: this.deps.policy(), peer: '', now, usage: (key) => this.deps.usage.count(key), ...(this.deps.platform !== undefined ? { platform: this.deps.platform } : {}) }, REQUESTS_LIST_MAX_SETS);
+      this.setsListFailed = false;
+      return views.length === 0 ? {} : { sets: views, setsTotal: total };
+    } catch (e) {
+      if (!this.setsListFailed) {
+        this.setsListFailed = true;
+        this.problem(`cannot read the allow sets for the admin (${(e as Error).message})`);
+      }
+      return { setsError: safe((e as Error).message, 400) };
+    }
   }
 
   /**
@@ -948,6 +980,71 @@ class PeerService {
     return decision.ack;
   }
 
+  /**
+   * `allow-set-resolve` (allow-set-request.md, slice 2): a machine of the notice-recipients list marks entries of a set declined, or ends the set (Deny, with the
+   * owner's words). RESTRICTING only (hard rule 4): the policy is only read and no entry is ever added; who resolved is audited BEFORE the file changes.
+   */
+  private allowSetResolveFrame(session: PeerSession, message: unknown, sets: AllowSetDeps): ServiceAnswer {
+    const now = this.deps.now();
+    if (this.allowSetLimiter.hit(session.peerId)) {
+      return { type: 'refused', reason: 'rate-limited', message: `too many allow-set frames from this machine (limit ${MAX_ALLOW_SET_FRAMES_PER_MINUTE} per minute): nothing was changed; wait a minute` };
+    }
+    const parsed = parseAllowSetResolve(message);
+    if (!parsed.ok) {
+      return this.refuse(session, undefined, 'bad-allow-set-resolve', `${parsed.message}: the peer runs an incompatible version`);
+    }
+    const name = this.deps.self.name;
+    let recipients: string[] | undefined;
+    try {
+      recipients = sets.recipients?.();
+    } catch (e) {
+      this.problem(`cannot read the notice recipients (${(e as Error).message}): resolving sets is refused until it is fixed`);
+      return this.refuse(session, undefined, 'recipients-unreadable', `${name} cannot read its notice-recipients list (${safe((e as Error).message, 300)}), so it cannot tell whether you may resolve a set: fix that file on ${name} (see the message)`);
+    }
+    if (recipients === undefined) {
+      return this.refuse(session, undefined, 'not-a-recipient', `${name} holds no notice-recipients list, so no machine may resolve its sets: run \`machine admin distribute ${name}\` on the admin machine after \`machine admin notify-to <machines>\`, then resolve again`);
+    }
+    if (!recipients.includes(session.peerId)) {
+      return this.refuse(session, undefined, 'not-a-recipient', `${name} does not list you as a recipient of its request notices, so you may not resolve its sets: add this machine with \`machine admin notify-to <machines>\` on the admin machine (the policy you signed is not affected)`);
+    }
+    const { resolve } = parsed;
+    const ctx = { policy: this.deps.policy(), peer: '', now, usage: (key: string) => this.deps.usage.count(key), ...(this.deps.platform !== undefined ? { platform: this.deps.platform } : {}) };
+    let decision: AllowSetResolveDecision;
+    let auditFailed: Error | undefined;
+    try {
+      decision = sets.store.transact((data) => {
+        const d = decideAllowSetResolve({ data, setId: resolve.id, declined: resolve.declined, deny: resolve.deny, ...(resolve.reason !== undefined ? { reason: resolve.reason } : {}), ctx });
+        if (d.kind === 'ack' && d.changed) {
+          try {
+            // Audited first: a resolve nobody can trace is not applied. Ids, names, counts and the owner's words only: never the text of an entry.
+            this.recordStrict({ event: 'allow-set-resolved', source: session.peerId, by: session.peerId, byName: this.nameOf(session), setId: d.set.id, digest: shortDigest(d.set.digest), declined: d.set.declined ?? [], deny: resolve.deny, outcome: d.ack.state, ...(resolve.reason !== undefined ? { note: resolve.reason } : {}) });
+          } catch (e) {
+            auditFailed = e as Error;
+            throw e;
+          }
+        }
+        return { data: d.data, changed: d.changed, result: d };
+      });
+    } catch (e) {
+      if (auditFailed !== undefined) {
+        this.problem(`cannot write the audit log (${auditFailed.message}): resolving sets is refused until it works again`);
+        return this.refuse(session, undefined, 'audit-unavailable', `${name} cannot write its audit log, so it does not record who resolves: nothing was changed. Fix the disk or permissions of its audit log`);
+      }
+      this.problem(`cannot store the allow sets of other machines (${(e as Error).message})`);
+      return this.refuse(session, undefined, 'allow-sets-unavailable', `this machine cannot keep allow sets: ${safe((e as Error).message, 400)}`);
+    }
+    for (const set of decision.expired) {
+      this.recordQuiet({ event: 'allow-set-ended', source: set.peer, setId: set.id, digest: shortDigest(set.digest), outcome: 'expired' });
+    }
+    if (decision.kind === 'refused') {
+      return this.refuse(session, undefined, decision.reason, decision.message);
+    }
+    if (resolve.deny && decision.changed) {
+      this.recordQuiet({ event: 'allow-set-ended', source: decision.set.peer, setId: decision.set.id, digest: shortDigest(decision.set.digest), outcome: 'denied', by: session.peerId, ...(resolve.reason !== undefined ? { note: resolve.reason } : {}) });
+    }
+    return decision.ack;
+  }
+
   private readonly deliverLimiter = new PeerRateLimiter(MAX_DELIVERS_PER_MINUTE, 'document-delivery-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
 
   /** The refusal of a delivery: audited (never silent), with the cause and the fix for the sender. The document itself is never logged. */
@@ -1070,6 +1167,9 @@ class PeerService {
     }
     if (deps.allowSets && (kind === 'allow-set-request' || kind === 'allow-set-withdraw')) {
       return this.allowSetFrame(session, message, kind, deps.allowSets);
+    }
+    if (deps.allowSets && kind === 'allow-set-resolve') {
+      return this.allowSetResolveFrame(session, message, deps.allowSets);
     }
     if (deps.documents && kind === 'deliver-document') {
       return this.deliverFrame(session, message, deps.documents);

@@ -19,6 +19,7 @@ import { aliasesApply, aliasesContext, type AliasesApplyAnswer } from './aliases
 import { noticeRecipientsApply, noticeRecipientsContext, type NoticeRecipientsApplyAnswer } from './noticeRecipientsFromPage.js';
 import { adminKeyText, allowContext, submitPolicy, type SubmitAnswer } from './policyWeb.js';
 import { denyRemoteCommand, type DenyOnPeerResult } from './denyRemote.js';
+import { allowSetLocalCommand, type LocalSetsAnswer } from './allowSetLocal.js';
 import type { Activity, RestartRequest } from './restartGate.js';
 import { remoteRequestsCommand, type RemoteRequestsAnswer } from './requestsViaDaemon.js';
 import { allowedAnswer, type AllowedAnswer } from './allowedAnswer.js';
@@ -272,6 +273,14 @@ export function makeCommands(configDir: string, version: string | (() => string)
     /** The Requests page, remote section (decision 74): forwards a request signed in the browser with the admin key to a peer. Read-only; signs nothing. */
     remoteRequests(payload?: unknown): Promise<RemoteRequestsAnswer> {
       return remoteRequestsCommand(configDir, payload, now());
+    },
+
+    /**
+     * The sets of commands that other machines asked THIS machine for (allow-set-request.md, slice 2): `{op: 'open'}` lists the ones that wait, `{op: 'resolve', ...}` marks
+     * entries declined or denies one. Restricting only; the audit line goes through the writer of the daemon when it runs.
+     */
+    allowSetLocal(payload?: unknown): LocalSetsAnswer {
+      return allowSetLocalCommand(configDir, payload, now(), hooks.audit);
     },
 
     /**

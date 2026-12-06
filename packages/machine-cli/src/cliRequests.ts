@@ -1,6 +1,9 @@
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
-import { DEFAULT_HISTORY_LIMIT, DEFAULT_PENDING_LIMIT, HISTORY_KINDS, MAX_LIMIT, layoutHistory, layoutRequests, shellQuote, type HistoryKind, type PolicyMode, type RequestsSummary, type StoredNotice, type WaitingRequest } from '@wadeck-app/machine-core';
+import { DEFAULT_HISTORY_LIMIT, DEFAULT_PENDING_LIMIT, HISTORY_KINDS, MAX_LIMIT, REQUESTS_LIST_MAX_SETS, layoutHistory, layoutRequests, openSetViews, parseSetView, shellQuote, type AdminSetView, type HistoryKind, type PolicyMode, type RequestsSummary, type StoredNotice, type WaitingRequest } from '@wadeck-app/machine-core';
 import { clockText, relativeText } from './humanTime.js';
+import { allowSetsLines } from './cliRequestsRemote.js';
+import { readAllowSets } from './allowSetsStore.js';
+import { loadNetwork } from './network.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { denyRemoteCommand } from './denyRemote.js';
 import { requestsAnswer, type RequestsQuery } from './requestsView.js';
@@ -144,7 +147,10 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
     ? 'this machine only: `machine requests <machine>` or `--all` asks the peers (admin passphrase)'
     : 'this machine only: the admin machine lists the others with `machine requests <machine>`';
   if (args.history !== true) {
-    emit(answer, `${pendingText({ machine: { name: answer.self.name, policyMode: answer.policyMode }, adminKeyHere: answer.adminKeyHere, summary, logPresent: answer.logPresent, now: nowSeconds, where: 'this machine', full: args.full === true, extraNote: limitation, notices: answer.notices }).join('\n')}\n`);
+    // The sets other machines asked THIS machine for (allow-set-request.md): read from allow-sets.json, listed so that the owner who sits here can decide them.
+    const sets = localSets(ctx, nowSeconds);
+    const setsText = sets === undefined ? [] : allowSetsLines(ctx, answer.self.name, loadNetwork(configDir, nowSeconds).policy, sets.views, sets.total, nowSeconds);
+    emit({ ...answer, ...(sets === undefined || sets.views.length === 0 ? {} : { sets: sets.views, setsTotal: sets.total }) }, `${[...pendingText({ machine: { name: answer.self.name, policyMode: answer.policyMode }, adminKeyHere: answer.adminKeyHere, summary, logPresent: answer.logPresent, now: nowSeconds, where: 'this machine', full: args.full === true, extraNote: limitation, notices: answer.notices }), ...setsText].join('\n')}\n`);
     return EXIT.ok;
   }
   emit(answer, `${layoutHistory({ machineName: answer.self.name, now: nowSeconds, history: summary.history, historyTotal: summary.historyTotal, logPresent: answer.logPresent, full: args.full === true, when: ago, limitation }).join('\n')}\n`);
@@ -179,3 +185,19 @@ async function runDeny(ctx: CommandContext, id: string, reason: string | undefin
 }
 
 export { DEFAULT_HISTORY_LIMIT, DEFAULT_PENDING_LIMIT };
+
+/** The open sets held by this machine, or undefined when its store cannot be read (said on stderr with the fix: the rest of the view is still shown). */
+function localSets(ctx: CommandContext, now: number): { views: AdminSetView[]; total: number } | undefined {
+  try {
+    const { views, total } = openSetViews(readAllowSets(ctx.configDir), { policy: loadNetwork(ctx.configDir, now).policy, peer: '', now, usage: () => 0 }, REQUESTS_LIST_MAX_SETS);
+    const parsed = views.flatMap((v) => {
+      const p = parseSetView(v);
+      if (p === undefined) throw new Error('allow-sets.json holds a set this build cannot read: delete <configDir>/allow-sets.json, the callers send their manifest again');
+      return [p];
+    });
+    return { views: parsed, total };
+  } catch (e) {
+    ctx.io.stderr(`[warn] the allow sets of this machine cannot be listed: ${(e as Error).message}\n`);
+    return undefined;
+  }
+}

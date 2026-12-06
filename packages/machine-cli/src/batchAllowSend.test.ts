@@ -10,7 +10,7 @@ import type { InboxTimer } from './inboxLoop.js';
 import { cli, provision } from './testing.js';
 
 // `machine batch-allow <machine> --manifest ...` SENDS the set (allow-set-request.md, slice 1, caller to target): a real daemon on loopback, the real frames,
-// the real store. A set grants NOTHING and the admin view of sets is NOT built: the output says so and names what the owner can do today.
+// the real store. A set grants NOTHING; the owner decides it on the admin machine (`machine requests`, `machine admin allow-set`, slice 2): the output says where.
 
 const SHELL = process.platform === 'win32' ? 'cmd' : 'sh';
 const idleTimer: InboxTimer = { set: () => 0, clear: () => undefined };
@@ -78,13 +78,13 @@ describe('machine batch-allow <machine> --manifest (send)', () => {
     expect(r.out).toMatch(/--withdraw/);
   });
 
-  it('says plainly that the admin side is NOT built, and names what the owner can do today', async () => {
+  it('names where the owner decides the set (the admin CLI), says the page does not show it yet, and never pastes the text of an entry into a command', async () => {
     await startTarget();
     const r = await send();
-    expect(r.out).toMatch(/admin view of sets is not available yet/i);
-    expect(r.out).toMatch(/machine admin allow laptop --shell/);
+    expect(r.out).toMatch(/machine requests laptop/);
+    expect(r.out).toMatch(/machine admin allow-set laptop <set-id> --entries/);
+    expect(r.out).toMatch(/Requests page does not show sets yet/i);
     expect(r.out).toMatch(/grants nothing/i);
-    // the suggested command never carries the text of the manifest: it is listed above, never pasted into a command line
     for (const line of r.out.split('\n').filter((l) => l.includes('machine admin allow'))) {
       expect(line).not.toMatch(/flow status|flow show|plain command/);
     }
@@ -104,7 +104,7 @@ describe('machine batch-allow <machine> --manifest (send)', () => {
     const r = await send(['--json']);
     expect(r.code, r.err).toBe(0);
     const d = doc(r.out);
-    expect(d).toMatchObject({ v: 1, ok: true, machine: 'laptop', set: { state: 'partial', created: true, name: 'task remote' }, adminView: { available: false } });
+    expect(d).toMatchObject({ v: 1, ok: true, machine: 'laptop', set: { state: 'partial', created: true, name: 'task remote' }, adminView: { available: true, cli: true, page: false } });
     expect(d.set.digest).toMatch(/^[0-9a-f]{64}$/);
     expect(d.set.digestShort).toBe(d.set.digest.slice(0, 12));
     expect(d.entries.map((e: { state: string }) => e.state)).toEqual(['waiting', 'waiting', 'allowed']);
@@ -265,8 +265,13 @@ describe('machine batch-allow --wait', () => {
     expect(r.err).toMatch(/partly allowed/i);
   });
 
-  it('the exit code of each end of the wait (pure): granted 0, partial 4, expired 6, withdrawn 7, nothing 8, none while time is left', () => {
-    const entry = (state: 'waiting' | 'allowed') => ({ index: 1, state });
+  it('the exit code of each end of the wait (pure): granted 0, partial 4, denied 5, expired 6, withdrawn 7, nothing 8, none while time is left', () => {
+    const entry = (state: 'waiting' | 'allowed' | 'declined' | 'renew-needed') => ({ index: 1, state });
+    expect(waitEnd({ state: 'denied', entries: [entry('declined')] }, false)).toBe(5);
+    // The owner decided every entry (allowed or declined): nothing more will come, the wait ends at once with 4.
+    expect(waitEnd({ state: 'partial', entries: [entry('allowed'), entry('declined')] }, false)).toBe(4);
+    // A renewal still to come keeps the wait going.
+    expect(waitEnd({ state: 'partial', entries: [entry('allowed'), entry('renew-needed')] }, false)).toBeUndefined();
     expect(waitEnd({ state: 'granted', entries: [entry('allowed')] }, false)).toBe(0);
     expect(waitEnd({ state: 'partial', entries: [entry('allowed'), entry('waiting')] }, false)).toBeUndefined();
     expect(waitEnd({ state: 'partial', entries: [entry('allowed'), entry('waiting')] }, true)).toBe(4);

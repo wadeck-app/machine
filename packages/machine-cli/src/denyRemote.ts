@@ -54,29 +54,26 @@ export async function denyOnPeer(session: Pick<PeerSession, 'send' | 'next'>, in
   return { ok: false, reason: 'unexpected-answer', message: `${input.peerName} answered something that is not a deny acknowledgement: it runs an incompatible version; run \`machine cli update\` on both machines` };
 }
 
-const fail = (reason: string, message: string): DenyOnPeerResult => ({ ok: false, reason, message });
 
-/** The daemon command `denyRemote`: `{ peer, id, reason? }`. Connects to the trusted peer (pinned addresses, else the relay lookup; no wake) and sends one frame. */
-export async function denyRemoteCommand(configDir: string, payload: unknown, now: number, options: { allowLocal?: boolean; address?: string } = {}): Promise<DenyOnPeerResult & { peer?: { uuid: string; name: string } }> {
-  const p = typeof payload === 'object' && payload !== null ? (payload as { peer?: unknown; id?: unknown; reason?: unknown }) : {};
-  if (typeof p.peer !== 'string' || typeof p.id !== 'string' || (p.reason !== undefined && typeof p.reason !== 'string')) {
-    return fail('bad-payload', 'expected {"peer": "<machine>", "id": "<request id>", "reason": "<optional text>"}');
-  }
+const fail = (reason: string, message: string): { ok: false; reason: string; message: string } => ({ ok: false, reason, message });
+
+export type OpenedPeer = { ok: true; session: PeerSession; peer: { uuid: string; name: string } } | { ok: false; reason: string; message: string };
+
+/**
+ * Connects to a TRUSTED peer by name (pinned addresses, else the relay lookup; no wake) for ONE restricting frame without a signature (a deny, a resolve).
+ * `words` are the sentences that differ per command: what to say for this machine itself, and what the owner does when the peer cannot be reached.
+ */
+export async function openPeerSession(configDir: string, reference: string, now: number, options: { allowLocal?: boolean; address?: string }, words: { thisMachine: (ref: string) => string; unreachable: (name: string, cause: string) => string }): Promise<OpenedPeer> {
   const self = readMachine(configDir);
   const network = loadNetwork(configDir, now);
-  const resolved = resolveMachineRef(p.peer, [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()], networkAliasMap(configDir));
+  const resolved = resolveMachineRef(reference, [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()], networkAliasMap(configDir));
   if (!resolved.ok) {
     return fail('unknown-peer', resolved.message);
   }
   const peer = network.directory.find(resolved.uuid);
   if (resolved.uuid === self.uuid || peer === undefined) {
-    return fail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: to deny a request held on THIS machine use \`machine requests --deny <id>\`; see \`machine list\``);
+    return fail('unknown-peer', words.thisMachine(reference));
   }
-  const early = parseRequestDeny(buildRequestDeny({ id: p.id, ...(p.reason !== undefined ? { reason: p.reason } : {}) }));
-  if (!early.ok) {
-    return fail('bad-deny', early.message);
-  }
-
   let connection;
   try {
     connection = readConnections(configDir).peers[peer.peerId];
@@ -87,16 +84,36 @@ export async function denyRemoteCommand(configDir: string, payload: unknown, now
     throw e;
   }
   const warnings: string[] = [];
-  let session: PeerSession;
   try {
     const target = await resolvePeerTarget(configDir, peer, { ...(options.address !== undefined ? { address: options.address } : {}), pinned: pinnedOf(connection), now, allowLocal: options.allowLocal === true, warn: (line) => warnings.push(line) });
-    ({ session } = await connectToTarget(self.identity, peer, target, undefined, DENY_CONNECT_MS));
+    const { session } = await connectToTarget(self.identity, peer, target, undefined, DENY_CONNECT_MS);
+    return { ok: true, session, peer: { uuid: peer.peerId, name: peer.name } };
   } catch (e) {
-    return fail('unreachable', `cannot reach ${peer.name} to deny the request: ${(e as Error).message}${warnings.length > 0 ? ` (${warnings.join('; ')})` : ''}. The request stays held there until its deadline; try again when ${peer.name} is online, or run \`machine requests --deny <id>\` ON ${peer.name}`);
+    return fail('unreachable', words.unreachable(peer.name, `${(e as Error).message}${warnings.length > 0 ? ` (${warnings.join('; ')})` : ''}`));
   }
+}
+
+/** The daemon command `denyRemote`: `{ peer, id, reason? }`. Connects to the trusted peer (pinned addresses, else the relay lookup; no wake) and sends one frame. */
+export async function denyRemoteCommand(configDir: string, payload: unknown, now: number, options: { allowLocal?: boolean; address?: string } = {}): Promise<DenyOnPeerResult & { peer?: { uuid: string; name: string } }> {
+  const p = typeof payload === 'object' && payload !== null ? (payload as { peer?: unknown; id?: unknown; reason?: unknown }) : {};
+  if (typeof p.peer !== 'string' || typeof p.id !== 'string' || (p.reason !== undefined && typeof p.reason !== 'string')) {
+    return fail('bad-payload', 'expected {"peer": "<machine>", "id": "<request id>", "reason": "<optional text>"}');
+  }
+  const early = parseRequestDeny(buildRequestDeny({ id: p.id, ...(p.reason !== undefined ? { reason: p.reason } : {}) }));
+  if (!early.ok) {
+    return fail('bad-deny', early.message);
+  }
+  const opened = await openPeerSession(configDir, p.peer, now, options, {
+    thisMachine: (ref) => `"${ref}" is not a trusted peer of this machine: to deny a request held on THIS machine use \`machine requests --deny <id>\`; see \`machine list\``,
+    unreachable: (name, cause) => `cannot reach ${name} to deny the request: ${cause}. The request stays held there until its deadline; try again when ${name} is online, or run \`machine requests --deny <id>\` ON ${name}`,
+  });
+  if (!opened.ok) {
+    return opened;
+  }
+  const { session, peer } = opened;
   try {
     const result = await denyOnPeer(session, { id: p.id, ...(p.reason !== undefined ? { reason: p.reason } : {}), peerName: peer.name });
-    return { ...result, peer: { uuid: peer.peerId, name: peer.name } };
+    return { ...result, peer };
   } finally {
     session.close();
   }

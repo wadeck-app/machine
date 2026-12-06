@@ -118,6 +118,23 @@ const GROUPS: GroupHelp[] = [
         ],
       },
       {
+        name: 'allow-set',
+        usage: 'allow-set <machine> <set-id> (--entries <numbers or ids> | --all-entries) [--times <n> | --for <duration> | --until <date>] [--out <file>] | allow-set <machine> <set-id> --deny [--reason <text>]',
+        text: 'decide a SET of commands that a caller asked for in one request (machine batch-allow): sign the entries you pick in ONE policy, or refuse the whole set; `machine requests <machine>` lists the sets',
+        options: [
+          '<set-id>   the first 8 or more characters of the id that `machine requests <machine>` prints; the machine is asked with a read-only request signed with the admin key (one passphrase)',
+          '--entries <numbers or ids>   the entries to sign: numbers (1,3), ranges (2-4) or entry ids (flow-show), as listed; an entry that is already allowed, declined or refused cannot be picked',
+          '--all-entries   every entry that can be signed (new, renewed, or allowed for another shell); no per-entry review: read the table first with `machine requests <machine>`',
+          '--times <n> | --for <duration> | --until <date>   the lifetime of EVERY picked entry; without it each entry uses the lifetime hint of the caller (said as asked by the caller, not decided by you); an entry with no hint and no flag is refused (--for permanent says explicitly that it never expires)',
+          '--out <file>   also write the signed policy to a file (the only delivery without an admin relay token)',
+          '--deny   refuse the whole set: no signature, no passphrase; the machine must list this one as a notice recipient (`machine admin notify-to`); the caller reads denied and the reason, and `machine batch-allow --wait` exits 5',
+          '--reason <text>   with --deny: the words the caller reads (printable ASCII, at most 200 characters)',
+          'what happens   the table, the policy difference (adds, already allowed, renews, declines), the size of the sealed policy (refused before the passphrase when over the cap), y/N, then the passphrase; the signed policy is delivered like `machine admin allow`; the entries you did not pick are then marked declined on the machine (it must list this one as a notice recipient: a failure to mark is said, the policy stays signed)',
+          'a set grants nothing   only the signed policy adds an entry (hard rule 4): the text is parsed here, never taken from a field the target computed',
+        ],
+        examples: ['machine requests laptop', 'machine admin allow-set laptop 0a4e28ba --entries 1,3', 'machine admin allow-set laptop 0a4e28ba --all-entries --for 7d', 'machine admin allow-set laptop 0a4e28ba --deny --reason "not on this machine"'],
+      },
+      {
         name: 'block',
         usage: 'block <machine> [--shell cmd|ps|bash|sh] [--reason <text>] [--out <file>] [--remove [--index <n>]] -- <command...>',
         text: 'BLOCK one command on a machine (signed policy): a request that matches is refused at once, never held, whatever the allow lists say; exact, or a typed template; withdraw a block with --remove',

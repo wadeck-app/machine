@@ -1,6 +1,9 @@
 import { existsSync } from 'node:fs';
-import { REQUESTS_LIST_MAX_GROUPS, clockSkewProblem, type RequestsListAnswer } from '@wadeck-app/machine-core';
-import { adminKeyFile, unlockAdminKey, type Prompt } from './admin.js';
+import { REQUESTS_LIST_MAX_GROUPS, clockSkewProblem, planSetEntries, type AdminSetView, type PolicyBody, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
+import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { readPolicyRecord } from './adminAllow.js';
+import { setBlockLines } from './allowSetBlock.js';
+import { platformOfShell } from './allowText.js';
 import { pendingText } from './cliRequests.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, stderrSinks, targetFor, wakeSettingsFor, type TrustedPeer } from './cliWake.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
@@ -18,7 +21,7 @@ interface PeerOutcome {
   name: string;
   uuid: string;
   ok: boolean;
-  answer?: RequestsListAnswer;
+  answer?: ReadRequestsListAnswer;
   error?: string;
 }
 
@@ -71,37 +74,11 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
     const { peer } = trusted;
     const outcome: PeerOutcome = { name: peer.name, uuid: peer.peerId, ok: false };
     outcomes.push(outcome);
-    try {
-      const read = connectionOf(ctx, peer);
-      if (!read.ok) {
-        outcome.error = 'its connection settings are unreadable (reported above)';
-        continue;
-      }
-      const wake = wakeSettingsFor(ctx, peer, read.connection);
-      if (!wake.ok) {
-        outcome.error = wake.message;
-        continue;
-      }
-      const sinks = stderrSinks(ctx);
-      const target = await targetFor(ctx, peer, read.connection, sinks.warn);
-      const { connected } = await connectWithWake(makeWakeEnv(ctx, trusted, { requestedBy: 'run', sinks, pinned: pinnedOf(read.connection) }), target, wake.settings);
-      try {
-        const result = await listRequestsOnPeer(connected.session, { adminPrivateKeyPkcs8: pair.privateKeyPkcs8, source: self.uuid, target: peer.peerId, limit, now: epochSeconds() });
-        if (result.ok) {
-          outcome.ok = true;
-          outcome.answer = result.answer;
-          // Which notice-recipients list this peer holds, kept for `machine admin notify-to --list`; a record that cannot be written is a warning, never a failure.
-          const recordProblem = confirmFromAnswer(configDir, peer.peerId, result.answer, epochSeconds());
-          if (recordProblem !== undefined) {
-            io.stderr(`[warn] ${recordProblem}\n`);
-          }
-        } else outcome.error = `${result.reason}: ${result.message}`;
-      } finally {
-        connected.session.close();
-      }
-    } catch (e) {
-      outcome.error = (e as Error).message;
-    }
+    const asked = await askPeerForRequests(ctx, trusted, pair.privateKeyPkcs8, self.uuid, limit);
+    if (asked.ok) {
+      outcome.ok = true;
+      outcome.answer = asked.answer;
+    } else outcome.error = asked.error;
   }
 
   const now = epochSeconds();
@@ -116,6 +93,7 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
     if (!a.chain.ok) io.stderr(`[warn] the audit log of ${o.name} is broken at line ${a.chain.line}: what follows is not listed. Keep a copy of it on that machine for the investigation, then move it away (\`machine requests\` there says more)\n`);
     if (text.length > 0) text.push('');
     text.push(...pendingText({ machine: { name: o.name, policyMode: a.policyMode }, adminKeyHere: true, full: args.full === true, summary: { waiting: a.waiting.map((w) => ({ ...w, since: w.since + (now - a.now), deadline: w.deadline + (now - a.now) })), pending: a.pending, pendingTotal: a.pendingTotal, allowedNow: a.allowedNow }, logPresent: true, now, where: o.name }));
+    text.push(...allowSetsSection(ctx, o.name, o.uuid, a, now));
     // The clock of the peer is not the one used for the ages: a large gap is worth a line.
     const clockProblem = clockSkewProblem(o.name, a.now, now);
     if (clockProblem !== undefined) {
@@ -125,4 +103,70 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
   const failed = outcomes.filter((o) => !o.ok).length;
   emit({ machines: outcomes }, `${text.join('\n')}${text.length > 0 ? '\n' : ''}`);
   return failed > 0 ? EXIT.failure : EXIT.ok;
+}
+
+/** Asks ONE peer for its requests with the admin key (already unlocked by the caller): connection, wake, signed read-only request, the record of the notice-recipients list. */
+export async function askPeerForRequests(ctx: CommandContext, trusted: TrustedPeer, adminPrivateKeyPkcs8: Uint8Array, selfUuid: string, limit: number): Promise<{ ok: true; answer: ReadRequestsListAnswer } | { ok: false; error: string }> {
+  const { io, configDir } = ctx;
+  const epochSeconds = () => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
+  const { peer } = trusted;
+  try {
+    const read = connectionOf(ctx, peer);
+    if (!read.ok) return { ok: false, error: 'its connection settings are unreadable (reported above)' };
+    const wake = wakeSettingsFor(ctx, peer, read.connection);
+    if (!wake.ok) return { ok: false, error: wake.message };
+    const sinks = stderrSinks(ctx);
+    const target = await targetFor(ctx, peer, read.connection, sinks.warn);
+    const { connected } = await connectWithWake(makeWakeEnv(ctx, trusted, { requestedBy: 'run', sinks, pinned: pinnedOf(read.connection) }), target, wake.settings);
+    try {
+      const result = await listRequestsOnPeer(connected.session, { adminPrivateKeyPkcs8, source: selfUuid, target: peer.peerId, limit, now: epochSeconds() });
+      if (!result.ok) return { ok: false, error: `${result.reason}: ${result.message}` };
+      // Which notice-recipients list this peer holds, kept for `machine admin notify-to --list`; a record that cannot be written is a warning, never a failure.
+      const recordProblem = confirmFromAnswer(configDir, peer.peerId, result.answer, epochSeconds());
+      if (recordProblem !== undefined) io.stderr(`[warn] ${recordProblem}\n`);
+      return { ok: true, answer: result.answer };
+    } finally {
+      connected.session.close();
+    }
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/** The sets of a peer on THIS machine's clock (the times of the target are shifted like the ages of the held requests). */
+export function shiftedSets(answer: ReadRequestsListAnswer, now: number): AdminSetView[] {
+  const shift = now - answer.now;
+  return (answer.sets ?? []).map((v) => ({ ...v, createdAt: v.createdAt + shift, expiresAt: v.expiresAt + shift }));
+}
+
+/** The block ALLOW SETS of `machine requests <machine>`: one block per open set, statuses against the last policy this machine signed for that peer. */
+function allowSetsSection(ctx: CommandContext, name: string, uuid: string, answer: ReadRequestsListAnswer, now: number): string[] {
+  const { io, configDir } = ctx;
+  if (answer.setsError !== undefined) {
+    io.stderr(`[warn] ${name} could not read its allow sets: ${answer.setsError}\n`);
+  }
+  const sets = shiftedSets(answer, now);
+  if (sets.length === 0) return [];
+  let current: PolicyBody | undefined;
+  try {
+    current = readPolicyRecord(configDir, uuid, readAdminPin(configDir).adminPublicKey)?.body;
+  } catch (e) {
+    io.stderr(`[warn] ${(e as Error).message}: the statuses below assume nothing is allowed yet on ${name}\n`);
+  }
+  return allowSetsLines(ctx, name, current, sets, answer.setsTotal ?? sets.length, now);
+}
+
+/** The block itself, for the sets of a peer (read over the channel) or of this machine (read from its store). `current`: the policy the statuses are computed against. */
+export function allowSetsLines(ctx: CommandContext, name: string, current: PolicyBody | undefined, sets: AdminSetView[], total: number, now: number): string[] {
+  const { io } = ctx;
+  if (sets.length === 0) return [];
+  if (total > sets.length) {
+    io.stderr(`[warn] ${name} holds ${total} sets that wait but only ${sets.length} are shown: decide these, then list again\n`);
+  }
+  const out = ['', `ALLOW SETS on ${name} (${sets.length} waiting): a caller asked for a whole set of commands in one request`];
+  for (const view of sets) {
+    const plan = view.entries.flatMap((e) => planSetEntries([e], view.declined, current, now, platformOfShell(e.shell)));
+    out.push('', ...setBlockLines({ machine: name, view, plan, now }));
+  }
+  return out;
 }

@@ -7,6 +7,8 @@ import { parseCallerAsk } from './callerAsk.js';
 import { assertInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import { DEFAULT_PENDING_LIMIT, parseWaitingRenewal, printable, type PendingGroup, type WaitingRequest } from './requests.js';
 import { signDocument } from './signed.js';
+import { MAX_PENDING_SETS, allowSetDigest, manifestOfWire, type AllowSetView } from './allowSet.js';
+import type { ManifestEntry } from './manifest.js';
 
 // The `requests-list` frame pair (decision 74): the ADMIN asks a peer for the requests that peer refused because the command is not
 // allowed. One request frame, one answer frame, both read-only: nothing is run, nothing is written, no right is widened.
@@ -24,6 +26,8 @@ export const REQUESTS_LIST_DOMAIN = 'machine/requests-list/v1';
 export const REQUESTS_LIST_MAX_GROUPS = DEFAULT_PENDING_LIMIT;
 /** Held requests an answer may carry: at least the highest limit per machine the owner may set (MAX_HELD_PER_MACHINE_SETTING, 50). */
 export const REQUESTS_LIST_MAX_WAITING = 50;
+/** Sets an answer may carry (the target holds at most this many open ones): whole or not at all. */
+export const REQUESTS_LIST_MAX_SETS = MAX_PENDING_SETS;
 export const REQUESTS_LIST_LIFETIME_SECONDS = 30;
 export const REQUESTS_LIST_MAX_LIFETIME_SECONDS = 60;
 export const REQUESTS_LIST_SKEW_SECONDS = 30;
@@ -133,6 +137,12 @@ export interface RequestsListData {
   pending: PendingGroup[];
   /** Serial of the notice-recipients list this machine holds (request-notices.md); null: it holds none. Absent: an older build, which does not know the field. */
   noticeRecipientsSerial?: number | null;
+  /** The sets that wait for the owner (allow-set-request.md), oldest first, at most REQUESTS_LIST_MAX_SETS, each whole. Absent: an older build, or none waiting. */
+  sets?: AllowSetView[];
+  /** How many sets wait on the target; more than `sets.length` when some did not fit. */
+  setsTotal?: number;
+  /** Set when the target could not read its sets file: the message names the file and the fix. */
+  setsError?: string;
 }
 
 export interface RequestsListAnswer extends RequestsListData {
@@ -145,15 +155,33 @@ export interface RequestsListAnswer extends RequestsListData {
 export function buildRequestsListAnswer(data: RequestsListData, maxBytes: number): RequestsListAnswer {
   const chain = data.chain.ok ? { ok: true as const } : { ok: false as const, line: data.chain.line };
   let pending = data.pending;
+  let sets = data.sets;
+  const setsTotal = data.setsTotal ?? sets?.length;
+  const { sets: _sets, setsTotal: _total, ...rest } = data;
   for (;;) {
-    const answer: RequestsListAnswer = { type: 'requests-list', ...data, chain, pending, truncated: pending.length < data.pendingTotal };
+    const answer: RequestsListAnswer = { type: 'requests-list', ...rest, chain, pending, truncated: pending.length < data.pendingTotal, ...(sets === undefined || sets.length === 0 ? {} : { sets }), ...(setsTotal === undefined ? {} : { setsTotal }) };
     if (Buffer.byteLength(JSON.stringify(answer)) <= maxBytes) return answer;
-    if (pending.length === 0) throw new Error(`the requests-list answer does not fit the frame limit of ${maxBytes} bytes even without a group`);
-    pending = pending.slice(0, pending.length - 1);
+    if (pending.length > 0) {
+      pending = pending.slice(0, pending.length - 1);
+    } else if (sets !== undefined && sets.length > 0) {
+      // A set is never cut: the last one goes whole, `setsTotal` still says how many wait.
+      sets = sets.slice(0, sets.length - 1);
+    } else {
+      throw new Error(`the requests-list answer does not fit the frame limit of ${maxBytes} bytes even without a group or a set`);
+    }
   }
 }
 
-export type ParsedAnswer = { ok: true; answer: RequestsListAnswer } | { ok: false; message: string };
+/** A set as the admin machine reads it: the stored manifest parsed by the SAME strict parser as the target and the caller, so every entry is the text that would be signed. */
+export interface AdminSetView extends AllowSetView {
+  tool?: string;
+  entries: ManifestEntry[];
+}
+
+/** What the admin machine reads from a peer (`sets` carry their parsed entries). */
+export type ReadRequestsListAnswer = Omit<RequestsListAnswer, 'sets'> & { sets?: AdminSetView[] };
+
+export type ParsedAnswer = { ok: true; answer: ReadRequestsListAnswer } | { ok: false; message: string };
 
 const asRecord = (v: unknown): Record<string, unknown> | undefined => (typeof v === 'object' && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v)) : undefined);
 const isInt = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
@@ -228,6 +256,17 @@ export function parseRequestsListAnswer(raw: unknown, expectedId: string): Parse
       ...(inputDecl !== undefined ? { inputDecl } : {}),
     });
   }
+  // The sets that wait (allow-set-request.md): another shape is another version, said loudly and for the whole answer, never a partial list.
+  const sets: AdminSetView[] = [];
+  const rawSets: unknown = a['sets'] === undefined ? [] : a['sets'];
+  if (!Array.isArray(rawSets) || rawSets.length > REQUESTS_LIST_MAX_SETS) return bad('sets');
+  for (const item of rawSets) {
+    const view = parseSetView(item);
+    if (view === undefined) return bad('a set that waits for the owner');
+    sets.push(view);
+  }
+  if (a['setsTotal'] !== undefined && (!isInt(a['setsTotal']) || a['setsTotal'] < sets.length)) return bad('setsTotal');
+  if (a['setsError'] !== undefined && typeof a['setsError'] !== 'string') return bad('setsError');
   const serial = a['noticeRecipientsSerial'];
   if (serial !== undefined && serial !== null && !isInt(serial)) {
     return bad('noticeRecipientsSerial');
@@ -262,6 +301,44 @@ export function parseRequestsListAnswer(raw: unknown, expectedId: string): Parse
       pending,
       truncated: a['truncated'],
       ...(serial === undefined ? {} : { noticeRecipientsSerial: serial }),
+      ...(sets.length === 0 ? {} : { sets }),
+      ...(a['setsTotal'] === undefined ? {} : { setsTotal: a['setsTotal'] as number }),
+      ...(typeof a['setsError'] === 'string' ? { setsError: printable(a['setsError'], 400) } : {}),
     },
+  };
+}
+
+const SET_VIEW_KEYS = ['id', 'peer', 'peerName', 'digest', 'name', 'createdAt', 'expiresAt', 'declined', 'manifest'];
+
+/** One set of a `requests-list` answer, or of the local store, read by the strict parser: undefined when it is not valid. */
+export function parseSetView(item: unknown): AdminSetView | undefined {
+  const o = asRecord(item);
+  if (o === undefined) return undefined;
+  for (const key of Object.keys(o)) if (!SET_VIEW_KEYS.includes(key) && key !== 'why') return undefined;
+  for (const key of SET_VIEW_KEYS) if (!(key in o)) return undefined;
+  if (typeof o['id'] !== 'string' || !isUuid(o['id']) || typeof o['peer'] !== 'string' || !isUuid(o['peer'])) return undefined;
+  if (typeof o['peerName'] !== 'string' || typeof o['name'] !== 'string' || typeof o['digest'] !== 'string' || !/^[0-9a-f]{64}$/.test(o['digest'])) return undefined;
+  if (o['why'] !== undefined && typeof o['why'] !== 'string') return undefined;
+  if (!isInt(o['createdAt']) || !isInt(o['expiresAt']) || o['createdAt'] === 0 || o['expiresAt'] === 0) return undefined;
+  const parsed = manifestOfWire(o['manifest']);
+  if (!parsed.ok) return undefined;
+  // The digest is computed again here: the admin shows it short and the caller compares it with its own.
+  if (allowSetDigest(parsed.manifest) !== o['digest'] || parsed.manifest.name !== o['name']) return undefined;
+  const declined = o['declined'];
+  const count = parsed.manifest.entries.length;
+  if (!Array.isArray(declined) || !declined.every((n, k) => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= count && (k === 0 || (n as number) > (declined[k - 1] as number)))) return undefined;
+  return {
+    id: o['id'],
+    peer: o['peer'],
+    peerName: printable(o['peerName'], 100),
+    digest: o['digest'],
+    name: printable(o['name'], 60),
+    ...(typeof o['why'] === 'string' ? { why: printable(o['why'], 200) } : {}),
+    createdAt: o['createdAt'],
+    expiresAt: o['expiresAt'],
+    declined: declined as number[],
+    manifest: o['manifest'] as AllowSetView['manifest'],
+    ...(parsed.manifest.tool === undefined ? {} : { tool: parsed.manifest.tool }),
+    entries: parsed.manifest.entries,
   };
 }

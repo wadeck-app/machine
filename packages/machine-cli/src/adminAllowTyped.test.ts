@@ -213,7 +213,7 @@ describe('lifetimes', () => {
     await twoMachines();
     expect((await cli(a, ['admin', 'allow', 'laptop', '--list', '--times', '2'])).err).toMatch(/cannot be combined with --list or --remove/);
     expect((await cli(a, ['admin', 'allow', 'laptop', '--remove', '--for', '2h', '--', 'x'])).err).toMatch(/cannot be combined/);
-    expect((await cli(a, ['status', '--times', '2'])).err).toMatch(/--times only applies to `machine admin allow` and `machine policy allow`/);
+    expect((await cli(a, ['status', '--times', '2'])).err).toMatch(/--times only applies to `machine admin allow`, `machine admin allow-set` and `machine policy allow`/);
   });
 
   it('renewal: allowing the same entry with other limits replaces them and says "limits updated"; the same limits again signs nothing', async () => {
