@@ -9,6 +9,9 @@ import {
   MAX_NOTICES_PER_MINUTE,
   parseRequestDeny,
   MAX_DELIVERS_PER_MINUTE,
+  MAX_CARRY_PUTS_PER_MINUTE,
+  parseCarryPut,
+  type CarryStore,
   parseDeliverDocument,
   parseRequestNotice,
   parseRequestNoticeEnd,
@@ -160,6 +163,15 @@ export interface PeerServiceDeps {
   remoteDeny?: RemoteDenyDeps;
   /** The `deliver-document` frame (decision 86): the admin machine hands a sealed document straight to this machine. Absent: it is an unknown message, as with an older build. */
   documents?: DocumentDeliveryDeps;
+  /** The `carry-put` frame (peer-fallback.md Part 1): documents for other machines. Needs `revocation` (the hello). Absent: it is an unknown message, as with an older build. */
+  carry?: CarryDeps;
+}
+
+export interface CarryDeps {
+  /** The documents this machine holds for others (bounded). In memory: persistence is not wired (decision 175). */
+  store: CarryStore;
+  /** The pinned admin public key, undefined while this machine is not enrolled. */
+  adminPublicKey: () => string | undefined;
 }
 
 export interface DocumentDeliveryDeps {
@@ -325,6 +337,24 @@ class PeerService {
         if (step.close) {
           session.close();
           return;
+        }
+        if (refusals > maxRefusals) {
+          this.recordQuiet({ event: 'session-closed', source: session.peerId, reason: 'too-many-refusals', refusals });
+          session.close();
+          return;
+        }
+        continue;
+      }
+      // Peer carriers (peer-fallback.md Part 1): only with a carry store AND the hello of the session (without `revocation` there is no hello to wait for).
+      if (this.deps.carry && this.deps.revocation && type === 'carry-put') {
+        const answer = this.carryPutFrame(session, message, sync, this.deps.carry);
+        if (answer !== undefined) {
+          refusals += 1;
+          try {
+            session.send(answer);
+          } catch {
+            return;
+          }
         }
         if (refusals > maxRefusals) {
           this.recordQuiet({ event: 'session-closed', source: session.peerId, reason: 'too-many-refusals', refusals });
@@ -829,9 +859,53 @@ class PeerService {
     if (!parsed.ok) {
       return this.refuseDelivery(session, 'bad-deliver', `${parsed.message}: the peer runs an incompatible version`);
     }
+    return this.applyDelivered(session, parsed.document, documents);
+  }
+
+  private readonly carryLimiter = new PeerRateLimiter(MAX_CARRY_PUTS_PER_MINUTE, 'carry-put-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
+
+  /**
+   * `carry-put` (peer-fallback.md Part 1, decision 174): a trusted peer hands over a sealed, admin-signed document. For another machine it is kept, bounded
+   * (the carrier cannot open it, so it checks the envelope only); for THIS machine it goes to the shared applier. Success is silent (as `revocations`); every
+   * refusal is answered with its cause and audited. Never grants anything: no right comes from a carrier (hard rule 4).
+   */
+  private carryPutFrame(session: PeerSession, message: unknown, sync: SyncState, carry: CarryDeps): ServiceAnswer | undefined {
+    if (!sync.helloSeen) {
+      return this.refuse(session, undefined, 'carry-before-hello', 'a carried document is accepted only after the hello of the session: the peer runs an incompatible version');
+    }
+    // Before any parsing or signature check: a flood costs one counter.
+    if (this.carryLimiter.hit(session.peerId)) {
+      return { type: 'refused', reason: 'rate-limited', message: `too many carried documents from this machine (limit ${MAX_CARRY_PUTS_PER_MINUTE} per minute): the document was not looked at; send it again in a minute` };
+    }
+    const parsed = parseCarryPut(message);
+    if (!parsed.ok) return this.refuse(session, undefined, 'bad-carry', `${parsed.message}: the peer runs an incompatible version`);
+    const adminPublicKey = carry.adminPublicKey();
+    if (adminPublicKey === undefined) {
+      return this.refuse(session, undefined, 'not-enrolled', 'this machine has not pinned an admin key yet, so it cannot verify any document: finish `machine join` there first');
+    }
+    const to = (parsed.document as { body?: { to?: unknown } }).body?.to;
+    if (to === this.deps.self.uuid) {
+      if (!this.deps.documents) {
+        return this.refuse(session, undefined, 'carry-unsupported', 'this machine cannot apply documents: the document stays in the relay inbox');
+      }
+      const answer = this.applyDelivered(session, parsed.document, this.deps.documents);
+      // The acknowledgement of a delivery is not part of `carry-put`: only a refusal is answered.
+      return answer.type === 'deliver-ack' ? undefined : answer;
+    }
+    carry.store.sweep();
+    const result = carry.store.put(parsed.document, { adminPublicKey, now: this.deps.now() });
+    if (result.status === 'refused') {
+      return this.refuse(session, undefined, result.reason, result.message);
+    }
+    this.recordQuiet({ event: 'carry-put', source: session.peerId, kind: result.kind, id: result.id, to: result.to, outcome: result.status });
+    return undefined;
+  }
+
+  /** The shared applier and its answers, for a document handed over by `deliver-document` or by `carry-put` when this machine is the addressee. */
+  private applyDelivered(session: PeerSession, document: unknown, documents: DocumentDeliveryDeps): ServiceAnswer {
     let result: ApplyResult;
     try {
-      result = documents.apply(parsed.document);
+      result = documents.apply(document);
     } catch (e) {
       this.problem(`cannot apply a delivered document (${(e as Error).message})`);
       return this.refuseDelivery(session, 'cannot-apply', `this machine could not apply the document: ${safe((e as Error).message, 400)}`);

@@ -485,6 +485,21 @@ export {
 export { MAX_DENY_FRAME_BYTES, buildRequestDeny, parseRequestDeny, type ParsedRequestDeny, type RequestDeny } from './requestDeny.js';
 export { CLOCK_SKEW_WARN_SECONDS, NOT_YET_VALID_LEEWAY_SECONDS, TIME_SYNC_FIX, clockSkewProblem, describeClockSkew, formatDuration, measuredSkew } from './clockSkew.js';
 export { MAX_DELIVER_FRAME_BYTES, MAX_DELIVERS_PER_MINUTE, buildDeliverDocument, parseDeliverAck, peerClock, parseDeliverDocument, type DeliverDocumentFrame, type DeliverOutcome } from './documentDelivery.js';
+export {
+  CARRY_MAX_BYTES,
+  CARRY_MAX_DOCUMENTS,
+  CARRY_MAX_PER_ADDRESSEE,
+  CARRY_PUT_FRAME_BYTES,
+  CarryStore,
+  MAX_CARRY_PUTS_PER_MINUTE,
+  buildCarryPut,
+  checkCarriedDocument,
+  parseCarryPut,
+  type CarriedCheck,
+  type CarryContext,
+  type CarryPutFrame,
+  type CarryPutResult,
+} from './carry.js';
 export { reachableText, type Reachable } from './reachability.js';
 export {
   INSTALLABLES,

@@ -1,6 +1,6 @@
 # Relay as fallback: peers carry documents and addresses
 
-**Status:** PROPOSED (decision 118). Nothing is built. Part 1 is a design ready to review; Part 2 is WANTED by the user (2026-12-05: "the goal is precisely to avoid the relay for EVERYTHING"), designed in [relay-free.md](relay-free.md) (decisions 144 to 149 and 152, rewritten 2026-12-06 as ONE mode), which answers the 8 questions below.
+**Status:** Part 1 DECIDED (decisions 118, 174), except "Address hints between peers" which stays PROPOSED. Built so far: the `carry-put` receive path and the bounded store only (decision 175 lists the wire details still open: `carry-have`, `carry-ack`, hand-over replies, persistence, sender side). Part 2 is WANTED by the user (2026-12-05: "the goal is precisely to avoid the relay for EVERYTHING"), designed in [relay-free.md](relay-free.md) (decisions 144 to 149 and 152, rewritten 2026-12-06 as ONE mode), which answers the 8 questions below.
 **Idea (user, 2026-11-29):** the relay is used only when the machines already known cannot be reached. If one machine of the network is known and reachable, the network works without the relay.
 
 Replication algorithm study (strategies compared, measured cost, findings F1-F9, open questions): [replication-algorithm.md](replication-algorithm.md).
@@ -18,7 +18,7 @@ Builds on: decision 33 (direct machine-to-machine), decision 86 (`deliver-docume
 
 ## Part 1. Offline delivery and address exchange between peers
 
-### Decision (proposed)
+### Decision (DECIDED, decision 174)
 
 Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below): it keeps documents it cannot use itself, and hands them to their addressee or to another carrier when it meets them. A carrier gets no authority: it moves bytes that stand on the admin signature and are sealed to the addressee.
 
@@ -68,7 +68,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 | Fill its own disk quota with documents for others (bounded below) | Widen a right: no right is created by a carrier (hard rule 4) |
 | Learn which peers it meets and when (it is one end of the channel) | Skip the pinned-key, pair-proof and revocation checks of the channel |
 
-### What is bounded (all proposed values, to confirm)
+### What is bounded (DECIDED, decision 174)
 
 | Bound | Value | Why |
 |---|---|---|
@@ -82,7 +82,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 | Handover | at most 32 documents per `carry-have` answer, one inventory and one handover per session | no loop between two carriers |
 | Drop on proof | carrier deletes a document when the addressee acks it (or any peer proves the id was installed) or when it expires | storage does not grow with time |
 
-### Address hints between peers
+### Address hints between peers (PROPOSED, not decided: the residual below needs the owner)
 
 - A peer may hand over the address records it holds for other machines (existing signed record format, `addressRecord.ts`): the receiver verifies signature and counter exactly as for a relay record (T-33), keeps the highest counter, and tries the addresses in the usual order. This is strictly better than an unsigned hint and needs no new trust.
 - Unsigned hints (`host:port` only, from a peer that holds no signed record, e.g. an address it just connected from) are accepted too, because connections are mutual TLS with pinned keys: a wrong address can only fail or slow the call, never reach the wrong machine. Rules: tried only after every signed address failed, at most 2 per attempt and 8 kept per machine, 7-day life, never replace a signed record, the destination rules of T-33 apply (no loopback, unspecified, link-local), and the result of each try is printed.

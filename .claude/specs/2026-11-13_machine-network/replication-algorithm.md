@@ -1,6 +1,6 @@
 # Replication algorithm for peer-carried documents
 
-**Status:** STUDY, nothing decided, nothing shipped. Evaluates the "Model" and "Convergence" parts of [peer-fallback.md](peer-fallback.md) (Part 1) on a deterministic simulator. Code: `packages/machine-core/src/replication/` (pure, no I/O, no timers, seeded PRNG only). Reproduce: `cd packages/machine-core && npx vitest run src/replication` (177 tests, a few seconds; `compare.test.ts` prints every table below).
+**Status:** STUDY; its recommendations Q2 to Q10 (section 9) are DECIDED by decision 174 (strategy A; Q1 answered NO; Q3 waits for the install-rule check; Q9 moot). Only the `carry-put` receive path is shipped (decision 175). Evaluates the "Model" and "Convergence" parts of [peer-fallback.md](peer-fallback.md) (Part 1) on a deterministic simulator. Code: `packages/machine-core/src/replication/` (pure, no I/O, no timers, seeded PRNG only). Reproduce: `cd packages/machine-core && npx vitest run src/replication` (177 tests, a few seconds; `compare.test.ts` prints every table below).
 
 ## Not covered (read first)
 
