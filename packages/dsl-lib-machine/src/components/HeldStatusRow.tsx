@@ -16,18 +16,21 @@ export interface HeldStatusRowProps {
   open: boolean;
   panelId: string;
   onToggle: () => void;
+  /** In a table cell (the unified table of the Requests page): the badges wrap instead of running out of the cell, and the read-only badge keeps its short name (the tooltip says the rest). */
+  compact?: boolean;
 }
 
-export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle }: HeldStatusRowProps) {
+export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle, compact = false }: HeldStatusRowProps) {
   const readOnly = readOnlyVerdict(row);
   // The chip says Permanent only when nothing else decides the starting lifetime (the caller's ask for a lifetime, a renewal).
   const startedHere = readOnly.readOnly && row.renewal === undefined && (row.ask === undefined || choiceFromAsk(row.ask) === undefined);
   const callerRisk = row.ask !== undefined ? askRisk(row.ask) : undefined;
   const status = cardStatus({ shell: row.shell, ...(row.renewal !== undefined ? { renewal: row.renewal } : {}), ...(row.ask !== undefined ? { ask: row.ask } : {}), isNotice: row.note !== undefined, ...(row.commandTruncated === true ? { commandTruncated: true } : {}) });
   return (
-    <div className="flex min-w-0 items-center gap-1.5 text-xs">
+    <div className={`flex min-w-0 gap-1.5 text-xs${compact ? ' items-start' : ' items-center'}`}>
+      <div className={`flex min-w-0 flex-1 items-center gap-1.5${compact ? ' flex-wrap' : ''}`}>
       {/* Part of what the Allow signs, asked by the caller: first on the line, visible with Details closed (user feedback 2026-12-06). */}
-      {row.inputDecl !== undefined && <StdinBadge decl={row.inputDecl} />}
+      {row.inputDecl !== undefined && <StdinBadge decl={row.inputDecl} compact={compact} />}
       {row.renewal !== undefined && <span data-testid="renewal-badge"><Badge label="Renewal" variant="warning" tone="subtle" /></span>}
       {callerRisk !== undefined && <span data-testid="caller-ask-warning" role="note"><Badge label={`Caller asks: ${callerRisk}`} variant="warning" tone="subtle" /></span>}
       {/* The choice that is the caller's own ask is already flagged by its badge: only a DIFFERENT flagged choice is added. */}
@@ -38,12 +41,13 @@ export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle }: Hel
       {readOnly.readOnly && (
         <span className="inline-flex shrink-0 items-center gap-0.5">
           <span data-testid="read-only-chip">
-            <Badge label={`read-only (recognised)${startedHere ? ': permanent by default' : ''}`} variant="default" tone="subtle" />
+            <Badge label={compact ? 'read-only' : `read-only (recognised)${startedHere ? ': permanent by default' : ''}`} variant="default" tone="subtle" />
           </span>
           <InfoTip label="About: read-only (recognised)" text={`${readOnly.why}${startedHere ? ' Allow starts from Permanent for it; you can pick anything else, and nothing is signed until you click.' : " The caller's own ask or the entry being renewed decides the starting lifetime instead."}`} />
         </span>
       )}
-      {status !== '' && <span data-testid="held-status" className="min-w-0 truncate text-muted" title={status}>{status}</span>}
+      {status !== '' && <span data-testid="held-status" className={`min-w-0 text-muted ${compact ? 'break-words' : 'truncate'}`} title={status}>{compact ? status.replace('Reported, may be out of date.', 'May be out of date.') : status}</span>}
+      </div>
       <span className="ml-auto shrink-0">
         <IconButton icon={open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={onToggle} />
       </span>

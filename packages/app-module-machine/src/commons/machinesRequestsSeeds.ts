@@ -22,15 +22,16 @@ const heldWithStdin = (id: string, peer: 'midgard2' | 'thinkcentre' | 'mac-m2', 
   ...held(id, peer, command, ttlSeconds, askedSecondsAgo),
   inputDecl: { format: 'json', maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] },
 });
-const pending = (peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, count: number): PendingSeed => ({
+const pending = (peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, count: number, lastSeenAgoSeconds?: number): PendingSeed => ({
   peerUuid: peer === 'midgard2' ? MIDGARD2 : peer === 'thinkcentre' ? THINKCENTRE : MAC_M2,
   peerName: peer,
   shell: 'sh',
   command,
   count,
+  ...(lastSeenAgoSeconds !== undefined ? { lastSeenAgoSeconds } : {}),
 });
 
-export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-bad-placeholder'] as const;
+export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-bad-placeholder'] as const;
 export type RequestsSeedName = (typeof REQUESTS_SEED_NAMES)[number];
 
 const base = (): Record<string, RequestsMachineSeed> => ({
@@ -66,6 +67,38 @@ export function requestsSeed(name: RequestsSeedName, startedAtMs: number): Reque
     case 'requests-deny-refused':
       denyRefused = true;
       break;
+    case 'requests-only-refused': {
+      // Nothing waits: the table has Refused earlier rows only, at different times (the sort has something to order).
+      const own = byMachine[MIDGARD2] as RequestsMachineSeed;
+      own.held = [];
+      own.pending = [pending('thinkcentre', 'df -h', 2, 90), pending('mac-m2', 'systemctl restart nginx', 1, 600), pending('thinkcentre', 'journalctl -u sshd -n 100', 5, 5400), pending('mac-m2', 'free -m', 3, 86_400)];
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).held = [];
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).pending = [pending('mac-m2', 'free -m', 3, 1200), pending('midgard2', 'uptime', 1, 7200)];
+      mac.held = [];
+      break;
+    }
+    case 'requests-only-waiting': {
+      // Callers wait, nothing was refused earlier.
+      (byMachine[MIDGARD2] as RequestsMachineSeed).pending = [];
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).pending = [];
+      break;
+    }
+    case 'requests-many-rows': {
+      // 60 refused rows on this machine (newest first by the seed order, from 1 minute to 5 days) and held requests everywhere.
+      const own = byMachine[MIDGARD2] as RequestsMachineSeed;
+      own.pending = Array.from({ length: 60 }, (_, i) => pending(i % 3 === 0 ? 'mac-m2' : 'thinkcentre', `ls /srv/job-${60 - i}`, 1 + (i % 5), 60 + i * 2000));
+      break;
+    }
+    case 'requests-refused-hide': {
+      // A few refused rows on every machine: Deny hides one (nothing is sent), Show hidden brings them back.
+      (byMachine[MIDGARD2] as RequestsMachineSeed).held = [];
+      (byMachine[MIDGARD2] as RequestsMachineSeed).pending = [pending('thinkcentre', 'df -h', 2, 120), pending('mac-m2', 'free -m', 1, 900), pending('thinkcentre', 'uptime', 4, 4000)];
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).held = [];
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).pending = [pending('mac-m2', 'who', 1, 300), pending('midgard2', 'last -n 5', 2, 3600)];
+      mac.held = [];
+      mac.pending = [pending('thinkcentre', 'ps aux', 6, 1500)];
+      break;
+    }
     case 'requests-bad-placeholder':
       // A command whose second word is an angle bracket that is not a complete placeholder (<label:type>): the policy cannot hold it, the Allow derivation refuses it (decision 125).
       mac.held = [held('req-mac-bad', 'midgard2', 'git <name>', 1560, 40)];

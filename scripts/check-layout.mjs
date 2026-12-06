@@ -19,17 +19,30 @@ const WIDTHS = [1280, 1024];
 // `Status` (Candidacies) is a headline made to wrap at its spaces ("the column that gives way", CandidaciesTable.tsx), the buttons next to it never wrap.
 const WRAP_OK = new Set(['Command', 'Status']);
 
-/** The pages: a scenario of the dock and a route. `real`: no scenario, the real daemon answers. */
+/**
+ * The pages: a scenario of the dock and a route. `real`: no scenario, the real daemon answers.
+ * `layout`: the variant of the A/B test `requests-layout` of the Requests page, forced by the link (`?ab.requests-layout=`): A (cards and a table per machine) or B (ONE table, the default).
+ */
 const CASES = [
-  { name: 'requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests' },
+  { name: 'requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests', layout: 'A' },
   // The card of a set of commands (allow-set-request.md, slice 3): its page also holds the table of refused requests that sits under it.
-  { name: 'requests-set-waiting', scenario: 'requests-set-waiting', route: '/modules/machine/requests' },
+  { name: 'requests-set-waiting', scenario: 'requests-set-waiting', route: '/modules/machine/requests', layout: 'A' },
   // `custom`: after the table check, the first held card chooses "Custom" in its lifetime select; the form is measured and shot.
-  { name: 'requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests', custom: true },
+  { name: 'requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'A', custom: true },
   // `passphrase`: after the table check, the Allow button of the first held card opens the inline form; its passphrase row (field + Keep unlocked for) is measured and shot.
-  { name: 'requests-two-peers-passphrase', scenario: 'requests-two-peers', route: '/modules/machine/requests', passphrase: true },
+  { name: 'requests-two-peers-passphrase', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'A', passphrase: true },
   // `clearHistory`: after the table check, Clear history is pressed (the empty sentence and Show cleared must show, shot), then Show cleared (the rows come back).
-  { name: 'requests-history', scenario: 'requests-history', route: '/modules/machine/requests', clearHistory: true },
+  { name: 'requests-history', scenario: 'requests-history', route: '/modules/machine/requests', layout: 'A', clearHistory: true },
+  // Variant B: the ONE table. `batch`: the select box of the header is ticked, the batch bar must show Allow and Deny on one line, inside the viewport. `hide`: Deny of the first refused row hides it,
+  // Show hidden (N) brings it back. `expandSet`: the chevron of the first set row opens its entries.
+  { name: 'b-requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'B', batch: true },
+  { name: 'b-requests-only-refused', scenario: 'requests-only-refused', route: '/modules/machine/requests', layout: 'B', hide: true },
+  { name: 'b-requests-only-waiting', scenario: 'requests-only-waiting', route: '/modules/machine/requests', layout: 'B' },
+  { name: 'b-requests-many-rows', scenario: 'requests-many-rows', route: '/modules/machine/requests', layout: 'B', batch: true },
+  { name: 'b-requests-refused-hide', scenario: 'requests-refused-hide', route: '/modules/machine/requests', layout: 'B', hide: true },
+  { name: 'b-requests-set-waiting', scenario: 'requests-set-waiting', route: '/modules/machine/requests', layout: 'B', expandSet: true },
+  { name: 'b-requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests', layout: 'B' },
+  { name: 'b-requests-long-command', scenario: 'requests-long-command', route: '/modules/machine/requests', layout: 'B' },
   { name: 'candidacies-several-pending', scenario: 'several-pending', route: '/modules/machine/candidacies' },
   { name: 'machines-two-trusted-peers', scenario: 'two-trusted-peers', route: '/modules/machine/' },
   // The Allow list column (policy-mode-exposure.md): this machine local, the peers not reported; and the candidate that declared admin, local or nothing.
@@ -175,6 +188,9 @@ const parse = (raw) => {
 let checkedCustom = 0;
 let checkedPassphrase = 0;
 let checkedClear = 0;
+let checkedHide = 0;
+let checkedBatch = 0;
+let checkedSet = 0;
 
 // Clear history, then Show cleared: the sentence, the count and the restored rows (the shot of the cleared state is `<name>-cleared-<width>.png`).
 const checkClear = (where, shots, name, width, failures) => {
@@ -222,6 +238,112 @@ const checkPassphrase = (where, shots, name, width, failures) => {
   if (m.overflowX > 1) failures.push(`${where} (Passphrase): the page scrolls horizontally (${m.overflowX}px)`);
 };
 
+// Variant B, Deny of a refused row: the row goes, Show hidden (1) shows, pressing it brings the row back (nothing is sent).
+const REFUSED_ROW_DENY = `(() => {
+  const row = [...document.querySelectorAll('table tbody tr')].find((tr) => tr.children.length > 4 && tr.innerText.includes('Refused earlier'));
+  if (!row) return JSON.stringify({ error: 'no Refused earlier row on the page' });
+  const b = [...row.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === 'Deny');
+  if (!b) return JSON.stringify({ error: 'no Deny button on the first Refused earlier row' });
+  b.click();
+  return JSON.stringify({ ok: true });
+})()`;
+const ROWS_STATE = `(() => JSON.stringify({ rows: [...document.querySelectorAll('table tbody tr')].filter((tr) => tr.querySelector('[data-testid="command-cell"]')).length, buttons: [...document.querySelectorAll('button')].map((b) => b.innerText.trim()).filter((t) => t !== ''), overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth }))()`;
+const checkHide = (where, shots, name, width, failures) => {
+  const before = parse(ab(['eval', '--stdin'], ROWS_STATE));
+  const denied = parse(ab(['eval', '--stdin'], REFUSED_ROW_DENY));
+  if (denied.error) {
+    failures.push(`${where} (Hide): ${denied.error}`);
+    return;
+  }
+  ab(['wait', '400']);
+  const after = parse(ab(['eval', '--stdin'], ROWS_STATE));
+  if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-hidden-${width}.png`)]);
+  if (after.rows !== before.rows - 1) failures.push(`${where} (Hide): Deny left ${after.rows} rows instead of ${before.rows - 1}`);
+  if (!after.buttons.includes('Show hidden (1)')) failures.push(`${where} (Hide): no Show hidden (1) button, got ${JSON.stringify(after.buttons.slice(0, 12))}`);
+  const r = parse(ab(['eval', '--stdin'], pressButton('Show hidden (1)')));
+  if (r.error) {
+    failures.push(`${where} (Hide): ${r.error}`);
+    return;
+  }
+  ab(['wait', '400']);
+  const restored = parse(ab(['eval', '--stdin'], ROWS_STATE));
+  if (restored.rows !== before.rows) failures.push(`${where} (Hide): Show hidden left ${restored.rows} rows instead of ${before.rows}`);
+  if (restored.overflowX > 1) failures.push(`${where} (Hide): the page scrolls horizontally (${restored.overflowX}px)`);
+  checkedHide++;
+};
+
+// Variant B, the batch actions bar: the select box of the header is ticked; the bar shows, its buttons share one line and one height, it sits inside the viewport, the page does not scroll sideways.
+const TICK_ALL = `(() => {
+  const head = document.querySelector('input[aria-label="Select all rows on this page"]');
+  if (!head) return JSON.stringify({ error: 'no select box in the header of the table' });
+  head.click();
+  return JSON.stringify({ ok: true });
+})()`;
+const MEASURE_BATCH = `(() => {
+  const bar = document.querySelector('[role="toolbar"][aria-label="Batch actions"]');
+  if (!bar) return JSON.stringify({ error: 'no batch actions bar after the header select box was ticked' });
+  const r = (e) => e.getBoundingClientRect();
+  const buttons = [...bar.querySelectorAll('button')].map((b) => ({ text: b.innerText.trim(), r: r(b) }));
+  const bb = r(bar);
+  return JSON.stringify({
+    buttons: buttons.map((b) => b.text),
+    oneLine: buttons.every((b) => Math.abs(b.r.top - buttons[0].r.top) < 4),
+    sameHeight: buttons.every((b) => Math.abs(b.r.height - buttons[0].r.height) < 2),
+    inside: bb.left >= 0 && bb.right <= window.innerWidth && bb.bottom <= window.innerHeight,
+    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  });
+})()`;
+const checkBatch = (where, shots, name, width, failures) => {
+  const ticked = parse(ab(['eval', '--stdin'], TICK_ALL));
+  if (ticked.error) {
+    failures.push(`${where} (Batch): ${ticked.error}`);
+    return;
+  }
+  ab(['wait', '500']);
+  const m = parse(ab(['eval', '--stdin'], MEASURE_BATCH));
+  if (shots !== undefined) ab(['screenshot', path.join(shots, `${name}-batch-${width}.png`)]);
+  if (m.error) {
+    failures.push(`${where} (Batch): ${m.error}`);
+    return;
+  }
+  checkedBatch++;
+  if (!m.buttons.some((b) => b.startsWith('Allow')) || !m.buttons.some((b) => b.startsWith('Deny'))) failures.push(`${where} (Batch): the bar has ${JSON.stringify(m.buttons)}, Allow and Deny are expected`);
+  if (!m.oneLine) failures.push(`${where} (Batch): the buttons of the bar are not on one line`);
+  if (!m.sameHeight) failures.push(`${where} (Batch): the buttons of the bar are not of one height`);
+  if (!m.inside) failures.push(`${where} (Batch): the bar leaves the viewport`);
+  if (m.overflowX > 1) failures.push(`${where} (Batch): the page scrolls horizontally (${m.overflowX}px)`);
+};
+
+// Variant B, a set row: its chevron opens the entries (a select box per entry and the Allow / Deny of the set), no horizontal scroll.
+const OPEN_SET = `(() => {
+  const b = [...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === 'Show the entries of the set');
+  if (!b) return JSON.stringify({ error: 'no chevron "Show the entries of the set" on the page (is a set in the scenario?)' });
+  b.click();
+  return JSON.stringify({ ok: true });
+})()`;
+const MEASURE_SET = `(() => JSON.stringify({
+  entries: document.querySelectorAll('[data-testid="set-entry"]').length,
+  boxes: document.querySelectorAll('[data-testid="set-entry"] input[type="checkbox"]').length,
+  hasAllow: [...document.querySelectorAll('button')].some((b) => /^Allow [0-9]+ entr/.test(b.innerText.trim())),
+  hasDeny: [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Deny set'),
+  overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+}))()`;
+const checkSet = (where, shots, name, width, failures) => {
+  const opened = parse(ab(['eval', '--stdin'], OPEN_SET));
+  if (opened.error) {
+    failures.push(`${where} (Set): ${opened.error}`);
+    return;
+  }
+  ab(['wait', '500']);
+  const m = parse(ab(['eval', '--stdin'], MEASURE_SET));
+  if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-open-${width}.png`)]);
+  checkedSet++;
+  if (m.entries === 0) failures.push(`${where} (Set): the row opened with no entry`);
+  if (m.boxes !== m.entries) failures.push(`${where} (Set): ${m.boxes} select boxes for ${m.entries} entries`);
+  if (!m.hasAllow || !m.hasDeny) failures.push(`${where} (Set): Allow N entries (${m.hasAllow}) and Deny set (${m.hasDeny}) are expected in the open row`);
+  if (m.overflowX > 1) failures.push(`${where} (Set): the page scrolls horizontally (${m.overflowX}px)`);
+};
+
 const checkCustom = (where, shots, name, width, failures) => {
   const opened = parse(ab(['eval', '--stdin'], OPEN_CUSTOM));
   if (opened.error) {
@@ -266,7 +388,7 @@ const main = () => {
       ab(['set', 'viewport', String(width), '900']);
       for (const c of CASES.filter((x) => !x.real || withReal)) {
         const where = `${c.name} @${width}`;
-        ab(['open', `${base.replace(/\/$/, '')}${c.route}?scenario=${c.scenario}`]);
+        ab(["open", `"${base.replace(/\/$/, '')}${c.route}?scenario=${c.scenario}${c.layout === undefined ? '' : `&ab.requests-layout=${c.layout}`}"`]);
         // The sources answer after their delay: wait for a table with a body row.
         waitForRows(where);
         ab(['wait', '800']);
@@ -275,6 +397,9 @@ const main = () => {
         if (typeof data === 'string') data = JSON.parse(data);
         if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${c.name.replace(/[^a-z0-9-]+/gi, '_')}-${width}.png`)]);
         if (c.clearHistory) checkClear(where, shots, c.name, width, failures);
+        if (c.hide) checkHide(where, shots, c.name, width, failures);
+        if (c.batch) checkBatch(where, shots, c.name, width, failures);
+        if (c.expandSet) checkSet(where, shots, c.name, width, failures);
         if (c.custom) checkCustom(where, shots, c.name, width, failures);
         if (c.passphrase) checkPassphrase(where, shots, c.name, width, failures);
         if (data.tables.length === 0) failures.push(`${where}: no table on the page`);
@@ -307,7 +432,7 @@ const main = () => {
     for (const f of failures) console.error(`  - ${f}`);
     return 1;
   }
-  console.log(`check-layout OK: ${checkedCells} cells and ${checkedCustom} Custom lifetime forms and ${checkedClear} Clear history cycles and ${checkedPassphrase} passphrase rows measured at ${WIDTHS.join(' and ')} px`);
+  console.log(`check-layout OK: ${checkedCells} cells and ${checkedCustom} Custom lifetime forms and ${checkedClear} Clear history cycles and ${checkedPassphrase} passphrase rows and ${checkedHide} Hide cycles and ${checkedBatch} batch bars and ${checkedSet} open sets measured at ${WIDTHS.join(' and ')} px`);
   return 0;
 };
 

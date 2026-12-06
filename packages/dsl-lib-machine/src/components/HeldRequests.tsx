@@ -49,6 +49,8 @@ export interface HeldRequestRow {
   note?: string;
   /** The one-line form of `note` for a table cell. */
   noteShort?: string;
+  /** A notice row only: epoch seconds at which the other machine reported it (the unified table sorts on it; the ask time itself is not known). */
+  reportedAt?: number;
   /** The notice carries only the first part of the command. */
   commandTruncated?: boolean;
   /** The request waits for the renewal of an exhausted or expired entry (hold-for-approval.md, "Renewal"): the Allow replaces that entry. */

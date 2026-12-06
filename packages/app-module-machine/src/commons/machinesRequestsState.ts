@@ -28,6 +28,8 @@ export interface PendingSeed {
   shell: string;
   command: string;
   count: number;
+  /** Seconds before the start of the scenario at which it was last refused (default 240: "4 min ago"). */
+  lastSeenAgoSeconds?: number;
 }
 
 export interface RequestsMachineSeed {
@@ -111,7 +113,8 @@ function rowsOf(seed: RequestsMachineSeed, machine: { uuid: string; name: string
     command: g.command,
     countText: `${g.count} time${g.count === 1 ? '' : 's'}`,
     firstSeenText: '2 h ago',
-    lastSeenText: '4 min ago',
+    lastSeenText: g.lastSeenAgoSeconds === undefined ? '4 min ago' : AGO(g.lastSeenAgoSeconds),
+    lastSeenAt: Math.floor(state.startedAtMs / 1000) - (g.lastSeenAgoSeconds ?? 240),
     nextCommand: `machine admin allow ${machine.name} --shell ${g.shell} -- ${g.command}`,
     nextWhere: 'Run it on the admin machine (the one that holds the admin key): it allows the command for every peer.',
   }));

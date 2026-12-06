@@ -1,0 +1,470 @@
+import React from 'react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hiddenRequestsKey } from '../lib/hiddenRequests.js';
+import type { HeldRequestRow } from './HeldRequests.js';
+import type { PendingRequestRow } from './AllowRequestsTable.js';
+import type { AllowSet } from '../lib/allowSetFlow.js';
+import { RequestsTable, type RequestsTableProps } from './RequestsTable.js';
+
+// Variant B of the A/B test `requests-layout`: ONE table for the held, the answered and the refused requests of every machine the page lists.
+// The app-core shell is a stub on globalThis; the module backend is a recording fake.
+
+const SELF = '22222222-2222-4222-8222-222222222222';
+const THINK = '11111111-1111-4111-8111-111111111111';
+const LAPTOP = '33333333-3333-4333-8333-333333333333';
+const NOW = Date.now();
+const ALLOW = { available: true, machine: { uuid: SELF, name: 'midgard2' }, note: '' };
+const THINK_ALLOW = { available: true, machine: { uuid: THINK, name: 'thinkcentre' }, note: '' };
+
+const held = (id: string, command: string, askedSecondsAgo: number, over: Partial<HeldRequestRow> = {}): HeldRequestRow => ({
+  id,
+  peerText: 'laptop',
+  peer: LAPTOP,
+  shell: 'sh',
+  command,
+  secondsLeft: 500,
+  askedText: `${askedSecondsAgo} s ago`,
+  askedSecondsAgo,
+  countText: 'waiting now',
+  nextCommand: `machine admin allow midgard2 --shell sh -- ${command}`,
+  nextWhere: '',
+  fetchedAtMs: NOW,
+  targetName: 'midgard2',
+  ...over,
+});
+const refused = (command: string, lastSeenAgoSeconds: number, over: Partial<PendingRequestRow> = {}): PendingRequestRow => ({
+  peerText: 'laptop',
+  peer: LAPTOP,
+  shell: 'sh',
+  command,
+  countText: '2 times',
+  firstSeenText: '2 h ago',
+  lastSeenText: `${lastSeenAgoSeconds} s ago`,
+  lastSeenAt: Math.floor(NOW / 1000) - lastSeenAgoSeconds,
+  nextCommand: `machine admin allow midgard2 --shell sh -- ${command}`,
+  nextWhere: '',
+  ...over,
+});
+
+const props = (over: Partial<RequestsTableProps> = {}): RequestsTableProps => ({
+  selfUuid: SELF,
+  held: [],
+  allow: ALLOW,
+  refused: [],
+  ...over,
+});
+const SET: AllowSet = {
+  id: 'set-1',
+  name: 'task remote',
+  tool: 'task 2026.12.1',
+  peer: LAPTOP,
+  peerText: 'laptop',
+  digest: 'abcdef012345',
+  secondsLeft: 3000,
+  askedSecondsAgo: 90,
+  machine: { uuid: SELF, name: 'midgard2' },
+  lookNote: '',
+  entries: [
+    { index: 1, id: 'status', shell: 'sh', text: 'systemctl status nginx', kind: 'exact', hintText: 'no hint', status: 'new', pickable: true, selected: true },
+    { index: 2, id: 'disk', shell: 'sh', text: 'df -h', kind: 'exact', hintText: 'no hint', status: 'new', pickable: true, selected: true, stdin: { format: 'json', maxBytes: 65536, chars: ['letters'] } },
+  ],
+};
+const SET_ITEM = { set: SET, machineRef: 'self', canAllow: true, allowNote: '', fetchedAtMs: NOW };
+const OWN = { machine: { uuid: SELF, name: 'midgard2' }, allow: ALLOW };
+
+interface Call { url: string; body: unknown }
+let calls: Call[];
+let elevate: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  const mine: Call[] = [];
+  calls = mine;
+  window.localStorage.clear();
+  elevate = vi.fn(async () => undefined);
+  const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
+    mine.push({ url, body });
+    if (url === 'POST /api/modules/machine/deny') {
+      return { ok: true };
+    }
+    if (url.startsWith('GET /api/modules/machine/allow/')) {
+      throw new Error('stop here: only the context request is under test');
+    }
+    throw new Error(`unexpected call ${url}`);
+  };
+  Object.defineProperty(globalThis, '__APP_CORE_SHELL__', { value: { elevate, fetcher }, configurable: true, writable: true });
+});
+afterEach(() => {
+  Reflect.deleteProperty(globalThis, '__APP_CORE_SHELL__');
+  window.localStorage.clear();
+});
+
+
+const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
+// The command (or the name of the set): what the rows are told apart by.
+const commandOf = (row: HTMLElement) => within(row).getByTestId('command-text').textContent ?? '';
+const commandsInOrder = () => bodyRows().map(commandOf);
+const rowOf = (command: string) => bodyRows().find((r) => commandOf(r).startsWith(command)) as HTMLElement;
+// The chevron column exists only when a set is in the table: without it a placeholder keeps the indexes below.
+const cellsOf = (command: string) => {
+  const cells = within(rowOf(command)).getAllByRole('cell');
+  return screen.queryByRole('button', { name: /the entries of the set/ }) === null ? [cells[0] as HTMLElement, document.createElement('td'), ...cells.slice(1)] : cells;
+};
+// Cells of a row: 0 select, 1 chevron, 2 Type, 3 State, 4 From -> To, 5 Command (with its times), 6 Asked, 7 actions.
+const CELL = { type: 2, state: 3, who: 4, command: 5, asked: 6 } as const;
+const mixed = () => props({ held: [held('h1', 'uname -a', 20), held('h2', 'journalctl -n 50', 600)], refused: [{ ...OWN, rows: [refused('df -h', 300), refused('free -m', 7200)] }] });
+const tick = async (command: string) => userEvent.click(within(rowOf(command)).getByRole('checkbox'));
+const batchBar = () => screen.getByRole('toolbar', { name: 'Batch actions' });
+
+describe('one table for the whole page', () => {
+  it('is the DataTable of dsl-ui: one table, the columns Type, State, From -> To, Command, Asked and the actions, a select box per row', () => {
+    render(<RequestsTable {...mixed()} />);
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+    const heads = within(screen.getByRole('table')).getAllByRole('columnheader').map((h) => h.textContent?.trim());
+    expect(heads).toEqual(['', 'Type', 'State', 'From -> To', 'Command', 'Asked', 'Actions']);
+    expect(within(rowOf('uname -a')).getByRole('checkbox')).toBeInTheDocument();
+  });
+
+  it('names the state of each row: Waiting now for a held request, Refused earlier for the others', () => {
+    render(<RequestsTable {...mixed()} />);
+    expect(cellsOf('uname -a')[CELL.state]).toHaveTextContent('Waiting now');
+    expect(cellsOf('df -h')[CELL.state]).toHaveTextContent('Refused earlier');
+  });
+
+  it('the number of times is a muted suffix of the command (no column of its own: the command needs the room)', () => {
+    render(<RequestsTable {...mixed()} />);
+    expect(cellsOf('df -h')[CELL.command]).toHaveTextContent('2 times');
+    expect(cellsOf('uname -a')[CELL.command]).toHaveTextContent('1 time');
+  });
+
+  it('the type is a small icon with its name for a screen reader and as a tooltip', () => {
+    render(<RequestsTable {...mixed()} />);
+    const cell = cellsOf('uname -a')[CELL.type] as HTMLElement;
+    expect(cell.querySelector('[title="Single request"]')).not.toBeNull();
+    expect(cell.querySelector('svg')).not.toBeNull();
+  });
+
+  it('says the type of each row: a single request here', () => {
+    render(<RequestsTable {...mixed()} />);
+    expect(cellsOf('uname -a')[CELL.type]).toHaveTextContent('Single request');
+  });
+
+  it('says who asks whom, with both machine names', () => {
+    render(<RequestsTable {...mixed()} />);
+    expect(cellsOf('uname -a')[CELL.who]).toHaveTextContent('laptop -> midgard2');
+    expect(cellsOf('df -h')[CELL.who]).toHaveTextContent('laptop -> midgard2');
+  });
+
+  it('lists the newest request first by default, whatever its state', () => {
+    render(<RequestsTable {...mixed()} />);
+    expect(commandsInOrder()).toEqual(['uname -a', 'df -h', 'journalctl -n 50', 'free -m']);
+  });
+
+  it('a click on Asked sorts the oldest first, another click the newest again', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await userEvent.click(screen.getByRole('button', { name: /Asked/ }));
+    const first = commandsInOrder()[0];
+    await userEvent.click(screen.getByRole('button', { name: /Asked/ }));
+    const second = commandsInOrder()[0];
+    expect([first, second].sort()).toEqual(['free -m', 'uname -a']);
+    expect(first).not.toBe(second);
+  });
+
+  it('shows the age and gives the exact time as the title of the cell', () => {
+    render(<RequestsTable {...mixed()} />);
+    const cell = cellsOf('df -h')[CELL.asked] as HTMLElement;
+    expect(cell).toHaveTextContent('5 min ago');
+    expect(cell.querySelector('[title]')?.getAttribute('title')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  });
+
+  it('a refused request of an older module backend (no time) is listed last with the text it gave', () => {
+    const { lastSeenAt: _unused, ...noTime } = refused('old', 5);
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], refused: [{ ...OWN, rows: [noTime as PendingRequestRow] }] })} />);
+    expect(commandsInOrder()).toEqual(['uname -a', 'old']);
+    expect(cellsOf('old')[CELL.asked]).toHaveTextContent('5 s ago');
+  });
+
+  it('shows the stdin declaration of a request in its command cell, before any click', () => {
+    const decl = { format: 'json' as const, maxBytes: 65536, chars: ['letters' as const] };
+    render(<RequestsTable {...props({ held: [held('h1', 'queue push', 5, { inputDecl: decl })], refused: [{ ...OWN, rows: [refused('queue pull', 60, { inputDecl: decl })] }] })} />);
+    expect(within(rowOf('queue push')).getByTestId('stdin-badge')).toBeInTheDocument();
+    expect(within(rowOf('queue pull')).getByTestId('stdin-badge')).toBeInTheDocument();
+  });
+
+  it('in the table the stdin badge is short (a narrow command cell), and keeps its warning colour and its tip', () => {
+    const decl = { format: 'json' as const, maxBytes: 65536, chars: ['letters' as const] };
+    render(<RequestsTable {...props({ held: [held('h1', 'queue push', 5, { inputDecl: decl })] })} />);
+    const badge = within(rowOf('queue push')).getByTestId('stdin-badge');
+    expect(badge).toHaveTextContent('stdin: json 64 KiB (broad)');
+    expect(badge).toHaveAttribute('data-broad', 'true');
+    expect(within(badge).getByRole('button', { name: 'About: stdin' })).toBeInTheDocument();
+  });
+
+  it('a row that cannot be allowed here has a disabled Allow and the command to run in its command cell', () => {
+    const noAllow = { available: false, machine: { uuid: SELF, name: 'midgard2' }, note: 'This machine holds no admin key.' };
+    render(<RequestsTable {...props({ allow: noAllow, refused: [{ machine: OWN.machine, allow: noAllow, rows: [refused('df -h', 300)] }] })} />);
+    const row = rowOf('df -h');
+    expect(within(row).getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(within(row).getByText('machine admin allow midgard2 --shell sh -- df -h')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Deny' })).toBeEnabled();
+  });
+
+  it('an expired request cannot be answered, its State says Expired', () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20, { secondsLeft: 0 })] })} />);
+    const row = rowOf('uname -a');
+    expect(cellsOf('uname -a')[CELL.state]).toHaveTextContent('Expired');
+    expect(within(row).getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(within(row).getByRole('button', { name: 'Deny' })).toBeDisabled();
+  });
+});
+
+describe('the filters (the filter chips and the search bar of the table)', () => {
+  it('the chip Waiting now keeps the held requests, Refused earlier the others, All every one', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Waiting now' }));
+    expect(commandsInOrder()).toEqual(['uname -a', 'journalctl -n 50']);
+    await userEvent.click(screen.getByRole('button', { name: 'Refused earlier' }));
+    expect(commandsInOrder()).toEqual(['df -h', 'free -m']);
+    await userEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(commandsInOrder()).toHaveLength(4);
+  });
+
+  it('the text search keeps the commands that contain it, whatever the case', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search commands' }), 'JOURNAL');
+    expect(commandsInOrder()).toEqual(['journalctl -n 50']);
+  });
+
+  it('says that the filters hide everything when they do, and the filters stay on screen', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search commands' }), 'nothing like this');
+    expect(screen.getByText('No request matches the filters')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Search commands' })).toBeInTheDocument();
+  });
+
+  it('draws the machine filter of the page first, in the same row', () => {
+    render(<RequestsTable {...mixed()} machineFilter={<span data-testid="machine-filter">Machine</span>} />);
+    const row = screen.getByTestId('machine-filter').parentElement as HTMLElement;
+    expect(within(row).getByRole('button', { name: 'Waiting now' })).toBeInTheDocument();
+    expect(within(row).getByRole('searchbox', { name: 'Search commands' })).toBeInTheDocument();
+  });
+});
+
+describe('Deny of a request refused earlier hides it (nothing is signed or sent)', () => {
+  it('removes the row, keeps it hidden after a reload, and says how many are hidden', async () => {
+    const { unmount } = render(<RequestsTable {...mixed()} />);
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Deny' }));
+    expect(screen.queryByText('df -h')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show hidden (1)' })).toBeInTheDocument();
+    expect(calls).toEqual([]);
+    expect(elevate).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(hiddenRequestsKey(SELF))).not.toBeNull();
+    unmount();
+    render(<RequestsTable {...mixed()} />);
+    expect(screen.queryByText('df -h')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show hidden (1)' })).toBeInTheDocument();
+  });
+
+  it('Show hidden brings the rows back and forgets the choice', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Deny' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show hidden (1)' }));
+    expect(screen.getByText('df -h')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show hidden/ })).toBeNull();
+    expect(window.localStorage.getItem(hiddenRequestsKey(SELF))).toBeNull();
+  });
+
+  it('a request refused AGAIN after it was hidden is shown again', async () => {
+    const { unmount } = render(<RequestsTable {...mixed()} />);
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Deny' }));
+    unmount();
+    render(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('df -h', 5)] }] })} />);
+    expect(screen.getByText('df -h')).toBeInTheDocument();
+  });
+
+  it('a browser storage that refuses the choice is said, with the fix, and the row is still hidden for this page', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    render(<RequestsTable {...mixed()} />);
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Deny' }));
+    expect(screen.queryByText('df -h')).toBeNull();
+    expect(screen.getByText(/quota.*this page only.*site data/)).toBeInTheDocument();
+  });
+});
+
+describe('Deny of a request somebody waits for answers the caller', () => {
+  it('asks the optional reason, then posts the id and the reason', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await userEvent.click(within(rowOf('uname -a')).getByRole('button', { name: 'Deny' }));
+    await userEvent.type(screen.getByLabelText(/Reason for the caller/), 'not now');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm deny' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: 'POST /api/modules/machine/deny', body: { id: 'h1', reason: 'not now' } }));
+    expect(elevate).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText('uname -a')).toBeNull());
+    expect(screen.getByText(/Denied uname -a/)).toBeInTheDocument();
+  });
+
+  it('the Deny of a request held on another machine names that machine', async () => {
+    const remote = held('r1', 'hostname', 10, { machine: { uuid: THINK, name: 'thinkcentre' }, canAllow: true });
+    render(<RequestsTable {...props({ held: [remote] })} />);
+    await userEvent.click(within(rowOf('hostname')).getByRole('button', { name: 'Deny' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm deny' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: 'POST /api/modules/machine/deny', body: { id: 'r1', machine: THINK } }));
+  });
+});
+
+describe('the batch actions bar of the table (selection and Allow, Deny)', () => {
+  it('appears when rows are ticked, counts them, and goes with Clear', async () => {
+    render(<RequestsTable {...mixed()} />);
+    expect(screen.queryByRole('toolbar', { name: 'Batch actions' })).toBeNull();
+    await tick('uname -a');
+    await tick('df -h');
+    expect(within(batchBar()).getByText('2 selected')).toBeInTheDocument();
+    expect(within(batchBar()).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
+    expect(within(batchBar()).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
+  });
+
+  it('the select box of the header ticks every row', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select all rows on this page' }));
+    expect(within(batchBar()).getByText('4 selected')).toBeInTheDocument();
+  });
+
+  it('Deny of refused rows only hides them: no form, no PIN, no call', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await tick('df -h');
+    await tick('free -m');
+    await userEvent.click(within(batchBar()).getByRole('button', { name: 'Deny' }));
+    expect(screen.queryByText('df -h')).toBeNull();
+    expect(screen.queryByText('free -m')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show hidden (2)' })).toBeInTheDocument();
+    expect(calls).toEqual([]);
+    expect(elevate).not.toHaveBeenCalled();
+  });
+
+  it('Deny of waiting rows asks the reason ONCE, answers every caller with it, and hides the refused rows ticked with them', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await tick('uname -a');
+    await tick('journalctl -n 50');
+    await tick('df -h');
+    await userEvent.click(within(batchBar()).getByRole('button', { name: 'Deny' }));
+    expect(screen.getAllByLabelText(/Reason for the callers/)).toHaveLength(1);
+    await userEvent.type(screen.getByLabelText(/Reason for the callers/), 'maintenance');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm deny' }));
+    await waitFor(() => expect(calls.filter((c) => c.url === 'POST /api/modules/machine/deny')).toHaveLength(2));
+    expect(calls.map((c) => c.body)).toEqual([
+      { id: 'h1', reason: 'maintenance' },
+      { id: 'h2', reason: 'maintenance' },
+    ]);
+    await waitFor(() => expect(screen.queryByText('df -h')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Show hidden (1)' })).toBeInTheDocument();
+  });
+
+  it('Allow opens ONE confirmation for the whole selection and reads the policy of the machine first; cancelling keeps the selection', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await tick('uname -a');
+    await tick('df -h');
+    await userEvent.click(within(batchBar()).getByRole('button', { name: 'Allow' }));
+    expect(await screen.findByRole('dialog', { name: 'Allow 2 requests on midgard2?' })).toBeInTheDocument();
+    await waitFor(() => expect(calls[0]?.url).toBe(`GET /api/modules/machine/allow/${SELF}`));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(batchBar()).getByText('2 selected')).toBeInTheDocument();
+  });
+
+  it('Allow of a selection that holds a set applies to the set too (it is reviewed in the dialog)', async () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], sets: [SET_ITEM] })} />);
+    await tick('uname -a');
+    await tick('task remote');
+    expect(within(batchBar()).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
+  });
+});
+
+describe('the actions of a row', () => {
+  it('a waiting row has Allow and Deny', () => {
+    render(<RequestsTable {...mixed()} />);
+    const row = rowOf('uname -a');
+    expect(within(row).getByRole('button', { name: 'Allow' })).toBeEnabled();
+    expect(within(row).getByRole('button', { name: 'Deny' })).toBeEnabled();
+  });
+
+  it('Allow of a waiting request opens the confirmation (lifetime, passphrase) for the machine that holds it', async () => {
+    const remote = held('r1', 'hostname', 10, { machine: { uuid: THINK, name: 'thinkcentre' }, canAllow: true });
+    render(<RequestsTable {...props({ held: [remote] })} />);
+    await userEvent.click(within(rowOf('hostname')).getByRole('button', { name: 'Allow' }));
+    await waitFor(() => expect(calls.map((c) => c.url)).toContain(`GET /api/modules/machine/allow/${THINK}`));
+  });
+
+  it('Allow of a refused request opens the confirmation for the machine of its group', async () => {
+    render(<RequestsTable {...props({ refused: [{ machine: { uuid: THINK, name: 'thinkcentre' }, allow: THINK_ALLOW, rows: [refused('free -m', 60)] }] })} />);
+    await userEvent.click(within(rowOf('free -m')).getByRole('button', { name: 'Allow' }));
+    await waitFor(() => expect(calls.map((c) => c.url)).toContain(`GET /api/modules/machine/allow/${THINK}`));
+  });
+});
+
+describe('a set of commands is a row of the same table', () => {
+  it('says Set of 2 commands in the Type column, the name, the tool and the number of commands in the Command column, who asked whom', () => {
+    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
+    const cells = cellsOf('task remote');
+    expect(cells[CELL.type]).toHaveTextContent('Set of 2 commands');
+    expect(cells[CELL.state]).toHaveTextContent('Waiting now');
+    expect(cells[CELL.who]).toHaveTextContent('laptop -> midgard2');
+    expect(cells[CELL.command]).toHaveTextContent('2 commands, task 2026.12.1');
+  });
+
+  it('shows in the row, before it is opened, that some of its commands accept a payload on stdin', () => {
+    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
+    expect(within(rowOf('task remote')).getByText('1 accepts stdin')).toBeInTheDocument();
+  });
+
+  it('is sorted with the single requests by the time it was asked', () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20), held('h2', 'journalctl -n 50', 600)], sets: [SET_ITEM] })} />);
+    expect(commandsInOrder()).toEqual(['uname -a', 'task remote', 'journalctl -n 50']);
+  });
+
+  it('opens with its chevron to its entries, each with a select box, and the Allow and Deny of the set', async () => {
+    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
+    expect(screen.queryByText('systemctl status nginx')).toBeNull();
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Show the entries of the set' }));
+    const entries = await screen.findAllByTestId('set-entry');
+    expect(entries).toHaveLength(2);
+    expect(within(entries[0] as HTMLElement).getByRole('checkbox', { name: 'Select entry 1' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Allow 2 entries' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Deny set' })).toBeEnabled();
+    // The stdin rule of an entry is read in the open row too.
+    expect(within(entries[1] as HTMLElement).getByTestId('stdin-badge')).toBeInTheDocument();
+  });
+
+  it('folding the row keeps the ticks of its entries', async () => {
+    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Show the entries of the set' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select entry 2' }));
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Hide the entries of the set' }));
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Show the entries of the set' }));
+    expect(await screen.findByRole('checkbox', { name: 'Select entry 2' })).not.toBeChecked();
+  });
+
+  it('the text search finds a set by one of its entries', async () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], sets: [SET_ITEM] })} />);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search commands' }), 'nginx');
+    expect(commandsInOrder()).toEqual(['task remote']);
+  });
+});
+
+describe('the empty states', () => {
+  it('says nothing waits and nothing was refused when the page has no request, the filters stay', () => {
+    render(<RequestsTable {...props({ emptyMessage: 'No request is waiting for approval' })} />);
+    expect(screen.getByText('No request is waiting for approval')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Search commands' })).toBeInTheDocument();
+  });
+
+  it('says that every refused request is hidden, with how to bring them back, when only hidden ones are left', async () => {
+    render(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('df -h', 300)] }] })} />);
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Deny' }));
+    expect(screen.getByText('Every refused request is hidden (1): Show hidden brings them back')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show hidden (1)' }));
+    expect(screen.getByText('df -h')).toBeInTheDocument();
+  });
+});

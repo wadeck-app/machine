@@ -1,12 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
-import { ButtonAction, Collapsible, DataTable, FieldSelect, Notice, Text, type TableColumn } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Collapsible, CompactSelect, DataTable, FieldSelect, Notice, Text, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
 import { elevateForRemote, type RemoteOutcome } from '../lib/remoteRequestsFlow.js';
 import { PULL_EVERY_MS, useRemoteRequests } from './useRemoteRequests.js';
+import { RequestsTable, type RefusedGroup } from './RequestsTable.js';
 import { AllowSets, type AllowSetItem } from './AllowSets.js';
 import { AllowStyleSwitch } from './AllowStyleSwitch.js';
 import { AllowRequestsTable, type PendingRequestRow } from './AllowRequestsTable.js';
@@ -122,6 +123,26 @@ export function failureGroups(failures: Array<{ name: string; message: string }>
 
 const clock = (ms: number): string => new Date(ms).toTimeString().slice(0, 8);
 
+type RequestsLayout = 'A' | 'B';
+const LAYOUT_OPTIONS = {
+  A: { label: 'A: two zones', hint: 'The held requests as cards, the sets as cards, then one table of the refused requests per machine.' },
+  B: { label: 'B: one table', hint: 'ONE table (the standard DataTable) for the held, the answered and the refused requests, and the sets of commands: Type, State, From -> To, Command, Times, Asked, Action; selection with Allow and Deny for several.' },
+} as const;
+
+/**
+ * How the page is laid out is an A/B test of the dock of the host (dev only, `dev --ab-tests`). In production the host runs no experiment and the page is B. Without any host (a
+ * component rendered alone) it is the reference A, which every test of the cards and of the tables per machine keeps checking until A is deleted.
+ */
+function useRequestsLayout(): RequestsLayout {
+  const host = useAbExperiments();
+  const test = useAbTest<RequestsLayout>({ id: 'requests-layout', label: 'Requests layout', initial: 'B', options: LAYOUT_OPTIONS });
+  useRegisterAbTests([test]);
+  if (host === null) {
+    return 'A';
+  }
+  return host.enabled ? test.value : 'B';
+}
+
 /**
  * The held and refused requests of ALL the trusted machines, with a machine filter. This machine's own come from the page; the others are loaded on
  * demand by the admin machine: the page signs a read-only requests-list per peer IN THE BROWSER with the admin key (passphrase asked once, then the unlocked key is kept in the page's memory for the chosen idle time: decision 92; the passphrase is never
@@ -132,6 +153,7 @@ const clock = (ms: number): string => new Date(ms).toTimeString().slice(0, 8);
  * @registryTags requests allow hold policy admin machines
  */
 export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD, pending = NO_PENDING, allow, remote, notices = NO_NOTICES, noticesError = '', expired = NO_NOTICES, sets = NO_SETS, setsError = '', emptyMessage = 'No request is waiting for approval', history, sourceErrors, onRefresh }: RequestsOverviewProps) {
+  const layout = useRequestsLayout();
   const allowStyle = useAllowStyle();
   const saferMode = useSaferMode();
   // Clear history is a view filter kept in this browser (per machine): the audit log, the Activity page and `machine log` are untouched.
@@ -206,6 +228,13 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   useEntryIndicator('machine/requests', sourceErrors?.['requests'] !== undefined || self === undefined ? undefined : { count: waitingCount });
 
   const options = [{ value: ALL, label: 'All machines' }, ...(self !== undefined ? [{ value: self.uuid, label: `${self.name} (this machine)` }] : []), ...peers.map((p) => ({ value: p.uuid, label: p.name }))];
+  const machineFilter = (
+    <div className="min-w-48">
+      <FieldSelect label="Machine" value={filter} onChange={setFilter} options={options} />
+    </div>
+  );
+  // In the row of the filters of the table of variant B, every control has the toolbar height (the select, the chips, the search).
+  const machineFilterB = <CompactSelect size="sm" ariaLabel="Machine" tooltip="Show the requests of one machine" value={filter} onChange={setFilter} options={options} />;
 
   const start = async () => {
     setStartError(null);
@@ -267,6 +296,12 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const alerts = sameCause
     ? [<SourceFailureNotice key={first.key} source={first.key} subject={`${SOURCE_SUBJECTS[first.key] ?? first.key} and ${SOURCE_SUBJECTS[second.key] ?? second.key}`} error={first.error} onRefresh={refresh} />]
     : present.map(({ key, error }) => <SourceFailureNotice key={key} source={key} error={error} onRefresh={refresh} />);
+  // Variant B: every machine's refused requests as groups of ONE table (this machine's own, the pulled ones, the reported ones).
+  const refusedGroups: RefusedGroup[] = [
+    ...(showSelf && self !== undefined ? [{ machine: self, allow: allow ?? { available: false, machine: self, note: '' }, rows: pending }] : []),
+    ...pages.map((page) => ({ machine: page.machine, allow: page.allow, rows: page.pending })),
+    ...noticeRows.refused.map((section) => ({ machine: section.machine, allow: { available: allow?.available === true, machine: section.machine, note: '' }, rows: section.rows })),
+  ];
   if (sourceErrors?.['requests'] !== undefined && self === undefined) {
     return <div className="flex flex-col gap-4">{alerts}</div>;
   }
@@ -275,16 +310,15 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
     <div className="flex flex-col gap-4">
       {alerts}
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-48">
-          <FieldSelect label="Machine" value={filter} onChange={setFilter} options={options} />
-        </div>
+        {/* Variant B draws the machine filter in the row of the filters of its table. */}
+        {layout === 'A' && machineFilter}
         {remote?.available === true && peers.length > 0 && (
           remoteState.unlocked ? <ButtonAction label="Refresh" variant="secondary" disabled={remoteState.pulling} onClick={remoteState.refresh} /> : <ButtonAction label="Unlock" variant="secondary" onClick={() => void start()} />
         )}
         {allow?.available === true && (
           <div className="ml-auto flex flex-wrap items-end gap-x-6 gap-y-2">
             <SaferModeSwitch value={saferMode.on} onChange={saferMode.choose} problem={saferMode.problem} />
-            <AllowStyleSwitch value={allowStyle.style} onChange={allowStyle.choose} problem={allowStyle.problem} />
+            {layout === 'A' && <AllowStyleSwitch value={allowStyle.style} onChange={allowStyle.choose} problem={allowStyle.problem} />}
           </div>
         )}
       </div>
@@ -309,6 +343,31 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
         </div>
       ))}
 
+      {layout === 'B' ? (
+        <>
+          {setErrors.map((e) => (
+            <Notice key={e} variant="warning" label={e} />
+          ))}
+          {/* What a machine reports about its own list (a broken audit log, a cut list) is said above the table: 100 rows would hide it. */}
+          {pages.flatMap((page) => [...(!page.chainOk ? [page.chainText] : []), ...page.notes.map((n) => `${page.machine.name}: ${n}`)]).map((line) => (
+            <Notice key={line} variant="default" label={line} />
+          ))}
+          <RequestsTable
+            selfUuid={self?.uuid}
+            held={rows}
+            {...(allow !== undefined ? { allow } : {})}
+            refused={refusedGroups}
+            sets={setItems}
+            saferMode={saferMode.on}
+            machineFilter={machineFilterB}
+            reachability={reachability}
+            emptyMessage={emptyMessage}
+            {...(onRefresh !== undefined ? { onRefresh } : {})}
+          />
+          <ExpiredNotices rows={expiredRows} {...(onRefresh !== undefined ? { onRefresh } : {})} />
+        </>
+      ) : (
+        <>
       <HeldRequests rows={rows} allow={allow} {...(setItems.length === 0 ? { emptyLabel: `No held request${filter === ALL ? '' : ' for this machine'}.` } : {})} reachability={reachability} allowStyle={allowStyle.style} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
       <AllowSets items={setItems} errors={setErrors} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
       <ExpiredNotices rows={expiredRows} {...(onRefresh !== undefined ? { onRefresh } : {})} />
@@ -338,6 +397,8 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
           <AllowRequestsTable rows={section.rows} allow={{ available: allow?.available === true, machine: section.machine, note: '' }} emptyMessage={`No refused request on ${section.machine.name}`} {...(onRefresh !== undefined ? { onRefresh } : {})} />
         </div>
       ))}
+        </>
+      )}
 
       {/* The audit log is the one of THIS machine: under a peer filter it would read as that peer's history, so it is not shown (the Machine filter says which machine the page is about). */}
       {showSelf && history !== undefined && (

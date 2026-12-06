@@ -67,6 +67,8 @@ export interface PendingRow {
   countText: string;
   firstSeenText: string;
   lastSeenText: string;
+  /** Epoch seconds of the last refusal, on THIS machine's clock: the unified table sorts on it and hides a request until it is asked again. */
+  lastSeenAt: number;
   nextCommand: string;
   nextWhere: string;
 }
@@ -157,7 +159,7 @@ const HISTORY_PAGE_ROWS = 10;
 const ago = (at: number, now: number): string => (now - at < 5 ? 'now' : `${ageText(now - at)} ago`);
 const times = (n: number): string => `${n} time${n === 1 ? '' : 's'}`;
 
-function pendingRow(g: PendingGroup, machine: { name: string; policyMode: 'admin' | 'local' }, now: number): PendingRow {
+function pendingRow(g: PendingGroup, machine: { name: string; policyMode: 'admin' | 'local' }, now: number, clockOffset = 0): PendingRow {
   return {
     peerText: g.peerName ?? g.peer.slice(0, 8),
     peer: g.peer,
@@ -166,6 +168,8 @@ function pendingRow(g: PendingGroup, machine: { name: string; policyMode: 'admin
     countText: times(g.count),
     firstSeenText: ago(g.firstSeen, now),
     lastSeenText: ago(g.lastSeen, now),
+    // `clockOffset`: the times of a peer are on ITS clock; the sort and the hidden marker of the page use this machine's.
+    lastSeenAt: g.lastSeen + clockOffset,
     nextCommand: allowCommand(g, machine),
     nextWhere: nextWhere(machine),
   };
@@ -380,7 +384,7 @@ export function remoteRequestsPage(answer: ReadRequestsListAnswer, nowSeconds: n
     setsError: sets.setsError,
     waiting: answer.waiting.map((w) => waitingRow(w, machine, answer.now, nowSeconds, -skew)),
     denyNote: `To deny a held request of ${machine.name} from this machine use the Deny button, or run \`machine requests ${machine.name} --deny <id>\` (this machine must be one of its notice recipients: \`machine admin notify-to\`).`,
-    pending: answer.pending.map((g) => pendingRow(g, machine, nowSeconds)),
+    pending: answer.pending.map((g) => pendingRow(g, machine, nowSeconds, -skew)),
     pendingTotal: answer.pendingTotal,
     chainOk: answer.chain.ok,
     chainText: answer.chain.ok ? '' : `The audit log of ${machine.name} is broken at line ${answer.chain.line}: what follows is not listed. Keep a copy of it on that machine for the investigation.`,

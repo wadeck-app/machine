@@ -10,6 +10,8 @@ export const BROAD_MAX_BYTES = 16 * 1024;
 export interface StdinNotice {
   /** The badge text. */
   label: string;
+  /** The badge text of a narrow table cell. */
+  compactLabel: string;
   /** One sentence on what it means, then the declaration in full and, when broad, why. */
   tip: string;
   /** A stronger warning: any text or punctuation is accepted, or a large maximum. */
@@ -35,5 +37,5 @@ export function stdinNotice(decl: InputDeclaration): StdinNotice {
     `Declared: ${describeInput(decl)}.`,
     ...(broad ? [`Broad: ${reasons.join(' and ')}.`] : []),
   ].join(' ');
-  return { label: `Accepts stdin: ${decl.format}, up to ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, tip, broad };
+  return { label: `Accepts stdin: ${decl.format}, up to ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, compactLabel: `stdin: ${decl.format} ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, tip, broad };
 }

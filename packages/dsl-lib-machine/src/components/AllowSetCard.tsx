@@ -52,6 +52,8 @@ export interface AllowSetCardProps {
   /** Epoch milliseconds at which `secondsLeft` was read: the countdown runs from it. */
   fetchedAtMs: number;
   saferMode?: boolean;
+  /** `card` (default): the card of the list of sets. `panel`: the inside of a row of the unified table (the row already says the name, who asked whom and the time left): no frame, no header. */
+  variant?: 'card' | 'panel';
   api: AllowApi;
   /** The card has something to keep on screen (a progress): the list keeps it even when its set left the list of the page. */
   onActive: (set: AllowSet | null) => void;
@@ -61,7 +63,7 @@ export interface AllowSetCardProps {
 
 const leftText = (seconds: number): string => (seconds <= 0 ? 'expired' : seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min left` : seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s left` : `${seconds} s left`);
 
-export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs, saferMode = false, api, onActive, onAnswered }: AllowSetCardProps) {
+export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs, saferMode = false, variant = 'card', api, onActive, onAnswered }: AllowSetCardProps) {
   const { unlocked } = useAdminKey();
   const [ticked, setTicked] = useState<ReadonlySet<number>>(() => new Set(set.entries.filter((e) => e.selected).map((e) => e.index)));
   // The lifetime comes from the hints of the caller when every entry that starts ticked has one (the owner reads them on the card); else the owner chooses one for all.
@@ -278,10 +280,12 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
   const target = set.machine;
   const nextCommand = `machine admin allow-set ${target.name} ${set.id.slice(0, 8)} --entries ${set.entries.filter((e) => e.selected).map((e) => e.index).join(',') || '<numbers>'}`;
 
-  return (
-    <li aria-label={`Set of commands ${set.name}`} data-testid="set-card">
-      <Card padding="sm">
+  const panel = variant === 'panel';
+  const body = (
         <VerticalStack gap="gap-1.5">
+          {panel ? (
+            <Text mono size="xs" tone="muted" text={`digest ${set.digest}`} />
+          ) : (
           <div data-testid="set-header" className="flex flex-wrap items-baseline justify-between gap-x-2">
             <span className="flex flex-wrap items-baseline gap-x-2">
               <span className="break-words text-base font-semibold text-content">{set.name}</span>
@@ -299,6 +303,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
             </span>
             <Badge label={leftText(left)} variant={urgent ? 'danger' : 'warning'} tone="subtle" />
           </div>
+          )}
           <Text size="xs" tone="muted" text={`${set.entries.length} ${set.entries.length === 1 ? 'command' : 'commands'} asked for in one request${set.why !== undefined ? `; reason given: ${set.why}` : ''}. Nothing is allowed until you sign: the ticked entries are signed in one policy.`} />
           {set.statusNote !== undefined && <Notice variant="warning" label={set.statusNote} />}
           {set.lookNote !== '' && canAllow && <Notice variant="info" label={set.lookNote} />}
@@ -397,7 +402,10 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
             />
           )}
         </VerticalStack>
-      </Card>
+  );
+  return (
+    <li aria-label={`Set of commands ${set.name}`} data-testid="set-card">
+      {panel ? body : <Card padding="sm">{body}</Card>}
     </li>
   );
 }

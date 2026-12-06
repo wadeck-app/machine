@@ -2,7 +2,7 @@ import { encryptAdminKey, generateSigningKeyPair, keyId, signPolicy as coreSignP
 import { describe, expect, it } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi, AllowContext } from './allowFlow.js';
-import { entryLimits, markDeclined, prepareSetAllow, resolveSet, selectionOf, signAndSubmitSet, type AllowSetEntry } from './allowSetFlow.js';
+import { defaultTicks, entryAsBatchRow, entryLimits, markDeclined, prepareSetAllow, resolveSet, selectionOf, signAndSubmitSet, type AllowSetEntry } from './allowSetFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
 
 // The Allow of a SET of commands without React (allow-set-request.md, slice 3): the entries the owner ticked are signed in ONE policy (one version, one passphrase) in the browser,
@@ -255,5 +255,23 @@ describe('resolveSet and markDeclined (restricting: no signature, only the PIN)'
     expect(out).toMatchObject({ status: 'failed' });
     expect((out as { message: string }).message).toMatch(/notice recipients/);
     expect((out as { message: string }).message).toMatch(/policy is signed/);
+  });
+});
+
+describe('a set inside a batch Allow (the unified table of the Requests page)', () => {
+  const set = { id: SET_ID, name: 'task remote', peer: PEER, peerText: 'laptop', digest: 'abc', secondsLeft: 100, machine: { uuid: SELF, name: 'desktop' }, lookNote: '', entries: [] as AllowSetEntry[] };
+
+  it('the default ticks are the entries the page proposes: new ones only (already allowed, a different shell, a renewal, declined and refused are not)', () => {
+    const entries = [entry(1, 'a'), entry(2, 'b', { status: 'renew', selected: false }), entry(3, 'c', { status: 'different', selected: false }), entry(4, 'd', { status: 'already-allowed', pickable: false, selected: false }), entry(5, 'e', { status: 'declined', pickable: false, selected: false })];
+    expect([...defaultTicks({ ...set, entries })]).toEqual([1]);
+  });
+
+  it('an entry is a row of the batch: its text, its shell, typed when it is a template, its stdin rule, the machine that holds the set', () => {
+    const typed = entry(2, 'flow show <flowId:name> --json');
+    const row = entryAsBatchRow({ ...set, entries: [typed] }, typed);
+    expect(row).toMatchObject({ id: `${SET_ID}#2`, machine: { uuid: SELF }, shell: 'sh', command: 'flow show <flowId:name> --json', typed: true });
+    const withStdin = entryAsBatchRow(set, E[2] as AllowSetEntry);
+    expect(withStdin.input).toEqual((E[2] as AllowSetEntry).stdin);
+    expect(entryAsBatchRow(set, entry(1, 'flow status')).typed).toBeUndefined();
   });
 });

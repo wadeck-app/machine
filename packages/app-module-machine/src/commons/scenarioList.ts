@@ -301,6 +301,26 @@ const requests: RequestsScenario[] = [
     hint: `Unlock, then Deny a request of mac-m2: mac-m2 refuses (midgard2 is not a notice recipient) and the sentence says what to run. Deny of this machine's own request works. ${SIGN}`,
   },
   {
+    id: 'requests-only-refused',
+    label: 'Requests: only refused requests',
+    hint: `Nothing waits: every row is Refused earlier, at different times (Asked sorts them, newest first). Allow opens the confirmation; Deny hides the row in this browser (nothing is sent), Show hidden (N) brings it back. After the unlock thinkcentre adds its own. ${SIGN}`,
+  },
+  {
+    id: 'requests-only-waiting',
+    label: 'Requests: only waiting requests',
+    hint: `Callers wait on every machine, nothing was refused earlier: every row is Waiting now with its countdown. Tick several rows: Allow signs one policy per machine, Deny asks one reason for all. ${SIGN}`,
+  },
+  {
+    id: 'requests-many-rows',
+    label: 'Requests: 60 refused rows and held ones',
+    hint: `60 refused rows on this machine from 1 minute to 5 days old, plus held requests: sort Asked, filter the state, search a command, tick the header box and Deny to hide them all. ${SIGN}`,
+  },
+  {
+    id: 'requests-refused-hide',
+    label: 'Requests: refused rows to hide',
+    hint: `Refused rows on every machine and nothing waiting: Deny hides one (kept in this browser, per machine; nothing is signed or sent), Show hidden (N) brings them all back. Unlock to see the peers' rows. ${SIGN}`,
+  },
+  {
     id: 'requests-bad-placeholder',
     label: 'Requests: a command the policy cannot hold',
     hint: `Unlock, then Allow the request of mac-m2 for "git <name>": the derivation refuses it (an angle bracket must belong to a complete typed word). The failure is recorded in the audit log: the dialog or the card says so. ${SIGN}`,

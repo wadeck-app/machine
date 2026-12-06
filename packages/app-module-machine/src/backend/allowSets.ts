@@ -43,6 +43,8 @@ export interface SetRow {
   why?: string;
   /** Seconds until the target ends the set, by the clock of the machine that holds it (never negative). */
   secondsLeft: number;
+  /** Seconds between the ask and `holderNow`, by the clock of the machine that holds it (never negative): the unified table of the Requests page sorts on it. */
+  askedSecondsAgo: number;
   /** The machine that holds the set and that the Allow signs a policy for. */
   machine: { uuid: string; name: string };
   entries: SetEntryRow[];
@@ -90,6 +92,7 @@ export function setRows(views: readonly AdminSetView[], current: PolicyBody | un
       digest: shortDigest(v.digest),
       ...(v.why === undefined ? {} : { why: clean(v.why, 200) }),
       secondsLeft: Math.max(0, v.expiresAt - holderNow),
+      askedSecondsAgo: Math.max(0, holderNow - v.createdAt),
       machine,
       entries,
       lookNote,

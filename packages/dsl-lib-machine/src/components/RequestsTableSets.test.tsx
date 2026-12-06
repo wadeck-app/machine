@@ -1,0 +1,151 @@
+import React from 'react';
+import { compileRoutes, matchScenarioRoute } from '@wadeck-app/app-core-sdk/scenarios';
+import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { requestsRoutes } from '../../../app-module-machine/src/commons/machinesRequestsMock.js';
+import { requestsSetsSeed } from '../../../app-module-machine/src/commons/machinesRequestsSetsSeed.js';
+import { SCENARIO_PASSPHRASE } from '../../../app-module-machine/src/commons/scenarioList.js';
+import { adminKeyHolder } from '../lib/adminKeyHolder.js';
+import { signingsSettled } from '../lib/allowFlow.js';
+import type { AllowSet } from '../lib/allowSetFlow.js';
+import { RequestsTable, type RequestsTableProps } from './RequestsTable.js';
+
+// Sets of commands in the unified table, driven by the SCENARIO `requests-set-waiting` of the module (the shell is a stub whose fetcher answers with the mock routes) and the REAL
+// crypto of the browser: a batch Allow that holds a set and a single request signs ONE policy for both, then marks what was not ticked. Each unlock derives 600 000 PBKDF2 rounds.
+
+const P = '/api/modules/machine';
+interface Call { url: string; body: unknown }
+let calls: Call[];
+let routes: ReturnType<typeof requestsRoutes>;
+let resolveFails: string | undefined;
+
+function install(): void {
+  routes = requestsRoutes(requestsSetsSeed('requests-set-waiting', Date.now()));
+  const compiled = compileRoutes(routes);
+  const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
+    calls.push({ url, body });
+    if (resolveFails !== undefined && url === `POST ${P}/allow-sets/resolve`) throw new Error(resolveFails);
+    const [method, path] = url.split(' ') as [string, string];
+    const found = matchScenarioRoute(compiled, method, path);
+    if (found === undefined) throw new Error(`the scenario answers no ${url}`);
+    const out = await found.handler({ method, path, params: found.params, query: new URLSearchParams(), body });
+    const status = out.status ?? 200;
+    if (status >= 400) throw Object.assign(new Error((out.body as { message: string }).message), { status, kind: (out.body as { kind: string }).kind });
+    return out.body;
+  };
+  Object.defineProperty(globalThis, '__APP_CORE_SHELL__', { value: { elevate: vi.fn(async () => undefined), fetcher }, configurable: true, writable: true });
+}
+
+beforeEach(() => {
+  adminKeyHolder.reset();
+  window.localStorage.clear();
+  calls = [];
+  resolveFails = undefined;
+});
+afterEach(async () => {
+  await signingsSettled();
+  adminKeyHolder.reset();
+  Reflect.deleteProperty(globalThis, '__APP_CORE_SHELL__');
+});
+
+const get = (path: string): any => ((routes[`GET ${P}${path}`] as (r: unknown) => { body: unknown })({ params: {}, body: undefined })).body;
+
+/** The table as the page feeds it from the scenario; the last entry of the set is a renewal (proposed unticked: it is marked declined). */
+function propsOf(): RequestsTableProps {
+  const page = get('/requests');
+  const sets: AllowSet[] = page.sets.map((s: AllowSet) => ({ ...s, entries: s.entries.map((e, i) => (i === s.entries.length - 1 ? { ...e, status: 'renew', selected: false, pickable: true } : e)) }));
+  return {
+    selfUuid: page.machine.uuid,
+    held: page.waiting.map((w: object) => ({ ...w, fetchedAtMs: Date.now(), targetName: page.machine.name })),
+    allow: page.allow,
+    refused: [],
+    sets: sets.map((set) => ({ set, machineRef: 'self', canAllow: true, allowNote: '', fetchedAtMs: Date.now() })),
+  };
+}
+
+async function unlock(): Promise<void> {
+  const { file } = get('/admin-key') as { file: string };
+  adminKeyHolder.hold(await unlockAdminKey(file, SCENARIO_PASSPHRASE, { extractable: false }));
+}
+
+const rows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
+const rowOf = (text: string) => rows().find((r) => r.textContent?.includes(text)) as HTMLElement;
+const posts = (path: string) => calls.filter((c) => c.url === `POST ${P}${path}`);
+
+describe('a set of commands in the batch Allow of the table (real crypto)', () => {
+  it('the set row has a select box, and Review and Deny in its actions', () => {
+    install();
+    render(<RequestsTable {...propsOf()} />);
+    const row = rowOf('task remote');
+    expect(within(row).getAllByRole('checkbox').length).toBeGreaterThan(0);
+    expect(within(row).getByRole('button', { name: 'Review' })).toBeEnabled();
+    expect(within(row).getByRole('button', { name: 'Deny' })).toBeEnabled();
+    expect(within(row).queryByRole('button', { name: 'Allow' })).toBeNull();
+  });
+
+  it('Allow of a ticked set and a ticked single request signs ONE policy for both, with the default-ticked entries only, then marks the unticked one declined', async () => {
+    install();
+    await unlock();
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(within(rowOf('uname -a')).getByRole('checkbox'));
+    await userEvent.click(within(rowOf('task remote')).getAllByRole('checkbox')[0] as HTMLElement);
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Allow' }));
+    const dialog = await screen.findByRole('dialog');
+    // The entries of the set are read in the dialog, each with its select box: the proposed ones ticked, the renewal not.
+    const entries = await within(dialog).findAllByTestId('set-entry');
+    expect(entries).toHaveLength(5);
+    expect(within(entries[4] as HTMLElement).getByRole('checkbox')).not.toBeChecked();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
+    await waitFor(() => expect(posts('/allow-sets/resolve')).toHaveLength(1), { timeout: 20_000 });
+    expect(posts('/allow')).toHaveLength(1);
+    const body = (posts('/allow')[0] as Call).body as { policy: { body: { defaults: Array<{ command?: string; template?: string }> } } };
+    const commands = body.policy.body.defaults.map((d) => d.command ?? d.template ?? '');
+    expect(commands).toContain('uname -a');
+    expect(commands).toContain('task list --json');
+    expect(commands.some((c) => c.includes('<'))).toBe(true);
+    expect(posts('/allow-sets/resolve')[0]?.body).toMatchObject({ declined: [5] });
+    await waitFor(() => expect(screen.queryByText('task remote')).toBeNull());
+  }, 40_000);
+
+  it('a mark that fails after the delivery is a visible warning that says the policy IS signed', async () => {
+    install();
+    resolveFails = 'the set already ended: withdrawn by its caller';
+    await unlock();
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Review' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findAllByTestId('set-entry');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
+    expect(await screen.findByText(/The policy is signed, but the entries you did not tick \(5\) could not be marked declined: the set already ended/, undefined, { timeout: 20_000 })).toBeInTheDocument();
+    expect(posts('/allow')).toHaveLength(1);
+  }, 40_000);
+
+  it('an entry unticked in the dialog is not signed and is marked declined with the others', async () => {
+    install();
+    await unlock();
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Review' }));
+    const dialog = await screen.findByRole('dialog');
+    const entries = await within(dialog).findAllByTestId('set-entry');
+    await userEvent.click(within(entries[0] as HTMLElement).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
+    await waitFor(() => expect(posts('/allow-sets/resolve')).toHaveLength(1), { timeout: 20_000 });
+    const body = (posts('/allow')[0] as Call).body as { policy: { body: { defaults: Array<{ command?: string; template?: string }> } } };
+    expect(body.policy.body.defaults.map((d) => d.command ?? '')).not.toContain('task list --json');
+    expect(posts('/allow-sets/resolve')[0]?.body).toMatchObject({ declined: [1, 5] });
+  }, 40_000);
+
+  it('Deny of a set asks the reason and ends the whole set (the existing set Deny), nothing is signed', async () => {
+    install();
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Deny' }));
+    await userEvent.type(screen.getByLabelText(/Reason for the caller/), 'not today');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm deny' }));
+    await waitFor(() => expect(posts('/allow-sets/resolve')).toHaveLength(1));
+    expect(posts('/allow-sets/resolve')[0]?.body).toMatchObject({ id: '5e7a0001', deny: true, reason: 'not today' });
+    expect(posts('/allow')).toHaveLength(0);
+    await waitFor(() => expect(screen.queryByText('task remote')).toBeNull());
+  });
+});

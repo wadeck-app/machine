@@ -5,6 +5,8 @@ import { stdinNotice } from '../lib/stdinNotice.js';
 
 export interface StdinBadgeProps {
   decl: InputDeclaration;
+  /** In a narrow table cell: "stdin: json 64 KiB (broad)" instead of the full sentence; the tip says the rest. */
+  compact?: boolean;
 }
 
 /**
@@ -12,11 +14,11 @@ export interface StdinBadgeProps {
  * "Visible before the click"). A warning like the other asks of the caller (it was asked, not decided by the owner), the danger colour when the declaration is
  * broad. The tip says in one sentence what it means, then the declaration in full.
  */
-export function StdinBadge({ decl }: StdinBadgeProps) {
+export function StdinBadge({ decl, compact = false }: StdinBadgeProps) {
   const notice = stdinNotice(decl);
   return (
     <span data-testid="stdin-badge" data-broad={String(notice.broad)} className="inline-flex shrink-0 items-center gap-0.5">
-      <Badge label={notice.label} variant={notice.broad ? 'danger' : 'warning'} tone="subtle" />
+      <Badge label={compact ? notice.compactLabel : notice.label} variant={notice.broad ? 'danger' : 'warning'} tone="subtle" />
       <InfoTip label="About: stdin" text={notice.tip} />
     </span>
   );

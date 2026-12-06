@@ -48,6 +48,12 @@ describe('noticeNoteShort', () => {
 });
 
 describe('mergeNotices', () => {
+  it('a notice row carries the time it was reported (epoch seconds): the unified table sorts on it', () => {
+    const { held, refused } = merge([notice(), notice({ id: 'bbbb2222-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null })]);
+    expect(refused[0]?.rows[0]?.lastSeenAt).toBe(RECEIVED);
+    expect(held[0]?.reportedAt).toBe(RECEIVED);
+  });
+
   it('a held notice becomes a held row of the machine that reported it, with Allow for that machine and the Deny hint ON that machine', () => {
     const { held } = merge([notice()]);
     expect(held).toHaveLength(1);

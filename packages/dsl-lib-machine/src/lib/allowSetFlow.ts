@@ -1,6 +1,7 @@
 import { MAX_DOCUMENT_BYTES, canonicalize, nextPolicyBody, nextPolicyBodyMany, parseLifetime, type Json, type LifetimeInput, type LifetimeLimits } from '@wadeck-app/machine-webcrypto';
 import type { InputDeclaration, PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { stagedApi, withFailureReport } from './adminFailure.js';
+import type { BatchRow } from './batchAllow.js';
 import { assertBase, assertChange, assertPinnedKey, checkDelivery, entryOf, postSigned, prunedOf, signDocuments, trackSigning, withAdminKey, type AllowApi, type AllowContext, type AllowResult, type PrunedEntry } from './allowFlow.js';
 
 // The Allow of a SET of commands, without React (allow-set-request.md, slice 3). A caller asked for several commands in one request; the owner ticks the entries it accepts and ONE
@@ -45,6 +46,8 @@ export interface AllowSet {
   digest: string;
   why?: string;
   secondsLeft: number;
+  /** Seconds between the ask and the moment the page got the set (absent: an older module backend): the unified table sorts on it. */
+  askedSecondsAgo?: number;
   machine: { uuid: string; name: string };
   entries: AllowSetEntry[];
   lookNote: string;
@@ -292,4 +295,12 @@ export function signAndSubmitSet(api: AllowApi, context: AllowContext, input: Se
       return { result, mark, prepared };
     }),
   );
+}
+
+/** The entries a set starts with ticked (the same the card starts from): the ones the page proposes (`selected`: new, pickable). Renewals and other shells are not default-ticked. */
+export const defaultTicks = (set: Pick<AllowSet, 'entries'>): ReadonlySet<number> => new Set(set.entries.filter((e) => e.selected).map((e) => e.index));
+
+/** One entry of a set as a row of a batch Allow (`groupSelection`): signed in the one policy of its machine with the singles. */
+export function entryAsBatchRow(set: Pick<AllowSet, 'id' | 'machine'> & Partial<Pick<AllowSet, 'entries'>>, e: AllowSetEntry): BatchRow {
+  return { id: `${set.id}#${e.index}`, machine: set.machine, shell: e.shell, command: e.text, ...(e.kind === 'typed' ? { typed: true } : {}), ...(e.stdin !== undefined ? { input: e.stdin } : {}) };
 }

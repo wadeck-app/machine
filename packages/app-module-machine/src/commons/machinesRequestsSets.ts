@@ -29,6 +29,8 @@ export interface SetSeed {
   why?: string;
   /** Seconds the set lives from the start of the scenario. */
   ttlSeconds: number;
+  /** Seconds before the start of the scenario at which it was asked (default 300). */
+  askedSecondsAgo?: number;
   entries: SetEntrySeed[];
   /** Entries the owner declined before the scenario starts (1-based). */
   declined?: number[];
@@ -119,6 +121,7 @@ export function setRowsOf(seeds: readonly SetSeed[], machine: { uuid: string; na
         digest: `${s.id.replace(/-/g, '')}c0ffee42`.slice(0, 12),
         ...(s.why === undefined ? {} : { why: s.why }),
         secondsLeft: Math.max(0, s.ttlSeconds - elapsed),
+        askedSecondsAgo: (s.askedSecondsAgo ?? 300) + elapsed,
         machine,
         entries,
         lookNote:

@@ -1,0 +1,734 @@
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, Layers, ListChecks, Terminal, X } from 'lucide-react';
+import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Notice, SearchBar, Text, VerticalStack, useDataTableSelection, type TableColumn } from '@wadeck-app/dsl-ui';
+import { askedCell, filterEntries, STATE_LABEL, typeText, type RequestEntry, type StateFilter } from '../lib/requestsTable.js';
+import { hiddenKey, hiddenTotal, isHiddenRequest } from '../lib/hiddenRequests.js';
+import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
+import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
+import { entryTextOf } from '../lib/genericAllow.js';
+import { readOnlyDefaultKind } from '../lib/quickAllow.js';
+import type { AllowSetItem } from './AllowSets.js';
+import { AllowSetCard } from './AllowSetCard.js';
+import { AllowDialog } from './AllowDialog.js';
+import { BatchAllowDialog, type BatchAllowItem, type BatchSetOutcome } from './BatchAllowDialog.js';
+import { resolveSet } from '../lib/allowSetFlow.js';
+import { CommandCell } from './CommandCell.js';
+import { DenyForm, NO_REASON_TEXT } from './DenyForm.js';
+import { HeldDetails } from './HeldDetails.js';
+import { HeldStatusRow } from './HeldStatusRow.js';
+import type { HeldRequestRow } from './HeldRequests.js';
+import { MachineName } from './MachineName.js';
+import type { PendingRequestRow } from './AllowRequestsTable.js';
+import { RequestProgressCard } from './RequestProgressCard.js';
+import { StdinBadge } from './StdinBadge.js';
+import { useAllowProgress } from './useAllowProgress.js';
+import { useHiddenRequests } from './useHiddenRequests.js';
+
+// The ONE table of the Requests page (variant B of the A/B test `requests-layout`): the held, the answered and the refused requests of every machine the page lists, and the sets of
+// commands, as rows of the standard DataTable of dsl-ui. Its own features do the rest: row selection and the batch actions bar (Allow, Deny), sorting (Asked, newest first), the expansion of
+// a set row (its entries), the row actions column, the filters slot (FilterChips, SearchBar). Allow of one request, and of several, is the confirmation dialog of the page (lifetime, passphrase
+// or the key held in the page, one signature per batch); Deny of a request somebody waits for answers the caller (an optional reason, once for the batch); Deny of a request refused earlier
+// only hides the row (a view filter kept in this browser: nothing is signed, nothing is sent).
+
+type Capability = { available: boolean; machine: { uuid: string; name: string }; note: string };
+
+/** The requests refused on ONE machine (nobody waits): the machine, whether Allow is offered for it, and the rows. */
+export interface RefusedGroup {
+  machine: { uuid: string; name: string };
+  allow: Capability;
+  rows: PendingRequestRow[];
+}
+
+export interface RequestsTableProps {
+  /** This machine: the hidden rows are kept per machine of the page. */
+  selfUuid: string | undefined;
+  /** The requests held right now, of every machine the page lists (this machine's own, the pulled ones, the reported ones). */
+  held: HeldRequestRow[];
+  /** Whether Allow is offered for THIS machine. */
+  allow?: Capability;
+  /** The requests refused earlier, one group per machine. */
+  refused: RefusedGroup[];
+  /** The sets of commands that callers asked for in one request, with the machine that holds each. */
+  sets?: readonly AllowSetItem[];
+  /** Safer mode: a flagged lifetime of a set needs a second click. */
+  saferMode?: boolean;
+  /** The control of the machine filter (the page owns it): drawn first in the row of filters. */
+  machineFilter?: React.ReactNode;
+  /** Whether each other machine is reachable directly now, by uuid: a badge next to the machine a request is held on. */
+  reachability?: Record<string, { state: string; text: string }>;
+  /** Said when the page has no request at all. */
+  emptyMessage?: string;
+  onRefresh?: (source?: string) => Promise<void>;
+}
+
+const NO_SETS: readonly AllowSetItem[] = [];
+const URGENT_SECONDS = 30;
+const STATE_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'waiting', label: 'Waiting now' },
+  { value: 'refused', label: 'Refused earlier' },
+];
+// DataTable shows the chevron of a row (and opens `renderNode`) only when `expansion` is set: the node is not read, the panel is the set's own.
+const EXPANSION = { $type: 'SetEntries' } as const;
+
+type Src =
+  | { kind: 'held'; row: HeldRequestRow; target: { uuid: string; name: string } | undefined; left: number; answered: boolean }
+  | { kind: 'refused'; row: PendingRequestRow; group: RefusedGroup }
+  | { kind: 'set'; item: AllowSetItem; left: number; answered: boolean };
+
+type TableRow = RequestEntry & {
+  rowId: string;
+  /** Sort keys: what a click on State and on Asked orders by. */
+  asked: number;
+  stateRank: number;
+  typeLabel: string;
+  expired: boolean;
+  /** Fields the actions column reads (`condition`, `enabledWhen`). */
+  showAllow: boolean;
+  showReview: boolean;
+  showDeny: boolean;
+  allowable: boolean;
+  /** A set only: the entries can be reviewed and ticked (Review). */
+  reviewable?: boolean;
+  denyable: boolean;
+  isSet: boolean;
+  src: Src;
+};
+
+// Short on purpose (a narrow column): whole minutes while there are many, seconds only in the last minute.
+const leftText = (seconds: number): string => (seconds <= 0 ? 'expired' : seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min left` : seconds >= 60 ? `${Math.floor(seconds / 60)} min left` : `${seconds} s left`);
+
+/** The part of the page of a set that lives in the row's expansion: the card of the set is mounted ONCE by the table (a portal), so folding the row never loses its ticks or its progress. */
+function SetSlot({ el }: { el: HTMLElement }) {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const h = host.current;
+    if (h === null) return undefined;
+    h.appendChild(el);
+    return () => {
+      if (el.parentElement === h) h.removeChild(el);
+    };
+  }, [el]);
+  return <div ref={host} />;
+}
+
+/** Hands the "clear the selection" function of the DataTable to the table: the selection goes once a batch was signed. */
+function SelectionHandle({ onReady }: { onReady: (clear: () => void) => void }) {
+  const selection = useDataTableSelection();
+  const clear = selection?.clearSelection;
+  useEffect(() => {
+    if (clear !== undefined) onReady(clear);
+  }, [clear, onReady]);
+  return null;
+}
+
+const refusedKey = (machineUuid: string, r: PendingRequestRow): string => hiddenKey({ machine: machineUuid, peer: r.peer, shell: r.shell, command: r.command });
+const REFUSED_ID = 'refused\u0000';
+
+export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'No request is waiting for approval', onRefresh }: RequestsTableProps) {
+  const api = useRef<AllowApi | null>(null);
+  api.current ??= shellAllowApi();
+  const progress = useAllowProgress<HeldRequestRow>(api.current);
+  const hiddenStore = useHiddenRequests(selfUuid);
+  const [stateFilter, setStateFilter] = useState<StateFilter>('all');
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<HeldRequestRow | null>(null);
+  const [selectedRefused, setSelectedRefused] = useState<{ row: PendingRequestRow; group: RefusedGroup } | null>(null);
+  const [batch, setBatch] = useState<{ items: BatchAllowItem[]; sets: AllowSetItem[] } | null>(null);
+  const [denying, setDenying] = useState<TableRow[] | null>(null);
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
+  const [allowedRefused, setAllowedRefused] = useState<ReadonlySet<string>>(new Set());
+  const [result, setResult] = useState<{ tone: 'success' | 'warning' | 'danger'; text: string } | null>(null);
+  const [dismissError, setDismissError] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<Readonly<Record<string, string>>>({});
+  const [infos, setInfos] = useState<Readonly<Record<string, { text: string; more?: { title: string; lines: string[] } }>>>({});
+  const [detailsOpen, setDetailsOpen] = useState<ReadonlySet<string>>(new Set());
+  const [setsAnswered, setSetsAnswered] = useState<ReadonlySet<string>>(new Set());
+  const [setsActive, setSetsActive] = useState<Readonly<Record<string, AllowSetItem>>>({});
+  const panelBase = useId();
+  const clearSelection = useRef<(() => void) | null>(null);
+  const slots = useRef(new Map<string, HTMLDivElement>());
+  const slotOf = (id: string): HTMLDivElement => {
+    let el = slots.current.get(id);
+    if (el === undefined) {
+      el = document.createElement('div');
+      slots.current.set(id, el);
+    }
+    return el;
+  };
+
+  // The seconds left of every row are those of the moment the rows arrived: a new list (a refresh) starts the count again.
+  const fetchedAt = useMemo(() => Date.now(), [held]);
+  const [now, setNow] = useState(() => Date.now());
+  const ticking = held.length > 0 || sets.length > 0 || refused.some((g) => g.rows.length > 0);
+  useEffect(() => {
+    if (!ticking) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [ticking, held, sets]);
+
+  const machineOf = (r: HeldRequestRow): { uuid: string; name: string } => r.machine ?? (allow as Capability).machine;
+  const refOf = (r: HeldRequestRow): string => r.machine?.uuid ?? 'self';
+  const elapsedSince = (from: number): number => Math.max(0, Math.floor((now - from) / 1000));
+
+  const orphans = Object.values(progress.entries).filter((e) => !held.some((r) => r.id === e.row.id)).map((e) => e.row);
+  const heldShown = [...held.filter((r) => !answered.has(r.id)), ...orphans];
+
+  const rows = useMemo<TableRow[]>(() => {
+    const out: TableRow[] = [];
+    const common = { stateRank: 0, expired: false, showAllow: false, showReview: false, showDeny: false, allowable: false, denyable: false, isSet: false };
+    for (const r of heldShown) {
+      const at = r.fetchedAtMs ?? fetchedAt;
+      const left = Math.max(0, r.secondsLeft - elapsedSince(at));
+      const isAnswered = progress.entries[r.id]?.record !== undefined;
+      const rowCanAllow = r.canAllow ?? allow?.available === true;
+      const target = rowCanAllow ? r.machine ?? allow?.machine : undefined;
+      const askedAtMs = r.askedSecondsAgo !== undefined ? at - r.askedSecondsAgo * 1000 : r.reportedAt !== undefined ? r.reportedAt * 1000 : undefined;
+      const state = isAnswered ? 'answered' : 'waiting';
+      out.push({
+        ...common,
+        key: `held\u0000${refOf(r)}\u0000${r.id}`,
+        rowId: `held\u0000${refOf(r)}\u0000${r.id}`,
+        kind: 'single',
+        state,
+        from: r.peerText,
+        to: r.machine?.name ?? r.targetName ?? allow?.machine.name ?? '',
+        shell: r.shell,
+        command: r.command,
+        timesText: '1 time',
+        askedAtMs,
+        askedFallback: r.askedText,
+        canAllow: rowCanAllow,
+        asked: askedAtMs ?? 0,
+        stateRank: isAnswered ? 1 : 0,
+        typeLabel: typeText({ kind: 'single' }),
+        expired: !isAnswered && left <= 0,
+        showAllow: !isAnswered,
+        showDeny: !isAnswered,
+        allowable: !isAnswered && rowCanAllow && left > 0,
+        denyable: !isAnswered && left > 0,
+        isSet: false,
+        src: { kind: 'held', row: r, target, left, answered: isAnswered },
+      });
+    }
+    for (const group of refused) {
+      for (const r of group.rows) {
+        const key = refusedKey(group.machine.uuid, r);
+        if (allowedRefused.has(key) || isHiddenRequest(hiddenStore.hidden, key, r.lastSeenAt)) continue;
+        const rowCanAllow = r.canAllow ?? group.allow.available;
+        out.push({
+          ...common,
+          key,
+          rowId: key,
+          kind: 'single',
+          state: 'refused',
+          from: r.peerText,
+          to: group.machine.name,
+          shell: r.shell,
+          command: r.command,
+          timesText: r.countText,
+          askedAtMs: r.lastSeenAt === undefined ? undefined : r.lastSeenAt * 1000,
+          askedFallback: r.lastSeenText,
+          canAllow: rowCanAllow,
+          asked: r.lastSeenAt === undefined ? 0 : r.lastSeenAt * 1000,
+          stateRank: 2,
+          typeLabel: typeText({ kind: 'single' }),
+          showAllow: true,
+          showDeny: true,
+          allowable: rowCanAllow,
+          denyable: true,
+          src: { kind: 'refused', row: r, group },
+        });
+      }
+    }
+    const liveSets = sets.filter((i) => !setsAnswered.has(i.set.id));
+    const keptSets = Object.values(setsActive).filter((a) => !setsAnswered.has(a.set.id) && !liveSets.some((i) => i.set.id === a.set.id));
+    for (const item of [...liveSets, ...keptSets]) {
+      const left = Math.max(0, item.set.secondsLeft - elapsedSince(item.fetchedAtMs));
+      const isAnswered = setsActive[item.set.id] !== undefined;
+      const askedAtMs = item.set.askedSecondsAgo === undefined ? undefined : item.fetchedAtMs - item.set.askedSecondsAgo * 1000;
+      out.push({
+        ...common,
+        key: `set\u0000${item.machineRef}\u0000${item.set.id}`,
+        rowId: `set\u0000${item.machineRef}\u0000${item.set.id}`,
+        kind: 'set',
+        state: isAnswered ? 'answered' : 'waiting',
+        from: item.set.peerText,
+        to: item.set.machine.name,
+        shell: '',
+        command: item.set.name,
+        commandCount: item.set.entries.length,
+        searchText: [item.set.name, item.set.tool ?? '', ...item.set.entries.map((e) => e.text)].join('\n'),
+        timesText: '1 time',
+        askedAtMs,
+        askedFallback: '',
+        canAllow: item.canAllow,
+        asked: askedAtMs ?? 0,
+        stateRank: isAnswered ? 1 : 0,
+        typeLabel: typeText({ kind: 'set', commandCount: item.set.entries.length }),
+        expired: !isAnswered && left <= 0,
+        isSet: true,
+        showReview: !isAnswered,
+        showDeny: !isAnswered,
+        // Review opens the entries of the set to tick; the bulk Allow signs a set only when the page proposes at least one entry to sign.
+        reviewable: !isAnswered && item.canAllow && left > 0 && item.set.entries.some((e) => e.pickable),
+        allowable: !isAnswered && item.canAllow && left > 0 && item.set.entries.some((e) => e.selected),
+        denyable: !isAnswered && left > 0,
+        src: { kind: 'set', item, left, answered: isAnswered },
+      });
+    }
+    return out;
+    // `now` is read through `elapsedSince`: the countdowns follow the clock.
+  }, [heldShown.map((r) => r.id).join('|'), held, refused, sets, progress.entries, allow, hiddenStore.hidden, allowedRefused, setsAnswered, setsActive, now, fetchedAt]);
+
+  const shown = useMemo(() => filterEntries(rows, { state: stateFilter, query }), [rows, stateFilter, query]);
+  const hiddenCount = hiddenTotal(
+    hiddenStore.hidden,
+    refused.flatMap((g) => g.rows.map((r) => ({ key: refusedKey(g.machine.uuid, r), lastSeenAt: r.lastSeenAt }))).filter((r) => !allowedRefused.has(r.key)),
+  );
+
+  const leave = (row: HeldRequestRow) => {
+    setAnswered((prev) => new Set(prev).add(row.id));
+    setSelected(null);
+    void onRefresh?.('requests');
+  };
+
+  const allowed = (row: HeldRequestRow, answer: AllowResult) => {
+    // Only what the row cannot say by itself: a warning about the list of notice recipients (without its "[warn]" tag, the line is a warning already).
+    const warning = noticeRecipientsText(answer).replace(/^ \[warn\] /, '');
+    setWarnings((prev) => ({ ...Object.fromEntries(Object.entries(prev).filter(([id]) => id !== row.id)), ...(warning === '' ? {} : { [row.id]: warning }) }));
+    // The expired entries the page dropped from the policy are information (nothing to do): their own neutral line, never in the warning.
+    const info = prunedText(answer);
+    setInfos((prev) => ({ ...Object.fromEntries(Object.entries(prev).filter(([id]) => id !== row.id)), ...(info === '' ? {} : { [row.id]: { text: info, ...(prunedMore(answer) !== undefined ? { more: prunedMore(answer) as { title: string; lines: string[] } } : {}) } }) }));
+    // The page's own data catches up; the progress card stays until the person dismisses it after the end.
+    void onRefresh?.('requests');
+  };
+
+  const refusedAllowed = (key: string, text: string, tone: 'success' | 'warning') => {
+    setAllowedRefused((prev) => new Set(prev).add(key));
+    setSelectedRefused(null);
+    setResult({ tone, text });
+    void onRefresh?.('requests');
+  };
+
+  const doneRefused = (row: PendingRequestRow, group: RefusedGroup, answer: AllowResult, entry: string) => {
+    // Which path the policy took, in the words of the CLI: delivered directly or installed here (success colour), or the relay inbox with the cause (warning colour).
+    const path = deliveryNotice(answer);
+    refusedAllowed(refusedKey(group.machine.uuid, row), `Allowed ${row.shell} ${JSON.stringify(entry)}: policy version ${answer.version}. ${path.text}. \`machine allowed ${answer.target.name}\` lists it.${prunedText(answer) === '' ? '' : ` ${prunedText(answer)}`}${noticeRecipientsText(answer)}`, path.tone);
+  };
+
+  const hide = (list: TableRow[]) => {
+    hiddenStore.hide(list.flatMap((r) => (r.src.kind === 'refused' ? [{ key: r.key, lastSeenAt: r.src.row.lastSeenAt }] : [])));
+  };
+
+  // Dismiss of a notice row (decision 100): local, no passphrase and no PIN; the row leaves notices.json of this machine, never an audit line.
+  const alreadyAllowed = async (row: PendingRequestRow, group: RefusedGroup): Promise<void> => {
+    if (row.notice !== undefined) {
+      try {
+        await dismissNotice(api.current as AllowApi, row.notice);
+      } catch (e) {
+        setDismissError(dismissFailureMessage(e));
+        throw e;
+      }
+      setAllowedRefused((prev) => new Set(prev).add(refusedKey(group.machine.uuid, row)));
+    }
+    void onRefresh?.('requests');
+  };
+
+  // Deny of requests somebody waits for: ONE reason for all, one post each, in the order of the table. Refused rows ticked with them are hidden once the callers are answered.
+  const sendDeny = async (list: TableRow[], reason: string | undefined): Promise<void> => {
+    const waiting = list.flatMap((r) => (r.src.kind === 'held' ? [r.src.row] : []));
+    const setRowsToDeny = list.flatMap((r) => (r.src.kind === 'set' ? [r.src.item] : []));
+    const done: HeldRequestRow[] = [];
+    try {
+      for (const r of waiting) {
+        await (api.current as AllowApi).post('/deny', { id: r.id, ...(r.machine !== undefined ? { machine: r.machine.uuid } : {}), ...(reason !== undefined ? { reason } : {}) });
+        done.push(r);
+      }
+      // The Deny of a set is the one of its card: the whole set ends, the caller reads it denied with the reason (the PIN was asked by the form).
+      for (const item of setRowsToDeny) {
+        await resolveSet(api.current as AllowApi, { id: item.set.id, machineRef: item.machineRef, deny: true, ...(reason !== undefined ? { reason } : {}) }, { pinAsked: true });
+        setSetsAnswered((prev) => new Set(prev).add(item.set.id));
+      }
+    } catch (e) {
+      // What was answered stays answered: the rows leave, the rest is still there to try again.
+      if (done.length > 0) {
+        setAnswered((prev) => new Set([...prev, ...done.map((r) => r.id)]));
+        void onRefresh?.('requests');
+        throw new Error(`${done.length} of ${waiting.length} callers were answered before this failed (they left the table): ${(e as Error).message}`);
+      }
+      throw e;
+    }
+  };
+  const denied = (list: TableRow[], reason: string | undefined) => {
+    const waiting = list.flatMap((r) => (r.src.kind === 'held' ? [r.src.row] : []));
+    const hiddenRows = list.filter((r) => r.src.kind === 'refused');
+    const deniedSets = list.filter((r) => r.src.kind === 'set').length;
+    setAnswered((prev) => new Set([...prev, ...waiting.map((r) => r.id)]));
+    hide(hiddenRows);
+    setDenying(null);
+    const first = waiting[0];
+    const setRowsDenied = list.filter((r) => r.src.kind === 'set');
+    const what = waiting.length === 1 && deniedSets === 0 && first !== undefined ? `Denied ${first.command}${first.machine !== undefined ? ` on ${first.machine.name} (${first.machine.name} was told)` : ` from ${first.peerText}`}` : waiting.length === 0 && deniedSets === 1 ? `Denied the set "${setRowsDenied[0]?.command ?? ''}"` : `Denied ${waiting.length + deniedSets} requests`;
+    setResult({ tone: 'success', text: `${what}: nothing was signed. The caller${waiting.length + deniedSets === 1 ? ' was' : 's were'} told: ${reason ?? NO_REASON_TEXT}${hiddenRows.length > 0 ? `. ${hiddenRows.length} refused ${hiddenRows.length === 1 ? 'request is' : 'requests are'} hidden from the list` : ''}` });
+    void onRefresh?.('requests');
+  };
+
+  // Deny: a request somebody waits for asks the reason first; a request refused earlier is only hidden (no form, no PIN, nothing sent).
+  const deny = (list: TableRow[]) => {
+    const waiting = list.filter((r) => r.src.kind === 'held' || r.src.kind === 'set');
+    if (waiting.length === 0) {
+      hide(list);
+      return;
+    }
+    setDenying(list);
+  };
+
+  const allowMany = (list: TableRow[]) => {
+    const items: BatchAllowItem[] = list.flatMap((r): BatchAllowItem[] => {
+      if (r.src.kind === 'held') {
+        return [{ row: r.src.row, machine: machineOf(r.src.row), machineRef: refOf(r.src.row) }];
+      }
+      if (r.src.kind === 'refused') {
+        const p = r.src.row;
+        return [{ row: { id: `${REFUSED_ID}${r.key}`, shell: p.shell, command: p.command, peer: p.peer, ...(p.renewal !== undefined ? { renewal: p.renewal } : {}), ...(p.inputDecl !== undefined ? { inputDecl: p.inputDecl } : {}) }, machine: r.src.group.allow.machine, machineRef: r.src.group.machine.uuid }];
+      }
+      return [];
+    });
+    const sets = list.flatMap((r) => (r.src.kind === 'set' ? [r.src.item] : []));
+    if (items.length > 0 || sets.length > 0) setBatch({ items, sets });
+  };
+
+  // The sets of a batch Allow once their machines answered: the set leaves the table with one line, a mark that failed is a warning that says the policy IS signed (never silent).
+  const onSetsDone = (outcomes: BatchSetOutcome[]) => {
+    clearedFromBatch();
+    setSetsAnswered((prev) => new Set([...prev, ...outcomes.map((o) => o.item.set.id)]));
+    const lines = outcomes.map((o) => (o.status === 'posted' ? `Allowed ${o.picked} ${o.picked === 1 ? 'entry' : 'entries'} of the set "${o.item.set.name}"${o.mark.status === 'marked' ? `; entries ${o.mark.declined.join(', ')} marked declined` : ''}.` : `The set "${o.item.set.name}" was not allowed: ${o.message}`));
+    const warnings = outcomes.flatMap((o) => (o.status === 'posted' && o.mark.status === 'failed' ? [o.mark.message] : []));
+    const failed = outcomes.some((o) => o.status === 'failed');
+    setResult({ tone: failed || warnings.length > 0 ? 'warning' : 'success', text: [...lines, ...warnings].join(' ') });
+    void onRefresh?.('requests');
+  };
+
+  const onAction = (action: string, row: TableRow) => {
+    const src = row.src;
+    if (action === 'allow') {
+      if (src.kind === 'held') setSelected(src.row);
+      else if (src.kind === 'refused') setSelectedRefused({ row: src.row, group: src.group });
+    } else if (action === 'review') {
+      if (src.kind === 'set') setBatch({ items: [], sets: [src.item] });
+    } else if (action === 'deny') {
+      deny([row]);
+    }
+  };
+
+  const onBatchAction = (action: string, list: TableRow[]) => {
+    if (action === 'allow') allowMany(list);
+    else if (action === 'deny') deny(list);
+  };
+
+  const toggleDetails = (id: string) =>
+    setDetailsOpen((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const commandCell = (r: TableRow): React.ReactNode => (
+    <>
+      {commandBody(r)}
+      {/* How many times it was asked: a muted suffix, not a column (the command needs the room). */}
+      <Text size="xs" tone="muted" text={r.timesText} />
+    </>
+  );
+  const commandBody = (r: TableRow): React.ReactNode => {
+    const src = r.src;
+    if (src.kind === 'set') {
+      const item = src.item;
+      return <CommandCell text={item.set.name} set={{ count: item.set.entries.length, ...(item.set.tool !== undefined ? { tool: item.set.tool } : {}), stdinCount: item.set.entries.filter((e) => e.stdin !== undefined).length }} />;
+    }
+    if (src.kind === 'held') {
+      const h = src.row;
+      return (
+        <CommandCell text={h.command}>
+          {src.answered ? null : (
+            <>
+              <HeldStatusRow compact row={h} choiceFlags={[]} open={detailsOpen.has(h.id)} panelId={`${panelBase}-${h.id}`} onToggle={() => toggleDetails(h.id)} />
+              <div id={`${panelBase}-${h.id}`}>{detailsOpen.has(h.id) && <HeldDetails row={h} machine={src.target} words="for the lifetime you choose when you allow it" />}</div>
+              {!r.canAllow && <Text mono size="xs" tone="muted" text={h.nextCommand} />}
+            </>
+          )}
+        </CommandCell>
+      );
+    }
+    const p = src.row;
+    return (
+      <CommandCell text={p.command}>
+        {p.inputDecl !== undefined && <StdinBadge decl={p.inputDecl} compact />}
+        {p.renewal !== undefined && <Badge label="Renewal" variant="warning" tone="subtle" />}
+        {p.commandTruncated === true && <Text tone="muted" size="xs" text="Truncated: only the first part of the command was reported." />}
+        {p.note !== undefined && <Text tone="muted" size="xs" text={p.noteShort ?? p.note} />}
+        {!r.canAllow && <Text mono size="xs" tone="muted" text={p.nextCommand} />}
+      </CommandCell>
+    );
+  };
+
+  const columns: Array<TableColumn<TableRow>> = [
+    {
+      key: 'typeLabel',
+      label: 'Type',
+      nowrap: true,
+      // A small icon (the column stays narrow so the command keeps its room at 1024 px); its name is the tooltip and the text of a screen reader.
+      render: (r) => (
+        <span title={r.typeLabel} className="inline-flex items-center text-muted">
+          {r.isSet ? <Layers size={16} aria-hidden="true" /> : <Terminal size={16} aria-hidden="true" />}
+          <span className="sr-only">{r.typeLabel}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'stateRank',
+      label: 'State',
+      nowrap: true,
+      sortable: true,
+      render: (r) => {
+        const left = r.src.kind === 'held' || r.src.kind === 'set' ? r.src.left : undefined;
+        const variant = r.state === 'refused' ? 'default' : r.state === 'answered' ? 'info' : r.expired ? 'danger' : left !== undefined && left <= URGENT_SECONDS ? 'danger' : 'warning';
+        return (
+          <div className="flex flex-col items-start gap-0.5">
+            <Badge label={r.expired ? 'Expired' : STATE_LABEL[r.state]} variant={variant} tone="subtle" />
+            {r.state === 'waiting' && left !== undefined && !r.expired && <Text size="xs" tone="muted" text={leftText(left)} />}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'from',
+      label: 'From -> To',
+      nowrap: true,
+      render: (r) => {
+        const reach = r.src.kind === 'held' && r.src.row.machine !== undefined ? reachability?.[r.src.row.machine.uuid] : undefined;
+        return (
+          <div className="flex flex-col items-start gap-0.5">
+            {/* Two lines: who asked, then toward whom. The column stays narrow so the command keeps its room at 1024 px. */}
+            <span className="block whitespace-nowrap">
+              <MachineName name={r.from} />
+            </span>{' '}
+            <span className="block whitespace-nowrap">
+              <Text text="->" tone="muted" /> <MachineName name={r.to} />
+            </span>
+            {reach !== undefined && <span title={`Reachability: ${reach.text}`}><Badge label={reach.state === 'direct' ? 'direct' : reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'direct' ? 'success' : reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" /></span>}
+          </div>
+        );
+      },
+    },
+    { key: 'command', label: 'Command', wrap: 'words', render: (r) => commandCell(r) },
+    {
+      key: 'asked',
+      label: 'Asked',
+      nowrap: true,
+      sortable: true,
+      render: (r) => {
+        const cell = askedCell(r, now);
+        return <span title={cell.title}>{cell.text}</span>;
+      },
+    },
+    ColumnHelpers.actions<TableRow>([
+      { label: 'Allow', icon: <Check size={14} aria-hidden="true" />, variant: 'primary', action: 'allow', condition: 'showAllow', enabledWhen: 'allowable', disabledReason: 'Allow is not offered for this request: it ended, or this machine cannot sign for the machine that holds it' },
+      { label: 'Review', icon: <ListChecks size={14} aria-hidden="true" />, variant: 'primary', action: 'review', condition: 'showReview', enabledWhen: 'reviewable', disabledReason: 'Review is not offered for this set: it ended, or this machine cannot sign for the machine that holds it' },
+      { label: 'Deny', icon: <X size={14} aria-hidden="true" />, variant: 'danger-outline', action: 'deny', condition: 'showDeny', enabledWhen: 'denyable', disabledReason: 'The request ended: nobody waits for an answer' },
+    ]),
+  ];
+
+  const answeredCards = heldShown.filter((r) => progress.entries[r.id]?.record !== undefined);
+  const refusedKeys = new Set(refused.flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r))));
+  const emptyText =
+    rows.length === 0 && hiddenCount > 0
+      ? `Every refused request is hidden (${hiddenCount}): Show hidden brings them back`
+      : rows.length === 0
+        ? emptyMessage
+        : 'No request matches the filters';
+
+  const clearedFromBatch = () => clearSelection.current?.();
+
+  return (
+    <div className="flex flex-col gap-3">
+      {result !== null && <Notice variant={result.tone} label={result.text} />}
+      {dismissError !== null && <Notice variant="danger" label={dismissError} />}
+      {hiddenStore.problem !== undefined && <Notice variant="warning" label={`Hidden requests: ${hiddenStore.problem}`} />}
+      <DataTable<TableRow>
+        rows={shown}
+        columns={columns}
+        rowKey="rowId"
+        emptyMessage={emptyText}
+        selectable
+        batchActions={[
+          { label: 'Allow', action: 'allow', variant: 'primary', mode: 'some', keepSelection: true, appliesTo: 'allowable', disabledReason: 'None of the selected requests can be allowed here: a request that ended or refused cannot be answered' },
+          { label: 'Deny', action: 'deny', variant: 'danger-outline', mode: 'some', keepSelection: true, appliesTo: 'denyable', disabledReason: 'None of the selected requests can be denied here' },
+        ]}
+        onBatchAction={onBatchAction}
+        onAction={onAction}
+        sortCol="asked"
+        sortDir="desc"
+        // The chevron column exists only when a set is in the table: it would cost every other row 32 px of its command.
+        {...(rows.some((r) => r.isSet) ? { expansion: EXPANSION, expansionCondition: 'isSet' } : {})}
+        expandLabel="Show the entries of the set"
+        collapseLabel="Hide the entries of the set"
+        renderNode={(_node, ctx) => {
+          const row = ctx['row'] as TableRow;
+          return row.src.kind === 'set' ? <SetSlot el={slotOf(row.src.item.set.id)} /> : null;
+        }}
+        filtersTop={
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
+            {machineFilter}
+            <FilterChips bind="state" mode="single" options={STATE_OPTIONS} value={[stateFilter]} onChange={(v) => setStateFilter((v[0] ?? 'all') as StateFilter)} />
+            <SearchBar size="sm" value={query} onChange={setQuery} debounceMs={0} placeholder="Search commands" ariaLabel="Search commands" />
+            {hiddenCount > 0 && <ButtonAction label={`Show hidden (${hiddenCount})`} variant="ghost" size="sm" onClick={hiddenStore.restore} />}
+            <SelectionHandle onReady={(clear) => (clearSelection.current = clear)} />
+          </div>
+        }
+      />
+
+      {denying !== null && api.current !== null && (
+        <Card padding="sm">
+          <VerticalStack gap="gap-2">
+            <Text size="sm" text={`Deny ${denying.filter((r) => r.src.kind !== 'refused').length} ${denying.filter((r) => r.src.kind !== 'refused').length === 1 ? 'request' : 'requests'}${denying.some((r) => r.src.kind === 'refused') ? ` and hide ${denying.filter((r) => r.src.kind === 'refused').length} refused` : ''}`} />
+            <DenyForm
+              id={denying.map((r) => r.key).join(',')}
+              api={api.current}
+              who={denying.filter((r) => r.src.kind !== 'refused').length === 1 ? 'the caller' : 'the callers'}
+              send={(reason) => sendDeny(denying, reason)}
+              onCancel={() => setDenying(null)}
+              onDenied={(reason) => denied(denying, reason)}
+            />
+          </VerticalStack>
+        </Card>
+      )}
+
+      {answeredCards.length > 0 && (
+        <ul aria-label="Answered just now" className="flex flex-col gap-2">
+          {answeredCards.map((r) => {
+            const record = progress.entries[r.id]?.record;
+            if (record === undefined) return null;
+            const warning = warnings[r.id];
+            const info = infos[r.id];
+            const rowCanAllow = r.canAllow ?? allow?.available === true;
+            return (
+              <RequestProgressCard
+                key={r.id}
+                row={r}
+                record={record}
+                now={progress.now}
+                canRetry={rowCanAllow}
+                {...(warning !== undefined ? { warning } : {})}
+                {...(info !== undefined ? { info: info.text } : {})}
+                {...(info?.more !== undefined ? { infoMore: info.more } : {})}
+                onRetry={() => setSelected(r)}
+                onDismiss={() => {
+                  progress.dismiss(r.id);
+                  // A request that ended left the daemon's list (the rows of the page may not have caught up yet); one whose signature or delivery failed is still held: its row comes back.
+                  if (record.failed === undefined) setAnswered((prev) => new Set(prev).add(r.id));
+                }}
+              />
+            );
+          })}
+        </ul>
+      )}
+
+      {/* The card of every set, mounted here once and shown in the expansion of its row (SetSlot): a folded row keeps its ticks and its progress. */}
+      {api.current !== null &&
+        rows.flatMap((r) =>
+          r.src.kind === 'set'
+            ? [
+                createPortal(
+                  <ul className="flex flex-col gap-2">
+                    <AllowSetCard
+                      set={r.src.item.set}
+                      machineRef={r.src.item.machineRef}
+                      canAllow={r.src.item.canAllow}
+                      allowNote={r.src.item.allowNote}
+                      fetchedAtMs={r.src.item.fetchedAtMs}
+                      saferMode={saferMode}
+                      variant="panel"
+                      api={api.current as AllowApi}
+                      onActive={(set) => {
+                        const item = (r.src as Extract<Src, { kind: 'set' }>).item;
+                        setSetsActive((prev) => {
+                          const rest = Object.fromEntries(Object.entries(prev).filter(([id]) => id !== item.set.id));
+                          return set === null ? rest : { ...rest, [item.set.id]: item };
+                        });
+                      }}
+                      onAnswered={(id, text) => {
+                        setSetsAnswered((prev) => new Set(prev).add(id));
+                        if (text !== undefined) setResult({ tone: 'success', text });
+                        void onRefresh?.('requests');
+                      }}
+                    />
+                  </ul>,
+                  slotOf(r.src.item.set.id),
+                  r.src.item.set.id,
+                ),
+              ]
+            : [],
+        )}
+
+      {selected !== null && (selected.machine !== undefined || allow !== undefined) && api.current !== null && (
+        <AllowDialog
+          key={selected.id}
+          defaultLifetime={readOnlyDefaultKind([selected])}
+          initialScope="generic"
+          row={{ ...selected, firstSeenText: selected.askedText, lastSeenText: selected.askedText }}
+          machine={machineOf(selected)}
+          api={api.current}
+          onEvent={(event) => progress.handle(selected, machineOf(selected), refOf(selected), event)}
+          onClose={() => setSelected(null)}
+          onDone={(answer) => allowed(selected, answer)}
+        />
+      )}
+      {selectedRefused !== null && api.current !== null && (
+        <AllowDialog
+          key={refusedKey(selectedRefused.group.machine.uuid, selectedRefused.row)}
+          row={selectedRefused.row}
+          machine={selectedRefused.group.allow.machine}
+          api={api.current}
+          onClose={() => setSelectedRefused(null)}
+          onAlreadyAllowed={() => alreadyAllowed(selectedRefused.row, selectedRefused.group)}
+          onDone={(answer, entry) => doneRefused(selectedRefused.row, selectedRefused.group, answer, entry)}
+        />
+      )}
+      {batch !== null && api.current !== null && (
+        <BatchAllowDialog
+          key={[...batch.items.map((i) => i.row.id), ...batch.sets.map((i) => i.set.id)].join('|')}
+          items={batch.items}
+          sets={batch.sets}
+          onSetsDone={onSetsDone}
+          entryOf={(row) => (row.id.startsWith(REFUSED_ID) ? row.command : entryTextOf(row, 'generic'))}
+          api={api.current}
+          onEvent={(item, event) => {
+            // Signed: the rows have their own progress now, the selection is no longer needed (a cancelled dialog keeps it).
+            if (event.type === 'signed') clearedFromBatch();
+            if (!item.row.id.startsWith(REFUSED_ID)) {
+              progress.handle(item.row as HeldRequestRow, item.machine, item.machineRef, event);
+            } else if (event.type === 'failed') {
+              setResult({ tone: 'danger', text: `Allow of ${item.row.command} on ${item.machine.name} failed: ${event.message}` });
+            }
+          }}
+          onDone={(item, answer) => {
+            if (!item.row.id.startsWith(REFUSED_ID)) {
+              allowed(item.row as HeldRequestRow, answer);
+              return;
+            }
+            const key = item.row.id.slice(REFUSED_ID.length);
+            if (refusedKeys.has(key)) {
+              setAllowedRefused((prev) => new Set(prev).add(key));
+              setResult({ tone: 'success', text: `Allowed ${item.row.command} on ${item.machine.name}: policy version ${answer.version}.` });
+            }
+          }}
+          onClose={() => setBatch(null)}
+        />
+      )}
+    </div>
+  );
+}

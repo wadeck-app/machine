@@ -77,4 +77,48 @@ describe('requests scenarios', () => {
     expect(answer.body).toMatchObject({ ok: true, version: 1, delivery: 'direct' });
     expect(call(routes, 'POST /requests/remote', { body: { machine: MAC } }).body.waiting).toEqual([]);
   });
+
+  // The unified table of the Requests page sorts on the time of each request and hides a refused one until it is asked again: the rows carry it.
+  it('every refused row carries lastSeenAt (epoch seconds) of its own, and every set the age of its ask', () => {
+    const { routes } = make('requests-two-peers');
+    const own = call(routes, 'GET /requests').body;
+    expect(own.pending[0].lastSeenAt).toBe(Math.floor(START / 1000) - 240);
+    const peer = call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body;
+    expect(peer.pending.every((p: { lastSeenAt: unknown }) => Number.isInteger(p.lastSeenAt))).toBe(true);
+  });
+
+  it('requests-only-refused: nothing waits anywhere, several commands were refused at different times (the table has Refused earlier rows only)', () => {
+    const { routes } = make('requests-only-refused');
+    const own = call(routes, 'GET /requests').body;
+    expect(own.waiting).toEqual([]);
+    expect(own.pending.length).toBeGreaterThanOrEqual(4);
+    const times = own.pending.map((p: { lastSeenAt: number }) => p.lastSeenAt);
+    expect(new Set(times).size).toBe(times.length);
+    const peer = call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body;
+    expect(peer.waiting).toEqual([]);
+    expect(peer.pending.length).toBeGreaterThan(0);
+  });
+
+  it('requests-only-waiting: callers wait, nothing was refused earlier', () => {
+    const { routes } = make('requests-only-waiting');
+    const own = call(routes, 'GET /requests').body;
+    expect(own.waiting.length).toBeGreaterThanOrEqual(3);
+    expect(own.pending).toEqual([]);
+    expect(call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body.pending).toEqual([]);
+  });
+
+  it('requests-many-rows: 60 refused rows of this machine and held requests on every machine (the table scrolls, the sort and the filters have work to do)', () => {
+    const { routes } = make('requests-many-rows');
+    const own = call(routes, 'GET /requests').body;
+    expect(own.pending).toHaveLength(60);
+    expect(own.waiting.length).toBeGreaterThanOrEqual(3);
+    expect(call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body.waiting.length).toBeGreaterThan(0);
+  });
+
+  it('requests-refused-hide: refused rows of this machine and of the peers, to hide with Deny and bring back with Show hidden', () => {
+    const { routes } = make('requests-refused-hide');
+    expect(call(routes, 'GET /requests').body.pending.length).toBeGreaterThanOrEqual(3);
+    expect(call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body.pending.length).toBeGreaterThanOrEqual(2);
+    expect(call(routes, 'POST /requests/remote', { body: { machine: MAC } }).body.pending.length).toBeGreaterThanOrEqual(1);
+  });
 });

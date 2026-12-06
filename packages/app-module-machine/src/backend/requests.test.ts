@@ -247,7 +247,7 @@ describe('remoteRequestsPage', () => {
       NOW,
     );
     expect(page.machine.name).toBe('laptop');
-    expect(page.pending[0]).toMatchObject({ countText: '1 time', nextCommand: 'machine admin allow laptop --shell sh -- ls', lastSeenText: '10 min ago' });
+    expect(page.pending[0]).toMatchObject({ countText: '1 time', nextCommand: 'machine admin allow laptop --shell sh -- ls', lastSeenText: '10 min ago', lastSeenAt: NOW - 600 });
     expect(page.notes.join(' ')).toMatch(/Showing 1 of 3/);
     expect(page.notes.join(' ')).toMatch(/1 earlier request/);
   });

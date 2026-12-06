@@ -21,6 +21,13 @@ describe('setRows', () => {
     expect(row?.digest).toHaveLength(12);
   });
 
+  it('says how long ago the set was asked, by the clock of the machine that holds it (the unified table sorts on it)', () => {
+    const [row] = setRows([setView(entries, { createdAt: NOW - 300 })], undefined, MACHINE, NOW);
+    expect(row?.askedSecondsAgo).toBe(300);
+    const [future] = setRows([setView(entries, { createdAt: NOW + 50 })], undefined, MACHINE, NOW);
+    expect(future?.askedSecondsAgo).toBe(0);
+  });
+
   it('shows every entry as it would be signed: number, shell, exact text, kind, hint, stdin, status', () => {
     const [row] = setRows([setView(entries)], undefined, MACHINE, NOW);
     expect(row?.entries.map((e) => [e.index, e.shell, e.text, e.kind, e.hintText, e.status, e.pickable])).toEqual([
