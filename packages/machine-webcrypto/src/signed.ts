@@ -1,6 +1,6 @@
 import { decodeBase64urlStrict, encodeBase64url } from './base64url.js';
 import { signingInput, type Json } from './canonical.js';
-import { buf, rawPublicKeyBytes, subtle } from './keys.js';
+import { buf, rawPublicKeyBytes, requireEd25519, subtle } from './keys.js';
 
 // A WebCrypto key cannot be destroyed, so "locked" is a registry kept here: every signing path of this package checks it.
 // A caller that kept a reference to the CryptoKey and calls crypto.subtle.sign itself is outside what this package can stop
@@ -39,8 +39,12 @@ export async function signBody<T extends Json>(domain: string, body: T, privateK
   return { body, signature: encodeBase64url(signature) };
 }
 
-/** Never throws: a malformed key, body or signature is simply "not valid". `publicKey` is the raw 32 bytes, or their unpadded base64url. */
+/**
+ * A malformed key, body or signature is simply "not valid" (false). A runtime that cannot do Ed25519 at all throws the cause (never looks like an invalid
+ * signature). `publicKey` is the raw 32 bytes, or their unpadded base64url.
+ */
 export async function verifyBody(domain: string, signed: SignedBody<Json>, publicKey: Uint8Array | string): Promise<boolean> {
+  await requireEd25519();
   try {
     const raw = typeof publicKey === 'string' ? rawPublicKeyBytes(publicKey) : publicKey;
     if (raw.length !== 32) return false;

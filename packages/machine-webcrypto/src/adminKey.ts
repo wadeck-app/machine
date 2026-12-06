@@ -1,6 +1,6 @@
 import { decodeBase64urlAny, decodeBase64urlStrict } from './base64url.js';
 import { canonicalize } from './canonical.js';
-import { buf, keyId, subtle } from './keys.js';
+import { buf, keyId, requireEd25519, subtle } from './keys.js';
 import { isKeyLocked, markLocked } from './signed.js';
 
 // Opens the admin key file written by machine-core adminKey.ts (PBKDF2-HMAC-SHA256 then AES-256-GCM, header authenticated)
@@ -106,6 +106,8 @@ export async function unlockAdminKey(fileContent: string, passphrase: string, op
 
   const aad = new TextEncoder().encode(canonicalize({ v: envelope.v, publicKey: envelope.publicKey, kdf: envelope.kdf, cipher: { name: envelope.cipher.name }, ...(hint !== undefined ? { hint } : {}) }));
 
+  // A runtime without Ed25519 is said as such (not as a wrong passphrase); the passphrase is not touched yet.
+  await requireEd25519();
   const passphraseBytes = new TextEncoder().encode(passphrase.normalize('NFKC'));
   let plain: Uint8Array | undefined;
   try {
