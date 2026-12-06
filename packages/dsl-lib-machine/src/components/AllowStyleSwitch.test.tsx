@@ -12,56 +12,32 @@ describe('AllowStyleSwitch', () => {
     expect(screen.getByRole('radio', { name: 'Dialog' })).not.toBeChecked();
   });
 
-  // User feedback 2026-12-06: the active option showed only a coloured ring, which reads as unselected. The dot of the dsl-ui RadioGroup (2026.12.1-445) is an
-  // inline span with h-2.5 w-2.5, so a browser draws it 0 x 0 (measured in the real page); the group is wrapped so that every dot is a block. jsdom does not
-  // lay out: what is asserted here is the structure, the size is measured in the real browser (see the report of the change).
-  it('the checked option has a filled dot inside its ring, the other one an empty ring', () => {
+  // dsl-ui 2026.12.6-457 draws each radio as a lucide icon (Circle / CircleDot, aria-hidden, h-4 w-4): an SVG has a size and a viewBox, so it is centred at any
+  // browser zoom (the former ring + dot span was not). jsdom has no layout: the structure is asserted here, the look is measured in the real browser.
+  it('each radio renders an icon: the checked one the CircleDot, the other one the Circle, both hidden from assistive technology', () => {
     render(<AllowStyleSwitch value="inline" onChange={() => undefined} />);
-    const checked = screen.getByRole('radio', { name: 'Inline' });
-    const other = screen.getByRole('radio', { name: 'Dialog' });
-    const dot = checked.querySelector('span > span.rounded-full');
-    expect(dot).not.toBeNull();
-    expect(dot!.className).toMatch(/h-2\.5 w-2\.5/);
-    expect(dot!.className).toMatch(/bg-\[var\(--color-primary-solid\)\]/);
-    expect(other.querySelector('span')).toBeNull();
-    expect(checked.className).toMatch(/border-\[var\(--color-primary-solid\)\]/);
-    expect(other.className).toMatch(/border-border/);
+    const checkedIcon = screen.getByRole('radio', { name: 'Inline' }).querySelector('svg');
+    const otherIcon = screen.getByRole('radio', { name: 'Dialog' }).querySelector('svg');
+    expect(checkedIcon).not.toBeNull();
+    expect(otherIcon).not.toBeNull();
+    expect(checkedIcon!.getAttribute('class')).toMatch(/lucide-circle-dot/);
+    expect(otherIcon!.getAttribute('class')).toMatch(/lucide-circle(?!-)/);
+    expect(otherIcon!.getAttribute('class')).not.toMatch(/lucide-circle-dot/);
+    expect(checkedIcon).toHaveAttribute('aria-hidden', 'true');
+    expect(otherIcon).toHaveAttribute('aria-hidden', 'true');
+    expect(checkedIcon!.getAttribute('class')).toMatch(/h-4 w-4/);
+    // No wrapper workaround any more: the standard group is used as is.
+    expect(screen.getByRole('radiogroup', { name: 'Allow style' }).closest('[class*="[&_[role=radio]"]')).toBeNull();
   });
 
-  // At a browser zoom such as 110 percent the dot was off-centre in its ring: the dsl-ui dot is an INLINE span (h-2.5 w-2.5 ignored) in an indicator span that is
-  // a flex item of the ring, so its position depended on line-box rounding. The ring becomes the positioning context and the dot is centred by inset and
-  // translate, whatever the pixel ratio. jsdom has no layout: the structure is asserted here, the centring is measured in the real browser (see the report).
-  it('centres the dot in its ring by positioning (ring = positioning context, dot = absolute, top/left 50 percent, translated back), not as an inline span', () => {
-    render(<AllowStyleSwitch value="dialog" onChange={() => undefined} />);
-    const wrapper = screen.getByRole('radiogroup', { name: 'Allow style' }).closest('[class*="[&_[role=radio]"]') as HTMLElement | null;
-    expect(wrapper).not.toBeNull();
-    const rules = wrapper!.className.split(/\s+/);
-    // The ring is the positioning context.
-    expect(rules).toContain('[&_[role=radio]]:relative');
-    // The indicator span of Radix takes no box of its own: the dot is positioned against the ring.
-    expect(rules).toContain('[&_[role=radio]>span]:contents');
-    // The dot: out of flow, centre on the centre of the ring, translated back by half of its own size, as a block.
-    for (const c of ['absolute', 'block', 'left-1/2', 'top-1/2', '-translate-x-1/2', '-translate-y-1/2']) {
-      expect(rules, `dot rule ${c}`).toContain(`[&_[role=radio]>span>span]:${c}`);
-    }
-    // The old workaround (the dot as a block alone) is superseded: no rule leaves the dot in the flow.
-    expect(rules).not.toContain('[&_[role=radio]>span>span]:inline');
-    expect(screen.getByRole('radio', { name: 'Dialog' }).querySelector('span > span')).not.toBeNull();
-    expect(screen.getByRole('radio', { name: 'Inline' }).querySelector('span')).toBeNull();
-  });
-
-  it('uses only theme tokens for the dot rules (no raw colour, no pixel offset)', () => {
-    render(<AllowStyleSwitch value="dialog" onChange={() => undefined} />);
-    const wrapper = screen.getByRole('radiogroup', { name: 'Allow style' }).closest('[class*="[&_[role=radio]"]') as HTMLElement;
-    expect(wrapper.className).not.toMatch(/#[0-9a-f]{3,8}|rgb\(|\d+px/i);
-  });
-
-  it('moving the choice moves the dot', () => {
+  it('moving the choice moves the CircleDot', () => {
+    const iconOf = (name: string) => screen.getByRole('radio', { name }).querySelector('svg')!.getAttribute('class');
     const { rerender } = render(<AllowStyleSwitch value="dialog" onChange={() => undefined} />);
-    expect(screen.getByRole('radio', { name: 'Dialog' }).querySelector('span')).not.toBeNull();
+    expect(iconOf('Dialog')).toMatch(/lucide-circle-dot/);
+    expect(iconOf('Inline')).not.toMatch(/lucide-circle-dot/);
     rerender(<AllowStyleSwitch value="inline" onChange={() => undefined} />);
-    expect(screen.getByRole('radio', { name: 'Dialog' }).querySelector('span')).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Inline' }).querySelector('span')).not.toBeNull();
+    expect(iconOf('Dialog')).not.toMatch(/lucide-circle-dot/);
+    expect(iconOf('Inline')).toMatch(/lucide-circle-dot/);
   });
 
   it('a click on the other option reports it', async () => {
