@@ -723,21 +723,40 @@ describe('expired entries dropped from the policy the page builds (hold-for-appr
     expect(prepared).toMatchObject({ changed: true, prunedExpired: 0 });
   });
 
-  it('prunedText says it in one short sentence, and says nothing when nothing was dropped', () => {
-    const base = { ok: true as const, target: { uuid: SELF, name: 'desktop' }, version: 2, delivery: 'installed' as const };
-    expect(prunedText({ ...base, prunedExpired: 1 })).toBe('Removed 1 expired entry.');
-    expect(prunedText({ ...base, prunedExpired: 100 })).toBe('Removed 100 expired entries.');
-    expect(prunedText(base)).toBe('');
-    expect(prunedText({ ...base, prunedExpired: 0 })).toBe('');
+  it('prepareAllow names the dropped entries, with when each expired', async () => {
+    const prepared = await prepareAllow(context({ current: withExpired() }), { shell: SHELL, command: 'uptime' }, NOW);
+    expect(prepared.changed && prepared.prunedEntries).toEqual([0, 1, 2].map((i) => ({ shell: SHELL, text: `systemctl status unit-${i}.service --no-pager`, expiresAt: NOW - 100 - i })));
+  });
+
+  describe('prunedText: informative, reassuring, says nothing is needed', () => {
+    const base = { ok: true as const, target: { uuid: SELF, name: 'thinkcentre' }, version: 2, delivery: 'installed' as const };
+    const gone = (text: string, ago: number) => ({ shell: 'sh', text, expiresAt: NOW - ago });
+
+    it('names the entries and when they expired, singular and plural', () => {
+      expect(prunedText({ ...base, prunedExpired: 1, prunedEntries: [gone('git status', 3 * 86_400)] }, NOW)).toBe('Also removed 1 expired entry from the policy of thinkcentre (it could no longer run anything): "git status" (expired 3 days ago). Nothing to do.');
+      expect(prunedText({ ...base, prunedExpired: 2, prunedEntries: [gone('git status', 3 * 86_400), gone('ls', 3600)] }, NOW)).toBe('Also removed 2 expired entries from the policy of thinkcentre (they could no longer run anything): "git status" (expired 3 days ago), "ls" (expired 60 min ago). Nothing to do.');
+    });
+
+    it('lists at most 3 and counts the others', () => {
+      const five = ['a', 'b', 'c', 'd', 'e'].map((t) => gone(t, 600));
+      expect(prunedText({ ...base, prunedExpired: 5, prunedEntries: five }, NOW)).toBe('Also removed 5 expired entries from the policy of thinkcentre (they could no longer run anything): "a" (expired 10 min ago), "b" (expired 10 min ago), "c" (expired 10 min ago), and 2 more. Nothing to do.');
+    });
+
+    it('still says it with the count alone (an answer without the list), and says nothing when nothing was dropped', () => {
+      expect(prunedText({ ...base, prunedExpired: 100 }, NOW)).toBe('Also removed 100 expired entries from the policy of thinkcentre (they could no longer run anything). Nothing to do.');
+      expect(prunedText(base, NOW)).toBe('');
+      expect(prunedText({ ...base, prunedExpired: 0 }, NOW)).toBe('');
+    });
   });
 
   it('the answer of a signed Allow carries the count, for one request and for a batch', async () => {
     const api = stubApi({ get: { '/admin-key': { file: keyFile } } });
     const single = await signAndSubmitAllow(api, context({ current: withExpired() }), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW);
     expect(single.prunedExpired).toBe(3);
+    expect(single.prunedEntries?.map((e) => e.text)).toEqual(['systemctl status unit-0.service --no-pager', 'systemctl status unit-1.service --no-pager', 'systemctl status unit-2.service --no-pager']);
     const batchApi = stubApi({ get: { '/admin-key': { file: keyFile } } });
     const outcomes = await signAndSubmitBatch(batchApi, [{ context: context({ current: withExpired() }), entries: [{ shell: SHELL, command: 'a' }, { shell: SHELL, command: 'b' }] }], {}, PASSPHRASE, NOW);
-    expect(outcomes[0]).toMatchObject({ status: 'posted', result: { prunedExpired: 3 } });
+    expect(outcomes[0]).toMatchObject({ status: 'posted', result: { prunedExpired: 3, prunedEntries: [{ text: 'systemctl status unit-0.service --no-pager' }, { text: 'systemctl status unit-1.service --no-pager' }, { text: 'systemctl status unit-2.service --no-pager' }] } });
     const policy = (batchApi.sent.find((s) => s.method === 'POST')?.body as { policy: SignedPolicy }).policy;
     expect(policy.body.defaults.map((e) => e.command)).toEqual(['ls', 'a', 'b']);
   }, 120_000);

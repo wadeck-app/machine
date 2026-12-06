@@ -20,6 +20,8 @@ export interface RequestProgressCardProps {
   canRetry: boolean;
   /** One line the owner wants next to the progress (the notice recipients were not sent ...). */
   warning?: string;
+  /** A neutral line that needs no action (the expired entries an Allow removed from the policy): shown as information, never as a warning. */
+  info?: string;
   onRetry: () => void;
   onDismiss: () => void;
 }
@@ -30,7 +32,7 @@ export interface RequestProgressCardProps {
  * a failure stays open until it is dismissed and offers Allow again when nothing was installed. A success is slim AT ONCE: no bar, no chips, and the
  * duration and the buttons only on hover or focus (or with Details open); the vertical steps and the long explanation are behind Details.
  */
-export function RequestProgressCard({ row, record, now, canRetry, warning, onRetry, onDismiss }: RequestProgressCardProps) {
+export function RequestProgressCard({ row, record, now, canRetry, warning, info, onRetry, onDismiss }: RequestProgressCardProps) {
   const summary = summaryOf(record, now);
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -71,6 +73,7 @@ export function RequestProgressCard({ row, record, now, canRetry, warning, onRet
             {!collapsed && <AuditNoteLine note={summary.auditNote} />}
             {!collapsed && delivery !== undefined && <Notice variant="warning" label={delivery.cause === undefined ? delivery.text : `${delivery.text} ${delivery.cause}`} />}
             {warning !== undefined && <Notice variant="warning" label={warning} />}
+            {info !== undefined && <Notice variant="info" label={info} maxLines={4} />}
             <div id={panelId}>{open && <AllowProgressDetails record={record} />}</div>
           </VerticalStack>
         </Card>

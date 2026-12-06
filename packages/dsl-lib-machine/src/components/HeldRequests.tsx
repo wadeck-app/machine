@@ -126,6 +126,8 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
   const [result, setResult] = useState<string | null>(null);
   // A line the owner has to read next to the progress of a request (the list of notice recipients was not sent ...).
   const [warnings, setWarnings] = useState<Readonly<Record<string, string>>>({});
+  // What needs no action (the expired entries removed from the policy): a neutral line, apart from the warnings.
+  const [infos, setInfos] = useState<Readonly<Record<string, string>>>({});
   const api = useRef<AllowApi | null>(null);
   api.current ??= shellAllowApi();
   const progress = useAllowProgress<HeldRequestRow>(api.current);
@@ -159,9 +161,11 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
 
   const allowed = (row: HeldRequestRow, answer: AllowResult) => {
     // Only what the card cannot say by itself: a warning about the list of notice recipients (without its "[warn]" tag, the line is a warning already).
-    // The expired entries the page dropped from the policy (one short sentence) ride on the same line.
-    const warning = [noticeRecipientsText(answer).replace(/^ \[warn\] /, ''), prunedText(answer)].filter((t) => t !== '').join(' ');
+    const warning = noticeRecipientsText(answer).replace(/^ \[warn\] /, '');
     setWarnings((prev) => ({ ...Object.fromEntries(Object.entries(prev).filter(([id]) => id !== row.id)), ...(warning === '' ? {} : { [row.id]: warning }) }));
+    // The expired entries the page dropped from the policy are information (nothing to do): their own neutral line, never in the warning.
+    const info = prunedText(answer);
+    setInfos((prev) => ({ ...Object.fromEntries(Object.entries(prev).filter(([id]) => id !== row.id)), ...(info === '' ? {} : { [row.id]: info }) }));
     setDenying(null);
     // The page's own data catches up; the card stays (with its progress) until the person dismisses it after the end.
     void onRefresh?.('requests');
@@ -228,6 +232,7 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
           const target = rowCanAllow ? r.machine ?? allow?.machine : undefined;
           if (progressOf !== undefined) {
             const warning = warnings[r.id];
+            const info = infos[r.id];
             return (
               <RequestProgressCard
                 key={r.id}
@@ -236,6 +241,7 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
                 now={progress.now}
                 canRetry={rowCanAllow}
                 {...(warning !== undefined ? { warning } : {})}
+                {...(info !== undefined ? { info } : {})}
                 onRetry={() => {
                   if (inline) {
                     // The card goes back to the held request with its Allow row (one click again when the key is unlocked).

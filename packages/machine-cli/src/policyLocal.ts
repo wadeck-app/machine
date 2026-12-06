@@ -387,7 +387,7 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
       ...edit.added.map((e) => `  + ${entryLine(e, o.now())}  (for ${scope})`),
       ...edit.removed.map((e) => `  - ${entryLine(e, o.now())}  (for ${scope})`),
       ...renewalLines(edit.renewed, o.now()),
-      ...prunedLines(edit.prunedExpired),
+      ...prunedLines(edit.prunedEntries, o.now()),
       `  ${body.defaults.length} entr${body.defaults.length === 1 ? 'y' : 'ies'} allowed to every trusted peer after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
       '',
     ].join('\n'),

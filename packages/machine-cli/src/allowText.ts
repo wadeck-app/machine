@@ -16,6 +16,7 @@ import {
   type PolicyEntry,
   type Shell,
 } from '@wadeck-app/machine-core';
+import { whenText } from './humanTime.js';
 
 // How an allow-list entry is built from what the owner typed and shown back to the owner: one place for `machine admin allow`,
 // `machine policy allow`, `machine allowed` and `machine policy allow --list`.
@@ -120,7 +121,22 @@ export function inputOf(args: { stdin?: string; stdinMax?: string; stdinChars?: 
   return parseInputDeclaration({ format: args.stdin, ...(args.stdinMax !== undefined ? { max: args.stdinMax } : {}), ...(args.stdinChars !== undefined ? { chars: args.stdinChars } : {}) });
 }
 
-/** "removed N expired entries": what an edit dropped from the lists before the size check of the sealed document (nothing: no line). */
-export function prunedLines(count: number): string[] {
-  return count > 0 ? [`  removed ${count} expired entr${count === 1 ? 'y (it' : 'ies (they'} can no longer run anything)`] : [];
+/** The most dropped entries the lines name; the others are counted. */
+const PRUNED_NAMED = 3;
+
+/**
+ * What an edit dropped from the lists before the size check of the sealed document: how many, which ones (with when each expired), and that nothing is
+ * needed (an expired entry can no longer run anything). Nothing dropped: no line.
+ */
+export function prunedLines(dropped: readonly PolicyEntry[], now: number): string[] {
+  const n = dropped.length;
+  if (n === 0) {
+    return [];
+  }
+  const more = n - PRUNED_NAMED;
+  return [
+    `  also removed ${n} expired entr${n === 1 ? 'y (it' : 'ies (they'} could no longer run anything), nothing to do:`,
+    ...dropped.slice(0, PRUNED_NAMED).map((e) => `    ${e.shell}  ${JSON.stringify(entryText(e))}${e.limits?.expiresAt === undefined ? '' : `  (expired ${whenText(e.limits.expiresAt, now)})`}`),
+    ...(more > 0 ? [`    ... and ${more} more`] : []),
+  ];
 }

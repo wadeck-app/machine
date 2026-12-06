@@ -153,3 +153,26 @@ describe('nextPolicyBodyPruneExpired: sign a policy without the expired entries,
     expect(() => nextPolicyBodyPruneExpired(policy([expired(1)]), { ...ctx, target: PEER })).toThrow(/another machine/);
   });
 });
+
+describe('prunedEntries: WHICH entries an edit dropped (the page and the CLI name them)', () => {
+  it('an allow lists the dropped entries (default list, then own lists), none when nothing expired', () => {
+    const current = policy([expired(1), exact('uptime')], { peers: { [PEER]: [expired(2), exact('ls')] } });
+    const r = nextPolicyBody(current, ctx, { kind: 'allow', entry: exact('pwd'), peer: PEER });
+    expect(r.changed && r.prunedEntries.map((e) => e.command)).toEqual([expired(2).command, expired(1).command]);
+    expect(r.changed && r.prunedEntries.length).toBe(r.changed && r.prunedExpired);
+    const none = nextPolicyBody(policy([exact('uptime')]), ctx, { kind: 'allow', entry: exact('pwd') });
+    expect(none.changed && none.prunedEntries).toEqual([]);
+  });
+
+  it('a batch and a renewal list them too', () => {
+    const many = nextPolicyBodyMany(policy([expired(1), expired(2)]), ctx, [exact('a'), exact('b')]);
+    expect(many.changed && many.prunedEntries.map((e) => e.command)).toEqual([expired(1).command, expired(2).command]);
+    const renew = nextPolicyBodyRenewMany(policy([expired(1), expired(2), live(1)]), ctx, [{ index: 1, shell: 'sh', text: expired(1).command as string }], { expiresAt: NOW + 600 });
+    expect(renew.prunedEntries.map((e) => e.command)).toEqual([expired(2).command]);
+  });
+
+  it('a removal drops nothing else', () => {
+    const r = nextPolicyBodyRemoveMany(policy([expired(1), exact('ls')]), ctx, [{ index: 2, shell: 'sh', text: 'ls' }]);
+    expect(r.prunedEntries).toEqual([]);
+  });
+});

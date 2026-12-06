@@ -587,6 +587,30 @@ describe('the progress after Allow (decision 86)', () => {
     expect(screen.getAllByRole('status').every((el) => itemOf('ls').contains(el))).toBe(true);
   }, 120_000);
 
+  it('the expired entries removed from the policy are a neutral info line (nothing to do), not an amber warning, and name the entries', async () => {
+    const NOW_S = Math.floor(Date.now() / 1000);
+    allowAnswer = { ok: true, target: { uuid: SELF, name: 'thinkcentre' }, version: 1, delivery: 'installed', prunedExpired: 2, prunedEntries: [{ shell: 'sh', text: 'git status', expiresAt: NOW_S - 3 * 86_400 }, { shell: 'sh', text: 'ls', expiresAt: NOW_S - 3600 }] };
+    await allowLs();
+    await closeDone();
+    const line = await within(itemOf('ls')).findByText(/Also removed 2 expired entries from the policy of thinkcentre/, undefined, { timeout: 20_000 });
+    expect(line).toHaveTextContent('"git status" (expired 3 days ago), "ls" (expired 60 min ago). Nothing to do.');
+    expect(line.closest('[role="status"]')?.className ?? '').not.toMatch(/warning/);
+    expect(line.closest('[role="status"]')?.className ?? '').not.toMatch(/danger/);
+  }, 120_000);
+
+  it('a real warning (notice recipients) stays amber and is a separate line from the info line', async () => {
+    const NOW_S = Math.floor(Date.now() / 1000);
+    allowAnswer = { ok: true, target: { uuid: SELF, name: 'desktop' }, version: 1, delivery: 'installed', noticeRecipients: 'failed', noticeRecipientsMessage: 'the list of notice recipients was NOT sent: run machine admin notify-to', prunedExpired: 1, prunedEntries: [{ shell: 'sh', text: 'ls', expiresAt: NOW_S - 600 }] };
+    await allowLs();
+    await closeDone();
+    const warn = await within(itemOf('ls')).findByText(/the list of notice recipients was NOT sent/, undefined, { timeout: 20_000 });
+    const info = within(itemOf('ls')).getByText(/Also removed 1 expired entry/);
+    expect(warn.closest('[role="status"]')).not.toBe(info.closest('[role="status"]'));
+    expect(warn).not.toHaveTextContent(/Also removed/);
+    expect(warn.closest('[role="status"]')?.className ?? '').toMatch(/warning/);
+    expect(info.closest('[role="status"]')?.className ?? '').not.toMatch(/warning/);
+  }, 120_000);
+
   it('the card keeps the progress when the dialog is closed, polls the daemon, and shows the release only when the end is reported', async () => {
     await allowLs();
     await closeDone();

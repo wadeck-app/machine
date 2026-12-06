@@ -23,6 +23,7 @@ import {
   type UnlockedAdminKey,
 } from '@wadeck-app/machine-webcrypto';
 import { adminKeyHolder } from './adminKeyHolder.js';
+import { agoText } from './agoText.js';
 import type { InputDeclaration, PolicyBody, PolicyEntry, SignedNoticeRecipients, SignedPolicy } from '@wadeck-app/machine-core';
 import { reportAdminFailure, stagedApi, withFailureReport, type AuditNote } from './adminFailure.js';
 import { appFetcher, elevate } from './shellApi.js';
@@ -134,11 +135,24 @@ export interface AllowPrepared {
   peersWithOwnList: string[];
   /** Expired entries dropped from the lists of this version before it is sealed (the size cap): the confirmation says it. */
   prunedExpired: number;
+  /** Which ones (the confirmation and the result line name them). */
+  prunedEntries: PrunedEntry[];
   body: PolicyBody;
 }
 
 // This flow only allows one EXACT entry: 'ambiguous' and 'bad-index' belong to `--remove` and cannot happen here (the type is the one of the shared edit).
 export type AllowPreview = AllowPrepared | { changed: false; reason: 'already-allowed' | 'not-allowed' | 'ambiguous' | 'bad-index' };
+
+/** An expired entry that an Allow dropped from the policy: what it was and when it expired (epoch seconds). */
+export interface PrunedEntry {
+  shell: string;
+  /** The command, or the template of a typed entry. */
+  text: string;
+  expiresAt?: number;
+}
+
+const prunedOf = (entries: readonly PolicyEntry[]): PrunedEntry[] =>
+  entries.map((e) => ({ shell: e.shell, text: e.template !== undefined ? e.template : (e.command as string), ...(e.limits?.expiresAt !== undefined ? { expiresAt: e.limits.expiresAt } : {}) }));
 
 export interface AllowResult {
   ok: true;
@@ -154,6 +168,8 @@ export interface AllowResult {
   alreadyThere?: true;
   /** Expired entries the page dropped from the policy it signed (set by the page, not by the daemon): absent or 0 when none. */
   prunedExpired?: number;
+  /** Which ones (set with `prunedExpired`): absent from an older page. */
+  prunedEntries?: PrunedEntry[];
   /** The list of notice recipients sent with the policy to another machine: `sent`, `already-there`, `failed` (the daemon, with its message) or `skipped` (the backend is older: nothing was sent). */
   noticeRecipients?: 'sent' | 'already-there' | 'failed' | 'skipped';
   noticeRecipientsMessage?: string;
@@ -161,10 +177,26 @@ export interface AllowResult {
 
 const SKIPPED_MESSAGE = 'the list of machines that receive request notices was NOT sent with this policy: the module backend is older than this page. Update the machine module (`app-core-cli update`), or run `machine admin notify-to <machines>` on the admin machine';
 
-/** One short sentence for the result line of an Allow: the expired entries dropped from the policy; empty when none was. */
-export function prunedText(result: AllowResult): string {
+/** The most dropped entries a sentence names; the others are counted. */
+const PRUNED_NAMED = 3;
+
+/**
+ * The sentence for the expired entries an Allow dropped from the policy: which ones, when they expired, why it happened and that nothing is needed (it is
+ * information, not a warning). Empty when none was dropped. `nowSeconds` is the clock of the reader (the age of each entry is relative to it).
+ */
+export function prunedText(result: AllowResult, nowSeconds: number = Math.floor(Date.now() / 1000)): string {
   const n = result.prunedExpired ?? 0;
-  return n > 0 ? `Removed ${n} expired ${n === 1 ? 'entry' : 'entries'}.` : '';
+  if (n <= 0) {
+    return '';
+  }
+  const head = `Also removed ${n} expired ${n === 1 ? 'entry' : 'entries'} from the policy of ${result.target.name} (${n === 1 ? 'it' : 'they'} could no longer run anything)`;
+  const entries = result.prunedEntries ?? [];
+  if (entries.length === 0) {
+    return `${head}. Nothing to do.`;
+  }
+  const named = entries.slice(0, PRUNED_NAMED).map((e) => `${JSON.stringify(e.text)}${e.expiresAt === undefined ? '' : ` (expired ${agoText(nowSeconds - e.expiresAt)})`}`);
+  const more = n - named.length;
+  return `${head}: ${named.join(', ')}${more > 0 ? `, and ${more} more` : ''}. Nothing to do.`;
 }
 
 /** One sentence for the confirmation line of the page: empty when the list rode along without a problem to tell. */
@@ -292,6 +324,7 @@ export async function prepareAllow(context: AllowContext, change: AllowChange, n
     defaultCount: edit.body.defaults.length,
     peersWithOwnList: edit.peersWithOwnList,
     prunedExpired: edit.prunedExpired,
+    prunedEntries: prunedOf(edit.prunedEntries),
     body: edit.body,
   };
 }
@@ -445,10 +478,11 @@ async function signAndSubmitAllowNow(api: AllowApi, context: AllowContext, chang
   });
   // The signature is made and the key is locked: the one event of the progress that happens before the network.
   onSigned?.();
-  return withPruned(await postSigned(api, context, body), prepared.prunedExpired);
+  return withPruned(await postSigned(api, context, body), prepared.prunedExpired, prepared.prunedEntries);
 }
 
-const withPruned = (result: AllowResult, prunedExpired: number | undefined): AllowResult => (prunedExpired === undefined || prunedExpired === 0 ? result : { ...result, prunedExpired });
+const withPruned = (result: AllowResult, prunedExpired: number | undefined, prunedEntries: PrunedEntry[] | undefined): AllowResult =>
+  prunedExpired === undefined || prunedExpired === 0 ? result : { ...result, prunedExpired, ...(prunedEntries !== undefined ? { prunedEntries } : {}) };
 
 /** The PIN once, then the context of every machine of a batch (one elevation for the whole selection). */
 export async function loadContexts(api: AllowApi, machineUuids: string[]): Promise<AllowContext[]> {
@@ -481,15 +515,17 @@ interface BatchPlan {
   body?: PolicyBody;
   /** Expired entries dropped from that body. */
   prunedExpired?: number;
+  prunedEntries?: PrunedEntry[];
 }
 
 /**
  * The batch when some entries are renewals: the same rule as `nextPolicyBodyMany` (ONE version, an entry already allowed is skipped, a duplicate counts once,
  * the list limit is checked), with `renew` for the entries that renew. A copy of that loop because the shared one adds, it does not renew.
  */
-function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: string; adminKeyId: string; now: number }, entries: Array<{ shell: string; command: string; typed?: boolean; renewal?: AllowRenewal; input?: InputDeclaration }>, limits: LifetimeLimits | undefined): { changed: false } | { changed: true; body: PolicyBody; prunedExpired: number } {
+function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: string; adminKeyId: string; now: number }, entries: Array<{ shell: string; command: string; typed?: boolean; renewal?: AllowRenewal; input?: InputDeclaration }>, limits: LifetimeLimits | undefined): { changed: false } | { changed: true; body: PolicyBody; prunedExpired: number; prunedEntries: PolicyEntry[] } {
   let working = current;
   let prunedExpired = 0;
+  const prunedEntries: PolicyEntry[] = [];
   const seen = new Set<string>();
   for (const e of entries) {
     // Two requests answered by one entry renew it once (a second renewal would bump its generation again).
@@ -510,6 +546,7 @@ function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: st
     if (edit.changed) {
       working = edit.body;
       prunedExpired += edit.prunedExpired;
+      prunedEntries.push(...edit.prunedEntries);
     }
   }
   if (working === undefined || working === current) {
@@ -520,7 +557,7 @@ function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: st
     throw new Error(`the list would hold ${longest} entries and a policy list holds at most ${POLICY_MAX_ENTRIES_PER_LIST}: allow fewer requests at once, or remove entries first (machine allowed lists them). Nothing was signed`);
   }
   const base = current?.version ?? 0;
-  return { changed: true, body: { ...working, version: base + 1, baseVersion: base }, prunedExpired };
+  return { changed: true, body: { ...working, version: base + 1, baseVersion: base }, prunedExpired, prunedEntries };
 }
 
 /**
@@ -543,7 +580,7 @@ async function planBatch(groups: BatchGroupInput[], lifetime: LifetimeInput, now
         plans.push({ context, entries: group.entries });
         continue;
       }
-      plans.push({ context, entries: group.entries, body: edit.body, prunedExpired: edit.prunedExpired, check: await checkDelivery(context) });
+      plans.push({ context, entries: group.entries, body: edit.body, prunedExpired: edit.prunedExpired, prunedEntries: prunedOf(edit.prunedEntries), check: await checkDelivery(context) });
     } catch (e) {
       throw new Error(`on "${context.target.name}": ${(e as Error).message}`);
     }
@@ -599,7 +636,7 @@ async function signAndSubmitBatchNow(api: AllowApi, groups: BatchGroupInput[], l
         return { status: 'unchanged', machine, message: `the selected commands are already allowed on "${machine.name}": nothing to sign` };
       }
       try {
-        return { status: 'posted', machine, result: withPruned(await postSigned(api, plan.context, body), plan.prunedExpired) };
+        return { status: 'posted', machine, result: withPruned(await postSigned(api, plan.context, body), plan.prunedExpired, plan.prunedEntries) };
       } catch (e) {
         // This machine post failed, the others are not affected: ONE audit line for it (decision 125), with what was allowed there when it is one command.
         const one = plan.entries.length === 1 ? plan.entries[0] : undefined;

@@ -190,7 +190,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     return { kind: 'unchanged', reason: 'nothing-expired' };
   }
   const edit: PolicyEdit = pruned?.changed === true
-    ? { changed: true, body: pruned.body, added: [], removed: [], renewed: [], peersWithOwnList: [], seededPeerList: false, leftOut: [], prunedExpired: pruned.prunedExpired }
+    ? { changed: true, body: pruned.body, added: [], removed: [], renewed: [], peersWithOwnList: [], seededPeerList: false, leftOut: [], prunedExpired: pruned.prunedExpired, prunedEntries: pruned.removed }
     : nextPolicyBody(
     current,
     editContext,
@@ -215,7 +215,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
       ...edit.added.map((e) => `  + ${entryLine(e, o.now())}`),
       ...edit.removed.map((e) => `  - ${entryLine(e, o.now())}`),
       ...renewalLines(edit.renewed, o.now()),
-      ...prunedLines(edit.prunedExpired),
+      ...prunedLines(edit.prunedEntries, o.now()),
       `  ${body.defaults.length} entr${body.defaults.length === 1 ? 'y' : 'ies'} allowed to every trusted peer after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
       '',
     ].join('\n'),

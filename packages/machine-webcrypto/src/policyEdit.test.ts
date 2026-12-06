@@ -322,3 +322,16 @@ describe('expired entries are dropped from a new body (copy of machine-core, pol
     expect(nextPolicyBodyPruneExpired(base(2, [live]), ctx)).toEqual({ changed: false, reason: 'nothing-expired' });
   });
 });
+
+describe('prunedEntries (copy of machine-core): which entries were dropped', () => {
+  it('names the dropped entries like machine-core, for an allow, a batch and a renewal', () => {
+    const gone = entry('sh', 'old', { expiresAt: NOW - 10 });
+    const current = base(4, [gone, entry('sh', 'perm')]);
+    const one = nextPolicyBody(current, ctx, { kind: 'allow', entry: entry('sh', 'new') });
+    expect(one.changed && one.prunedEntries).toEqual([gone]);
+    const many = nextPolicyBodyMany(current, ctx, [entry('sh', 'a')]);
+    expect(many.changed && many.prunedEntries).toEqual([gone]);
+    const none = nextPolicyBody(base(2, [entry('sh', 'perm')]), ctx, { kind: 'allow', entry: entry('sh', 'new') });
+    expect(none.changed && none.prunedEntries).toEqual([]);
+  });
+});
