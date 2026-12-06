@@ -27,7 +27,7 @@ The address of the trusted machine is typed once on the new machine, like the re
 
 ### 3.1 Flow
 
-1. Trusted machine T (holds `admin.key.json`, see OQ-1): `machine admin invite [--minutes n]` opens the window and prints the introduction key (80 random bits, 4 groups of 4 Crockford base32 characters) and its addresses.
+1. Trusted machine T (holds the encrypted `admin.key.json`; every enrolled machine does, decision 176, `admin-key-distribution.md`): `machine admin invite [--minutes n]` opens the window and prints the introduction key (80 random bits, 4 groups of 4 Crockford base32 characters) and its addresses.
 2. New machine N: `machine join --via <host:port>`. The key is read from a hidden prompt (never a flag or an environment variable).
 3. Channel: TLS 1.3 as today. The daemon of T, finding an unregistered client key during an open window, treats it as the GUEST: pair secret = `HKDF-SHA256(introduction key, "machine/introduction/v1")` (32 bytes), then the existing pair proof (`exchangeProofs`, `proofFor`, `channel.ts`, HMAC over the TLS exporter) runs unchanged on both sides. T reads the 33-byte client proof FIRST and answers only after it verified (a guest variant of the order today, so nothing is written to a stranger). N thereby also knows it reached the machine that shows the key.
 4. N sends one `candidacy` frame (4 KiB: `name`, `hostname`, `identityPublicKey` equal to the TLS key, `random`, `uuid`; validated by `reviewCandidacy` as the relay's POST). T answers with `candidacy-result` frames pushed on the same session: `pending`, then `approved { approval }` (at most 16 KiB) or `rejected`. Reconnecting with the same key resumes.
@@ -113,7 +113,7 @@ Parity (app-module-parity.md): P1.12 read-only window state and the source "intr
 
 ## 8. UNVERIFIED (read before building)
 
-- Whether `admin.key.json` exists on a joined machine (decision 23 versus README.md:419; only `admin init` creates it, per my reading of `admin.ts`): OQ-1.
+- Whether `admin.key.json` exists on a joined machine: it does NOT today (only `admin init` writes it, `admin.ts:78-102`); decision 176 makes it exist, how: `admin-key-distribution.md`. R-B needs its work packages 1 and 2 first.
 - Whether the first machine can register itself with no relay using the code behind `admin register`.
 - `PeerSession` remote address; `listenForPeers` guest order (read first, write after) against `ByteStream`, `channel.ts:79-136`.
 - The exact local API command names.
@@ -122,6 +122,6 @@ Parity (app-module-parity.md): P1.12 read-only window state and the source "intr
 
 | # | Question | Why it cannot be undone | Options |
 |---|---|---|---|
-| OQ-1 | Which machines may run `machine admin invite`: only those that hold the admin key today (the machine that ran `init`/`setup`), or every machine, which requires copying the encrypted admin key to each joined machine at enrollment (decision 23 says every machine, the code and README.md:419 say only the admin machine) | A copy of the encrypted admin key cannot be taken back, and each copy is one more target for offline passphrase guessing (AR-7) | A: keep it as coded; the new machine dials the admin machine (or any machine that already holds the key). B: copy the key at enrollment (sealed in the approval) so every machine can introduce; "any machine" then holds fully |
+| OQ-1 | DECIDED 2026-12-06 by the user (decision 176): option B, every machine holds the encrypted admin key and may introduce. Was: which machines may run `machine admin invite`: only those that hold the admin key today (the machine that ran `init`/`setup`), or every machine, which requires copying the encrypted admin key to each joined machine at enrollment (decision 23 says every machine, the code and README.md:419 say only the admin machine) | A copy of the encrypted admin key cannot be taken back, and each copy is one more target for offline passphrase guessing (AR-7) | A: keep it as coded; the new machine dials the admin machine (or any machine that already holds the key). B: copy the key at enrollment (sealed in the approval) so every machine can introduce; "any machine" then holds fully |
 
 The amendment of hard rule 1 (3.3) is reversible and is not an open question: it is a confirmation the owner gives before R-B ships.
