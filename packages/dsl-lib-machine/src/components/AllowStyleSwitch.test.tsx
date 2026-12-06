@@ -28,12 +28,32 @@ describe('AllowStyleSwitch', () => {
     expect(other.className).toMatch(/border-border/);
   });
 
-  it('draws the dot as a block (the inline span of the dsl-ui RadioGroup has no size), for the checked option only', () => {
+  // At a browser zoom such as 110 percent the dot was off-centre in its ring: the dsl-ui dot is an INLINE span (h-2.5 w-2.5 ignored) in an indicator span that is
+  // a flex item of the ring, so its position depended on line-box rounding. The ring becomes the positioning context and the dot is centred by inset and
+  // translate, whatever the pixel ratio. jsdom has no layout: the structure is asserted here, the centring is measured in the real browser (see the report).
+  it('centres the dot in its ring by positioning (ring = positioning context, dot = absolute, top/left 50 percent, translated back), not as an inline span', () => {
     render(<AllowStyleSwitch value="dialog" onChange={() => undefined} />);
-    const group = screen.getByRole('radiogroup', { name: 'Allow style' });
-    expect(group.closest('[class*="[&_[role=radio]>span>span]:block"]')).not.toBeNull();
+    const wrapper = screen.getByRole('radiogroup', { name: 'Allow style' }).closest('[class*="[&_[role=radio]"]') as HTMLElement | null;
+    expect(wrapper).not.toBeNull();
+    const rules = wrapper!.className.split(/\s+/);
+    // The ring is the positioning context.
+    expect(rules).toContain('[&_[role=radio]]:relative');
+    // The indicator span of Radix takes no box of its own: the dot is positioned against the ring.
+    expect(rules).toContain('[&_[role=radio]>span]:contents');
+    // The dot: out of flow, centre on the centre of the ring, translated back by half of its own size, as a block.
+    for (const c of ['absolute', 'block', 'left-1/2', 'top-1/2', '-translate-x-1/2', '-translate-y-1/2']) {
+      expect(rules, `dot rule ${c}`).toContain(`[&_[role=radio]>span>span]:${c}`);
+    }
+    // The old workaround (the dot as a block alone) is superseded: no rule leaves the dot in the flow.
+    expect(rules).not.toContain('[&_[role=radio]>span>span]:inline');
     expect(screen.getByRole('radio', { name: 'Dialog' }).querySelector('span > span')).not.toBeNull();
     expect(screen.getByRole('radio', { name: 'Inline' }).querySelector('span')).toBeNull();
+  });
+
+  it('uses only theme tokens for the dot rules (no raw colour, no pixel offset)', () => {
+    render(<AllowStyleSwitch value="dialog" onChange={() => undefined} />);
+    const wrapper = screen.getByRole('radiogroup', { name: 'Allow style' }).closest('[class*="[&_[role=radio]"]') as HTMLElement;
+    expect(wrapper.className).not.toMatch(/#[0-9a-f]{3,8}|rgb\(|\d+px/i);
   });
 
   it('moving the choice moves the dot', () => {

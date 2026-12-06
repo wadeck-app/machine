@@ -9,7 +9,7 @@ import { AdminKeyChip } from './AdminKeyChip.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 
 // The admin key chip in the breadcrumb row of the shell: next to the page name (never instead of it), at the right end, with the menu of the
-// "keep unlocked for" choice (chosen), the trigger (chosen: the filled chip) and five proposals of how the time is drawn (A/B test "keychip-time", dev only).
+// "keep unlocked for" choice (chosen), the trigger (chosen: the filled chip) and the time (chosen: "~N min" in steps of 5). No A/B test is left on the chip.
 
 const MIN = 60_000;
 const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
@@ -110,9 +110,8 @@ describe('the chip next to the page name in the breadcrumb row', () => {
 
 
 // The menu of the chip (variant A of the former A/B test "keychip", chosen 2026-12-06): one menu, one click applies and closes, Escape closes and gives the
-// focus back, a polite live region says what was applied. The only A/B test left is how the TIME is drawn ("keychip-time", dev dock of the host).
+// focus back, a polite live region says what was applied.
 const TRIGGER = /^Admin key menu/;
-const ASK = 'Ask every time (from the next unlock)';
 
 const trigger = () => screen.getByRole('button', { name: TRIGGER });
 const openMenu = () => fireEvent.click(trigger());
@@ -120,16 +119,17 @@ const item = (name: string) => screen.getByRole('menuitem', { name });
 const live = () => screen.getAllByRole('status').map((s) => s.textContent);
 
 describe('the menu', () => {
-  it('lists "Unlocked until", Extend, "Keep unlocked for" and its durations with a check on the current one, Ask every time, then Lock now in danger tone', () => {
+  it('lists "Unlocked until", Extend, "Keep unlocked for" and its durations with a check on the current one, then Lock now in danger tone (no Ask every time)', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     openMenu();
     const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual([`Unlocked until ${clockIn(5 * MIN)}`, 'Extend by 5 min', 'Keep unlocked for', '1 min', '5 min', '15 min', '30 min', '1 h', ASK, 'Lock now']);
+    expect(items.map((i) => i.textContent)).toEqual([`Unlocked until ${clockIn(5 * MIN)}`, 'Extend by 5 min', 'Keep unlocked for', '1 min', '5 min', '15 min', '30 min', '1 h', 'Lock now']);
+    expect(items.some((i) => /ask every time/i.test(i.textContent ?? ''))).toBe(false);
     // The two information rows are not actions.
     expect(items[0]).toBeDisabled();
     expect(items[2]).toBeDisabled();
-    expect(items[9]).toHaveAttribute('data-danger', 'true');
+    expect(items[8]).toHaveAttribute('data-danger', 'true');
     expect(items[4]!.querySelector('svg')).not.toHaveClass('invisible');
     expect(items[5]!.querySelector('svg')).toHaveClass('invisible');
     // No label promises an immediate lock but Lock now.
@@ -143,25 +143,20 @@ describe('the menu', () => {
     fireEvent.click(item('15 min'));
     expect(screen.queryByRole('menu')).toBeNull();
     expect(adminKeyHolder.keepChoice()).toBe('15');
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked 15:00');
+    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked ~15 min');
     expect(live()).toContain('Locks 15 min after your last signature.');
     expect(screen.getAllByRole('status').find((s) => s.textContent === 'Locks 15 min after your last signature.')).toHaveAttribute('aria-live', 'polite');
   });
 
-  it('"Ask every time" does NOT lock the held key: the chip stays, the check moves, and the live region says it applies from the next unlock', () => {
+  // The quick menu never offers "Ask every time" (removed on request 2026-12-06); the choice stays in the "Keep unlocked for" select of the other surfaces.
+  it('the menu has no Ask every time item, even when that choice was made elsewhere (no duration is checked then)', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
-    const expiresAt = adminKeyHolder.snapshot().expiresAt;
+    adminKeyHolder.setKeep('ask');
     openMenu();
-    fireEvent.click(item(ASK));
-    expect(adminKeyHolder.keepChoice()).toBe('ask');
-    expect(adminKeyHolder.current()).not.toBeNull();
-    expect(adminKeyHolder.snapshot().expiresAt).toBe(expiresAt);
-    expect(screen.getByTestId('unlocked-key-chip')).toBeInTheDocument();
-    expect(live()).toContain(`The passphrase is asked for every signature from the next unlock; the key held now stays unlocked until ${formatClock(expiresAt ?? 0)}.`);
-    openMenu();
-    expect(item(ASK).querySelector('svg')).not.toHaveClass('invisible');
-    expect(item('5 min').querySelector('svg')).toHaveClass('invisible');
+    const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual([`Unlocked until ${clockIn(5 * MIN)}`, 'Extend by 5 min', 'Keep unlocked for', '1 min', '5 min', '15 min', '30 min', '1 h', 'Lock now']);
+    for (const d of ['1 min', '5 min', '15 min', '30 min', '1 h']) expect(item(d).querySelector('svg')).toHaveClass('invisible');
   });
 
   it('Extend by 5 min pushes the lock time once, closes the menu and says so', () => {
@@ -220,35 +215,60 @@ describe('the trigger of the menu (the filled chip, chosen)', () => {
     expect(trigger().className).not.toMatch(/#[0-9a-f]{3,6}|\[rgb|bg-(red|green|blue|gray|slate)-/);
   });
 
-  it('shows the time left and the warning state under 60 seconds', () => {
+  it('shows the time left in steps of 5 minutes, rounded DOWN, and the warning state under 60 seconds', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     const chip = screen.getByTestId('unlocked-key-chip');
-    expect(chip).toHaveTextContent('Unlocked 5:00');
+    expect(chip).toHaveTextContent('Unlocked ~5 min');
     expect(chip.querySelector('[data-key-state="warning"]')).toBeNull();
-    advance(4 * MIN + 1_000);
-    expect(chip).toHaveTextContent('Unlocked 0:59');
+    // One millisecond later the key has less than 5 minutes: the label never says more than the truth.
+    advance(1);
+    expect(chip).toHaveTextContent('Unlocked < 5 min');
+    advance(4 * MIN - 1);
+    expect(chip).toHaveTextContent('Unlocked < 5 min');
+    expect(chip.querySelector('[data-key-state="warning"]')).toBeNull();
+    advance(1);
+    expect(chip).toHaveTextContent('Unlocked < 1 min');
     expect(chip.querySelector('[data-key-state="warning"]')).not.toBeNull();
   });
 });
 
-// The time of the chip (A/B test "keychip-time", five proposals). In every one: the width never changes between two updates, the accessible name holds the
-// exact time when it is read, and a stepped variant is drawn again at its step boundary only (never every second).
-const TIME_VARIANTS = ['A', 'B', 'C', 'D', 'E'] as const;
-const chooseTime = (v: string) => window.localStorage.setItem('ab.keychip-time', v);
+// The time of the chip (chosen 2026-12-06: whole minutes "~N min" in steps of 5): the SAME font, size and line height as the word "Unlocked" (no separate
+// monospace face: it sat lower and larger than the label), the digits kept at a fixed width by tabular figures, one flex row on a shared baseline, a reserved width.
 const timeBox = () => screen.getByTestId('key-time');
 const nameOf = () => trigger().getAttribute('aria-label');
 
-describe('the time of the chip: every proposal keeps the width of the chip', () => {
-  it.each(TIME_VARIANTS)('variant %s: the reserved width is the same from the unlock to the last second, and the time is in the monospace token with tabular figures', (v) => {
-    chooseTime(v);
+describe('the time of the chip: same font as the label, shared baseline, fixed width', () => {
+  it('the label and the time are in one flex row aligned on their baseline', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    const row = timeBox().parentElement!;
+    expect(row.className).toContain('inline-flex');
+    expect(row.className).toContain('items-baseline');
+    expect(row.firstElementChild).toHaveTextContent('Unlocked');
+    expect(row.lastElementChild).toBe(timeBox());
+  });
+
+  it('the time has no font face, size or weight of its own (no monospace, no text size class, no inline font style), only tabular figures', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    const box = timeBox();
+    expect(box.className).toContain('tabular-nums');
+    expect(box.className).not.toMatch(/font-mono|font-(bold|semibold|medium|normal|light)|text-(xs|sm|base|lg|xl)|leading-/);
+    expect(box.style.fontFamily).toBe('');
+    expect(box.style.fontSize).toBe('');
+    expect(box.getAttribute('style') ?? '').not.toMatch(/font|line-height/);
+    // The label carries none either: both inherit the one face, size and line height of the chip button.
+    const label = box.parentElement!.firstElementChild as HTMLElement;
+    expect(label.className).not.toMatch(/font-|text-(xs|sm|base|lg|xl)|leading-/);
+    expect(label.getAttribute('style')).toBeNull();
+  });
+
+  it('the reserved width is the same from the unlock to the last second, for a key of 5 minutes', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     const widths = new Set<string>();
-    expect(timeBox().className).toContain('tabular-nums');
-    expect(timeBox().style.fontFamily).toMatch(/monospace/);
-    expect(timeBox().className).not.toContain('font-mono');
-    for (let i = 0; i < 300; i += 1) {
+    for (let i = 0; i < 301; i += 1) {
       widths.add(timeBox().style.minWidth);
       advance(1_000);
       if (screen.queryByTestId('unlocked-key-chip') === null) {
@@ -256,92 +276,37 @@ describe('the time of the chip: every proposal keeps the width of the chip', () 
       }
     }
     expect(widths.size).toBe(1);
-    expect([...widths][0]).toMatch(/^(\d+ch|calc\(\d+ch \+ 0\.5rem\))$/);
+    expect([...widths][0]).toBe('calc(7ch + 0.5rem)');
   });
 
-  it('a key held for an hour reserves the width of its longest text once and keeps it', () => {
-    chooseTime('A');
+  it('a key held for an hour keeps the same reserved width down to the last second', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     adminKeyHolder.setKeep('60');
     unlock();
+    expect(timeBox()).toHaveTextContent('~60 min');
     const first = timeBox().style.minWidth;
-    expect(first).toBe('5ch');
     advance(51 * MIN);
-    expect(timeBox()).toHaveTextContent('9:00');
+    expect(timeBox()).toHaveTextContent('~5 min');
+    expect(timeBox().style.minWidth).toBe(first);
+    advance(8 * MIN + 30_000);
+    expect(timeBox()).toHaveTextContent('< 1 min');
     expect(timeBox().style.minWidth).toBe(first);
   });
-});
 
-describe('the time of the chip: what each proposal shows', () => {
-  it('A: the exact time, every second', () => {
-    chooseTime('A');
+  it('under a minute the time sits on a readable surface pill in the warning colour (warning colour alone is orange on orange on the filled chip)', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
-    expect(timeBox()).toHaveTextContent('5:00');
-    advance(1_000);
-    expect(timeBox()).toHaveTextContent('4:59');
-  });
-
-  it('B: steps of 30 s, rounded UP, with a ~', () => {
-    chooseTime('B');
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    expect(timeBox()).toHaveTextContent('~5:00');
-    advance(29_999);
-    expect(timeBox()).toHaveTextContent('~5:00');
-    advance(1);
-    expect(timeBox()).toHaveTextContent('~4:30');
-  });
-
-  it('C: whole minutes, rounded UP, with a ~', () => {
-    chooseTime('C');
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    expect(timeBox()).toHaveTextContent('~5 min');
-    advance(59_999);
-    expect(timeBox()).toHaveTextContent('~5 min');
-    advance(1);
-    expect(timeBox()).toHaveTextContent('~4 min');
-  });
-
-  it('D: minutes, then "<1 min" in the warning colour, and the warning state starts at 59.999 s', () => {
-    chooseTime('D');
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    expect(timeBox()).toHaveTextContent('5 min');
     expect(timeBox().className).not.toContain('text-warning');
     expect(timeBox().className).not.toContain('bg-surface');
-    advance(4 * MIN);
-    expect(timeBox()).toHaveTextContent('1 min');
-    expect(screen.getByTestId('unlocked-key-chip').querySelector('[data-key-state="warning"]')).toBeNull();
-    advance(1);
-    expect(timeBox()).toHaveTextContent('<1 min');
+    advance(4 * MIN + 1_000);
+    expect(timeBox()).toHaveTextContent('< 1 min');
     expect(timeBox().className).toContain('text-warning');
-    // On the filled chip a warning-coloured text alone is unreadable (orange on orange): it sits on a surface-coloured pill.
     expect(timeBox().className).toContain('bg-surface');
-    expect(screen.getByTestId('unlocked-key-chip').querySelector('[data-key-state="warning"]')).not.toBeNull();
-  });
-
-  it('E: no number but a bar that drains, and the exact countdown in the last minute only', () => {
-    chooseTime('E');
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    expect(timeBox().textContent).toBe('');
-    const fill = () => (screen.getByTestId('key-time-bar').lastElementChild as HTMLElement).style.width;
-    expect(fill()).toBe('100%');
-    advance(2 * MIN + 30_000);
-    expect(fill()).toBe('50%');
-    advance(MIN + 45_000);
-    expect(timeBox()).toHaveTextContent('0:45');
-    expect(screen.queryByTestId('key-time-bar')).toBeNull();
-    advance(1_000);
-    expect(timeBox()).toHaveTextContent('0:44');
   });
 });
 
 describe('the time of the chip: the accessible name holds the exact time when it is read', () => {
-  it.each(TIME_VARIANTS)('variant %s: focusing the chip reads the clock again, so the name is exact even between two steps', (v) => {
-    chooseTime(v);
+  it('focusing the chip or pointing at it reads the clock again, so the name is exact even between two steps', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     expect(nameOf()).toBe('Admin key menu, locks in 5 min 0 s');
@@ -354,7 +319,6 @@ describe('the time of the chip: the accessible name holds the exact time when it
   });
 
   it('under a minute the name says seconds only', () => {
-    chooseTime('C');
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     advance(4 * MIN + 15_000);
@@ -363,8 +327,8 @@ describe('the time of the chip: the accessible name holds the exact time when it
   });
 });
 
-describe('the time of the chip: the redraw rate matches the proposal (fake timers)', () => {
-  // Every redraw of the chip writes something (the exact name, the time or the bar): no mutation means no redraw.
+describe('the time of the chip: drawn again at the step boundaries only (fake timers)', () => {
+  // Every redraw of the chip writes something (the exact name or the time): no mutation means no redraw.
   const mutationsDuring = (ms: number): number => {
     const root = screen.getByTestId('unlocked-key-chip');
     const observer = new MutationObserver(() => undefined);
@@ -375,51 +339,53 @@ describe('the time of the chip: the redraw rate matches the proposal (fake timer
     return count;
   };
 
-  it('A redraws every second', () => {
-    chooseTime('A');
+  it('a key of 15 minutes: ~15 min, then ~10 min at 14:59.999, ~5 min at 9:59.999, < 5 min at 4:59.999', () => {
     render(<Shell><AdminKeyChip /></Shell>);
+    adminKeyHolder.setKeep('15');
     unlock();
-    expect(mutationsDuring(1_000)).toBeGreaterThan(0);
-    expect(mutationsDuring(1_000)).toBeGreaterThan(0);
+    expect(timeBox()).toHaveTextContent('~15 min');
+    advance(1);
+    expect(timeBox()).toHaveTextContent('~10 min');
+    advance(5 * MIN - 2);
+    expect(timeBox()).toHaveTextContent('~10 min');
+    advance(1);
+    expect(timeBox()).toHaveTextContent('~10 min');
+    advance(1);
+    expect(timeBox()).toHaveTextContent('~5 min');
+    advance(5 * MIN);
+    expect(timeBox()).toHaveTextContent('< 5 min');
   });
 
-  it.each([
-    ['B', 29_000],
-    ['C', 59_000],
-    ['D', 59_000],
-    ['E', 29_000],
-  ] as const)('%s does not redraw inside its first step (%i ms of quiet)', (v, quiet) => {
-    chooseTime(v);
+  it('nothing is drawn between two boundaries (no per-second redraw): 4 min 58 s of quiet inside a step of an hour-long key', () => {
     render(<Shell><AdminKeyChip /></Shell>);
+    adminKeyHolder.setKeep('60');
     unlock();
-    // The unlock itself is a draw; the quiet window starts after it and ends before the first boundary.
+    // The first redraw is 1 ms after the unlock; the next boundary is 5 min later.
     advance(500);
-    expect(mutationsDuring(quiet - 1_000)).toBe(0);
+    expect(mutationsDuring(4 * MIN + 58_000)).toBe(0);
   });
 
-  it('B redraws once per 30 s step, not once per second', () => {
-    chooseTime('B');
+  it('redraws once at each of the 11 boundaries over the hour, and nothing in the last minute', () => {
     render(<Shell><AdminKeyChip /></Shell>);
+    adminKeyHolder.setKeep('60');
     unlock();
-    let redraws = 0;
-    for (let s = 0; s < 120; s += 1) {
-      redraws += mutationsDuring(1_000) > 0 ? 1 : 0;
+    const seen: string[] = [timeBox().textContent ?? ''];
+    // One look every 30 s for 59 min: the text only changes at the boundaries.
+    for (let t = 0; t < 118; t += 1) {
+      advance(30_000);
+      const text = timeBox().textContent ?? '';
+      if (text !== seen[seen.length - 1]) {
+        seen.push(text);
+      }
     }
-    // 120 s of a 5 min key: 4 steps of 30 s.
-    expect(redraws).toBe(4);
+    expect(seen).toEqual(['~60 min', '~55 min', '~50 min', '~45 min', '~40 min', '~35 min', '~30 min', '~25 min', '~20 min', '~15 min', '~10 min', '~5 min', '< 5 min']);
+    // 59:00 elapsed: 1:00 left. The last minute has one more boundary (the warning) and then nothing at all.
+    advance(30_000);
+    expect(timeBox()).toHaveTextContent('< 1 min');
+    expect(mutationsDuring(20_000)).toBe(0);
   });
 
-  it('E redraws every second only in the last minute', () => {
-    chooseTime('E');
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    advance(4 * MIN + 1_000);
-    expect(mutationsDuring(1_000)).toBeGreaterThan(0);
-    expect(mutationsDuring(1_000)).toBeGreaterThan(0);
-  });
-
-  it('a stepped variant leaves no timer of its own behind when the key locks', () => {
-    chooseTime('C');
+  it('leaves no timer of its own behind when the key locks', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     act(() => void adminKeyHolder.lock());
@@ -434,7 +400,7 @@ describe('the menu items give feedback on hover and keyboard focus', () => {
     unlock();
     openMenu();
     const items = within(screen.getByRole('menu')).getAllByRole('menuitem').filter((i) => !(i as HTMLButtonElement).disabled);
-    expect(items).toHaveLength(8);
+    expect(items).toHaveLength(7);
     for (const i of items.slice(0, -1)) {
       expect(i.className).toContain('hover:bg-surface-subtle');
       expect(i.className).toContain('focus:bg-surface-subtle');
@@ -453,49 +419,34 @@ describe('the menu items give feedback on hover and keyboard focus', () => {
   });
 });
 
-describe('the A/B test is the dev dock of the host, never active elsewhere', () => {
-  it('registers ONE row "Key chip time" in the dock of the host, with five variants, and none for the menu or the trigger (chosen)', () => {
+describe('no A/B test is left on the chip (the time is chosen: "~N min" in steps of 5)', () => {
+  it('registers no row in the dock of the host', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
-    const row = screen.getByRole('group', { name: 'Key chip time' });
-    expect(within(row).getAllByRole('button').map((b) => b.textContent?.charAt(0))).toEqual(['A', 'B', 'C', 'D', 'E']);
-    expect(within(row).getAllByRole('button')[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('group', { name: 'Key chip time' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Key chip' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Key chip trigger' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Allow card' })).toBeNull();
   });
 
-  it('switching in the dock changes the time and is kept (localStorage ab.keychip-time)', () => {
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked 5:00');
-    fireEvent.click(within(screen.getByRole('group', { name: 'Key chip time' })).getAllByRole('button')[2]!);
-    expect(window.localStorage.getItem('ab.keychip-time')).toBe('C');
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked ~5 min');
-    openMenu();
-    expect(screen.getByRole('menu')).toBeInTheDocument();
-  });
-
-  it('where the host did not enable experiments a stored choice is ignored: the reference A, no dock', () => {
-    chooseTime('C');
-    render(<Shell abEnabled={false}><AdminKeyChip /></Shell>);
-    unlock();
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked 5:00');
-    expect(screen.queryByTestId('ab-dock')).toBeNull();
-  });
-
-  it('without any A/B host (a test, a plain app) the chip is the reference A and does not throw', () => {
-    chooseTime('C');
-    render(
+  it('draws the same time with the dock enabled, disabled, or without any A/B host, and ignores a value the old test stored', () => {
+    window.localStorage.setItem('ab.keychip-time', 'A');
+    for (const ui of [
+      <Shell><AdminKeyChip /></Shell>,
+      <Shell abEnabled={false}><AdminKeyChip /></Shell>,
       <HeaderActionsProvider>
         <HeaderActionsSlot />
         <AdminKeyChip />
       </HeaderActionsProvider>,
-    );
-    unlock();
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked 5:00');
-    openMenu();
-    expect(screen.getByRole('menu')).toBeInTheDocument();
+    ]) {
+      const { unmount } = render(ui);
+      unlock();
+      expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked ~5 min');
+      openMenu();
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      unmount();
+      act(() => void adminKeyHolder.reset());
+    }
   });
 });
 

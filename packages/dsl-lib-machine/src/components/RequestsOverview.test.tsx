@@ -118,7 +118,7 @@ describe('the passphrase hint of the load dialog', () => {
 });
 
 describe('the admin key kept in the page (decision 92)', () => {
-  it('after the first load the page shows the chip "Unlocked 4:59", once, and the NEXT load asks no passphrase and signs with the held key', async () => {
+  it('after the first load the page shows the chip "Unlocked < 5 min", once, and the NEXT load asks no passphrase and signs with the held key', async () => {
     // The chip is written once by the view, after the page header (machine:AdminKeyChip), not by the component.
     render(
       <>
@@ -130,7 +130,7 @@ describe('the admin key kept in the page (decision 92)', () => {
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
     await load();
     const bar = await screen.findByTestId('unlocked-key-chip');
-    expect(bar).toHaveTextContent(/Unlocked [45]:[0-9]{2}/);
+    expect(bar).toHaveTextContent(/Unlocked (~5|< 5) min/);
     expect(within(bar).getByRole('button', { name: /^Admin key menu/ })).toBeInTheDocument();
     expect(screen.getAllByTestId('unlocked-key-chip')).toHaveLength(1);
 

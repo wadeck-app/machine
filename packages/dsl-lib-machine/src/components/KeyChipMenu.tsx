@@ -7,11 +7,12 @@ import { adminKeyHolder, formatClock, KEEP_CHOICES, type KeepChoice } from '../l
 // The menu of the admin key chip (variant A "quick menu" of the former A/B test "keychip", chosen 2026-12-06). One click applies and closes; Escape closes and
 // the focus returns to the trigger; a polite live region says what was applied. The trigger is the filled chip (KeyChipTriggers.tsx).
 //
-// "Lock now" is the ONLY immediate lock. A duration applies to the held key from now; "Ask every time" applies from the NEXT unlock (the key held now keeps
-// its own expiry), and its label says so before the click.
+// "Lock now" is the ONLY immediate lock. A duration applies to the held key from now. The menu does NOT offer "Ask every time" (removed on request 2026-12-06):
+// that choice stays in the "Keep unlocked for" select of the Allow dialog and the confirm modal.
 
 const EXTEND_MS = 5 * 60_000;
-const ASK_LABEL = 'Ask every time (from the next unlock)';
+// The durations of the menu: every keep choice that keeps the key for a time.
+const MENU_CHOICES = KEEP_CHOICES.filter((c) => c.ms !== null);
 
 const labelOf = (choice: KeepChoice): string => KEEP_CHOICES.find((c) => c.value === choice)?.label ?? choice;
 
@@ -27,14 +28,8 @@ export function KeyChipMenu({ keep, expiresAt, trigger }: KeyChipMenuProps) {
   // The sentence a screen reader hears after an action (the visible chip changes by itself).
   const [message, setMessage] = useState('');
   const choose = (choice: KeepChoice) => {
-    // Read before the change: "Ask every time" leaves the held key and its expiry as they are.
-    const heldUntil = adminKeyHolder.snapshot().expiresAt;
     adminKeyHolder.setKeep(choice);
-    setMessage(
-      choice === 'ask'
-        ? `The passphrase is asked for every signature from the next unlock; the key held now stays unlocked until ${formatClock(heldUntil ?? Date.now())}.`
-        : `Locks ${labelOf(choice)} after your last signature.`,
-    );
+    setMessage(`Locks ${labelOf(choice)} after your last signature.`);
   };
   const extend = () => {
     adminKeyHolder.extend(EXTEND_MS);
@@ -48,7 +43,7 @@ export function KeyChipMenu({ keep, expiresAt, trigger }: KeyChipMenuProps) {
     { label: 'Extend by 5 min', icon: <span className="h-4 w-4" />, onClick: extend },
     { separator: true, label: '', onClick: noop },
     { label: 'Keep unlocked for', onClick: noop, disabled: true },
-    ...KEEP_CHOICES.map((c) => ({ label: c.value === 'ask' ? ASK_LABEL : c.label, icon: mark(c.value === keep), onClick: () => choose(c.value) })),
+    ...MENU_CHOICES.map((c) => ({ label: c.label, icon: mark(c.value === keep), onClick: () => choose(c.value) })),
     { separator: true, label: '', onClick: noop },
     { label: 'Lock now', icon: <Lock className="h-4 w-4" aria-hidden="true" />, danger: true, onClick: () => adminKeyHolder.lock() },
   ];

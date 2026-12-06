@@ -125,13 +125,13 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     expect(screen.getByTestId('header-actions-slot')).toBeEmptyDOMElement();
   });
 
-  it('shows "Unlocked 5:00" counting down, with a menu button whose Lock now locks the key', () => {
+  it('shows "Unlocked ~5 min" in steps of 5 minutes, with a menu button whose Lock now locks the key', () => {
     render(<UnlockedKeyBar variant="chip" />, { wrapper: HeaderActionsHost });
     act(() => void adminKeyHolder.hold(fakeKey()));
     const pill = screen.getByTestId('unlocked-key-chip');
-    expect(pill).toHaveTextContent('Unlocked 5:00');
+    expect(pill).toHaveTextContent('Unlocked ~5 min');
     advance(28_000);
-    expect(pill).toHaveTextContent('Unlocked 4:32');
+    expect(pill).toHaveTextContent('Unlocked < 5 min');
     expect(screen.queryByTestId('unlocked-key-bar')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^Admin key menu/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Lock now' }));
@@ -174,7 +174,7 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     // The only live region of the chip is the empty polite one for the confirmation of a choice (UnlockedKeyChip.test.tsx).
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked 5:00');
+    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked ~5 min');
     const tip = 'The admin key stays in this page only; it locks when the time runs out, on Lock, or on reload';
     expect(screen.getByTestId('unlocked-key-chip')).toHaveAttribute('title', tip);
     advance(5 * MIN);
@@ -189,10 +189,10 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     act(() => void adminKeyHolder.hold(fakeKey()));
     advance(4 * MIN);
     const chip = screen.getByTestId('unlocked-key-chip');
-    expect(chip).toHaveTextContent('Unlocked 1:00');
+    expect(chip).toHaveTextContent('Unlocked < 5 min');
     expect(chip.querySelector('[data-key-state="ok"]')).not.toBeNull();
     advance(1_000);
-    expect(chip).toHaveTextContent('Unlocked 0:59');
+    expect(chip).toHaveTextContent('Unlocked < 1 min');
     expect(chip.querySelector('[data-key-state="warning"]')).not.toBeNull();
     expect(chip.querySelector('[data-key-state="ok"]')).toBeNull();
   });
