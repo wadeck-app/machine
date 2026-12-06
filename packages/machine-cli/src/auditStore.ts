@@ -2,6 +2,8 @@ import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, rea
 import { createHash } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import {
+  AUDIT_SEGMENT_MAX_BYTES,
+  retentionWarning,
   archiveSidecarName,
   auditLineHashOk,
   classifyAuditLine,
@@ -329,6 +331,38 @@ export function migrateFiles(layout: AuditLayout, plan: MigrationPlanSummary, no
   hook(5);
   renameSync(`${layout.file}.next`, layout.file);
   return record;
+}
+
+// ------------------------------------------------------------------------------------------------------------ status line
+
+export interface AuditStatusView {
+  /** The line of `machine status`, then the warning line when one applies (at most two lines). */
+  lines: string[];
+  document: { activeBytes: number; archives: number; archiveBytes: number; warnings: string[] };
+}
+
+const sizeText = (bytes: number): string => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MiB` : `${(bytes / 1024).toFixed(1)} KiB`);
+
+/**
+ * What `machine status` says of the audit log (audit-rotation.md section 5): sizes only, from stat and the folder listing (the log is never read,
+ * however big it is). A warning names the exact command: `machine audit prune --keep 20` above 20 archives, `machine audit migrate` for an
+ * oversized log that was never cut into segments.
+ */
+export function auditStatusView(file: string): AuditStatusView {
+  const { archives } = listArchives(auditLayout(file));
+  const archiveBytes = archives.reduce((sum, a) => sum + a.bytes, 0);
+  const activeBytes = existsSync(file) ? statSync(file).size : 0;
+  const warnings: string[] = [];
+  const retention = retentionWarning(archives.length, archiveBytes);
+  if (retention !== null) warnings.push(retention);
+  if (activeBytes > AUDIT_SEGMENT_MAX_BYTES && archives.length === 0) {
+    warnings.push(`[warn] audit log is ${sizeText(activeBytes)}, above ${sizeText(AUDIT_SEGMENT_MAX_BYTES)} and not cut into segments: every start and every read pays for its whole size. Stop the daemon (\`machine stop\`), run \`machine audit migrate\` (add --dry-run to see the plan first; no line is rewritten), then start it again. The daemon also migrates it by itself at its next start`);
+  }
+  const document = { activeBytes, archives: archives.length, archiveBytes, warnings: warnings.map((w) => w.replace(/^\[warn\] /, '')) };
+  if (!existsSync(file) && archives.length === 0) {
+    return { lines: ['audit log: none yet (it is created by the first request the daemon handles)'], document };
+  }
+  return { lines: [`audit log: active ${sizeText(activeBytes)}, ${archives.length} archived segment${archives.length === 1 ? '' : 's'} (${sizeText(archiveBytes)} total)`, ...warnings], document };
 }
 
 // ------------------------------------------------------------------------------------------------------------ verification

@@ -320,9 +320,6 @@ jobs:
                   VERIFY_BIN: machine
                   VERIFY_CONFIG_DIR_VAR: MACHINE_CONFIG_DIR
                   VERIFY_HOOKS: packages/machine-cli/ci/scripts/verify-hooks.sh
-                  # The previous published build predates `cli update --allow-blocked` (shared-cli >= 056): the block of the rollback is removed by hand.
-                  # Drop this line once the previous published build has shared-cli >= 056.
-                  VERIFY_UNBLOCK: remove
 
             - name: Annotate the failure of the update check
               if: failure()

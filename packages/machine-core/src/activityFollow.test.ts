@@ -250,6 +250,34 @@ describe('createAuditFollower', () => {
     const fresh = chain();
     expect(warns(f.feed(fresh({ ts: at(2), event: 'daemon-started' })))).toEqual([]);
   });
+
+  it('after a restart skips the lines it already showed (the tail a rotation keeps), keeps the chain going, and shows the new ones once', () => {
+    const w = chain();
+    const f = make();
+    const lines = [0, 1, 2].map((i) => w({ ts: at(i), event: 'accepted', source: PEER, id: `r${i}`, shell: 'sh', command: `c${i}` }));
+    for (const l of lines) {
+      expect(events(f.feed(l))).toHaveLength(1);
+    }
+    expect(f.lastSeq()).toBe(2);
+    f.restart();
+    // The new active file starts with the tail already shown (seq 1 and 2), then a new entry.
+    expect(f.feed(lines[1] as string)).toEqual([]);
+    expect(f.feed(lines[2] as string)).toEqual([]);
+    expect(f.lastSeq()).toBe(2);
+    const next = w({ ts: at(3), event: 'accepted', source: PEER, id: 'r3', shell: 'sh', command: 'c3' });
+    const items = f.feed(next);
+    expect(warns(items)).toEqual([]);
+    expect(events(items)).toHaveLength(1);
+  });
+
+  it('a restarted log with a line it never showed (same seq, another hash) is shown, not skipped', () => {
+    const w = chain();
+    const f = make();
+    f.feed(w({ ts: at(0), event: 'accepted', source: PEER, id: 'r0', shell: 'sh', command: 'old' }));
+    f.restart();
+    const fresh = chain();
+    expect(events(f.feed(fresh({ ts: at(1), event: 'accepted', source: PEER, id: 'n0', shell: 'sh', command: 'new' })))).toHaveLength(1);
+  });
 });
 
 describe('createSentFollower', () => {

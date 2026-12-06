@@ -5,6 +5,7 @@ import { buildRunLogLine } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readMachine } from './identity.js';
 import { appendRunLog, RUN_LOG_FILE, runLogDir } from './runLogStore.js';
+import { auditLayout, listArchives } from './auditStore.js';
 import { FileAuditLog } from './stores.js';
 import { cli, provision } from './testing.js';
 
@@ -222,6 +223,50 @@ describe('machine log --follow', () => {
     expect(r.err).toMatch(/\[info\] the audit log was cut: following it from its start/);
     expect(r.err).not.toMatch(/broken/);
     expect(r.out).toContain('after-truncation');
+  });
+
+  it('keeps following across an audit rotation: every entry once, in order, none lost between two polls, no chain warning (audit-rotation.md section 5)', async () => {
+    const file = join(b, 'audit.log');
+    const small = { segmentMaxBytes: 6000, keepTailLines: 5, onNotice: () => undefined };
+    const writer = (): FileAuditLog => new FileAuditLog(file, small);
+    const put = (log: FileAuditLog, from: number, to: number): void => {
+      for (let i = from; i < to; i++) {
+        log.write({ ts: iso(), source: readMachine(a).uuid, event: 'accepted', id: `r${i}`, shell: 'sh', command: `cmd-${String(i).padStart(3, '0')}` });
+      }
+    };
+    put(writer(), 0, 3);
+    const log = writer();
+    const r = await follow(b, ['--received'], [
+      // Seen by the follower before the rotation.
+      () => put(log, 3, 6),
+      // More than one segment between two polls: the middle of it exists only in archives.
+      () => put(log, 6, 60),
+      () => put(log, 60, 62),
+    ]);
+    expect(r.code, r.err).toBe(0);
+    expect(listArchives(auditLayout(file)).archives.length).toBeGreaterThan(1);
+    const shown = [...r.out.matchAll(/cmd-(\d{3})/g)].map((m) => Number(m[1]));
+    // cmd-000..002 were there before the follow: not shown.
+    expect(shown).toEqual(Array.from({ length: 59 }, (_, i) => i + 3));
+    expect(r.err).not.toMatch(/broken|UNVERIFIED|does not follow|damaged/);
+    expect(r.out).not.toMatch(/UNVERIFIED/);
+  });
+
+  it('keeps following when the rotation happens right after a poll that saw everything (the kept tail is not shown twice)', async () => {
+    const file = join(b, 'audit.log');
+    const small = { segmentMaxBytes: 6000, keepTailLines: 5, onNotice: () => undefined };
+    const log = new FileAuditLog(file, small);
+    const put = (from: number, to: number): void => {
+      for (let i = from; i < to; i++) {
+        log.write({ ts: iso(), source: readMachine(a).uuid, event: 'accepted', id: `r${i}`, shell: 'sh', command: `cmd-${String(i).padStart(3, '0')}` });
+      }
+    };
+    put(0, 1);
+    const r = await follow(b, ['--received'], [() => put(1, 15), () => put(15, 22), () => put(22, 24)]);
+    expect(r.code, r.err).toBe(0);
+    const shown = [...r.out.matchAll(/cmd-(\d{3})/g)].map((m) => Number(m[1]));
+    expect(shown).toEqual(Array.from({ length: 23 }, (_, i) => i + 1));
+    expect(r.err).not.toMatch(/broken|UNVERIFIED|does not follow/);
   });
 
   it('never prints an environment, an output, or a free message of an entry', async () => {

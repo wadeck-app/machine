@@ -191,9 +191,17 @@ export interface AuditFollowerOptions {
 
 export interface AuditFollower {
   feed: (line: string) => FollowItem[];
-  /** The log was cut or replaced: the next line starts a new chain, it is not a break. */
+  /**
+   * The log was cut or replaced: the next line starts a new chain, it is not a break. Lines this follower already showed (same seq, same hash: the
+   * tail a rotation keeps in the new active file) are skipped, so a rotation shows no entry twice.
+   */
   restart: () => void;
+  /** The seq of the last line fed (or given as `last`), undefined when none: where to resume from the archives after a rotation. */
+  lastSeq: () => number | undefined;
 }
+
+/** How many hashes of shown lines a follower remembers (more than the tail a rotation keeps, AUDIT_KEEP_TAIL_LINES). */
+const SHOWN_MAX = 8192;
 
 /** The words that qualify an event with no row of its own, in order of preference; never a message, an environment or an output. */
 const DETAIL_FIELDS = ['reason', 'outcome', 'state', 'cause', 'error', 'kind'] as const;
@@ -207,6 +215,9 @@ export function createAuditFollower(options: AuditFollowerOptions): AuditFollowe
   const pending = new Map<string, { entry: Record<string, unknown>; atMs: number }>();
   let last: { seq: number; hash: string } | undefined = options.last;
   let broken = false;
+  // The hashes of the lines already shown (bounded): after a rotation the new active file starts with a tail that was shown already.
+  const shown = new Map<number, string>();
+  let resuming = false;
 
   const checkChain = (parsed: { seq: number; prev: string; hash: string; entry: Record<string, unknown> }): string | undefined => {
     if (!auditLineHashOk(parsed.seq, parsed.prev, parsed.entry, parsed.hash)) {
@@ -222,13 +233,30 @@ export function createAuditFollower(options: AuditFollowerOptions): AuditFollowe
     restart() {
       last = undefined;
       broken = false;
+      resuming = true;
       pending.clear();
+    },
+
+    lastSeq() {
+      return last?.seq;
     },
 
     feed(line) {
       const parsed = line === FOLLOW_OVERSIZED ? undefined : parseAuditLine(line);
       if (parsed === undefined) {
         return [warn(`a damaged line of the audit log was skipped (a crash cut it, or the file was edited): see ${options.file}; the next lines are shown. Keep a copy of the file for the investigation`)];
+      }
+      if (resuming) {
+        if (shown.get(parsed.seq) === parsed.hash) {
+          // Already shown before the rotation: only the position in the chain moves on.
+          last = { seq: parsed.seq, hash: parsed.hash };
+          return [];
+        }
+        resuming = false;
+      }
+      shown.set(parsed.seq, parsed.hash);
+      if (shown.size > SHOWN_MAX) {
+        shown.delete(shown.keys().next().value as number);
       }
       const items: FollowItem[] = [];
       if (!broken) {

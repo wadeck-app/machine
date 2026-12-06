@@ -131,9 +131,10 @@ describe('the verification of the published build uses the shared scripts of sha
     for (const job of jobs) expect(job).toContain('npm ci');
   });
 
-  it('the previous published build predates `cli update --allow-blocked`: VERIFY_UNBLOCK=remove, with the reason and when to drop it', () => {
-    expect(workflow).toContain('VERIFY_UNBLOCK: remove');
-    expect(workflow).toMatch(/#[^\n]*shared-cli >= 056[^\n]*\n[^\n]*VERIFY_UNBLOCK: remove|#[^\n]*--allow-blocked[^\n]*\n(?:[^\n]*\n){0,3}[^\n]*VERIFY_UNBLOCK: remove/);
+  // The previous published build (31f6b5e and later) has shared-updater >= 025, so the shared default (`UPDATER_ALLOW_BLOCKED=1`) lifts the block of the
+  // rollback: nothing is pinned. A pin back to `remove` would hide a regression of the explicit re-install.
+  it('does not pin VERIFY_UNBLOCK: the shared default (UPDATER_ALLOW_BLOCKED=1) lifts the rollback block', () => {
+    expect(workflow).not.toContain('VERIFY_UNBLOCK');
   });
 
   it('the job names and the OS matrix are unchanged', () => {

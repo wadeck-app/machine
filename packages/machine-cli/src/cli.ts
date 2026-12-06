@@ -7,6 +7,8 @@ import { runNetworkCommand } from './cliNetwork.js';
 import { printUpdateNotice, runCliMeta } from './cliMeta.js';
 import { daemonStateText, runStartupCommand } from './cliStartup.js';
 import { installFlagProblem, installedItemsForStatus, runInstallCommand } from './cliInstall.js';
+import { auditStatusView } from './auditStore.js';
+import { auditLogFile } from './requestsView.js';
 import { readDaemonState } from './daemonPortFile.js';
 import { groupHelpText, helpRequest, LOCAL_ALIASES_REMOVED_MESSAGE, unknownSubcommandMessage } from './cliHelp.js';
 import { warnLocalAliasLeftover } from './localAliasLeftover.js';
@@ -1000,6 +1002,15 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         const installedItems = await installedItemsForStatus(io, configDir);
         // Whether the admin page module reached app-core: the last recorded outcome, read from a local file (app-core is not called). Never silent.
         const appCore = appCoreStatusView({ configDir, version: r.version, appCoreConfigDir: getAppCoreConfigDir(env) });
+        // The audit log: sizes only (stat and the folder listing), a warning with the exact fix when it needs `machine audit prune` or `migrate`. Unreadable: a warning, status stays readable.
+        const auditView = ((): ReturnType<typeof auditStatusView> => {
+          try {
+            return auditStatusView(auditLogFile(configDir));
+          } catch (e) {
+            const message = `[warn] the audit log cannot be inspected: ${(e as Error).message}. Fix the permissions of ${configDir}, then run \`machine audit verify\``;
+            return { lines: [message], document: { activeBytes: 0, archives: 0, archiveBytes: 0, warnings: [message] } };
+          }
+        })();
         const lines = [
           `${r.name} (${r.uuid})`,
           `version: ${r.version}`,
@@ -1017,11 +1028,12 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           ...(r.problems ?? []).map((p) => `[warn] ${p}`),
           ...reachLines,
           ...(notices === undefined ? [] : [notices.line]),
+          ...auditView.lines,
           appCore.warn ? `[warn] ${appCore.line}` : appCore.line,
           ...runLines.text,
           ...installedItems.lines,
         ];
-        emit({ ...r, daemon, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
+        emit({ ...r, daemon, auditLog: auditView.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
         return EXIT.ok;
       }
       case 'list': {

@@ -8,6 +8,7 @@ import { NotInitializedError } from './errors.js';
 import { readMachine } from './identity.js';
 import { realTiming } from './join.js';
 import { loadNetwork } from './network.js';
+import { auditLayout, listArchives, parseEdge, readFirstLine, readLines } from './auditStore.js';
 import { auditLogFile } from './requestsView.js';
 import { RUN_LOG_FILE, runLogDir } from './runLogStore.js';
 import { join } from 'node:path';
@@ -89,11 +90,47 @@ function lastAuditLink(path: string, size: number): { seq: number; hash: string 
   }
 }
 
+/**
+ * After a rotation (audit-rotation.md section 5): the lines of the archives that follow the last entry shown and precede the first entry of the new
+ * active file, oldest first. The active file keeps only the newest lines of the old one, so what was appended between two polls and is not in that
+ * tail exists only in an archive. Nothing when the position is unknown, the file is empty or no archive lies in between (a plain cut).
+ */
+export function archivedLinesAfter(path: string, afterSeq: number | undefined): string[] {
+  if (afterSeq === undefined) {
+    return [];
+  }
+  let first: string | undefined;
+  try {
+    first = readFirstLine(path);
+  } catch (e) {
+    if (codeOf(e) === 'ENOENT') {
+      return [];
+    }
+    throw e;
+  }
+  const activeFirst = parseEdge(first)?.seq;
+  if (activeFirst === undefined || activeFirst <= afterSeq + 1) {
+    return [];
+  }
+  const out: string[] = [];
+  for (const archive of listArchives(auditLayout(path)).archives) {
+    if (archive.lastSeq <= afterSeq || archive.firstSeq >= activeFirst) {
+      continue;
+    }
+    const lines = readLines(archive.path);
+    // The seq of a line is its position: the names say where the archive starts (the chain check of the follower still verifies every line).
+    out.push(...lines.slice(Math.max(0, afterSeq + 1 - archive.firstSeq), Math.min(lines.length, activeFirst - archive.firstSeq)));
+  }
+  return out;
+}
+
 interface Source {
   label: 'audit log' | 'run log';
   path: string;
   tailer: Tailer;
   follower: AuditFollower | SentFollower;
+  /** Lines to show BEFORE the follower restarts on a replaced or cut file (the audit log after a rotation). */
+  catchUp?: () => string[];
   /** Size and modification time of the last look that led to a plan: an unchanged file is not opened again. */
   lastStat: { size: number; mtimeMs: number } | undefined;
   /** The read problem already reported, so that a file that stays unreadable is said once. */
@@ -226,11 +263,13 @@ export async function runActivityFollow(ctx: CommandContext): Promise<number> {
   const sources: Source[] = [];
   if (wantReceived) {
     const last = startAudit === undefined ? undefined : safeLastLink(auditPath, startAudit.size, io.stderr);
+    const auditFollower = createAuditFollower({ self: { uuid: self.uuid, name: self.name }, nameOf, file: auditPath, nowMs, ...(last !== undefined ? { last } : {}) });
     sources.push({
       label: 'audit log',
       path: auditPath,
       tailer: createTailer(startAudit ?? null),
-      follower: createAuditFollower({ self: { uuid: self.uuid, name: self.name }, nameOf, file: auditPath, nowMs, ...(last !== undefined ? { last } : {}) }),
+      follower: auditFollower,
+      catchUp: () => archivedLinesAfter(auditPath, auditFollower.lastSeq()),
       lastStat: startAudit === undefined ? undefined : { size: startAudit.size, mtimeMs: startAudit.mtimeMs },
       problem: undefined,
     });
@@ -311,6 +350,13 @@ function pollSource(s: Source, stderr: (t: string) => void, print: (item: Follow
       const plan = s.tailer.plan(seen);
       s.lastStat = seen === undefined ? undefined : { size: seen.size, mtimeMs: seen.mtimeMs };
       if (plan.restart !== undefined) {
+        if (s.catchUp !== undefined && plan.restart !== 'disappeared') {
+          for (const line of s.catchUp()) {
+            for (const item of s.follower.feed(line)) {
+              print(item);
+            }
+          }
+        }
         stderr(`[info] the ${s.label} ${plan.restart === 'truncated' ? 'was cut' : plan.restart === 'replaced' ? 'was replaced (rotation)' : 'disappeared'}: ${plan.restart === 'disappeared' ? 'it is followed again when it comes back' : 'following it from its start'}\n`);
         if ('restart' in s.follower) {
           s.follower.restart();
