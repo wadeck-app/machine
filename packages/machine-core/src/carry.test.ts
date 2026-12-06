@@ -82,7 +82,9 @@ describe('checkCarriedDocument (a carrier cannot open the payload: envelope chec
   const refusals: Array<[string, unknown, string]> = [
     ['altered body', (() => { const d = doc(); (d.body as { kind: string }).kind = 'revocation'; return d; })(), 'bad-signature'],
     ['altered addressee', (() => { const d = doc(); (d.body as { to: string }).to = D2; return d; })(), 'bad-signature'],
-    ['altered signature', (() => { const d = doc(); return { ...d, signature: d.signature.slice(0, -2) + 'AA' }; })(), 'bad-signature'],
+    // The FIRST character carries 6 signature bits: changing it always changes the bytes (the last characters of a base64url signature hold unused bits, and the old
+    // "last two characters become AA" left the signature unchanged for about 1 key in 256: windows CI of e86ab99).
+    ['altered signature', (() => { const d = doc(); return { ...d, signature: (d.signature[0] === 'A' ? 'B' : 'A') + d.signature.slice(1) }; })(), 'bad-signature'],
     ['another admin key', doc({ key: other }), 'bad-signature'],
     ['expired', doc({ issuedAt: NOW - 2000, expiresAt: NOW - 1000 }), 'expired'],
     ['dated in the future', doc({ issuedAt: NOW + 100_000, expiresAt: NOW + 200_000 }), 'not-yet-valid'],
