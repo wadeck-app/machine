@@ -97,7 +97,8 @@ describe('machine admin rename of THIS machine: what the admin sees, signs and k
     expect(r.out).toMatch(/replaces every registration its peers hold/);
     // M2 (decision 130): the renewal of the trust is said plainly before the y/N, with no date and no number of days, and never called "the same expiry".
     expect(r.out).toContain('This also renews the trust of this machine on every peer, with no expiry (until you revoke it), whatever each peer held before');
-    expect(r.out).not.toMatch(/365|36500|until \d{4}-/);
+    // Whole numbers only: the output also holds random ids and codes that can contain "365" by chance.
+    expect(r.out).not.toMatch(/\b365\b|\b36500\b|until \d{4}-/);
     expect(r.out).not.toMatch(/same expiry|unchanged|never extends/i);
     expect(r.asked[0]).toMatch(/renews/);
     expect(r.asked).toHaveLength(1);

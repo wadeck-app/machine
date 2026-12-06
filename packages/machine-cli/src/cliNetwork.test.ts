@@ -114,7 +114,8 @@ describe('admin register input checks', () => {
     writeFileSync(join(dir, 'info.json'), '{}');
     const open = await run('admin', 'register', join(dir, 'info.json'), '--out', join(dir, 'b.json'));
     expect(open.err).toContain('with no expiry (until you revoke it)');
-    expect(open.err).not.toMatch(/365|36500/);
+    // Whole numbers only: random ids and codes in the output can contain "365" by chance.
+    expect(open.err).not.toMatch(/\b365\b|\b36500\b/);
     const limited = await run('admin', 'register', join(dir, 'info.json'), '--out', join(dir, 'b.json'), '--days', '30');
     expect(limited.err).toMatch(/for 30 day\(s\), until \d{4}-\d{2}-\d{2} \d{2}:\d{2}\. Enter/);
   });

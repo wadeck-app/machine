@@ -417,7 +417,10 @@ describe('machine admin approve: deciding', () => {
     const r = await approve([id]);
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('approved with no expiry (until you revoke it)');
-    expect(r.out).not.toMatch(/365|36500|stop trusting|day\(s\)/);
+    // Only the sentence about the validity: the rest of the output holds random ids and codes, which can contain "365" by chance (flaky on windows CI of 41451a7).
+    const sentence = r.out.split('\n').find((line) => line.includes('approved with no expiry')) ?? '';
+    expect(sentence).not.toMatch(/365|36500|stop trusting|day\(s\)/);
+    expect(r.out).not.toMatch(/stop trusting|day\(s\)/);
     const approval = decisions()[0]?.body as unknown as { approval: unknown };
     const sent = openApprovalFor(cand, approval.approval) as { self: { registration: { body: { validFrom: number; validTo: number } } } };
     expect(sent.self.registration.body.validTo - sent.self.registration.body.validFrom).toBe(NO_EXPIRY_SECONDS);
