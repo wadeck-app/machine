@@ -302,7 +302,7 @@ describe('machine peer connect <machine> --remove', () => {
 
 describe('flags are accepted only where they mean something', () => {
   it.each([
-    [['status', '--wake'], /--wake only applies to `machine run` and `machine ping`/],
+    [['status', '--wake'], /--wake only applies to `machine run`, `machine batch-allow` and `machine ping`/],
     [['run', 'laptop', '--no-wake', '--wake', '--', 'echo'], /--wake and --no-wake cannot be combined/],
     [['run', 'laptop', '--wake-probe', '5', '--', 'echo'], /--wake-probe only applies to `machine peer connect`/],
     [['ping', '--wake-mac', 'aa:bb:cc:dd:ee:01'], /--wake-mac only applies to `machine peer connect`/],

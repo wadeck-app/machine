@@ -29,6 +29,7 @@ import { recordNoticeEndOutcome } from './noticeEnds.js';
 import { makeReachabilityProbe } from './reachabilityWiring.js';
 import type { ReachabilityProbe } from './reachabilityProbe.js';
 import { makeNoticeConnect, makeNoticeRecipients, makeNoticeStoreDeps } from './noticeWiring.js';
+import { makeAllowSetStore } from './allowSetsStore.js';
 
 /** Default loopback port of the local API (orch 47900, queue 47910-47911); the kit walks up when it is taken. */
 export const DEFAULT_DAEMON_PORT = 47920;
@@ -58,6 +59,8 @@ export interface DaemonStart {
   inbox?: { timer?: InboxTimer; client?: RelayClient; heartbeatMs?: number };
   /** Tests only: let the notice sender reach a recipient on loopback (a record of the relay may not point there). */
   notices?: { allowLocal?: boolean };
+  /** Tests only: false makes this daemon behave as a build WITHOUT allow sets (`allow-set-*` frames are unknown messages), to test the "update the target" path. Default: true. */
+  allowSets?: boolean;
   /** Tests only: the update manager, the bundle path and the periodic timer of the update check. */
   updates?: DaemonUpdates;
   /** Tests only: the executor of allowed commands and its limits (default: machine-exec with the limits of peerService.ts). */
@@ -233,6 +236,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         holds: { table: holds, onChange: () => inbox?.holdChanged(), onEnded: (id, outcome, failure) => recordNoticeEndOutcome(configDir, { machine: self.uuid, id, outcome, at: now(), ...(failure !== undefined ? { failure } : {}) }, now()) },
         notices: makeNoticeStoreDeps(configDir),
         notifier,
+        // The sets of commands that callers ask for (allow-set-request.md): kept in allow-sets.json, they grant nothing.
+        ...(options.allowSets === false ? {} : { allowSets: { store: makeAllowSetStore(configDir) } }),
         // A machine of the notice-recipients list may refuse a held request (decision 85).
         remoteDeny: { recipients: makeNoticeRecipients(configDir) },
         documents: { apply: applyDocument },

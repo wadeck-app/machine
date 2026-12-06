@@ -108,7 +108,7 @@ export interface Parsed {
   explainPattern?: string;
   /** `machine batch-allow <machine> --manifest <file|->` (allow-set-request.md, phase 1). */
   manifest?: string;
-  /** `machine batch-allow --status`, `--withdraw <set-id>`, `--ttl <duration>`: parsed so that they are refused as "not built yet", never as an unknown option. */
+  /** `machine batch-allow --status`, `--withdraw <set-id>`, `--ttl <duration>` (allow-set-request.md, slice 1). */
   batchStatus?: true;
   withdraw?: string;
   ttl?: string;

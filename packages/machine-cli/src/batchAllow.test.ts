@@ -5,10 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PARITY } from './parityMap.js';
 import { cli } from './testing.js';
 
-// allow-set-request.md phase 1, the part with NO wire: `machine batch-allow <machine> --manifest <file|-> --check` validates a manifest and prints a
-// summary, offline (no network, no daemon, no key, no configuration directory needed). Without --check it refuses loudly: the transport is not built.
+// allow-set-request.md phase 1, the OFFLINE part (the wire is batchAllowSend.test.ts): `machine batch-allow <machine> --manifest <file|-> --check` validates a manifest and prints a
+// summary, offline (no network, no daemon, no key, no configuration directory needed). Without --check it sends the set.
 
-const NOT_BUILT = 'sending a set is not available yet: the transport between machines is not built (spec allow-set-request.md phase 1); use --check to validate a manifest';
 const GOOD = JSON.stringify({
   v: 1,
   name: 'task remote',
@@ -147,26 +146,14 @@ describe('machine batch-allow --check (offline)', () => {
   });
 });
 
-describe('machine batch-allow without --check: refused loudly, nothing is sent', () => {
-  it('exits 2 with the exact message', async () => {
-    const r = await cli(dir, ['batch-allow', 'thinkcentre', '--manifest', file('m.json', GOOD)]);
-    expect(r.code).toBe(2);
+describe('machine batch-allow without --check SENDS (the wire is covered by batchAllowSend.test.ts)', () => {
+  it('on a machine that is not initialized it fails loudly with the fix, prints nothing on stdout, sends nothing', async () => {
+    const r = await cli(dir, ['batch-allow', 'thinkcentre', '--manifest', file('m.json', GOOD), '--shell', 'sh']);
+    expect(r.code).not.toBe(0);
     expect(r.out).toBe('');
-    expect(r.err).toContain(NOT_BUILT);
+    expect(r.err).toMatch(/machine init|setup|not initialized/i);
   });
 
-  it('refuses before reading the manifest (a bad manifest does not change the message)', async () => {
-    const r = await cli(dir, ['batch-allow', 'thinkcentre', '--manifest', file('bad.json', BAD)]);
-    expect(r.code).toBe(2);
-    expect(r.err).toContain(NOT_BUILT);
-  });
-
-  it('with --json it still prints nothing on stdout that looks like a result', async () => {
-    const r = await cli(dir, ['batch-allow', 'thinkcentre', '--manifest', file('m.json', GOOD), '--json']);
-    expect(r.code).toBe(2);
-    expect(r.err).toContain(NOT_BUILT);
-    expect(r.out).not.toContain('"valid"');
-  });
 });
 
 describe('machine batch-allow: usage errors exit 2', () => {
@@ -205,11 +192,12 @@ describe('machine batch-allow: usage errors exit 2', () => {
     expect(r.err).toMatch(/pipe/);
   });
 
-  it('the options of the spec that are not built say so (they are not an unknown typo)', async () => {
+  it('the options that talk to the target are refused with --check, by name (offline means offline)', async () => {
     for (const flag of ['--status', '--withdraw', '--ttl', '--wait', '--why']) {
-      const r = await cli(dir, ['batch-allow', 'a', '--manifest', 'x.json', '--check', flag, ...(flag === '--status' ? [] : ['1'])]);
+      const r = await cli(dir, ['batch-allow', 'a', '--manifest', 'x.json', '--check', flag, ...(flag === '--status' ? [] : [flag === '--withdraw' ? '0a4e28ba' : flag === '--ttl' ? '1h' : flag === '--wait' ? '1m' : 'why'])]);
       expect(r.code, flag).toBe(2);
-      expect(r.err, flag).toContain(`${flag} is not available yet`);
+      expect(r.err, flag).toContain(flag);
+      expect(r.err, flag).toContain('OFFLINE');
     }
     // on another command they are not silently accepted
     const other = await cli(dir, ['status', '--ttl', '1h']);
@@ -221,9 +209,10 @@ describe('machine batch-allow: usage errors exit 2', () => {
 describe('machine batch-allow in the help and the parity guard', () => {
   it('is listed in the global help, with --check and the exit codes', async () => {
     const out = (await cli(dir, ['--help'])).out;
-    expect(out).toMatch(/batch-allow <machine> --manifest <file\|-> --check .*\[--json\]/);
+    expect(out).toMatch(/batch-allow <machine> --manifest <file\|-> \[--check \| --status\].*\[--json\]/);
+    expect(out).toContain('batch-allow <machine> --withdraw <set-id>');
     expect(out).toContain('OFFLINE');
-    expect(out).toContain('NOT BUILT: sending the set');
+    expect(out).toContain('NOT BUILT: the admin side of sets');
     expect(out).toContain('Exit 0 valid, 1 invalid');
   });
 

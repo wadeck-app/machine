@@ -1,4 +1,4 @@
-import { buildRequestNotice, buildRequestNoticeEnd, type Json, type NoticeOutcome, type Shell, type CallerAsk, type WaitingRenewal, type InputDeclaration } from '@wadeck-app/machine-core';
+import { buildAllowSetNotice, buildRequestNotice, buildRequestNoticeEnd, type Json, type NoticeOutcome, type Shell, type CallerAsk, type WaitingRenewal, type InputDeclaration } from '@wadeck-app/machine-core';
 import type { PeerToReach } from './peerConnect.js';
 
 // The sender side of request notices (request-notices.md, decision 83): when this machine HOLDS a request, refuses one that no Allow can be
@@ -31,7 +31,22 @@ export interface NoticeRequest {
   inputDecl?: InputDeclaration;
 }
 
+/** What the recipients are told about a NEW allow set: a summary, never an entry (allow-set-request.md). */
+export interface AllowSetSummary {
+  /** The set id. */
+  id: string;
+  digest: string;
+  name: string;
+  count: number;
+  peer: string;
+  peerName: string;
+  /** Epoch seconds when the set expires. */
+  deadline: number;
+}
+
 export interface RequestNotifier {
+  /** A NEW allow set was stored (once per set, never for an idempotent repeat). Optional: a notifier of an older shape does not tell. Information only. */
+  allowSet?(summary: AllowSetSummary): void;
   /** A request is held (called after the `held` audit line). */
   held(request: NoticeRequest & { deadline: number }): void;
   /** A request was refused and no Allow is expected to be waited for. */
@@ -82,7 +97,7 @@ export const NOTICE_MAX_PENDING = 16;
 export const OUTDATED_SECONDS = 3600;
 const ENDED_MEMORY = 512;
 
-type Kind = 'request-notice' | 'request-notice-end';
+type Kind = 'request-notice' | 'request-notice-end' | 'allow-set-notice';
 type Attempt = { ok: true } | { ok: false; cause: string; outdated?: boolean };
 
 interface Task {
@@ -246,6 +261,11 @@ export function createRequestNotifier(deps: RequestNotifierDeps): RequestNotifie
       }
       cause = result.cause;
       if (result.outdated === true) {
+        // The summary of a set is new: a recipient that does not read it yet must not lose the ordinary notices for an hour because of it.
+        if (kind === 'allow-set-notice') {
+          audit({ event: 'notice-undelivered', recipient: uuid, recipientName: name, id, kind, cause: result.cause, attempts, message: `${name} does not read the summary of an allow set (its build is older, or the admin view of sets is not available yet): the set is stored on this machine; the ordinary request notices to ${name} are not affected` });
+          return;
+        }
         if (!isOutdated(uuid)) {
           outdatedUntil.set(uuid, deps.now() + OUTDATED_SECONDS);
           audit({ event: 'notice-recipient-outdated', recipient: uuid, recipientName: name, message: `${name} runs an older machine build that does not understand request notices: run \`machine cli update\` on ${name}; no notice is sent to it for ${OUTDATED_SECONDS / 60} minutes` });
@@ -301,6 +321,13 @@ export function createRequestNotifier(deps: RequestNotifierDeps): RequestNotifie
   };
 
   return {
+    allowSet(set) {
+      guarded(() => {
+        for (const uuid of recipientUuids()) {
+          enqueue(uuid, 'allow-set-notice', set.id, () => buildAllowSetNotice({ ...set, now: deps.now() }), () => true);
+        }
+      });
+    },
     held(request) {
       guarded(() => {
         for (const uuid of recipientUuids()) {

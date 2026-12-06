@@ -146,17 +146,30 @@ Commands:
                                      nothing varies (--json: {"v":1,"ok":false,"reason":"no-variable-token"}). The shell is never guessed silently: it is printed, with where
                                      it comes from (--shell, the default of the machine you name, or assumed). A command held or refused by \`run\` prints the same advice as one [hint]
                                      line on stderr (never with --json). The counter of a limited entry (--times) is per entry, not per value: --times 1 on a pattern is ONE call
-  batch-allow <machine> --manifest <file|-> --check [--shell cmd|ps|bash|sh] [--json]
-                                     OFFLINE (no connection, no daemon, no key, nothing sent, nothing written): validates the MANIFEST of the commands a tool needs and
-                                     prints a short summary (counts; per entry the shell, the lifetime hint, the stdin rule, and the typed form when a changing value
-                                     or a read-only command is found). A manifest is JSON, at most 64 KiB, 50 entries: {"v":1,"name":"task remote","entries":[{"id":"flow-status",
-                                     "text":"flow status","why":"list the flows","times":50}]}. A tool prints it (\`<tool> remote manifest\`) and pipes it: \`<tool> remote manifest |
-                                     machine batch-allow <machine> --manifest - --check\`. Strict: an unknown key, a duplicate key, a text above 512 characters or not printable
-                                     ASCII, a free-text type, times and for together are refused; every problem names the entry, the field, the cause and the fix. A manifest
-                                     grants nothing: only an admin-signed allow list adds entries. Entries without a shell use --shell, else the platform of this machine (printed).
-                                     Exit 0 valid, 1 invalid (--json: one document {"v":1,"valid":true,"summary":...} or {"v":1,"valid":false,"errors":[...]}), 2 usage.
-                                     NOT BUILT: sending the set to the machine. Without --check the command refuses (exit 2): the frames and the transport between machines
-                                     do not exist yet (spec allow-set-request.md phase 1), so --status, --withdraw, --ttl, --wait and --why are refused as not available yet
+  batch-allow <machine> --manifest <file|-> [--check | --status] [--shell cmd|ps|bash|sh] [--ttl <10m..7d>] [--why <text>] [--wait <10s..60m>] [--address <host:port>] [--no-wake] [--json]
+  batch-allow <machine> --withdraw <set-id> [--json]
+                                     A TOOL (or an agent) asks for the whole SET of commands it needs in ONE request instead of one held request per call. The MANIFEST is JSON, at
+                                     most 64 KiB, 50 entries: {"v":1,"name":"task remote","entries":[{"id":"flow-status","text":"flow status","why":"list the flows","times":50}]}.
+                                     A tool prints it (\`<tool> remote manifest\`) and pipes it: \`<tool> remote manifest | machine batch-allow <machine> --manifest - --check\`.
+                                     Strict: an unknown key, a duplicate key, a text above 512 characters or not printable ASCII, a free-text type, a type not built yet (path, host,
+                                     ref), times and for together are refused; every problem names the entry, the field, the cause and the fix. A manifest GRANTS NOTHING and runs
+                                     nothing: only an admin-signed allow list adds entries.
+                                     --check is OFFLINE (no connection, no daemon, no key, nothing sent, nothing written): validates and prints a summary (counts; per entry the
+                                     shell, the lifetime hint, the stdin rule, the typed form when a changing value is found). Exit 0 valid, 1 invalid (--json: one document
+                                     {"v":1,"valid":true,"summary":...} or {"v":1,"valid":false,"errors":[...]}), 2 usage. Entries without a shell use --shell, else the platform (printed).
+                                     WITHOUT --check the set is SENT to <machine>: the caller key signs ONE allow-set-request frame, the target stores the set (allow-sets.json, kept
+                                     across a restart), tells its notice recipients once, and answers the state of every entry: waiting, allowed (an entry of its signed list covers
+                                     it today), refused (it can never be allowed, or it is blocked), withdrawn, expired. The same manifest from the same caller is the SAME set
+                                     (idempotent; the digest is shown as 12 hex). The shell of an entry without one is --shell, else the default of that machine (\`machine peer connect
+                                     <m> --shell\`), never guessed. --ttl is how long the target keeps the set (default 24h). --why is your reason for the owner (printable ASCII, 200).
+                                     --status sends the same question and creates nothing. --withdraw <set-id> (or its first 8 characters) withdraws YOUR set: restricting, no signature
+                                     of an admin; another machine's set answers like an unknown one. --wait polls --status every 5 s (progress on stderr every 30 s) and exits 0 only
+                                     when every entry is allowed; 4 partly allowed, 6 expired, 7 withdrawn, 8 nothing allowed when the wait is over. Without --wait: exit 0 = the target
+                                     answered (it does NOT mean allowed), 1 the target refused (cause and fix printed), 2 usage, 3 unknown machine, 255 unreachable or a target that is too
+                                     old (\`machine cli update\` there: allow sets are never degraded to single requests). --json: one document.
+                                     NOT BUILT: the admin side of sets. \`machine requests <machine>\` does not list sets, \`machine admin allow-set\` does not exist, the Requests page shows
+                                     no card, there is no Deny of a set, and typed phase 2 values (path, host, ref) do not exist. The owner allows the commands one by one with
+                                     \`machine admin allow <machine> -- "<text>"\`; the state of the set follows the policy (allowed) when they do.
   run-defaults [--on-refusal wait|fail] [--wait <10s..60m>] [--reset] [--json]
                                      shows what \`machine run\` does when the target does not allow the command yet, with where each
                                      value comes from (flag, setting, built-in), and changes the machine setting
@@ -755,9 +768,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     return fail('--manifest only applies to `machine batch-allow` (the JSON document of the commands a tool needs: `machine batch-allow <machine> --manifest manifest.json --check`)', EXIT.usage);
   }
   if ((args.batchStatus === true || args.withdraw !== undefined || args.ttl !== undefined) && command !== 'batch-allow') {
-    return fail('--status, --withdraw and --ttl only apply to `machine batch-allow` (and are not available yet: the transport between machines is not built)', EXIT.usage);
+    return fail('--status, --withdraw and --ttl only apply to `machine batch-allow` (`machine batch-allow <machine> --manifest <file|-> --status`, `--withdraw <set-id>`, `--ttl 10m..7d`)', EXIT.usage);
   }
-  // `batch-allow` also names --why and --wait in the spec: they reach its own "not available yet" refusal instead of a message about `run`.
+  // `batch-allow` takes --why and --wait too: its own command checks them.
   if (args.why !== undefined && command !== 'run' && command !== 'batch-allow') {
     return fail('--why only applies to `machine run` (the reason you give the owner of the target when your command is held: `machine run <machine> --why "rerun after the fix" -- <command>`)', EXIT.usage);
   }
@@ -829,8 +842,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     return fail('--reason only applies to `machine requests --deny <id>` (the text the agent reads in the refusal) and to `machine admin block` / `machine policy block` (why the command is blocked: the caller reads it)', EXIT.usage);
   }
   if (args.wake && args.noWake) return fail('--wake and --no-wake cannot be combined: --wake forces the wake of a peer that cannot be reached, --no-wake forbids it', EXIT.usage);
-  if ((args.wake || args.noWake) && command !== 'run' && command !== 'ping') {
-    return fail(`${args.wake ? '--wake' : '--no-wake'} only applies to \`machine run\` and \`machine ping\` (it wakes the peer when it cannot be reached; \`machine wake <machine>\` wakes it now)`, EXIT.usage);
+  if ((args.wake || args.noWake) && command !== 'run' && command !== 'ping' && command !== 'batch-allow') {
+    return fail(`${args.wake ? '--wake' : '--no-wake'} only applies to \`machine run\`, \`machine batch-allow\` and \`machine ping\` (it wakes the peer when it cannot be reached; \`machine wake <machine>\` wakes it now)`, EXIT.usage);
   }
   if (!peerConnect) {
     const settings: Array<[string, unknown]> = [['--show', args.show || undefined], ['--no-shell', args.noShell || undefined], ['--type', args.type], ['--wake-mac', args.wakeMac], ['--wake-broadcast', args.wakeBroadcast], ['--wake-probe', args.wakeProbe], ['--wake-wait', args.wakeWait], ['--wake-max-unicast', args.wakeMaxUnicast], ['--wake-max-broadcast', args.wakeMaxBroadcast], ['--wake-connect-timeout', args.wakeConnectTimeout], ['--wake-settle', args.wakeSettle], ['--wake-hedge', args.wakeHedge]];

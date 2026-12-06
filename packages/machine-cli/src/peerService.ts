@@ -1,5 +1,15 @@
 import {
   DEFAULT_TARGET_WAIT_CAP_SECONDS,
+  MAX_ALLOW_SET_FRAMES_PER_MINUTE,
+  MAX_ALLOW_SET_FRAME_BYTES,
+  decideAllowSetRequest,
+  decideAllowSetWithdraw,
+  shortDigest,
+  verifyAllowSetRequest,
+  verifyAllowSetWithdraw,
+  type AllowSetAck,
+  type AllowSetDecision,
+  type StoredAllowSet,
   HoldTable,
   ReplayCache,
   holdAnswerTimeoutMs,
@@ -53,6 +63,8 @@ import { MAX_FUTURE_SECONDS } from './network.js';
 import { PeerRateLimiter } from './peerRateLimiter.js';
 import { noPolicyMessage } from './noPolicy.js';
 import type { RequestNotifier } from './requestNotifier.js';
+import type { AllowSetStore } from './allowSetsStore.js';
+import { randomUUID } from 'node:crypto';
 
 // The peer service: what a machine does with an authenticated peer connection. Every request goes through the same
 // gates, in this order: signature and addressing, start time, authenticated source, replay, policy, concurrency, audit,
@@ -165,6 +177,13 @@ export interface PeerServiceDeps {
   documents?: DocumentDeliveryDeps;
   /** The `carry-put` frame (peer-fallback.md Part 1): documents for other machines. Needs `revocation` (the hello). Absent: it is an unknown message, as with an older build. */
   carry?: CarryDeps;
+  /** The `allow-set-request` and `allow-set-withdraw` frames (allow-set-request.md): sets of commands a caller asks for. A set GRANTS NOTHING. Absent: they are unknown messages, as with an older build. */
+  allowSets?: AllowSetDeps;
+}
+
+export interface AllowSetDeps {
+  /** Where the sets are kept (a file: they outlive a restart). A damaged file throws with the fix. */
+  store: AllowSetStore;
 }
 
 export interface CarryDeps {
@@ -247,7 +266,7 @@ type Announce = (outcome: NoticeOutcome, failure?: HoldFailure) => void;
 type HoldOutcome = { kind: 'decision'; decision: AllowedDecision; announce: Announce } | { kind: 'answer'; answer: PeerAnswer } | { kind: 'dropped' };
 
 /** What the service sends: the answer of a `run`, or the answer of a `requests-list` (read-only, decision 74).*/
-type ServiceAnswer = PeerAnswer | RequestsListAnswer | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
+type ServiceAnswer = PeerAnswer | RequestsListAnswer | AllowSetAck | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
 
 
 interface SyncState {
@@ -836,6 +855,99 @@ class PeerService {
     return { type: 'deny-ack', id: hold.id };
   }
 
+  private readonly allowSetLimiter = new PeerRateLimiter(MAX_ALLOW_SET_FRAMES_PER_MINUTE, 'allow-set-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
+  private allowSetStoreFailed = false;
+
+  /**
+   * `allow-set-request` (submit or status) and `allow-set-withdraw` (allow-set-request.md). The caller asks for a SET of commands; the target stores it,
+   * answers the state of every entry and tells the notice recipients once. A set GRANTS NOTHING: the policy is only read (hard rules 3 and 4). Order of the
+   * gates: rate (before any parsing), size, shape and signature, start time, authenticated source, replay, then the decision of machine-core. A peer
+   * sees and withdraws only its own sets; withdrawing is restricting, so it needs no admin signature.
+   */
+  private allowSetFrame(session: PeerSession, message: unknown, kind: 'allow-set-request' | 'allow-set-withdraw', sets: AllowSetDeps): ServiceAnswer {
+    const now = this.deps.now();
+    const signed = (message as { request?: unknown }).request;
+    const claimedId = (signed as { body?: { id?: unknown } } | null)?.body?.id;
+    const id = typeof claimedId === 'string' ? claimedId : undefined;
+    // Before any parsing or signature check: a flood costs one counter. No `refused` audit line per dropped frame: the minute has its own.
+    if (this.allowSetLimiter.hit(session.peerId)) {
+      return { type: 'refused', ...(id ? { id } : {}), reason: 'rate-limited', message: `too many allow-set requests from this machine (limit ${MAX_ALLOW_SET_FRAMES_PER_MINUTE} per minute, \`--status\` polls count): nothing was stored; wait a minute, then send it again` };
+    }
+    let size: number;
+    try {
+      size = Buffer.byteLength(JSON.stringify(message));
+    } catch {
+      return this.refuse(session, id, 'bad-allow-set', 'the frame cannot be read: the peer runs an incompatible version');
+    }
+    if (size > MAX_ALLOW_SET_FRAME_BYTES) {
+      return this.refuse(session, id, 'allow-set-too-large', `the frame is ${size} bytes, this machine reads at most ${MAX_ALLOW_SET_FRAME_BYTES} bytes (a manifest is at most 64 KiB, 50 entries): shorten the manifest`);
+    }
+    const extra = Object.keys(message as object).filter((key) => key !== 'type' && key !== 'request');
+    if (extra.length > 0) {
+      return this.refuse(session, id, 'bad-allow-set', `the frame has an unknown field "${safe(extra[0] as string, 40)}": the peer runs an incompatible version`);
+    }
+    const context = { sourcePublicKey: session.peerPublicKey, selfUuid: this.deps.self.uuid, now };
+    const verified = kind === 'allow-set-request' ? verifyAllowSetRequest(signed, context) : verifyAllowSetWithdraw(signed, context);
+    if (!verified.ok) {
+      return this.refuse(session, id, verified.reason, verified.message);
+    }
+    const body = verified.body;
+    // The replay cache lives in memory: a frame captured before a restart must not be accepted after it.
+    if (body.issuedAt < this.startedAt) {
+      return this.refuse(session, body.id, 'predates-start', 'request refused: it was issued before this machine\'s daemon started; send it again');
+    }
+    if (body.source !== session.peerId) {
+      return this.refuse(session, body.id, 'source-mismatch', 'request refused: it claims to come from another machine than the one authenticated on this connection');
+    }
+    const fresh = this.replay.accept(body.source, body.nonce, body.expiresAt, now);
+    if (!fresh.ok) {
+      return this.refuse(session, body.id, fresh.reason, fresh.message);
+    }
+    const sender = this.deps.directory.lookup(session.peerPublicKey);
+    if (sender === undefined) {
+      return this.refuse(session, body.id, 'peer-revoked', 'this machine no longer trusts you: your registration was revoked or removed');
+    }
+    const ctx = { policy: this.deps.policy(), peer: session.peerId, now, usage: (key: string) => this.deps.usage.count(key), ...(this.deps.platform !== undefined ? { platform: this.deps.platform } : {}) };
+    let decision: AllowSetDecision;
+    let withdrawnNow: StoredAllowSet | undefined;
+    try {
+      ({ decision, withdrawnNow } = sets.store.transact((data) => {
+        if (kind === 'allow-set-request') {
+          const request = verified as Extract<ReturnType<typeof verifyAllowSetRequest>, { ok: true }>;
+          const d = decideAllowSetRequest({ data, peer: { id: session.peerId, name: sender.name }, mode: request.body.mode, ttl: request.body.ttl, manifest: request.manifest, ...(request.body.why !== undefined ? { why: request.body.why } : {}), ctx, newId: randomUUID, requestId: body.id });
+          return { data: d.data, changed: d.changed, result: { decision: d, withdrawnNow: undefined } };
+        }
+        const d = decideAllowSetWithdraw({ data, peer: session.peerId, setId: (body as { setId: string }).setId, ctx, requestId: body.id });
+        const before = d.kind === 'ack' && d.set !== undefined ? data.sets.find((s) => s.id === d.set?.id) : undefined;
+        const ended = d.kind === 'ack' && d.set?.closed?.state === 'withdrawn' && before !== undefined && before.closed === undefined ? d.set : undefined;
+        return { data: d.data, changed: d.changed, result: { decision: d, withdrawnNow: ended } };
+      }));
+    } catch (e) {
+      if (!this.allowSetStoreFailed) {
+        this.allowSetStoreFailed = true;
+        this.problem(`cannot store the allow sets of other machines (${(e as Error).message})`);
+      }
+      return this.refuse(session, body.id, 'allow-sets-unavailable', `this machine cannot keep allow sets: ${safe((e as Error).message, 400)}`);
+    }
+    this.allowSetStoreFailed = false;
+    for (const set of decision.expired) {
+      this.recordQuiet({ event: 'allow-set-ended', source: set.peer, setId: set.id, digest: shortDigest(set.digest), outcome: 'expired' });
+    }
+    if (withdrawnNow !== undefined) {
+      this.recordQuiet({ event: 'allow-set-ended', source: session.peerId, setId: withdrawnNow.id, digest: shortDigest(withdrawnNow.digest), outcome: 'withdrawn' });
+    }
+    if (decision.kind === 'refused') {
+      return this.refuse(session, body.id, decision.reason, decision.message);
+    }
+    const set = decision.set;
+    if (decision.created && set !== undefined) {
+      // The name and the why are display data of the caller: the audit line is JSON, they are never a command line.
+      this.recordQuiet({ event: 'allow-set-requested', source: session.peerId, setId: set.id, digest: shortDigest(set.digest), count: decision.ack.entries.length, name: set.name, ...(set.why !== undefined ? { why: set.why } : {}) });
+      this.notify((notifier) => notifier.allowSet?.({ id: set.id, digest: set.digest, name: set.name, count: decision.ack.entries.length, peer: session.peerId, peerName: sender.name, deadline: set.expiresAt }));
+    }
+    return decision.ack;
+  }
+
   private readonly deliverLimiter = new PeerRateLimiter(MAX_DELIVERS_PER_MINUTE, 'document-delivery-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
 
   /** The refusal of a delivery: audited (never silent), with the cause and the fix for the sender. The document itself is never logged. */
@@ -955,6 +1067,9 @@ class PeerService {
     const kind = typeof message === 'object' && message !== null ? (message as { type?: unknown }).type : undefined;
     if (deps.notices && (kind === 'request-notice' || kind === 'request-notice-end')) {
       return this.noticeFrame(session, message, deps.notices);
+    }
+    if (deps.allowSets && (kind === 'allow-set-request' || kind === 'allow-set-withdraw')) {
+      return this.allowSetFrame(session, message, kind, deps.allowSets);
     }
     if (deps.documents && kind === 'deliver-document') {
       return this.deliverFrame(session, message, deps.documents);

@@ -1,13 +1,50 @@
-// `machine batch-allow <machine> --manifest <file|-> --check [--json]` (allow-set-request.md, phase 1, the part with NO wire change).
-// It ONLY validates a manifest and prints a summary: no connection, no daemon, no key, no configuration directory needed, nothing written. The tool author runs it
-// in its own tests. Without --check the command refuses loudly: the frames and the transport between machines are NOT built.
+// `machine batch-allow <machine> --manifest <file|-> [--check | --status | --ttl <10m..7d> --why <text> --wait <duration>]` and
+// `machine batch-allow <machine> --withdraw <set-id>` (allow-set-request.md, slice 1: the caller to target path).
+//
+// --check is OFFLINE: it validates a manifest and prints a summary (no connection, no daemon, no key, no configuration directory needed, nothing written).
+// Without it the command SENDS the set to the target (frames allow-set-request / allow-set-ack / allow-set-withdraw), prints what the target answered, and
+// names the next step. A set grants NOTHING: only an admin-signed allow list adds an entry. The admin side of sets (`machine requests` block,
+// `machine admin allow-set`, the page) is NOT built: the output says so every time, it never implies that someone can already allow the set in one step.
 
 import { readFileSync, statSync } from 'node:fs';
-import { MANIFEST_MAX_BYTES, SHELLS, formatManifestError, formatManifestSummary, manifestSizeError, parseManifest, resolveRunShell, summarizeManifest, INPUT_MAX_BYTES_CEILING, type ManifestError } from '@wadeck-app/machine-core';
+import {
+  ALLOW_SET_TTL,
+  allowSetDigest,
+  MANIFEST_MAX_BYTES,
+  SHELLS,
+  formatManifestError,
+  formatManifestSummary,
+  manifestSizeError,
+  parseManifest,
+  parseSetWhy,
+  parseTtl,
+  parseWait,
+  printable,
+  resolveRunShell,
+  shortDigest,
+  summarizeManifest,
+  INPUT_MAX_BYTES_CEILING,
+  type AllowSetAck,
+  type AllowSetEntryResult,
+  type Manifest,
+  type ManifestError,
+  type Shell,
+} from '@wadeck-app/machine-core';
+import type { PeerSession } from '@wadeck-app/machine-transport';
+import { allowSetOnPeer, type AllowSetCall } from './allowSetSend.js';
+import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, stderrSinks, targetFor, wakeSettingsFor } from './cliWake.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
+import { describeAddress } from './peerAddresses.js';
 import { readProcessStdin } from './stdinSource.js';
+import { connectWithWake } from './wakeConnect.js';
 
-export const BATCH_ALLOW_NOT_BUILT = 'sending a set is not available yet: the transport between machines is not built (spec allow-set-request.md phase 1); use --check to validate a manifest';
+/** `--wait` ends (the poll is every 5 s, a progress line every 30 s, on stderr). 0 is only for every entry allowed. 5 is reserved for a Deny of a set (not built). */
+export const BATCH_EXIT = { partial: 4, expired: 6, withdrawn: 7, waiting: 8 } as const;
+export const BATCH_POLL_MS = 5000;
+export const BATCH_PROGRESS_MS = 30_000;
+
+/** Said by every output that leaves a set waiting: the admin side of sets does not exist, so nobody can allow a set in one step. */
+export const ADMIN_VIEW_MISSING = 'the admin view of sets is not available yet: `machine requests <machine>` does not list sets, `machine admin allow-set` does not exist and the Requests page shows nothing about them';
 
 type ManifestText = { ok: true; text: string } | { ok: false; kind: 'usage' | 'invalid'; message: string; errors?: ManifestError[] };
 
@@ -56,39 +93,109 @@ async function readManifest(source: string, io: CommandContext['io']): Promise<M
   }
 }
 
-/** The options of the spec that this phase does not build: named as such, never taken for a typo. */
-const NOT_BUILT_OPTIONS: Array<[string, (a: CommandContext['args']) => boolean]> = [
-  ['--status', (a) => a.batchStatus === true],
-  ['--withdraw', (a) => a.withdraw !== undefined],
-  ['--ttl', (a) => a.ttl !== undefined],
-  ['--wait', (a) => a.wait !== undefined],
-  ['--why', (a) => a.why !== undefined],
-];
+/** The exit code a `--wait` ends with, or undefined while it goes on. Pure. */
+export function waitEnd(ack: Pick<AllowSetAck, 'state' | 'entries'>, timeUp: boolean): number | undefined {
+  if (ack.state === 'granted' || ack.entries.every((e) => e.state === 'allowed')) return EXIT.ok;
+  if (ack.state === 'withdrawn') return BATCH_EXIT.withdrawn;
+  if (ack.state === 'expired') return BATCH_EXIT.expired;
+  if (!timeUp) return undefined;
+  return ack.entries.some((e) => e.state === 'allowed') ? BATCH_EXIT.partial : BATCH_EXIT.waiting;
+}
+
+const SET_ID = /^[0-9a-f][0-9a-f-]{7,35}$/;
+const stamp = (epoch: number): string => `${new Date(epoch * 1000).toISOString().slice(0, 16).replace('T', ' ')}Z`;
+
+interface Row {
+  index: number;
+  id?: string;
+  shell?: Shell;
+  text?: string;
+  state: string;
+  note?: string;
+}
+
+function rowsOf(ack: AllowSetAck, manifest: Manifest | undefined): Row[] {
+  return ack.entries.map((e: AllowSetEntryResult): Row => {
+    const local = manifest?.entries.find((m) => m.index === e.index);
+    return { index: e.index, ...(local === undefined ? {} : { id: local.id, shell: local.shell, text: local.text }), state: e.state, ...(e.note === undefined ? {} : { note: printable(e.note, 300) }) };
+  });
+}
+
+/** Everything a person needs to read next, in one place: also the sentence about the admin side that does not exist yet. */
+function nextStep(machine: string, ack: AllowSetAck, shell: Shell | undefined): string {
+  if (ack.state === 'granted') return 'every command is allowed: nothing more to do';
+  if (ack.state === 'withdrawn') return `the set was withdrawn: nothing is asked of the owner of ${machine} any more; send the manifest again to ask again`;
+  if (ack.state === 'expired') return `the set expired on ${machine} without a decision: send the manifest again (\`machine batch-allow ${machine} --manifest <file|-> [--ttl <10m..7d>]\`)`;
+  const waiting = ack.entries.filter((e) => e.state === 'waiting').length;
+  return `ask the owner of ${machine} to allow the ${waiting} waiting ${waiting === 1 ? 'command' : 'commands'}. ${ADMIN_VIEW_MISSING.replace('<machine>', machine)}. Today the owner allows them one by one on the admin machine: \`machine admin allow ${machine} --shell ${shell ?? '<shell>'} -- "<text>"\` with the shell and the text listed above for each waiting entry. A set grants nothing by itself`;
+}
 
 export async function runBatchAllow(ctx: CommandContext): Promise<number> {
   const { args, rest, io } = ctx;
   const usage = (message: string): number => ctx.fail(message, EXIT.usage);
   const machine = rest[0];
   if (machine === undefined) {
-    return usage('batch-allow needs the machine the set is for, even with --check (the command line is the one of the real call): `machine batch-allow <machine> --manifest <file|-> --check`');
+    return usage('batch-allow needs the machine the set is for, even with --check (the command line is the one of the real call): `machine batch-allow <machine> --manifest <file|-> [--check | --status]` or `machine batch-allow <machine> --withdraw <set-id>`');
   }
-  if (args.manifest === undefined) {
-    return usage('batch-allow needs --manifest <file|->: the JSON document a tool prints (`<tool> remote manifest | machine batch-allow <machine> --manifest - --check`)');
+  if (rest.length > 1) {
+    return usage(`unexpected argument "${rest[1]}" for \`machine batch-allow\`: give the machine, then options (the manifest is --manifest <file|->)`);
+  }
+  const withdrawing = args.withdraw !== undefined;
+  if (args.manifest === undefined && !withdrawing) {
+    return usage('batch-allow needs --manifest <file|->: the JSON document a tool prints (`<tool> remote manifest | machine batch-allow <machine> --manifest - --check`), or --withdraw <set-id>');
   }
   if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) {
     return usage(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`);
   }
-  for (const [flag, used] of NOT_BUILT_OPTIONS) {
-    if (used(args)) {
-      return usage(`${flag} is not available yet: it belongs to sending a set, and the transport between machines is not built (spec allow-set-request.md phase 1); remove it, and use --check to validate a manifest`);
+  // Contradictions are named, never resolved silently.
+  if (args.check) {
+    const used = [args.batchStatus === true && '--status', withdrawing && '--withdraw', args.ttl !== undefined && '--ttl', args.wait !== undefined && '--wait', args.why !== undefined && '--why', args.address !== undefined && '--address', args.wake && '--wake', args.noWake && '--no-wake'].filter((x): x is string => typeof x === 'string');
+    if (used.length > 0) {
+      return usage(`--check validates the manifest OFFLINE (no connection, nothing sent): ${used.join(', ')} ${used.length === 1 ? 'talks' : 'talk'} to the target. Remove ${used.length === 1 ? 'it' : 'them'}, or remove --check to send the set`);
+    }
+  } else if (withdrawing) {
+    const used = [args.manifest !== undefined && '--manifest', args.batchStatus === true && '--status', args.ttl !== undefined && '--ttl', args.why !== undefined && '--why', args.wait !== undefined && '--wait', args.shell !== undefined && '--shell'].filter((x): x is string => typeof x === 'string');
+    if (used.length > 0) {
+      return usage(`--withdraw <set-id> only needs the machine and the id (the set is the one the target stored): remove ${used.join(', ')}`);
+    }
+    if (!SET_ID.test(args.withdraw as string)) {
+      return usage(`--withdraw ${JSON.stringify(printable(args.withdraw as string, 40))} is not a set id: use the id printed when the set was sent (36 characters, or its first 8 or more)`);
+    }
+  } else if (args.batchStatus === true && (args.ttl !== undefined || args.why !== undefined)) {
+    return usage('--status only READS the state of a set that was sent: --ttl and --why belong to the call that sends it; remove them');
+  }
+  let ttl: number = ALLOW_SET_TTL.defaultSeconds;
+  if (args.ttl !== undefined) {
+    const parsed = parseTtl(args.ttl);
+    if (!parsed.ok) return usage(parsed.message);
+    ttl = parsed.seconds;
+  }
+  let why: string | undefined;
+  if (args.why !== undefined) {
+    const parsed = parseSetWhy(args.why);
+    if (!parsed.ok) return usage(parsed.message);
+    why = parsed.why;
+  }
+  let waitSeconds: number | undefined;
+  if (args.wait !== undefined) {
+    try {
+      waitSeconds = parseWait(args.wait);
+    } catch (e) {
+      return usage((e as Error).message);
     }
   }
-  if (!args.check) {
-    return usage(BATCH_ALLOW_NOT_BUILT);
+  if (args.check) {
+    return await runCheck(ctx, machine);
   }
+  return await runSend(ctx, machine, { ttl, why, waitSeconds });
+}
+
+async function runCheck(ctx: CommandContext, machine: string): Promise<number> {
+  const { args, io } = ctx;
+  const usage = (message: string): number => ctx.fail(message, EXIT.usage);
   const chosen = resolveRunShell({ explicit: args.shell, platform: process.platform });
   const source = chosen.source === 'explicit' ? 'flag' : 'assumed';
-  const read = await readManifest(args.manifest, io);
+  const read = await readManifest(args.manifest as string, io);
   if (!read.ok && read.kind === 'usage') {
     return usage(read.message);
   }
@@ -112,9 +219,195 @@ export async function runBatchAllow(ctx: CommandContext): Promise<number> {
       formatManifestSummary(summary).trimEnd(),
       `shell for the entries without one: ${chosen.shell} (${shellWhy})`,
       `checked offline: ${machine} was not resolved or contacted, nothing was sent, no key was read`,
-      'sending the set is not available yet (the transport between machines is not built, spec allow-set-request.md phase 1): the owner of the target can allow these commands one by one with `machine admin allow <machine> -- "<text>"`',
+      `to send this set to ${machine}, remove --check (the owner still allows the commands; ${ADMIN_VIEW_MISSING.replace('<machine>', machine)})`,
       '',
     ].join('\n'),
   );
   return EXIT.ok;
+}
+
+async function runSend(ctx: CommandContext, machine: string, flags: { ttl: number; why: string | undefined; waitSeconds: number | undefined }): Promise<number> {
+  const { args, io } = ctx;
+  const usage = (message: string): number => ctx.fail(message, EXIT.usage);
+  const epochSeconds = (): number => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
+  const json = args.json;
+  // With --json every outcome is ONE document on stdout; the cause and the fix are always on stderr too.
+  const failWith = (reason: string, message: string, code: number): number => {
+    if (json) io.stdout(`${JSON.stringify({ v: 1, ok: false, reason, message }, null, 2)}\n`);
+    return ctx.fail(message, code);
+  };
+  const withdrawing = args.withdraw !== undefined;
+  // The manifest is read and validated BEFORE anything is resolved or connected: a bad manifest costs nothing.
+  let manifestSource: { text: string } | undefined;
+  if (!withdrawing) {
+    const read = await readManifest(args.manifest as string, io);
+    if (!read.ok) {
+      if (read.kind === 'usage') return usage(read.message);
+      const errors = read.errors ?? [];
+      if (json) io.stdout(`${JSON.stringify({ v: 1, ok: false, valid: false, errors }, null, 2)}\n`);
+      io.stderr(`[fail] manifest not valid: ${errors.length} ${errors.length === 1 ? 'problem' : 'problems'}\n${errors.map((e) => `  - ${formatManifestError(e)}\n`).join('')}`);
+      return EXIT.failure;
+    }
+    manifestSource = { text: read.text };
+  }
+  const trusted = resolveTrustedPeer(ctx, machine, { reference: EXIT.reference, failure: EXIT.peer });
+  if ('exit' in trusted) return trusted.exit;
+  const { self, peer } = trusted;
+  const connection = connectionOf(ctx, peer);
+  if (!connection.ok) return connection.exit;
+
+  // The shell of an entry that names none: --shell, else the default of this peer (`machine peer connect <m> --shell`). Never guessed from the platform here.
+  let manifest: Manifest | undefined;
+  let shell: { value: Shell; source: 'flag' | 'peer-default' } | undefined;
+  if (manifestSource !== undefined) {
+    const chosen = resolveRunShell({ explicit: args.shell, peerDefault: connection.connection?.shell, platform: process.platform });
+    const parsed = parseManifest(manifestSource.text, chosen.shell);
+    if (!parsed.ok) {
+      if (json) io.stdout(`${JSON.stringify({ v: 1, ok: false, valid: false, errors: parsed.errors }, null, 2)}\n`);
+      io.stderr(`[fail] manifest not valid: ${parsed.errors.length} ${parsed.errors.length === 1 ? 'problem' : 'problems'}\n${parsed.errors.map((e) => `  - ${formatManifestError(e)}\n`).join('')}`);
+      return EXIT.failure;
+    }
+    manifest = parsed.manifest;
+    if (chosen.source === 'platform') {
+      if (manifest.entries.some((e) => e.shellFrom === 'default')) {
+        return usage(`some entries name no shell and ${machine} has no default shell on this machine: give --shell <cmd|ps|bash|sh> now, or set it once with \`machine peer connect ${machine} --shell <shell>\` (nothing was sent: the shell is part of the entry the owner signs, it is never guessed)`);
+      }
+    } else {
+      shell = { value: chosen.shell, source: chosen.source === 'explicit' ? 'flag' : 'peer-default' };
+      if (chosen.source === 'peer-default' && manifest.entries.some((e) => e.shellFrom === 'default')) {
+        io.stderr(`[info] shell ${chosen.shell}: the default of ${peer.name} (machine peer connect ${peer.name} --shell; --shell overrides it)\n`);
+      }
+    }
+  }
+  const wakeSettings = wakeSettingsFor(ctx, peer, connection.connection);
+  if (!wakeSettings.ok) return failWith('usage', wakeSettings.message, EXIT.peer);
+
+  const sinks = stderrSinks(ctx);
+  const connect = async (): Promise<{ ok: true; session: PeerSession } | { ok: false; message: string }> => {
+    try {
+      const target = await targetFor(ctx, peer, connection.connection, sinks.warn);
+      const { connected } = await connectWithWake(makeWakeEnv(ctx, trusted, { requestedBy: 'run', sinks, pinned: pinnedOf(connection.connection) }), target, wakeSettings.settings);
+      for (const failure of connected.failures) io.stderr(`[warn] ${failure}; connected through ${describeAddress(connected.address)}\n`);
+      return { ok: true, session: connected.session };
+    } catch (e) {
+      return { ok: false, message: `cannot reach ${peer.name}: ${printable((e as Error).message, 400)}. Nothing was sent; the set is unchanged. Check \`machine ping ${peer.name}\`, or give --address <host:port>` };
+    }
+  };
+  const call = async (input: { kind: 'request'; mode: 'submit' | 'status' } | { kind: 'withdraw'; setId: string }): Promise<AllowSetCall | { ok: false; reason: string; message: string }> => {
+    const opened = await connect();
+    if (!opened.ok) return { ok: false, reason: 'unreachable', message: opened.message };
+    try {
+      const common = { identity: self.identity, source: self.uuid, target: peer.peerId, peerName: peer.name, now: epochSeconds() };
+      if (input.kind === 'withdraw') return await allowSetOnPeer(opened.session, { ...common, kind: 'withdraw', setId: input.setId });
+      return await allowSetOnPeer(opened.session, { ...common, kind: 'request', mode: input.mode, ttl: flags.ttl, manifest: manifest as Manifest, ...(flags.why !== undefined ? { why: flags.why } : {}) });
+    } catch (e) {
+      return { ok: false, reason: 'failed', message: `the request to ${peer.name} failed (${printable((e as Error).message, 300)}): the set may or may not be stored, ask again with --status` };
+    } finally {
+      opened.session.close();
+    }
+  };
+  const failed = (r: { reason: string; message: string }): number => failWith(r.reason, `${peer.name}: ${r.message}`, r.reason === 'unreachable' || r.reason === 'no-answer' || r.reason === 'peer-too-old' || r.reason === 'unexpected-answer' || r.reason === 'failed' ? EXIT.peer : EXIT.failure);
+
+  const first = withdrawing ? await call({ kind: 'withdraw', setId: args.withdraw as string }) : await call({ kind: 'request', mode: args.batchStatus === true ? 'status' : 'submit' });
+  if (!first.ok) return failed(first);
+  if (manifest !== undefined && first.ack.digest !== allowSetDigest(manifest)) {
+    return failWith('unexpected-answer', `${peer.name} answered for another manifest than the one sent (its digest differs): it runs an incompatible version; run \`machine cli update\` on both machines`, EXIT.peer);
+  }
+  let ack = first.ack;
+  let code: number = EXIT.ok;
+  let outcome: string | undefined;
+  if (flags.waitSeconds !== undefined && !withdrawing) {
+    const nowMs = io.timing?.nowMs ?? ((): number => Date.now());
+    const sleep = io.timing?.sleep ?? ((ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)));
+    const started = nowMs();
+    let lastProgress = started;
+    for (;;) {
+      const timeUp = nowMs() - started >= flags.waitSeconds * 1000;
+      const end = waitEnd(ack, timeUp);
+      if (end !== undefined) {
+        code = end;
+        outcome = end === EXIT.ok ? 'granted' : end === BATCH_EXIT.partial ? 'partial' : end === BATCH_EXIT.withdrawn ? 'withdrawn' : end === BATCH_EXIT.expired ? 'expired' : 'waiting';
+        break;
+      }
+      if (nowMs() - lastProgress >= BATCH_PROGRESS_MS) {
+        lastProgress = nowMs();
+        const done = ack.entries.filter((e) => e.state === 'allowed').length;
+        io.stderr(`[info] still waiting for the owner of ${peer.name}: ${done} of ${ack.entries.length} allowed (set ${ack.setId ?? '-'}, ${Math.max(0, Math.round((flags.waitSeconds * 1000 - (nowMs() - started)) / 1000))} s of --wait left)\n`);
+      }
+      await sleep(BATCH_POLL_MS, io.timing?.signal);
+      const next = await call({ kind: 'request', mode: 'status' });
+      if (!next.ok) return failed(next);
+      ack = next.ack;
+    }
+  }
+  const rows = rowsOf(ack, manifest);
+  const step = nextStep(peer.name, ack, rows.find((r) => r.state === 'waiting')?.shell);
+  const setLine = ack.setId === undefined ? 'no set was stored: every command was already allowed' : `set ${ack.setId}   digest ${shortDigest(ack.digest)}   state ${ack.state}${ack.expiresAt !== undefined ? `   until ${stamp(ack.expiresAt)}` : ''}`;
+  if (json) {
+    io.stdout(
+      `${JSON.stringify(
+        {
+          v: 1,
+          ok: true,
+          machine: peer.name,
+          ...(shell === undefined ? {} : { shell }),
+          set: { ...(ack.setId === undefined ? {} : { id: ack.setId }), digest: ack.digest, digestShort: shortDigest(ack.digest), state: ack.state, created: ack.created, ...(ack.expiresAt === undefined ? {} : { expiresAt: ack.expiresAt }), name: ack.name },
+          entries: rows,
+          nextStep: step,
+          adminView: { available: false, note: ADMIN_VIEW_MISSING.replace('<machine>', peer.name) },
+          ...(outcome === undefined ? {} : { wait: { outcome, exitCode: code } }),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  } else {
+    io.stdout(formatHuman({ machine: peer.name, mode: withdrawing ? 'withdraw' : args.batchStatus === true ? 'status' : 'submit', ack, rows, setLine, step, manifestLabel: args.manifest }));
+    if (outcome !== undefined && code !== EXIT.ok) {
+      io.stderr(`[${outcome === 'partial' ? 'warn' : 'fail'}] ${waitMessage(outcome, peer.name, ack)}\n`);
+    }
+  }
+  if (outcome !== undefined && json && code !== EXIT.ok) {
+    io.stderr(`[${outcome === 'partial' ? 'warn' : 'fail'}] ${waitMessage(outcome, peer.name, ack)}\n`);
+  }
+  return code;
+}
+
+function waitMessage(outcome: string, machine: string, ack: AllowSetAck): string {
+  const done = ack.entries.filter((e) => e.state === 'allowed').length;
+  switch (outcome) {
+    case 'partial':
+      return `the wait is over and the set is only partly allowed: ${done} of ${ack.entries.length} commands are allowed on ${machine}, the others still wait for its owner (exit ${BATCH_EXIT.partial}); read the state again with \`machine batch-allow ${machine} --manifest <file|-> --status\``;
+    case 'withdrawn':
+      return `the set was withdrawn while waiting (exit ${BATCH_EXIT.withdrawn}): ask again by sending the manifest`;
+    case 'expired':
+      return `the set expired on ${machine} without a decision (exit ${BATCH_EXIT.expired}): send the manifest again, with a longer --ttl if the owner needs more time`;
+    default:
+      return `still waiting: no command is allowed on ${machine} yet, and the --wait is over (exit ${BATCH_EXIT.waiting}); the set stays on ${machine} until it expires: read it again with \`machine batch-allow ${machine} --manifest <file|-> --status\``;
+  }
+}
+
+function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw'; ack: AllowSetAck; rows: Row[]; setLine: string; step: string; manifestLabel: string | undefined }): string {
+  const { ack, machine } = i;
+  const head =
+    i.mode === 'withdraw'
+      ? `[ok] set answered by ${machine}: ${printable(ack.name, 60)}`
+      : i.mode === 'status'
+        ? `[ok] state of the set on ${machine}: ${printable(ack.name, 60)}`
+        : ack.setId === undefined
+          ? `[ok] nothing to ask: ${printable(ack.name, 60)} is already allowed on ${machine}`
+          : ack.created
+            ? `[ok] set sent to ${machine}: ${printable(ack.name, 60)}`
+            : `[ok] this set was already sent and still waits on ${machine} (same manifest: nothing new was stored, the notice recipients were not told again): ${printable(ack.name, 60)}`;
+  const lines = [head, `  ${i.setLine}`];
+  for (const r of i.rows) {
+    const what = r.text === undefined ? '' : `${r.id ?? ''} [${r.shell ?? '?'}] ${r.text}  `;
+    lines.push(`  ${r.index}. ${what}${r.state}${r.note === undefined ? '' : ` (${r.note})`}`);
+  }
+  lines.push(`next: ${i.step}`);
+  if (ack.setId !== undefined && ack.state !== 'withdrawn' && ack.state !== 'expired' && ack.state !== 'granted') {
+    lines.push(`read it again: machine batch-allow ${machine} --manifest ${i.manifestLabel ?? '<file|->'} --status    withdraw it: machine batch-allow ${machine} --withdraw ${ack.setId}`);
+  }
+  lines.push('a set grants nothing and runs nothing: only an admin-signed allow list adds an entry');
+  return `${lines.join('\n')}\n`;
 }
