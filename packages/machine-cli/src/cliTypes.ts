@@ -106,6 +106,12 @@ export interface Parsed {
   why?: string;
   /** `machine run --explain-pattern "<command>"`: offline, prints the typed template that would cover the command (allow-set-request.md, phase P1). */
   explainPattern?: string;
+  /** `machine batch-allow <machine> --manifest <file|->` (allow-set-request.md, phase 1). */
+  manifest?: string;
+  /** `machine batch-allow --status`, `--withdraw <set-id>`, `--ttl <duration>`: parsed so that they are refused as "not built yet", never as an unknown option. */
+  batchStatus?: true;
+  withdraw?: string;
+  ttl?: string;
   /** `admin allow --remove` / `policy allow --remove`: the number shown by `machine allowed` instead of the command. Text, validated by the command. */
   index?: string;
   out?: string;

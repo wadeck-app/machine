@@ -17,7 +17,7 @@ const CEILING_TEXT = `${INPUT_MAX_BYTES_CEILING / 1024} KiB`;
 const tooLarge = (what: string, bytes: string): StdinRead => ({ ok: false, kind: 'too-large', message: `${what} is ${bytes}, above the ${CEILING_TEXT} that \`machine run\` can send on stdin (the hard ceiling of the protocol): send less. Nothing was sent` });
 
 /** Reads at most one byte more than the ceiling: a stream of any size never fills the memory of this command. */
-async function readProcessStdin(): Promise<Buffer> {
+export async function readProcessStdin(): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of process.stdin) {

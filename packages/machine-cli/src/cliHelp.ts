@@ -478,7 +478,7 @@ export function helpRequest(positional: string[], helpFlag: boolean): HelpAnswer
 const GLOBAL_HELP_ONLY_SUBS: Record<string, string[]> = { admin: ['notify-to'] };
 
 /** The top-level commands of the global help that are not command groups (the groups are `GROUPS`). */
-export const TOP_LEVEL_COMMANDS: string[] = ['setup', 'init', 'status', 'list', 'resolve', 'allowed', 'run', 'run-defaults', 'hold-limits', 'ping', 'daemon', 'stop', 'join', 'requests', 'log', 'wake', 'wake-info'];
+export const TOP_LEVEL_COMMANDS: string[] = ['setup', 'init', 'status', 'list', 'resolve', 'allowed', 'run', 'batch-allow', 'run-defaults', 'hold-limits', 'ping', 'daemon', 'stop', 'join', 'requests', 'log', 'wake', 'wake-info'];
 
 /**
  * Every command id of the CLI, as the help prints it: a top-level command (`status`), a group alone (`admin`, which shows a read-only view) and each

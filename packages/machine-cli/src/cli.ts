@@ -13,6 +13,7 @@ import { readDaemonState } from './daemonPortFile.js';
 import { groupHelpText, helpRequest, LOCAL_ALIASES_REMOVED_MESSAGE, unknownSubcommandMessage } from './cliHelp.js';
 import { warnLocalAliasLeftover } from './localAliasLeftover.js';
 import { runWake, runWakeInfo } from './cliWake.js';
+import { runBatchAllow } from './batchAllow.js';
 import { runAuditCommand } from './cliAudit.js';
 import { runHoldLimits } from './cliHoldLimits.js';
 import { runDefaultsDocument, runDefaultsStatusLine, runDefaultsView, runRunDefaults } from './cliRunDefaults.js';
@@ -145,6 +146,17 @@ Commands:
                                      nothing varies (--json: {"v":1,"ok":false,"reason":"no-variable-token"}). The shell is never guessed silently: it is printed, with where
                                      it comes from (--shell, the default of the machine you name, or assumed). A command held or refused by \`run\` prints the same advice as one [hint]
                                      line on stderr (never with --json). The counter of a limited entry (--times) is per entry, not per value: --times 1 on a pattern is ONE call
+  batch-allow <machine> --manifest <file|-> --check [--shell cmd|ps|bash|sh] [--json]
+                                     OFFLINE (no connection, no daemon, no key, nothing sent, nothing written): validates the MANIFEST of the commands a tool needs and
+                                     prints a short summary (counts; per entry the shell, the lifetime hint, the stdin rule, and the typed form when a changing value
+                                     or a read-only command is found). A manifest is JSON, at most 64 KiB, 50 entries: {"v":1,"name":"task remote","entries":[{"id":"flow-status",
+                                     "text":"flow status","why":"list the flows","times":50}]}. A tool prints it (\`<tool> remote manifest\`) and pipes it: \`<tool> remote manifest |
+                                     machine batch-allow <machine> --manifest - --check\`. Strict: an unknown key, a duplicate key, a text above 512 characters or not printable
+                                     ASCII, a free-text type, times and for together are refused; every problem names the entry, the field, the cause and the fix. A manifest
+                                     grants nothing: only an admin-signed allow list adds entries. Entries without a shell use --shell, else the platform of this machine (printed).
+                                     Exit 0 valid, 1 invalid (--json: one document {"v":1,"valid":true,"summary":...} or {"v":1,"valid":false,"errors":[...]}), 2 usage.
+                                     NOT BUILT: sending the set to the machine. Without --check the command refuses (exit 2): the frames and the transport between machines
+                                     do not exist yet (spec allow-set-request.md phase 1), so --status, --withdraw, --ttl, --wait and --why are refused as not available yet
   run-defaults [--on-refusal wait|fail] [--wait <10s..60m>] [--reset] [--json]
                                      shows what \`machine run\` does when the target does not allow the command yet, with where each
                                      value comes from (flag, setting, built-in), and changes the machine setting
@@ -571,6 +583,10 @@ function parse(argv: string[]): Parsed {
     else if (a === '--peer') out.peer = valueOf('--peer');
     else if (a === '--why') out.why = valueOf('--why');
     else if (a === '--explain-pattern') out.explainPattern = valueOf('--explain-pattern');
+    else if (a === '--manifest') out.manifest = valueOf('--manifest');
+    else if (a === '--status') out.batchStatus = true;
+    else if (a === '--withdraw') out.withdraw = valueOf('--withdraw');
+    else if (a === '--ttl') out.ttl = valueOf('--ttl');
     else if (a === '--stdin') out.stdin = valueOf('--stdin');
     else if (a === '--stdin-format') out.stdinFormat = valueOf('--stdin-format');
     else if (a === '--stdin-max') out.stdinMax = valueOf('--stdin-max');
@@ -691,7 +707,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   const emit = (value: unknown, text: string): void => io.stdout(args.json ? `${JSON.stringify(value, null, 2)}\n` : text);
 
   // Commands that take no positional argument refuse one instead of silently ignoring a typo.
-  const maxPositional: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, log: 0, install: 1 }; // run-log
+  const maxPositional: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, log: 0, install: 1, 'batch-allow': 1 }; // run-log
   const allowed = maxPositional[command];
   if (allowed !== undefined && rest.length > allowed) {
     return fail(`unexpected argument "${rest[allowed]}" for \`machine ${command}\`: see \`machine --help\``, EXIT.usage);
@@ -735,7 +751,14 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   if (allowCommand && args.stdin !== undefined && (args.list || args.remove)) {
     return fail('--stdin declares the input of an entry you allow: it cannot be combined with --list or --remove', EXIT.usage);
   }
-  if (args.why !== undefined && command !== 'run') {
+  if (args.manifest !== undefined && command !== 'batch-allow') {
+    return fail('--manifest only applies to `machine batch-allow` (the JSON document of the commands a tool needs: `machine batch-allow <machine> --manifest manifest.json --check`)', EXIT.usage);
+  }
+  if ((args.batchStatus === true || args.withdraw !== undefined || args.ttl !== undefined) && command !== 'batch-allow') {
+    return fail('--status, --withdraw and --ttl only apply to `machine batch-allow` (and are not available yet: the transport between machines is not built)', EXIT.usage);
+  }
+  // `batch-allow` also names --why and --wait in the spec: they reach its own "not available yet" refusal instead of a message about `run`.
+  if (args.why !== undefined && command !== 'run' && command !== 'batch-allow') {
     return fail('--why only applies to `machine run` (the reason you give the owner of the target when your command is held: `machine run <machine> --why "rerun after the fix" -- <command>`)', EXIT.usage);
   }
   if (args.explainPattern !== undefined && command !== 'run') {
@@ -775,7 +798,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   if (logFlagProblem !== undefined) {
     return fail(logFlagProblem, EXIT.usage);
   }
-  if (args.wait !== undefined && command !== 'run' && command !== 'run-defaults') {
+  if (args.wait !== undefined && command !== 'run' && command !== 'run-defaults' && command !== 'batch-allow') {
     return fail('--wait only applies to `machine run` (`machine run <machine> --wait 10m -- <command>` keeps the request open on the target while its owner allows or denies it, 10 s to 60 min) and to `machine run-defaults --wait 10m` (the duration used when nothing is typed)', EXIT.usage);
   }
   if (args.onRefusal !== undefined && command !== 'run' && command !== 'run-defaults') {
@@ -878,6 +901,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   try {
     const configDir = resolveConfigDir(args.configDir, env);
     const ctx: CommandContext = { args, rest, io, configDir, env, fail: failPlain, emit };
+
+    // Offline and read-only: before the update notice and the leftover warnings, so that its stdout and stderr hold nothing else (a tool reads them in its tests).
+    if (command === 'batch-allow') return await runBatchAllow(ctx);
 
     // The result of a background update, once, on stderr. Not for `daemon` (it reads the state for its update-loop guard) nor `cli` (the updater and post-update).
     if (command !== 'daemon' && command !== 'cli') printUpdateNotice(configDir, io.cliMeta?.version ?? appVersion(), io.stderr);

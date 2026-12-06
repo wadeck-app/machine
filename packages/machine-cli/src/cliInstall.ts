@@ -79,7 +79,8 @@ export function installFlagProblem(command: string, rest: string[], args: Parsed
   }
   // `machine audit prune|migrate` also takes --yes and --dry-run (validated by the audit command itself).
   const auditCommand = command === 'audit';
-  const used: string[] = [...(args.yes && !auditCommand ? ['--yes'] : []), ...(args.dryRun && !auditCommand ? ['--dry-run'] : []), ...(args.check ? ['--check'] : []), ...(args.refresh ? ['--refresh'] : [])];
+  // `machine batch-allow --check` validates a manifest offline: its own command refuses what does not belong to it.
+  const used: string[] = [...(args.yes && !auditCommand ? ['--yes'] : []), ...(args.dryRun && !auditCommand ? ['--dry-run'] : []), ...(args.check && command !== 'batch-allow' ? ['--check'] : []), ...(args.refresh ? ['--refresh'] : [])];
   if (command !== 'install') {
     return used.length === 0 ? undefined : `${used.join(', ')} only apply to \`machine install <id>\` (see \`machine install --help\`)`;
   }

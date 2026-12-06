@@ -1,6 +1,6 @@
 # Allow-set request: one manifest, one held request, one signature (decisions 157 to 163)
 
-**Status:** v0.1, 2026-12-06. SPEC ONLY, nothing built. User request 2026-12-06: a tool (task, queue, flow wrappers, or a human) asks for the whole SET of commands it needs in one request, instead of one held request per call.
+**Status:** v0.2, 2026-12-06. PARTLY BUILT, no wire: `manifest.ts` in machine-core (`parseManifest`, `summarizeManifest`, strict, tests in `manifest.test.ts`) and `machine batch-allow <machine> --manifest <file|-> --check [--json]` (offline, exit 0/1/2; without `--check` it exits 2 "not available yet"). NOT built: the digest, `allowSet.ts`, the frames `allow-set-*`, any transport, `--status`, `--withdraw`, `--ttl`, `--wait`, `--why` (refused as not available yet), `machine requests` block, `machine admin allow-set`, the page. Deviations: `parseManifest(json, defaultShell)` resolves the shell at parse time (the CLI uses `--shell`, else the platform, and prints which); `--check` needs the machine argument but never resolves it. Original text: SPEC, user request 2026-12-06. User request 2026-12-06: a tool (task, queue, flow wrappers, or a human) asks for the whole SET of commands it needs in one request, instead of one held request per call.
 **Not a new right:** a manifest grants nothing and runs nothing. Only an admin-signed policy (hard rule 4) adds entries; hard rule 3 is untouched (the run of a command is still decided by an entry of the signed list). The set is information that pre-fills the Allow, like the caller's ask (decision 96, T-66).
 Read first: `threat-model.md` hard rules 3, 4, 8, 11; `hold-for-approval.md`; `typed-parameters.md`; `stdin-input.md`; `request-notices.md`.
 
@@ -175,7 +175,7 @@ Rows T-99 to T-104 (T-93 to T-98 are reserved by `typed-params-phase2.md`), deci
 
 | Phase | Content | Needs |
 |---|---|---|
-| 1 CLI only | `manifest.ts` (parse, build refusals, digest), `allowSet.ts` (state per entry, store, limits), frames `allow-set-request` / `-ack` / `-withdraw`, `batch-allow` (`--check`, `--status`, `--wait`), `machine requests` block, `machine admin allow-set` (local or remote admin), audit lines | nothing new on the page; works with a local admin or a remote admin by CLI |
+| 1 CLI only (BUILT: `manifest.ts` parse, refusals, summary, `batch-allow --check`; NOT built: the rest of this row) | `manifest.ts` (parse, build refusals, digest), `allowSet.ts` (state per entry, store, limits), frames `allow-set-request` / `-ack` / `-withdraw`, `batch-allow` (`--check`, `--status`, `--wait`), `machine requests` block, `machine admin allow-set` (local or remote admin), audit lines | nothing new on the page; works with a local admin or a remote admin by CLI |
 | 2 | `sets` in `requests-list`, notices and `allow-set-resolve`, Deny set from another machine | phase 1 |
 | 3 | Requests page card with per-entry checkboxes, browser signing (webcrypto copy of manifest and `nextPolicyBodyMany`), scenario for the dev server | phase 2; `npm run check:layout` before the page change |
 | 4 | Link from a held `run` to the pending set that holds its command; a tool-side `remote manifest` in task, queue, flow (their repos, their owners) | phase 1 |
