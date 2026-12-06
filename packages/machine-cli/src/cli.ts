@@ -15,6 +15,8 @@ import { runAuditCommand } from './cliAudit.js';
 import { runHoldLimits } from './cliHoldLimits.js';
 import { runDefaultsDocument, runDefaultsStatusLine, runDefaultsView, runRunDefaults } from './cliRunDefaults.js';
 import { RunDefaultsError } from './runDefaultsStore.js';
+import { getAppCoreConfigDir } from './appCoreRegistration.js';
+import { appCoreStatusView } from './appCoreStatus.js';
 import { noticeRecipientsStatus } from './noticeRecipientsStatus.js';
 import { runRequests } from './cliRequests.js';
 import { blockFlagProblem } from './blockFlags.js';
@@ -90,7 +92,7 @@ Commands:
                                      name is --name or the computer name, normalised to lowercase letters, digits and hyphens
                                      (a note says what was changed); it is the stable reference signed at enrollment, a
                                      friendlier label shared by every machine is \`machine admin alias set <label> <name>\` (on the admin machine)
-  status                            identity, whether the daemon runs, enrollment state, policy, revocation version and peers last seen
+  status                            identity, whether the daemon runs, enrollment state, policy, revocation version and peers last seen, and whether the admin page module is registered with app-core (last outcome, with the fix)
                                      behind on it, the machines revoked here (name, uuid, when), what was left out
   list                               this machine and its registered peers (and the revocation version each peer
                                      announced at its last handshake); with a relay also their last known
@@ -228,7 +230,7 @@ Commands:
                                      <config dir>/config.yml turns that off)
   cli rollback                       reinstall the version that preceded the last update, then refresh and restart as update
   cli self-check [--quiet]           check the install (release version, Node >= 24, writable config dir, updater and
-                                     app module; warns about an old platform package left installed); run by the updater before it
+                                     app module; warns when the module is not registered with app-core, and about an old platform package left installed); run by the updater before it
                                      accepts an update. Exit 1 when a check fails
   cli logs [--follow | -f]           the updater and daemon log of today (<config dir>/logs)
   cli post-update                    run by the updater after an update: refresh the startup job when it exists and restart
@@ -964,6 +966,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         const notices = noticeRecipientsStatus(configDir, { uuid: r.uuid, name: r.name }, Math.floor((io.now?.() ?? new Date()).getTime() / 1000));
         // The items installed on this machine by `machine install` (read-only, no sudo): one line, nothing when none is installed.
         const installedItems = await installedItemsForStatus(io, configDir);
+        // Whether the admin page module reached app-core: the last recorded outcome, read from a local file (app-core is not called). Never silent.
+        const appCore = appCoreStatusView({ configDir, version: r.version, appCoreConfigDir: getAppCoreConfigDir(env) });
         const lines = [
           `${r.name} (${r.uuid})`,
           `version: ${r.version}`,
@@ -981,10 +985,11 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           ...(r.problems ?? []).map((p) => `[warn] ${p}`),
           ...reachLines,
           ...(notices === undefined ? [] : [notices.line]),
+          appCore.warn ? `[warn] ${appCore.line}` : appCore.line,
           ...runLines.text,
           ...installedItems.lines,
         ];
-        emit({ ...r, daemon, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
+        emit({ ...r, daemon, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
         return EXIT.ok;
       }
       case 'list': {

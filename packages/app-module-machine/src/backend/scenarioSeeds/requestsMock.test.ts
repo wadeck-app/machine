@@ -20,8 +20,8 @@ describe('requests scenarios', () => {
   it('GET /requests: this machine with its own held and refused requests, remote and allow available', () => {
     const { routes } = make('requests-two-peers');
     const { body } = call(routes, 'GET /requests');
-    expect(body).toMatchObject({ machine: { name: 'midgard2' }, remote: { available: true }, allow: { available: true }, count: 2 });
-    expect(body.waiting.map((w: { command: string }) => w.command)).toEqual(['uname -a']);
+    expect(body).toMatchObject({ machine: { name: 'midgard2' }, remote: { available: true }, allow: { available: true }, count: 3 });
+    expect(body.waiting.map((w: { command: string }) => w.command)).toEqual(['uname -a', 'systemctl status nginx']);
   });
 
   it('POST /requests/remote lists the held requests of a peer, the countdown follows the clock, and Deny removes one', () => {

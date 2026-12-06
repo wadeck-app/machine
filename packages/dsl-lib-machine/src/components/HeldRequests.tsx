@@ -5,11 +5,13 @@ import type { CallerAsk } from '../lib/callerAsk.js';
 import { agoText } from '../lib/agoText.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { cardFlags, lifetimeMemory, readOnlyDefaultKind, startChoiceOf } from '../lib/quickAllow.js';
+import { entryTextOf, type AllowScope } from '../lib/genericAllow.js';
 import { noticeRecipientsText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import type { AllowStyle } from '../lib/allowStyle.js';
 import { AllowDialog } from './AllowDialog.js';
 import { BatchAllowBar, type BatchItem } from './BatchAllowBar.js';
 import { DenyForm, NO_REASON_TEXT } from './DenyForm.js';
+import { GenericScope } from './GenericScope.js';
 import { HeldAnswer } from './HeldAnswer.js';
 import { HeldDetails } from './HeldDetails.js';
 import { HeldStatusRow } from './HeldStatusRow.js';
@@ -109,6 +111,14 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
   // The lifetime the owner picked on a card (a card not touched starts from `startChoiceOf`), and the cards whose Details are open.
   const [choices, setChoices] = useState<Readonly<Record<string, LifetimeChoice>>>({});
   const [detailsOpen, setDetailsOpen] = useState<ReadonlySet<string>>(new Set());
+  // What each card allows: the generic template of a read-only request (the default, user rule 2026-12-05) or the exact command. A card without a proposal has no entry here.
+  const [scopes, setScopes] = useState<Readonly<Record<string, AllowScope>>>({});
+  const scopeOf = (r: HeldRequestRow): AllowScope => scopes[r.id] ?? 'generic';
+  // The row as the Allow signs it: the command is the entry text (the template, or the command asked).
+  const signedRow = (r: HeldRequestRow): HeldRequestRow & { typed?: boolean } => {
+    const command = entryTextOf(r, scopeOf(r));
+    return { ...r, command, ...(command !== r.command ? { typed: true } : {}) };
+  };
   const panelBase = useId();
   const [denying, setDenying] = useState<string | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
@@ -276,10 +286,11 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
                   <div id={`${panelBase}-${r.id}`}>
                     {detailsOpen.has(r.id) && <HeldDetails row={r} machine={target} words={wordsOf(choiceOf(r))} />}
                   </div>
+                  {left > 0 && denying !== r.id && rowCanAllow && <GenericScope row={r} scope={scopeOf(r)} onChange={(s) => setScopes((prev) => ({ ...prev, [r.id]: s }))} />}
                   {left > 0 && denying !== r.id && api.current !== null && (
                     <HeldAnswer
                       key={r.id}
-                      row={r}
+                      row={signedRow(r)}
                       machine={machineOf(r)}
                       canAllow={rowCanAllow}
                       inline={inline}
@@ -304,6 +315,7 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
         <BatchAllowBar
           key={batchItems.map((i) => i.row.id).join('|')}
           items={batchItems}
+          entryOf={(row) => entryTextOf(row, scopeOf(row))}
           api={api.current}
           onEvent={(item, event) => progress.handle(item.row, item.machine, item.machineRef, event)}
           onDone={(item, answer) => allowed(item.row, answer)}
@@ -314,6 +326,7 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
         <AllowDialog
           key={selected.id}
           defaultLifetime={readOnlyDefaultKind([selected])}
+          initialScope={scopeOf(selected)}
           row={{ ...selected, firstSeenText: selected.askedText, lastSeenText: selected.askedText }}
           machine={selected.machine ?? (allow as NonNullable<typeof allow>).machine}
           api={api.current}

@@ -1,10 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli } from './cli.js';
 import { readMachine } from './identity.js';
 import { appVersion } from './version.js';
+import { recordAppCoreStatus } from './appCoreStatus.js';
 
 let dir: string;
 beforeEach(() => {
@@ -322,5 +323,52 @@ describe('machine admin (review hardening)', () => {
     const forced = await runWith(async () => passphrase, ['admin', 'sign-policy', draft, '--out', out, '--force']);
     expect(forced.code).toBe(0);
     expect(JSON.parse(readFileSync(out, 'utf8'))).toHaveProperty('signature');
+  });
+});
+
+describe('machine status: app-core module registration (#198)', () => {
+  async function statusWith(appCoreDir: string, json = false): Promise<{ code: number; out: string; err: string }> {
+    let out = '';
+    let err = '';
+    const code = await runCli(['status', ...(json ? ['--json'] : []), '--config-dir', dir], { stdout: (t) => (out += t), stderr: (t) => (err += t) }, { ...process.env, APP_CORE_CONFIG_DIR: appCoreDir });
+    return { code, out, err };
+  }
+
+  it('app-core not installed: a [warn] line names the folder and the fix', async () => {
+    await run('init', '--name', 'desktop');
+    const missing = join(dir, 'no-app-core');
+    const r = await statusWith(missing);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/\[warn\] app-core module: app-core is not installed/);
+    expect(r.out).toContain(missing);
+    expect(r.out).toContain('machine cli register');
+  });
+
+  it('never attempted: a [warn] line with the command', async () => {
+    await run('init', '--name', 'desktop');
+    const appCore = join(dir, 'app-core');
+    mkdirSync(appCore);
+    const r = await statusWith(appCore);
+    expect(r.out).toMatch(/\[warn\] app-core module: registration never attempted/);
+  });
+
+  it('failed: the recorded cause and the fix, and the document carries the state', async () => {
+    await run('init', '--name', 'desktop');
+    const appCore = join(dir, 'app-core');
+    mkdirSync(appCore);
+    recordAppCoreStatus(dir, { outcome: 'failed', stamp: appVersion(), detail: 'app-core refused the module', at: 1_700_000_000_000 });
+    expect((await statusWith(appCore)).out).toMatch(/\[warn\] app-core module: registration failed .*app-core refused the module.*machine cli register/);
+    const doc = JSON.parse((await statusWith(appCore, true)).out) as { appCoreModule: { state: string; detail: string } };
+    expect(doc.appCoreModule).toMatchObject({ state: 'failed', detail: 'app-core refused the module' });
+  });
+
+  it('registered with this version: one line, no warning', async () => {
+    await run('init', '--name', 'desktop');
+    const appCore = join(dir, 'app-core');
+    mkdirSync(appCore);
+    recordAppCoreStatus(dir, { outcome: 'ok', stamp: appVersion(), at: 1_700_000_000_000 });
+    const r = await statusWith(appCore);
+    expect(r.out).toMatch(/^app-core module: registered, v/m);
+    expect(r.out).not.toMatch(/\[warn\] app-core module/);
   });
 });

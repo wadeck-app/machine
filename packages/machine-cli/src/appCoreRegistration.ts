@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+import { recordAppCoreStatus, type AppCoreOutcome } from './appCoreStatus.js';
 import { describeRegistration, describeRegistrationFailure, registerModule } from '@wadeck-app/app-core-sdk/register';
 
 /*
@@ -218,6 +219,19 @@ export async function registerOnStart(options: RegisterOnStartOptions): Promise<
   const { packageRoot, log, env = process.env } = options;
   const appCoreConfigDir = options.appCoreConfigDir ?? getAppCoreConfigDir(env);
 
+  // The outcome is kept for `machine status` and `machine cli self-check`. Not for a machine without app-core (status looks at the folder itself), and not
+  // when this call has no config dir or stamp to record it with. A record that cannot be written is a log line: the registration itself is not undone.
+  const record = (outcome: AppCoreOutcome, detail: string | undefined, onlyIfDirExists = false): void => {
+    const { machineConfigDir, moduleStamp } = options;
+    if (machineConfigDir === undefined || moduleStamp === undefined) return;
+    if (onlyIfDirExists && !fs.existsSync(machineConfigDir)) return;
+    try {
+      recordAppCoreStatus(machineConfigDir, { outcome, stamp: moduleStamp, ...(detail === undefined ? {} : { detail }), at: Date.now() });
+    } catch (e) {
+      log(`app-core: the outcome could not be recorded in ${path.join(machineConfigDir, 'app-core-registration.json')} (${errorMessage(e)}): machine status will not show it. Check the permissions of ${machineConfigDir}`);
+    }
+  };
+
   try {
     // A config dir under the temp folder is a probe or a test: app-core would remember a path that will disappear. APP_CORE_CONFIG_DIR is explicit isolation.
     if (
@@ -227,11 +241,14 @@ export async function registerOnStart(options: RegisterOnStartOptions): Promise<
       isUnderTempDir(options.machineConfigDir, options.tmpdir ?? os.tmpdir())
     ) {
       log(`${APP_CORE_SKIP_PREFIX} the configuration folder ${options.machineConfigDir} is under the temporary folder, so the module would be registered from a path that will disappear (a probe or a test). Set APP_CORE_CONFIG_DIR to an isolated app-core folder to register there, or run machine cli register --force-register`);
+      record('skipped', 'the configuration folder is under the temporary folder (a probe or a test)', true);
       return;
     }
     const found = findAppModule(packageRoot);
     if (found === undefined) {
-      log(`app-core: no app-module found, not registering. Looked for ${appModuleManifestCandidates(packageRoot).join(' and ')}. A published install should ship one: reinstall machine. In a source checkout, build it with: BUNDLE_VERSION=<version> npm run bundle --workspace=packages/app-module-machine`);
+      const line = `app-core: no app-module found, not registering. Looked for ${appModuleManifestCandidates(packageRoot).join(' and ')}. A published install should ship one: reinstall machine. In a source checkout, build it with: BUNDLE_VERSION=<version> npm run bundle --workspace=packages/app-module-machine`;
+      log(line);
+      record('failed', line);
       return;
     }
     // Before anything is copied: a machine that never installed app-core gets no folder, no network call.
@@ -253,7 +270,11 @@ export async function registerOnStart(options: RegisterOnStartOptions): Promise<
 
     // The SDK reads the config dir from the environment, as app-core itself does.
     const outcome = await registerModule({ id: APP_CORE_MODULE_ID, manifestPath, env: { ...env, APP_CORE_CONFIG_DIR: appCoreConfigDir } });
-    log(describeRegistration(outcome, APP_CORE_MODULE_ID));
+    const text = describeRegistration(outcome, APP_CORE_MODULE_ID);
+    log(text);
+    // registered, or deferred (app-core reads the pickup file at its next start): done. Anything else needs the person.
+    if (outcome.status === 'registered' || outcome.status === 'deferred') record('ok', undefined);
+    else record('failed', text);
 
     // Older copies go only once app-core holds the new path (accepted now, or left as the file it reads at its
     // next start). A refusal or an unconfirmed answer means it may still remember the old one, which must keep working.
@@ -261,6 +282,8 @@ export async function registerOnStart(options: RegisterOnStartOptions): Promise<
       pruneStagedModules(copy.machineConfigDir, copy.stamp);
     }
   } catch (err) {
-    log(describeRegistrationFailure(err));
+    const text = describeRegistrationFailure(err);
+    log(text);
+    record('failed', text);
   }
 }

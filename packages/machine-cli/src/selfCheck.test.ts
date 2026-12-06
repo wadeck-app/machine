@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { recordAppCoreStatus } from './appCoreStatus.js';
 import { runSelfCheck, type SelfCheckDeps } from './selfCheck.js';
 
 // `machine cli self-check`: run by node from the NEW install, by the updater, before the update is accepted.
@@ -31,12 +32,17 @@ function packageRoot(): string {
 
 function deps(over: Partial<SelfCheckDeps> = {}): SelfCheckDeps {
   const configDir = tmp();
+  // A sane install: app-core is there and the module was registered with this version (the app-core checks have their own describe below).
+  const appCoreConfigDir = join(tmp(), 'app-core');
+  mkdirSync(appCoreConfigDir);
+  recordAppCoreStatus(configDir, { outcome: 'ok', stamp: VERSION, at: 1 });
   return {
     packageRoot: packageRoot(),
     version: VERSION,
     configDir,
     nodeVersion: 'v24.1.0',
     daemonVersion: async () => undefined,
+    appCoreConfigDir,
     ...over,
   };
 }
@@ -100,7 +106,8 @@ describe('machine cli self-check', () => {
     const d = deps();
     await runSelfCheck(d);
     const { readdirSync } = await import('node:fs');
-    expect(readdirSync(d.configDir)).toEqual([]);
+    // Only the record the test setup wrote: the self-check itself writes nothing.
+    expect(readdirSync(d.configDir)).toEqual(['app-core-registration.json']);
     chmodSync(d.configDir, 0o700);
   });
 
@@ -163,5 +170,48 @@ describe('machine cli self-check', () => {
     );
     expect(r.ok).toBe(true);
     expect(names(r).join('\n')).toMatch(/daemon.*refused/);
+  });
+});
+
+describe('machine cli self-check: app-core module (#198)', () => {
+  const check = (r: Awaited<ReturnType<typeof runSelfCheck>>) => r.checks.find((c) => c.name === 'app-core-module');
+
+  it('app-core not installed: a warning (never a failure, an update must not roll back for it) with the fix', async () => {
+    const r = await runSelfCheck(deps({ appCoreConfigDir: join(tmp(), 'no-app-core') }));
+    expect(r.ok).toBe(true);
+    expect(check(r)).toMatchObject({ ok: true, warn: true });
+    expect(check(r)?.detail).toMatch(/app-core is not installed.*machine cli register/);
+  });
+
+  it('installed but never registered: a warning with the command', async () => {
+    const appCoreConfigDir = join(tmp(), 'app-core');
+    mkdirSync(appCoreConfigDir);
+    const d = deps({ appCoreConfigDir });
+    rmSync(join(d.configDir, 'app-core-registration.json'));
+    const r = await runSelfCheck(d);
+    expect(r.ok).toBe(true);
+    expect(check(r)).toMatchObject({ warn: true });
+    expect(check(r)?.detail).toMatch(/never attempted.*machine cli register/);
+  });
+
+  it('failed: a warning with the recorded cause', async () => {
+    const appCoreConfigDir = join(tmp(), 'app-core');
+    mkdirSync(appCoreConfigDir);
+    const d = deps({ appCoreConfigDir });
+    recordAppCoreStatus(d.configDir, { outcome: 'failed', stamp: VERSION, detail: 'app-core refused the module', at: 1 });
+    const r = await runSelfCheck(d);
+    expect(r.ok).toBe(true);
+    expect(check(r)).toMatchObject({ warn: true });
+    expect(check(r)?.detail).toContain('app-core refused the module');
+  });
+
+  it('registered: a plain ok check, even when the stamp is the previous version (post-update restarts the daemon, which registers again)', async () => {
+    const appCoreConfigDir = join(tmp(), 'app-core');
+    mkdirSync(appCoreConfigDir);
+    const d = deps({ appCoreConfigDir });
+    recordAppCoreStatus(d.configDir, { outcome: 'ok', stamp: '2026.01.01-001-aaaaaaaa', at: 1 });
+    const c = check(await runSelfCheck(d));
+    expect(c?.ok).toBe(true);
+    expect(c?.warn).toBeUndefined();
   });
 });

@@ -4,6 +4,8 @@ import { isReleaseVersion } from '@wadeck-app/shared-cli/ReleaseVersion';
 import { UPDATER_BUNDLE_NAME } from './updateScheduling.js';
 import { SUPPORTED_PLATFORMS } from './platforms.js';
 import { legacyPlatformPackageName } from './legacyLauncher.js';
+import { getAppCoreConfigDir } from './appCoreRegistration.js';
+import { appCoreStatusView } from './appCoreStatus.js';
 
 // `machine cli self-check` (packaging.md 3.4). Run by node from the NEW install, by the updater, before the update is accepted:
 // a failure makes shared-updater restore the previous version. No identity access and no passphrase: it must run unattended.
@@ -19,6 +21,8 @@ export interface SelfCheckDeps {
   stat?: (path: string) => unknown;
   /** Version the running daemon reports, undefined when none runs; may throw. */
   daemonVersion: () => Promise<string | undefined>;
+  /** app-core's config dir (default: where app-core itself looks). Only its existence is looked at. */
+  appCoreConfigDir?: string;
 }
 
 export interface SelfCheckResult {
@@ -64,6 +68,12 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<SelfCheckResult
   const appModule = join(deps.packageRoot, 'app-module', 'manifest.json');
   if (existsSync(appModule)) add('app-module', true);
   else add('app-module', false, `${appModule} does not exist: the admin page module would never be registered with app-core. Reinstall with \`npm install -g @wadeck-app/machine-cli@latest\``);
+
+  // Whether the admin page module reached app-core: a warning, never a failure (an update must not roll back because app-core is absent). A stale stamp is
+  // not reported here: this runs from the NEW install before post-update restarts the daemon, which registers again.
+  const appCore = appCoreStatusView({ configDir: deps.configDir, version: deps.version, appCoreConfigDir: deps.appCoreConfigDir ?? getAppCoreConfigDir() });
+  const appCoreProblem = appCore.warn && !(appCore.state === 'ok' && appCore.stale);
+  add('app-core-module', true, appCoreProblem ? appCore.line.replace(/^app-core module: /, '') : undefined, appCoreProblem);
 
   // The unsigned Go launcher of the releases before decision 126 is no longer used. Its platform package installed on its own (a top-level copy of an older
   // global install) is not removed by an update of the main package: a warning with the command, never a failure, nothing deleted here.

@@ -13,6 +13,7 @@ import {
   isUnderTempDir,
   stageAppModule,
 } from './appCoreRegistration.js';
+import { appCoreStatusFile, readAppCoreStatus } from './appCoreStatus.js';
 
 // Temp dirs only: nothing here touches the real app-core config dir.
 
@@ -400,5 +401,69 @@ describe('registerOnStart under the temporary folder', () => {
     const { tmpdir: _t, ...rest } = s.options;
     await registerOnStart(rest);
     expect(s.logs).toEqual([SKIP(s.machineConfigDir)]);
+  });
+});
+
+describe('registerOnStart records its outcome (app-core-registration.json, read by status and self-check)', () => {
+  it('registered by a running app-core: ok with the stamp', async () => {
+    const appCore = await fakeAppCore(200, { ok: true });
+    const s = await setup(appCore.port);
+    await registerOnStart(s.options);
+    expect(readAppCoreStatus(s.machineConfigDir)).toMatchObject({ outcome: 'ok', stamp: '2026.11.14-001' });
+  });
+
+  it('deferred (app-core not running, pickup file written): ok, app-core reads it at its next start', async () => {
+    const s = await setup();
+    await registerOnStart(s.options);
+    expect(readAppCoreStatus(s.machineConfigDir)).toMatchObject({ outcome: 'ok', stamp: '2026.11.14-001' });
+  });
+
+  it('refused by app-core: failed with the cause the log line gave', async () => {
+    const appCore = await fakeAppCore(400, { error: 'manifest has no version', retained: true });
+    const s = await setup(appCore.port);
+    await registerOnStart(s.options);
+    const r = readAppCoreStatus(s.machineConfigDir);
+    expect(r?.outcome).toBe('failed');
+    expect(r?.detail).toContain('manifest has no version');
+  });
+
+  it('an exception (bad stamp): failed with the cause', async () => {
+    const s = await setup();
+    await registerOnStart({ ...s.options, moduleStamp: '../evil' });
+    const r = readAppCoreStatus(s.machineConfigDir);
+    expect(r?.outcome).toBe('failed');
+    expect(r?.detail).toContain('not a usable version stamp');
+  });
+
+  it('no app-module found: failed, with where it looked', async () => {
+    const s = await setup();
+    fs.rmSync(path.join(s.packageRoot, 'app-module'), { recursive: true });
+    await registerOnStart(s.options);
+    const r = readAppCoreStatus(s.machineConfigDir);
+    expect(r?.outcome).toBe('failed');
+    expect(r?.detail).toContain('no app-module found');
+  });
+
+  it('app-core not installed: nothing is written (no folder for a machine without app-core; status checks the folder itself)', async () => {
+    const s = await setup();
+    fs.rmSync(s.appCoreConfigDir, { recursive: true });
+    await registerOnStart(s.options);
+    expect(fs.existsSync(s.machineConfigDir)).toBe(false);
+  });
+
+  it('skipped under the temporary folder: recorded as skipped when the config dir exists', async () => {
+    const s = await setup();
+    fs.mkdirSync(s.machineConfigDir, { recursive: true });
+    await registerOnStart({ ...s.options, tmpdir: root });
+    expect(readAppCoreStatus(s.machineConfigDir)).toMatchObject({ outcome: 'skipped', stamp: '2026.11.14-001' });
+  });
+
+  it('a record that cannot be written is a log line, never a rejection', async () => {
+    const s = await setup();
+    fs.mkdirSync(s.machineConfigDir, { recursive: true });
+    // A directory where the file must go: the atomic rename fails.
+    fs.mkdirSync(appCoreStatusFile(s.machineConfigDir));
+    await expect(registerOnStart(s.options)).resolves.toBeUndefined();
+    expect(s.logs.some((l) => l.includes('app-core-registration.json') && l.includes('could not be recorded'))).toBe(true);
   });
 });

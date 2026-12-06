@@ -16,7 +16,7 @@ import { useAdminKey } from './useAdminKey.js';
 // expands the compact passphrase form of the card (Enter signs), or opens the dialog in dialog style.
 
 export interface HeldAnswerProps {
-  row: { id: string; shell: string; command: string; nextCommand: string; renewal?: WaitingRenewal; ask?: CallerAsk; peer?: string };
+  row: { id: string; shell: string; command: string; typed?: boolean; nextCommand: string; renewal?: WaitingRenewal; ask?: CallerAsk; peer?: string };
   machine: { uuid: string; name: string };
   canAllow: boolean;
   /** `inline`: the form of a locked key opens in the card. Else the confirmation dialog (`onOpenDialog`) opens, and the select shows only while the key is unlocked. */

@@ -20,7 +20,7 @@ type Phase =
   | { kind: 'failed'; message: string; auditNote?: AuditNote };
 
 export interface InlineAllowProps {
-  row: { shell: string; command: string; peer?: string; renewal?: WaitingRenewal; ask?: CallerAsk; inputDecl?: InputDeclaration };
+  row: { shell: string; command: string; typed?: boolean; peer?: string; renewal?: WaitingRenewal; ask?: CallerAsk; inputDecl?: InputDeclaration };
   machine: { uuid: string; name: string };
   /** The lifetime decided on the card (its select): this component never asks for one. A valid choice (the card checked it). */
   choice: LifetimeChoice;
@@ -60,7 +60,7 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
     setPhase((p) => (p.kind === 'ready' ? p : { kind: 'signing' }));
     let signed = false;
     const now = Math.floor(Date.now() / 1000);
-    signAndSubmitAllow(api, context, { shell: row.shell, command: row.command, lifetime: lifetime.flags, ...(renewal !== undefined ? { renewal } : {}), ...(row.inputDecl !== undefined ? { input: row.inputDecl } : {}) }, passphrase, now, () => {
+    signAndSubmitAllow(api, context, { shell: row.shell, command: row.command, ...(row.typed === true ? { typed: true } : {}), lifetime: lifetime.flags, ...(renewal !== undefined ? { renewal } : {}), ...(row.inputDecl !== undefined ? { input: row.inputDecl } : {}) }, passphrase, now, () => {
       signed = true;
       // The policy is signed and the key locked: the card takes over and the form goes.
       const words = lifetimeWords(lifetime.limits(now), now);
@@ -98,7 +98,7 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
     (async () => {
       try {
         const context = await loadContext(api, machine.uuid);
-        const prepared = await prepareAllow(context, { shell: row.shell, command: row.command, ...(renewal !== undefined ? { renewal } : {}), ...(row.inputDecl !== undefined ? { input: row.inputDecl } : {}) }, Math.floor(Date.now() / 1000));
+        const prepared = await prepareAllow(context, { shell: row.shell, command: row.command, ...(row.typed === true ? { typed: true } : {}), ...(renewal !== undefined ? { renewal } : {}), ...(row.inputDecl !== undefined ? { input: row.inputDecl } : {}) }, Math.floor(Date.now() / 1000));
         if (!mounted.current) {
           return;
         }
@@ -130,7 +130,7 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
       mounted.current = false;
     };
     // `sign` and `autoSign` are those of the click: the check of the policy must not restart when the parent re-renders.
-  }, [api, machine.uuid, machine.name, row.shell, row.command, row.renewal, row.peer]);
+  }, [api, machine.uuid, machine.name, row.shell, row.command, row.typed, row.renewal, row.peer]);
 
   if (phase.kind === 'loading') {
     return <Notice variant="default" label="Checking the current policy..." />;

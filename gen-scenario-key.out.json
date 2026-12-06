@@ -1,0 +1,15 @@
+{
+  "v": 2,
+  "publicKey": "vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
+  "hint": "scenario key, trusted by nothing: its passphrase is in the scenario hint",
+  "kdf": {
+    "name": "pbkdf2-sha256",
+    "iterations": 600000,
+    "salt": "vEV-I7tK_KiwXA6L4NfW5g"
+  },
+  "cipher": {
+    "name": "aes-256-gcm",
+    "iv": "9-75z1VOldY7yvGI"
+  },
+  "ciphertext": "cj7QJI87rDl6p2NJTPk_rbhNw9NqQ61QD8FntyQAvwxSIXxbxyb0QB0W3QYr9DP_3MYOgPMv0jcXIJkg-J588Q"
+}

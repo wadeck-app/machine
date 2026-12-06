@@ -19,6 +19,8 @@ export interface BatchItem<R> {
 
 export interface BatchAllowBarProps<R> {
   items: Array<BatchItem<R>>;
+  /** The entry text each request is signed as (its generic template, or its command). Absent: the command of the request. */
+  entryOf?: (row: BatchItem<R>['row']) => string;
   api: AllowApi;
   /** The progress of ONE request, as for a single Allow. */
   onEvent: (item: BatchItem<R>, event: AllowDialogEvent) => void;
@@ -46,7 +48,7 @@ type Phase =
 /** The bar sticks to the bottom of the list while the requests above it are read. */
 const BAR = 'sticky bottom-0 z-10 flex flex-col gap-2 rounded-lg border border-primary bg-surface px-3 py-2 text-content shadow-lg';
 
-export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: BatchAllowBarProps<R>) {
+export function BatchAllowBar<R>({ items, entryOf, api, onEvent, onDone, onClear }: BatchAllowBarProps<R>) {
   const [phase, setPhase] = useState<Phase>({ kind: 'collapsed' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +62,7 @@ export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: Batch
     };
   }, []);
 
-  const groups = groupSelection(items.map((i) => ({ id: i.row.id, machine: i.machine, shell: i.row.shell, command: i.row.command, ...(i.row.inputDecl !== undefined ? { input: i.row.inputDecl } : {}), ...(i.row.renewal !== undefined ? { renewal: { entry: i.row.renewal.entry, typed: i.row.renewal.typed, own: i.row.renewal.own, ...(i.row.renewal.own && i.row.peer !== undefined ? { peer: i.row.peer } : {}) } } : {}) })));
+  const groups = groupSelection(items.map((i) => ({ id: i.row.id, machine: i.machine, shell: i.row.shell, command: entryOf?.(i.row) ?? i.row.command, ...(entryOf !== undefined && entryOf(i.row) !== i.row.command ? { typed: true } : {}), ...(i.row.inputDecl !== undefined ? { input: i.row.inputDecl } : {}), ...(i.row.renewal !== undefined ? { renewal: { entry: i.row.renewal.entry, typed: i.row.renewal.typed, own: i.row.renewal.own, ...(i.row.renewal.own && i.row.peer !== undefined ? { peer: i.row.peer } : {}) } } : {}) })));
   const entriesOf = (contexts: AllowContext[]) => groups.map((g, i) => ({ context: contexts[i] as AllowContext, entries: g.entries }));
 
   const open = async () => {
@@ -124,7 +126,7 @@ export function BatchAllowBar<R>({ items, api, onEvent, onDone, onClear }: Batch
             error={error}
             errorNote={error === null ? null : auditNote}
             cancelLabel="Cancel"
-            consequence={(words) => `Every trusted peer may then run ${items.length === 1 ? 'exactly this command' : 'exactly these commands'} on ${groups.map((g) => g.machine.name).join(', ')} ${untilPhrase(words)}.`}
+            consequence={(words) => `Every trusted peer may then run ${items.some((i) => (entryOf?.(i.row) ?? i.row.command) !== i.row.command) ? 'these commands and every variant of the generic ones' : items.length === 1 ? 'exactly this command' : 'exactly these commands'} on ${groups.map((g) => g.machine.name).join(', ')} ${untilPhrase(words)}.`}
             onCancel={() => setPhase({ kind: 'collapsed' })}
             onSubmit={(lifetime, take) => {
               // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.

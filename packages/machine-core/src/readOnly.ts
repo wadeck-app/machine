@@ -201,6 +201,7 @@ export const READ_ONLY_COMMANDS: readonly ReadOnlyRule[] = [
     leads: IP_OBJECTS.flatMap((object) => [[object], [object, 'show']]),
     flags: NET_FLAGS,
   },
+  { name: 'command', shells: POSIX, note: 'prints where a command is found, runs nothing (only -v and -V, one name)', leads: BARE, flags: { '-v': 'none', '-V': 'none' }, need: ['-v', '-V'], rest: { kind: 'word', min: 1, max: 1 } },
   { name: 'node', shells: POSIX, note: 'prints its version, runs nothing', leads: BARE, flags: { '--version': 'none', '-v': 'none' }, need: ['--version', '-v'] },
   { name: 'npm', shells: POSIX, note: 'prints its version, runs nothing', leads: BARE, flags: { '--version': 'none', '-v': 'none' }, need: ['--version', '-v'] },
   {

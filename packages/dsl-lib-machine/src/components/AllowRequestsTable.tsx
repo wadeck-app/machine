@@ -74,12 +74,12 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
   const canAllow = allow?.available === true;
   const rowCanAllow = (r: PendingRequestRow): boolean => r.canAllow ?? canAllow;
 
-  const done = (row: PendingRequestRow, answer: AllowResult) => {
+  const done = (row: PendingRequestRow, answer: AllowResult, entry: string) => {
     setAllowed(prev => new Set(prev).add(rowKey(row)));
     setSelected(null);
     // Which path the policy took, in the words of the CLI: delivered directly or installed here (success colour), or the relay inbox with the cause (warning colour).
     const path = deliveryNotice(answer);
-    setResult({ tone: path.tone, machine: answer.target.name, text: `Allowed ${row.shell} ${JSON.stringify(row.command)}: policy version ${answer.version}. ${path.text}. \`machine allowed ${answer.target.name}\` lists it.${noticeRecipientsText(answer)}` });
+    setResult({ tone: path.tone, machine: answer.target.name, text: `Allowed ${row.shell} ${JSON.stringify(entry)}: policy version ${answer.version}. ${path.text}. \`machine allowed ${answer.target.name}\` lists it.${noticeRecipientsText(answer)}` });
     // The page's own data catches up (the allowed command leaves the pending list); a failure is reported by the page's notifier.
     void onRefresh?.('requests');
   };
@@ -167,7 +167,7 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
       )}
       {visible.length === 0 ? <Notice variant="default" label={emptyMessage} /> : <DataTable<PendingRow> rows={visible.map((r) => ({ ...r, rowId: rowKey(r) }))} columns={columns} rowKey="rowId" />}
       {selected !== null && allow !== undefined && (
-        <AllowDialog key={rowKey(selected)} row={selected} machine={allow.machine} api={api.current} onClose={() => setSelected(null)} onAlreadyAllowed={() => alreadyAllowed(selected)} onDone={answer => done(selected, answer)} />
+        <AllowDialog key={rowKey(selected)} row={selected} machine={allow.machine} api={api.current} onClose={() => setSelected(null)} onAlreadyAllowed={() => alreadyAllowed(selected)} onDone={(answer, entry) => done(selected, answer, entry)} />
       )}
     </div>
   );
