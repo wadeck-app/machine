@@ -28,6 +28,8 @@ export interface FakeInstallOptions {
   journal?: string;
   /** `sudo systemctl <verb> ...` for these verbs fails with exit 1 and this message. */
   systemctlFails?: Record<string, string>;
+  /** The stop of the timer answers 0 but the timer keeps running (a stop that did not take). */
+  disableLeavesRunning?: boolean;
 }
 
 export interface FakeInstall {
@@ -125,7 +127,7 @@ export function fakeInstall(o: FakeInstallOptions = {}): FakeInstall {
       }
       if (action === 'disable' && more.includes('--now')) {
         timer.enabled = false;
-        timer.running = false;
+        timer.running = o.disableLeavesRunning === true;
       }
       return ok();
     }

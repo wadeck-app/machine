@@ -17,6 +17,8 @@ export interface HeldSeed {
   /** Seconds the hold lasts from the start of the scenario. */
   ttlSeconds: number;
   askedSecondsAgo: number;
+  /** The stdin the caller declared for the request (same shape as the wire `inputDecl`): the cards, the dialog and the bars say the Allow accepts it. */
+  inputDecl?: { format: 'text' | 'json'; maxBytes: number; chars: string[] };
 }
 
 export interface PendingSeed {
@@ -47,6 +49,8 @@ export interface RequestsState {
   gone: string[];
   /** What other machines reported (the notices of the page, same shape as the backend sends); none by default. */
   notices?: NoticeSeed[];
+  /** The audit-log rows of this machine (newest first), `agoSeconds` before the start of the scenario; none by default. */
+  history?: Array<{ agoSeconds: number; peerText: string; kind: string; text: string }>;
 }
 
 /** A notice as the backend sends it (`NoticeData` of dsl-lib-machine). */
@@ -90,6 +94,7 @@ function rowsOf(seed: RequestsMachineSeed, machine: { uuid: string; name: string
       countText: 'waiting now',
       nextCommand: `machine admin allow ${machine.name} --shell ${h.shell} -- ${h.command}`,
       nextWhere: 'Run it on the admin machine (the one that holds the admin key): it allows the command for every peer.',
+      ...(h.inputDecl !== undefined ? { inputDecl: h.inputDecl } : {}),
     }))
     .sort((a, b) => a.secondsLeft - b.secondsLeft);
   const pending = seed.pending.map((g) => ({
@@ -125,8 +130,11 @@ export function listRequests(state: RequestsState, nowMs: number): RequestsStep<
       notices: state.notices ?? [],
       expired: [],
       noticesError: '',
-      history: [],
-      historyTotal: 0,
+      history: (state.history ?? []).map((h) => {
+        const at = Math.floor(state.startedAtMs / 1000) - h.agoSeconds;
+        return { at, whenText: AGO(Math.floor(nowMs / 1000) - at), peerText: h.peerText, kind: h.kind, text: h.text, unverified: false };
+      }),
+      historyTotal: state.history?.length ?? 0,
       logPresent: true,
       chainOk: true,
       chainText: '',

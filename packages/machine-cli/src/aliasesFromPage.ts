@@ -119,7 +119,7 @@ export type AliasesApplyAnswer =
 
 const FIELDS = ['signed', 'documents'];
 const BAD_PAYLOAD = 'expected exactly {"signed": <signed aliases list>, "documents": [<signed inbox document>...]}, nothing else: reload the page and change the aliases again';
-// A generous bound: one document per trusted machine, each at most 16 KiB (the relay limit).
+// A generous bound: one document per trusted machine, each at most 64 KiB (the relay limit).
 const MAX_DOCUMENTS = 256;
 
 const sameEntry = (a: AliasEntry, b: AliasEntry): boolean => a.alias === b.alias && a.uuid === b.uuid;

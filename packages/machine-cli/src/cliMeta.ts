@@ -1,5 +1,5 @@
 import type { Activity, RestartRequest } from './restartGate.js';
-import { APP_CORE_SKIP_PREFIX, registerOnStart, type RegisterOnStartOptions } from './appCoreRegistration.js';
+import { APP_CORE_SKIP_PREFIX, registerOnStart, type RegisterOnStartOptions, type RegisterResult } from './appCoreRegistration.js';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,7 +40,7 @@ export interface CliMetaDeps {
   spawnPostUpdate: () => Promise<{ code: number; output: string }>;
   selfCheck: () => Promise<SelfCheckResult>;
   /** Offers the admin page module to app-core now (the daemon does the same at each start). */
-  register: (options: RegisterOnStartOptions) => Promise<void>;
+  register: (options: RegisterOnStartOptions) => Promise<RegisterResult>;
   postUpdate: Partial<Pick<PostUpdateDeps, 'startup' | 'daemon'>>;
 }
 
@@ -198,13 +198,22 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
         // Explicit request: no development-build skip here, the user asked for it. Every outcome of registerOnStart is a log line.
         const lines: string[] = [];
         const skipped: string[] = [];
-        await deps.register({
+        const result = await deps.register({
           packageRoot: packageRoot(),
           machineConfigDir: configDir,
           moduleStamp: deps.version,
           forceRegister: args.forceRegister,
           log: (line) => (line.startsWith(APP_CORE_SKIP_PREFIX) ? skipped : lines).push(`${line}\n`),
         });
+        // Asked for, not done: exit 1 with the cause and one fix (the cause is in the message, so the log lines stay out of stdout).
+        if (result.outcome === 'failed' || result.outcome === 'not-installed') {
+          const cause = (result.detail ?? 'no cause reported').replace(/[.\s]+$/, '');
+          return fail(
+            result.outcome === 'not-installed'
+              ? `${cause}, so the admin page cannot be offered. Install app-core, then run \`machine cli register\``
+              : `registration with app-core failed: ${cause}. Fix the cause, then run \`machine cli register\``,
+          );
+        }
         // A skip is a warning, not a result: stderr, exit 0.
         if (skipped.length > 0) io.stderr(skipped.join(''));
         emit({ version: deps.version, ...(skipped.length > 0 ? { skipped: skipped.map((l) => l.trimEnd()) } : {}), log: lines.map((l) => l.trimEnd()) }, lines.join(''));
@@ -220,10 +229,22 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
         if (refused !== undefined) return refused;
         if (!existsSync(deps.updaterPath)) return fail(`updater not found: ${deps.updaterPath} (this is not an installed release: install it with \`npm install -g ${PACKAGE_NAME}\`)`);
         io.stderr('[warn] an update restarts the daemon when it runs under the startup job: a remote command still running is cut\n');
+        const byHand = `State: ${join(configDir, 'update-state.json')}; log: \`machine cli logs\`; by hand: npm install -g ${PACKAGE_NAME}@latest`;
+        // The shared updater command reports a failing updater through process.exitCode and returns (bin.ts would overwrite it with this command's code):
+        // read it back for this run only, and exit with it.
+        const outerExitCode = process.exitCode;
+        process.exitCode = undefined;
+        let updaterCode: number | string | undefined;
         try {
           await withConfigDirEnv(configDir, () => deps.runUpdater(deps.updaterPath, args.force ? ['--force'] : []));
+          updaterCode = process.exitCode;
         } catch (e) {
-          return fail(`${(e as Error).message}. State: ${join(configDir, 'update-state.json')}; log: \`machine cli logs\`; by hand: npm install -g ${PACKAGE_NAME}@latest`);
+          return fail(`${(e as Error).message}. ${byHand}`);
+        } finally {
+          process.exitCode = outerExitCode;
+        }
+        if (updaterCode !== undefined && Number(updaterCode) !== 0) {
+          return fail(`the updater exited with code ${String(updaterCode)} (its output is above). ${byHand}`, Number(updaterCode));
         }
         return EXIT.ok;
       }

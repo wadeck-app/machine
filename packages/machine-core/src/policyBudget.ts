@@ -1,5 +1,5 @@
 import { canonicalize, type Json } from './canonical.js';
-import { MAX_DOCUMENT_BYTES } from './document.js';
+import { LEGACY_DOCUMENT_BYTES, MAX_DOCUMENT_BYTES } from './document.js';
 import type { PolicyBody } from './policy.js';
 
 // Size of a policy once it is a sealed document (deny-list.md, section 6, DL-13). No I/O, no key: the estimate is arithmetic on the shape of the
@@ -51,6 +51,8 @@ export interface PolicySize {
   line: string;
   /** Present when `warn`: what to do. */
   warning?: string;
+  /** Present when the sealed policy is over the old 16 KiB cap and fits: a target on an older build refuses it. */
+  olderBuildsNote?: string;
   /** Present when `over`: replaces the generic text of `buildDocument` for a policy. */
   error?: string;
 }
@@ -72,6 +74,7 @@ export function checkPolicySize(body: PolicyBody, machineName: string): PolicySi
     over,
     line,
     ...(warn ? { warning: `[warn] the policy for ${machineName} is at ${percent} percent of the ${limit} bytes a sealed document may hold (warning from ${SIZE_WARNING_PERCENT} percent): remove allow entries (machine admin allow ${machineName} --list shows them) or shorten the reasons of blocks before it no longer fits` } : {}),
+    ...(!over && bytes > LEGACY_DOCUMENT_BYTES ? { olderBuildsNote: `[info] this policy is ${(bytes / 1024).toFixed(1)} KiB sealed: a machine on an older build (limit 16 KiB) refuses it as too-large; run \`machine cli update\` there` } : {}),
     ...(over ? { error: `the policy for ${machineName} is ${bytes} bytes sealed, the limit is ${limit}: ${fix}` } : {}),
   };
 }

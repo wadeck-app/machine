@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -375,7 +375,9 @@ describe('machine admin revoke distributes the revocation', () => {
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'));
     const mark = relay.requests.length;
     const r = await cli(adminDir, ['admin', 'revoke', 'server'], pass, { ask: yes });
-    expect(r.code, r.err).toBe(0);
+    // Revoked here, but the others still trust the machine: the requested action is not done, so exit 1 (like rename and alias).
+    expect(r.code, r.err).toBe(1);
+    expect(loadNetwork(adminDir, nowSeconds()).revocations.map((e) => e.uuid)).toEqual([uuidOf('server')]);
     expect(relay.requests.length).toBe(mark);
     expect(r.out + r.err).toMatch(/NOT distributed/);
     expect(r.out + r.err).toContain('machine admin login');
@@ -409,12 +411,12 @@ describe('policies signed by the admin', () => {
     expect(r.err + r.out).not.toMatch(/delivered/);
   });
 
-  it('without relay credentials: the file is written, ONE line says the policy was not distributed and how to do it', async () => {
+  it('without relay credentials: the file is written, exit 1, ONE line says the policy was not distributed and how to do it', async () => {
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'));
     const out = join(root, 'policy.json');
     const mark = relay.requests.length;
     const r = await cli(adminDir, ['admin', 'sign-policy', draft(), '--out', out], pass);
-    expect(r.code, r.err).toBe(0);
+    expect(r.code, r.err).toBe(1);
     expect(relay.requests.length).toBe(mark);
     const lines = (r.err + r.out).split('\n').filter((l) => /not distributed/i.test(l));
     expect(lines).toHaveLength(1);
@@ -428,7 +430,7 @@ describe('policies signed by the admin', () => {
     const saved = readFileSync(tokenFile, 'utf8');
     rmSync(tokenFile);
     const out = join(root, 'policy.json');
-    await ok(adminDir, ['admin', 'sign-policy', draft(), '--out', out], pass);
+    await ok(adminDir, ['admin', 'sign-policy', draft(), '--no-distribute', '--out', out], pass);
     expect(inboxOf('laptop')).toHaveLength(0);
     writeFileSync(tokenFile, saved);
     const r = await cli(adminDir, ['admin', 'distribute', '--policy', out], pass);
@@ -437,6 +439,33 @@ describe('policies signed by the admin', () => {
     const again = await cli(adminDir, ['admin', 'distribute', '--policy', out], pass);
     expect(again.code, again.err).toBe(0);
     expect(inboxOf('laptop')).toHaveLength(1);
+  });
+
+  it('sign-policy without an admin relay token writes the signed file, says the policy was NOT distributed with the fixes, and exits 1', async () => {
+    rmSync(join(adminDir, '_secrets_', 'relay-admin.json'));
+    const out = join(root, 'offline-policy.json');
+    const r = await cli(adminDir, ['admin', 'sign-policy', draft(), '--out', out], pass);
+    expect(r.code, r.err).toBe(1);
+    expect(existsSync(out)).toBe(true);
+    expect(r.err).toMatch(/^\[fail\] policy NOT distributed/m);
+    expect(r.err).toContain('machine admin login');
+    expect(r.err).toContain('--no-distribute');
+    expect(inboxOf('laptop')).toHaveLength(0);
+  });
+
+  it('sign-policy --no-distribute signs the file alone, says the target is NOT told, exits 0, and sends nothing even when a token exists', async () => {
+    const mark = relay.requests.length;
+    const out = join(root, 'file-only-policy.json');
+    const r = await cli(adminDir, ['admin', 'sign-policy', draft(), '--no-distribute', '--out', out], pass);
+    expect(r.code, r.err).toBe(0);
+    expect(existsSync(out)).toBe(true);
+    expect(r.err).toMatch(/^\[info\] policy NOT distributed \(--no-distribute\)/m);
+    expect(r.err).toContain('machine admin distribute --policy');
+    expect(relay.requests.length).toBe(mark);
+    expect(inboxOf('laptop')).toHaveLength(0);
+    const other = await cli(adminDir, ['admin', 'allow', 'laptop', '--no-distribute', '--', 'echo hi'], pass);
+    expect(other.code).toBe(2);
+    expect(other.err).toMatch(/--no-distribute only applies to .machine admin sign-policy./);
   });
 
   it('a policy too large for a document is refused with the reason, the signed file is still written', async () => {
@@ -448,7 +477,7 @@ describe('policies signed by the admin', () => {
     const out = join(root, 'big-policy.json');
     const r = await cli(adminDir, ['admin', 'sign-policy', file, '--out', out], pass);
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/too large|16 KiB/);
+    expect(r.err).toMatch(/the policy has \d+ entries .*limit 65536/s);
     expect(inboxOf('laptop')).toHaveLength(0);
   });
 });

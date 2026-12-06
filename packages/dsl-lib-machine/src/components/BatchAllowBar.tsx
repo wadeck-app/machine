@@ -3,7 +3,8 @@ import { ButtonAction, Notice } from '@wadeck-app/dsl-ui';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { failedBatch, loadContexts, prepareBatch, readAdminKeyHint, signAndSubmitBatch, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
-import { groupSelection, selectionSummary } from '../lib/batchAllow.js';
+import { groupSelection, inputGroups, selectionSummary } from '../lib/batchAllow.js';
+import { StdinBadge } from './StdinBadge.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import { untilPhrase, type AllowDialogEvent } from './AllowDialog.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
@@ -63,6 +64,7 @@ export function BatchAllowBar<R>({ items, entryOf, api, onEvent, onDone, onClear
   }, []);
 
   const groups = groupSelection(items.map((i) => ({ id: i.row.id, machine: i.machine, shell: i.row.shell, command: entryOf?.(i.row) ?? i.row.command, ...(entryOf !== undefined && entryOf(i.row) !== i.row.command ? { typed: true } : {}), ...(i.row.inputDecl !== undefined ? { input: i.row.inputDecl } : {}), ...(i.row.renewal !== undefined ? { renewal: { entry: i.row.renewal.entry, typed: i.row.renewal.typed, own: i.row.renewal.own, ...(i.row.renewal.own && i.row.peer !== undefined ? { peer: i.row.peer } : {}) } } : {}) })));
+  const stdinGroups = inputGroups(groups.flatMap((g) => g.rows));
   const entriesOf = (contexts: AllowContext[]) => groups.map((g, i) => ({ context: contexts[i] as AllowContext, entries: g.entries }));
 
   const open = async () => {
@@ -99,6 +101,17 @@ export function BatchAllowBar<R>({ items, entryOf, api, onEvent, onDone, onClear
 
   return (
     <div role="region" aria-label="Allow selected requests" className={BAR}>
+      {/* One badge per distinct declaration: the stdin the signature accepts is said before the click and before the passphrase (user feedback 2026-12-06). */}
+      {stdinGroups.length > 0 && (phase.kind === 'collapsed' || phase.kind === 'ready') && (
+        <div className="flex flex-col gap-1">
+          {stdinGroups.map((g) => (
+            <div key={JSON.stringify(g.input)} data-testid="stdin-group" className="flex flex-wrap items-center gap-1.5 text-xs">
+              <StdinBadge decl={g.input} />
+              <span className="text-muted">{g.count} {g.count === 1 ? 'request' : 'requests'}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {phase.kind === 'collapsed' && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <ButtonAction label={selectionSummary(groups)} variant="primary" onClick={() => void open()} />

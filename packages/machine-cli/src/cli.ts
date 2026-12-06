@@ -235,7 +235,7 @@ Commands:
   cli logs [--follow | -f]           the updater and daemon log of today (<config dir>/logs)
   cli post-update                    run by the updater after an update: refresh the startup job when it exists and restart
                                      the daemon when it runs an older version (run it yourself when the updater says so)
-  cli register [--force-register]    offer the admin page module to app-core now (the daemon does it at each start). Skipped, exit 0
+  cli register [--force-register]    offer the admin page module to app-core now (the daemon does it at each start). Skipped (temp config dir): exit 0; failed or app-core not installed: exit 1 with the cause and the fix
                                      with one line on stderr, when the config dir is under the OS temporary folder (a probe or a test)
                                      unless APP_CORE_CONFIG_DIR names an isolated app-core folder; --force-register overrides
 
@@ -305,6 +305,10 @@ Administration (enrollment through the relay, or by files):
                                      held, whatever is allowed. --remove (by text or --index <n>, the number shown under "Blocked" by \`admin allow
                                      <machine> --list\`) WIDENS what the machine can run. Max 50 blocks, reason 1-120 printable ASCII characters
   admin allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] -- <command...>
+  admin allow <machine> --prune-expired [--out <file>]
+                                     sign the policy of a machine WITHOUT its expired entries and nothing else (y/N and passphrase as for an allow). Every
+                                     allow already drops the expired entries before the 16 KiB check of the sealed document and says how many; this is for
+                                     when you want to clean up without allowing anything. It only removes rights that no call can use any more.
                                      allow ONE command on a machine (for every trusted peer): builds the next policy
                                      version from the last one signed here, shows the difference, asks y/N and the admin
                                      passphrase, signs, and sends it through the relay inbox (or installs it here when the
@@ -333,8 +337,10 @@ Administration (enrollment through the relay, or by files):
                                      update there). --remove withdraws an entry by its text (--shell narrows it) or by
                                      --index <n>, the number \`machine allowed\` shows; several matches are listed, nothing is
                                      signed. --list shows what is allowed. Nothing widens without your signature
-  admin sign-policy <draft.json>     sign a policy draft after showing it (--out <file>, else stdout); with the admin relay
-                                     token it is also sent to its target machine through the relay
+  admin sign-policy <draft.json> [--no-distribute]
+                                     sign a policy draft after showing it (--out <file>, else stdout); with the admin relay
+                                     token it is also sent to its target machine through the relay; without a token it exits 1
+                                     (the target is NOT told) unless --no-distribute asks for the signed file alone (then it says so, exit 0)
   admin register <info.json> --out <bundle.json> [--days <n>] [--secret-from <bundle.json>]
                                      sign a machine's registration; the bundle holds a secret
   admin pin <admin.json>             trust the admin key of another machine
@@ -477,7 +483,7 @@ function reenrolledBlock(reenrolled: ReenrolledMachine[], nowSeconds: number): s
 }
 
 function parse(argv: string[]): Parsed {
-  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, list: false, remove: false, renew: false, follow: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, active: false, optionLike: [] };
+  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, noDistribute: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, list: false, remove: false, renew: false, follow: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, active: false, optionLike: [] };
   const split = argv.indexOf('--');
   const own = split === -1 ? argv : argv.slice(0, split);
   if (split !== -1) out.passthrough = argv.slice(split + 1);
@@ -497,6 +503,7 @@ function parse(argv: string[]): Parsed {
     else if (a === '--reject') out.reject = true;
     else if (a === '--auto-startup') out.autoStartup = true;
     else if (a === '--no-start') out.noStart = true;
+    else if (a === '--no-distribute') out.noDistribute = true;
     else if (a === '--yes') out.yes = true;
     else if (a === '--active') out.active = true;
     else if (a === '--keep') out.keep = valueOf('--keep');
@@ -513,6 +520,7 @@ function parse(argv: string[]): Parsed {
     else if (a === '--renew') {
       out.renew = true;
     }
+    else if (a === '--prune-expired') out.pruneExpired = true;
     else if (a === '--follow' || a === '-f') out.follow = true;
     else if (a === '--force-register') out.forceRegister = true;
     else if (a === '--history') out.history = true;
@@ -722,6 +730,15 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   if (lifetimeFlag !== undefined && (args.list || args.remove)) {
     return fail(`${lifetimeFlag[0]} sets the lifetime of an entry you allow: it cannot be combined with --list or --remove`, EXIT.usage);
   }
+  if (args.pruneExpired === true) {
+    if (!adminAllow) {
+      return fail('--prune-expired only applies to `machine admin allow <machine> --prune-expired` (it signs the policy of that machine without its expired entries and changes nothing else)', EXIT.usage);
+    }
+    const clash = args.list ? '--list' : args.remove ? '--remove' : args.renew ? '--renew' : lifetimeFlag !== undefined ? lifetimeFlag[0] : args.stdin !== undefined ? '--stdin' : args.passthrough.length > 0 ? 'a command' : undefined;
+    if (clash !== undefined) {
+      return fail(`--prune-expired signs the policy without its expired entries and changes nothing else: it cannot be combined with ${clash}`, EXIT.usage);
+    }
+  }
   if (args.renew && !adminAllow && !policyAllow) {
     return fail('--renew only applies to `machine admin allow` and `machine policy allow` (it replaces an entry that is used up or expired, even with the same limits, and starts its counter again)', EXIT.usage);
   }
@@ -815,6 +832,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   if (args.follow && command !== 'cli' && command !== 'log') return fail('--follow only applies to `machine log` (the live stream of the activity of this machine) and `machine cli logs` (the updater and daemon log)', EXIT.usage);
   if (args.fullAccess && !(command === 'admin' && rest[0] === 'login')) {
     return fail('--full-access only applies to `machine admin login` (a FULL-ACCESS token, which can also manage tokens; without it the admin token is limited to machine rights)', EXIT.usage);
+  }
+  if (args.noDistribute && !(command === 'admin' && rest[0] === 'sign-policy')) {
+    return fail('--no-distribute only applies to `machine admin sign-policy`: it signs the policy for a file only, without telling the target machine', EXIT.usage);
   }
   if (args.noStart) {
     const forEnable = command === 'startup' && rest[0] === 'enable';

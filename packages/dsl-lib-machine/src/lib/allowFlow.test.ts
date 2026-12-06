@@ -1,7 +1,7 @@
 import { applyPolicy, encryptAdminKey, generateSigningKeyPair, keyId, nextPolicyBody as coreNext, signNoticeRecipients as coreSignList, signPolicy as coreSignPolicy, verifyInboxDocument, verifyNoticeRecipients as coreVerifyList, type SignedNoticeRecipients, type PolicyBody, type SignedPolicy } from '@wadeck-app/machine-core';
 import { describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
-import { deliveryNotice, signingsSettled, trackSigning, loadContext, loadContexts, prepareAllow, prepareBatch, readAdminKeyHint, signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from './allowFlow.js';
+import { deliveryNotice, prunedText, signingsSettled, trackSigning, loadContext, loadContexts, prepareAllow, prepareBatch, readAdminKeyHint, signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from './allowFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
 
 // The flow of the Allow button without React: context, preview, unlock, signature, post. Real crypto (each unlock derives 600 000 PBKDF2 rounds:
@@ -706,4 +706,39 @@ describe('signingsSettled: nothing is in flight when it resolves', () => {
     await expect(trackSigning(() => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
     await signingsSettled();
   });
+});
+
+describe('expired entries dropped from the policy the page builds (hold-for-approval.md, size cap)', () => {
+  const expiredEntry = (i: number) => ({ shell: SHELL as 'sh', command: `systemctl status unit-${i}.service --no-pager`, limits: { expiresAt: NOW - 100 - i } });
+  const withExpired = () => signedBase(5, [...Array.from({ length: 3 }, (_, i) => expiredEntry(i)), { shell: SHELL, command: 'ls' }]);
+
+  it('prepareAllow reports how many were dropped and the body no longer holds them', async () => {
+    const prepared = await prepareAllow(context({ current: withExpired() }), { shell: SHELL, command: 'uptime' }, NOW);
+    expect(prepared).toMatchObject({ changed: true, prunedExpired: 3, defaultCount: 2 });
+    expect(prepared.changed && prepared.body.defaults.map((e) => e.command)).toEqual(['ls', 'uptime']);
+  });
+
+  it('prepareAllow with nothing expired reports 0', async () => {
+    const prepared = await prepareAllow(context({ current: signedBase(1, [{ shell: SHELL, command: 'ls' }]) }), { shell: SHELL, command: 'uptime' }, NOW);
+    expect(prepared).toMatchObject({ changed: true, prunedExpired: 0 });
+  });
+
+  it('prunedText says it in one short sentence, and says nothing when nothing was dropped', () => {
+    const base = { ok: true as const, target: { uuid: SELF, name: 'desktop' }, version: 2, delivery: 'installed' as const };
+    expect(prunedText({ ...base, prunedExpired: 1 })).toBe('Removed 1 expired entry.');
+    expect(prunedText({ ...base, prunedExpired: 100 })).toBe('Removed 100 expired entries.');
+    expect(prunedText(base)).toBe('');
+    expect(prunedText({ ...base, prunedExpired: 0 })).toBe('');
+  });
+
+  it('the answer of a signed Allow carries the count, for one request and for a batch', async () => {
+    const api = stubApi({ get: { '/admin-key': { file: keyFile } } });
+    const single = await signAndSubmitAllow(api, context({ current: withExpired() }), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW);
+    expect(single.prunedExpired).toBe(3);
+    const batchApi = stubApi({ get: { '/admin-key': { file: keyFile } } });
+    const outcomes = await signAndSubmitBatch(batchApi, [{ context: context({ current: withExpired() }), entries: [{ shell: SHELL, command: 'a' }, { shell: SHELL, command: 'b' }] }], {}, PASSPHRASE, NOW);
+    expect(outcomes[0]).toMatchObject({ status: 'posted', result: { prunedExpired: 3 } });
+    const policy = (batchApi.sent.find((s) => s.method === 'POST')?.body as { policy: SignedPolicy }).policy;
+    expect(policy.body.defaults.map((e) => e.command)).toEqual(['ls', 'a', 'b']);
+  }, 120_000);
 });

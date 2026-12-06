@@ -1,8 +1,8 @@
-import { entryFromText as coreEntryFromText, buildDocument as coreBuildDocument, documentId as coreDocumentId, nextPolicyBody as coreNext, nextPolicyBodyMany as coreMany, nextPolicyBodyRemoveMany as coreRemoveMany, nextPolicyBodyRenewMany as coreRenewMany, signPolicy as coreSignPolicy, DOCUMENT_RETENTION_SECONDS as CORE_RETENTION, verifyInboxDocument as coreVerifyDocument, verifyDocumentEnvelope, type PolicyBody, type PolicyChange, type PolicyEntry } from '@wadeck-app/machine-core';
+import { entryFromText as coreEntryFromText, buildDocument as coreBuildDocument, documentId as coreDocumentId, nextPolicyBody as coreNext, nextPolicyBodyMany as coreMany, nextPolicyBodyRemoveMany as coreRemoveMany, nextPolicyBodyRenewMany as coreRenewMany, nextPolicyBodyPruneExpired as corePrune, signPolicy as coreSignPolicy, DOCUMENT_RETENTION_SECONDS as CORE_RETENTION, verifyInboxDocument as coreVerifyDocument, verifyDocumentEnvelope, type PolicyBody, type PolicyChange, type PolicyEntry } from '@wadeck-app/machine-core';
 import { keyId as coreKeyId } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
 import { newPair, prng, uuid, webKeyFrom } from '../test-support/kit.js';
-import { DEFAULT_APPLY_WINDOW_SECONDS, nextPolicyBody, nextPolicyBodyMany, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany } from './policyEdit.js';
+import { DEFAULT_APPLY_WINDOW_SECONDS, nextPolicyBody, nextPolicyBodyMany, nextPolicyBodyPruneExpired, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany } from './policyEdit.js';
 import { sealedPolicyDocument, signPolicy } from './documents.js';
 
 // The browser builds the next policy itself (the page must not sign a body that a hostile backend wrote), so its rule is a copy of machine-core
@@ -297,5 +297,28 @@ describe('nextPolicyBodyRemoveMany and nextPolicyBodyRenewMany (copies of machin
       expect(messageOf(() => nextPolicyBodyRemoveMany(current, ctx, refs))).toBe(messageOf(() => coreRemoveMany(current, ctx, refs)));
       expect(messageOf(() => nextPolicyBodyRenewMany(current, ctx, refs, { maxCalls: 1 }))).toBe(messageOf(() => coreRenewMany(current, ctx, refs, { maxCalls: 1 })));
     }
+  });
+});
+
+describe('expired entries are dropped from a new body (copy of machine-core, policyPrune.test.ts)', () => {
+  const gone = (i: number): PolicyEntry => entry('sh', `old ${i}`, { expiresAt: NOW - 10 - i });
+  const live = entry('sh', 'live', { expiresAt: NOW + 60 });
+  const peer = uuid();
+  const current = base(4, [gone(1), live, entry('sh', 'perm')], { [peer]: [gone(2), entry('sh', 'own')] });
+
+  it('an allow, a batch and a renewal answer like machine-core and report the count', () => {
+    expect(nextPolicyBody(current, ctx, { kind: 'allow', entry: entry('sh', 'new') })).toEqual(coreNext(current, ctx, { kind: 'allow', entry: entry('sh', 'new') }));
+    expect(nextPolicyBody(current, ctx, { kind: 'allow', entry: entry('sh', 'new'), peer })).toEqual(coreNext(current, ctx, { kind: 'allow', entry: entry('sh', 'new'), peer }));
+    expect(nextPolicyBodyMany(current, ctx, [entry('sh', 'a'), entry('sh', 'b')])).toEqual(coreMany(current, ctx, [entry('sh', 'a'), entry('sh', 'b')]));
+    const refs = [{ index: 1, shell: 'sh' as const, text: 'old 1' }];
+    expect(nextPolicyBodyRenewMany(current, ctx, refs, { expiresAt: NOW + 5 })).toEqual(coreRenewMany(current, ctx, refs, { expiresAt: NOW + 5 }));
+    const one = nextPolicyBody(current, ctx, { kind: 'allow', entry: entry('sh', 'new') });
+    expect(one.changed && one.prunedExpired).toBe(2);
+    expect(one.changed && one.body.defaults.map((e) => e.command)).toEqual(['live', 'perm', 'new']);
+  });
+
+  it('prune-expired answers like machine-core', () => {
+    expect(nextPolicyBodyPruneExpired(current, ctx)).toEqual(corePrune(current, ctx));
+    expect(nextPolicyBodyPruneExpired(base(2, [live]), ctx)).toEqual({ changed: false, reason: 'nothing-expired' });
   });
 });

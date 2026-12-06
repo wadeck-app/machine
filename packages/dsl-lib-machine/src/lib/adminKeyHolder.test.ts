@@ -88,15 +88,50 @@ describe('the holder of the unlocked admin key', () => {
     expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 15 * MIN);
   });
 
-  it('changing the choice while unlocked applies from now; "ask every time" locks at once', () => {
+  it('"ask every time" chosen while unlocked does NOT lock the held key: it keeps it until its own expiry and applies from the next unlock', () => {
+    const key = fakeKey();
+    adminKeyHolder.hold(key);
+    vi.advanceTimersByTime(2 * MIN);
+    const expiresAt = adminKeyHolder.snapshot().expiresAt;
+    adminKeyHolder.setKeep('ask');
+    expect(adminKeyHolder.current()).toBe(key);
+    expect(key.lockCalls).toBe(0);
+    expect(adminKeyHolder.snapshot().keep).toBe('ask');
+    expect(adminKeyHolder.snapshot().expiresAt).toBe(expiresAt);
+    // The key still locks by itself at its own expiry.
+    vi.advanceTimersByTime(3 * MIN);
+    expect(adminKeyHolder.current()).toBeNull();
+    expect(key.lockCalls).toBe(1);
+    // The next unlock keeps nothing.
+    const next = fakeKey();
+    expect(adminKeyHolder.hold(next)).toBe(false);
+    expect(next.lockCalls).toBe(1);
+  });
+
+  it('after "ask every time", a signature (touch) does not extend the held key past its own expiry; Extend and a new duration still do', () => {
+    const key = fakeKey();
+    adminKeyHolder.hold(key);
+    adminKeyHolder.setKeep('ask');
+    const expiresAt = adminKeyHolder.snapshot().expiresAt;
+    vi.advanceTimersByTime(2 * MIN);
+    adminKeyHolder.touch();
+    expect(adminKeyHolder.snapshot().expiresAt).toBe(expiresAt);
+    adminKeyHolder.extend(5 * MIN);
+    expect(adminKeyHolder.snapshot().expiresAt).toBe((expiresAt ?? 0) + 5 * MIN);
+    adminKeyHolder.setKeep('15');
+    expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 15 * MIN);
+    vi.advanceTimersByTime(MIN);
+    adminKeyHolder.touch();
+    expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 15 * MIN);
+  });
+
+  it('changing the duration while unlocked applies from now', () => {
     const key = fakeKey();
     adminKeyHolder.hold(key);
     vi.advanceTimersByTime(2 * MIN);
     adminKeyHolder.setKeep('1');
     expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 1 * MIN);
-    adminKeyHolder.setKeep('ask');
-    expect(adminKeyHolder.current()).toBeNull();
-    expect(key.lockCalls).toBe(1);
+    expect(key.lockCalls).toBe(0);
   });
 
   it('extend(ms) pushes the lock time of the held key forward once, the next signature restarts the idle timeout from the choice; it does nothing when locked', () => {

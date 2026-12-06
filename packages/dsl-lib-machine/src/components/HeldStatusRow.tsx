@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { askRisk, choiceFromAsk } from '../lib/callerAsk.js';
 import { cardStatus, readOnlyVerdict } from '../lib/quickAllow.js';
 import type { HeldRequestRow } from './HeldRequests.js';
+import { StdinBadge } from './StdinBadge.js';
 
 // The ONE status line of a held card (what is not the command): badges that flag what must be seen before the click, one short grey line, the Details toggle.
 // Every fact and every long sentence lives in HeldDetails.
@@ -25,6 +26,8 @@ export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle }: Hel
   const status = cardStatus({ shell: row.shell, ...(row.renewal !== undefined ? { renewal: row.renewal } : {}), ...(row.ask !== undefined ? { ask: row.ask } : {}), isNotice: row.note !== undefined, ...(row.commandTruncated === true ? { commandTruncated: true } : {}) });
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-xs">
+      {/* Part of what the Allow signs, asked by the caller: first on the line, visible with Details closed (user feedback 2026-12-06). */}
+      {row.inputDecl !== undefined && <StdinBadge decl={row.inputDecl} />}
       {row.renewal !== undefined && <span data-testid="renewal-badge"><Badge label="Renewal" variant="warning" tone="subtle" /></span>}
       {callerRisk !== undefined && <span data-testid="caller-ask-warning" role="note"><Badge label={`Caller asks: ${callerRisk}`} variant="warning" tone="subtle" /></span>}
       {/* The choice that is the caller's own ask is already flagged by its badge: only a DIFFERENT flagged choice is added. */}

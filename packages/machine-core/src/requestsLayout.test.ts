@@ -221,6 +221,18 @@ describe('layoutRequests: notices of other machines (request-notices.md)', () =>
     machine: OTHER, machineName: 'laptop', receivedAt: NOW - 120, id: `abcdef1${n}-3456-4789-8abc-def012345678`, peer: PEER, peerName: 'midgard2', shell: 'sh', command, commandTruncated: false, state: 'held', deadline: NOW + 300, ts: NOW - 120, ...over,
   });
 
+  it('a held notice whose caller declared stdin says it as a warning before the allow line: part of what the Allow signs, asked by the caller (user feedback 2026-12-06)', () => {
+    const inputDecl = { format: 'json', maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] } as unknown as StoredNotice['inputDecl'];
+    const lines = layoutRequests(input({ notices: [notice(1, 'task x', { inputDecl })] }));
+    const at = lines.findIndex((l) => l.includes('[warn] abcdef11 on laptop: the Allow accepts stdin, asked by the caller, not decided by you'));
+    expect(at).toBeGreaterThan(-1);
+    expect(lines[at + 1]).toBe('    stdin: json, letters+digits+space+json, up to 64 KiB');
+    expect(widest(lines.slice(0, at + 1))).toBeLessThanOrEqual(REQUESTS_WIDTH);
+    expect(lines.findIndex((l) => l.includes('allow: machine admin allow'))).toBeGreaterThan(at);
+    // No declaration, no line.
+    expect(layoutRequests(input({ notices: [notice(2, 'uptime')] })).join('\n')).not.toContain('accepts stdin');
+  });
+
   it('lists a held notice in WAITING NOW labelled with its machine, with the exact allow command for THAT machine and the not-verified note', () => {
     const lines = layoutRequests(input({ notices: [notice(1, 'uptime')] }));
     const text = lines.join('\n');

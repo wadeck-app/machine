@@ -87,7 +87,7 @@ const GROUPS: GroupHelp[] = [
       },
       {
         name: 'allow',
-        usage: 'allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] [--list | --remove [--index <n>]] -- <command...>',
+        usage: 'allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] [--list | --remove [--index <n>]] -- <command...> | allow <machine> --prune-expired [--out <file>]',
         text: 'allow ONE command on a machine (signed policy): exact, or a typed template with <label:type> placeholders; list or withdraw what is allowed',
         options: [
           '--shell   the shell of the command, part of the entry (default: this machine platform, said; a Linux target needs --shell sh from Windows)',
@@ -104,6 +104,7 @@ const GROUPS: GroupHelp[] = [
           '--out <file>   write the signed policy to a file instead of sending it',
           '--list   show what is allowed on the machine, numbered (no command)',
           '--remove   withdraw the command (by its text, --shell narrows it) or --index <n>, the number shown by --list or `machine allowed`',
+          '--prune-expired   sign the policy WITHOUT its expired entries and nothing else (no command; y/N and passphrase as for an allow); every allow already drops them before the 16 KiB size check and says how many',
         ],
         examples: [
           'machine admin allow laptop -- "ipconfig /all"',
@@ -113,6 +114,7 @@ const GROUPS: GroupHelp[] = [
           'machine admin allow laptop --stdin text --stdin-chars utf8-text -- "summarize"',
           'machine admin allow laptop --list',
           'machine admin allow laptop --remove --index 2',
+          'machine admin allow laptop --prune-expired',
         ],
       },
       {
@@ -163,7 +165,7 @@ const GROUPS: GroupHelp[] = [
         name: 'sign-policy',
         usage: 'sign-policy <draft.json> [--out <file>]',
         text: 'sign a policy draft after showing it; sent to its target machine when an admin token exists',
-        options: ['<draft.json>   the policy draft', '--out <file>   write the signed policy to a file (default: stdout)'],
+        options: ['<draft.json>   the policy draft', '--out <file>   write the signed policy to a file (default: stdout)', '--no-distribute   sign for a file only: the target is NOT told (said in the output, exit 0); without it a machine with no admin relay token exits 1'],
         examples: ['machine admin sign-policy draft.json --out signed.json'],
       },
     ],

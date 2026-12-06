@@ -128,13 +128,13 @@ Parity map (`parityMap.ts`, the test fails without these entries):
 
 `app-module-parity.md` section 4 gets a P2.9 row (done with this spec).
 
-## 6. Document budget (16 KiB)
+## 6. Document budget (64 KiB)
 
-- Cap: `MAX_DOCUMENT_BYTES = 16 * 1024` applies to the SEALED signed document (`document.ts` l.29, 275); the sealed form is about a third bigger than the clear one (message at l.277). Admin mode only: mode local installs the body directly, limited by `MAX_BODY_CHARS` 512 KiB (`policy.ts` l.115).
-- Current use: policy v82 at 71 percent (figure given by the user, NOT measured here), so about 4.7 KiB sealed, about 3.5 KiB clear, remain for everything.
+- Cap: `MAX_DOCUMENT_BYTES = 64 * 1024` (16 KiB until 2026-12-06) applies to the SEALED signed document (`document.ts`); the sealed form is about a third bigger than the clear one (message at l.277). Admin mode only: mode local installs the body directly, limited by `MAX_BODY_CHARS` 512 KiB (`policy.ts` l.115).
+- Use on 2026-12-05: policy v82 at 71 percent of the old 16 KiB cap (figure given by the user, NOT measured here); the cap is now 64 KiB, so about 4.7 KiB sealed, about 3.5 KiB clear, remain for everything.
 - Cost of one entry in clear JSON: about 40 characters of keys and quotes + command + reason; sealed x 4/3 (arithmetic from the JSON shape, to be confirmed by the size test): 30-character command, no reason about 95 bytes sealed; with a 60-character reason about 175. So the 4.7 KiB hold about 50 entries without reason, about 27 with reasons, shared with every future allow.
 - Limits: 50 deny entries, reason 120 characters (DL-13). They are NOT a guarantee that the document fits.
-- At signing (`block` and `allow`): print `policy size: 11.6 of 16 KiB sealed (71 percent)`, `[warn]` from 80 percent naming the fix (remove allow entries, shorten reasons); above the cap `buildDocument` already throws; its text ("must be split or reduced") is replaced for a policy by `the policy for <m> is N bytes sealed, the limit is 16384: remove entries (machine admin allow <m> --list shows them) or drop the reasons of blocks`.
+- At signing (`block` and `allow`): print `policy size: 11.6 of 64 KiB sealed (71 percent)`, `[warn]` from 80 percent naming the fix (remove allow entries, shorten reasons); above the cap `buildDocument` already throws; its text ("must be split or reduced") is replaced for a policy by `the policy for <m> is N bytes sealed, the limit is 65536: remove entries (machine admin allow <m> --list shows them) or drop the reasons of blocks`.
 - Size order of defense: typed entries cover many commands per byte, so a deny prefers one typed entry to many exact ones (said in `--help`).
 
 ## 7. Other files touched by the code (list, not a design)

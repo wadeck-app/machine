@@ -866,11 +866,11 @@ describe('inbox (documents distributed through the relay)', () => {
     expect(e.message).toMatch(/unexpected answer/);
   });
 
-  it('deployed relay: a document above 32 KiB is body_too_large (413), an unknown cursor is invalid_cursor (400), a malformed id is invalid_id (400): each explained', async () => {
+  it('deployed relay: a document above 96 KiB is body_too_large (413), an unknown cursor is invalid_cursor (400), a malformed id is invalid_id (400): each explained', async () => {
     const big = clientWith(() => json(413, { success: false, error: 'body_too_large', message: 'too big' }));
     const tooBig = await failure(big.putInboxDocument(TO, doc(1)));
     expect(tooBig.status).toBe(413);
-    expect(tooBig.message).toMatch(/32 KiB|too large/);
+    expect(tooBig.message).toMatch(/96 KiB|too large/);
     const cursor = await failure(clientWith(() => json(400, { success: false, error: 'invalid_cursor', message: 'bad cursor' })).listInbox(TO));
     expect(cursor.code).toBe('invalid_cursor');
     expect(cursor.message).toMatch(/invalid_cursor/);
@@ -923,10 +923,10 @@ describe('inbox: sizes and bounds', () => {
   const TO = '11111111-1111-4111-8111-111111111111';
   const entry = (n: number) => ({ id: `${String(n).padStart(2, '0')}${'A'.repeat(20)}`, document: {}, storedAt: '2026-11-15T12:00:00.000Z' });
 
-  it('a page above 1 MiB is a loud error naming the limit, not something that is parsed', async () => {
-    const huge = 'x'.repeat(1024 * 1024 + 10);
+  it('a page above 4 MiB is a loud error naming the limit, not something that is parsed', async () => {
+    const huge = 'x'.repeat(4 * 1024 * 1024 + 10);
     const e = await failure(clientWith(() => json(200, { documents: [{ id: 'a', document: huge, storedAt: 1 }], more: false })).listInbox(TO));
-    expect(e.message).toMatch(/1 MiB/);
+    expect(e.message).toMatch(/4 MiB/);
     expect(e.message).not.toContain('SECRET-TOKEN');
   });
 

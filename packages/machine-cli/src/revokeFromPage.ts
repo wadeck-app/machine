@@ -137,7 +137,7 @@ export type RevokeApplyAnswer =
 
 const FIELDS = ['uuid', 'signed', 'documents', 'noticeRecipients'];
 const BAD_PAYLOAD = `expected exactly {"uuid": <uuid>, "signed": <signed revocation list>, "documents": [<signed inbox document>...], "noticeRecipients": <signed list, or null when this machine already holds one>}, nothing else: reload the page and revoke again`;
-// A generous bound: one revocation and one list per peer that stays trusted, each at most 16 KiB (the relay limit).
+// A generous bound: one revocation and one list per peer that stays trusted, each at most 64 KiB (the relay limit).
 const MAX_DOCUMENTS = 256;
 
 interface Expected {

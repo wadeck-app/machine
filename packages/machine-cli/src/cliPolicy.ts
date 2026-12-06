@@ -3,7 +3,7 @@ import { inputOf } from './allowText.js';
 import type { Prompt } from './admin.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { NotInitializedError } from './errors.js';
-import { EXIT, parseIndex, type CommandContext } from './cliTypes.js';
+import { EXIT, editExit, parseIndex, type CommandContext } from './cliTypes.js';
 import { readPolicyMode } from './policyMode.js';
 import { runDelegate, runLocalAllow, runLocalBlock, runLocalEnable, type LocalIo } from './policyLocal.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
@@ -88,7 +88,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
         defaultShell: process.platform === 'win32' ? 'cmd' : 'sh',
       });
       emit(r, '');
-      return EXIT.ok;
+      return editExit(r);
     }
 
     // sub === 'allow'
@@ -133,7 +133,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       defaultShell: process.platform === 'win32' ? 'cmd' : 'sh',
     });
     emit(r, '');
-    return EXIT.ok;
+    return editExit(r);
   } catch (e) {
     if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
     if (e instanceof NotInitializedError) return fail(e.message);

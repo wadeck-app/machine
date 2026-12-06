@@ -96,6 +96,8 @@ export interface WaitingRow {
 }
 
 export interface HistoryRow {
+  /** Epoch seconds of the entry: the page's Clear history compares with it. */
+  at: number;
   whenText: string;
   peerText: string;
   kind: string;
@@ -189,7 +191,7 @@ function waitingRow(w: WaitingRequest, machine: { name: string; policyMode: 'adm
 }
 
 function historyRow(h: HistoryEntry, now: number): HistoryRow {
-  return { whenText: ago(h.at, now), peerText: h.peerName ?? (h.peer === undefined ? '-' : h.peer.slice(0, 8)), kind: h.kind, text: describeHistory(h), unverified: !h.verified };
+  return { at: h.at, whenText: ago(h.at, now), peerText: h.peerName ?? (h.peer === undefined ? '-' : h.peer.slice(0, 8)), kind: h.kind, text: describeHistory(h), unverified: !h.verified };
 }
 
 function isAnswer(answer: unknown): answer is RequestsAnswerLike {

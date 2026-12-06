@@ -65,7 +65,13 @@ const STALE_HINT =
 function daemonOutcomeText(d: DaemonOutcome, id: string, start: boolean): string {
   if (d.running) return d.started ? `[ok] daemon started (peer port ${d.peerPort})\n` : `[ok] daemon already running (peer port ${d.peerPort}, pid ${d.pid})\n`;
   if (!start) return `[info] daemon not started (--no-start): it starts at the next login of orch, or now with \`orch restart-job ${id}\`${d.reason === undefined ? '' : `\n[warn] ${d.reason}`}\n`;
-  return `[warn] ${d.reason ?? 'the daemon is not running'}\n`;
+  // Asked to start it and it is not up: a failure, printed by the caller on stderr (daemonFailure).
+  return '';
+}
+
+/** Cause and fix when `enable` was asked to start the daemon and it is not running; undefined otherwise (--no-start never fails here). */
+function daemonFailure(d: DaemonOutcome, start: boolean): string | undefined {
+  return start && !d.running ? (d.reason ?? 'the daemon is not running: run `machine daemon` in a terminal to see why') : undefined;
 }
 
 function enableText(r: EnableResult, start: boolean, configDir: string): string {
@@ -78,13 +84,14 @@ function enableText(r: EnableResult, start: boolean, configDir: string): string 
  * Enables the job for `machine join --auto-startup`: the text goes to `say`, the orch install line to stderr with --json
  * (so stdout stays one JSON document). Returns the error message when it failed.
  */
-export async function enableAfterJoin(ctx: CommandContext, say: (text: string) => void): Promise<string | undefined> {
+export async function enableAfterJoin(ctx: CommandContext, say: (text: string) => void): Promise<{ message: string; jobRegistered: boolean } | undefined> {
   try {
     const r = await enableStartup(startupContext(ctx));
     say(enableText(r, !ctx.args.noStart, ctx.configDir) + `${ORCH_INSTALL_HINT}\n`);
-    return undefined;
+    const notStarted = daemonFailure(r.daemon, !ctx.args.noStart);
+    return notStarted === undefined ? undefined : { message: notStarted, jobRegistered: true };
   } catch (e) {
-    if (e instanceof StartupError) return e.message;
+    if (e instanceof StartupError) return { message: e.message, jobRegistered: false };
     throw e;
   }
 }
@@ -103,9 +110,14 @@ export async function runStartupCommand(ctx: CommandContext): Promise<number> {
       emit(r, enableText(r, !args.noStart, ctx.configDir) + (args.json ? '' : `${ORCH_INSTALL_HINT}\n`));
       if (args.json) {
         // One JSON document on stdout: the warning the text carries goes to stderr.
-        if (!r.daemon.running && r.daemon.reason !== undefined) io.stderr(`[warn] ${r.daemon.reason}\n`);
         for (const line of prunedText(r.pruned, join(resolve(ctx.configDir), 'bin')).split('\n')) if (line.startsWith('[warn]')) io.stderr(`${line}\n`);
         io.stderr(`${ORCH_INSTALL_HINT}\n`);
+      }
+      // The job is registered either way; a daemon that was asked for and is not up is a failure with its cause and fix.
+      const notStarted = daemonFailure(r.daemon, !args.noStart);
+      if (notStarted !== undefined) {
+        io.stderr(`[fail] ${notStarted}\n`);
+        return EXIT.failure;
       }
       return EXIT.ok;
     }

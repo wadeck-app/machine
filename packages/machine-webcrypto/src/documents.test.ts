@@ -361,6 +361,21 @@ describe('buildDocument (kinds peer, policy, revocation)', () => {
     });
   });
 
+  it('a policy over the 64 KiB cap is refused with the same sentence as machine-core: entries, sealed size, limit, fix; one under it is built', async () => {
+    const s = await setup();
+    const to = uuid();
+    const list = (n: number, len: number) => Array.from({ length: n }, (_, i) => ({ shell: 'sh' as const, command: `c${i} `.padEnd(len, 'x') }));
+    const signedWith = (defaults: ReturnType<typeof list>, peers: Record<string, ReturnType<typeof list>>) => coreSignPolicy({ ...policyBody(s.adminKeyId, to, prng(3)), defaults, peers }, s.admin.privateKeyPkcs8);
+    const inputOf = (policy: ReturnType<typeof signedWith>): DocumentInput => ({ kind: 'policy', to, id: coreDocumentId('cap'), issuedAt: NOW, expiresAt: NOW + 1000, payload: policy as never, recipientIdentityPublicKey: newPair().publicKey });
+    const recipient = newPair().publicKey;
+    const big = { ...inputOf(signedWith(list(200, 400), { [uuid()]: list(200, 400) })), recipientIdentityPublicKey: recipient };
+    const core = messageOf(() => coreBuildDocument(big, s.admin.privateKeyPkcs8));
+    expect(core).toMatch(/^the policy has 400 entries \(\d+ bytes sealed, limit 65536\): remove entries you no longer need on the Allowed page/);
+    await expect(buildDocument(big, s.key)).rejects.toThrow(core.replace(/\(\d+ bytes sealed/, '(').split(' (')[0] as string);
+    const fits = { ...inputOf(signedWith(list(150, 110), {})), recipientIdentityPublicKey: recipient };
+    await expect(buildDocument(fits, s.key)).resolves.toBeDefined();
+  });
+
   it('refuses what machine-core refuses (envelope and payload shapes, size) with the same message', async () => {
     const s = await setup();
     const rand = prng(8);

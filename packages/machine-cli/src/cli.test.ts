@@ -247,8 +247,10 @@ describe('machine admin', () => {
       draft,
       JSON.stringify({ v: 1, target: '1b4e28ba-2fa1-4d3b-a3f4-0123456789ab', version: 1, baseVersion: 0, defaults: [{ shell: 'cmd', command: 'ipconfig' }], peers: {} }),
     );
-    const r = await runWith(async () => passphrase, 'admin', 'sign-policy', draft, '--out', out);
+    const r = await runWith(async () => passphrase, 'admin', 'sign-policy', draft, '--no-distribute', '--out', out);
+    // Offline file mode (--no-distribute): signed and written, the line says it was not distributed, exit 0.
     expect(r.code).toBe(0);
+    expect(r.err).toMatch(/NOT distributed/);
     expect(r.err).toContain('"ipconfig"');
     const signed = JSON.parse(readFileSync(out, 'utf8')) as { body: { version: number }; signature: string };
     expect(signed.body.version).toBe(1);
@@ -320,7 +322,8 @@ describe('machine admin (review hardening)', () => {
     expect(refused.code).toBe(1);
     expect(refused.err).toMatch(/already exists.*--force/);
     expect(readFileSync(out, 'utf8')).toBe('precious');
-    const forced = await runWith(async () => passphrase, ['admin', 'sign-policy', draft, '--out', out, '--force']);
+    const forced = await runWith(async () => passphrase, ['admin', 'sign-policy', draft, '--no-distribute', '--out', out, '--force']);
+    // Offline file mode: signed and written, exit 0.
     expect(forced.code).toBe(0);
     expect(JSON.parse(readFileSync(out, 'utf8'))).toHaveProperty('signature');
   });

@@ -335,13 +335,16 @@ async function removeFlow(def: Installable, plan: InstallPlan, env: InstallEnv, 
   }
   io.say(`\n[ok] ${def.id} removed: ${removed.join(', ')}\nstatus after the removal: not installed\n`);
   const probeStillPasses = (await env.exec(plan.probe)).code === 0;
+  // A unit still running after its removal is a removal that did not finish (install and refresh answer 1 in the mirror case).
+  let stillActive = false;
   if (probeStillPasses && plan.service !== undefined) {
-    io.say(`[warn] ${plan.service.unit} is still active although its files are gone: stop it with: sudo ${plan.tools.systemctl} disable --now ${plan.service.unit}\n`);
+    stillActive = true;
+    io.warn(`[fail] the files are removed, but ${plan.service.unit} is still active: stop it with: sudo ${plan.tools.systemctl} disable --now ${plan.service.unit}\n`);
   } else if (probeStillPasses) {
     io.say(`[info] sudo still lists the command without a password: another sudoers rule (not written by machine) allows it; list the rules with \`sudo -l\`\n`);
   }
   const advice = def.afterRemove(plan, nameOf(options));
   io.say(`\n${advice.join('\n')}\n`);
   for (const w of missingNameWarning(options)) io.warn(`${w}\n`);
-  return { exit: 0, document: { ...base, state: 'not installed', applied: true, removed, nextSteps: advice } };
+  return { exit: stillActive ? 1 : 0, document: { ...base, state: stillActive ? 'removed, still active' : 'not installed', applied: true, removed, nextSteps: advice } };
 }

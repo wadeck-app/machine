@@ -176,7 +176,7 @@ describe('machine admin allow <machine> <command>', () => {
     expect(again.out).toMatch(/already allowed/);
     const missing = await cli(a, ['admin', 'allow', 'laptop', '--remove', '--shell', SHELL, '--', 'echo', 'nope'], forbidden('a passphrase'), { ask: forbidden('a question') });
     expect(missing.code, missing.err).toBe(0);
-    expect(missing.out).toMatch(/not allowed.*nothing to remove/);
+    expect(missing.err).toMatch(/not allowed.*nothing to remove/);
     expect(policyDocs(readMachine(b).uuid)).toHaveLength(1);
   });
 

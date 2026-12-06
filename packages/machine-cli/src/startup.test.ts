@@ -305,7 +305,7 @@ describe('machine startup (CLI)', () => {
 
   it('enable prints the result, the command and the orch install line', async () => {
     stub.script({ ensure: { stdout: 'added machine\n' } });
-    const r = await run(['startup', 'enable']);
+    const r = await run(['startup', 'enable', '--no-start']);
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('[ok] startup job "machine" added');
     expect(r.out).toContain('daemon.port.json');

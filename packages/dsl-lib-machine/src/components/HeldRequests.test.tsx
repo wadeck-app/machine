@@ -596,9 +596,9 @@ describe('the progress after Allow (decision 86)', () => {
     // The daemon is asked for this machine ("self") and this request.
     await waitFor(() => expect(calls.some((c) => c.url === 'GET /api/modules/machine/hold-progress/self/aaaa1111')).toBe(true));
     holdAnswer = { state: 'ended', outcome: 'allowed' };
-    await waitFor(() => expect(within(card).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100'), { timeout: 8000 });
-    // The outcome of the line, and the last word of the stepper.
-    expect(within(card).getAllByText('Released')).toHaveLength(2);
+    // A success drops the bar and the chips at once (user feedback 2026-12-06): the ONE status badge says Released.
+    await waitFor(() => expect(within(card).queryByRole('progressbar')).toBeNull(), { timeout: 8000 });
+    expect(within(card).getAllByText('Released')).toHaveLength(1);
     await userEvent.click(within(card).getByRole('button', { name: /Dismiss/ }));
     expect(screen.queryByRole('listitem', { name: 'Held request ls' })).toBeNull();
   }, 120_000);

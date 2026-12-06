@@ -44,6 +44,24 @@ export function groupSelection(rows: BatchRow[]): BatchGroup[] {
   return [...groups.values()];
 }
 
+/** The distinct stdin declarations of the selection with the number of requests under each (first seen first): what the bar shows before the passphrase. A request without one is not listed. */
+export function inputGroups(rows: Array<Pick<BatchRow, 'input'>>): Array<{ input: InputDeclaration; count: number }> {
+  const groups = new Map<string, { input: InputDeclaration; count: number }>();
+  for (const r of rows) {
+    if (r.input === undefined) {
+      continue;
+    }
+    const key = JSON.stringify(r.input);
+    const group = groups.get(key);
+    if (group === undefined) {
+      groups.set(key, { input: r.input, count: 1 });
+    } else {
+      group.count += 1;
+    }
+  }
+  return [...groups.values()];
+}
+
 /** The label of the sticky bar; `detailed` adds what is signed (shown when the selection spans several machines). */
 export function selectionSummary(groups: BatchGroup[], detailed = false): string {
   const count = groups.reduce((n, g) => n + g.rows.length, 0);

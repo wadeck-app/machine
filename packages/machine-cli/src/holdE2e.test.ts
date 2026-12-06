@@ -53,7 +53,7 @@ async function waitingId(): Promise<string> {
 async function allow(command: string, shell: string = SHELL): Promise<void> {
   const target = readMachine(b).uuid;
   writeFileSync(join(root, 'draft2.json'), JSON.stringify({ v: 1, target, version: 2, baseVersion: 1, defaults: [{ shell: SHELL, command: 'echo listed' }, { shell, command }], peers: {} }));
-  await ok(a, ['admin', 'sign-policy', join(root, 'draft2.json'), '--out', join(root, 'policy-b2.json')], async () => passphrase);
+  await ok(a, ['admin', 'sign-policy', '--no-distribute', join(root, 'draft2.json'), '--out', join(root, 'policy-b2.json')], async () => passphrase);
   await ok(b, ['policy', 'install', join(root, 'policy-b2.json')]);
 }
 

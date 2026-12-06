@@ -12,6 +12,7 @@ import { LifetimePicker } from './LifetimePicker.js';
 import type { PendingRequestRow } from './AllowRequestsTable.js';
 import { CallerAskNote } from './CallerAskNote.js';
 import { GenericScope } from './GenericScope.js';
+import { StdinBadge } from './StdinBadge.js';
 import { entryTextOf, genericOf, type AllowScope } from '../lib/genericAllow.js';
 
 type Phase =
@@ -251,6 +252,8 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
           <Text mono text={row.command} />
         </div>
       )}
+      {/* Visible, not folded: the payload on stdin is part of what this signature allows (user feedback 2026-12-06). */}
+      {row.inputDecl !== undefined && <StdinBadge decl={row.inputDecl} />}
       <GenericScope row={asked} scope={scope} onChange={setScope} disabled={phase.kind === 'signing'} />
       {row.ask !== undefined && <CallerAskNote ask={row.ask} where="dialog" />}
       <LifetimePicker choice={choice} onChange={setChoice} busy={phase.kind === 'signing'} label="How long?" quiet />

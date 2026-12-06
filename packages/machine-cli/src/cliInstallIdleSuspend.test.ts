@@ -360,6 +360,15 @@ describe('machine install idle-suspend: install, status, refresh, remove', () =>
     expect(JSON.parse((await b.go(['idle-suspend', '--check', '--json'])).out)).toMatchObject({ state: 'not installed' });
   });
 
+  it('--remove that leaves the timer running is a [fail] with exit 1 and the fix (like install and refresh), the files stay removed', async () => {
+    const b = box({ disableLeavesRunning: true });
+    await b.go(['idle-suspend']);
+    const r = await b.go(['idle-suspend', '--remove']);
+    expect(r.code, r.out + r.err).toBe(1);
+    expect(r.out + r.err).toMatch(/\[fail\] .*machine-idle-suspend\.timer is still active.*systemctl disable --now machine-idle-suspend\.timer/s);
+    expect([...b.fake.userFiles.keys()]).toEqual([]);
+  });
+
   it('--remove with one file not written by machine changes nothing', async () => {
     const b = box();
     await b.go(['idle-suspend']);

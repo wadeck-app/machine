@@ -65,7 +65,7 @@ Reverse: delete the derivation function and the page; the ledger file stays harm
 | A. Ledger file on the sender, expected derived | chosen | same pattern as `notice-recipients-sent.json` (display only, locked atomic write, bounded, corrupt file = loud error with the fix); survives a daemon restart, unlike `retainedDelivery` |
 | B. Events in the audit hash chain only | rejected for the state, kept for a summary (D-5) | the chain is evidence, append-only and rotated by segments (audit-rotation.md); a view that must be rewritten (pruned, superseded) does not belong in it |
 | C. No ledger: derive sent from the relay listing | rejected | the listing holds only what still waits; after the machine read it, nothing remains (no tombstone, distribution.md "Deployed behaviour") |
-| D. Keep the sealed documents on disk to make Retry survive a restart | not now (OQ-4) | `deliveryRetry.ts:17` chose memory on purpose; 256 documents of 16 KiB is 4 MiB of sealed data |
+| D. Keep the sealed documents on disk to make Retry survive a restart | not now (OQ-4) | `deliveryRetry.ts:17` chose memory on purpose; 256 documents of 16 KiB was 4 MiB of sealed data, and 4 MiB is still the relay cap per inbox (documents are now up to 64 KiB) |
 
 Limit stated, not hidden: the ledger knows only what THIS admin machine sent. A document sent by another machine that holds the admin key (decision 23) appears only in a live listing (kind, id, dates; a document does not name its sender: `adminUuid` is inside the sealed payload) and is labelled `sent elsewhere`. Expected values are derived locally, so the matrix is correct for this machine's view of the network.
 

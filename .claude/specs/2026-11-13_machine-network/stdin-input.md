@@ -88,3 +88,7 @@ On a real network and on real targets other than the test host: PowerShell and m
 ## Test plan (done, in this order)
 
 Caller declaration (`inputCallerDeclared.test.ts` of machine-core, `peerServiceInput.test.ts`, `runStdinCli.test.ts`, `holdInputE2e.test.ts`, `stdinHelp.test.ts`); entry parse and sign with and without `input` (`policyInput.test.ts`); declaration and payload matrix (`inputDeclaration.test.ts`, `stdinInput.test.ts`); executor stdin, byte-exact, never reads (`runStdin.test.ts` of machine-exec); target checks, audit without content, hash swap, held payload (`peerServiceInput.test.ts`, `holdInput.test.ts`, `holdInputE2e.test.ts`); old target (`target-too-old`, `runOutcome.test.ts`); frame cap (`inputFrame.test.ts`); `run --json` full shape and every code (`runStdinCli.test.ts`, `runJsonShape.test.ts`).
+
+## Visible before the click (2026-12-06, user feedback)
+
+The caller's declaration is part of what an Allow signs, so the owner sees it before clicking: badge `Accepts stdin: json, up to 64 KiB` (danger and `(broad)` for `utf8-text`, `punct` or a maximum above 16 KiB) on the held card, the Allow dialog, the pending table and the batch bar (per distinct declaration), and `[warn] ... the Allow accepts stdin, asked by the caller, not decided by you` in `machine requests`. Details and checks: `admin-ui.md`, "Stdin is visible before the Allow". The `NOT built` list above still holds for the Permissions badges.

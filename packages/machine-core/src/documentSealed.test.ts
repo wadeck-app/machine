@@ -107,9 +107,9 @@ describe('sealed documents: what the relay can read', () => {
     expect(() => build(s, 'policy', { payload: { body: { v: 1 }, signature: 'x' } })).toThrow(/policy/);
   });
 
-  it('the builder refuses a document that does not fit the 16 KiB of the relay once sealed, naming the limit', () => {
+  it('the builder refuses a document that does not fit the 64 KiB of the relay once sealed, naming the limit', () => {
     const s = setup();
-    const entries = Array.from({ length: 300 }, (_v, i) => ({ uuid: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, serial: 1 }));
+    const entries = Array.from({ length: 1500 }, (_v, i) => ({ uuid: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, serial: 1 }));
     const big = signRevocation({ v: 1, adminKeyId: keyId(s.admin.publicKey), issuedAt: NOW, entries }, s.admin.privateKeyPkcs8);
     expect(() => build(s, 'revocation', { payload: big })).toThrow(new RegExp(String(MAX_DOCUMENT_BYTES)));
   });

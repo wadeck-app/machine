@@ -69,21 +69,17 @@ describe('the compact card of a running request', () => {
 });
 
 describe('a finished request', () => {
-  it('a success shows Released, a Dismiss icon button at the right end, then collapses into a slim row 10 s after the end', () => {
+  it('a success is slim AT ONCE (user feedback 2026-12-06): Released once, no bar, no chips, a Dismiss icon button at the right end, and it stays slim', () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0 + 4000);
     render(<RequestProgressCard {...props(released(), { now: T0 + 4000 })} />);
     const c = card();
-    // The outcome of the line and the last word of the stepper.
-    expect(within(c).getAllByText('Released')).toHaveLength(2);
-    expect(within(c).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
-    expect(within(c).getAllByRole('button').at(-1)).toHaveAccessibleName('Dismiss');
-    act(() => { vi.advanceTimersByTime(9000); });
-    expect(within(c).getByRole('progressbar')).toBeInTheDocument();
-    act(() => { vi.advanceTimersByTime(1500); });
-    // Slim: the line stays (command, machine, outcome, time), the stepper is gone.
-    expect(within(c).queryByRole('progressbar')).toBeNull();
     expect(within(c).getAllByText('Released')).toHaveLength(1);
+    expect(within(c).queryByRole('progressbar')).toBeNull();
+    expect(within(c).queryByTestId('allow-progress')).toBeNull();
+    expect(within(c).getAllByRole('button').at(-1)).toHaveAccessibleName('Dismiss');
+    act(() => { vi.advanceTimersByTime(11_000); });
+    expect(within(c).queryByRole('progressbar')).toBeNull();
     expect(within(c).getByText('ls')).toBeInTheDocument();
     expect(within(c).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
   });
@@ -163,5 +159,79 @@ describe('what was signed (one-click Allow)', () => {
   it('no summary (an Allow from the dialog or the table): no such line', () => {
     render(<RequestProgressCard {...props(stored())} />);
     expect(within(card()).queryByText(/^Signed:/)).toBeNull();
+  });
+});
+
+// The header hierarchy (user feedback 2026-12-06, A/B test "allowcard", three layouts): the command is the primary element (14px mono, truncated with a
+// tooltip, never wrapping the layout); the machine and the lifetime are muted 12px secondary text; the status is ONE badge next to the duration; a finished
+// success is calm, a failure or a running step stays prominent.
+const SIGNED = { short: 'permanent, until you remove it', full: 'sh "ls" on thinkcentre, permanent, until you remove it' };
+const LONG = 'base64 -d | tar -xzf - -C /home/wadeck/sbx-capture-with-a-very-long-directory-name/and/another/level/below';
+const VARIANTS = ['A', 'B', 'C'] as const;
+
+describe.each(VARIANTS)('the header of layout %s', (variant) => {
+  const releasedSigned = (): ProgressRecord => reduceProgress(released(), { type: 'signed', summary: SIGNED }, T0 + 4000);
+
+  it('has the command as primary (mono 14px, truncated, full text in a tooltip) and the machine and the lifetime as muted 12px text', () => {
+    render(<RequestProgressCard {...props(releasedSigned(), { variant, row: { id: 'aaaa1111', command: LONG } })} />);
+    const c = screen.getByRole('listitem');
+    const command = within(c).getByText(LONG);
+    expect(command).toHaveClass('font-mono', 'text-sm');
+    expect(command.closest('[title]')).toHaveAttribute('title', LONG);
+    expect(command.closest('[title]')).toHaveClass('truncate', 'min-w-0');
+    const machine = within(c).getByText('thinkcentre');
+    expect(machine).toHaveClass('font-mono', 'text-muted', 'text-xs');
+    const lifetime = within(c).getByText('Signed: permanent');
+    expect(lifetime).toHaveClass('text-muted', 'text-xs');
+    expect(lifetime.closest('[title]')).toHaveAttribute('title', SIGNED.full);
+    expect(c).not.toHaveTextContent(/until you remove it/);
+  });
+
+  it('shows ONE status badge, once on the whole card, and the duration', () => {
+    render(<RequestProgressCard {...props(releasedSigned(), { variant, now: T0 + 4000 })} />);
+    const c = card();
+    expect(within(c).getAllByText('Released')).toHaveLength(1);
+    const status = within(c).getByTestId('allow-status');
+    expect(status).toHaveTextContent('Released');
+    expect(within(c).getAllByText('4 s')).toHaveLength(1);
+  });
+
+  it('a success drops the bar and the chips at once, and shows the duration and the buttons only on hover or focus (or when Details is open)', async () => {
+    render(<RequestProgressCard {...props(releasedSigned(), { variant, now: T0 + 4000 })} />);
+    const c = card();
+    expect(within(c).queryByTestId('allow-progress')).toBeNull();
+    expect(within(c).queryByRole('progressbar')).toBeNull();
+    const hidden = (el: HTMLElement) => el.closest('[class*="opacity-0"]');
+    const reveals = (el: HTMLElement) => hidden(el)?.className ?? '';
+    expect(reveals(within(c).getByText('4 s'))).toMatch(/group-hover:opacity-100/);
+    expect(reveals(within(c).getByText('4 s'))).toMatch(/group-focus-within:opacity-100/);
+    expect(reveals(within(c).getByRole('button', { name: 'Dismiss' }))).toMatch(/group-focus-within:opacity-100/);
+    // Still in the tab order: focusing it shows it.
+    await userEvent.tab();
+    expect(within(c).getByRole('button', { name: 'Details' })).toHaveFocus();
+    await userEvent.click(within(c).getByRole('button', { name: 'Details' }));
+    expect(hidden(within(c).getByText('4 s'))).toBeNull();
+    expect(hidden(within(c).getByRole('button', { name: 'Dismiss' }))).toBeNull();
+  });
+
+  it('a running or failed request keeps the bar, the chips, the duration and the buttons visible', () => {
+    const { unmount } = render(<RequestProgressCard {...props(stored(), { variant })} />);
+    expect(within(card()).getByRole('progressbar')).toBeInTheDocument();
+    expect(within(card()).getByText('6 s').closest('[class*="opacity-0"]')).toBeNull();
+    unmount();
+    render(<RequestProgressCard {...props(denied(), { variant, now: T0 + 4000 })} />);
+    expect(within(card()).getByRole('progressbar')).toBeInTheDocument();
+    expect(within(card()).getByText('4 s').closest('[class*="opacity-0"]')).toBeNull();
+    expect(within(card()).getByRole('button', { name: 'Dismiss' }).closest('[class*="opacity-0"]')).toBeNull();
+  });
+
+  it('keeps a running step prominent (primary chip) and a failed step prominent (danger chip and its cause)', () => {
+    const { unmount } = render(<RequestProgressCard {...props(stored(), { variant })} />);
+    expect(within(within(card()).getByTestId('allow-progress')).getByText('Installed').className).toMatch(/text-primary/);
+    unmount();
+    render(<RequestProgressCard {...props(denied(), { variant, now: T0 + 4000 })} />);
+    expect(within(within(card()).getByTestId('allow-progress')).getByText('Released').className).toMatch(/danger/);
+    expect(within(card()).getByRole('alert')).toHaveTextContent('denied: nothing ran');
+    expect(within(card()).getByTestId('allow-status').querySelector('[class*="danger"]')).not.toBeNull();
   });
 });

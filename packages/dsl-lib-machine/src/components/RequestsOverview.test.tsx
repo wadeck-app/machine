@@ -131,7 +131,7 @@ describe('the admin key kept in the page (decision 92)', () => {
     await load();
     const bar = await screen.findByTestId('unlocked-key-chip');
     expect(bar).toHaveTextContent(/Key unlocked [45]:[0-9]{2}/);
-    expect(within(bar).getByRole('button', { name: 'Lock' })).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Admin key menu' })).toBeInTheDocument();
     expect(screen.getAllByTestId('unlocked-key-chip')).toHaveLength(1);
 
     // With the key held, Refresh signs and pulls at once: no dialog, no passphrase. The key indicator exists ONCE for the page.
@@ -147,7 +147,8 @@ describe('the admin key kept in the page (decision 92)', () => {
     }
 
     // Lock now brings the passphrase prompt back.
-    await userEvent.click(within(screen.getByTestId('unlocked-key-chip')).getByRole('button', { name: 'Lock' }));
+    await userEvent.click(within(screen.getByTestId('unlocked-key-chip')).getByRole('button', { name: 'Admin key menu' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Lock now' }));
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     expect(await within(await screen.findByRole('dialog')).findByLabelText('Admin passphrase')).toBeInTheDocument();
@@ -286,14 +287,14 @@ describe('request notices (reported by other machines, no passphrase)', () => {
   const NOTICE_ID = 'cccc3333-0000-4000-8000-000000000000';
   const RECEIVED = Math.floor(new Date(2026, 10, 21, 14, 2, 30).getTime() / 1000);
   const notice = (over: Partial<NoticeData> = {}): NoticeData => ({ id: NOTICE_ID, machine: LAPTOP, machineName: 'laptop', peerText: 'thinkcentre', peer: THINK, shell: 'sh', command: 'uptime', commandTruncated: false, state: 'held', secondsLeft: 300, receivedAt: RECEIVED, ...over });
-  const NOTE = 'reported by laptop at 14:02; not verified live: unlock the admin key on this page to confirm';
+  const NOTE = 'laptop told us at 14:02. Unlock the admin key to refresh.';
 
   it('shows a held notice next to the own rows, labelled with the machine that reported it, with the short status line (the full note in Details), Allow and Deny', async () => {
     render(<RequestsOverview {...props({ notices: [notice()] })} />);
     const item = screen.getByRole('listitem', { name: 'Held request uptime' });
     expect(item).toHaveAttribute('data-testid', 'notice-row');
     expect(within(item).getByText('laptop')).toBeInTheDocument();
-    expect(within(item).getByTestId('held-status')).toHaveTextContent('Reported, not verified live.');
+    expect(within(item).getByTestId('held-status')).toHaveTextContent('Reported, may be out of date.');
     await userEvent.click(within(item).getByRole('button', { name: 'Details' }));
     expect(within(item).getByTestId('notice-note')).toHaveTextContent(NOTE);
     expect(within(item).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
@@ -331,8 +332,8 @@ describe('request notices (reported by other machines, no passphrase)', () => {
     const row = screen.getByTestId('notice-note').closest('tr') as HTMLElement;
     expect(row).toHaveTextContent('whoami');
     // One short line in the cell (a boxed sentence wrapped on two lines in the real browser); the full sentence is the description of the info tip.
-    expect(within(row).getByTestId('notice-note')).toHaveTextContent('Reported, not verified live');
-    expect(within(within(row).getByTestId('notice-note')).getByText('Reported, not verified live')).toBeInTheDocument();
+    expect(within(row).getByTestId('notice-note')).toHaveTextContent('Reported, may be out of date');
+    expect(within(within(row).getByTestId('notice-note')).getByText('Reported, may be out of date')).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'About this report' })).toHaveAccessibleDescription(NOTE);
     expect(within(row).getByRole('button', { name: 'Allow whoami' })).toBeInTheDocument();
   });
@@ -458,7 +459,9 @@ describe('the Allow style (Dialog | Inline), kept in this browser', () => {
   });
 
   it('a storage that cannot be read is reported', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    // Only OUR keys are unreadable: the dev A/B hooks (`ab.<id>`) read the same storage and are not what this test is about.
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key: string) => {
+      if (key.startsWith('ab.')) return null;
       throw new Error('denied');
     });
     render(<RequestsOverview {...props()} />);
@@ -552,7 +555,7 @@ describe('expired notices and Dismiss (decision 100)', () => {
 
 // #98: the history is the audit log of THIS machine only.
 describe('history of this machine (#98)', () => {
-  const HISTORY = [{ whenText: '2 min ago', peerText: 'laptop', kind: 'run', text: 'ran uname', unverified: false }];
+  const HISTORY = [{ at: 1000, whenText: '2 min ago', peerText: 'laptop', kind: 'run', text: 'ran uname', unverified: false }];
   const view = () => render(<RequestsOverview {...props({ history: HISTORY })} />);
 
   it('is shown for all machines and for this machine', async () => {
@@ -575,5 +578,82 @@ describe('history of this machine (#98)', () => {
   it('keeps the empty message when this machine has no entry', () => {
     render(<RequestsOverview {...props({ history: [] })} />);
     expect(screen.getByText('No entry in the audit log')).toBeInTheDocument();
+  });
+});
+
+// D-clear-history: a view filter kept in this browser, never a deletion.
+describe('clear history (a view filter)', () => {
+  const KEY = `machine:requests:historyClearedBefore:${SELF}`;
+  const row = (at: number, text: string) => ({ at, whenText: `${at} s`, peerText: 'laptop', kind: 'run', text, unverified: false });
+  const HISTORY = [row(300, 'ran newest'), row(200, 'ran middle'), row(100, 'ran oldest')];
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('Clear history hides every row shown, stores the newest time for this machine and says how many are hidden', async () => {
+    render(<RequestsOverview {...props({ history: HISTORY })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear history' }));
+    expect(screen.queryByText('ran newest')).toBeNull();
+    expect(screen.getByText('History cleared: 3 entries hidden. The audit log is untouched.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show cleared (3)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear history' })).toBeNull();
+    expect(window.localStorage.getItem(KEY)).toBe('300');
+  });
+
+  it('Show cleared brings the rows back and forgets the marker', async () => {
+    render(<RequestsOverview {...props({ history: HISTORY })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear history' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show cleared (3)' }));
+    expect(screen.getByText('ran newest')).toBeInTheDocument();
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('a stored marker hides the rows at or before it on load and keeps the newer ones', () => {
+    window.localStorage.setItem(KEY, '200');
+    render(<RequestsOverview {...props({ history: HISTORY })} />);
+    expect(screen.getByText('ran newest')).toBeInTheDocument();
+    expect(screen.queryByText('ran middle')).toBeNull();
+    expect(screen.queryByText('ran oldest')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show cleared (2)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear history' })).toBeInTheDocument();
+  });
+
+  it('the marker of another machine hides nothing', () => {
+    window.localStorage.setItem(`machine:requests:historyClearedBefore:${THINK}`, '999');
+    render(<RequestsOverview {...props({ history: HISTORY })} />);
+    expect(screen.getByText('ran oldest')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show cleared/ })).toBeNull();
+  });
+
+  it('no Clear history button while there is no row to clear', () => {
+    render(<RequestsOverview {...props({ history: [] })} />);
+    expect(screen.queryByRole('button', { name: 'Clear history' })).toBeNull();
+    expect(screen.getByText('No entry in the audit log')).toBeInTheDocument();
+  });
+
+  it('a storage that refuses the write says so with the fix, and the rows stay hidden for this page', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    render(<RequestsOverview {...props({ history: HISTORY })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear history' }));
+    expect(screen.queryByText('ran newest')).toBeNull();
+    expect(screen.getByText(/quota.*this page only.*site data/)).toBeInTheDocument();
+  });
+
+  it('a storage that cannot be read says so with the fix and shows the whole history', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key: string) => {
+      if (key.startsWith('ab.')) return null;
+      throw new Error('denied');
+    });
+    render(<RequestsOverview {...props({ history: HISTORY })} />);
+    expect(screen.getByText('ran oldest')).toBeInTheDocument();
+    expect(screen.getByText(/denied.*not remembered.*site data/)).toBeInTheDocument();
+  });
+
+  it('a stored marker that is not a time is reported and the whole history is shown', () => {
+    window.localStorage.setItem(KEY, 'yesterday');
+    render(<RequestsOverview {...props({ history: HISTORY })} />);
+    expect(screen.getByText('ran oldest')).toBeInTheDocument();
+    expect(screen.getByText(/"yesterday" is not a time/)).toBeInTheDocument();
   });
 });

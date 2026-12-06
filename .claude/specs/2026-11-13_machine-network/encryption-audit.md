@@ -57,7 +57,7 @@ Peer traffic (commands, stdout, stderr, results) never touches the relay [code].
 
 | Item | Why the relay needs it |
 |---|---|
-| Addressee uuid of a document, id, type tag (`kind`), `issuedAt`, `expiresAt`, size, `storedAt` | routing, retention (30 days), the 16 KiB and 256 documents caps, the inbox count in the heartbeat |
+| Addressee uuid of a document, id, type tag (`kind`), `issuedAt`, `expiresAt`, size, `storedAt` | routing, retention (30 days), the 64 KiB and 256 documents caps, the inbox count in the heartbeat |
 | Who writes (admin token) and who reads (machine token) which inbox, when | authorization and audit (`machine_inbox_put`: uuid, id, size) |
 | Candidacy: name, hostname, identity public key, random, uuid, source IP | the admin reads it BEFORE any trust exists, to approve (nothing to seal it to yet) |
 | Address record (signed, plain): host:port | served to every trusted peer; the relay is the directory |

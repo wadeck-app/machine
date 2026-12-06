@@ -49,7 +49,7 @@ describe('machine admin block <machine> -- <command>', () => {
     expect(r.out).toMatch(/Policy for "laptop"/);
     expect(r.out).toMatch(/version 1 -> 2/);
     expect(r.out).toContain(`+ block ${SHELL}  "echo blocked"`);
-    expect(r.out).toMatch(/policy size: [\d.]+ of 16 KiB sealed \(\d+ percent\)/);
+    expect(r.out).toMatch(/policy size: [\d.]+ of 64 KiB sealed \(\d+ percent\)/);
     expect(r.out).toMatch(/in force only once "laptop" has applied version 2/);
     expect(r.out).toMatch(/version 4/);
     expect(asked).toHaveLength(1);
@@ -197,18 +197,20 @@ describe('machine admin block --remove', () => {
   it('not blocked, bad index and ambiguous text are said with the cause and the fix; nothing is signed', async () => {
     const missing = await block(['--remove', '--shell', SHELL, '--', 'echo nope']);
     expect(missing.code).toBe(0);
-    expect(missing.out).toMatch(/is not blocked on "laptop"/);
-    expect(missing.out).toMatch(/machine admin allow laptop --list/);
+    expect(missing.err).toMatch(/is not blocked on "laptop"/);
+    expect(missing.err).toMatch(/machine admin allow laptop --list/);
     const bad = await block(['--remove', '--index', '9']);
-    expect(bad.out).toMatch(/there is no block number 9/);
-    expect(bad.out).toMatch(/machine admin allow laptop --list/);
+    expect(bad.code).toBe(1);
+    expect(bad.err).toMatch(/there is no block number 9/);
+    expect(bad.err).toMatch(/machine admin allow laptop --list/);
     // The same text blocked under two shells: say which one.
     expect((await block(['--shell', OTHER, '--', 'echo two'])).code).toBe(0);
     const ambiguous = await block(['--remove', '--', 'echo two']);
-    expect(ambiguous.out).toMatch(/matches several blocks/);
-    expect(ambiguous.out).toMatch(/--index/);
-    expect(ambiguous.out).toContain('#2');
-    expect(ambiguous.out).toContain('#3');
+    expect(ambiguous.code).toBe(1);
+    expect(ambiguous.err).toMatch(/matches several blocks/);
+    expect(ambiguous.err).toMatch(/--index/);
+    expect(ambiguous.err).toContain('#2');
+    expect(ambiguous.err).toContain('#3');
     expect(record().body.version).toBe(4);
   });
 

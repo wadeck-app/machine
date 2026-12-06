@@ -46,15 +46,15 @@ const clock = (seconds: number): string => new Date(seconds * 1000).toTimeString
 
 /** The muted note of every notice row. */
 export function noticeNote(machineName: string, receivedAtSeconds: number): string {
-  return `reported by ${machineName} at ${clock(receivedAtSeconds)}; not verified live: unlock the admin key on this page to confirm`;
+  return `${machineName} told us at ${clock(receivedAtSeconds)}. Unlock the admin key to refresh.`;
 }
 
 /**
- * The note of a table cell: ONE short line, the words of the held card ("Reported, not verified live."). No machine name (the section heading is that machine) and no
+ * The note of a table cell: ONE short line, the words of the held card ("Reported, may be out of date."). No machine name (the section heading is that machine) and no
  * time (First and Last say it). The full sentence (`noticeNote`) is reachable from an info tip next to it.
  */
 export function noticeNoteShort(): string {
-  return 'Reported, not verified live';
+  return 'Reported, may be out of date';
 }
 
 const TRUNCATED_NEXT = 'The command is truncated: Allow is not offered for it. Unlock the admin key on this page to see the whole command.';

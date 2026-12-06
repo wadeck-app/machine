@@ -169,6 +169,11 @@ describe('machine policy allow (mode local)', () => {
     const policy = loadNetwork(b, nowSeconds()).policy;
     expect(policy?.version).toBe(3);
     expect(policy?.defaults.map((e) => e.command)).toEqual(['hostname']);
+    // A number that is not in the list removes nothing: a failure.
+    const badIndex = await allow(['--remove', '--index', '9']);
+    expect(badIndex.code).toBe(1);
+    expect(badIndex.err).toMatch(/no entry number 9/);
+    expect(badIndex.out).not.toMatch(/no entry number/);
   });
 
   it('a wrong passphrase installs nothing, an answer no signs nothing, a repeat is "already allowed"', async () => {

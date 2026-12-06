@@ -24,6 +24,8 @@ const CASES = [
   { name: 'requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests' },
   // `custom`: after the table check, the first held card chooses "Custom" in its lifetime select; the form is measured and shot.
   { name: 'requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests', custom: true },
+  // `clearHistory`: after the table check, Clear history is pressed (the empty sentence and Show cleared must show, shot), then Show cleared (the rows come back).
+  { name: 'requests-history', scenario: 'requests-history', route: '/modules/machine/requests', clearHistory: true },
   { name: 'candidacies-several-pending', scenario: 'several-pending', route: '/modules/machine/candidacies' },
   { name: 'machines-two-trusted-peers', scenario: 'two-trusted-peers', route: '/modules/machine/' },
   // The Allow list column (policy-mode-exposure.md): this machine local, the peers not reported; and the candidate that declared admin, local or nothing.
@@ -107,6 +109,11 @@ const MEASURE_CUSTOM = `(() => {
   });
 })()`;
 
+// Runs in the page: presses the button whose text is `label`; the answer says whether it was found.
+const pressButton = (label) => `(() => { const b = [...document.querySelectorAll('button')].find((x) => x.innerText.trim() === ${JSON.stringify(label)}); if (!b) return JSON.stringify({ error: 'no button ' + ${JSON.stringify(label)} + ' on the page' }); b.click(); return JSON.stringify({ ok: true }); })()`;
+// Runs in the page: the History section (its text, its body rows, its buttons).
+const HISTORY_STATE = `(() => { const h = [...document.querySelectorAll('h3')].find((x) => x.innerText.trim() === 'History of this machine'); const s = h && h.parentElement && h.parentElement.parentElement; if (!s) return JSON.stringify({ error: 'no History of this machine section' }); return JSON.stringify({ text: s.innerText, rows: s.querySelectorAll('tbody tr').length, buttons: [...s.querySelectorAll('button')].map((b) => b.innerText.trim()), overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth }); })()`;
+
 const session = `check-layout-${process.pid}`;
 const ab = (args, input) => {
   const r = spawnSync('agent-browser', ['--session', session, ...args], { input, encoding: 'utf8', shell: process.platform === 'win32', maxBuffer: 64 * 1024 * 1024 });
@@ -132,6 +139,31 @@ const parse = (raw) => {
 };
 
 let checkedCustom = 0;
+let checkedClear = 0;
+
+// Clear history, then Show cleared: the sentence, the count and the restored rows (the shot of the cleared state is `<name>-cleared-<width>.png`).
+const checkClear = (where, shots, name, width, failures) => {
+  const state = () => parse(ab(['eval', '--stdin'], HISTORY_STATE));
+  const press = (label) => {
+    const r = parse(ab(['eval', '--stdin'], pressButton(label)));
+    if (r.error) throw new Error(`${where}: ${r.error}`);
+    ab(['wait', '400']);
+  };
+  const before = state();
+  if (before.error) throw new Error(`${where}: ${before.error}`);
+  if (before.rows === 0 || !before.buttons.includes('Clear history')) failures.push(`${where} (Clear): expected rows and a Clear history button, got ${before.rows} rows and buttons ${JSON.stringify(before.buttons)}`);
+  const total = before.rows;
+  press('Clear history');
+  const after = state();
+  if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-cleared-${width}.png`)]);
+  if (!after.text.includes(`History cleared: ${total} entries hidden`)) failures.push(`${where} (Clear): the empty sentence for ${total} hidden entries is missing: ${JSON.stringify(after.text)}`);
+  if (!after.buttons.includes(`Show cleared (${total})`)) failures.push(`${where} (Clear): no Show cleared (${total}) button, got ${JSON.stringify(after.buttons)}`);
+  if (after.overflowX > 1) failures.push(`${where} (Clear): the page scrolls horizontally (${after.overflowX}px)`);
+  press(`Show cleared (${total})`);
+  const restored = state();
+  if (restored.rows !== total) failures.push(`${where} (Clear): Show cleared left ${restored.rows} rows instead of ${total}`);
+  checkedClear++;
+};
 
 const checkCustom = (where, shots, name, width, failures) => {
   const opened = parse(ab(['eval', '--stdin'], OPEN_CUSTOM));
@@ -185,6 +217,7 @@ const main = () => {
         let data = JSON.parse(raw);
         if (typeof data === 'string') data = JSON.parse(data);
         if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${c.name.replace(/[^a-z0-9-]+/gi, '_')}-${width}.png`)]);
+        if (c.clearHistory) checkClear(where, shots, c.name, width, failures);
         if (c.custom) checkCustom(where, shots, c.name, width, failures);
         if (data.tables.length === 0) failures.push(`${where}: no table on the page`);
         if (data.overflowX > 1) failures.push(`${where}: the page scrolls horizontally (${data.overflowX}px wider than the viewport)`);
@@ -216,7 +249,7 @@ const main = () => {
     for (const f of failures) console.error(`  - ${f}`);
     return 1;
   }
-  console.log(`check-layout OK: ${checkedCells} cells and ${checkedCustom} Custom lifetime forms measured at ${WIDTHS.join(' and ')} px`);
+  console.log(`check-layout OK: ${checkedCells} cells and ${checkedCustom} Custom lifetime forms and ${checkedClear} Clear history cycles measured at ${WIDTHS.join(' and ')} px`);
   return 0;
 };
 

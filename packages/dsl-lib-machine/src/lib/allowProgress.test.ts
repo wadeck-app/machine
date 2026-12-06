@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HOLD_POLL_MS, HOLD_TIMEOUT_MS, elapsedText, initialProgress, noConfirmationMessage, percentOf, reduceProgress, startHoldPolling, stepsOf, summaryOf, type HoldPollAnswer, type ProgressRecord } from './allowProgress.js';
+import { HOLD_POLL_MS, HOLD_TIMEOUT_MS, elapsedText, initialProgress, noConfirmationMessage, percentOf, reduceProgress, startHoldPolling, signedHeadline, stepsOf, summaryOf, type HoldPollAnswer, type ProgressRecord } from './allowProgress.js';
 
 // The progress after "Sign and allow" (decision 86): every step is driven by a REAL event (the signature, the answer of the daemon about the delivery, the
 // end of the hold that the target reported). A success is never shown without the end of the hold.
@@ -297,5 +297,15 @@ describe('a request the target refused after all (user screenshot 124): the card
   });
   it('without a reason the generic text stays', () => {
     expect(stepsOf(endedWith('refused', {}), T0 + 2000)[3]?.detail).toBe('the target refused it after all: nothing ran');
+  });
+});
+
+// The collapsed card (user feedback 2026-12-06): the lifetime is a muted secondary phrase, concise.
+describe('signedHeadline', () => {
+  it('drops the explanation of a permanent lifetime and keeps every other short lifetime as is', () => {
+    expect(signedHeadline('permanent, until you remove it')).toBe('permanent');
+    expect(signedHeadline('allowed once')).toBe('allowed once');
+    expect(signedHeadline('allowed 3 times')).toBe('allowed 3 times');
+    expect(signedHeadline('until 12:30 (in 1 h)')).toBe('until 12:30 (in 1 h)');
   });
 });

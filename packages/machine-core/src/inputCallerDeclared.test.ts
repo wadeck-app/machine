@@ -147,10 +147,16 @@ describe('the Requests summary and layout use the declared rule, never the paylo
   });
   it('shows what the caller declared, and that the owner edits and signs', () => {
     const text = layoutRequests(layoutInput([waiting({ input: digest, inputDecl: decl(), inputPreview: { text: '{"op":"get"}', cut: false } })])).join('\n');
-    expect(text).toContain('declared by the caller');
+    expect(text).toContain('asked by the caller, not decided by you');
     expect(text).toContain('stdin: json, letters+digits+space+json, up to 64 KiB');
     expect(text).toContain('allow: machine admin allow thinkcentre --shell sh --stdin json --stdin-chars letters+digits+space+json -- "task x"');
     expect(text).not.toContain('smallest families that cover it');
+  });
+  it('says, as a warning, that the Allow accepts stdin and that the caller asked for it (user feedback 2026-12-06)', () => {
+    const lines = layoutRequests(layoutInput([waiting({ input: digest, inputDecl: decl(), inputPreview: { text: '{"op":"get"}', cut: false } })]));
+    const at = lines.findIndex((l) => l.includes('[warn] abcdef12: the Allow accepts stdin, asked by the caller, not decided by you'));
+    expect(at).toBeGreaterThan(-1);
+    expect(lines[at + 1]).toBe('    stdin: json, letters+digits+space+json, up to 64 KiB');
   });
   it('a held payload without a declaration (an older log line) suggests nothing from the payload', () => {
     const text = layoutRequests(layoutInput([waiting({ input: digest, inputPreview: { text: '{"op":"get"}', cut: false } })])).join('\n');

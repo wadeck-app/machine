@@ -23,7 +23,7 @@ import { directDeliveryFor } from './directDelivery.js';
 import { runRevoke, UnresolvedReferenceError } from './adminRevoke.js';
 import { runRename } from './adminRename.js';
 import { runAliasAdmin } from './adminAlias.js';
-import { EXIT, parseIndex, type CommandContext } from './cliTypes.js';
+import { EXIT, editExit, parseIndex, type CommandContext } from './cliTypes.js';
 import { runRemoteRequests } from './cliRequestsRemote.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, runPeerConnect, stderrSinks, targetFor, wakeSettingsFor } from './cliWake.js';
 import { connectWithWake } from './wakeConnect.js';
@@ -218,7 +218,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       return EXIT.ok;
     }
     if (sub === 'allow') {
-      const usage = 'usage: machine admin allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--out <file>] -- <command...> | machine admin allow <machine> --remove [--shell <shell>] (-- <command...> | --index <n>) | machine admin allow <machine> --list';
+      const usage = 'usage: machine admin allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--out <file>] -- <command...> | machine admin allow <machine> --remove [--shell <shell>] (-- <command...> | --index <n>) | machine admin allow <machine> --list | machine admin allow <machine> --prune-expired [--out <file>]';
       if (first === undefined) return fail(usage, EXIT.usage);
       if (args.list && args.remove) return fail(`--list and --remove cannot be combined. ${usage}`, EXIT.usage);
       if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
@@ -234,6 +234,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       }
       if (args.list) {
         if (words.length > 0) return fail(`--list takes no command. ${usage}`, EXIT.usage);
+      } else if (args.pruneExpired === true) {
+        if (words.length > 0) return fail(`--prune-expired takes no command. ${usage}`, EXIT.usage);
       } else if (index === undefined) {
         if (words.length === 0) return fail(usage, EXIT.usage);
         if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
@@ -241,7 +243,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         }
       }
       if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
-      const mode = args.list ? 'list' : args.remove ? 'remove' : 'allow';
+      const mode = args.list ? 'list' : args.pruneExpired === true ? 'prune' : args.remove ? 'remove' : 'allow';
       let declared: ReturnType<typeof inputOf>;
       try {
         declared = inputOf(args);
@@ -253,7 +255,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         const r = await runAllow(configDir, {
           reference: first,
           mode,
-          ...(mode !== 'list' && index === undefined ? { command: words.join(' ') } : {}),
+          ...(mode !== 'list' && mode !== 'prune' && index === undefined ? { command: words.join(' ') } : {}),
           ...(index !== undefined ? { index } : {}),
           ...(mode === 'allow' ? { lifetime: { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) } } : {}),
           ...(mode === 'allow' && args.renew ? { renew: true } : {}),
@@ -263,10 +265,11 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           prompt,
           ask: askLine,
           say: args.json ? io.stderr : io.stdout,
+          warn: io.stderr,
           now: epochSeconds,
         });
         emit(r, '');
-        return r.kind === 'signed' && r.failed ? EXIT.failure : EXIT.ok;
+        return editExit(r);
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
         if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
@@ -302,10 +305,11 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           prompt,
           ask: askLine,
           say: args.json ? io.stderr : io.stdout,
+          warn: io.stderr,
           now: epochSeconds,
         });
         emit(r, '');
-        return r.kind === 'signed' && r.failed ? EXIT.failure : EXIT.ok;
+        return editExit(r);
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
         if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
@@ -337,11 +341,17 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         io.stdout(text);
       }
       // The file is written first: a distribution problem never loses the signed policy.
+      const how = args.out ? `machine admin distribute --policy ${args.out}` : 'save it with --out <file>, then run `machine admin distribute --policy <file>`';
+      // --no-distribute: the owner asked for the file alone (offline file mode); the target is NOT told, which is said, and it is not a failure.
+      if (args.noDistribute) {
+        io.stderr(`[info] policy NOT distributed (--no-distribute): the target machine does not know it yet. Send it with \`${how}\`, or install the file on the target with \`machine policy install\`\n`);
+        return EXIT.ok;
+      }
       const access = adminRelayAccess(configDir);
       if (access === undefined) {
-        const how = args.out ? `machine admin distribute --policy ${args.out}` : 'save it with --out <file>, then run `machine admin distribute --policy <file>`';
-        io.stderr(`[warn] policy NOT distributed to the relay: this machine has no admin relay token. Run \`machine admin login\` (confirm the request in the relay console), then \`${how}\`; or install the file on the target with \`machine policy install\`\n`);
-        return EXIT.ok;
+        io.stderr(`[fail] policy NOT distributed to the relay: this machine has no admin relay token. Run \`machine admin login\` (confirm the request in the relay console), then \`${how}\`; or install the file on the target with \`machine policy install\`; or sign it for a file only with --no-distribute\n`);
+        // The signed file stands, but the policy did not reach its target and nobody asked for the file alone.
+        return EXIT.failure;
       }
       const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: epochSeconds, configDir, direct: directDeliveryFor(configDir) });
       const formatted = formatDistribution(report, 'the signed policy', args.out ? `machine admin distribute --policy ${args.out}` : 'machine admin distribute --policy <file>');
@@ -540,8 +550,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         const r = await runRevoke(configDir, { reference: first, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
         emit({ revoked: r.uuid, name: r.name, serial: r.serial, distribution: r.distribution?.report ?? null }, '');
         if (r.distribution?.formatted.err) io.stderr(r.distribution.formatted.err);
-        // The revocation stands; a distribution failure is loud and exits 1.
-        return r.distribution?.formatted.failed ? EXIT.failure : EXIT.ok;
+        // The revocation stands; no token (the others were not told) or a distribution failure is loud and exits 1, like rename and alias.
+        return r.distribution === undefined || r.distribution.formatted.failed ? EXIT.failure : EXIT.ok;
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
         if (e instanceof NotInitializedError) return fail(e.message);

@@ -84,7 +84,7 @@ export function cardStatus(row: { shell: string; renewal?: { note: string }; ask
     parts.push(`Caller asked: ${askSummary(row.ask)}.`);
   }
   if (row.isNotice === true) {
-    parts.push('Reported, not verified live.');
+    parts.push('Reported, may be out of date.');
   }
   if (row.commandTruncated === true) {
     parts.push('Command truncated.');

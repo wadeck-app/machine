@@ -106,6 +106,23 @@ describe('machine cli update', () => {
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/\[fail\] Updater exited with code 1.*update-state\.json.*machine cli logs/s);
   });
+
+  // The shared updater command reports a failing updater through process.exitCode and returns; bin.ts then overwrites it with the code of the command.
+  it('an updater that reports its failure through process.exitCode makes the command exit with that code, and leaves process.exitCode as it was', async () => {
+    const updater = join(dir, 'machine-updater.cjs');
+    writeFileSync(updater, '');
+    const before = process.exitCode;
+    const r = await run(['cli', 'update'], {
+      version: RELEASE,
+      updaterPath: updater,
+      runUpdater: async () => {
+        process.exitCode = 3;
+      },
+    });
+    expect(process.exitCode).toBe(before);
+    expect(r.code).toBe(3);
+    expect(r.err).toMatch(/\[fail\] .*updater exited with code 3.*update-state\.json.*machine cli logs/s);
+  });
 });
 
 describe('machine cli rollback', () => {
@@ -358,6 +375,7 @@ describe('machine cli register', () => {
       register: async (o) => {
         calls.push({ configDir: o.machineConfigDir ?? '', version: o.moduleStamp ?? '' });
         o.log('app-core: registered machine');
+        return { outcome: 'ok' };
       },
     });
     expect(r.code).toBe(0);
@@ -367,17 +385,17 @@ describe('machine cli register', () => {
 
   it('--force-register is passed to the registration', async () => {
     const seen: Array<boolean | undefined> = [];
-    const r = await run(['cli', 'register', '--force-register'], { register: async (o) => void seen.push(o.forceRegister) });
+    const r = await run(['cli', 'register', '--force-register'], { register: async (o) => (seen.push(o.forceRegister), { outcome: 'ok' }) });
     expect(r.code).toBe(0);
     expect(seen).toEqual([true]);
-    const r2 = await run(['cli', 'register'], { register: async (o) => void seen.push(o.forceRegister) });
+    const r2 = await run(['cli', 'register'], { register: async (o) => (seen.push(o.forceRegister), { outcome: 'ok' }) });
     expect(r2.code).toBe(0);
     expect(seen).toEqual([true, false]);
   });
 
   it('a skipped registration exits 0 with the skip line on stderr, not stdout', async () => {
     const line = 'app-core registration skipped: the configuration folder X is under the temporary folder, so the module would be registered from a path that will disappear (a probe or a test). Set APP_CORE_CONFIG_DIR to an isolated app-core folder to register there, or run machine cli register --force-register';
-    const r = await run(['cli', 'register'], { register: async (o) => o.log(line) });
+    const r = await run(['cli', 'register'], { register: async (o) => (o.log(line), { outcome: 'skipped', detail: 'temporary folder' }) });
     expect(r.code).toBe(0);
     expect(r.err).toContain(line);
     expect(r.out).not.toContain('skipped');
@@ -390,6 +408,23 @@ describe('machine cli register', () => {
     const r2 = await run(['ping', '--force-register']);
     expect(r2.code).toBe(2);
     expect(r2.err).toMatch(/--force-register only applies/);
+  });
+
+  it('a failed registration exits 1 with the cause and one fix on stderr (JSON: the failure is reported, not a success document)', async () => {
+    const cause = 'app-core refused the module: manifest has no version';
+    const r = await run(['cli', 'register'], { register: async (o) => (o.log(cause), { outcome: 'failed', detail: cause }) });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(cause);
+    expect(r.err).toContain('machine cli register');
+    expect(r.out).not.toContain(cause);
+  });
+
+  it('app-core not installed is a failure when the command was asked for: cause and fix', async () => {
+    const detail = 'app-core is not installed (/x/.config/app-core does not exist)';
+    const r = await run(['cli', 'register'], { register: async (o) => (o.log(`app-core: skipped: ${detail}`), { outcome: 'not-installed', detail }) });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(detail);
+    expect(r.err).toMatch(/Install app-core, then run .machine cli register./);
   });
 
   it('a registration that throws is a failure with the cause', async () => {

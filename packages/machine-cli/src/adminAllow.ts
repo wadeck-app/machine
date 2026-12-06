@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertPolicyBody, blockedList, checkPolicySize, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, parseTemplate, POLICY_DOMAIN, resolveMachineRef, resolveRunShell, signPolicy, templateExamples, verifyDocument, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
+import { assertPolicyBody, blockedList, checkPolicySize, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, parseTemplate, POLICY_DOMAIN, resolveMachineRef, resolveRunShell, signPolicy, templateExamples, verifyDocument, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
 import type { Json } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { blockedSection } from './blockText.js';
-import { buildAllowEntry, entryLine, inputSummary, platformOfShell, renewalLines, typedSummary } from './allowText.js';
+import { buildAllowEntry, entryLine, inputSummary, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { unsafeTypedWarnings } from './allowSafety.js';
 import { missingAdminTokenMessage } from './adminApprove.js';
 import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution } from './distribute.js';
@@ -51,7 +51,8 @@ export function readPolicyRecord(configDir: string, uuid: string, adminPublicKey
 
 export interface AllowOptions {
   reference: string;
-  mode: 'allow' | 'remove' | 'list';
+  /** `prune`: sign the policy without its expired entries, no other change (`--prune-expired`). */
+  mode: 'allow' | 'remove' | 'list' | 'prune';
   /** The command line (or the template), for `allow` and `remove`. */
   command?: string;
   /** `allow`: --times, --for or --until (permanent when none). */
@@ -71,6 +72,8 @@ export interface AllowOptions {
   /** Visible question; rejects without a terminal. */
   ask: (label: string) => Promise<string>;
   say: (text: string) => void;
+  /** Where the cause of a removal that changed nothing goes (stderr); `say` when absent. */
+  warn?: (text: string) => void;
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
@@ -78,7 +81,7 @@ export interface AllowOptions {
 
 export type AllowResult =
   | { kind: 'listed'; uuid: string; version: number; blocked?: BlockedEntryView[] }
-  | { kind: 'unchanged'; reason: 'already-allowed' | 'not-allowed' | 'bad-index' | 'ambiguous' }
+  | { kind: 'unchanged'; reason: 'already-allowed' | 'not-allowed' | 'bad-index' | 'ambiguous' | 'nothing-expired' }
   | { kind: 'signed'; uuid: string; name: string; version: number; delivery: 'inbox' | 'direct' | 'installed' | 'file'; failed: boolean; out: string };
 
 /**
@@ -169,7 +172,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   if (toSelf && network.policyMode === 'local') {
     throw new Error(`this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use \`machine policy allow -- <command>\` on this machine, or \`machine policy delegate\` to give the list back to the admin first. Nothing was signed`);
   }
-  const command = o.command as string;
+  const command = o.mode === 'prune' ? '' : (o.command as string);
   const defaultShell: Shell = process.platform === 'win32' ? 'cmd' : 'sh';
   const shell = o.shell ?? defaultShell;
   if (o.mode === 'allow' && o.shell === undefined) {
@@ -179,13 +182,23 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input) : undefined;
   // For a typed entry the `machine run` hint shows a command the validator accepts.
   const hintCommand = entry !== undefined && isTyped(entry) ? (templateExamples(parseTemplate(entry.template, shell), platformOfShell(shell)).accepted[0] ?? command) : command;
-  const edit = nextPolicyBody(
+  const editContext = { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name };
+  // `--prune-expired`: the same policy without the entries that can no longer run anything; nothing else changes (hard rule 4: nothing widens).
+  const pruned = o.mode === 'prune' ? nextPolicyBodyPruneExpired(current, editContext) : undefined;
+  if (pruned !== undefined && !pruned.changed) {
+    o.say(`no expired entry in the policy of "${target.name}": nothing to remove, nothing was signed\n`);
+    return { kind: 'unchanged', reason: 'nothing-expired' };
+  }
+  const edit: PolicyEdit = pruned?.changed === true
+    ? { changed: true, body: pruned.body, added: [], removed: [], renewed: [], peersWithOwnList: [], seededPeerList: false, leftOut: [], prunedExpired: pruned.prunedExpired }
+    : nextPolicyBody(
     current,
-    { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name },
+    editContext,
     entry !== undefined ? { kind: 'allow', entry, ...(o.renew === true ? { renew: true } : {}) } : { kind: 'remove', ...(o.index !== undefined ? { index: o.index } : { command }), ...(o.shell !== undefined ? { shell: o.shell } : {}) },
   );
   if (!edit.changed) {
-    o.say(unchangedMessage(edit, `"${target.name}"`, o.index !== undefined ? undefined : command, o.index, o.now(), `machine admin allow ${o.reference} --remove`));
+    // A removal that changed nothing says why on stderr; a repeated allow (nothing to remove) stays on `say`.
+    (edit.reason === 'already-allowed' ? o.say : (o.warn ?? o.say))(unchangedMessage(edit, `"${target.name}"`, o.index !== undefined ? undefined : command, o.index, o.now(), `machine admin allow ${o.reference} --remove`));
     return { kind: 'unchanged', reason: edit.reason };
   }
 
@@ -202,6 +215,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
       ...edit.added.map((e) => `  + ${entryLine(e, o.now())}`),
       ...edit.removed.map((e) => `  - ${entryLine(e, o.now())}`),
       ...renewalLines(edit.renewed, o.now()),
+      ...prunedLines(edit.prunedExpired),
       `  ${body.defaults.length} entr${body.defaults.length === 1 ? 'y' : 'ies'} allowed to every trusted peer after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
       '',
     ].join('\n'),
@@ -217,6 +231,9 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
       o.say(`${inputSummary(entry.input, o.inputAdded ?? []).join('\n')}\n\n`);
     }
   }
+  // Over the old 16 KiB cap: it fits the relay, but a target on an older build refuses it (said before the passphrase).
+  const sizeNote = checkPolicySize(body, target.name).olderBuildsNote;
+  if (sizeNote !== undefined) o.say(`${sizeNote}\n`);
   if (body.v === 3) {
     o.say(`[info] this policy is version 3 (it holds an input declaration): "${target.name}" must run a build that knows it, otherwise it refuses it with "unsupported version 3": run \`machine cli update\` there first\n`);
   } else if (body.v === 2) {

@@ -211,11 +211,18 @@ export interface RegisterOnStartOptions {
   log: (message: string) => void;
 }
 
+/** What registerOnStart did, for the caller that must exit with it (`machine cli register`); the daemon ignores it. not-installed: app-core's folder does not exist (nothing recorded). */
+export interface RegisterResult {
+  outcome: AppCoreOutcome | 'not-installed';
+  /** The cause (failed, not-installed) or the reason (skipped). */
+  detail?: string;
+}
+
 /**
  * What the daemon (and `machine register`) does about app-core, deciding and logging in one place. Never
- * rejects: whatever goes wrong here is a log line, not a daemon that fails to start.
+ * rejects: whatever goes wrong here is a log line and a result, not a daemon that fails to start.
  */
-export async function registerOnStart(options: RegisterOnStartOptions): Promise<void> {
+export async function registerOnStart(options: RegisterOnStartOptions): Promise<RegisterResult> {
   const { packageRoot, log, env = process.env } = options;
   const appCoreConfigDir = options.appCoreConfigDir ?? getAppCoreConfigDir(env);
 
@@ -241,20 +248,22 @@ export async function registerOnStart(options: RegisterOnStartOptions): Promise<
       isUnderTempDir(options.machineConfigDir, options.tmpdir ?? os.tmpdir())
     ) {
       log(`${APP_CORE_SKIP_PREFIX} the configuration folder ${options.machineConfigDir} is under the temporary folder, so the module would be registered from a path that will disappear (a probe or a test). Set APP_CORE_CONFIG_DIR to an isolated app-core folder to register there, or run machine cli register --force-register`);
-      record('skipped', 'the configuration folder is under the temporary folder (a probe or a test)', true);
-      return;
+      const reason = 'the configuration folder is under the temporary folder (a probe or a test)';
+      record('skipped', reason, true);
+      return { outcome: 'skipped', detail: reason };
     }
     const found = findAppModule(packageRoot);
     if (found === undefined) {
       const line = `app-core: no app-module found, not registering. Looked for ${appModuleManifestCandidates(packageRoot).join(' and ')}. A published install should ship one: reinstall machine. In a source checkout, build it with: BUNDLE_VERSION=<version> npm run bundle --workspace=packages/app-module-machine`;
       log(line);
       record('failed', line);
-      return;
+      return { outcome: 'failed', detail: line };
     }
     // Before anything is copied: a machine that never installed app-core gets no folder, no network call.
     if (!fs.existsSync(appCoreConfigDir)) {
-      log(describeRegistration({ status: 'skipped', reason: `app-core is not installed (${appCoreConfigDir} does not exist)` }, APP_CORE_MODULE_ID));
-      return;
+      const reason = `app-core is not installed (${appCoreConfigDir} does not exist)`;
+      log(describeRegistration({ status: 'skipped', reason }, APP_CORE_MODULE_ID));
+      return { outcome: 'not-installed', detail: reason };
     }
 
     let manifestPath = found.manifestPath;
@@ -273,17 +282,20 @@ export async function registerOnStart(options: RegisterOnStartOptions): Promise<
     const text = describeRegistration(outcome, APP_CORE_MODULE_ID);
     log(text);
     // registered, or deferred (app-core reads the pickup file at its next start): done. Anything else needs the person.
-    if (outcome.status === 'registered' || outcome.status === 'deferred') record('ok', undefined);
+    const done = outcome.status === 'registered' || outcome.status === 'deferred';
+    if (done) record('ok', undefined);
     else record('failed', text);
 
     // Older copies go only once app-core holds the new path (accepted now, or left as the file it reads at its
     // next start). A refusal or an unconfirmed answer means it may still remember the old one, which must keep working.
-    if (copy !== undefined && (outcome.status === 'registered' || outcome.status === 'deferred')) {
+    if (copy !== undefined && done) {
       pruneStagedModules(copy.machineConfigDir, copy.stamp);
     }
+    return done ? { outcome: 'ok' } : { outcome: 'failed', detail: text };
   } catch (err) {
     const text = describeRegistrationFailure(err);
     log(text);
     record('failed', text);
+    return { outcome: 'failed', detail: text };
   }
 }

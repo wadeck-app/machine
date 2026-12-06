@@ -49,8 +49,10 @@ let idleMs = 0;
 let expiresAt: number | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let keep: KeepChoice = DEFAULT_KEEP;
+// True after "ask every time" was chosen while a key is held: that key keeps its own expiry (a signature does not push it), the choice applies from the next unlock.
+let finalKey = false;
 let pageHideRegistered = false;
-// Counts the locks from outside (Lock now, idle timeout, pagehide, "Ask every time", reset). An unlock that is still deriving its key when one happens must not
+// Counts the locks from outside (Lock now, idle timeout, pagehide, reset). An unlock that is still deriving its key when one happens must not
 // store the key afterwards: the caller reads the epoch BEFORE the unlock and hands it to hold().
 let lockEpoch = 0;
 let snap: HolderSnapshot = { unlocked: false, expiresAt: null, keep };
@@ -113,6 +115,7 @@ export const adminKeyHolder = {
       window.addEventListener('pagehide', () => adminKeyHolder.lock());
     }
     held = key;
+    finalKey = false;
     idleMs = ms;
     schedule();
     publish();
@@ -121,7 +124,7 @@ export const adminKeyHolder = {
 
   /** A signature is made with the held key: the idle timeout restarts from now. */
   touch(): void {
-    if (held !== null) {
+    if (held !== null && !finalKey) {
       schedule();
       publish();
     }
@@ -149,6 +152,7 @@ export const adminKeyHolder = {
     lockEpoch++;
     const key = held;
     held = null;
+    finalKey = false;
     expiresAt = null;
     clearTimer();
     key?.lock();
@@ -164,17 +168,21 @@ export const adminKeyHolder = {
     return keep;
   },
 
-  /** The chosen duration applies from now to a key already held; "ask every time" locks it at once. */
+  /**
+   * A duration applies from now to a key already held. "Ask every time" never locks a held key: it keeps its own expiry (a signature no longer pushes it)
+   * and the choice applies from the next unlock; "Lock now" is the only immediate lock.
+   */
   setKeep(choice: KeepChoice): void {
     keep = choice;
     const ms = msOf(choice);
     if (held !== null) {
       if (ms === null) {
-        adminKeyHolder.lock();
-        return;
+        finalKey = true;
+      } else {
+        finalKey = false;
+        idleMs = ms;
+        schedule();
       }
-      idleMs = ms;
-      schedule();
     }
     publish();
   },

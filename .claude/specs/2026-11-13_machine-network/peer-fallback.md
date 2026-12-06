@@ -1,6 +1,6 @@
 # Relay as fallback: peers carry documents and addresses
 
-**Status:** PROPOSED (decision 118). Nothing is built. Part 1 is a design ready to review; Part 2 is WANTED by the user (2026-12-05: "the goal is precisely to avoid the relay for EVERYTHING"), designed in [relay-free.md](relay-free.md) (decisions 144 to 152), which answers the 8 questions below.
+**Status:** PROPOSED (decision 118). Nothing is built. Part 1 is a design ready to review; Part 2 is WANTED by the user (2026-12-05: "the goal is precisely to avoid the relay for EVERYTHING"), designed in [relay-free.md](relay-free.md) (decisions 144 to 149 and 152, rewritten 2026-12-06 as ONE mode), which answers the 8 questions below.
 **Idea (user, 2026-11-29):** the relay is used only when the machines already known cannot be reached. If one machine of the network is known and reachable, the network works without the relay.
 
 Replication algorithm study (strategies compared, measured cost, findings F1-F9, open questions): [replication-algorithm.md](replication-algorithm.md).
@@ -13,7 +13,7 @@ Builds on: decision 33 (direct machine-to-machine), decision 86 (`deliver-docume
 |---|---|
 | Direct delivery | The admin machine hands a sealed, admin-signed document to its addressee over the mutual TLS channel; any failure falls back to the relay inbox (distribution.md, "Direct delivery first"; `deliverFrame`, `peerService.ts:839`). Only the ADMIN machine sends, only to the ADDRESSEE. |
 | Revocation catch-up | `hello` / `revocations` frames after the handshake, grow-only merge, 30 exchanges per peer per minute (`revocationFrame`, `peerService.ts:374-431`; `MAX_CATCHUPS_PER_MINUTE` in `revocationSync.ts`). Peers already carry revocations for each other, relay-free. |
-| Offline machine | Gets its documents only from the relay inbox (256 documents, 16 KiB each, 30 days). If the relay or the admin machine is gone, nothing reaches it. |
+| Offline machine | Gets its documents only from the relay inbox (256 documents, 64 KiB each, 4 MiB in all, 30 days). If the relay or the admin machine is gone, nothing reaches it. |
 | Addresses | Each machine signs its address record (identity key, counter) and publishes it on the relay; peers verify it (T-33). A peer never hands another peer's address. |
 
 ## Part 1. Offline delivery and address exchange between peers
@@ -74,7 +74,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 |---|---|---|
 | Documents per addressee | 32 | one inbox of a few machines never needs more; relay holds 256 |
 | Documents held in total | 256, 4 MiB | a laptop is not a mailbox (P-4) |
-| Size of one document | 16 KiB (the relay cap) | a document that fits the relay fits a carrier |
+| Size of one document | 64 KiB (the relay cap) | a document that fits the relay fits a carrier |
 | Life | `expiresAt`, at most 30 days from `storedAt` | same as the relay |
 | Addressees | any uuid on a validly signed document; unknown addressees are evicted first; a document for an addressee the carrier knows as revoked is deleted | a machine enrolled while the carrier slept must still be served (S-1) |
 | Bound per kind | per (addressee, kind) keep at most N documents by count, oldest `issuedAt` evicted first; NO replace-newer by `issuedAt` (unsafe: policy version, serials and revocation entries are inside the seal and a carrier cannot order them; see replication-algorithm.md F2) | a carrier sees only the envelope; revocation lists already carry the whole set |
@@ -97,7 +97,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 | Metadata: a carrier learns who is addressed and when | Same disclosure as the relay inbox (T-25), now to the user's own machines |
 | A stolen identity key becomes a carrier (it can store and drop) | A revoked machine's sessions are closed (carriers do not purge its documents: a later re-registration has a higher serial hidden in the seal, F5); a thief of a live machine can only delay |
 | Disk quota abuse | Bounds above; storage is separate from `inbox-state.json` and never touches policy or identity files |
-| Hard rule 1 (parser surface) | New frames parsed only after the full handshake, fixed fields, no allocation proportional to input beyond the 16 KiB cap; a new threat row (T-76, to write with the code) |
+| Hard rule 1 (parser surface) | New frames parsed only after the full handshake, fixed fields, no allocation proportional to input beyond the 64 KiB cap; a new threat row (T-76, to write with the code) |
 | Old builds | `unknown-message`, the sender falls back to the relay inbox (as decision 86) |
 
 ### Test plan (TDD, P-7)
@@ -114,7 +114,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 
 | Task | Why a peer cannot take it over |
 |---|---|
-| Enrollment of a NEW machine (candidacy, approval, 25-digit code, device login, token) | Part 2, now designed in relay-free.md: a typed introduction key gives the new machine a trust anchor for the channel, the security code stays the one comparison |
+| Enrollment of a NEW machine (candidacy, approval, 25-digit code, device login, token) | Part 2, now designed in relay-free.md: the new machine dials any trusted machine, which plays the relay's candidacy role; a typed introduction key authenticates the channel, the security code stays the one comparison |
 | First address of a machine nobody knows yet, and address changes when no peer is reachable | A hint needs one reachable peer to start from |
 | Presence and heartbeats for machines that share no peer | There is no gossip in this design |
 | Inbox for machines that no carrier will meet within 30 days | The relay is always up; carriers are not |
@@ -123,7 +123,7 @@ Any trusted, non-revoked peer MAY act as a carrier (a replica, see "Model" below
 
 ## Part 2. Enrollment of a new machine through an existing peer, without the relay
 
-**WANTED by the user, designed in [relay-free.md](relay-free.md)** (section 3 answers the 8 questions; the recommendations in the last column are superseded where they differ). The analysis below is kept as the reason the design is separate.
+**WANTED by the user, designed in [relay-free.md](relay-free.md)** (the 8 questions are answered by its single mode; the recommendations in the last column are superseded where they differ, notably question 4: no courier, the introducer is the approver). The analysis below is kept as the reason the design is separate.
 
 Why it needs its own threat model: today the relay hosts the candidacy, the token gate and the rate limits, and the admin reads candidacies over an authenticated, scoped API. Without it, every peer becomes a pre-trust entry point: an unauthenticated party must be able to reach a peer and post a candidacy BEFORE any key is pinned, which breaks hard rule 1 (nothing parsed before the handshake) and the premise of T-34 (the listener answers nothing to an unknown caller). The existing controls (device-login code, `machine` token, 5 starts per 10 minutes per address, 5 wrong codes deny) are relay code and do not exist on a peer.
 

@@ -60,6 +60,8 @@ describe('requestsPage (the Requests page, local machine)', () => {
     expect(text).toContain('session: session-closed (too-many-refusals)');
     // Newest first: the most recent entry opens the list.
     expect(page.history[0]?.whenText).toBe('10 s ago');
+    // The epoch seconds of the entry: Clear history of the page compares with it.
+    expect(page.history[0]?.at).toBe(NOW - 10);
   });
 
   it('shows only the 10 newest history entries, newest first, and says how many exist', () => {

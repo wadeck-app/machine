@@ -1,9 +1,10 @@
 import React, { useRef, useState } from 'react';
 import { ButtonAction, DataTable, HorizontalStack, InfoTip, Notice, type TableColumn, Text } from '@wadeck-app/dsl-ui';
-import { deliveryNotice, noticeRecipientsText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
+import { deliveryNotice, noticeRecipientsText, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
 import { MachineName } from './MachineName.js';
 import { AllowDialog } from './AllowDialog.js';
+import { StdinBadge } from './StdinBadge.js';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
 
@@ -79,7 +80,7 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
     setSelected(null);
     // Which path the policy took, in the words of the CLI: delivered directly or installed here (success colour), or the relay inbox with the cause (warning colour).
     const path = deliveryNotice(answer);
-    setResult({ tone: path.tone, machine: answer.target.name, text: `Allowed ${row.shell} ${JSON.stringify(entry)}: policy version ${answer.version}. ${path.text}. \`machine allowed ${answer.target.name}\` lists it.${noticeRecipientsText(answer)}` });
+    setResult({ tone: path.tone, machine: answer.target.name, text: `Allowed ${row.shell} ${JSON.stringify(entry)}: policy version ${answer.version}. ${path.text}. \`machine allowed ${answer.target.name}\` lists it.${prunedText(answer) === '' ? '' : ` ${prunedText(answer)}`}${noticeRecipientsText(answer)}` });
     // The page's own data catches up (the allowed command leaves the pending list); a failure is reported by the page's notifier.
     void onRefresh?.('requests');
   };
@@ -121,6 +122,11 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
         <>
           {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
           {r.command}
+          {r.inputDecl !== undefined && (
+            <div>
+              <StdinBadge decl={r.inputDecl} />
+            </div>
+          )}
           {r.commandTruncated === true && (
             <div>
               <Text tone="muted" size="xs" text="Truncated: only the first part of the command was reported." />

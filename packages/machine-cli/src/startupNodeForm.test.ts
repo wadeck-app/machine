@@ -144,7 +144,7 @@ describe('the staged launchers of an older release', () => {
   it('CLI enable says what was removed and what is kept', async () => {
     mkdirSync(join(configDir, 'bin', '0.9.0'), { recursive: true });
     stub.script({ ensure: { stdout: 'updated machine\n' } });
-    const r = await cli(configDir, ['startup', 'enable'], undefined, { startup: unixCtx() });
+    const r = await cli(configDir, ['startup', 'enable', '--no-start'], undefined, { startup: unixCtx() });
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/form: node \+ bundle/);
     expect(r.out).toMatch(/removed .*launcher.*0\.9\.0/);
@@ -324,7 +324,7 @@ describe('`machine startup enable` run by a person on a legacy job (review M3, L
 
   it('no daemon up (no live pid in the port file): nothing to cut, no warning and no extra orch call', async () => {
     stub.script({ ...shown(LEGACY_UNIX), ensure: { stdout: 'updated machine\n' } });
-    const r = await cli(configDir, ['startup', 'enable'], undefined, { startup: unixCtx({ isAlive: () => false }), cliMeta: { postUpdate: { daemon: daemon({ activity: activity(5, 5) }) } } });
+    const r = await cli(configDir, ['startup', 'enable', '--no-start'], undefined, { startup: unixCtx({ isAlive: () => false }), cliMeta: { postUpdate: { daemon: daemon({ activity: activity(5, 5) }) } } });
     expect(r.code, r.err).toBe(0);
     expect(r.err).not.toMatch(/migrating/);
     expect(stub.calls().map((c) => c[0])).toEqual(['ensure']);
@@ -411,7 +411,7 @@ describe('the leftovers of the staged launchers (review L4, M2, L5)', () => {
     mkdirSync(join(configDir, 'bin', '0.9.0'), { recursive: true });
     mkdirSync(join(configDir, 'bin', 'my notes'), { recursive: true });
     stub.script({ ensure: { stdout: 'updated machine\n' } });
-    const r = await cli(configDir, ['startup', 'enable'], undefined, { startup: unixCtx() });
+    const r = await cli(configDir, ['startup', 'enable', '--no-start'], undefined, { startup: unixCtx() });
     expect(r.code, r.err).toBe(0);
     expect(existsSync(join(configDir, 'bin', 'my notes'))).toBe(true);
     expect(existsSync(join(configDir, 'bin', '0.9.0'))).toBe(false);
@@ -430,7 +430,7 @@ describe('the leftovers of the staged launchers (review L4, M2, L5)', () => {
         throw new Error('EBUSY');
       }) as typeof realFs.rmSync,
     };
-    const r = await cli(configDir, ['startup', 'enable'], undefined, { startup: unixCtx({ binary: { fs } }) });
+    const r = await cli(configDir, ['startup', 'enable', '--no-start'], undefined, { startup: unixCtx({ binary: { fs } }) });
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/partly removed.*0\.9\.0/s);
     expect(r.out).toMatch(/already removed|no longer/);
@@ -441,7 +441,7 @@ describe('the leftovers of the staged launchers (review L4, M2, L5)', () => {
     mkdirSync(join(elsewhere, '0.9.0'), { recursive: true });
     realFs.symlinkSync(elsewhere, join(configDir, 'bin'), process.platform === 'win32' ? 'junction' : 'dir');
     stub.script({ ensure: { stdout: 'updated machine\n' } });
-    const r = await cli(configDir, ['startup', 'enable'], undefined, { startup: unixCtx() });
+    const r = await cli(configDir, ['startup', 'enable', '--no-start'], undefined, { startup: unixCtx() });
     expect(r.code, r.err).toBe(0);
     expect(existsSync(join(elsewhere, '0.9.0'))).toBe(true);
     expect(r.out).toMatch(/\[warn\].*link/);

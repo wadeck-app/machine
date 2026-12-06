@@ -70,7 +70,7 @@ describe('cardStatus: ONE short line', () => {
   });
   it('merges the renewal, the caller ask, the notice and the truncation', () => {
     const text = cardStatus({ shell: 'sh', renewal: { note: 'entry used 1 of 1 call(s)' }, ask: { times: 3, why: 'rerun' }, isNotice: true, commandTruncated: true });
-    expect(text).toBe('Renewal: entry used 1 of 1 call(s). Caller asked: 3 calls; reason given: rerun. Reported, not verified live. Command truncated.');
+    expect(text).toBe('Renewal: entry used 1 of 1 call(s). Caller asked: 3 calls; reason given: rerun. Reported, may be out of date. Command truncated.');
   });
 });
 

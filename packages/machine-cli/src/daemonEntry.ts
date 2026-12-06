@@ -63,7 +63,7 @@ export interface DaemonStart {
   /** Tests only: the executor of allowed commands and its limits (default: machine-exec with the limits of peerService.ts). */
   exec?: Pick<PeerServiceDeps, 'run' | 'timeoutMs' | 'maxOutputBytes'>;
   /** Tests only: replaces the registration of the module with app-core (the default one writes into the real app-core folder). */
-  register?: (options: RegisterOnStartOptions) => Promise<void>;
+  register?: (options: RegisterOnStartOptions) => Promise<unknown>;
 }
 
 export interface RunningDaemon {

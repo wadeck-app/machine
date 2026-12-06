@@ -48,7 +48,7 @@ beforeEach(async () => {
   await pair('a', 'd');
   // Carol allows `echo hello` to every peer.
   writeFileSync(join(root, 'draft-c.json'), JSON.stringify({ v: 1, target: readMachine(c).uuid, version: 1, baseVersion: 0, defaults: [{ shell: SHELL, command: 'echo hello' }], peers: {} }));
-  await ok(a, ['admin', 'sign-policy', join(root, 'draft-c.json'), '--out', join(root, 'policy-c.json')], pass);
+  await ok(a, ['admin', 'sign-policy', '--no-distribute', join(root, 'draft-c.json'), '--out', join(root, 'policy-c.json')], pass);
   await ok(c, ['policy', 'install', join(root, 'policy-c.json')]);
 });
 afterEach(async () => {
@@ -73,7 +73,8 @@ describe('revocation catch-up between peers', () => {
     const carol = await daemon(c);
     // Without a relay token the revocation reaches nobody: C still trusts D.
     const revoked = await cli(a, ['admin', 'revoke', 'dave'], pass, { ask: yes });
-    expect(revoked.code, revoked.err).toBe(0);
+    // No admin relay token in this world: revoked here, the others are not told (exit 1; the revocation stands).
+    expect(revoked.code, revoked.err).toBe(1);
     expect(revocationsOf(c)).toEqual([]);
     const before = await runHello(d, 'carol', carol);
     expect(before.code, before.err).toBe(0);
@@ -93,7 +94,8 @@ describe('revocation catch-up between peers', () => {
   it('works the other way round: C, behind, connects to A (daemon) and installs the revocation A holds', async () => {
     const desktop = await daemon(a);
     const revoked = await cli(a, ['admin', 'revoke', 'dave'], pass, { ask: yes });
-    expect(revoked.code, revoked.err).toBe(0);
+    // No admin relay token in this world: revoked here, the others are not told (exit 1; the revocation stands).
+    expect(revoked.code, revoked.err).toBe(1);
     expect(revocationsOf(c)).toEqual([]);
     // A has no policy for C: the request itself is refused, but the catch-up comes first.
     const r = await runHello(c, 'desktop', desktop);
@@ -104,7 +106,8 @@ describe('revocation catch-up between peers', () => {
   it('hands on every revocation of the admin, not only the last one signed', async () => {
     const carol = await daemon(c);
     const first = await cli(a, ['admin', 'revoke', 'dave'], pass, { ask: yes });
-    expect(first.code, first.err).toBe(0);
+    // No admin relay token in this world: revoked here, the others are not told (exit 1; the revocation stands).
+    expect(first.code, first.err).toBe(1);
     // A third machine revoked later: the list A holds must cover both.
     const e = join(root, 'e');
     await ok(e, ['init', '--name', 'erin']);
@@ -112,7 +115,8 @@ describe('revocation catch-up between peers', () => {
     await ok(a, ['admin', 'register', join(root, 'e-info.json'), '--out', join(root, 'for-a-e.json')], pass);
     await ok(a, ['peer', 'import', join(root, 'for-a-e.json')]);
     const second = await cli(a, ['admin', 'revoke', 'erin'], pass, { ask: yes });
-    expect(second.code, second.err).toBe(0);
+    // No admin relay token in this world: revoked here, the others are not told (exit 1; the revocation stands).
+    expect(second.code, second.err).toBe(1);
 
     const viaA = await runHello(a, 'carol', carol);
     expect(viaA.code, viaA.err).toBe(0);

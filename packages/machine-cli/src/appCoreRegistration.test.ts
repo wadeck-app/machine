@@ -239,7 +239,9 @@ describe('registerOnStart', () => {
   it('does nothing, and says so, when the app-core config dir does not exist (no copy, no network)', async () => {
     const s = await setup();
     fs.rmSync(s.appCoreConfigDir, { recursive: true });
-    await registerOnStart(s.options);
+    const result = await registerOnStart(s.options);
+    expect(result.outcome).toBe('not-installed');
+    expect(result.detail).toContain('app-core is not installed');
     expect(s.logs).toHaveLength(1);
     expect(s.logs[0]).toContain('app-core is not installed');
     expect(fs.existsSync(s.machineConfigDir)).toBe(false);
@@ -248,7 +250,9 @@ describe('registerOnStart', () => {
   it('logs where it looked, and how to fix, when no app-module is found', async () => {
     const s = await setup();
     fs.rmSync(path.join(s.packageRoot, 'app-module'), { recursive: true });
-    await registerOnStart(s.options);
+    const result = await registerOnStart(s.options);
+    expect(result.outcome).toBe('failed');
+    expect(result.detail).toContain('no app-module found');
     expect(s.logs).toHaveLength(1);
     expect(s.logs[0]).toContain('no app-module found');
     expect(s.logs[0]).toContain(path.join('app-module', 'manifest.json'));
@@ -257,7 +261,7 @@ describe('registerOnStart', () => {
 
   it('stages the installed module, defers when app-core is not running, and the pickup file points at the copy', async () => {
     const s = await setup();
-    await registerOnStart(s.options);
+    expect((await registerOnStart(s.options)).outcome).toBe('ok');
     const staged = path.join(s.machineConfigDir, 'app-module', '2026.11.14-001', 'manifest.json');
     expect(fs.existsSync(staged)).toBe(true);
     const pickup = JSON.parse(fs.readFileSync(path.join(s.appCoreConfigDir, 'modules', 'machine.json'), 'utf8')) as { id: string; source: { path: string } };
@@ -299,7 +303,7 @@ describe('registerOnStart', () => {
 
   it('never rejects: a bad stamp is a log line naming the cause', async () => {
     const s = await setup();
-    await expect(registerOnStart({ ...s.options, moduleStamp: '../evil' })).resolves.toBeUndefined();
+    await expect(registerOnStart({ ...s.options, moduleStamp: '../evil' })).resolves.toMatchObject({ outcome: 'failed' });
     expect(s.logs).toHaveLength(1);
     expect(s.logs[0]).toContain('not a usable version stamp');
     expect(fs.existsSync(path.join(root, 'evil'))).toBe(false);
@@ -308,14 +312,14 @@ describe('registerOnStart', () => {
   it('never rejects: an installed module without machineConfigDir or moduleStamp is a log line', async () => {
     const s = await setup();
     const { machineConfigDir: _a, moduleStamp: _b, ...rest } = s.options;
-    await expect(registerOnStart(rest)).resolves.toBeUndefined();
+    await expect(registerOnStart(rest)).resolves.toMatchObject({ outcome: 'failed' });
     expect(s.logs).toHaveLength(1);
     expect(s.logs[0]).toContain('machineConfigDir or moduleStamp');
   });
 
   it('never rejects: a malformed APP_CORE_PORT is a log line', async () => {
     const s = await setup();
-    await expect(registerOnStart({ ...s.options, env: { APP_CORE_PORT: 'abc' } })).resolves.toBeUndefined();
+    await expect(registerOnStart({ ...s.options, env: { APP_CORE_PORT: 'abc' } })).resolves.toMatchObject({ outcome: 'failed' });
     expect(s.logs).toHaveLength(1);
   });
 
@@ -463,7 +467,7 @@ describe('registerOnStart records its outcome (app-core-registration.json, read 
     fs.mkdirSync(s.machineConfigDir, { recursive: true });
     // A directory where the file must go: the atomic rename fails.
     fs.mkdirSync(appCoreStatusFile(s.machineConfigDir));
-    await expect(registerOnStart(s.options)).resolves.toBeUndefined();
+    await expect(registerOnStart(s.options)).resolves.toMatchObject({ outcome: 'ok' });
     expect(s.logs.some((l) => l.includes('app-core-registration.json') && l.includes('could not be recorded'))).toBe(true);
   });
 });

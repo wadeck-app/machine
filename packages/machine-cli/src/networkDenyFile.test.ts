@@ -37,7 +37,7 @@ async function installDraft(name: string, version: number, extra: Record<string,
   const signed = join(root, `${name}-signed.json`);
   const hasDeny = Array.isArray(extra.deny);
   writeFileSync(draft, JSON.stringify({ v: hasDeny ? 4 : 1, target: readMachine(b).uuid, version, baseVersion: version - 1, defaults: [{ shell: SHELL, command: 'echo listed' }], peers: {}, ...extra }));
-  await ok(a, ['admin', 'sign-policy', draft, '--out', signed], async () => pass);
+  await ok(a, ['admin', 'sign-policy', '--no-distribute', draft, '--out', signed], async () => pass);
   await ok(b, ['policy', 'install', signed]);
 }
 
@@ -142,7 +142,7 @@ describe('the other readers of the installed policy see the deny file too (a bas
     const draft = join(root, 'self-draft.json');
     const signed = join(root, 'self-signed.json');
     writeFileSync(draft, JSON.stringify({ v: 4, target: readMachine(a).uuid, version: 1, baseVersion: 0, defaults: [{ shell: SHELL, command: 'echo listed' }], peers: {}, deny: DENY }));
-    await ok(a, ['admin', 'sign-policy', draft, '--out', signed], async () => pass);
+    await ok(a, ['admin', 'sign-policy', '--no-distribute', draft, '--out', signed], async () => pass);
     await ok(a, ['policy', 'install', signed]);
     expect(existsSync(join(a, 'policy-deny.json'))).toBe(true);
     const context = allowContext(a, { machine: 'desktop' }, now());
@@ -157,7 +157,7 @@ describe('the Q1 contract is visible to the person (a status line is not enough:
     const draft = join(root, 'd.json');
     const signed = join(root, 's.json');
     writeFileSync(draft, JSON.stringify({ v: 4, target: readMachine(b).uuid, version: 2, baseVersion: 1, defaults: [], peers: {}, deny: DENY }));
-    await ok(a, ['admin', 'sign-policy', draft, '--out', signed], async () => pass);
+    await ok(a, ['admin', 'sign-policy', '--no-distribute', draft, '--out', signed], async () => pass);
     const r = await cli(b, ['policy', 'install', signed]);
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/1 block/);

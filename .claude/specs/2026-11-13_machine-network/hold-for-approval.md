@@ -47,6 +47,18 @@ An entry whose `--times` calls are used, or whose `--for`/`--until` date passed,
 | Counter | The key of the counter is entry + limits (+ `limits.renewals`). A renewal writes `limits.renewals` = previous + 1 (only when the entry keeps limits), so the replaced entry starts at 0 even with identical limits, and a list edit that leaves an entry alone keeps its count. A body with `renewals` is version 2: an older target refuses it with `unsupported version 2` and the update hint |
 | Release | The 1 s poll (or the delivery wake-up) runs the same `authorize`: the held run proceeds as for any Allow; at the deadline the refusal keeps the cause (`exhausted`, `expired`) plus `waited 10m, nobody answered` |
 
+## Size cap and expired entries (2026-12-06)
+
+Every Allow with a lifetime adds an entry that stays in the policy after it expires; with enough of them the sealed document no longer fits the relay cap (seen on the real box: 16555 bytes against 16384). Fix:
+
+| Piece | Behaviour |
+|---|---|
+| Pruning | `nextPolicyBody` (allow, renewal), `nextPolicyBodyMany` and `nextPolicyBodyRenewMany` drop every entry whose `limits.expiresAt` is past (`now >` it, as `authorize` reads it) from EVERY list BEFORE the size check; entries this edit writes stay; deny entries and entries not expired are never dropped; a removal (`nextPolicyBodyRemoveMany`, `--remove`) removes only what was selected. Not a widening (threat-model.md, hard rule 4). The browser twin (`machine-webcrypto` `policyEdit.ts`) does the same, proven by the parity tests |
+| Count | the edit result carries `prunedExpired`; `machine admin allow` and `machine policy allow` print `removed N expired entries (they can no longer run anything)` before the question; the page adds `Removed N expired entries.` to the result line (Requests table) or the warning line of the card (inline). Not written in the audit log: an Allow leaves no audit line of its own on success (only the daemon's install line) |
+| `--prune-expired` | `machine admin allow <machine> --prune-expired [--out <file>]` signs the policy without its expired entries and changes nothing else (`nextPolicyBodyPruneExpired`); nothing expired: nothing is signed or asked; not combinable with a command, `--remove`, `--list`, `--renew` or a lifetime |
+| Still too large | `the policy has N entries (X bytes sealed, limit L): remove entries you no longer need on the Allowed page (or machine admin allow <machine> --remove --index <n>)` (`buildDocument`, core and twin) |
+| Cap | 64 KiB since the relay accepts it (poc-node 7e23cc2; 4 MiB per inbox, request body 96 KiB). An older build refuses a document over 16 KiB as `too-large`: `machine cli update` on the target |
+
 ## Caller's ask (decision 96)
 
 `machine run <machine> [--times <n> | --for <duration>|permanent] [--why <text>] -- <command>` tells the OWNER of a held request what the caller would like. It is a wish: it pre-fills the Allow and is shown as the caller's, nothing is applied without the owner's signature (T-66).

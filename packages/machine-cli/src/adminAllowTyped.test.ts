@@ -253,18 +253,20 @@ describe('--remove by number, and ambiguity', () => {
     const bash = await cli(a, ['admin', 'allow', 'laptop', '--shell', 'bash', '--out', join(root, 'p2.json'), '--', 'uptime'], async () => passphrase, { ask: yes });
     expect(bash.code, bash.err).toBe(0);
     const r = await cli(a, ['admin', 'allow', 'laptop', '--remove', '--', 'uptime'], async () => passphrase, { ask: forbidden('a question') });
-    expect(r.out).toMatch(/matches several entries/);
-    expect(r.out).toMatch(/#1 sh {2}"uptime"/);
-    expect(r.out).toMatch(/#2 bash {2}"uptime"/);
-    expect(r.out).toMatch(/--index <number>/);
-    expect(r.code).toBe(0);
+    expect(r.err).toMatch(/matches several entries/);
+    expect(r.err).toMatch(/#1 sh {2}"uptime"/);
+    expect(r.err).toMatch(/#2 bash {2}"uptime"/);
+    expect(r.err).toMatch(/--index <number>/);
+    // Nothing was removed although it was asked for: a failure.
+    expect(r.code).toBe(1);
   });
 
   it('a number that is not in the list changes nothing and says how to see the numbers', async () => {
     await twoMachines();
     await allow([], 'uptime', 'p1.json');
     const r = await cli(a, ['admin', 'allow', 'laptop', '--remove', '--index', '7'], async () => passphrase, { ask: forbidden('a question') });
-    expect(r.out).toMatch(/no entry number 7.*machine allowed/s);
+    expect(r.err).toMatch(/no entry number 7.*machine allowed/s);
+    expect(r.code).toBe(1);
   });
 
   it('--index is refused with a command, and without --remove', async () => {

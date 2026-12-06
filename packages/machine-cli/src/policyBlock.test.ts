@@ -48,7 +48,7 @@ async function installAdminBlocks(deny: unknown[], version = 2): Promise<void> {
   const draft = join(root, `admin-${version}-draft.json`);
   const signed = join(root, `admin-${version}.json`);
   writeFileSync(draft, JSON.stringify({ v: 4, target: readMachine(b).uuid, version, baseVersion: version - 1, defaults: [{ shell: SHELL, command: 'echo listed' }], peers: {}, deny }));
-  await ok(a, ['admin', 'sign-policy', draft, '--out', signed], async () => adminPass);
+  await ok(a, ['admin', 'sign-policy', '--no-distribute', draft, '--out', signed], async () => adminPass);
   await ok(b, ['policy', 'install', signed]);
 }
 
@@ -118,8 +118,11 @@ describe('machine policy block (mode local)', () => {
     expect(existsSync(join(b, 'policy-local.json'))).toBe(true);
     expect(existsSync(join(b, 'policy-local-deny.json'))).toBe(false);
     const gone = await block(['--remove', '--shell', SHELL, '--', 'echo one']);
-    expect(gone.out).toMatch(/is not blocked on this machine/);
-    expect(gone.out).toMatch(/machine policy allow --list/);
+    expect(gone.err).toMatch(/is not blocked on this machine/);
+    expect(gone.err).toMatch(/machine policy allow --list/);
+    // A number that is not in the list removes nothing: a failure, unlike a text that is already not blocked (idempotent).
+    const badIndex = await block(['--remove', '--index', '9']);
+    expect(badIndex.code).toBe(1);
   });
 
   it('not confirmed: nothing signed; flags that make no sense on a block are refused', async () => {
@@ -187,7 +190,7 @@ describe('both mode changes say how many blocks stop being enforced (DL-16, Q4)'
     const draft = join(root, 'only-draft.json');
     const signed = join(root, 'only.json');
     writeFileSync(draft, JSON.stringify({ v: 4, target: readMachine(b).uuid, version: 2, baseVersion: 1, defaults: [], peers: {}, deny: [{ shell: SHELL, command: 'echo a' }] }));
-    await ok(a, ['admin', 'sign-policy', draft, '--out', signed], async () => adminPass);
+    await ok(a, ['admin', 'sign-policy', '--no-distribute', draft, '--out', signed], async () => adminPass);
     await ok(b, ['policy', 'install', signed]);
     const r = await enable(no);
     expect(r.code).toBe(1);

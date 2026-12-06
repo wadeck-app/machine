@@ -101,7 +101,7 @@ describe('request notices between two daemons', () => {
     await until('the notice', () => noticesAt(a), (n) => n.length === 1);
     const target = readMachine(b).uuid;
     writeFileSync(join(root, 'draft2.json'), JSON.stringify({ v: 1, target, version: 2, baseVersion: 1, defaults: [{ shell: SHELL, command: 'echo listed' }, { shell: SHELL, command: 'echo hello-allowed' }], peers: {} }));
-    await ok(a, ['admin', 'sign-policy', join(root, 'draft2.json'), '--out', join(root, 'policy-b2.json')], async () => passphrase);
+    await ok(a, ['admin', 'sign-policy', '--no-distribute', join(root, 'draft2.json'), '--out', join(root, 'policy-b2.json')], async () => passphrase);
     await ok(b, ['policy', 'install', join(root, 'policy-b2.json')]);
     const r = await pending;
     expect(r.code, r.err).toBe(0);

@@ -755,12 +755,12 @@ describe('the inbox loop: floods and lies of the relay', () => {
     expect(relay.inbox(uuidOf('laptop'))).toHaveLength(0);
   });
 
-  it('a page above 1 MiB is said once, nothing is installed, and the loop goes on', async () => {
-    const huge = 'x'.repeat(1024 * 1024 + 10);
+  it('a page above 4 MiB is said once, nothing is installed, and the loop goes on', async () => {
+    const huge = 'x'.repeat(4 * 1024 * 1024 + 10);
     relay.force(`/api/machines/${uuidOf('laptop')}/inbox`, 200, { documents: [{ id: documentId('a'), document: huge, storedAt: '2026-11-15T12:00:00.000Z' }], more: false }, {}, 'GET');
     const { loop, timer } = loopFor('laptop');
     await loop.ready;
-    expect(logs.filter((l) => /1 MiB/.test(l))).toHaveLength(1);
+    expect(logs.filter((l) => /4 MiB/.test(l))).toHaveLength(1);
     expect(timer.pending()).toBe(1);
   });
 

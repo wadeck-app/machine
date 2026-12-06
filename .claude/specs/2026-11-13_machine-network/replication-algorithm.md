@@ -100,7 +100,7 @@ What the optimizations buy:
 - Held documents: nothing. The held set is "unacked and unexpired", the same for every strategy.
 - Active syncs: B -17% to -69% of control bytes, C -13% to -46%, D between +10% and -21%. Control and document bytes are the same order of magnitude (documents 597 to 1462 B per sync, control 414 to 3181).
 - Idle periodic syncs: D and C cost about 116 and 122 bytes whatever the volume, A grows with volume (320 to 6096). This is the only large saving, and D has it with 12 lines and no format change.
-- Worst case (calculation, not measured): A lists about 25 bytes per id; 256 held + 2048 tombstones (`MAX_HANDLED_IDS`) is about 58 KB per summary, above the 16 KiB frame of `deliver-document`. A and D need a cap or paging (Q7); B and C summaries stay small.
+- Worst case (calculation, not measured): A lists about 25 bytes per id; 256 held + 2048 tombstones (`MAX_HANDLED_IDS`) is about 58 KB per summary, above the old 16 KiB frame of `deliver-document` (now 64 KiB plus 512 bytes, 2026-12-06: it fits, but Q7 stays open). A and D need a cap or paging (Q7); B and C summaries stay small.
 
 ## 7. Maintainability (lines and statements measured on the code of this study; states and invariants counted by reading it)
 

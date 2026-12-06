@@ -106,13 +106,14 @@ describe('KeepUnlockedSelect', () => {
     expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 15 * MIN);
   });
 
-  it('"Ask every time" locks a key that is held now', () => {
+  it('"Ask every time" leaves a key that is held now unlocked until its own expiry and applies from the next unlock', () => {
     const key = fakeKey();
     render(<KeepUnlockedSelect />);
     act(() => void adminKeyHolder.hold(key));
     fireEvent.change(screen.getByLabelText('Keep unlocked for'), { target: { value: 'ask' } });
-    expect(adminKeyHolder.current()).toBeNull();
-    expect(key.lockCalls).toBe(1);
+    expect(adminKeyHolder.current()).toBe(key);
+    expect(key.lockCalls).toBe(0);
+    expect(adminKeyHolder.hold(fakeKey())).toBe(false);
   });
 });
 
@@ -124,7 +125,7 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     expect(screen.getByTestId('header-actions-slot')).toBeEmptyDOMElement();
   });
 
-  it('shows "Key unlocked 5:00" counting down, with a labelled Lock button that locks the key', () => {
+  it('shows "Key unlocked 5:00" counting down, with a menu button whose Lock now locks the key', () => {
     render(<UnlockedKeyBar variant="chip" />, { wrapper: HeaderActionsHost });
     act(() => void adminKeyHolder.hold(fakeKey()));
     const pill = screen.getByTestId('unlocked-key-chip');
@@ -132,7 +133,8 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     advance(28_000);
     expect(pill).toHaveTextContent('Key unlocked 4:32');
     expect(screen.queryByTestId('unlocked-key-bar')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Lock' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Admin key menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Lock now' }));
     expect(adminKeyHolder.current()).toBeNull();
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
   });
@@ -207,7 +209,9 @@ describe('one indicator per page', () => {
     );
     act(() => void adminKeyHolder.hold(fakeKey()));
     expect(screen.getAllByText(/key unlocked/i)).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: /^lock/i })).toHaveLength(1);
+    // The chip is one menu button: no Lock button of the dialog bar, no Lock icon.
+    expect(screen.queryAllByRole('button', { name: /^lock/i })).toHaveLength(0);
+    expect(screen.getAllByRole('button', { name: 'Admin key menu' })).toHaveLength(1);
     expect(screen.queryByTestId('unlocked-key-bar')).toBeNull();
     expect(screen.getByText('No passphrase needed: the admin key is unlocked in this page.')).toBeInTheDocument();
   });

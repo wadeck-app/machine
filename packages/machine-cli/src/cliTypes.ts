@@ -70,6 +70,15 @@ export interface WakeIo {
  */
 export const EXIT = { ok: 0, failure: 1, usage: 2, reference: 3, peer: 255 } as const;
 
+/**
+ * Exit code of an allow/block edit (admin or local). Asked to remove an entry that a number or an ambiguous text did not name, nothing was done: a failure.
+ * "Already allowed/blocked" and "not allowed/not blocked" stay 0: the list is as the person wants it (idempotent).
+ */
+export function editExit(r: { kind: string; reason?: string; failed?: boolean }): number {
+  if (r.kind === 'signed') return r.failed === true ? EXIT.failure : EXIT.ok;
+  return r.kind === 'unchanged' && (r.reason === 'bad-index' || r.reason === 'ambiguous') ? EXIT.failure : EXIT.ok;
+}
+
 export interface Parsed {
   /** Words before `--`. */
   positional: string[];
@@ -138,6 +147,8 @@ export interface Parsed {
   autoStartup: boolean;
   /** `--no-start` (startup enable, join/setup --auto-startup): register the startup job without starting the daemon now. */
   noStart: boolean;
+  /** `--no-distribute` (admin sign-policy): sign for a file only, the target is not told (offline file mode); said in the output, exit 0. */
+  noDistribute: boolean;
   /** `machine admin login --full-access`: ask for a FULL-ACCESS token (it can also manage tokens) instead of a machine-admin one. An explicit opt-in. */
   fullAccess: boolean;
   /** `machine requests`: `--history` (the log instead of the pending list), `--all` (every peer, remote), `--since`, `--event`, `--limit`. Set only when given. */
@@ -184,6 +195,8 @@ export interface Parsed {
   remove: boolean;
   /** `machine admin allow --renew` / `machine policy allow --renew`: replace an entry that is used up or expired even when its limits are the same (the counter starts again). */
   renew: boolean;
+  /** `machine admin allow <machine> --prune-expired`: sign the policy without its expired entries, nothing else changes. */
+  pruneExpired?: boolean;
   /** `machine audit prune --keep <n>` (raw text, validated by the command), `machine audit verify --segment <firstSeq>` and `--active`. */
   keep?: string;
   segment?: string;

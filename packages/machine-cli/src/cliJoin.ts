@@ -407,7 +407,10 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   if (args.autoStartup) {
     // A failure here never undoes the join: it is reported and the exit code says so.
     const problem = await enableAfterJoin(ctx, say);
-    if (problem !== undefined) return fail(`joined the relay, but the startup job could not be enabled: ${problem}\nthe join is kept; fix the cause, then run \`machine startup enable\``);
+    if (problem !== undefined) {
+      const what = problem.jobRegistered ? 'joined the relay and the startup job is registered, but the daemon is not running' : 'joined the relay, but the startup job could not be enabled';
+      return fail(`${what}: ${problem.message}\nthe join is kept; fix the cause, then run \`machine startup enable\``);
+    }
   }
   if (allowProblem !== undefined) return fail(allowProblem);
   return distributionFailed ? EXIT.failure : EXIT.ok;

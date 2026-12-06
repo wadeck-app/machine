@@ -33,6 +33,8 @@ export interface BlockOptions {
   /** Visible question; rejects without a terminal. */
   ask: (label: string) => Promise<string>;
   say: (text: string) => void;
+  /** Where the cause of a removal that changed nothing goes (stderr); `say` when absent. */
+  warn?: (text: string) => void;
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
@@ -75,7 +77,7 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   const entry: DenyEntry | undefined = o.mode === 'block' ? buildBlockEntry(command, shell, o.reason) : undefined;
   const edit = nextDenyBody(current, { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name }, entry !== undefined ? { kind: 'block', entry } : { kind: 'unblock', ...(o.index !== undefined ? { index: o.index } : { command }), ...(o.shell !== undefined ? { shell: o.shell } : {}) });
   if (!edit.changed) {
-    o.say(unchangedBlockMessage(edit, quotedName, o.index !== undefined ? undefined : command, o.index, `machine admin allow ${o.reference} --list`, `machine admin block ${o.reference} --remove`));
+    (edit.reason === 'already-blocked' ? o.say : (o.warn ?? o.say))(unchangedBlockMessage(edit, quotedName, o.index !== undefined ? undefined : command, o.index, `machine admin allow ${o.reference} --list`, `machine admin block ${o.reference} --remove`));
     return { kind: 'unchanged', reason: edit.reason };
   }
 

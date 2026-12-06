@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
 import { ButtonAction, Collapsible, DataTable, FieldSelect, Notice, Text, type TableColumn } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
+import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
 import { elevateForRemote, type RemoteOutcome } from '../lib/remoteRequestsFlow.js';
 import { PULL_EVERY_MS, useRemoteRequests } from './useRemoteRequests.js';
@@ -14,11 +15,14 @@ import { HeldRequests, type HeldRequestRow } from './HeldRequests.js';
 import { SOURCE_SUBJECTS, type SourceError } from '../lib/loadFailure.js';
 import { SaferModeSwitch } from './SaferModeSwitch.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
+import { useClearedHistory } from './useClearedHistory.js';
 import { useAllowStyle } from './useAllowStyle.js';
 import { useSaferMode } from './useSaferMode.js';
 
 /** One entry of the audit log of THIS machine (`$sources.requests.history`, newest first). */
 export type HistoryRow = {
+  /** Epoch seconds of the entry: what "Clear history" compares with. */
+  at: number;
   whenText: string;
   peerText: string;
   kind: string;
@@ -26,6 +30,8 @@ export type HistoryRow = {
   unverified?: boolean;
 };
 type HistoryTableRow = HistoryRow & { rowId: string };
+
+const EMPTY_HISTORY: HistoryRow[] = [];
 
 type Capability = { available: boolean; machine: { uuid: string; name: string }; note: string };
 
@@ -111,6 +117,11 @@ const clock = (ms: number): string => new Date(ms).toTimeString().slice(0, 8);
 export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD, pending = NO_PENDING, allow, remote, notices = NO_NOTICES, noticesError = '', expired = NO_NOTICES, emptyMessage = 'No request is waiting for approval', history, sourceErrors, onRefresh }: RequestsOverviewProps) {
   const allowStyle = useAllowStyle();
   const saferMode = useSaferMode();
+  // Clear history is a view filter kept in this browser (per machine): the audit log, the Activity page and `machine log` are untouched.
+  const cleared = useClearedHistory(self?.uuid);
+  const historyRows = history ?? EMPTY_HISTORY;
+  const shownHistory = useMemo(() => visibleRows(historyRows, cleared.before), [historyRows, cleared.before]);
+  const hiddenHistory = hiddenCount(historyRows, cleared.before);
   const [filter, setFilter] = useState(ALL);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -299,8 +310,18 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       {/* The audit log is the one of THIS machine: under a peer filter it would read as that peer's history, so it is not shown (the Machine filter says which machine the page is about). */}
       {showSelf && history !== undefined && (
         <div className="flex flex-col gap-2">
-          <h3 className="text-base font-semibold text-content">History of this machine</h3>
-          <DataTable<HistoryTableRow> rows={history.map((h, i) => ({ ...h, rowId: String(i) }))} columns={HISTORY_COLUMNS} rowKey="rowId" emptyMessage="No entry in the audit log" />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h3 className="text-base font-semibold text-content">History of this machine</h3>
+            {self !== undefined && shownHistory.length > 0 && <ButtonAction label="Clear history" variant="secondary" size="sm" onClick={() => cleared.set((shownHistory[0] as HistoryRow).at)} />}
+            {hiddenHistory > 0 && <ButtonAction label={`Show cleared (${hiddenHistory})`} variant="ghost" size="sm" onClick={() => cleared.set(null)} />}
+          </div>
+          {cleared.problem !== undefined && <Notice variant="warning" label={`History view: ${cleared.problem}`} />}
+          <DataTable<HistoryTableRow>
+            rows={shownHistory.map((h, i) => ({ ...h, rowId: String(i) }))}
+            columns={HISTORY_COLUMNS}
+            rowKey="rowId"
+            emptyMessage={hiddenHistory > 0 ? `History cleared: ${hiddenHistory} ${hiddenHistory === 1 ? 'entry' : 'entries'} hidden. The audit log is untouched.` : 'No entry in the audit log'}
+          />
         </div>
       )}
 
@@ -308,7 +329,8 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
         <ConfirmSignModal
           title="Unlock the admin key to see the other machines"
           details={[]}
-          warning={`Asks ${peers.map((p) => p.name).join(' and ')} what is waiting on them, with read-only requests signed here: nothing is run or changed. The passphrase unlocks the key in this page only and is never stored or sent.`}
+          warning=""
+          summary={`Reads what is waiting on ${peers.map((p) => p.name).join(', ')}: nothing is run or changed.`}
           confirmLabel="Sign and show"
           busy={busy}
           error={modalError}

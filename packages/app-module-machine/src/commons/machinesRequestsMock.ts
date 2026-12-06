@@ -9,9 +9,14 @@ const READ_MS = 120;
 // A pull asks the peers one after the other over the network: a visible delay.
 const PULL_MS = 400;
 const WRITE_MS = 500;
+// How long a scenario holds an allowed request before the target reports its release.
+const HOLD_MOCK_MS = 6000;
+// The held command whose target denies it after the Allow (dev-only: to see the failed state of the card).
+const REFUSED_MOCK_COMMAND = 'systemctl status nginx';
 
 export function requestsRoutes(seed: RequestsState, clock: () => number = Date.now): MockRoutes {
   let state = seed;
+  const askedAt = new Map<string, number>();
   const run = <T>(step: (current: RequestsState) => RequestsStep<T> | { state: RequestsState; answer: { status: number; body: unknown } }, delayMs: number): { status: number; body: unknown; delayMs: number } => {
     const out = step(state);
     state = out.state;
@@ -26,6 +31,18 @@ export function requestsRoutes(seed: RequestsState, clock: () => number = Date.n
     [key('POST /deny')]: (req) => run((s) => denyRequest(s, req.body), WRITE_MS),
     [key('GET /allow/:machine')]: (req) => run((s) => allowContext(s, req.params['machine'] ?? ''), READ_MS),
     [key('POST /allow')]: (req) => run((s) => submitAllow(s, req.body), WRITE_MS),
+    // The end of the hold the card of an Allow waits for: held 6 s after the first question of a request, then ended allowed (so a scenario can show Released).
+    [key('GET /hold-progress/:machine/:id')]: (req) => {
+      const id = req.params['id'] ?? '';
+      const first = askedAt.get(id) ?? clock();
+      askedAt.set(id, first);
+      if (clock() - first < HOLD_MOCK_MS) {
+        return { status: 200, body: { state: 'held' }, delayMs: READ_MS };
+      }
+      // A target that refuses it after all (the failed card of the Allow): the command named by REFUSED_MOCK_COMMAND.
+      const refused = Object.values(seed.byMachine).some((m) => m.held.some((h) => h.id === id && h.command === REFUSED_MOCK_COMMAND));
+      return { status: 200, body: { state: 'ended', outcome: refused ? 'denied' : 'allowed' }, delayMs: READ_MS };
+    },
     // A failed admin action reported by the page (decision 125): the real route writes an audit line, a scenario writes nothing and says ok.
     [key('POST /admin-action-failed')]: (req) => adminActionFailedAnswer(req.body),
     // The count of the Candidacies tab (the shell reads it whatever page is faked): a fake 0, never the real backend.

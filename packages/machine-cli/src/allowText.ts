@@ -119,3 +119,8 @@ export function inputOf(args: { stdin?: string; stdinMax?: string; stdinChars?: 
   if (args.stdin === undefined) return undefined;
   return parseInputDeclaration({ format: args.stdin, ...(args.stdinMax !== undefined ? { max: args.stdinMax } : {}), ...(args.stdinChars !== undefined ? { chars: args.stdinChars } : {}) });
 }
+
+/** "removed N expired entries": what an edit dropped from the lists before the size check of the sealed document (nothing: no line). */
+export function prunedLines(count: number): string[] {
+  return count > 0 ? [`  removed ${count} expired entr${count === 1 ? 'y (it' : 'ies (they'} can no longer run anything)`] : [];
+}

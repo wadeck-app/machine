@@ -26,8 +26,13 @@ export const DOCUMENT_VERSION = 2;
 export const DOCUMENT_KINDS = ['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases'] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 /** What the relay accepts for one document. */
-export const MAX_DOCUMENT_BYTES = 16 * 1024;
+export const MAX_DOCUMENT_BYTES = 64 * 1024;
+
+
+/** The cap before 2026-12-06: a machine on an older build refuses a bigger document as `too-large` (`machine cli update` there). */
+export const LEGACY_DOCUMENT_BYTES = 16 * 1024;
 /** The relay drops a document after 30 days: no document is built to live longer. */
+
 export const DOCUMENT_RETENTION_SECONDS = 30 * 86_400;
 export const DOCUMENT_SKEW_SECONDS = 30;
 
@@ -255,6 +260,24 @@ function assertSealedPayload(payload: unknown): asserts payload is SealedPayload
   }
 }
 
+/** The entries of the allow lists of a policy payload (the default list and every own list), or undefined when the payload is not a policy. */
+function policyEntryCount(input: { kind: string; payload: unknown }): number | undefined {
+  if (input.kind !== 'policy') return undefined;
+  const body = (input.payload as { body?: { defaults?: unknown; peers?: unknown } } | undefined)?.body;
+  if (!Array.isArray(body?.defaults)) return undefined;
+  const own = typeof body?.peers === 'object' && body.peers !== null ? Object.values(body.peers as Record<string, unknown>) : [];
+  return body.defaults.length + own.reduce<number>((n, list) => n + (Array.isArray(list) ? list.length : 0), 0);
+}
+
+/** The refusal of a document over the relay limit. A policy says what is left and the fix (expired entries were already dropped when the body was built). */
+function tooLargeMessage(input: { id: string; kind: string; payload: unknown }, size: number): string {
+  const entries = policyEntryCount(input);
+  if (entries !== undefined) {
+    return `the policy has ${entries} entries (${size} bytes sealed, limit ${MAX_DOCUMENT_BYTES}): remove entries you no longer need on the Allowed page (or machine admin allow <machine> --remove --index <n>)`;
+  }
+  return `document ${input.id} is too large: ${size} bytes once sealed (the sealed form is a third bigger than the clear one), the relay accepts at most ${MAX_DOCUMENT_BYTES} bytes (64 KiB). A revocation list this big must be split or reduced`;
+}
+
 /**
  * Admin side: validate the real payload, seal it to the addressee and sign the envelope. Refuses to sign what no machine would accept.
  * There is no plaintext mode: an input without the key of the addressee is an error.
@@ -274,7 +297,7 @@ export function buildDocument(input: DocumentInput, adminPrivateKeyPkcs8: Uint8A
   const size = sizeOf(signed);
   if (size > MAX_DOCUMENT_BYTES) {
     throw new Error(
-      `document ${input.id} is too large: ${size} bytes once sealed (the sealed form is a third bigger than the clear one), the relay accepts at most ${MAX_DOCUMENT_BYTES} bytes (16 KiB). A policy or a revocation list this big must be split or reduced`,
+      tooLargeMessage(input, size),
     );
   }
   return signed;
@@ -346,7 +369,7 @@ export function verifyDocumentEnvelope(signed: unknown, ctx: EnvelopeContext): {
   } catch {
     return unsigned('malformed', 'document refused: it cannot be serialized');
   }
-  if (size > MAX_DOCUMENT_BYTES) return unsigned('too-large', `document refused: ${size} bytes, the limit is ${MAX_DOCUMENT_BYTES} bytes (16 KiB)`);
+  if (size > MAX_DOCUMENT_BYTES) return unsigned('too-large', `document refused: ${size} bytes, the limit is ${MAX_DOCUMENT_BYTES} bytes (64 KiB). Nothing was read from it. If the sender runs a newer build with a higher limit, run \`machine cli update\` on this machine`);
   const version = signed.body.v === 1 ? 1 : 2;
   try {
     assertKeys(signed, ['body', 'signature'], 'document');

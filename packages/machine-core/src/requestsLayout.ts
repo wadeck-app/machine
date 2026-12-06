@@ -1,5 +1,5 @@
 import { askRisk, askSummary, type CallerAsk } from './callerAsk.js';
-import { describeInput } from './inputDeclaration.js';
+import { describeInput, type InputDeclaration } from './inputDeclaration.js';
 import { declarationFlags } from './stdinInput.js';
 import type { StoredNotice } from './requestNotice.js';
 import { allowCommand, describeHistory, type HistoryEntry, type PendingGroup, type WaitingRequest } from './requests.js';
@@ -120,6 +120,7 @@ function noticeBlock(kind: 'held' | 'refused', rows: StoredNotice[], input: Requ
         ];
   const lines = ['  reported by the other machines:', ...table(columns, full)];
   lines.push(...askLines(rows.map((n) => ({ id: n.id, ask: n.ask, where: n.machineName }))));
+  lines.push(...stdinFactLines(rows.flatMap((n) => (n.inputDecl === undefined ? [] : [{ id: n.id.slice(0, 8), decl: n.inputDecl, where: n.machineName }]))));
   for (const n of rows) {
     if (n.renewal !== undefined) {
       lines.push(fit(`  renew: ${n.renewal.note} (${n.id.slice(0, 8)} on ${n.machineName}); the Allow replaces ${n.shell} "${n.renewal.entry}" and its counter starts again`));
@@ -171,6 +172,18 @@ function askLines(rows: Array<{ id: string; ask: CallerAsk | undefined; where?: 
 }
 
 /**
+ * The stdin the CALLER declared for a held request, as a warning: the Allow signs an entry that accepts it (user feedback 2026-12-06, "I did not even know there was a
+ * STDIN in the allow"). Two lines per request; the declaration line is not cut (it is what the owner reads and copies).
+ */
+function stdinFactLines(rows: Array<{ id: string; decl: InputDeclaration; where?: string }>): string[] {
+  const lines: string[] = [];
+  for (const row of rows) {
+    lines.push(fit(`  [warn] ${row.id}${row.where !== undefined ? ` on ${row.where}` : ''}: the Allow accepts stdin, asked by the caller, not decided by you`), `    ${describeInput(row.decl)}`);
+  }
+  return lines;
+}
+
+/**
  * The payload a held request carries (decision 114, D1): its size and hash, and the payload itself escaped when the daemon of this machine handed it over. The owner reads
  * it BEFORE signing: the entry that allows it declares what such a payload may contain.
  */
@@ -183,7 +196,7 @@ function inputLines(rows: WaitingRequest[]): string[] {
     const id = row.id.slice(0, 8);
     lines.push(fit(`  stdin of ${id}: ${row.input.bytes} bytes, sha256 ${row.input.sha256.slice(0, 16)}...`));
     if (row.inputDecl !== undefined) {
-      lines.push(fit(`  declared by the caller: ${describeInput(row.inputDecl)}`));
+      lines.push(...stdinFactLines([{ id, decl: row.inputDecl }]));
       // not cut: the families are what the owner copies
       lines.push(`  add to the allow command: ${declarationFlags(row.inputDecl)}`);
     } else {

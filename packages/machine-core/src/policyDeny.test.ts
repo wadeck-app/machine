@@ -411,12 +411,12 @@ describe('deny: size and budget helpers (DL-13, section 6)', () => {
     expect(r.limit).toBe(MAX_DOCUMENT_BYTES);
     expect(r.warn).toBe(false);
     expect(r.over).toBe(false);
-    expect(r.line).toMatch(/^policy size: \d+\.\d of 16 KiB sealed \(\d+ percent\)$/);
+    expect(r.line).toMatch(/^policy size: \d+\.\d of 64 KiB sealed \(\d+ percent\)$/);
     expect(SIZE_WARNING_PERCENT).toBe(80);
   });
 
   it('checkPolicySize: from 80 percent a warning names the fixes; above the cap the message names the machine, the size, the limit and the fix', () => {
-    const grow = (n: number) => body(Array.from({ length: n }, (_, i) => exact('sh', `echo allowed entry number ${String(i).padStart(4, '0')} ${'x'.repeat(60)}`)), undefined);
+    const grow = (n: number) => body(Array.from({ length: n }, (_, i) => exact('sh', `echo allowed entry number ${String(i).padStart(4, '0')} ${'x'.repeat(400)}`)), undefined);
     let n = 10;
     while (checkPolicySize(grow(n), 'box').percent < 80) n += 5;
     const warned = checkPolicySize(grow(n), 'box');
@@ -427,7 +427,7 @@ describe('deny: size and budget helpers (DL-13, section 6)', () => {
     while (!checkPolicySize(grow(n), 'box').over) n += 5;
     const over = checkPolicySize(grow(n), 'box');
     expect(over.over).toBe(true);
-    expect(over.error).toMatch(new RegExp(`the policy for box is ${over.bytes} bytes sealed, the limit is 16384: remove entries .* or drop the reasons of blocks`));
+    expect(over.error).toMatch(new RegExp(`the policy for box is ${over.bytes} bytes sealed, the limit is 65536: remove entries .* or drop the reasons of blocks`));
   });
 });
 

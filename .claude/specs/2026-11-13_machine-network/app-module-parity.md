@@ -105,7 +105,7 @@ Each package: tests through the real app-core harness (`backend.realServer.integ
 | P1.7 Startup status | job exists, command, up to date | M | stopped/absent/up-to-date cases |
 | P1.8 Updates | installed vs latest, last update result, logs tail, self-check | M | fake update state files |
 | P1.9 Ping view | relay path steps of `ping` | S | reuse the `/health` checks, align wording with the CLI |
-| P1.12 Introductions (decisions 144 to 152, spec only) | read-only state on the Machines page: window or offer open, expiry, pending introductions with the source address, failure count; Candidacies table gains the source "introduction (via <machine>)"; same Approve dialog as P2.1 | S | agent-browser against `machine status` / `machine admin` of the same config dir; `relay-free.md` section 7 |
+| P1.12 Introductions (decisions 144 to 149, spec only) | read-only state on the Machines page: window open, expiry, pending introduction with the source address, failure count; Candidacies table gains the source "introduction (via <machine>)"; same Approve dialog as P2.1 | S | agent-browser against `machine status` / `machine admin` of the same config dir; `relay-free.md` section 7 |
 | P1.11 Documents (decisions 138 to 143, spec only) | page `Documents` (matrix machines x kinds, peer matrix, by document, row timeline, filters; actions `Retry delivery` and `Ask`) = `machine documents [--ask] [--json]` and the `documents:` line of `machine status`; first slice needs the sender ledger and no wire change (`documents-tracking.md` D-2, D-5) | M | agent-browser on the real page equals `machine documents --json` for the same config dir (fake relay with a stored, a consumed and a missing document); `npm run check:layout` 1280 and 1024 px |
 
 ### Phase 2: write parity (sensitive routes, signing in the page)
@@ -121,7 +121,7 @@ Each package: tests through the real app-core harness (`backend.realServer.integ
 | P2.6 Startup enable/disable | via orch | M | disable ends the daemon and the page says so |
 | P2.7 Policy mode local | enable / allow / delegate; needs `LOCAL_POLICY_DOMAIN` in machine-webcrypto with cross-vectors, local key-file route, a second passphrase prompt with its hint | L | webcrypto vs machine-core vectors; daemon refuses an admin-signed doc in mode local |
 | P2.8 Alias set/rm, forget-record | | S | CLI and page agree |
-| P2.10 Introduction window (decisions 144 to 152, `relay-free.md`, spec only) | open and close the window of direction W from the page; the introduction key is shown once, behind the PIN; no passphrase (the window grants no right) | S | sensitive route + module header; the key never appears in a log or an answer after the first display; CLI `machine admin window` equal |
+| P2.10 Introduction window (decisions 144 to 149, `relay-free.md`, spec only) | open and close the window from the page; the introduction key is shown once, behind the PIN; no passphrase (the window grants no right) | S | sensitive route + module header; the key never appears in a log or an answer after the first display; CLI `machine admin invite` equal |
 | P2.9 Deny list (decision 128, spec only) | `admin block` add and `--remove` from the Allowed page; v1 of the page only DISPLAYS the Blocked entries; needs the webcrypto twin of the edit with `deny` kept by every body constructor (`deny-list.md` DL-10) | L | webcrypto vs machine-core vectors with a deny body; batch remove never receives a deny row |
 
 ### Phase 3: admin extras

@@ -17,6 +17,11 @@ const held = (id: string, peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: 
   ttlSeconds,
   askedSecondsAgo,
 });
+// A request whose caller declared a payload on stdin (json, 64 KiB: broad): the Allow signs an entry that accepts it, and every surface says so (user feedback 2026-12-06).
+const heldWithStdin = (id: string, peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, ttlSeconds: number, askedSecondsAgo: number): HeldSeed => ({
+  ...held(id, peer, command, ttlSeconds, askedSecondsAgo),
+  inputDecl: { format: 'json', maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] },
+});
 const pending = (peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, count: number): PendingSeed => ({
   peerUuid: peer === 'midgard2' ? MIDGARD2 : peer === 'thinkcentre' ? THINKCENTRE : MAC_M2,
   peerName: peer,
@@ -30,7 +35,7 @@ export type RequestsSeedName = (typeof REQUESTS_SEED_NAMES)[number];
 
 const base = (): Record<string, RequestsMachineSeed> => ({
   // The second held row is a read-only command with a generic form (`systemctl status <unit:name(dot)>`): the card proposes it (check:layout shoots it).
-  [MIDGARD2]: { mode: 'answers', held: [held('req-self-01', 'thinkcentre', 'uname -a', 540, 20), held('req-self-02', 'mac-m2', 'systemctl status nginx', 600, 15)], pending: [pending('thinkcentre', 'df -h', 2)] },
+  [MIDGARD2]: { mode: 'answers', held: [held('req-self-01', 'thinkcentre', 'uname -a', 540, 20), held('req-self-02', 'mac-m2', 'systemctl status nginx', 600, 15), heldWithStdin('req-self-03', 'thinkcentre', 'queue push remote.probe2 --stdin --cli-foreground', 900, 25)], pending: [pending('thinkcentre', 'df -h', 2)] },
   [THINKCENTRE]: {
     mode: 'answers',
     held: [held('req-think-01', 'midgard2', 'systemctl status nginx', 1500, 90), held('req-think-02', 'mac-m2', 'journalctl -n 50', 300, 200)],

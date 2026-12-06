@@ -55,7 +55,7 @@ export type ApproveDistributeAnswer =
 
 const FIELDS = ['candidateUuid', 'documents', 'noticeRecipients'];
 const BAD_PAYLOAD = `expected exactly {"candidateUuid": <uuid>, "documents": [<signed inbox document>...], "noticeRecipients": <signed list, or null when this machine already holds one>}, nothing else: reload the page and approve again`;
-// A generous bound: 2 documents per other peer plus one list per machine, each at most 16 KiB (the relay limit), for at most this many machines.
+// A generous bound: 2 documents per other peer plus one list per machine, each at most 64 KiB (the relay limit), for at most this many machines.
 const MAX_DOCUMENTS = 256;
 
 interface Expected {

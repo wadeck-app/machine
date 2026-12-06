@@ -62,7 +62,7 @@ describe('machine requests shows the payload of a held request', () => {
     expect(listing.out).toContain('"op": "get"');
     // the rule the CALLER declared, verbatim (the payload has no digit and no punctuation family of its own: it is not derived from it)
     expect(listing.out).toContain('--stdin json --stdin-max 4k --stdin-chars letters+digits+space+punct+json');
-    expect(listing.out).toContain('declared by the caller');
+    expect(listing.out).toContain('asked by the caller, not decided by you');
     // the JSON of the listing carries the preview too
     const json = JSON.parse((await cli(b, ['requests', '--json'])).out) as { summary: { waiting: Array<{ input?: { bytes: number }; inputDecl?: { format: string; chars: string[] }; inputPreview?: { text: string; suggestion?: string } }> } };
     expect(json.summary.waiting[0]?.input?.bytes).toBe(Buffer.byteLength(PAYLOAD));
@@ -76,7 +76,7 @@ describe('machine requests shows the payload of a held request', () => {
       join(root, 'draft2.json'),
       JSON.stringify({ v: 3, target, version: 2, baseVersion: 1, defaults: [{ shell: SHELL, command: 'echo listed' }, { shell: SHELL, command: 'task remote-call', input: { format: 'json', maxBytes: 4096, chars: ['json', 'utf8-text'] } }], peers: {} }),
     );
-    await ok(a, ['admin', 'sign-policy', join(root, 'draft2.json'), '--out', join(root, 'policy-b2.json')], async () => passphrase);
+    await ok(a, ['admin', 'sign-policy', '--no-distribute', join(root, 'draft2.json'), '--out', join(root, 'policy-b2.json')], async () => passphrase);
     await ok(b, ['policy', 'install', join(root, 'policy-b2.json')]);
     const r = await pending;
     expect(r.code, r.err).toBe(0);

@@ -36,7 +36,7 @@ import { UnresolvedReferenceError } from './adminRevoke.js';
 import { unsafeTypedWarnings } from './allowSafety.js';
 import { unchangedBlockMessage, widensLine } from './adminBlock.js';
 import { blockedSection, blocksStopLine, blockLine, buildBlockEntry, overlapLines, storedWithBlocksNote, typedBlockSummary } from './blockText.js';
-import { buildAllowEntry, entryLine, inputSummary, leftOutLines, platformOfShell, renewalLines, typedSummary } from './allowText.js';
+import { buildAllowEntry, entryLine, inputSummary, leftOutLines, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { FileUsageStore } from './stores.js';
 import { join } from 'node:path';
 import { writeFileAtomic } from './fsutil.js';
@@ -376,7 +376,7 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   );
   const scope = peerUuid === undefined ? 'every trusted peer' : `"${nameOf(peerUuid)}" only`;
   if (!edit.changed) {
-    o.say(unchangedMessage(edit, `this machine for ${scope}`, o.index !== undefined ? undefined : command, o.index, o.now(), `machine policy allow${peerUuid === undefined ? '' : ` --peer ${nameOf(peerUuid)}`} --remove`));
+    (edit.reason === 'already-allowed' ? o.say : o.warn)(unchangedMessage(edit, `this machine for ${scope}`, o.index !== undefined ? undefined : command, o.index, o.now(), `machine policy allow${peerUuid === undefined ? '' : ` --peer ${nameOf(peerUuid)}`} --remove`));
     return { kind: 'unchanged', reason: edit.reason };
   }
 
@@ -387,6 +387,7 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
       ...edit.added.map((e) => `  + ${entryLine(e, o.now())}  (for ${scope})`),
       ...edit.removed.map((e) => `  - ${entryLine(e, o.now())}  (for ${scope})`),
       ...renewalLines(edit.renewed, o.now()),
+      ...prunedLines(edit.prunedExpired),
       `  ${body.defaults.length} entr${body.defaults.length === 1 ? 'y' : 'ies'} allowed to every trusted peer after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
       '',
     ].join('\n'),
@@ -470,7 +471,7 @@ export async function runLocalBlock(configDir: string, o: LocalBlockOptions): Pr
   const entry: DenyEntry | undefined = o.mode === 'block' ? buildBlockEntry(command, shell, o.reason) : undefined;
   const edit = nextDenyBody(current, { target: self.uuid, adminKeyId: mode.localKeyId, now: o.now(), machineName: self.name, windowSeconds: DEFAULT_APPLY_WINDOW_SECONDS }, entry !== undefined ? { kind: 'block', entry } : { kind: 'unblock', ...(o.index !== undefined ? { index: o.index } : { command }), ...(o.shell !== undefined ? { shell: o.shell } : {}) });
   if (!edit.changed) {
-    o.say(unchangedBlockMessage(edit, 'this machine', o.index !== undefined ? undefined : command, o.index, 'machine policy allow --list', 'machine policy block --remove'));
+    (edit.reason === 'already-blocked' ? o.say : o.warn)(unchangedBlockMessage(edit, 'this machine', o.index !== undefined ? undefined : command, o.index, 'machine policy allow --list', 'machine policy block --remove'));
     return { kind: 'unchanged', reason: edit.reason };
   }
 

@@ -433,8 +433,8 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
         if (inboxKind !== undefined && !INBOX_KIND_PATTERN.test(inboxKind)) return err(res, 400, 'invalid_header', 'X-Inbox-Kind must be 1-32 characters: letters, digits, spaces and "_ . -", or leave the header out.');
         const document = body as { body?: { to?: unknown; id?: unknown } } | undefined;
         if (document?.body?.to !== uuid || document?.body?.id !== id) return err(res, 400, 'invalid_body', 'body.to and body.id must equal the path');
-        if (Buffer.byteLength(raw) > 32 * 1024) return err(res, 413, 'body_too_large', 'a request is at most 32 KiB');
-        if (Buffer.byteLength(raw) > 16 * 1024) return err(res, 400, 'invalid_body', 'a document is at most 16 KiB');
+        if (Buffer.byteLength(raw) > 96 * 1024) return err(res, 413, 'body_too_large', 'a request is at most 96 KiB');
+        if (Buffer.byteLength(raw) > 64 * 1024) return err(res, 400, 'invalid_body', 'a document is at most 64 KiB');
         const box = inboxes.get(uuid) ?? new Map();
         const known = box.get(id);
         if (known !== undefined) return known.text === raw ? send(res, 204) : err(res, 409, 'id_conflict', 'another document is stored under this id');

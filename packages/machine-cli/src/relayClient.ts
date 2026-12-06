@@ -184,7 +184,8 @@ export function normalizeRelayUrl(input: string): string {
   return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
 }
 
-const MAX_INBOX_PAGE_BYTES = 1024 * 1024;
+// 32 documents of at most 64 KiB, and the relay holds at most 4 MiB per inbox (poc-node 7e23cc2).
+const MAX_INBOX_PAGE_BYTES = 4 * 1024 * 1024;
 /** Default cap of an answer: every call has one, a relay is untrusted and must not make this machine buffer an answer of any size. */
 const MAX_ANSWER_BYTES = 64 * 1024;
 /** One address record (2 KiB) with its envelope. */
@@ -442,7 +443,7 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
     } else if (c.inbox && status === 403 && code === 'not_owner') {
       message = `this token does not own the inbox of machine ${c.inbox.uuid} (not_owner)${detail}: another token is bound to this uuid (the binding is made when the admin approves a candidacy). If the token of this machine was replaced, run \`machine join --resume\` (same token) or \`machine join <code> --force\` (new token) and ask the admin to approve the new candidacy: approving replaces the binding`;
     } else if (c.inbox && status === 413) {
-      message = `the relay ${baseUrl} refused a document of this size (body_too_large)${detail}: a request is at most 32 KiB and a document at most 16 KiB; a policy this big must be split or reduced`;
+      message = `the relay ${baseUrl} refused a document of this size (body_too_large)${detail}: a request is at most 96 KiB and a document at most 64 KiB; a policy this big: remove the entries you no longer need (the Allowed page, or \`machine admin allow <machine> --prune-expired\`)`;
     } else if (c.inbox && status === 400 && (code === 'invalid_cursor' || code === 'invalid_id')) {
       message = `the relay ${baseUrl} refused the inbox request (${code})${detail}: the relay and this machine disagree on the inbox format, tell the relay owner and update machine`;
     } else if (c.inbox && status === 400 && code === 'invalid_header') {
@@ -679,7 +680,7 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
       for (let page = 0; page < 64; page++) {
         // The cursor parameter is named `after` here: the contract only says "next" (to confirm with the relay owner).
         const query = after === undefined ? '' : `?after=${encodeURIComponent(after)}`;
-        const r = (await call({ method: 'GET', path: `/api/machines/${uuidPath(uuid)}/inbox${query}`, inbox: { uuid: uuid.toLowerCase() }, maxBytes: MAX_INBOX_PAGE_BYTES, what: 'one inbox page (32 documents of at most 16 KiB)' })) as NonNullable<Awaited<ReturnType<typeof call>>>;
+        const r = (await call({ method: 'GET', path: `/api/machines/${uuidPath(uuid)}/inbox${query}`, inbox: { uuid: uuid.toLowerCase() }, maxBytes: MAX_INBOX_PAGE_BYTES, what: 'one inbox page (32 documents of at most 64 KiB)' })) as NonNullable<Awaited<ReturnType<typeof call>>>;
         const documents = r.body.documents;
         if (!Array.isArray(documents)) throw malformed('the inbox list');
         for (const d of documents) {

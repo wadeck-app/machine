@@ -311,3 +311,8 @@ export function startHoldPolling(p: HoldPolling): () => void {
     }
   };
 }
+
+/** The lifetime of the signing summary as a concise secondary phrase: `permanent, until you remove it` becomes `permanent` (the full sentence stays in the tooltip and in Details). */
+export function signedHeadline(short: string): string {
+  return short === 'permanent, until you remove it' ? 'permanent' : short;
+}

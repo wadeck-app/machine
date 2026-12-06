@@ -281,7 +281,7 @@ describe('verifyDocument: tampering and addressing', () => {
     }
   });
 
-  it('refuses a document larger than 16 KiB before looking at its signature', () => {
+  it('refuses a document larger than 64 KiB before looking at its signature', () => {
     const s = setup();
     const huge = signRaw(s, rawBody(s, { payload: { filler: 'x'.repeat(MAX_DOCUMENT_BYTES) } }));
     expect(verifyDocument(huge, s.ctx())).toMatchObject({ ok: false, reason: 'too-large' });
@@ -291,7 +291,7 @@ describe('verifyDocument: tampering and addressing', () => {
 
   it('the builder refuses the same things (it never signs a document that no machine would accept)', () => {
     const s = setup();
-    expect(() => built(s, { payload: s.peerPayload({ sealedPairSecret: 'A'.repeat(MAX_DOCUMENT_BYTES) }) as unknown as Json })).toThrow(/16 KiB|too large/);
+    expect(() => built(s, { payload: s.peerPayload({ sealedPairSecret: 'A'.repeat(MAX_DOCUMENT_BYTES) }) as unknown as Json })).toThrow(/64 KiB|too large/);
     expect(() => built(s, { id: 'short' })).toThrow(/id/);
     expect(() => built(s, { kind: 'command' })).toThrow(/kind/);
     expect(() => built(s, { expiresAt: NOW - 1000 })).toThrow(/expiresAt/);

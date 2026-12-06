@@ -346,7 +346,8 @@ describe('machine join and the startup at login', () => {
     });
 
     it('with --json stdout stays one JSON document and the startup text goes to stderr', async () => {
-      stub.script({ ensure: { stdout: 'unchanged machine\n' } });
+      // The daemon must come up (a daemon that does not start is a failure, tested above): the stub plays orch and writes the port file.
+      stub.script({ ensure: { stdout: 'unchanged machine\n' }, 'restart-job': { stdout: '{"started":true}', writeFile: { path: join(dir, 'daemon.port.json'), content: JSON.stringify({ pid: process.pid, port: 1, peerPort: 2 }) } } });
       const r = await auto(['--auto-startup', '--json']);
       expect(r.code, r.err).toBe(0);
       expect(() => JSON.parse(r.out)).not.toThrow();
@@ -361,6 +362,15 @@ describe('machine join and the startup at login', () => {
       expect(r.err).toMatch(/machine startup enable/);
       expect(readRelayConfig(dir)).toBeDefined();
       expect(readCandidacy(dir)).toBeDefined();
+    });
+
+    it('a daemon that does not start after the job was registered makes join exit 1 with the cause and the fix, and keeps the join and the job', async () => {
+      stub.script({ ensure: { stdout: 'added machine\n' }, 'restart-job': { code: 1, stderr: 'Job "machine" not started: spawn failed\n' } });
+      const r = await auto(['--auto-startup']);
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/joined the relay and the startup job is registered, but the daemon is not running: .*spawn failed/);
+      expect(r.err).toMatch(/machine cli logs/);
+      expect(readRelayConfig(dir)).toBeDefined();
     });
 
     it('without the flag orch is never called', async () => {

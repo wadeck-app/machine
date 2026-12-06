@@ -196,7 +196,7 @@ function selfContext(configDir: string, self: MachineIdentity, now: number): Ren
 
 const FIELDS = ['uuid', 'signed', 'documents', 'noticeRecipients'];
 const BAD_PAYLOAD = `expected exactly {"uuid": <uuid>, "signed": <re-issued signed registration>, "documents": [<signed inbox document>...], "noticeRecipients": <signed list, or null when this machine already holds one>}, nothing else: reload the page and rename again`;
-// A generous bound: two peer documents and one list per other machine, the list and the self-registration of the renamed one, each at most 16 KiB (the relay limit).
+// A generous bound: two peer documents and one list per other machine, the list and the self-registration of the renamed one, each at most 64 KiB (the relay limit).
 const MAX_DOCUMENTS = 256;
 /** The page signs right before it posts: a registration dated long ago is a stale or replayed one (it would also dodge the expiry check of the planner). */
 const MAX_BACKDATE_SECONDS = 600;

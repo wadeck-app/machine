@@ -161,20 +161,21 @@ describe('machine startup enable (CLI)', () => {
     expect(restartCalls()).toEqual([]);
   });
 
-  it('started but no daemon comes up in time: `[warn] the job is registered but the daemon did not start within N s: ...`', async () => {
+  it('started but no daemon comes up in time: exit 1, `[fail] the job is registered but the daemon did not start within N s: ...` on stderr (the job stays registered)', async () => {
     stub.script({ ensure: { stdout: 'added machine\n' }, 'restart-job': { stdout: JSON.stringify({ started: true, pid: 77 }) } });
     const r = await run(['startup', 'enable'], { startWaitMs: 1000 });
-    expect(r.code).toBe(0);
-    expect(r.out).toMatch(/\[warn\] the job is registered but the daemon did not start within 1 s: .*machine daemon.*machine cli logs/s);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('[ok] startup job "machine" added');
+    expect(r.err).toMatch(/\[fail\] the job is registered but the daemon did not start within 1 s: .*machine daemon.*machine cli logs/s);
   });
 
-  it('start fails: exit 0 (the job is registered), `[warn]` with cause and fix on stdout', async () => {
+  it('start fails: exit 1 (the job stays registered), `[fail]` with cause and fix on stderr', async () => {
     stub.script({ ensure: { stdout: 'added machine\n' }, 'restart-job': { code: 1, stderr: 'Job "machine" not started: spawn failed\n' } });
     const r = await run(['startup', 'enable'], { startWaitMs: 15000 });
-    expect(r.code).toBe(0);
-    expect(r.out).toMatch(/\[warn\] the job is registered but orch did not start it: .*spawn failed/);
-    expect(r.out).toMatch(/machine daemon/);
-    expect(r.out).toMatch(/machine cli logs/);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/\[fail\] the job is registered but orch did not start it: .*spawn failed/);
+    expect(r.err).toMatch(/machine daemon/);
+    expect(r.err).toMatch(/machine cli logs/);
   });
 
   it('--no-start: the job only, one honest line says the daemon was not started and how to start it', async () => {
@@ -191,11 +192,12 @@ describe('machine startup enable (CLI)', () => {
     expect(JSON.parse(r.out)).toMatchObject({ action: 'added', daemon: { running: true, started: true, peerPort: 6666 } });
   });
 
-  it('--json with a start that failed: daemon.reason in the document, the warning on stderr', async () => {
+  it('--json with a start that failed: daemon.reason in the document, the failure on stderr, exit 1', async () => {
     stub.script({ ensure: { stdout: 'added machine\n' }, 'restart-job': { code: 1, stderr: 'nope' } });
     const r = await run(['startup', 'enable', '--json']);
     expect(JSON.parse(r.out).daemon).toMatchObject({ running: false, started: false, reason: expect.stringContaining('nope') as string });
-    expect(r.err).toContain('[warn]');
+    expect(r.err).toContain('[fail]');
+    expect(r.code).toBe(1);
   });
 
   it('--no-start only applies to startup enable, join and setup', async () => {

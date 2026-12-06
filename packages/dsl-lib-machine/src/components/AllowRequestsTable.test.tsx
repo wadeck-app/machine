@@ -192,6 +192,21 @@ describe('signing in the page', () => {
     expect(onRefresh).toHaveBeenCalledWith('requests');
   }, 120_000);
 
+  it('a policy full of expired entries is signed without them and the result line says how many were removed', async () => {
+    const expired = Array.from({ length: 4 }, (_, i) => ({ shell: 'sh', command: `systemctl status old-${i}.service`, limits: { expiresAt: NOW - 100 - i } }));
+    const current = coreSignPolicy({ v: 1, target: SELF, version: 3, baseVersion: 2, adminKeyId: ADMIN_KEY_ID, issuedAt: NOW - 60, notBefore: NOW - 60, notAfter: NOW + 86400, defaults: [...expired, { shell: 'sh', command: 'uptime' }], peers: {} } as never, admin.privateKeyPkcs8);
+    answers.context = context({ current });
+    answers.post = { ok: true, target: { uuid: SELF, name: 'desktop' }, version: 4, delivery: 'installed' };
+    render(<AllowRequestsTable rows={ROWS} allow={ALLOW} onRefresh={vi.fn(async () => undefined)} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
+    await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
+    const body = calls.find((c) => c.url === 'POST /api/modules/machine/allow')?.body as { policy: SignedPolicy };
+    expect(body.policy.body.defaults.map((e) => e.command)).toEqual(['uptime', 'df -h']);
+    expect(await screen.findByRole('status')).toHaveTextContent(/policy version 4\. Installed on desktop.*Removed 4 expired entries\./i);
+  }, 120_000);
+
   it('a wrong passphrase: the reason is shown, the field is emptied, nothing is posted, the dialog stays for another try', async () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));

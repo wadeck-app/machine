@@ -20,8 +20,17 @@ describe('requests scenarios', () => {
   it('GET /requests: this machine with its own held and refused requests, remote and allow available', () => {
     const { routes } = make('requests-two-peers');
     const { body } = call(routes, 'GET /requests');
-    expect(body).toMatchObject({ machine: { name: 'midgard2' }, remote: { available: true }, allow: { available: true }, count: 3 });
-    expect(body.waiting.map((w: { command: string }) => w.command)).toEqual(['uname -a', 'systemctl status nginx']);
+    expect(body).toMatchObject({ machine: { name: 'midgard2' }, remote: { available: true }, allow: { available: true }, count: 4 });
+    expect(body.waiting.map((w: { command: string }) => w.command)).toEqual(['uname -a', 'systemctl status nginx', 'queue push remote.probe2 --stdin --cli-foreground']);
+  });
+
+  it('GET /requests: one held request carries the stdin the caller declared (json, 64 KiB: a broad declaration), the others none (user feedback 2026-12-06)', () => {
+    const { routes } = make('requests-two-peers');
+    const { body } = call(routes, 'GET /requests');
+    const withDecl = body.waiting.filter((w: { inputDecl?: unknown }) => w.inputDecl !== undefined);
+    expect(withDecl).toHaveLength(1);
+    expect(withDecl[0].command).toBe('queue push remote.probe2 --stdin --cli-foreground');
+    expect(withDecl[0].inputDecl).toEqual({ format: 'json', maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] });
   });
 
   it('POST /requests/remote lists the held requests of a peer, the countdown follows the clock, and Deny removes one', () => {

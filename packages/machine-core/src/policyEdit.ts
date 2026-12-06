@@ -67,6 +67,8 @@ export type PolicyEdit =
       seededPeerList: boolean;
       /** The default entries that have limits and were NOT copied into a new per-peer list: the peer loses them. */
       leftOut: PolicyEntry[];
+      /** Expired entries dropped from the lists of this version (an allow only; a removal removes what was asked and nothing else). */
+      prunedExpired: number;
     };
 
 const parsed = (entry: PolicyEntry): EntryText => (isTyped(entry) ? { kind: 'typed', template: parseTemplate(entry.template, entry.shell) } : { kind: 'exact', command: entry.command });
@@ -78,6 +80,18 @@ const withGeneration = (entry: PolicyEntry, renewals: number): PolicyEntry => {
   }
   return { ...rest, limits: { ...(limits.maxCalls !== undefined ? { maxCalls: limits.maxCalls } : {}), ...(limits.expiresAt !== undefined ? { expiresAt: limits.expiresAt } : {}), renewals } } as PolicyEntry;
 };
+/** An entry whose lifetime is over: the policy refuses it once `now` is past `limits.expiresAt` (policy.ts). A deny entry has no limits, so it never is. */
+const isExpired = (entry: PolicyEntry, now: number): boolean => entry.limits?.expiresAt !== undefined && now > entry.limits.expiresAt;
+/**
+ * The entries of a list that are not expired, and the ones dropped. `keep` (by identity) are the entries this very edit writes: never dropped.
+ * Dropping an expired entry only removes a right that no call can use any more, so it widens nothing (threat model, hard rule 4).
+ */
+function dropExpired(list: PolicyEntry[], now: number, keep?: ReadonlySet<PolicyEntry>): { kept: PolicyEntry[]; dropped: PolicyEntry[] } {
+  const kept: PolicyEntry[] = [];
+  const dropped: PolicyEntry[] = [];
+  for (const e of list) (keep?.has(e) === true || !isExpired(e, now) ? kept : dropped).push(e);
+  return { kept, dropped };
+}
 const hasLimits = (entry: PolicyEntry): boolean => entry.limits !== undefined && (entry.limits.maxCalls !== undefined || entry.limits.expiresAt !== undefined);
 
 /**
@@ -261,10 +275,22 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
       next = edited.filter((e) => e !== removed[0]);
     }
   }
-  const copy = JSON.parse(JSON.stringify(next)) as PolicyEntry[];
+  // An allow drops the expired entries of every list BEFORE the size check of the document (the entries this edit writes stay).
+  let prunedExpired = 0;
+  const pruneList = (list: PolicyEntry[], keep?: ReadonlySet<PolicyEntry>): PolicyEntry[] => {
+    if (change.kind !== 'allow') return list;
+    const { kept, dropped } = dropExpired(list, ctx.now, keep);
+    prunedExpired += dropped.length;
+    return kept;
+  };
+  const written = new Set<PolicyEntry>([...added, ...renewed.map((r) => r.after)]);
+  const copy = JSON.parse(JSON.stringify(pruneList(next, written))) as PolicyEntry[];
+  for (const peerId of Object.keys(peers)) {
+    if (peerId !== change.peer) peers[peerId] = pruneList(peers[peerId] as PolicyEntry[]);
+  }
   if (change.peer !== undefined) peers[change.peer] = copy;
   const base = current?.version ?? 0;
-  const newDefaults = change.peer === undefined ? copy : (JSON.parse(JSON.stringify(defaults)) as PolicyEntry[]);
+  const newDefaults = change.peer === undefined ? copy : (JSON.parse(JSON.stringify(pruneList(defaults))) as PolicyEntry[]);
   // Every constructor of a body keeps the deny list (DL-10): an editor that rebuilt the body without it would lift every block when the person only meant to allow or remove one entry.
   const deny = denyCopy(current);
   const body: PolicyBody = {
@@ -281,7 +307,7 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
     peers,
     ...denyField(deny),
   };
-  return { changed: true, body, added, removed, renewed, peersWithOwnList: Object.keys(peers), seededPeerList, leftOut };
+  return { changed: true, body, added, removed, renewed, peersWithOwnList: Object.keys(peers), seededPeerList, leftOut, prunedExpired };
 }
 
 /** The most entries one list of a policy holds (policy.ts `assertPolicyBody`): a batch that would exceed it is refused before anything is signed. */
@@ -298,6 +324,8 @@ export type PolicyEditMany =
       /** Entries left out because the list already holds them (or an identical one given earlier in the same batch). */
       skipped: PolicyEntry[];
       peersWithOwnList: string[];
+      /** Expired entries dropped from the lists of this version. */
+      prunedExpired: number;
     };
 
 /**
@@ -314,6 +342,7 @@ export function nextPolicyBodyMany(current: PolicyBody | undefined, ctx: EditCon
   const renewed: Array<{ before: PolicyEntry; after: PolicyEntry }> = [];
   const skipped: PolicyEntry[] = [];
   let peersWithOwnList: string[] = [];
+  let prunedExpired = 0;
   for (const entry of entries) {
     const edit = nextPolicyBody(working, ctx, { kind: 'allow', entry });
     if (!edit.changed) {
@@ -324,6 +353,7 @@ export function nextPolicyBodyMany(current: PolicyBody | undefined, ctx: EditCon
     added.push(...edit.added);
     renewed.push(...edit.renewed);
     peersWithOwnList = edit.peersWithOwnList;
+    prunedExpired += edit.prunedExpired;
   }
   if (working === undefined || working === current) {
     return { changed: false, reason: 'already-allowed' };
@@ -332,7 +362,7 @@ export function nextPolicyBodyMany(current: PolicyBody | undefined, ctx: EditCon
     throw new Error(`the list would hold ${working.defaults.length} entries and a policy list holds at most ${POLICY_MAX_ENTRIES_PER_LIST}: allow fewer requests at once, or remove entries first (machine allowed lists them). Nothing was signed`);
   }
   const base = current?.version ?? 0;
-  return { changed: true, body: { ...working, version: base + 1, baseVersion: base }, added, renewed, skipped, peersWithOwnList };
+  return { changed: true, body: { ...working, version: base + 1, baseVersion: base }, added, renewed, skipped, peersWithOwnList, prunedExpired };
 }
 
 /**
@@ -360,6 +390,8 @@ export interface PolicyEditEntries {
   /** The default list is now empty. */
   emptiedDefaults: boolean;
   peersWithOwnList: string[];
+  /** Expired entries dropped from the lists of this version (a renewal only: a removal removes what was selected and nothing else). */
+  prunedExpired: number;
 }
 
 const MOVED = 'changed since it was read. Refresh the page and select the entries again. Nothing was signed';
@@ -439,6 +471,7 @@ export function nextPolicyBodyRemoveMany(current: PolicyBody | undefined, ctx: E
     emptiedPeerLists: [...touched].filter((p) => (peers[p] as PolicyEntry[]).length === 0),
     emptiedDefaults: resolved.some((r) => r.ref.peer === undefined) && defaults.length === 0,
     peersWithOwnList: Object.keys(peers),
+    prunedExpired: 0,
   };
 }
 
@@ -463,9 +496,55 @@ export function nextPolicyBodyRenewMany(current: PolicyBody | undefined, ctx: Ed
       renewed.push({ before: hit.entry, after });
       return after;
     });
-  const defaults = replace(base.defaults, undefined);
-  const peers = Object.fromEntries(Object.entries(base.peers).map(([peer, list]) => [peer, replace(list, peer)])) as PolicyBody['peers'];
-  return { body: editedBody(base, ctx, defaults, peers), removed: [], renewed, emptiedPeerLists: [], emptiedDefaults: false, peersWithOwnList: Object.keys(peers) };
+  const replaced = replace(base.defaults, undefined);
+  const replacedPeers = Object.entries(base.peers).map(([peer, list]) => [peer, replace(list, peer)] as const);
+  const renewedNow = new Set<PolicyEntry>(renewed.map((r) => r.after));
+  // The expired entries that were not renewed are dropped BEFORE the size check; the renewed ones stay even when their new lifetime is already over.
+  let prunedExpired = 0;
+  const prune = (list: PolicyEntry[]): PolicyEntry[] => {
+    const { kept, dropped } = dropExpired(list, ctx.now, renewedNow);
+    prunedExpired += dropped.length;
+    return kept;
+  };
+  const defaults = prune(replaced);
+  const peers = Object.fromEntries(replacedPeers.map(([peer, list]) => [peer, prune(list)])) as PolicyBody['peers'];
+  return { body: editedBody(base, ctx, defaults, peers), removed: [], renewed, emptiedPeerLists: [], emptiedDefaults: false, peersWithOwnList: Object.keys(peers), prunedExpired };
+}
+
+export type PolicyPrune =
+  | { changed: false; reason: 'nothing-expired' }
+  | {
+      changed: true;
+      /** ONE version (current + 1): the same lists without their expired entries, the deny list untouched. */
+      body: PolicyBody;
+      /** The entries dropped, default list first, then each own list. */
+      removed: PolicyEntry[];
+      prunedExpired: number;
+    };
+
+/**
+ * `machine admin allow <machine> --prune-expired`: the next version without the expired entries and no other change. It only removes rights that no call can
+ * use any more (hard rule 4: nothing widens).
+ */
+export function nextPolicyBodyPruneExpired(current: PolicyBody | undefined, ctx: EditContext): PolicyPrune {
+  if (current === undefined) {
+    throw new Error('this machine has no policy yet: there is nothing to prune. Nothing was signed');
+  }
+  if (current.target !== ctx.target) {
+    throw new Error(`the current policy is written for another machine (${current.target}), not for ${ctx.target}: it cannot be edited here`);
+  }
+  const removed: PolicyEntry[] = [];
+  const prune = (list: PolicyEntry[]): PolicyEntry[] => {
+    const { kept, dropped } = dropExpired(JSON.parse(JSON.stringify(list)) as PolicyEntry[], ctx.now);
+    removed.push(...dropped);
+    return kept;
+  };
+  const defaults = prune(current.defaults);
+  const peers = Object.fromEntries(Object.entries(current.peers).map(([peer, list]) => [peer, prune(list)])) as PolicyBody['peers'];
+  if (removed.length === 0) {
+    return { changed: false, reason: 'nothing-expired' };
+  }
+  return { changed: true, body: editedBody(current, ctx, defaults, peers), removed, prunedExpired: removed.length };
 }
 
 /** A change of the deny list (deny-list.md): `block` adds an entry, `unblock` removes one by its 1-based place or by its text. */
