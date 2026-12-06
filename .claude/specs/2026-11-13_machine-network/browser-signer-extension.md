@@ -325,4 +325,19 @@ Verified in code by the author: H4 (`buildDocument` signs `payload: { sealed }`,
 
 Honesty check: sections 1A, 2, 13, Q10 and T-111 state the residual correctly. The over-promising sentences are section 3 (second bullet), section 10 ("agent clicking the page: No"), the 1A heading "Downgrade protection", and the rationale of decision 171; the corrections above replace them.
 
+### 16.1 C1 comparison: what each option protects (reasoned, not measured)
+
+Options: T = today (key in the tab, decision 92); A = "Ask every time" default for widening domains, hold only for `requests-list`; I = key in a cross-origin iframe (needs a second origin from app-core, unverified); E = this extension; E+A = extension plus per-signature passphrase for widening domains.
+
+| Adversary | T | A | I | E | E+A |
+|---|---|---|---|---|---|
+| Hostile script of another module on the same origin, key unlocked | Signs freely during the window | Window only for reads; widening needs the passphrase it cannot read | Cannot reach the key (other origin) | Cannot reach the key; needs a click it cannot make | Both |
+| Same-user process, no browser access | Not stopped | Not stopped (can read the key file, guess offline, AR-7) | Not stopped | Not stopped | Not stopped |
+| Agent with its own browser profile | Never sees the unlocked key | Same | Same | Same | Same |
+| Agent with CDP or OS input on the user's real browser | Signs while unlocked | Stopped at the passphrase prompt for widening domains | Not stopped (clicks the page) | Not stopped (clicks the extension, T-111) | Stopped at the passphrase |
+| Phishing of the passphrase by a fake module | Possible | Possible (still typed in the page) | Possible | Narrowed (typed in the extension window; look-alike popup risk T-115) | Narrowed |
+| Cost | 0 | Small: a default and a timing rule | Medium, depends on app-core | 8 to 12 days (estimate), an installed component | Both |
+
+Reading: A covers the only adversary that today's design leaves open and that the extension does not stop (agent with browser input) at a small cost, and costs UX for widening actions only. The extension adds isolation from other modules and survival across reloads, which A does not. Recommendation for the decision: ship A first (it is cheap and reversible), then decide the extension on the two things A cannot give: reload survival (the user's stated need) and isolation from other modules.
+
 Unverified (spike): `externally_connectable` ports; `sender.origin` for opaque origins; whether `windows.create` or `openPopup` needs a gesture; whether CDP or OS input can click inside an extension window; offscreen document lifetime; whether agent-browser uses its own profile; newer opt-in debugging of a default profile; whether app-core can serve a second origin.
