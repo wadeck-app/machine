@@ -73,3 +73,32 @@ describe('isPidAlive', () => {
     expect(isPidAlive(2 ** 31 - 2)).toBe(false);
   });
 });
+
+// shared-cli before 054 deleted update-state.json when it showed its notice, which broke `cli rollback` after an update. The notice of machine is read-only:
+// the state file written by the updater must survive every command that prints it.
+describe('printing the notice never deletes update-state.json', () => {
+  it('keeps the state file and the version in it across repeated notices, after an update and after a rollback record', async () => {
+    const { mkdtempSync, writeFileSync, existsSync, readFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { printUpdateNotice } = await import('./cliMeta.js');
+    const dir = mkdtempSync(join(tmpdir(), 'machine-notice-'));
+    try {
+      const file = join(dir, 'update-state.json');
+      const release = '2026.12.6-298-b6f0da4b';
+      for (const state of [
+        { status: 'success', previousVersion: '2026.12.6-297-59862b38', targetVersion: release, timestamp: NOW },
+        { status: 'rolled-back', previousVersion: '2026.12.6-297-59862b38', timestamp: NOW },
+      ]) {
+        writeFileSync(file, JSON.stringify(state));
+        const out: string[] = [];
+        printUpdateNotice(dir, release, (t) => out.push(t));
+        printUpdateNotice(dir, release, (t) => out.push(t));
+        expect(existsSync(file), `update-state.json must survive the notice of status ${state.status}`).toBe(true);
+        expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(state);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

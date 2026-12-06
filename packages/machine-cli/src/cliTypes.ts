@@ -104,6 +104,8 @@ export interface Parsed {
   stdinFormat?: string;
   /** `machine run --why <text>`: why the caller asks, shown to the owner as the caller's words (validated by machine-core askFromFlags). */
   why?: string;
+  /** `machine run --explain-pattern "<command>"`: offline, prints the typed template that would cover the command (allow-set-request.md, phase P1). */
+  explainPattern?: string;
   /** `admin allow --remove` / `policy allow --remove`: the number shown by `machine allowed` instead of the command. Text, validated by the command. */
   index?: string;
   out?: string;

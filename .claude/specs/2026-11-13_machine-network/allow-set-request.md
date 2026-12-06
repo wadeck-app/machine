@@ -209,7 +209,7 @@ Not part of any phase: running a tool to get its manifest, signing a manifest by
 
 ## Caller-proposed pattern (decisions 164 to 169)
 
-**Status:** v0.1, 2026-12-06. SPEC ONLY, nothing built. User question 2026-12-06 (screenshot: a held `task list -p ab6b11a2` with the caller's reason): agents ask for commands that carry a changing value (hex id, uuid, number, duration), so every call is a new held request and a new allow. Goal: the CALLER proposes a typed template with the exact command as sample, and learns that it can.
+**Status:** v0.2, 2026-12-06. P1 PARTLY BUILT (discovery, no wire): `suggestPattern` (machine-core, tests T in `suggestPattern.test.ts`), `machine run --explain-pattern`, the stderr hint, help text, README snippet (`runPattern.ts`, `runPattern.test.ts`). NOT built: `checkCallerPattern` (needed by `--pattern`, P2), the webcrypto copy of `suggestPattern` (P3), `batch-allow --check` hint, `--pattern`, `ask.pattern`, card rows. Deviations from the text below, forced by P1 having no `--pattern`: the hint and `--explain-pattern` print the Allow the owner signs (`machine admin allow <m> --shell <s> -- "<template>"`) instead of a `machine run --pattern` line; the JSON v1 has no `runArgs` yet (added with `--pattern`); the hint is also suppressed on stderr with `--json`. Picked here (spec left open): exit code 1 when nothing varies (2 usage, 3 unknown machine); `duration(1,max)` max = (10^digits - 1) of the sample unit, capped at 365d; `int(0,10^digits - 1)` capped at 2147483647; label = the flag name, else `id`/`n`/`d`; the hint appears at the 2 s notice, else in the refusal text for `not-listed`, `denied`, `no-policy`. User question 2026-12-06 (screenshot: a held `task list -p ab6b11a2` with the caller's reason): agents ask for commands that carry a changing value (hex id, uuid, number, duration), so every call is a new held request and a new allow. Goal: the CALLER proposes a typed template with the exact command as sample, and learns that it can.
 **Not a new right:** the pattern is display data that pre-fills the Allow, like the ask (decision 96, T-66). The request stays held until an admin-signed entry matches (hard rules 3 and 4); `authorize` is untouched.
 **Partial by phasing (read first):** phase P1 (discovery, offline, no wire) tells agents what to ask but changes nothing on the target; the allow count only drops once P2 (wire) and P3 (card) ship and the owner picks `Any`. See "Phasing of the pattern".
 
@@ -349,7 +349,7 @@ Reserved, not yet appended to `threat-model.md` and `_index.md` (both carry unco
 
 | Phase | Content | Effect |
 |---|---|---|
-| P1 | `suggestPattern`, `checkCallerPattern`, `--explain-pattern`, the stderr hint, help text, snippet | no wire or target change; agents and owners learn the shape, the owner can already sign it with `machine admin allow -- "<template>"`; does not reduce holds by itself |
+| P1 (built except `checkCallerPattern`, see Status) | `suggestPattern`, `checkCallerPattern`, `--explain-pattern`, the stderr hint, help text, snippet | no wire or target change; agents and owners learn the shape, the owner can already sign it with `machine admin allow -- "<template>"`; does not reduce holds by itself |
 | P2 | `ask.pattern` on the wire, `--pattern`, `bad-pattern`, carriers (hold, audit, notice, list), two lines in `machine requests`, caller mapping of old targets | the hold carries the proposal |
 | P3 | Card rows, envelope pre-selection, webcrypto copies, scenario, `npm run check:layout` | one click `Any` |
 

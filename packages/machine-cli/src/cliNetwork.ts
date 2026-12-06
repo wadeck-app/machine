@@ -25,6 +25,7 @@ import { runRename } from './adminRename.js';
 import { runAliasAdmin } from './adminAlias.js';
 import { EXIT, editExit, parseIndex, type CommandContext } from './cliTypes.js';
 import { runRemoteRequests } from './cliRequestsRemote.js';
+import { patternHintLine, runExplainPattern } from './runPattern.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, runPeerConnect, stderrSinks, targetFor, wakeSettingsFor } from './cliWake.js';
 import { connectWithWake } from './wakeConnect.js';
 import { writeFileAtomic } from './fsutil.js';
@@ -667,6 +668,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
   if (command === 'allowed') return runAllowed(ctx);
 
   if (command === 'run') {
+    // Offline discovery (allow-set-request.md, phase P1): not a run, so no run log, no connection, no key.
+    if (ctx.args.explainPattern !== undefined) return runExplainPattern(ctx);
     // Every failure of `run` that is not the remote command's own exit code is 255, usage errors included.
     // With --json every outcome is exactly ONE document on stdout (decision 114, D5): the reporter prints the first and ignores the rest.
     const reporter = createRunReporter(args.json, io.stdout);
@@ -778,6 +781,10 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   // Said once: a wait nobody typed must never be a surprise (stderr only, --json keeps stdout one document). Only when the answer is not
   // immediate, so that an allowed command keeps a clean stderr (the target sends no "held" frame, and an older caller would not understand one).
   const notice = defaultWaitNotice(peer.name, wait);
+  // Discovery hint (allow-set-request.md, phase P1), computed from this command only (nothing travels) and said ONCE per run: at the wait notice, else in the
+  // refusal text. Never with --json (one document on stdout, no second contract).
+  const patternHint = args.json ? undefined : patternHintLine(peer.name, shell, command);
+  let hintPrinted = false;
   let answer;
   try {
     // Before any request: exchange the revocation lists (a revocation the relay never delivered still reaches whoever meets a peer that has it).
@@ -811,7 +818,13 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
       ...(waitSeconds !== undefined
         ? {
             waitSeconds,
-            ...(notice !== undefined ? { notice: { afterMs: io.waitNoticeMs ?? DEFAULT_WAIT_NOTICE_DELAY_MS, onNotice: () => io.stderr(`[info] ${notice}\n`) } } : {}),
+            ...(notice !== undefined ? { notice: { afterMs: io.waitNoticeMs ?? DEFAULT_WAIT_NOTICE_DELAY_MS, onNotice: () => {
+              io.stderr(`[info] ${notice}\n`);
+              if (patternHint !== undefined) {
+                hintPrinted = true;
+                io.stderr(`${patternHint}\n`);
+              }
+            } } } : {}),
             // stderr only: --json keeps stdout one document.
             progress: { everyMs: io.waitProgressMs ?? PROGRESS_INTERVAL_SECONDS * 1000, onTick: (left: number) => {
               const line = nextProgress(left);
@@ -851,7 +864,9 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     const why = answer.reason === 'denied' ? (answer.message === NO_DENY_REASON_MESSAGE ? answer.message : `denied: ${printable(answer.message, MAX_DENY_REASON_LENGTH + 3)}`) : `${answer.reason}: ${answer.message}`;
     const refusedText = `refused by ${peer.name}: ${why}${how}${limitAdvice !== undefined ? `. ${limitAdvice}` : ''}${heldNote}${askAdvice}${inputAdvice}${pending !== undefined ? `\n${pending}` : ''}${listed !== undefined ? `\n${listed}` : ''}`;
     reporter.refusal(answer, refusedText, { sentInput: payload !== undefined });
-    return fail(refusedText, EXIT.peer);
+    // The hint serves the NEXT call: only for a refusal that a pattern could have avoided (not an owner-independent one such as a malformed request).
+    const hintFits = answer.reason === 'not-listed' || answer.reason === 'denied' || answer.reason === 'no-policy';
+    return fail(patternHint !== undefined && !hintPrinted && hintFits ? `${refusedText}\n${patternHint}` : refusedText, EXIT.peer);
   }
   if (args.json) {
     reporter.result(answer);

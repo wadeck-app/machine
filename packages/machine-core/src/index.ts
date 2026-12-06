@@ -93,6 +93,7 @@ export { allowedLists, blockedList, type AllowedEntryView, type AllowedListView,
 export { lastAcceptedUses, useKey, type LastUses } from './allowedUse.js';
 export { MAX_READ_ONLY_TEXT, READ_ONLY_COMMANDS, SECRET_NAME_MARKERS, classifyReadOnly, type ReadOnlyRule, type ReadOnlyVerdict } from './readOnly.js';
 export { proposeGenericEntry, type GenericParam, type GenericProposal } from './genericReadOnly.js';
+export { suggestPattern, type PatternParam, type PatternSuggestion, type PatternUnmatched } from './suggestPattern.js';
 export { canonicalEntry, hasAngleBracket, looksLikePlaceholder, matchTemplate, MAX_PLACEHOLDERS, MAX_TEXT, parseEntryText, parseTemplate, templateExamples, type EntryText, type Template, type TemplateMatch, type Token } from './template.js';
 export { canonicalType, checkValue, describeType, parseTypeSpec, sampleValues, TemplateError, type Platform, type TypeSpec, type ValueCheck } from './typedParams.js';
 export { candidacyCode, finalCode, formatFinalCode, newCandidacyRandom } from './sas.js';

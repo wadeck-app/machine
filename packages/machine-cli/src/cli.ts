@@ -135,6 +135,14 @@ Commands:
                                      YOUR request, flagged when permanent or large; the owner always edits and signs, nothing is applied by itself. They
                                      travel in the signed request: a target older than this feature refuses it (update it), a value out of range is
                                      refused at once with the fix, and without a wait (--no-wait) there is no owner to ask: refused here
+  run [<machine>] [--shell cmd|ps|bash|sh] --explain-pattern "<command>" [--json]
+                                     OFFLINE (no connection, no key, nothing sent, not logged as a run): VALUES THAT CHANGE (a hex id, a uuid, a number, a duration) make every
+                                     call a new held request and a new Allow. This prints the typed template that would cover them, for example
+                                     task list -p <p:hexid(8)>, what it accepts and refuses, and the Allow to ask the owner for (one signature for every value the
+                                     types accept; the owner can still sign the exact command). Types used: hexid(n) uuid int(min,max) duration(min,max). Exit 0 with a template, 1 when
+                                     nothing varies (--json: {"v":1,"ok":false,"reason":"no-variable-token"}). The shell is never guessed silently: it is printed, with where
+                                     it comes from (--shell, the default of the machine you name, or assumed). A command held or refused by \`run\` prints the same advice as one [hint]
+                                     line on stderr (never with --json). The counter of a limited entry (--times) is per entry, not per value: --times 1 on a pattern is ONE call
   run-defaults [--on-refusal wait|fail] [--wait <10s..60m>] [--reset] [--json]
                                      shows what \`machine run\` does when the target does not allow the command yet, with where each
                                      value comes from (flag, setting, built-in), and changes the machine setting
@@ -560,6 +568,7 @@ function parse(argv: string[]): Parsed {
     else if (a === '--hint') out.hint = valueOf('--hint');
     else if (a === '--peer') out.peer = valueOf('--peer');
     else if (a === '--why') out.why = valueOf('--why');
+    else if (a === '--explain-pattern') out.explainPattern = valueOf('--explain-pattern');
     else if (a === '--stdin') out.stdin = valueOf('--stdin');
     else if (a === '--stdin-format') out.stdinFormat = valueOf('--stdin-format');
     else if (a === '--stdin-max') out.stdinMax = valueOf('--stdin-max');
@@ -726,6 +735,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   }
   if (args.why !== undefined && command !== 'run') {
     return fail('--why only applies to `machine run` (the reason you give the owner of the target when your command is held: `machine run <machine> --why "rerun after the fix" -- <command>`)', EXIT.usage);
+  }
+  if (args.explainPattern !== undefined && command !== 'run') {
+    return fail('--explain-pattern only applies to `machine run` (offline: it prints the typed template that would cover a command, nothing is sent: `machine run --explain-pattern "task list -p ab6b11a2"`)', EXIT.usage);
   }
   if (lifetimeFlag !== undefined && (args.list || args.remove)) {
     return fail(`${lifetimeFlag[0]} sets the lifetime of an entry you allow: it cannot be combined with --list or --remove`, EXIT.usage);
