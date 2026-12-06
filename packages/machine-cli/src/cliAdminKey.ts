@@ -1,0 +1,81 @@
+import { runKeyAccept, runKeyList, runKeyMeasure, runKeyReencrypt, runKeyReject } from './adminKeyCommand.js';
+import { keyCopyAuditVia } from './adminKeyCopyCli.js';
+import { UnresolvedReferenceError } from './adminRevoke.js';
+import { runShareKey } from './adminShareKey.js';
+import { EXIT, type CommandContext } from './cliTypes.js';
+import { NotInitializedError } from './errors.js';
+import { PromptTimeoutError } from './prompt.js';
+import { RelayError } from './relayClient.js';
+
+// `machine admin key ...` and `machine admin share-key ...` (decision 177, admin-key-distribution.md): the command-line side of the encrypted admin key copies.
+
+export interface KeyCommandIo {
+  prompt: (label: string) => Promise<string>;
+  ask: (label: string) => Promise<string>;
+  /** Epoch seconds. */
+  now: () => number;
+}
+
+const KEY_USAGE = 'usage: machine admin key [list] | accept <id> | reject <id> | reencrypt | measure';
+
+/** `machine admin key [list|accept <id>|reject <id>|reencrypt|measure]`: the key file of this machine and the copies other machines sent. */
+export async function runAdminKeyCommand(ctx: CommandContext, io: KeyCommandIo): Promise<number> {
+  const { args, rest, configDir, fail, emit } = ctx;
+  const [, first, second] = rest;
+  const action = first ?? 'list';
+  const say = args.json ? ctx.io.stderr : ctx.io.stdout;
+  if (args.days !== undefined || args.list || args.remove) return fail('--days, --list and --remove do not apply to `machine admin key`', EXIT.usage);
+  try {
+    if (action === 'list' && rest[2] === undefined) {
+      const r = runKeyList(configDir, io.now());
+      emit({ pending: r.pending, adminKeyCopy: r.fileLine ?? null }, r.text);
+      return EXIT.ok;
+    }
+    if ((action === 'accept' || action === 'reject') && second === undefined) {
+      return fail(`usage: machine admin key ${action} <id> (\`machine admin key\` lists the copies that wait)`, EXIT.usage);
+    }
+    if ((action === 'accept' || action === 'reject') && rest[3] === undefined) {
+      const options = { prompt: io.prompt, ask: io.ask, say, now: io.now, audit: keyCopyAuditVia(ctx) };
+      if (action === 'accept') await runKeyAccept(configDir, second as string, options);
+      else await runKeyReject(configDir, second as string, options);
+      return EXIT.ok;
+    }
+    if (action === 'reencrypt' && second === undefined) {
+      await runKeyReencrypt(configDir, { prompt: io.prompt, say, now: io.now });
+      return EXIT.ok;
+    }
+    if (action === 'measure' && second === undefined) {
+      await runKeyMeasure(configDir, { prompt: io.prompt, say });
+      return EXIT.ok;
+    }
+    const known = ['list', 'accept', 'reject', 'reencrypt', 'measure'].includes(action);
+    return fail(known ? KEY_USAGE : `unknown action "${action}" for \`machine admin key\`: ${KEY_USAGE}`, EXIT.usage);
+  } catch (e) {
+    if (e instanceof PromptTimeoutError) throw e;
+    return fail((e as Error).message);
+  }
+}
+
+/** `machine admin share-key --to <machine>[,<machine>...] [--resend]`: every machine that receives a copy is named, there is no --all. */
+export async function runAdminShareKey(ctx: CommandContext, io: KeyCommandIo): Promise<number> {
+  const { args, rest, configDir, fail, emit } = ctx;
+  if (args.all) return fail('unknown option "--all" for `machine admin share-key`: there is no --all, every machine that receives a copy is named with --to', EXIT.usage);
+  if (rest[1] !== undefined || args.to === undefined || args.to.trim().length === 0) {
+    return fail('usage: machine admin share-key --to <machine>[,<machine>...] [--resend]', EXIT.usage);
+  }
+  if (args.days !== undefined) return fail('--days does not apply to `machine admin share-key`: a copy of the admin key has no expiry of its own', EXIT.usage);
+  const references = args.to.split(',').map((r) => r.trim());
+  if (references.some((r) => r.length === 0)) return fail('--to names an empty machine: write --to <machine>[,<machine>...] without an empty item', EXIT.usage);
+  try {
+    const r = await runShareKey(configDir, { references, resend: args.resend, prompt: io.prompt, ask: io.ask, say: args.json ? ctx.io.stderr : ctx.io.stdout, now: io.now, audit: keyCopyAuditVia(ctx) });
+    emit({ sent: r.sent, declined: r.declined, distribution: r.distribution.report }, '');
+    if (r.distribution.formatted.err) ctx.io.stderr(r.distribution.formatted.err);
+    // A copy that was not sent is loud: exit 1 (the ones delivered stay delivered).
+    return r.distribution.formatted.failed || r.declined.length > 0 ? EXIT.failure : EXIT.ok;
+  } catch (e) {
+    if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+    if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
+    if (e instanceof PromptTimeoutError) throw e;
+    return fail((e as Error).message);
+  }
+}

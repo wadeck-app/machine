@@ -26,6 +26,7 @@ import { remoteRequestsCommand, type RemoteRequestsAnswer } from './requestsViaD
 import { allowedAnswer, type AllowedAnswer } from './allowedAnswer.js';
 import { createAdminLoginService, type AdminLoginAnswer } from './adminLoginFromPage.js';
 import { createAdminFailureRecorder, type RecordAnswer } from './adminFailureAudit.js';
+import { createKeyCopyAuditor, type KeyCopyAuditAnswer } from './adminKeyCopyAudit.js';
 import { activityFromPayload, type ActivityAnswer } from './activityView.js'; // run-log
 
 // The daemon commands. Each is a plain function of the config directory, so the CLI runs the very same code in-process
@@ -112,12 +113,19 @@ export function makeCommands(configDir: string, version: string | (() => string)
   const adminLogin = createAdminLoginService(configDir);
   // ONE recorder per daemon: it keeps the flood guard of the page (decision 125).
   const failures = createAdminFailureRecorder({ configDir, now, ...(hooks.audit !== undefined ? { write: hooks.audit } : {}) });
+  // The audit lines of `machine admin share-key` and `machine admin key accept|reject` (decision 177): ids and results only, written by the one writer that holds the chain head.
+  const keyCopyAudit = createKeyCopyAuditor({ configDir, now, ...(hooks.audit !== undefined ? { write: hooks.audit } : {}) });
   // Decision 125 (4): a machine that did not store the documents of an action leaves a line in THIS (the admin) machine's audit log. A line that cannot be written is told in the answer.
   const withDeliveryRecord = <A extends object>(answer: A, action: AdminAction): A => {
     const warning = failures.deliveries(action, answer);
     return warning === undefined ? answer : { ...answer, auditWarning: warning };
   };
   return {
+    /** One audit line of an admin key copy (sent, accepted, rejected): ids and results only, validated field by field. Answers whether it was written, never throws. */
+    adminKeyCopyAudit(payload?: unknown): KeyCopyAuditAnswer {
+      return keyCopyAudit.record(payload);
+    },
+
     /**
      * A failed admin action (decision 125): the page and the CLI report it here so that it leaves ONE line in this machine's audit log, labelled by its origin. Never a passphrase,
      * a key or a signed payload: the report has no field for them. Answers whether the line was written, never throws.

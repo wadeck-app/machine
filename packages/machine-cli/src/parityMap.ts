@@ -47,6 +47,8 @@ export const PARITY: Record<string, Parity> = {
   'admin allow-set': { kind: 'module', route: ['/requests', '/requests/remote', '/allow-sets/resolve', '/allow/:machine', '/allow'], note: 'P2.11: one card per set on the Requests page (the sets ride GET /requests and POST /requests/remote), a checkbox per entry, ONE Allow signs ONE policy in the browser (POST /allow), then POST /allow-sets/resolve marks the entries not ticked as declined; Deny set is the same route with deny. Not on the page: --renew (an expired entry is renewed by the prune of the same signature), --all-entries as a separate action (tick every box), the policy mode local' },
   'admin block': { kind: 'planned', item: 'P2.9 deny list', reason: 'signing a policy with a deny entry needs the webcrypto twin of the edit and a dialog; the Allowed page only displays it in v1' },
   'admin forget-relay-record': { kind: 'planned', item: 'P3.1 forget-relay-record', reason: 'a relay record deletion with the admin token, phase 3 admin extra, not built yet' },
+  'admin share-key': { kind: 'cli-only', reason: 'sends the encrypted admin key from a machine that holds it; the CLI unlocks the key file with a typed passphrase and confirms each machine by name, a page flow (WP6 of admin-key-distribution.md: pending banner and accept) is not built' },
+  'admin key': { kind: 'cli-only', reason: 'accept and reject of a pending copy, re-encrypt and measure of the key file work on _secrets_/admin.key.json, which the page only reads to unlock; the pending-copy banner and accept are WP6 of admin-key-distribution.md, not built' },
   'admin pin': { kind: 'cli-only', reason: FILE_MODE },
   'admin register': { kind: 'cli-only', reason: FILE_MODE },
   'admin sign-policy': { kind: 'cli-only', reason: FILE_MODE },

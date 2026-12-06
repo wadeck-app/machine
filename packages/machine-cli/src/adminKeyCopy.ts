@@ -1,7 +1,8 @@
 import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { canonicalize, checkAdminKeyCopy, parseAdminKeyCopyText, type AdminKeyEnvelope, type Json } from '@wadeck-app/machine-core';
+import { canonicalize, checkAdminKeyCopy, parseAdminKeyCopyText, SHARED_COPY_ITERATIONS, type AdminKeyEnvelope, type Json } from '@wadeck-app/machine-core';
 import { adminKeyFile, adminPinFile, readAdminPin, type AdminPin } from './admin.js';
+import { readPendingStore } from './adminKeyPending.js';
 import { readDaemonState } from './daemonPortFile.js';
 import { withFileLock } from './fsutil.js';
 import { SECRETS_DIRNAME } from './paths.js';
@@ -27,7 +28,7 @@ export type CopyOutcome =
 
 export type CopyState = CopyOutcome['kind'];
 
-const SENDING_NOT_BUILT = 'sending a copy to a machine that is already enrolled is not built yet';
+const GET_A_COPY = 'a machine that holds the file sends one with `machine admin share-key --to <this machine>`, then `machine admin key accept` here';
 
 /**
  * Approver side: the envelope of the key file of THIS machine, as it is, for the approval. Undefined when this machine has no file (the approval is then
@@ -111,7 +112,7 @@ export function describeCopyOutcome(outcome: CopyOutcome, configDir: string): { 
       case 'refused-existing':
         return `[warn] ${file} exists but ${outcome.reason}: it was KEPT and the copy of the approval was not stored. Move it away and copy the right file by hand from a machine that holds it, or ask for a new approval`;
       case 'absent':
-        return `[warn] no encrypted admin key was received: this machine cannot sign or introduce (machine admin approve, allow, invite). The approving machine sent none (an older build, or it holds no file). Copy ${file} by hand from a machine that holds it (${SENDING_NOT_BUILT})`;
+        return `[warn] no encrypted admin key was received: this machine cannot sign or introduce (machine admin approve, allow, invite). The approving machine sent none (an older build, or it holds no file). Ask a machine that holds it to run machine admin share-key --to <this machine> (${GET_A_COPY}), or copy ${file} by hand`;
       case 'failed':
         return `[warn] the encrypted admin key could not be stored: ${outcome.reason}. The enrollment is complete without it: this machine cannot sign or introduce. Fix ${join(configDir, SECRETS_DIRNAME)}, or copy ${file} by hand from a machine that holds it`;
     }
@@ -161,7 +162,7 @@ export function adminKeyCopyStatus(configDir: string): CopyStatus | undefined {
     return { state: 'unreadable', text: `[warn] admin key copy: not checked because the pin cannot be read: ${(e as Error).message}` };
   }
   if (!hasFile) {
-    return { state: 'absent', text: `admin key copy: absent (this machine cannot sign or introduce; a copy arrives with the approval when it is enrolled through a machine that holds the admin key, and ${SENDING_NOT_BUILT})` };
+    return { state: 'absent', text: `admin key copy: absent (this machine cannot sign or introduce; a copy arrives with the approval when it is enrolled through a machine that holds the admin key, or ${GET_A_COPY})` };
   }
   let text: string;
   try {
@@ -179,5 +180,18 @@ export function adminKeyCopyStatus(configDir: string): CopyStatus | undefined {
     const detail = e instanceof SyntaxError ? 'it is not valid JSON' : (e as Error).message;
     return { state: 'unreadable', text: `[warn] admin key copy: ${file} is not usable (${detail}): copy it again from a machine that holds it` };
   }
-  return { state: 'present', text: `admin key copy: present (admin key ${pin.adminKeyId}; the passphrase is not checked here)` };
+  const iterations = parseAdminKeyCopyText(text, pin.adminPublicKey).kdf.iterations;
+  const lowCost = iterations < SHARED_COPY_ITERATIONS ? `; ${iterations} KDF iterations, a copy sent to another machine needs ${SHARED_COPY_ITERATIONS}: run machine admin key reencrypt first` : `; ${iterations} KDF iterations`;
+  return { state: 'present', text: `admin key copy: present (admin key ${pin.adminKeyId}${lowCost}; the passphrase is not checked here)` };
+}
+
+/** `machine status`: one [warn] per encrypted admin key copy that WAITS for a human (never applied by itself). A damaged store is a [warn] too, never an empty list. */
+export function pendingCopyLines(configDir: string): string[] {
+  try {
+    return readPendingStore(configDir).pending.map(
+      (p) => `[warn] an encrypted admin key copy is waiting on this machine (id ${p.id}, ${p.file.kdf.iterations} KDF iterations): machine admin key accept ${p.id} to store it, or machine admin key reject ${p.id}`,
+    );
+  } catch (e) {
+    return [`[warn] pending admin key copies could not be read: ${(e as Error).message}`];
+  }
 }

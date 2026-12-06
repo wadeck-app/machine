@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { finalCode, localModeApprovalNotice, printableAscii as printable, reviewCandidacy as reviewCoreCandidacy, type CandidacyProblem, type PolicyMode } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { adminKeyFileForApproval } from './adminKeyCopy.js';
+import { recordCopySent } from './adminKeyCopyLedger.js';
 import { sealApproval, sealBundle } from './approval.js';
 import { distributeAdminRenewal, distributeMachine, formatDistribution, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
@@ -446,6 +447,14 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
 
   // Never silent about the copy: the admin is told whether the new machine will hold one, and what an older build does with it.
   // (Approving its own candidacy, this machine holds the file already: nothing to announce.)
+  if (!selfApproval && adminKeyCopy !== undefined) {
+    // A copy cannot be recalled: remember it left, for `share-key` (refuses a second one) and `revoke` (warns that the machine keeps the file).
+    try {
+      recordCopySent(configDir, { uuid, name: view.name, adminKeyId: pin.adminKeyId, at: o.now(), via: 'approval' });
+    } catch (e) {
+      o.say(`[warn] the copy of the admin key sent to "${printable(view.name)}" could not be recorded (${(e as Error).message}): \`machine admin revoke\` will not know that this machine holds one\n`);
+    }
+  }
   if (!selfApproval) {
     o.say(adminKeyCopy !== undefined ? `[info] the approval carries an encrypted copy of the admin key (the passphrase is not asked for it and never travels): "${printable(view.name)}" will hold it after the security code is confirmed. A new machine on an older build refuses this approval: run \`machine cli update\` there, then \`machine join --resume\`\n` : `[warn] this machine holds no admin key file to send: "${printable(view.name)}" will NOT hold an encrypted copy of the admin key and cannot sign or introduce\n`);
   }

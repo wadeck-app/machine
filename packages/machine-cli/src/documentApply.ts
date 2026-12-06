@@ -1,5 +1,6 @@
 import { canonicalize, isRevoked, openPairSecret, verifyInboxDocument, type Json, type VerifiedDocument } from '@wadeck-app/machine-core';
-import { readAdminPin } from './admin.js';
+import { adminKeyFile, readAdminPin } from './admin.js';
+import { addPendingCopy, keyFileState, readPendingStore } from './adminKeyPending.js';
 import type { MachineIdentity } from './identity.js';
 import { importPeer, installPolicy, installRevocation, loadNetwork } from './network.js';
 import { installAliases } from './aliasesStore.js';
@@ -16,7 +17,7 @@ import { installSelfRegistration } from './selfRegistration.js';
 export const safe = (text: string, max = 300): string => text.replace(/[^\x20-\x7e]/g, '?').slice(0, max);
 
 /** Failures of the installation validators that are verdicts on the document (permanent), as opposed to trouble of this machine. */
-const REFUSAL = /^(this machine does not trust that registration|registration refused \(|the bundle's pair secret is invalid|policy refused \(|notice-recipients list refused \(|aliases list refused \(|revocation refused \()/;
+const REFUSAL = /^(this machine does not trust that registration|registration refused \(|the bundle's pair secret is invalid|policy refused \(|notice-recipients list refused \(|aliases list refused \(|revocation refused \(|admin key copy refused \()/;
 
 export type ApplyResult =
   /** The document is applied now, or it changed nothing because that very content was already in force. */
@@ -48,6 +49,8 @@ export interface DocumentApplierOptions {
   /** Called after a revocation list was installed (the daemon closes the open sessions of revoked peers). */
   onRevocationInstalled?: () => void;
   log?: (line: string) => void;
+  /** Writes one line of the audit log (the caller adds the date). Only for the lines that mean something beyond "document accepted": ids and results, never a secret. */
+  audit?: (entry: Record<string, Json>) => void;
 }
 
 export type DocumentApplier = (document: unknown, expectedId?: string) => ApplyResult;
@@ -97,6 +100,25 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
       const installed = installSelfRegistration(o.configDir, o.self, verified.signedRegistration, { now });
       if (installed.changed) o.onInstalled?.();
       return installed.changed ? {} : { reason: 'already-installed' };
+    }
+    if (verified.kind === 'admin-key-copy') {
+      // An encrypted copy of the admin key (decision 177): kept PENDING, never applied. Only `machine admin key accept` (a human) writes the key file.
+      const { file, adminKeyId, from } = verified.copy.body;
+      const held = keyFileState(o.configDir, file);
+      if (held.state === 'same') return { reason: 'already-installed' };
+      if (held.state !== 'absent') {
+        throw new Error(
+          `admin key copy refused (file-exists): this machine already holds an encrypted admin key file${held.reason !== undefined ? ` that ${held.reason}` : ' with other bytes than this copy'}; it was KEPT and the copy was not stored. A copy never overwrites: move it away (${adminKeyFile(o.configDir)}) if you want this one, then ask the sender to send it again (machine admin share-key --to <this machine> --resend)`,
+        );
+      }
+      const id = verified.body.id;
+      // The line first: a copy that is pending always has its line, and a retry after a failed write adds a second one rather than none.
+      if (readPendingStore(o.configDir).pending.every((p) => p.id !== id)) {
+        o.audit?.({ event: 'admin-key-copy-received', id, from, adminKeyId });
+      }
+      const added = addPendingCopy(o.configDir, { id, from, adminKeyId, receivedAt: now, file }, now);
+      if (added === 'added') o.log?.(`[warn] an encrypted admin key copy is waiting on this machine (id ${id}): run machine admin key accept ${id}, or machine admin key reject ${id}`);
+      return added === 'added' ? {} : { reason: 'already-installed' };
     }
     if (verified.revocation.body.entries.some((entry) => entry.uuid === selfUuid)) {
       o.log?.('inbox: THIS machine is on the revocation list of the admin: its peers no longer trust it');

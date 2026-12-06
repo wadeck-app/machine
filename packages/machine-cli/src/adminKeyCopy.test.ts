@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { encryptAdminKey, generateSigningKeyPair, type AdminKeyEnvelope } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { adminInit, adminKeyFile, pinAdminKey, readAdminPin } from './admin.js';
-import { adminKeyCopyStatus, adminKeyFileForApproval, describeCopyOutcome, storeAdminKeyCopy } from './adminKeyCopy.js';
+import { adminKeyCopyStatus, adminKeyFileForApproval, describeCopyOutcome, pendingCopyLines, storeAdminKeyCopy } from './adminKeyCopy.js';
+import { addPendingCopy, pendingStoreFile } from './adminKeyPending.js';
 import { SECRETS_DIRNAME } from './paths.js';
 
 // WP2 of admin-key-distribution.md: the CLI side of an admin key copy carried by an approval. The core checks are in machine-core (adminKeyCopy.test.ts).
@@ -145,11 +146,13 @@ describe('adminKeyCopyStatus: what `machine status` shows', () => {
     expect(adminKeyCopyStatus(join(root, 'nowhere'))).toBeUndefined();
   });
 
-  it('absent on an enrolled machine without the file, saying what that means and that sending one is not built yet', () => {
+  it('absent on an enrolled machine without the file, saying what that means and how to get a copy', () => {
     const status = adminKeyCopyStatus(target);
     expect(status?.state).toBe('absent');
     expect(status?.text).toMatch(/^admin key copy: absent/);
     expect(status?.text).toMatch(/cannot sign/);
+    expect(status?.text).toMatch(/machine admin share-key --to/);
+    expect(status?.text).not.toMatch(/not built/);
   });
 
   it('present on the machine that holds the file, with the key id and without any content', () => {
@@ -158,6 +161,12 @@ describe('adminKeyCopyStatus: what `machine status` shows', () => {
     expect(status?.text).toContain(readAdminPin(admin).adminKeyId);
     for (const secret of [envelope.ciphertext, envelope.kdf.salt, envelope.cipher.iv, envelope.publicKey]) expect(status?.text).not.toContain(secret);
     expect(status?.text).toMatch(/passphrase is not checked/);
+  });
+
+  it('present with the KDF iterations, and the fix when they are under what a copy needs', () => {
+    const status = adminKeyCopyStatus(admin);
+    expect(status?.text).toContain('600000 KDF iterations');
+    expect(status?.text).toMatch(/machine admin key reencrypt/);
   });
 
   it('a file of another key than the pinned one is a [warn]', () => {
@@ -177,5 +186,31 @@ describe('adminKeyCopyStatus: what `machine status` shows', () => {
   it('a file without a pin is a [warn] (it cannot be checked)', () => {
     rmSync(join(admin, 'admin.json'));
     expect(adminKeyCopyStatus(admin)?.text).toMatch(/^\[warn\] admin key copy:.*no admin key is pinned/);
+  });
+});
+
+describe('pendingCopyLines: a copy that waits is never silent', () => {
+  const entry = (id: string) => ({ id, from: null, adminKeyId: 'k1', receivedAt: 1_800_000_000, file: envelope });
+
+  it('no line when nothing waits', () => {
+    expect(pendingCopyLines(target)).toEqual([]);
+  });
+
+  it('one [warn] per waiting copy, with its id and both fixes', () => {
+    addPendingCopy(target, entry('AAAAAAAAAAAAAAAAAAAAAA'), 1);
+    const lines = pendingCopyLines(target);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^\[warn\] an encrypted admin key copy is waiting/);
+    expect(lines[0]).toContain('machine admin key accept AAAAAAAAAAAAAAAAAAAAAA');
+    expect(lines[0]).toContain('machine admin key reject AAAAAAAAAAAAAAAAAAAAAA');
+    expect(lines[0]).not.toContain(envelope.ciphertext);
+  });
+
+  it('a damaged store is a [warn] naming the file, never an empty list', () => {
+    mkdirSync(join(target, SECRETS_DIRNAME), { recursive: true });
+    writeFileSync(pendingStoreFile(target), '{ nope');
+    const lines = pendingCopyLines(target);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^\[warn\].*admin-key-copy\.pending\.json/);
   });
 });

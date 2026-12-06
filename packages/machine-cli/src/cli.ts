@@ -1,6 +1,6 @@
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
 import { parseAdvertise } from './addressDiscovery.js';
-import { adminKeyCopyStatus } from './adminKeyCopy.js';
+import { adminKeyCopyStatus, pendingCopyLines } from './adminKeyCopy.js';
 import { relativeText, whenText } from './humanTime.js';
 import { addRelayView, relayLines } from './listPresence.js';
 import type { ReenrolledMachine, RevokedMachine } from './network.js';
@@ -383,6 +383,13 @@ Administration (enrollment through the relay, or by files):
   admin register <info.json> --out <bundle.json> [--days <n>] [--secret-from <bundle.json>]
                                      sign a machine's registration; the bundle holds a secret
   admin pin <admin.json>             trust the admin key of another machine
+  admin share-key --to <machine>[,<machine>...] [--resend]
+                                     send the ENCRYPTED admin key to machines already enrolled (each confirmed by name, the passphrase
+                                     typed once; there is no --all); the receiving machine keeps it pending until it accepts it
+  admin key [list | accept <id> | reject <id> | reencrypt | measure]
+                                     the encrypted admin key of this machine: the copies that wait, accept or reject one, re-encrypt
+                                     the file (new passphrase of 20 characters or more, shared iteration count) before it is shared,
+                                     time one unlock
   peer info [--out <file>]           this machine's public identity, to give to the admin
   peer import <bundle.json>          trust a peer from an admin-signed bundle
   peer connect <machine> [--type direct|ping-if-not-reachable-magic-packet] [--address <host:port>]...
@@ -522,7 +529,7 @@ function reenrolledBlock(reenrolled: ReenrolledMachine[], nowSeconds: number): s
 }
 
 function parse(argv: string[]): Parsed {
-  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, noDistribute: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, list: false, remove: false, renew: false, follow: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, active: false, optionLike: [] };
+  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, noDistribute: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, resend: false, list: false, remove: false, renew: false, follow: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, active: false, optionLike: [] };
   const split = argv.indexOf('--');
   const own = split === -1 ? argv : argv.slice(0, split);
   if (split !== -1) out.passthrough = argv.slice(split + 1);
@@ -602,6 +609,8 @@ function parse(argv: string[]): Parsed {
     }
     else if (a === '--name') out.name = valueOf('--name');
     else if (a === '--hint') out.hint = valueOf('--hint');
+    else if (a === '--to') out.to = valueOf('--to');
+    else if (a === '--resend') out.resend = true;
     else if (a === '--peer') out.peer = valueOf('--peer');
     else if (a === '--why') out.why = valueOf('--why');
     else if (a === '--explain-pattern') out.explainPattern = valueOf('--explain-pattern');
@@ -745,6 +754,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     return fail('"--" is only used by `machine run`, `machine admin allow`, `machine policy allow`, `machine admin block` and `machine policy block` (it introduces the command line)', EXIT.usage);
   }
   const peerConnect = command === 'peer' && rest[0] === 'connect';
+  if ((args.to !== undefined || args.resend) && !(command === 'admin' && rest[0] === 'share-key')) {
+    return fail(`${args.to !== undefined ? '--to' : '--resend'} only applies to \`machine admin share-key\`: see \`machine admin share-key --help\``, EXIT.usage);
+  }
   if ((args.list || args.remove) && !(command === 'admin' && (rest[0] === 'allow' || (rest[0] === 'notify-to' && args.list && !args.remove))) && !policyAllow && !(blockCommand && args.remove && !args.list) && !(peerConnect && args.remove && !args.list) && !(command === 'install' && args.remove && !args.list)) {
     return fail('--list and --remove only apply to `machine admin allow` and `machine policy allow` (`machine admin allow <machine> --list`, `machine policy allow --remove -- <command>`); --remove also applies to `machine peer connect <machine> --remove`', EXIT.usage);
   }
@@ -813,6 +825,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   }
   if (args.peer !== undefined && !policyAllow && command !== 'requests') {
     return fail('--peer only applies to `machine policy allow` (`machine policy allow --peer <machine> -- <command>` edits the own list of a peer) and to `machine requests --history`', EXIT.usage);
+  }
+  if (args.all === true && command === 'admin' && rest[0] === 'share-key') {
+    return fail('unknown option "--all" for `machine admin share-key`: there is no --all, every machine that receives a copy is named with --to', EXIT.usage);
   }
   const requestsOptions: Array<[string, unknown]> = [['--history', args.history], ['--all', args.all], ['--since', args.since], ['--event', args.event], ['--limit', args.limit], ['--full', args.full], ['--all-segments', args.allSegments]];
   const requestsOption = requestsOptions.find(([, v]) => v !== undefined);
@@ -914,7 +929,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       return fail(`--prompt-timeout must be a whole number of seconds from 1 to ${MAX_PROMPT_TIMEOUT_SECONDS}, got "${args.promptTimeout}"`, EXIT.usage);
     }
     // Refused rather than silently ignored: a command that never prompts has nothing to limit.
-    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'allow-set', 'approve', 'revoke', 'alias', 'sign-policy', 'distribute', 'notify-to', 'register', 'login', 'forget-relay-record', 'block'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'block' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
+    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'allow-set', 'approve', 'revoke', 'alias', 'sign-policy', 'distribute', 'notify-to', 'register', 'login', 'forget-relay-record', 'block', 'key', 'share-key'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'block' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
     if (!prompts) return fail('--prompt-timeout only applies to the commands that ask a question: join, setup, admin init, admin approve, admin allow, admin revoke, admin rename, admin alias, admin sign-policy, admin distribute, admin register, admin login, admin forget-relay-record, admin block, policy allow, policy block, policy delegate, policy local enable, requests <machine>', EXIT.usage);
   }
 
@@ -1065,6 +1080,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         })();
         // Whether this machine holds the encrypted admin key (never its content). Local files only.
         const adminCopy = adminKeyCopyStatus(configDir);
+        const pendingCopies = pendingCopyLines(configDir);
         const lines = [
           `${r.name} (${r.uuid})`,
           `version: ${r.version}`,
@@ -1083,12 +1099,13 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           ...(r.problems ?? []).map((p) => `[warn] ${p}`),
           ...reachLines,
           ...(notices === undefined ? [] : [notices.line]),
+          ...pendingCopies,
           ...auditView.lines,
           appCore.warn ? `[warn] ${appCore.line}` : appCore.line,
           ...runLines.text,
           ...installedItems.lines,
         ];
-        emit({ ...r, daemon, ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), auditLog: auditView.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
+        emit({ ...r, daemon, ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
         return EXIT.ok;
       }
       case 'list': {

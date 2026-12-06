@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { keyId, mergeRevocations, resolveMachineRef, signRevocation } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { copyHolder } from './adminKeyCopyLedger.js';
 import { adminMachineUuid, adminRelayAccess, distributeRevocation, formatDistribution, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { PromptTimeoutError } from './prompt.js';
@@ -60,6 +61,21 @@ export async function runRevoke(configDir: string, o: RevokeOptions): Promise<Re
       '',
     ].join('\n'),
   );
+
+  // A copy cannot be recalled (admin-key-distribution.md section 4): say so BEFORE the question, with the remedy. Revoke never rotates the admin key by itself.
+  const held = copyHolder(configDir, peer.peerId);
+  if (held !== undefined) {
+    o.say(
+      [
+        `[warn] "${peer.name}" was sent an encrypted copy of the admin key (${new Date(held.at * 1000).toISOString()}, via ${held.via === 'approval' ? 'its approval' : 'share-key'}). Revoking it stops its peer rights; the file stays on that machine and cannot be recalled.`,
+        '  - passphrase of 20 or more random characters (or generated): nothing more to do, the file is a 100-bit guessing target',
+        '  - revoked or stolen machine and a shorter passphrase: re-initialize (a new `machine admin init`, then enroll every machine again). Changing the passphrase does NOT help: the stolen file and the old passphrase still open the same key',
+        '  revoking does not rotate the admin key by itself',
+        '',
+        '',
+      ].join('\n'),
+    );
+  }
 
   let answer: string;
   try {

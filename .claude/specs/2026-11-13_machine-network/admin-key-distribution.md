@@ -1,6 +1,6 @@
 # Admin key distribution: every enrolled machine holds the encrypted admin key
 
-**Status:** SPEC ONLY, nothing built. Decision 176 (user: no single holder, the network is distributed and resilient) fixes the goal; decision 177 fixes the mechanism; open irreversible questions: section 8. Builds on: decisions 18, 22, 23, 26, 51, 57; relay-free.md 3.4 (`admin invite` needs the key on the introducer); threat-model.md hard rules 4, 8, 11, T-05, T-36, T-38, AR-7; rows T-131 to T-136.
+**Status:** BUILT in the CLI and the daemon (WP1 to WP5, WP7, 2026-12-06); NOT built: the page (WP6), the webcrypto approval builder, the page revoke warning, no real two-machine run. Decision 176 (user: no single holder, the network is distributed and resilient) fixes the goal; decision 177 fixes the mechanism; open irreversible questions: section 8. Builds on: decisions 18, 22, 23, 26, 51, 57; relay-free.md 3.4 (`admin invite` needs the key on the introducer); threat-model.md hard rules 4, 8, 11, T-05, T-36, T-38, AR-7; rows T-131 to T-136.
 
 Citations are `file:line` of the working tree on 2026-12-06. Anything not read in code is marked UNVERIFIED.
 
@@ -42,7 +42,7 @@ Rules shared by both paths (one function `checkAdminKeyCopy(envelope, pin)` in `
 
 Missing copy is never silent (P-2): a new machine whose approver is an older build gets `[warn] no encrypted admin key was received: this machine cannot administer or introduce; ask a machine that has it to run machine admin share-key`, and `machine status` shows `admin key copy: absent`. An older candidate build refuses an approval that carries the field (`approval.ts:145-147`): the approver names "update machine" (to add to the message). The relay cannot strip or add the field: the approval is sealed as a whole.
 
-Hard rule 4: a copy adds no registration, pair secret or policy, but it widens who can sign (anyone with the passphrase on that machine). Proposal, not applied (needs the owner's confirmation): add "a copy of the admin key" to the list of rule 4 ("Registrations, pair secrets and revocations need the admin signature"), which the document kind satisfies: a copy is delivered only after the admin passphrase was typed on the sending machine.
+Hard rule 4 (amended 2026-12-06, user decision D-keycopy-all-machines): a copy adds no registration, pair secret or policy, but it widens who can sign (anyone with the passphrase on that machine), so it travels ONLY inside an admin-signed document (kind `admin-key-copy`) or inside the sealed approval of a machine that holds the file, never unsigned. The rule text in threat-model.md says so.
 
 ## 3. Migration of the machines already enrolled
 
@@ -51,7 +51,7 @@ Which of the four holds `admin.key.json` today: UNVERIFIED (check `<configDir>/_
 | Step | Where | What |
 |---|---|---|
 | 0 | all | Update `machine`: an older build refuses the new kind and says so |
-| 1 | H | `machine admin share-key --to thinkcentre,mac-m2,midgard2`: names are explicit, there is no `--all`; one passphrase typed once signs one document per addressee; `[warn]` when the typed passphrase has fewer than 20 characters (`passphraseAdvice`), with the offer of section 8 OQ-2 |
+| 1 | H | `machine admin share-key --to thinkcentre,mac-m2,midgard2`: names are explicit, there is no `--all`; one passphrase typed once signs one document per addressee; it REFUSES a typed passphrase under 20 characters and a file under `SHARED_COPY_ITERATIONS` and names `machine admin key reencrypt` (OQ-2 option b, user decision D-keyfile-reencrypt); one y/N per machine, naming it; a machine recorded as holding a copy is refused unless `--resend` |
 | 2 | each addressee | The daemon verifies (pinned admin signature, uuid, kind, `checkAdminKeyCopy`) and stores it as PENDING only; `machine status` prints `[warn] an encrypted admin key copy from <H> is waiting: machine admin key accept` |
 | 3 | each addressee | `machine admin key accept`: shows sender, key id, hint, iterations, asks y/N, then optionally the passphrase to test it (recommended: a wrong or foreign copy is found now, not at the first approval); on yes the file is written 0600 and the audit log gets the line |
 | 4 | any | `machine admin key reject` deletes the pending copy; no copy leaves the machine in any case |
@@ -82,7 +82,7 @@ T-131 to T-136 in threat-model.md (offline guessing per copy, stolen machine, ho
 
 ## 7. TDD plan and work packages
 
-Status 2026-12-06: WP1 BUILT (`machine-core/src/adminKeyCopy.ts`, shared `assertEnvelopeHeader` in `adminKey.ts`). WP2 PARTIAL: CLI approver, `checkApproval`/`applyApproval`, join output, audit line, `machine status` built (`machine-cli/src/adminKeyCopy.ts`); NOT built: webcrypto `buildApproval` and page `/admin-key` pass-through, sender audit line, README `:11`/`:438` done. WP3 to WP7 NOT built.
+Status 2026-12-06 (second pass): WP1 BUILT. WP2 PARTIAL: CLI approver and receiver built; NOT built: webcrypto `buildApproval` and page `/admin-key` pass-through (a page approval carries no copy), and the approval path does not apply the re-encrypt rule of WP7 (it sends the file as it is). WP3 BUILT (machine-core `adminKeyCopyDocument.ts`: kind, strict payload, domain `machine/admin-key-copy/v1`, sealed to the addressee, 2 KiB file cap, 7 days of life (my value, the spec said "like every kind"), id from addressee and file; the webcrypto twin knows the kind and refuses to build one). WP4 BUILT in the CLI and the daemon (pending store `_secrets_/admin-key-copy.pending.json`, at most 8 copies, `machine admin key [list|accept|reject]`, `[warn]` line in `machine status`, audit lines `admin-key-copy-received`, `-accepted`, `-rejected`). WP5 BUILT (`machine admin share-key --to <names> [--resend]`, ledger `admin-key-copies.json`, audit `admin-key-copy-sent`). WP6 section 4 (revoke warning) BUILT in the CLI only. WP7 BUILT: `machine admin key reencrypt` and `machine admin key measure`; `SHARED_COPY_ITERATIONS` = 2400000 is a STARTING value (4 times the old minimum), to be fixed from one `measure` on the slowest machine; the page pending banner (spec WP6) and the relay-free end to end (WP5 of the table) are NOT built. The table numbering below is the original one.
 
 Order matters: each package starts with failing tests (P-7).
 
@@ -102,8 +102,8 @@ Dependencies: 1 before 2 and 3; 2 before the relay-free end to end (5); 3 and 4 
 
 | # | Question | Why it cannot be undone |
 |---|---|---|
-| OQ-1 | Does the work laptop pc-wfollonier receive a copy? | A delivered file cannot be taken back, and the employer policy on such a file is unknown (decision 23, AR-7) |
-| OQ-2 | What is the copy before the first one leaves: today's file (600000 iterations, passphrase of unknown strength) or a stronger re-encrypted one? | Every copy ever delivered keeps the cost it had; raising it later protects only new copies |
+| OQ-1 | Does the work laptop pc-wfollonier receive a copy? | ANSWERED by the user 2026-12-06: every machine may hold one, the laptop included; delivery stays explicit (`--to`) |
+| OQ-2 | What is the copy before the first one leaves: today's file or a stronger re-encrypted one? | DECIDED 2026-12-06: re-encrypted (option b), 4 times today as a starting value, final number from `machine admin key measure` (open) |
 
 | # | Options | Recommendation |
 |---|---|---|

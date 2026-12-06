@@ -178,6 +178,18 @@ export { canonicalType, checkValue, describeType, parseTypeSpec, sampleValues, T
 export { candidacyCode, finalCode, formatFinalCode, newCandidacyRandom } from './sas.js';
 export { approvalSealContext, importCandidateSealContext, pairSecretContext, type SealContextParts } from './approvalContext.js';
 export { ADMIN_KEY_COPY_MAX_BYTES, checkAdminKeyCopy, parseAdminKeyCopyText } from './adminKeyCopy.js';
+export {
+  ADMIN_KEY_COPY_DOMAIN,
+  ADMIN_KEY_COPY_LIFETIME_SECONDS,
+  adminKeyCopyDocumentId,
+  buildAdminKeyCopyDocument,
+  signAdminKeyCopy,
+  verifyAdminKeyCopy,
+  type AdminKeyCopyBody,
+  type AdminKeyCopyInput,
+  type SignedAdminKeyCopy,
+} from './adminKeyCopyDocument.js';
+export { checkSharedPassphrase, reencryptAdminKey, REENCRYPT_COMMAND, SHARED_COPY_ITERATIONS, SHARED_PASSPHRASE_MIN_LENGTH, sharedCopyProblem, type ReencryptOptions } from './adminKeyShare.js';
 export { HINT_MAX_LENGTH, MAX_ITERATIONS, MIN_ITERATIONS, PASSPHRASE_MIN_LENGTH, PASSPHRASE_RECOMMENDED_LENGTH, adminKeyHint, checkHint, checkPassphrase, decryptAdminKey, encryptAdminKey, generatePassphrase, passphraseAdvice, type AdminKeyEnvelope, type PassphraseCheck } from './adminKey.js';
 export { checkRelayUrl, localModeApprovalNotice, printableAscii, reviewCandidacy, type CandidacyProblem, type CandidacyReview, type RelayUrlCheck, type RelayUrlProblem } from './candidacyReview.js';
 export { isUuid, machineNameProblem, normalizeMachineName, resolveMachineRef, type MachineEntry, type NormalizedName, type Resolution } from './reference.js';

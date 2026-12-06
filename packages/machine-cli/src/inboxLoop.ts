@@ -265,6 +265,8 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
     self: o.self,
     now: o.now,
     log: o.log,
+    // A failed write throws: the document is then neither remembered nor acknowledged, and the next round handles it again.
+    audit: (entry) => o.audit.write({ ts: new Date(o.now() * 1000).toISOString(), ...entry }),
     ...(o.onInstalled ? { onInstalled: o.onInstalled } : {}),
     ...(o.onRevocationInstalled ? { onRevocationInstalled: o.onRevocationInstalled } : {}),
   });

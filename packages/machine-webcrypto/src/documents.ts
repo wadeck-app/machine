@@ -20,7 +20,7 @@ export const REVOCATION_DOMAIN = 'machine/revocation/v1';
 // Envelope version 2: the payload of every document is sealed to the identity key of the addressee (decision 78). The version 1 domain
 // (clear payload) is not built any more: machine-core only recognises it to refuse it.
 export const DOCUMENT_DOMAIN_V2 = 'machine/document/v2';
-export const DOCUMENT_KINDS = ['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases'] as const;
+export const DOCUMENT_KINDS = ['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases', 'admin-key-copy'] as const;
 export const SHELLS = ['cmd', 'ps', 'bash', 'sh'] as const;
 /** What the relay accepts for one document. */
 export const MAX_DOCUMENT_BYTES = 64 * 1024;
@@ -416,7 +416,10 @@ function assertPayloadShape(kind: string, payload: unknown): void {
   else if (kind === 'policy') assertPolicyBody(assertSignedPayload(payload, 'policy'));
   else if (kind === 'self-registration') assertSelfRegistrationPayload(payload);
   else if (kind === 'aliases') assertAliasesBody(assertSignedPayload(payload, 'aliases'));
-  else assertSignedPayload(payload, kind === 'notice-recipients' ? 'notice-recipients' : 'revocation');
+  else if (kind === 'admin-key-copy') {
+    // The kind exists so that the two builders agree on the list of kinds; the page never builds one (the encrypted key file is sent by the CLI of the machine that holds it).
+    throw new Error('document: the browser does not build admin-key-copy documents: they are built by `machine admin share-key` on a machine that holds the encrypted admin key (decision 177)');
+  } else assertSignedPayload(payload, kind === 'notice-recipients' ? 'notice-recipients' : 'revocation');
 }
 
 /**

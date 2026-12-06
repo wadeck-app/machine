@@ -204,6 +204,10 @@ export interface Parsed {
   generate: boolean;
   /** `machine admin init --hint <text>` and `machine setup --hint <text>` (decision 57): the passphrase hint, no question. */
   hint?: string;
+  /** `machine admin share-key --to <machine>[,<machine>...]`: the machines that receive an encrypted copy of the admin key (every one named, there is no --all). */
+  to?: string;
+  /** `machine admin share-key --resend`: send again to a machine that is already recorded as holding a copy. */
+  resend: boolean;
   /** `machine admin allow <machine> --list` / `--remove`. */
   list: boolean;
   remove: boolean;

@@ -201,6 +201,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       self,
       now,
       log: (line) => log(line),
+      audit: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }),
       // A new peer or a new policy applies at once, like for a document of the inbox: no cache delay.
       onInstalled: () => {
         cached = undefined;

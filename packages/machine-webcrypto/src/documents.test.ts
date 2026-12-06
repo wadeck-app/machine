@@ -309,6 +309,13 @@ describe('buildDocument (kinds peer, policy, revocation)', () => {
     expect([...DOCUMENT_KINDS]).toEqual([...CORE_DOCUMENT_KINDS]);
   });
 
+  it('knows the admin-key-copy kind but never builds one: the page does not send admin key copies, machine admin share-key does (decision 177)', async () => {
+    const s = await setup();
+    const to = uuid();
+    const input = { kind: 'admin-key-copy', to, id: coreDocumentId('k'), issuedAt: NOW, expiresAt: NOW + 1000, payload: { body: {}, signature: 'x' }, recipientIdentityPublicKey: s.admin.publicKey } as unknown as DocumentInput;
+    await expect(buildDocument(input, s.key)).rejects.toThrow(/admin-key-copy.*machine admin share-key/);
+  });
+
   describe('aliases document (network aliases, decision 116)', () => {
     it('is built, sealed to the addressee and opened by machine-core, which verifies the list against the admin key', async () => {
       const s = await setup();

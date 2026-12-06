@@ -23,6 +23,7 @@ import { runBlock } from './adminBlock.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { runRevoke, UnresolvedReferenceError } from './adminRevoke.js';
 import { runRename } from './adminRename.js';
+import { runAdminKeyCommand, runAdminShareKey } from './cliAdminKey.js';
 import { runAliasAdmin } from './adminAlias.js';
 import { EXIT, editExit, parseIndex, type CommandContext } from './cliTypes.js';
 import { runRemoteRequests } from './cliRequestsRemote.js';
@@ -608,6 +609,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return fail((e as Error).message);
       }
     }
+    if (sub === 'key') return await runAdminKeyCommand(ctx, { prompt, ask: askLine, now: epochSeconds });
+    if (sub === 'share-key') return await runAdminShareKey(ctx, { prompt, ask: askLine, now: epochSeconds });
     return fail(unknownSubcommandMessage('admin', sub), EXIT.usage);
   }
 

@@ -7,6 +7,7 @@ import { verifyRegistration, type RegistrationBody, type SignedRegistration } fr
 import { verifyRevocation, type SignedRevocation } from './revocation.js';
 import { assertAliasesBody, verifyAliases, type SignedAliases } from './aliases.js';
 import { assertNoticeRecipientsBody, verifyNoticeRecipients, type SignedNoticeRecipients } from './noticeRecipients.js';
+import { assertAdminKeyCopyPayload, verifyAdminKeyCopy, type SignedAdminKeyCopy } from './adminKeyCopyDocument.js';
 import { openSealed, sealTo } from './seal.js';
 import { signDocument, verifyDocument as verifySigned } from './signed.js';
 
@@ -23,7 +24,7 @@ export const DOCUMENT_DOMAIN = 'machine/document/v1';
 /** Signature domain of the version 2 envelope (sealed payload). */
 export const DOCUMENT_DOMAIN_V2 = 'machine/document/v2';
 export const DOCUMENT_VERSION = 2;
-export const DOCUMENT_KINDS = ['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases'] as const;
+export const DOCUMENT_KINDS = ['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases', 'admin-key-copy'] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 /** What the relay accepts for one document. */
 export const MAX_DOCUMENT_BYTES = 64 * 1024;
@@ -228,6 +229,8 @@ function assertPayloadShape(kind: DocumentKind, payload: unknown): void {
     parseSelfRegistrationPayload(payload);
   } else if (kind === 'aliases') {
     assertAliasesBody(parseSignedPayload(payload, 'aliases').body);
+  } else if (kind === 'admin-key-copy') {
+    assertAdminKeyCopyPayload(payload);
   } else parseSignedPayload(payload, 'revocation');
 }
 
@@ -346,7 +349,9 @@ export type VerifiedDocument =
   | { ok: true; kind: 'revocation'; body: DocumentBody; revocation: SignedRevocation }
   | { ok: true; kind: 'notice-recipients'; body: DocumentBody; noticeRecipients: SignedNoticeRecipients }
   | { ok: true; kind: 'self-registration'; body: DocumentBody; registration: RegistrationBody; signedRegistration: SignedRegistration }
-  | { ok: true; kind: 'aliases'; body: DocumentBody; aliases: SignedAliases };
+  | { ok: true; kind: 'aliases'; body: DocumentBody; aliases: SignedAliases }
+  /** An encrypted copy of the admin key file: verified, NOT stored (the receiver keeps it pending until a human accepts it). */
+  | { ok: true; kind: 'admin-key-copy'; body: DocumentBody; copy: SignedAdminKeyCopy };
 
 /** `signed` is true when the admin signature was verified before the failure: only then does the failure say something about a document of the admin (and not about junk or a forgery). */
 export type DocumentResult = VerifiedDocument | { ok: false; reason: DocumentFailure; message: string; signed: boolean };
@@ -508,6 +513,12 @@ export function verifyDocument(signed: unknown, ctx: VerifyDocumentContext): Doc
       return fail('invalid-payload', `document ${body.id} carries an aliases list that is not valid (${verifiedList.reason}): ${verifiedList.message}`);
     }
     return { ok: true, kind: 'aliases', body, aliases };
+  }
+  if (body.kind === 'admin-key-copy') {
+    const copy = plain as unknown as SignedAdminKeyCopy;
+    const checkedCopy = verifyAdminKeyCopy(copy, { adminPublicKey: ctx.adminPublicKey, to: body.to });
+    if (!checkedCopy.ok) return fail('invalid-payload', `document ${body.id} carries an admin key copy that is not valid: ${checkedCopy.message}`);
+    return { ok: true, kind: 'admin-key-copy', body, copy };
   }
   const revocation = plain as unknown as SignedRevocation;
   const checked = verifyRevocation(revocation, { adminPublicKey: ctx.adminPublicKey });
