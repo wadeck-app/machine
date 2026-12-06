@@ -1,4 +1,5 @@
-import { assertInputDeclaration, allowCommand, clockSkewProblem, describeHistory, parseCallerAsk, parseWaitingRenewal, type InputDeclaration, type HistoryEntry, type PendingGroup, type RequestsListAnswer, type RequestsSummary, type CallerAsk, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
+import { assertInputDeclaration, allowCommand, clockSkewProblem, describeHistory, parseCallerAsk, parseWaitingRenewal, type InputDeclaration, type HistoryEntry, type PendingGroup, type ReadRequestsListAnswer, type RequestsSummary, type CallerAsk, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
+import { NO_SETS, type LoadedSets, type SetRow } from './allowSets.js';
 import { ageText } from './candidacies.js';
 
 // The Requests page (decision 73): what the peers asked THIS machine to run and what became of it. The data is the answer of the daemon
@@ -137,6 +138,10 @@ export interface RequestsPage {
   expired: NoticeRow[];
   /** Why the notices may be incomplete (damaged store, older daemon, unexpected entries); empty when all is well. */
   noticesError: string;
+  /** The sets of commands that callers asked THIS machine for (allow-set-request.md): one card each, a set grants nothing until a policy is signed. */
+  sets: SetRow[];
+  /** Why the sets may be missing or incomplete (older daemon, unreadable file); empty when all is well. */
+  setsError: string;
   history: HistoryRow[];
   historyTotal: number;
   logPresent: boolean;
@@ -282,7 +287,7 @@ function noticesOf(answer: RequestsAnswerLike, now: number): { notices: NoticeRo
   return { notices: rows, expired, noticesError: messages.join(' ') };
 }
 
-export function requestsPage(answer: unknown, nowSeconds: number): RequestsPage {
+export function requestsPage(answer: unknown, nowSeconds: number, sets: LoadedSets = NO_SETS): RequestsPage {
   if (typeof answer === 'object' && answer !== null && (answer as { initialized?: unknown }).initialized === false) {
     throw new RequestsAnswerError(String((answer as { message?: unknown }).message ?? 'this machine is not initialized: run `machine setup <relay>`'));
   }
@@ -313,11 +318,13 @@ export function requestsPage(answer: unknown, nowSeconds: number): RequestsPage 
     allow: { available: allowNote === '', machine: answer.self, note: allowNote },
     remote,
     // The menu number: what waits for the owner on this page. A live notice (a request held on another machine, reported here) is one of them; expired ones only offer Dismiss.
-    count: summary.waiting.length + summary.pending.length + noticeParts.notices.length,
+    count: summary.waiting.length + summary.pending.length + noticeParts.notices.length + sets.sets.length,
     waiting: summary.waiting.map((w) => waitingRow(w, machine, answer.now, nowSeconds)),
     pending: summary.pending.map((g) => pendingRow(g, machine, nowSeconds)),
     pendingTotal: summary.pendingTotal,
     ...noticeParts,
+    sets: sets.sets,
+    setsError: sets.setsError,
     // The daemon answers oldest first: the page shows the HISTORY_PAGE_ROWS newest, newest first (the full log is `machine log` and the Activity page).
     history: summary.history.slice(-HISTORY_PAGE_ROWS).reverse().map((h) => historyRow(h, nowSeconds)),
     historyTotal: summary.historyTotal,
@@ -339,6 +346,9 @@ export interface RemoteRequestsPage {
   allow: AllowCapability;
   /** The tab indicator and the counts read this. */
   count: number;
+  /** The sets of commands that callers asked this peer for, with the statuses computed on THIS machine against the policy it signed for the peer. */
+  sets: SetRow[];
+  setsError: string;
   /** Held requests (`run --wait`): the seconds left are the peer's own, at the time of its answer. */
   waiting: WaitingRow[];
   /** What to do to Deny one: there is no Deny button for a request held on another machine (it needs a frame the peers do not have yet). */
@@ -351,7 +361,7 @@ export interface RemoteRequestsPage {
 }
 
 /** The answer of a peer to `requests-list`, as rows. The ages use the clock of THIS machine; the seconds left of a held request use the clock of the peer. */
-export function remoteRequestsPage(answer: RequestsListAnswer, nowSeconds: number): RemoteRequestsPage {
+export function remoteRequestsPage(answer: ReadRequestsListAnswer, nowSeconds: number, sets: LoadedSets = NO_SETS): RemoteRequestsPage {
   const machine = { name: answer.machine.name, policyMode: answer.policyMode };
   const notes: string[] = [];
   if (answer.truncated || answer.pendingTotal > answer.pending.length) notes.push(`Showing ${answer.pending.length} of ${answer.pendingTotal} pending requests (the newest).`);
@@ -365,7 +375,9 @@ export function remoteRequestsPage(answer: RequestsListAnswer, nowSeconds: numbe
     machine: answer.machine,
     policyMode: answer.policyMode,
     allow: { available: allowNote === '', machine: answer.machine, note: allowNote },
-    count: answer.waiting.length + answer.pending.length,
+    count: answer.waiting.length + answer.pending.length + sets.sets.length,
+    sets: sets.sets,
+    setsError: sets.setsError,
     waiting: answer.waiting.map((w) => waitingRow(w, machine, answer.now, nowSeconds, -skew)),
     denyNote: `To deny a held request of ${machine.name} from this machine use the Deny button, or run \`machine requests ${machine.name} --deny <id>\` (this machine must be one of its notice recipients: \`machine admin notify-to\`).`,
     pending: answer.pending.map((g) => pendingRow(g, machine, nowSeconds)),

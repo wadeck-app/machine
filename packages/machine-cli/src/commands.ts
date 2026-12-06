@@ -20,6 +20,7 @@ import { noticeRecipientsApply, noticeRecipientsContext, type NoticeRecipientsAp
 import { adminKeyText, allowContext, submitPolicy, type SubmitAnswer } from './policyWeb.js';
 import { denyRemoteCommand, type DenyOnPeerResult } from './denyRemote.js';
 import { allowSetLocalCommand, type LocalSetsAnswer } from './allowSetLocal.js';
+import { allowSetResolveRemoteCommand, type ResolveOnPeerResult } from './allowSetResolveSend.js';
 import type { Activity, RestartRequest } from './restartGate.js';
 import { remoteRequestsCommand, type RemoteRequestsAnswer } from './requestsViaDaemon.js';
 import { allowedAnswer, type AllowedAnswer } from './allowedAnswer.js';
@@ -281,6 +282,14 @@ export function makeCommands(configDir: string, version: string | (() => string)
      */
     allowSetLocal(payload?: unknown): LocalSetsAnswer {
       return allowSetLocalCommand(configDir, payload, now(), hooks.audit);
+    },
+
+    /**
+     * A set held on ANOTHER machine, resolved from the Requests page (allow-set-request.md, slice 3): entries marked declined, or the set denied. Sends `allow-set-resolve`
+     * over the authenticated channel; the target accepts it only from a machine of its notice-recipients list. Restricting only, no signature.
+     */
+    allowSetResolveRemote(payload?: unknown): Promise<ResolveOnPeerResult> {
+      return allowSetResolveRemoteCommand(configDir, payload, now());
     },
 
     /**

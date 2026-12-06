@@ -45,7 +45,7 @@ export interface AdminPin {
   adminKeyId: string;
 }
 
-const NO_ADMIN_KEY = 'no admin key is known on this machine: run `machine admin init` on the machine that administers the network, or enroll this machine to receive the admin key';
+const NO_ADMIN_KEY = 'no admin key is known on this machine: run `machine admin init` on the machine that administers the network, or enroll this machine with `machine join <relay>`: it pins the public admin key, and receives an encrypted copy of the admin key file when the approving machine holds it';
 
 export function readAdminPin(configDir: string): AdminPin {
   const file = adminPinFile(configDir);

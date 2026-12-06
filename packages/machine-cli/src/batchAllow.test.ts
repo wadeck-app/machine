@@ -220,7 +220,7 @@ describe('machine batch-allow in the help and the parity guard', () => {
 
   it('has a parity entry that says why the page does not offer it', () => {
     const entry = PARITY['batch-allow'];
-    expect(entry?.kind).toBe('planned');
+    expect(entry?.kind).toBe('cli-only');
     expect(entry && 'reason' in entry ? entry.reason.length : 0).toBeGreaterThan(30);
   });
 });

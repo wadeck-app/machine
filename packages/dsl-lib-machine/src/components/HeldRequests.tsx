@@ -6,7 +6,7 @@ import { agoText } from '../lib/agoText.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { cardFlags, lifetimeMemory, readOnlyDefaultKind, startChoiceOf } from '../lib/quickAllow.js';
 import { entryTextOf, type AllowScope } from '../lib/genericAllow.js';
-import { noticeRecipientsText, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
+import { noticeRecipientsText, prunedMore, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import type { AllowStyle } from '../lib/allowStyle.js';
 import { AllowDialog } from './AllowDialog.js';
 import { BatchAllowBar, type BatchItem } from './BatchAllowBar.js';
@@ -127,7 +127,7 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
   // A line the owner has to read next to the progress of a request (the list of notice recipients was not sent ...).
   const [warnings, setWarnings] = useState<Readonly<Record<string, string>>>({});
   // What needs no action (the expired entries removed from the policy): a neutral line, apart from the warnings.
-  const [infos, setInfos] = useState<Readonly<Record<string, string>>>({});
+  const [infos, setInfos] = useState<Readonly<Record<string, { text: string; more?: { title: string; lines: string[] } }>>>({});
   const api = useRef<AllowApi | null>(null);
   api.current ??= shellAllowApi();
   const progress = useAllowProgress<HeldRequestRow>(api.current);
@@ -165,7 +165,7 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
     setWarnings((prev) => ({ ...Object.fromEntries(Object.entries(prev).filter(([id]) => id !== row.id)), ...(warning === '' ? {} : { [row.id]: warning }) }));
     // The expired entries the page dropped from the policy are information (nothing to do): their own neutral line, never in the warning.
     const info = prunedText(answer);
-    setInfos((prev) => ({ ...Object.fromEntries(Object.entries(prev).filter(([id]) => id !== row.id)), ...(info === '' ? {} : { [row.id]: info }) }));
+    setInfos((prev) => ({ ...Object.fromEntries(Object.entries(prev).filter(([id]) => id !== row.id)), ...(info === '' ? {} : { [row.id]: { text: info, ...(prunedMore(answer) !== undefined ? { more: prunedMore(answer) as { title: string; lines: string[] } } : {}) } }) }));
     setDenying(null);
     // The page's own data catches up; the card stays (with its progress) until the person dismisses it after the end.
     void onRefresh?.('requests');
@@ -241,7 +241,8 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
                 now={progress.now}
                 canRetry={rowCanAllow}
                 {...(warning !== undefined ? { warning } : {})}
-                {...(info !== undefined ? { info } : {})}
+                {...(info !== undefined ? { info: info.text } : {})}
+                {...(info?.more !== undefined ? { infoMore: info.more } : {})}
                 onRetry={() => {
                   if (inline) {
                     // The card goes back to the held request with its Allow row (one click again when the key is unlocked).

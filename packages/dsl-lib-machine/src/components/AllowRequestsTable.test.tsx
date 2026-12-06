@@ -204,7 +204,7 @@ describe('signing in the page', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     const body = calls.find((c) => c.url === 'POST /api/modules/machine/allow')?.body as { policy: SignedPolicy };
     expect(body.policy.body.defaults.map((e) => e.command)).toEqual(['uptime', 'df -h']);
-    expect(await screen.findByRole('status')).toHaveTextContent(/policy version 4\. Installed on desktop.*Also removed 4 expired entries from the policy of desktop \(they could no longer run anything\): "systemctl status old-0\.service" \(expired .+ ago\).*and 1 more\. Nothing to do\./i);
+    expect(await screen.findByRole('status')).toHaveTextContent(/policy version 4\. Installed on desktop.*Also removed 4 expired entries from the policy\./i);
   }, 120_000);
 
   it('a wrong passphrase: the reason is shown, the field is emptied, nothing is posted, the dialog stays for another try', async () => {

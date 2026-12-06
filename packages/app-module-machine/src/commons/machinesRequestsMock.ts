@@ -1,4 +1,4 @@
-import { allowContext, denyRequest, listRequests, remoteRequests, requestsAdminKey, requestsMachines, submitAllow, type RequestsState, type RequestsStep } from './machinesRequestsState.js';
+import { allowContext, denyRequest, listRequests, resolveAllowSet, remoteRequests, requestsAdminKey, requestsMachines, submitAllow, type RequestsState, type RequestsStep } from './machinesRequestsState.js';
 import { adminActionFailedAnswer } from './adminActionFailedMock.js';
 import { MODULE_PREFIX, type MockRoutes } from './mockRoutes.js';
 
@@ -29,6 +29,7 @@ export function requestsRoutes(seed: RequestsState, clock: () => number = Date.n
     [key('GET /admin-key')]: () => run((s) => requestsAdminKey(s), READ_MS),
     [key('POST /requests/remote')]: (req) => run((s) => remoteRequests(s, req.body, clock()), PULL_MS),
     [key('POST /deny')]: (req) => run((s) => denyRequest(s, req.body), WRITE_MS),
+    [key('POST /allow-sets/resolve')]: (req) => run((s) => resolveAllowSet(s, req.body), WRITE_MS),
     [key('GET /allow/:machine')]: (req) => run((s) => allowContext(s, req.params['machine'] ?? ''), READ_MS),
     [key('POST /allow')]: (req) => run((s) => submitAllow(s, req.body), WRITE_MS),
     // The end of the hold the card of an Allow waits for: held 6 s after the first question of a request, then ended allowed (so a scenario can show Released).

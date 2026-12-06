@@ -121,22 +121,20 @@ export function inputOf(args: { stdin?: string; stdinMax?: string; stdinChars?: 
   return parseInputDeclaration({ format: args.stdin, ...(args.stdinMax !== undefined ? { max: args.stdinMax } : {}), ...(args.stdinChars !== undefined ? { chars: args.stdinChars } : {}) });
 }
 
-/** The most dropped entries the lines name; the others are counted. */
+/** Up to this many dropped entries are named; more are only counted (a long clean-up must not flood the terminal). */
 const PRUNED_NAMED = 3;
 
 /**
- * What an edit dropped from the lists before the size check of the sealed document: how many, which ones (with when each expired), and that nothing is
- * needed (an expired entry can no longer run anything). Nothing dropped: no line.
+ * What an edit dropped from the lists before the size check of the sealed document: ONE line with the count (an expired entry can no longer run anything,
+ * so nothing is asked), and the entries with when each expired only when there are `PRUNED_NAMED` or fewer. Nothing dropped: no line.
  */
 export function prunedLines(dropped: readonly PolicyEntry[], now: number): string[] {
   const n = dropped.length;
   if (n === 0) {
     return [];
   }
-  const more = n - PRUNED_NAMED;
   return [
-    `  also removed ${n} expired entr${n === 1 ? 'y (it' : 'ies (they'} could no longer run anything), nothing to do:`,
-    ...dropped.slice(0, PRUNED_NAMED).map((e) => `    ${e.shell}  ${JSON.stringify(entryText(e))}${e.limits?.expiresAt === undefined ? '' : `  (expired ${whenText(e.limits.expiresAt, now)})`}`),
-    ...(more > 0 ? [`    ... and ${more} more`] : []),
+    `  also removed ${n} expired entr${n === 1 ? 'y' : 'ies'}`,
+    ...(n <= PRUNED_NAMED ? dropped.map((e) => `    ${e.shell}  ${JSON.stringify(entryText(e))}${e.limits?.expiresAt === undefined ? '' : `  (expired ${whenText(e.limits.expiresAt, now)})`}`) : []),
   ];
 }

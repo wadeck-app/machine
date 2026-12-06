@@ -22,6 +22,8 @@ const WRAP_OK = new Set(['Command', 'Status']);
 /** The pages: a scenario of the dock and a route. `real`: no scenario, the real daemon answers. */
 const CASES = [
   { name: 'requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests' },
+  // The card of a set of commands (allow-set-request.md, slice 3): its page also holds the table of refused requests that sits under it.
+  { name: 'requests-set-waiting', scenario: 'requests-set-waiting', route: '/modules/machine/requests' },
   // `custom`: after the table check, the first held card chooses "Custom" in its lifetime select; the form is measured and shot.
   { name: 'requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests', custom: true },
   // `passphrase`: after the table check, the Allow button of the first held card opens the inline form; its passphrase row (field + Keep unlocked for) is measured and shot.

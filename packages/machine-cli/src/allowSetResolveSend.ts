@@ -64,3 +64,26 @@ export async function resolveSetRemote(configDir: string, reference: string, inp
     opened.session.close();
   }
 }
+
+const REMOTE_SHAPE = 'expected {"peer": "<machine>", "id": "<set id>", "declined": [<entry numbers>]} or {"peer": "<machine>", "id": "<set id>", "deny": true, "reason": "<optional text>"}';
+const bad = (message: string): { ok: false; reason: string; message: string } => ({ ok: false, reason: 'bad-payload', message });
+
+/**
+ * The daemon command `allowSetResolveRemote` (the Requests page, allow-set-request.md slice 3): `{ peer, id, declined?, deny?, reason? }`. The payload is checked here, before any
+ * connection: nothing but what restricts can travel (no policy, no key), and a resolve that does nothing is refused instead of sent.
+ */
+export async function allowSetResolveRemoteCommand(configDir: string, payload: unknown, now: number, options: { allowLocal?: boolean; address?: string } = {}): Promise<ResolveOnPeerResult> {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return bad(REMOTE_SHAPE);
+  const p = payload as Record<string, unknown>;
+  const extra = Object.keys(p).find((k) => !['peer', 'id', 'declined', 'deny', 'reason'].includes(k));
+  if (extra !== undefined) return bad(`the field "${extra.slice(0, 40)}" is not accepted: a resolve only restricts and carries no policy and no key (${REMOTE_SHAPE})`);
+  if (typeof p['peer'] !== 'string' || p['peer'].length === 0) return bad(`"peer" must be the name, alias or uuid of the machine that holds the set (${REMOTE_SHAPE})`);
+  if (typeof p['id'] !== 'string' || p['id'].length === 0) return bad(`"id" must be the id of the set, or its first 8 or more characters (${REMOTE_SHAPE})`);
+  const deny = p['deny'];
+  if (deny !== undefined && deny !== true) return bad(`"deny" can only be true (${REMOTE_SHAPE})`);
+  const declined = p['declined'];
+  if (declined !== undefined && (!Array.isArray(declined) || declined.length === 0 || !declined.every((n) => Number.isSafeInteger(n) && (n as number) >= 1))) return bad(`"declined" must be a non-empty list of entry numbers, each 1 or more (${REMOTE_SHAPE})`);
+  if (p['reason'] !== undefined && (deny !== true || typeof p['reason'] !== 'string')) return bad(`"reason" is the text of a Deny: it needs "deny": true and must be text (${REMOTE_SHAPE})`);
+  if ((deny === true) === (declined !== undefined)) return bad(`say what to resolve: either "deny": true (the whole set) or "declined": [entries], not both and not neither (${REMOTE_SHAPE})`);
+  return resolveSetRemote(configDir, p['peer'], { id: p['id'], ...(declined !== undefined ? { declined: declined as number[] } : {}), ...(deny === true ? { deny: true } : {}), ...(typeof p['reason'] === 'string' ? { reason: p['reason'] } : {}) }, now, options);
+}

@@ -82,6 +82,8 @@ T-131 to T-136 in threat-model.md (offline guessing per copy, stolen machine, ho
 
 ## 7. TDD plan and work packages
 
+Status 2026-12-06: WP1 BUILT (`machine-core/src/adminKeyCopy.ts`, shared `assertEnvelopeHeader` in `adminKey.ts`). WP2 PARTIAL: CLI approver, `checkApproval`/`applyApproval`, join output, audit line, `machine status` built (`machine-cli/src/adminKeyCopy.ts`); NOT built: webcrypto `buildApproval` and page `/admin-key` pass-through, sender audit line, README `:11`/`:438` done. WP3 to WP7 NOT built.
+
 Order matters: each package starts with failing tests (P-7).
 
 | WP | Content | Tests first |

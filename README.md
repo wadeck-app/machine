@@ -8,7 +8,7 @@ Security model:
 - The allowlist is exact: a command runs only if it matches an entry byte for byte, for that peer. No wildcard, no regex.
 - The relay is untrusted and never carries commands. Peers talk directly.
 - No message between machines is readable by the relay: the documents the admin leaves in an inbox (allowlists, revocations, new peers) and the approval of a new machine are sealed to the key of the machine they are for. The relay still sees who is addressed, when, how big, the type of document, and the addresses and presence of the machines.
-- The admin key is protected by a passphrase you choose. It cannot be recovered.
+- The admin key is protected by a passphrase you choose. It cannot be recovered. A machine enrolled through an approver that holds the key file also receives an encrypted copy (same passphrase); `machine status` shows `admin key copy: present` or `absent`.
 - Machines talk over mutual TLS 1.3 with pinned keys.
 - Every executed (or refused) command is written to a hash-chained audit log on the target.
 
@@ -437,7 +437,7 @@ The configuration folder is `--config-dir`, else `MACHINE_CONFIG_DIR`, else `~/.
 
 ```
 <configDir>/
-  _secrets_/            identity.json, admin.key.json (admin machine), relay.json, relay-admin.json, peers.json
+  _secrets_/            identity.json, admin.key.json (admin machine, and machines enrolled through it), relay.json, relay-admin.json, peers.json
   logs/<day>.ndjson     command, updater and daemon trace (machine cli logs)
   admin.json            pinned admin PUBLIC key
   policy.json           the signed allowlist of this machine (policy-state.json: highest version applied)

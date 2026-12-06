@@ -1,5 +1,6 @@
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
 import { parseAdvertise } from './addressDiscovery.js';
+import { adminKeyCopyStatus } from './adminKeyCopy.js';
 import { relativeText, whenText } from './humanTime.js';
 import { addRelayView, relayLines } from './listPresence.js';
 import type { ReenrolledMachine, RevokedMachine } from './network.js';
@@ -1062,6 +1063,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
             return { lines: [message], document: { activeBytes: 0, archives: 0, archiveBytes: 0, warnings: [message] } };
           }
         })();
+        // Whether this machine holds the encrypted admin key (never its content). Local files only.
+        const adminCopy = adminKeyCopyStatus(configDir);
         const lines = [
           `${r.name} (${r.uuid})`,
           `version: ${r.version}`,
@@ -1071,6 +1074,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           r.policyMode === 'local'
             ? `policy mode: local (this machine manages its own allow list, policy key ${r.localPolicyKeyId ?? 'unknown: policy-mode.json is damaged'})`
             : 'policy mode: admin (allow list signed by the admin)',
+          ...(adminCopy === undefined ? [] : [adminCopy.text]),
           ...(r.revocationVersion === undefined ? [] : [`revocations: version ${r.revocationVersion}`]),
           ...revokedBlock(r.revoked ?? [], Math.floor((io.now?.() ?? new Date()).getTime() / 1000)),
           ...reenrolledBlock(r.reenrolled ?? [], Math.floor((io.now?.() ?? new Date()).getTime() / 1000)),
@@ -1084,7 +1088,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           ...runLines.text,
           ...installedItems.lines,
         ];
-        emit({ ...r, daemon, auditLog: auditView.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
+        emit({ ...r, daemon, ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), auditLog: auditView.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
         return EXIT.ok;
       }
       case 'list': {

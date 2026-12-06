@@ -2,6 +2,7 @@ import { adminLoginFix, capitalized, ADMIN_TOKEN_WHY } from './adminAccess.js';
 import { existsSync } from 'node:fs';
 import { finalCode, localModeApprovalNotice, printableAscii as printable, reviewCandidacy as reviewCoreCandidacy, type CandidacyProblem, type PolicyMode } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { adminKeyFileForApproval } from './adminKeyCopy.js';
 import { sealApproval, sealBundle } from './approval.js';
 import { distributeAdminRenewal, distributeMachine, formatDistribution, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
@@ -348,6 +349,9 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
     throw new Error(`refusing to approve ${printable(view.id)}: ${view.blockers.join('; ')}. Nothing was signed or sent (\`machine admin approve ${printable(view.id)} --reject\` rejects it)`);
   }
   const uuid = view.uuid as string;
+  // The encrypted admin key file of THIS machine goes into the approval as it is (admin-key-distribution.md WP2): the passphrase is not asked for it and never travels.
+  // A file that is damaged or of another key stops here, before the question and the signature.
+  const adminKeyCopy = adminKeyFileForApproval(configDir, pin);
 
   // A candidacy that takes the uuid of this machine with another key or name is not this machine (a squatter): refused before anything is asked or signed.
   if (joining !== undefined && !selfApproval) throw new Error('internal: a self-join approval was requested for a uuid that is not this machine: nothing was signed or sent');
@@ -421,7 +425,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   const sealedPeers = peers.map((p) => sealBundle(p, view.identityPublicKey, parts(`peer:${p.registration.body.uuid}`)));
 
   // `random` binds the approval to this candidacy (unsigned: the relay can set it, so it only catches old or mixed-up approvals).
-  const plainApproval = { v: 1, self: sealedSelf, admin: { v: 1, adminPublicKey: pin.adminPublicKey, adminKeyId: pin.adminKeyId }, adminUuid, peers: sealedPeers, random: view.random };
+  const plainApproval = { v: 1, self: sealedSelf, admin: { v: 1, adminPublicKey: pin.adminPublicKey, adminKeyId: pin.adminKeyId }, adminUuid, peers: sealedPeers, random: view.random, ...(adminKeyCopy !== undefined ? { adminKeyFile: adminKeyCopy } : {}) };
   // The whole approval is sealed to the candidate too (decision 78): the relay stores one blob and the `random` it already holds, never a registration or the admin key.
   const approval = sealApproval(plainApproval, view.identityPublicKey, uuid);
   const size = Buffer.byteLength(JSON.stringify(approval));
@@ -440,6 +444,11 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
     throw new Error(`${(e as Error).message}. The candidate was NOT approved${adminSelfImported ? `; its registration was already added to the peers of this machine (harmless, the candidate cannot use it before it is enrolled)` : ''}. Run \`machine admin approve\` again to see whether the candidacy is still pending`);
   }
 
+  // Never silent about the copy: the admin is told whether the new machine will hold one, and what an older build does with it.
+  // (Approving its own candidacy, this machine holds the file already: nothing to announce.)
+  if (!selfApproval) {
+    o.say(adminKeyCopy !== undefined ? `[info] the approval carries an encrypted copy of the admin key (the passphrase is not asked for it and never travels): "${printable(view.name)}" will hold it after the security code is confirmed. A new machine on an older build refuses this approval: run \`machine cli update\` there, then \`machine join --resume\`\n` : `[warn] this machine holds no admin key file to send: "${printable(view.name)}" will NOT hold an encrypted copy of the admin key and cannot sign or introduce\n`);
+  }
   const code = finalCode(view.identityPublicKey, pin.adminPublicKey, view.random);
   stepsOf?.begin('code');
   if (joining !== undefined) {

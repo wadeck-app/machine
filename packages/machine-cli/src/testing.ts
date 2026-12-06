@@ -1,7 +1,7 @@
 import { join } from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { runCli, type CliIo } from './cli.js';
-import { adminInit, readAdminPin, unlockAdminKey } from './admin.js';
+import { adminInit, adminKeyFile, readAdminPin, unlockAdminKey } from './admin.js';
 import { signAliasesFor } from './aliasesStore.js';
 import type { Timing } from './cliTypes.js';
 import { readMachine } from './identity.js';
@@ -98,7 +98,7 @@ export function makeAdmin(dir: string): TestAdmin {
 export async function buildApproval(
   admin: TestAdmin,
   candidateDir: string,
-  options: { peerDirs?: string[]; selfInfo?: MachineInfo; sealRecipientKey?: string; sealRandom?: string; sealPlaintext?: Uint8Array } = {},
+  options: { peerDirs?: string[]; selfInfo?: MachineInfo; sealRecipientKey?: string; sealRandom?: string; sealPlaintext?: Uint8Array; /** `own`: the approval carries the encrypted admin key file of `admin.dir`, as `machine admin approve` does (WP2 of admin-key-distribution.md). */ adminKeyFile?: 'own' } = {},
 ): Promise<Record<string, unknown>> {
   const prompt = async () => admin.passphrase;
   const now = () => Math.floor(Date.now() / 1000);
@@ -115,7 +115,7 @@ export async function buildApproval(
   const candidate = exportMachineInfo(candidateDir);
   const placeholder = (b: { registration: SealedBundle['registration'] }): SealedBundle => ({ registration: b.registration, sealedPairSecret: PLACEHOLDER });
   const placeholders = { self: placeholder(self), peers: peers.map(placeholder) };
-  const approval = { v: 1, self: placeholders.self, admin: { v: 1, adminPublicKey: admin.adminPublicKey, adminKeyId: admin.adminKeyId }, adminUuid, peers: placeholders.peers };
+  const approval = { v: 1, self: placeholders.self, admin: { v: 1, adminPublicKey: admin.adminPublicKey, adminKeyId: admin.adminKeyId }, adminUuid, peers: placeholders.peers, ...(options.adminKeyFile === 'own' ? { adminKeyFile: JSON.parse(readFileSync(adminKeyFile(admin.dir), 'utf8')) as unknown } : {}) };
   registerDraft(approval, {
     secrets: { self: self.pairSecret, peers: peers.map((p) => p.pairSecret) },
     complete: (random) => {

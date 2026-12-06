@@ -1,7 +1,7 @@
 import { applyPolicy, encryptAdminKey, generateSigningKeyPair, keyId, nextPolicyBody as coreNext, signNoticeRecipients as coreSignList, signPolicy as coreSignPolicy, verifyInboxDocument, verifyNoticeRecipients as coreVerifyList, type SignedNoticeRecipients, type PolicyBody, type SignedPolicy } from '@wadeck-app/machine-core';
 import { describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
-import { deliveryNotice, prunedText, signingsSettled, trackSigning, loadContext, loadContexts, prepareAllow, prepareBatch, readAdminKeyHint, signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from './allowFlow.js';
+import { deliveryNotice, prunedMore, prunedText, signingsSettled, trackSigning, loadContext, loadContexts, prepareAllow, prepareBatch, readAdminKeyHint, signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from './allowFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
 
 // The flow of the Allow button without React: context, preview, unlock, signature, post. Real crypto (each unlock derives 600 000 PBKDF2 rounds:
@@ -728,24 +728,34 @@ describe('expired entries dropped from the policy the page builds (hold-for-appr
     expect(prepared.changed && prepared.prunedEntries).toEqual([0, 1, 2].map((i) => ({ shell: SHELL, text: `systemctl status unit-${i}.service --no-pager`, expiresAt: NOW - 100 - i })));
   });
 
-  describe('prunedText: informative, reassuring, says nothing is needed', () => {
+  describe('prunedText: ONE short line; the entries are in prunedMore (collapsed on the page)', () => {
     const base = { ok: true as const, target: { uuid: SELF, name: 'thinkcentre' }, version: 2, delivery: 'installed' as const };
     const gone = (text: string, ago: number) => ({ shell: 'sh', text, expiresAt: NOW - ago });
 
-    it('names the entries and when they expired, singular and plural', () => {
-      expect(prunedText({ ...base, prunedExpired: 1, prunedEntries: [gone('git status', 3 * 86_400)] }, NOW)).toBe('Also removed 1 expired entry from the policy of thinkcentre (it could no longer run anything): "git status" (expired 3 days ago). Nothing to do.');
-      expect(prunedText({ ...base, prunedExpired: 2, prunedEntries: [gone('git status', 3 * 86_400), gone('ls', 3600)] }, NOW)).toBe('Also removed 2 expired entries from the policy of thinkcentre (they could no longer run anything): "git status" (expired 3 days ago), "ls" (expired 60 min ago). Nothing to do.');
+    it('is one short line with the count, singular or plural, no entry text, no explanation', () => {
+      expect(prunedText({ ...base, prunedExpired: 1, prunedEntries: [gone('git status', 3 * 86_400)] })).toBe('Also removed 1 expired entry from the policy.');
+      expect(prunedText({ ...base, prunedExpired: 8, prunedEntries: [gone('a', 60)] })).toBe('Also removed 8 expired entries from the policy.');
+      expect(prunedText({ ...base, prunedExpired: 100 })).toBe('Also removed 100 expired entries from the policy.');
     });
 
-    it('lists at most 3 and counts the others', () => {
-      const five = ['a', 'b', 'c', 'd', 'e'].map((t) => gone(t, 600));
-      expect(prunedText({ ...base, prunedExpired: 5, prunedEntries: five }, NOW)).toBe('Also removed 5 expired entries from the policy of thinkcentre (they could no longer run anything): "a" (expired 10 min ago), "b" (expired 10 min ago), "c" (expired 10 min ago), and 2 more. Nothing to do.');
+    it('says nothing when nothing was dropped', () => {
+      expect(prunedText(base)).toBe('');
+      expect(prunedText({ ...base, prunedExpired: 0 })).toBe('');
     });
 
-    it('still says it with the count alone (an answer without the list), and says nothing when nothing was dropped', () => {
-      expect(prunedText({ ...base, prunedExpired: 100 }, NOW)).toBe('Also removed 100 expired entries from the policy of thinkcentre (they could no longer run anything). Nothing to do.');
-      expect(prunedText(base, NOW)).toBe('');
-      expect(prunedText({ ...base, prunedExpired: 0 }, NOW)).toBe('');
+    it('prunedMore: a title with the count and the entries with how long ago, capped at 10 and counting the others', () => {
+      expect(prunedMore({ ...base, prunedExpired: 2, prunedEntries: [gone('git status', 3 * 86_400), gone('ls', 3600)] }, NOW)).toEqual({ title: 'Show the 2 removed entries', lines: ['"git status" (expired 3 days ago)', '"ls" (expired 60 min ago)'] });
+      const twelve = Array.from({ length: 12 }, (_, i) => gone(`c${i}`, 600));
+      const more = prunedMore({ ...base, prunedExpired: 12, prunedEntries: twelve }, NOW);
+      expect(more?.title).toBe('Show the 12 removed entries');
+      expect(more?.lines).toHaveLength(11);
+      expect(more?.lines[10]).toBe('and 2 more');
+    });
+
+    it('prunedMore: singular title, and nothing without the list or without a drop', () => {
+      expect(prunedMore({ ...base, prunedExpired: 1, prunedEntries: [gone('ls', 600)] }, NOW)?.title).toBe('Show the removed entry');
+      expect(prunedMore({ ...base, prunedExpired: 3 }, NOW)).toBeUndefined();
+      expect(prunedMore(base, NOW)).toBeUndefined();
     });
   });
 

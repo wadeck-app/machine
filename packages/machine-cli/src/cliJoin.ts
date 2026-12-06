@@ -401,7 +401,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       : allowMode === 'local'
         ? `next: allow a command on this machine (${localAllow}), then \`machine status\`\n`
         : 'next: the admin allows commands on this machine (`machine admin allow <this machine> -- <command>`, run on the admin machine), then `machine status`\n';
-    emit({ ...e, relayUrl: result.posted.relayUrl, policyMode: allowMode }, `[ok] enrolled "${e.self.name}" (${e.self.uuid})\nadmin key pinned: ${e.adminKeyId}\n${peerLines}${allowLine}\n${next}${startupSpaced}`);
+    emit({ ...e, relayUrl: result.posted.relayUrl, policyMode: allowMode }, `[ok] enrolled "${e.self.name}" (${e.self.uuid})\nadmin key pinned: ${e.adminKeyId}\n${e.adminKeyCopy.text === '' ? '' : `${e.adminKeyCopy.text}\n`}${e.adminKeyCopy.auditWarning !== undefined ? `[warn] ${e.adminKeyCopy.auditWarning}\n` : ''}${peerLines}${allowLine}\n${next}${startupSpaced}`);
   }
   if (args.json && startupHint) io.stderr(startupHint);
   if (args.autoStartup) {

@@ -154,7 +154,11 @@ export function decryptAdminKey(envelope: AdminKeyEnvelope, passphrase: string, 
   }
 }
 
-function decryptEnvelope(envelope: AdminKeyEnvelope, passphrase: string): SigningKeyPair {
+/**
+ * Everything about the header of a key file that can be checked without the passphrase, before any key derivation starts (shared by the unlock
+ * and by `checkAdminKeyCopy`: one rule, one place). Throws an `admin key file: ...` error; returns the decoded salt and iv.
+ */
+export function assertEnvelopeHeader(envelope: AdminKeyEnvelope): { salt: Buffer; iv: Buffer; iterations: number } {
   const version = (envelope as { v: unknown }).v;
   if (version !== 1 && version !== 2) {
     throw new Error(`admin key file: unsupported format version ${String(version)} (this build reads versions 1 and 2); update machine`);
@@ -175,6 +179,11 @@ function decryptEnvelope(envelope: AdminKeyEnvelope, passphrase: string): Signin
   // Every field is checked before any key derivation starts.
   const salt = field(() => decodeBase64urlStrict(envelope.kdf.salt, 16, 'kdf salt'), 'kdf salt');
   const iv = field(() => decodeBase64urlStrict(envelope.cipher.iv, 12, 'cipher iv'), 'cipher iv');
+  return { salt, iv, iterations };
+}
+
+function decryptEnvelope(envelope: AdminKeyEnvelope, passphrase: string): SigningKeyPair {
+  const { salt, iv, iterations } = assertEnvelopeHeader(envelope);
   if (typeof envelope.ciphertext !== 'string') throw new Error('admin key file: ciphertext is missing or malformed; restore the file from another machine');
   const raw = Buffer.from(envelope.ciphertext, 'base64url');
   if (raw.length < 17) throw new Error(WRONG_OR_DAMAGED);

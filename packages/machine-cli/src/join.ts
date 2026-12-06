@@ -1,6 +1,7 @@
 import { hostname as osHostname } from 'node:os';
 import type { AllowListMode } from './allowListStep.js';
 import { candidacyCode, finalCode, newCandidacyRandom } from '@wadeck-app/machine-core';
+import { describeCopyOutcome, recordCopyAudit, type CopyState } from './adminKeyCopy.js';
 import { applyApproval, checkApproval, isAlreadyPinned } from './approval.js';
 import type { Timing } from './cliTypes.js';
 import { readMachine } from './identity.js';
@@ -388,6 +389,8 @@ export interface FlowOptions {
 }
 
 export interface Enrolled {
+  /** What happened to the encrypted admin key the approval carried (admin-key-distribution.md WP2): `text` starts with [ok] or [warn]; never the content of the file. */
+  adminKeyCopy: { state: CopyState; text: string; /** The audit line could not be written (a running daemon owns the log, or a write error). */ auditWarning?: string };
   adminKeyId: string;
   adminPublicKey: string;
   finalCode: string;
@@ -576,9 +579,11 @@ async function enroll(configDir: string, state: CandidacyState, info: MachineInf
     deleteCandidacy(configDir);
     throw new Error(staleNow);
   }
-  applyApproval(configDir, checked, later);
+  const copy = applyApproval(configDir, checked, later);
   deleteCandidacy(configDir);
+  const copyAuditWarning = recordCopyAudit(configDir, copy, checked.admin.adminKeyId, later);
   return {
+    adminKeyCopy: { ...describeCopyOutcome(copy, configDir), ...(copyAuditWarning !== undefined ? { auditWarning: copyAuditWarning } : {}) },
     adminKeyId: checked.admin.adminKeyId,
     adminPublicKey: checked.admin.adminPublicKey,
     finalCode: code,

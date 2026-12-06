@@ -1,5 +1,6 @@
 import { newRequestsListBody, signRequestsList } from '@wadeck-app/machine-webcrypto';
 import { adminKeyHolder } from './adminKeyHolder.js';
+import type { AllowSet } from './allowSetFlow.js';
 import { LOCKED_MESSAGE, trackSigning, withAdminKey, type AllowApi } from './allowFlow.js';
 
 // The requests of the OTHER machines on the Requests page (decision 74), without React. Only the admin machine can ask a peer: the request is signed with
@@ -20,6 +21,9 @@ export interface RemotePage {
   policyMode: 'admin' | 'local';
   allow: { available: boolean; machine: { uuid: string; name: string }; note: string };
   count: number;
+  /** The sets of commands the peer holds (absent: a module backend older than the sets). */
+  sets?: AllowSet[];
+  setsError?: string;
   waiting: Array<{ id: string; peerText: string; peer: string; shell: string; command: string; secondsLeft: number; askedText: string; askedSecondsAgo?: number; countText: string; nextCommand: string; nextWhere: string }>;
   denyNote: string;
   pending: Array<{ peerText: string; peer: string; shell: string; command: string; countText: string; firstSeenText: string; lastSeenText: string; nextCommand: string; nextWhere: string }>;

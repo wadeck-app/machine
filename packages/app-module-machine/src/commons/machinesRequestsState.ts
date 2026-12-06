@@ -1,4 +1,5 @@
 import { machinesAdminKey, listMachines, type MachinesState } from './machinesState.js';
+import { allowedKeys, emptySetsState, resolveSetStep, setRowsOf, type SetSeed, type SetsState } from './machinesRequestsSets.js';
 import type { ErrorBody } from './routeContracts.js';
 
 // The Requests page on mock data (dev-only scenarios, decision 74): this machine (midgard2, the admin machine) and its two trusted peers, each holding requests that
@@ -35,6 +36,10 @@ export interface RequestsMachineSeed {
   pending: PendingSeed[];
   /** More refused groups than `pending` (the answer is cut): `pendingTotal` > `pending.length` says so. */
   pendingTotal?: number;
+  /** The sets of commands this machine holds (allow-set-request.md); none by default. */
+  sets?: SetSeed[];
+  /** The machine could not read its sets (the sentence it reports); empty by default. */
+  setsError?: string;
 }
 
 export interface RequestsState {
@@ -49,6 +54,8 @@ export interface RequestsState {
   gone: string[];
   /** What other machines reported (the notices of the page, same shape as the backend sends); none by default. */
   notices?: NoticeSeed[];
+  /** What the sets of commands went through (marks, denials, entries signed); starts empty. */
+  setsState?: SetsState;
   /** The audit-log rows of this machine (newest first), `agoSeconds` before the start of the scenario; none by default. */
   history?: Array<{ agoSeconds: number; peerText: string; kind: string; text: string }>;
 }
@@ -116,6 +123,7 @@ export function listRequests(state: RequestsState, nowMs: number): RequestsStep<
   const self = state.machines.admin;
   const own = state.byMachine[self.uuid] as RequestsMachineSeed;
   const { waiting, pending } = rowsOf(own, self, state, nowMs);
+  const sets = setRowsOf(own.sets ?? [], { uuid: self.uuid, name: self.name }, Math.floor((nowMs - state.startedAtMs) / 1000), state.setsState ?? emptySetsState());
   return {
     state,
     answer: ok({
@@ -123,7 +131,9 @@ export function listRequests(state: RequestsState, nowMs: number): RequestsStep<
       policyMode: 'admin',
       allow: { available: true, machine: { uuid: self.uuid, name: self.name }, note: '' },
       remote: { available: true, note: '' },
-      count: waiting.length + pending.length,
+      count: waiting.length + pending.length + sets.length,
+      sets,
+      setsError: own.setsError ?? '',
       waiting,
       pending,
       pendingTotal: own.pendingTotal ?? pending.length,
@@ -164,13 +174,16 @@ export function remoteRequests(state: RequestsState, body: unknown, nowMs: numbe
   }
   const { waiting, pending } = rowsOf(seed, { uuid: peerUuid, name }, state, nowMs);
   const total = seed.pendingTotal ?? pending.length;
+  const sets = setRowsOf(seed.sets ?? [], { uuid: peerUuid, name }, Math.floor((nowMs - state.startedAtMs) / 1000), state.setsState ?? emptySetsState());
   return {
     state,
     answer: ok({
       machine: { uuid: peerUuid, name },
       policyMode: 'admin',
       allow: { available: true, machine: { uuid: peerUuid, name }, note: '' },
-      count: waiting.length + pending.length,
+      count: waiting.length + pending.length + sets.length,
+      sets,
+      setsError: seed.setsError ?? '',
       waiting,
       denyNote: '',
       pending,
@@ -180,6 +193,13 @@ export function remoteRequests(state: RequestsState, body: unknown, nowMs: numbe
       notes: total > pending.length ? [`Showing ${pending.length} of ${total} pending requests (the newest).`] : [],
     }),
   };
+}
+
+/** `POST /allow-sets/resolve`: entries marked declined, or the set denied (a scenario may refuse it, to show the failed mark). */
+export function resolveAllowSet(state: RequestsState, body: unknown): RequestsStep<unknown> {
+  const seeds = Object.values(state.byMachine).flatMap((m) => m.sets ?? []);
+  const out = resolveSetStep(state.setsState ?? emptySetsState(), seeds, body);
+  return { state: { ...state, setsState: out.state }, answer: out.answer };
 }
 
 /** `POST /deny`: the request is answered and leaves the list; a target that does not take this machine's denials refuses with its sentence. */
@@ -217,8 +237,11 @@ export function submitAllow(state: RequestsState, body: unknown): RequestsStep<u
   const entries = policy.defaults as Array<{ shell?: unknown; command?: unknown }>;
   const released = seed.held.filter((h) => entries.some((e) => e.shell === h.shell && e.command === h.command)).map((h) => h.id);
   const self = target.uuid === state.machines.admin.uuid;
+  // The entries of the policy are allowed from now on: a set that holds them reads them `already-allowed`, and is over when nothing in it is left to decide.
+  const before = state.setsState ?? emptySetsState();
+  const setsState: SetsState = { ...before, allowed: [...before.allowed, ...allowedKeys(target.uuid, entries)] };
   return {
-    state: { ...state, gone: [...state.gone, ...released] },
+    state: { ...state, gone: [...state.gone, ...released], setsState },
     answer: ok({
       ok: true,
       target: { uuid: target.uuid, name: target.name },

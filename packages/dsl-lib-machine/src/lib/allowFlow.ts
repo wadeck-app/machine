@@ -151,7 +151,7 @@ export interface PrunedEntry {
   expiresAt?: number;
 }
 
-const prunedOf = (entries: readonly PolicyEntry[]): PrunedEntry[] =>
+export const prunedOf = (entries: readonly PolicyEntry[]): PrunedEntry[] =>
   entries.map((e) => ({ shell: e.shell, text: e.template !== undefined ? e.template : (e.command as string), ...(e.limits?.expiresAt !== undefined ? { expiresAt: e.limits.expiresAt } : {}) }));
 
 export interface AllowResult {
@@ -177,26 +177,27 @@ export interface AllowResult {
 
 const SKIPPED_MESSAGE = 'the list of machines that receive request notices was NOT sent with this policy: the module backend is older than this page. Update the machine module (`app-core-cli update`), or run `machine admin notify-to <machines>` on the admin machine';
 
-/** The most dropped entries a sentence names; the others are counted. */
-const PRUNED_NAMED = 3;
+/** The most removed entries the collapsed list shows; the others are counted. */
+const PRUNED_SHOWN = 10;
 
-/**
- * The sentence for the expired entries an Allow dropped from the policy: which ones, when they expired, why it happened and that nothing is needed (it is
- * information, not a warning). Empty when none was dropped. `nowSeconds` is the clock of the reader (the age of each entry is relative to it).
- */
-export function prunedText(result: AllowResult, nowSeconds: number = Math.floor(Date.now() / 1000)): string {
+/** The line for the expired entries an Allow dropped from the policy: ONE short line, information only (the entries are in `prunedMore`). Empty when none was. */
+export function prunedText(result: AllowResult): string {
   const n = result.prunedExpired ?? 0;
-  if (n <= 0) {
-    return '';
-  }
-  const head = `Also removed ${n} expired ${n === 1 ? 'entry' : 'entries'} from the policy of ${result.target.name} (${n === 1 ? 'it' : 'they'} could no longer run anything)`;
+  return n > 0 ? `Also removed ${n} expired ${n === 1 ? 'entry' : 'entries'} from the policy.` : '';
+}
+
+/** What a closed disclosure under that line shows: its title and the entries (command and how long ago they expired). Undefined without the list. `nowSeconds` is the clock of the reader. */
+export function prunedMore(result: AllowResult, nowSeconds: number = Math.floor(Date.now() / 1000)): { title: string; lines: string[] } | undefined {
+  const n = result.prunedExpired ?? 0;
   const entries = result.prunedEntries ?? [];
-  if (entries.length === 0) {
-    return `${head}. Nothing to do.`;
+  if (n <= 0 || entries.length === 0) {
+    return undefined;
   }
-  const named = entries.slice(0, PRUNED_NAMED).map((e) => `${JSON.stringify(e.text)}${e.expiresAt === undefined ? '' : ` (expired ${agoText(nowSeconds - e.expiresAt)})`}`);
-  const more = n - named.length;
-  return `${head}: ${named.join(', ')}${more > 0 ? `, and ${more} more` : ''}. Nothing to do.`;
+  const lines = entries.slice(0, PRUNED_SHOWN).map((e) => `${JSON.stringify(e.text)}${e.expiresAt === undefined ? '' : ` (expired ${agoText(nowSeconds - e.expiresAt)})`}`);
+  if (entries.length > PRUNED_SHOWN) {
+    lines.push(`and ${entries.length - PRUNED_SHOWN} more`);
+  }
+  return { title: n === 1 ? 'Show the removed entry' : `Show the ${n} removed entries`, lines };
 }
 
 /** One sentence for the confirmation line of the page: empty when the list rode along without a problem to tell. */
@@ -243,7 +244,7 @@ export async function loadContext(api: AllowApi, machineUuid: string): Promise<A
 }
 
 /** What needs no key: the shell is one of the four, the text of the command is one the policy can hold. */
-function assertChange(shell: string, command: string): void {
+export function assertChange(shell: string, command: string): void {
   if (!(SHELLS as readonly string[]).includes(shell)) {
     throw new Error(`shell must be one of ${SHELLS.join(', ')} (got ${JSON.stringify(shell)})`);
   }
@@ -259,7 +260,7 @@ export function renewalSummary(entry: string, before: LifetimeLimits | undefined
 }
 
 /** The entry an Allow writes: a renewal writes the entry that exists (its text), an allow writes the exact command. */
-function entryOf(shell: string, command: string, renewal: AllowRenewal | undefined, limits: LifetimeLimits | undefined, input?: InputDeclaration, typed?: boolean): PolicyEntry {
+export function entryOf(shell: string, command: string, renewal: AllowRenewal | undefined, limits: LifetimeLimits | undefined, input?: InputDeclaration, typed?: boolean): PolicyEntry {
   const declared = input === undefined ? {} : { input };
   // A generic entry (the template of a read-only request): written as typed, and only when the text IS a typed entry. Without `typed` a command is always exact:
   // a caller's text that looks like a placeholder is refused, never turned into a template.

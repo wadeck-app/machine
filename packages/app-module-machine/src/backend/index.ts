@@ -17,9 +17,11 @@ import { callDaemon, DaemonAuthError, DaemonCommandError, DaemonUnreachableError
 import { runHealth } from './health.js';
 import { checkModuleHeader } from './guard.js';
 import { remoteRequestsPage, requestsPage, RequestsAnswerError } from './requests.js';
+import { loadSets, remoteSets } from './allowSets.js';
+import { registerAllowSetResolveRoute } from './allowSetResolve.js';
 import { registerActivityRoute } from './activityRoute.js'; // run-log
 import { registerAllowedRoute } from './allowedRoute.js';
-import { checkDenyReason, type RequestsListAnswer } from '@wadeck-app/machine-core';
+import { checkDenyReason, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
 import { errorBody } from './errorBody.js';
 
 // Backend of the machine module. Read routes, plus the routes of the Allow button (decision 76: `sensitive`, they carry only the ENCRYPTED admin key
@@ -448,7 +450,11 @@ export default function register(ctx: ModuleContextLike): void {
         const failure = notInitialized(answer);
         return reply.code(failure.status).send(failure);
       }
-      return reply.code(200).send(requestsPage(answer, Math.floor(Date.now() / 1000)));
+      const now = Math.floor(Date.now() / 1000);
+      const page = requestsPage(answer, now);
+      // The sets that callers asked this machine for (allow-set-request.md): read apart, so that a daemon that does not know them never hides the requests (setsError says what to do).
+      const sets = await loadSets({ call: (command, payload) => callDaemon(configDir(), command, undefined, payload), machine: page.machine, now });
+      return reply.code(200).send(requestsPage(answer, now, sets));
     } catch (err) {
       const failure = failureOf(err);
       return reply.code(failure.status).send(failure);
@@ -496,8 +502,12 @@ export default function register(ctx: ModuleContextLike): void {
         return reply.code(400).send(errorBody(400, 'bad_request', 'expected {"machine": "<name or uuid>", "request": <requests-list document signed with the admin key>}'));
       }
       try {
-        const answer = (await callDaemon(configDir(), 'remoteRequests', REMOTE_TIMEOUT_MS, { peer: machine, request })) as { ok?: boolean; answer?: RequestsListAnswer; reason?: string; message?: string };
-        if (answer.ok === true && answer.answer !== undefined) return reply.code(200).send(remoteRequestsPage(answer.answer, Math.floor(Date.now() / 1000)));
+        const answer = (await callDaemon(configDir(), 'remoteRequests', REMOTE_TIMEOUT_MS, { peer: machine, request })) as { ok?: boolean; answer?: ReadRequestsListAnswer; reason?: string; message?: string };
+        if (answer.ok === true && answer.answer !== undefined) {
+          // The sets the peer reported: statuses against the policy THIS machine signed for it (nothing is asked when there is none).
+          const sets = await remoteSets({ call: (command, payload) => callDaemon(configDir(), command, undefined, payload), machine: answer.answer.machine, answer: answer.answer });
+          return reply.code(200).send(remoteRequestsPage(answer.answer, Math.floor(Date.now() / 1000), sets));
+        }
         const reason = typeof answer.reason === 'string' ? answer.reason : 'refused';
         return reply.code(REMOTE_STATUS[reason] ?? 502).send(errorBody(REMOTE_STATUS[reason] ?? 502, reason, typeof answer.message === 'string' ? answer.message : 'the peer did not answer with a list'));
       } catch (err) {
@@ -635,6 +645,8 @@ export default function register(ctx: ModuleContextLike): void {
   registerRenameRoutes(ctx, { configDir, failureOf });
   registerAliasesRoutes(ctx, { configDir, failureOf });
   registerNoticeRecipientsRoutes(ctx, { configDir, failureOf });
+  // Resolve a set from the page (allow-set-request.md, slice 3): mark entries declined or deny it; restricting only (allowSetResolve.ts).
+  registerAllowSetResolveRoute(ctx, { configDir, failureOf });
 
   // Retry delivery (admin-ui.md): the daemon sends again the documents it kept in memory after an approval or a revocation, no passphrase (deliveryRetry.ts).
   registerDeliveryRetryRoutes(ctx, { configDir, failureOf });

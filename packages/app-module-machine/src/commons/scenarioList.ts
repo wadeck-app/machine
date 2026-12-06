@@ -8,6 +8,7 @@ import { requestsSeed, type RequestsSeedName } from './machinesRequestsSeeds.js'
 import { requestsLongSeed } from './machinesRequestsLongSeed.js';
 import { requestsHistorySeed } from './machinesRequestsHistorySeed.js';
 import { requestsNoticesSeed } from './machinesRequestsNoticesSeed.js';
+import { requestsSetsSeed, type RequestsSetsSeedName } from './machinesRequestsSetsSeed.js';
 import { machinesSeed, type MachinesSeedName } from './machinesSeeds.js';
 import approvalCodesRecallable from './scenarioSeeds/approval-codes-recallable.json';
 import approveResultDelivered from './scenarioSeeds/approve-result-delivered.json';
@@ -306,6 +307,41 @@ const requests: RequestsScenario[] = [
   },
 ];
 
+interface RequestsSetsScenario {
+  id: RequestsSetsSeedName;
+  label: string;
+  hint: string;
+}
+
+// The sets of commands that callers asked for in ONE request (allow-set-request.md, slice 3): one card per set with a checkbox per entry. A set grants nothing until a policy is signed.
+const requestsSets: RequestsSetsScenario[] = [
+  {
+    id: 'requests-set-waiting',
+    label: 'Requests: a set of commands waits',
+    hint: `One card for "task remote" (5 entries, asked by thinkcentre), every box ticked: the last hint is permanent, flagged as asked by the caller. Untick an entry, pick the lifetime (the caller's hints or one for all), press Allow: one policy is signed. ${SIGN}`,
+  },
+  {
+    id: 'requests-set-partly-renew',
+    label: 'Requests: a set partly to renew',
+    hint: `Unlock: thinkcentre holds "flow remote" with one entry per status. The card says which entries need a look (renew needed, different shell) and leaves them unticked; already allowed, declined and refused ones cannot be ticked. ${SIGN}`,
+  },
+  {
+    id: 'requests-set-resolved',
+    label: 'Requests: resolve two sets',
+    hint: `Two sets on this machine. Allow the first with its last entry unticked (it is marked declined, the card says so), Deny the second with a reason: both leave the page. ${SIGN}`,
+  },
+  {
+    id: 'requests-set-error',
+    label: 'Requests: a set that ended meanwhile',
+    hint: `The set was withdrawn by its caller: Allow signs, then the mark is refused (a warning with Mark again), and Deny shows the sentence of the machine. After the unlock thinkcentre cannot read its sets (a warning line). ${SIGN}`,
+  },
+  {
+    id: 'requests-sets-unreadable',
+    label: 'Requests: the daemon does not know sets',
+    hint: 'The daemon of this machine is older than the page: no set is listed and a warning says to run machine cli update. The rest of the page works.',
+  },
+];
+
 export const SCENARIOS: readonly ScenarioDef[] = [
   ...candidacies.map((s) => ({
     id: s.id,
@@ -357,6 +393,13 @@ export const SCENARIOS: readonly ScenarioDef[] = [
       },
     }),
   },
+  ...requestsSets.map((s) => ({
+    id: s.id,
+    label: s.label,
+    hint: s.hint,
+    pages: ['/requests'],
+    create: () => ({ routes: requestsRoutes(requestsSetsSeed(s.id, Date.now())) }),
+  })),
   ...machines.map((s) => ({
     id: s.id,
     label: s.label,

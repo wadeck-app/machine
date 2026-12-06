@@ -1,0 +1,81 @@
+import { emptySetsState, type SetEntrySeed, type SetSeed } from './machinesRequestsSets.js';
+import { requestsSeed } from './machinesRequestsSeeds.js';
+import type { RequestsState } from './machinesRequestsState.js';
+
+// The scenarios of the sets of commands on the Requests page (allow-set-request.md, slice 3): the `requests-two-peers` state plus sets that callers asked for in ONE request. Made-up
+// data only (the uuids and names of the Machines seeds). BROWSER-SAFE.
+
+const MIDGARD2 = '11111111-1111-4111-8111-111111111111';
+const THINKCENTRE = '22222222-2222-4222-8222-222222222222';
+const MAC_M2 = '33333333-3333-4333-8333-333333333333';
+const DAY = 86400;
+
+export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-sets-unreadable'] as const;
+export type RequestsSetsSeedName = (typeof REQUESTS_SETS_SEED_NAMES)[number];
+
+const JSON_STDIN = { format: 'json' as const, maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] };
+
+const taskEntries: SetEntrySeed[] = [
+  { id: 'task-list', text: 'task list --json', for: '30d', why: 'list the tasks of the day' },
+  { id: 'task-show', text: 'task show <taskId:hexid(8)> --json', for: '30d', why: 'read one task' },
+  { id: 'task-done', text: 'task done <taskId:hexid(8)>', times: 10 },
+  { id: 'queue-push', text: 'queue push remote.probe --stdin', times: 5, stdin: JSON_STDIN, why: 'hand a probe to the queue' },
+  { id: 'flow-status', text: 'flow status', for: 'permanent' },
+];
+
+const taskSet = (id: string, over: Partial<SetSeed> = {}): SetSeed => ({ id, name: 'task remote', tool: 'task 2026.12.1', peerUuid: THINKCENTRE, peerName: 'thinkcentre', why: 'start of the agent session', ttlSeconds: 86_100, entries: taskEntries, ...over });
+
+/** A fresh state: nothing is shared between two scenarios. `startedAtMs` is the moment the scenario is created. */
+export function requestsSetsSeed(name: RequestsSetsSeedName, startedAtMs: number): RequestsState {
+  const state = requestsSeed('requests-two-peers', startedAtMs);
+  const own = state.byMachine[MIDGARD2];
+  const think = state.byMachine[THINKCENTRE];
+  if (own === undefined || think === undefined) throw new Error('the requests-two-peers seed lost its machines');
+  state.setsState = emptySetsState();
+  switch (name) {
+    case 'requests-set-waiting':
+      // One fresh set on this machine: every entry is new, so every box starts ticked; the last hint (permanent) is flagged as asked by the caller.
+      own.sets = [taskSet('5e7a0001')];
+      break;
+    case 'requests-set-partly-renew':
+      // A set on thinkcentre (listed after the unlock): one entry per status, so the card says which ones need a look and why.
+      think.sets = [
+        {
+          id: '5e7a0002',
+          name: 'flow remote',
+          tool: 'flow 2026.12.4',
+          peerUuid: MAC_M2,
+          peerName: 'mac-m2',
+          ttlSeconds: 3 * DAY,
+          declined: [5],
+          entries: [
+            { id: 'flow-status', text: 'flow status', times: 20 },
+            { id: 'flow-list', text: 'flow list --json', for: '7d', status: 'renew', why: 'it was allowed for 7 days and expired' },
+            { id: 'flow-logs', text: 'flow logs --last', for: '1d', status: 'different' },
+            { id: 'flow-history', text: 'flow history', times: 5, status: 'already-allowed' },
+            { id: 'flow-stop', text: 'flow stop <flowId:name>', times: 1 },
+            { id: 'flow-reset', text: 'flow reset --hard', status: 'refused', note: 'this text can never be allowed: a command that destroys state is refused by the grammar of the allow list' },
+          ],
+        },
+      ];
+      break;
+    case 'requests-set-resolved':
+      // Two sets on this machine: Allow the first (untick its last entry: it is marked declined), Deny the second with a reason. Both leave the page.
+      own.sets = [
+        taskSet('5e7a0001', { entries: taskEntries.slice(0, 3) }),
+        { id: '5e7a0003', name: 'queue remote', tool: 'queue 2026.12.2', peerUuid: MAC_M2, peerName: 'mac-m2', ttlSeconds: 7200, entries: [{ id: 'queue-peek', text: 'queue peek', for: '1d' }, { id: 'queue-drop', text: 'queue drop <jobId:hexid(8)>', times: 3 }] },
+      ];
+      break;
+    case 'requests-set-error':
+      // The set ended on its machine meanwhile (withdrawn by its caller): the mark and the Deny are refused with the sentence of that machine, and thinkcentre cannot read its sets.
+      own.sets = [taskSet('5e7a0001', { entries: taskEntries.slice(0, 3) })];
+      think.setsError = 'allow-sets.json is damaged (unexpected token at line 3): delete it on thinkcentre, the callers send their manifests again';
+      state.setsState = emptySetsState('the set "task remote" already ended: withdrawn by its caller. Nothing to resolve (`machine requests midgard2` lists the sets that wait)');
+      break;
+    case 'requests-sets-unreadable':
+      own.sets = [];
+      own.setsError = 'The daemon is older than this page and does not know allow sets: update it with `machine cli update` and restart it. Sets of commands asked for by callers are not shown until then.';
+      break;
+  }
+  return state;
+}

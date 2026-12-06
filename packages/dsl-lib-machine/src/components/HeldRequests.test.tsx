@@ -587,15 +587,19 @@ describe('the progress after Allow (decision 86)', () => {
     expect(screen.getAllByRole('status').every((el) => itemOf('ls').contains(el))).toBe(true);
   }, 120_000);
 
-  it('the expired entries removed from the policy are a neutral info line (nothing to do), not an amber warning, and name the entries', async () => {
+  it('the expired entries removed from the policy are ONE short neutral line, the entries are behind a closed Collapsible', async () => {
     const NOW_S = Math.floor(Date.now() / 1000);
     allowAnswer = { ok: true, target: { uuid: SELF, name: 'thinkcentre' }, version: 1, delivery: 'installed', prunedExpired: 2, prunedEntries: [{ shell: 'sh', text: 'git status', expiresAt: NOW_S - 3 * 86_400 }, { shell: 'sh', text: 'ls', expiresAt: NOW_S - 3600 }] };
     await allowLs();
     await closeDone();
-    const line = await within(itemOf('ls')).findByText(/Also removed 2 expired entries from the policy of thinkcentre/, undefined, { timeout: 20_000 });
-    expect(line).toHaveTextContent('"git status" (expired 3 days ago), "ls" (expired 60 min ago). Nothing to do.');
-    expect(line.closest('[role="status"]')?.className ?? '').not.toMatch(/warning/);
-    expect(line.closest('[role="status"]')?.className ?? '').not.toMatch(/danger/);
+    const line = await within(itemOf('ls')).findByText('Also removed 2 expired entries from the policy.', undefined, { timeout: 20_000 });
+    expect(line.closest('[role="status"]')?.className ?? '').not.toMatch(/warning|danger/);
+    expect(itemOf('ls')).not.toHaveTextContent('Nothing to do');
+    const toggle = within(itemOf('ls')).getByRole('button', { name: /Show the 2 removed entries/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    expect(within(itemOf('ls')).getByText('"git status" (expired 3 days ago)')).toBeVisible();
+    expect(within(itemOf('ls')).getByText('"ls" (expired 60 min ago)')).toBeVisible();
   }, 120_000);
 
   it('a real warning (notice recipients) stays amber and is a separate line from the info line', async () => {

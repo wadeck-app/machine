@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
-import { ButtonAction, Card, HorizontalStack, IconButton, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Card, Collapsible, HorizontalStack, IconButton, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { summaryOf, type ProgressRecord } from '../lib/allowProgress.js';
 import { AllowCardHeader } from './AllowCardVariants.js';
@@ -18,10 +18,14 @@ export interface RequestProgressCardProps {
   now: number;
   /** Allow is offered for this request: a failed signature or delivery offers Allow again. */
   canRetry: boolean;
+  /** Names the card for a screen reader; default: the held request of the command. */
+  label?: string;
   /** One line the owner wants next to the progress (the notice recipients were not sent ...). */
   warning?: string;
   /** A neutral line that needs no action (the expired entries an Allow removed from the policy): shown as information, never as a warning. */
   info?: string;
+  /** The detail of the info line, behind a closed disclosure (the removed entries): its title and one text per line. */
+  infoMore?: { title: string; lines: readonly string[] };
   onRetry: () => void;
   onDismiss: () => void;
 }
@@ -32,7 +36,7 @@ export interface RequestProgressCardProps {
  * a failure stays open until it is dismissed and offers Allow again when nothing was installed. A success is slim AT ONCE: no bar, no chips, and the
  * duration and the buttons only on hover or focus (or with Details open); the vertical steps and the long explanation are behind Details.
  */
-export function RequestProgressCard({ row, record, now, canRetry, warning, info, onRetry, onDismiss }: RequestProgressCardProps) {
+export function RequestProgressCard({ row, record, now, canRetry, label, warning, info, infoMore, onRetry, onDismiss }: RequestProgressCardProps) {
   const summary = summaryOf(record, now);
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -62,7 +66,7 @@ export function RequestProgressCard({ row, record, now, canRetry, warning, info,
   );
 
   return (
-    <li aria-label={`Held request ${row.command}`}>
+    <li aria-label={label ?? `Held request ${row.command}`}>
       {/* `group`: the duration and the buttons of a succeeded card appear when the pointer or the focus is anywhere in the card. */}
       <div className="group">
         <Card padding="sm">
@@ -73,7 +77,18 @@ export function RequestProgressCard({ row, record, now, canRetry, warning, info,
             {!collapsed && <AuditNoteLine note={summary.auditNote} />}
             {!collapsed && delivery !== undefined && <Notice variant="warning" label={delivery.cause === undefined ? delivery.text : `${delivery.text} ${delivery.cause}`} />}
             {warning !== undefined && <Notice variant="warning" label={warning} />}
-            {info !== undefined && <Notice variant="info" label={info} maxLines={4} />}
+            {info !== undefined && <Notice variant="info" label={info} />}
+            {info !== undefined && infoMore !== undefined && (
+              <Collapsible title={infoMore.title}>
+                <ul className="m-0 list-none p-0">
+                  {infoMore.lines.map((line, i) => (
+                    <li key={i} className="text-xs text-muted-foreground">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              </Collapsible>
+            )}
             <div id={panelId}>{open && <AllowProgressDetails record={record} />}</div>
           </VerticalStack>
         </Card>

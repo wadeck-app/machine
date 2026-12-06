@@ -1,5 +1,6 @@
-import { approvalSealContext, canonicalize, decodeBase64urlStrict, isUuid, openSealed, pairSecretContext, sealTo, verifyRegistration, type Json, type RegistrationBody, type SealContextParts, type SignedRegistration } from '@wadeck-app/machine-core';
+import { approvalSealContext, canonicalize, checkAdminKeyCopy, decodeBase64urlStrict, isUuid, openSealed, pairSecretContext, sealTo, verifyRegistration, type AdminKeyEnvelope, type Json, type RegistrationBody, type SealContextParts, type SignedRegistration } from '@wadeck-app/machine-core';
 import { assertPinCompatible, parseAdminPinDocument, pinAdminDocument, type AdminPin } from './admin.js';
+import { storeAdminKeyCopy, type CopyOutcome } from './adminKeyCopy.js';
 import { readNameSerial, setMachineName } from './identity.js';
 import { importPeer,type MachineInfo, type PeerBundle } from './network.js';
 
@@ -26,6 +27,8 @@ export interface Approval {
   peers: SealedBundle[];
   /** The `random` of the candidacy this approval answers. UNSIGNED (the relay can set it): it only catches an old or mixed-up approval, the final code stays the security check. It is also part of the seal context. */
   random: string;
+  /** OPTIONAL: the encrypted admin key file of the admin machine, verbatim (never re-encrypted, the passphrase never travels). Sealed with the whole approval. An older reader refuses an approval that carries it, naming the field. */
+  adminKeyFile?: AdminKeyEnvelope;
 }
 
 export interface CheckedApproval {
@@ -34,6 +37,8 @@ export interface CheckedApproval {
   admin: AdminPin;
   selfBody: RegistrationBody;
   peerBodies: RegistrationBody[];
+  /** The encrypted admin key the approver sent (checked against the admin key of the approval); absent when it sent none. Not stored until the final code is confirmed. */
+  adminKeyFile?: AdminKeyEnvelope;
 }
 
 // The seal contexts live in machine-core (shared with the daemon and tested against machine-webcrypto); re-exported here, unchanged.
@@ -63,7 +68,7 @@ export function sealApproval(approval: Approval | Record<string, unknown>, candi
 }
 
 const OUTER_KEYS = ['v', 'random', 'sealed'];
-const KEYS = ['v', 'self', 'admin', 'adminUuid', 'peers', 'random'];
+const KEYS = ['v', 'self', 'admin', 'adminUuid', 'peers', 'random', 'adminKeyFile'];
 const asObject = (value: unknown): Record<string, unknown> | undefined => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined);
 
 function bundleShape(value: unknown, where: string): SealedBundle {
@@ -147,6 +152,15 @@ export function checkApproval(raw: unknown, self: MachineInfo, now: number, cand
   }
   if (o.v !== 1) throw new Error(`the approval has version ${String(o.v)}, this build reads version 1: update machine or ask the admin to update`);
   const admin = parseAdminPinDocument(o.admin, 'the approval carries no valid admin key document (expected { v, adminPublicKey, adminKeyId } as in admin.json)');
+  // Optional (admin-key-distribution.md WP2): the encrypted admin key file of the approver. Checked against the admin key of THIS approval before anything is trusted; stored only after the final code.
+  let adminKeyFile: AdminKeyEnvelope | undefined;
+  if ('adminKeyFile' in o) {
+    try {
+      adminKeyFile = checkAdminKeyCopy(o.adminKeyFile, admin.adminPublicKey);
+    } catch (e) {
+      throw new Error(`the approval carries an unusable encrypted admin key (${(e as Error).message})`);
+    }
+  }
   const selfBundle = bundleShape(o.self, 'the approval "self" entry');
   if (!Array.isArray(o.peers)) throw new Error('the approval has no "peers" list (an empty list is allowed)');
   const sealedPeers = o.peers.map((p, i) => bundleShape(p, `the approval peer #${i + 1}`));
@@ -174,7 +188,7 @@ export function checkApproval(raw: unknown, self: MachineInfo, now: number, cand
   const parts = (slot: string): SealContextParts => ({ adminUuid, candidateUuid: self.uuid, random: o.random as string, slot });
   const openedSelf = openBundle(selfBundle, 'the approval "self" entry', identityPrivateKey, parts('self'));
   const peers = sealedPeers.map((p, i) => openBundle(p, `the approval peer #${i + 1}`, identityPrivateKey, parts(`peer:${(peerBodies[i] as RegistrationBody).uuid}`)));
-  return { approval: { v: 1, self: openedSelf, admin: o.admin as Approval['admin'], adminUuid, peers, random: o.random }, admin, selfBody: body, peerBodies };
+  return { approval: { v: 1, self: openedSelf, admin: o.admin as Approval['admin'], adminUuid, peers, random: o.random }, admin, selfBody: body, peerBodies, ...(adminKeyFile !== undefined ? { adminKeyFile } : {}) };
 }
 
 /** The pin conflicts with another admin key already pinned here: checked before the human is asked anything. */
@@ -182,11 +196,16 @@ export function isAlreadyPinned(configDir: string, checked: CheckedApproval): bo
   return assertPinCompatible(configDir, checked.admin).alreadyPinned;
 }
 
-/** Pin the admin key, then import every peer through the existing validator. The caller confirmed the final code. */
-export function applyApproval(configDir: string, checked: CheckedApproval, now: number): void {
-  pinAdminDocument(configDir, checked.approval.admin, 'the approval carries an invalid admin key document');
+/**
+ * Pin the admin key, then import every peer through the existing validator. The caller confirmed the final code. Then, only when this machine has no file,
+ * the encrypted admin key the approval carried is stored (admin-key-distribution.md WP2): it widens no right, the passphrase is still needed to use it.
+ * Returns what happened to the copy; the caller says it (never silent), including when the approval carried none.
+ */
+export function applyApproval(configDir: string, checked: CheckedApproval, now: number): CopyOutcome {
+  const pin = pinAdminDocument(configDir, checked.approval.admin, 'the approval carries an invalid admin key document');
   for (const peer of checked.approval.peers) importPeer(configDir, peer, { now });
   // The registration of THIS machine (verified in checkApproval) is the one in force: record its serial, so that `machine status` can tell a revocation of an
   // older registration of this machine from one that still applies (a higher serial than the revocation entry supersedes it). Never lowers the serial held.
   if (checked.selfBody.serial > readNameSerial(configDir)) setMachineName(configDir, checked.selfBody.name, checked.selfBody.serial);
+  return storeAdminKeyCopy(configDir, checked.adminKeyFile, pin);
 }

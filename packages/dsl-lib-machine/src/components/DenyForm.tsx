@@ -42,13 +42,17 @@ export interface DenyFormProps {
   /** The machine that holds it when it is not this one (uuid): the daemon of this machine tells it over the authenticated channel (decision 85). */
   machine?: string;
   api: AllowApi;
+  /** What a Deny sends, for a surface that is not a held request (the Deny of a set of commands): the PIN is asked first, then this runs with the trimmed reason. Default: POST /deny. */
+  send?: (reason: string | undefined) => Promise<unknown>;
+  /** The label of the field when it is not a held request's caller (default: the caller). */
+  who?: string;
   onCancel: () => void;
   /** The reason the caller was given (trimmed), undefined when none was typed. */
   onDenied: (reason: string | undefined) => void;
 }
 
 /** The inline Deny form of a held request: an optional reason for the caller. A restricting action: no signature and no passphrase, but the route is sensitive, so the app-core PIN is asked first (as for Allow). */
-export function DenyForm({ id, machine, api, onCancel, onDenied }: DenyFormProps) {
+export function DenyForm({ id, machine, api, send, who = 'the caller', onCancel, onDenied }: DenyFormProps) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +68,7 @@ export function DenyForm({ id, machine, api, onCancel, onDenied }: DenyFormProps
     setError(null);
     const trimmed = reason.trim();
     // The PIN first, like the Allow dialog (loadContext): a cancelled dialog stops here and nothing is posted.
-    api.elevate().then(() => api.post('/deny', { id, ...(machine !== undefined ? { machine } : {}), ...(trimmed === '' ? {} : { reason: trimmed }) })).then(
+    api.elevate().then(() => (send !== undefined ? send(trimmed === '' ? undefined : trimmed) : api.post('/deny', { id, ...(machine !== undefined ? { machine } : {}), ...(trimmed === '' ? {} : { reason: trimmed }) }))).then(
       () => onDenied(trimmed === '' ? undefined : trimmed),
       (err: unknown) => {
         setBusy(false);
@@ -75,7 +79,7 @@ export function DenyForm({ id, machine, api, onCancel, onDenied }: DenyFormProps
 
   return (
     <form className="flex flex-col gap-2" onSubmit={submit}>
-      <FieldText label="Reason for the caller (optional)" description={`Shown to the agent and kept in the audit log: printable ASCII, at most ${REASON_MAX} characters, nothing secret.`} name="machine-deny-reason" autoComplete="off" maxLength={REASON_MAX} value={reason} disabled={busy} onChange={setReason} />
+      <FieldText label={`Reason for ${who} (optional)`} description={`Shown to the agent and kept in the audit log: printable ASCII, at most ${REASON_MAX} characters, nothing secret.`} name="machine-deny-reason" autoComplete="off" maxLength={REASON_MAX} value={reason} disabled={busy} onChange={setReason} />
       {error !== null && <Notice variant="danger" label={error} />}
       <div className="flex gap-2">
         <ButtonAction type="submit" label="Confirm deny" variant="danger" size="sm" disabled={busy} />

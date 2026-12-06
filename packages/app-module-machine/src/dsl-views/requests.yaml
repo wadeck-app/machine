@@ -53,6 +53,9 @@ sections:
     notices: $sources.requests.notices
     noticesError: $sources.requests.noticesError
     expired: $sources.requests.expired
+    # The sets of commands that callers asked this machine for in ONE request (allow-set-request.md): one card each, a checkbox per entry, one Allow signs one policy in the browser.
+    sets: $sources.requests.sets
+    setsError: $sources.requests.setsError
     emptyMessage: $sources.requests.emptyMessage
     # The audit log of THIS machine: the component shows it for "All machines" and "this machine" only, never under a peer filter.
     history: $sources.requests.history

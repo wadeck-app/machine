@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildDocument, DOCUMENT_DOMAIN, documentId, generateSigningKeyPair, keyId, nextPolicyBody, signDocument, signNoticeRecipients, signPolicy, verifyInboxDocument, type PolicyBody, type SignedPolicy, type SignedDocument } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { unlockAdminKey } from './admin.js';
+import { adminKeyFile, unlockAdminKey } from './admin.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
 import { adminKeyText, allowContext, submitPolicy } from './policyWeb.js';
@@ -164,6 +164,8 @@ describe('allowContext: what the page needs before it asks the passphrase', () =
 
   it('a machine without the admin key says so and points to the admin machine', async () => {
     await twoMachines();
+    // Enrolled through an approver that holds the key file, b received an encrypted copy (admin-key-distribution.md WP2): remove it to be a machine without one.
+    rmSync(adminKeyFile(b));
     const context = allowContext(b, { machine: readMachine(b).uuid }, now());
     expect(context).toMatchObject({ ok: false, reason: 'no-admin-key' });
     expect((context as { message: string }).message).toMatch(/holds the admin key/);

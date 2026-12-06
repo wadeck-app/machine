@@ -3,9 +3,11 @@ import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
 import { ButtonAction, Collapsible, DataTable, FieldSelect, Notice, Text, type TableColumn } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
+import type { AllowSet } from '../lib/allowSetFlow.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
 import { elevateForRemote, type RemoteOutcome } from '../lib/remoteRequestsFlow.js';
 import { PULL_EVERY_MS, useRemoteRequests } from './useRemoteRequests.js';
+import { AllowSets, type AllowSetItem } from './AllowSets.js';
 import { AllowStyleSwitch } from './AllowStyleSwitch.js';
 import { AllowRequestsTable, type PendingRequestRow } from './AllowRequestsTable.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
@@ -54,6 +56,10 @@ export interface RequestsOverviewProps {
   noticesError?: string;
   /** Held requests of other machines whose deadline passed with no end notice (`$sources.requests.expired`): shown as Expired with Dismiss, never as live cards (decision 100). */
   expired?: NoticeData[];
+  /** The sets of commands that callers asked THIS machine for in one request (`$sources.requests.sets`): one card each, with a checkbox per entry. A set grants nothing until a policy is signed. */
+  sets?: AllowSet[];
+  /** Why the sets may be missing (`$sources.requests.setsError`); shown as a warning when not empty. */
+  setsError?: string;
   emptyMessage?: string;
   /** The audit log of THIS machine (`$sources.requests.history`). Shown only for "All machines" and "this machine": the log of another machine is not here, so a peer filter hides it. Absent: no section. */
   history?: HistoryRow[];
@@ -79,6 +85,7 @@ const HISTORY_COLUMNS: Array<TableColumn<HistoryTableRow>> = [
 const NO_HELD: HeldRequestRow[] = [];
 const NO_PENDING: PendingRequestRow[] = [];
 const NO_NOTICES: NoticeData[] = [];
+const NO_SETS: AllowSet[] = [];
 const NO_MACHINES: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string }> = [];
 
 /** One line per cause for the peers that did not answer: whose requests are missing, then the cause and the fix as the daemon words them (its own "cannot reach <name>: " prefix is dropped: the line already says whose requests). */
@@ -114,7 +121,7 @@ const clock = (ms: number): string => new Date(ms).toTimeString().slice(0, 8);
  * @registryCategory composite
  * @registryTags requests allow hold policy admin machines
  */
-export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD, pending = NO_PENDING, allow, remote, notices = NO_NOTICES, noticesError = '', expired = NO_NOTICES, emptyMessage = 'No request is waiting for approval', history, sourceErrors, onRefresh }: RequestsOverviewProps) {
+export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD, pending = NO_PENDING, allow, remote, notices = NO_NOTICES, noticesError = '', expired = NO_NOTICES, sets = NO_SETS, setsError = '', emptyMessage = 'No request is waiting for approval', history, sourceErrors, onRefresh }: RequestsOverviewProps) {
   const allowStyle = useAllowStyle();
   const saferMode = useSaferMode();
   // Clear history is a view filter kept in this browser (per machine): the audit log, the Activity page and `machine log` are untouched.
@@ -160,6 +167,20 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const expiredRows = useMemo(() => mergeExpired({ expired, filter }), [expired, filter]);
   const rows = useMemo(() => [...ownRows, ...remoteRows, ...noticeHeld].sort((a, b) => a.secondsLeft - b.secondsLeft), [ownRows, remoteRows, noticeHeld]);
 
+  // The sets of commands (allow-set-request.md): this machine's own come with the page, the others from the pull. Statuses and the starting selection are computed on the admin machine.
+  const setsFetchedAt = useMemo(() => Date.now(), [sets]);
+  const setItems = useMemo<AllowSetItem[]>(() => {
+    const own: AllowSetItem[] = showSelf ? sets.map((set) => ({ set, machineRef: 'self', canAllow: allow?.available === true, allowNote: allow?.note ?? '', fetchedAtMs: setsFetchedAt })) : [];
+    const others = (loaded?.outcomes ?? []).flatMap((o) =>
+      o.ok && (filter === ALL || filter === o.peer.uuid) ? (o.page.sets ?? NO_SETS).map((set): AllowSetItem => ({ set, machineRef: o.peer.uuid, canAllow: o.page.allow.available, allowNote: o.page.allow.note, fetchedAtMs: loaded?.at ?? Date.now() })) : [],
+    );
+    return [...own, ...others];
+  }, [sets, showSelf, allow?.available, allow?.note, setsFetchedAt, loaded, filter]);
+  const setErrors = useMemo(
+    () => [...(showSelf && setsError !== '' ? [setsError] : []), ...(loaded?.outcomes ?? []).flatMap((o) => (o.ok && (filter === ALL || filter === o.peer.uuid) && (o.page.setsError ?? '') !== '' ? [o.page.setsError as string] : []))],
+    [setsError, showSelf, loaded, filter],
+  );
+
   // The figure next to "Requests" in the side menu: what waits for the admin's answer (held and refused) on EVERY machine this page lists, whatever the machine filter. The shell reads
   // the local route only, so the pulled lists of the other machines reach the menu through this page. The lists a pull got stay listed when the key locks (the page says when they were
   // loaded), and the figure keeps matching what is listed. When the page goes away the indicator is cleared and the shell shows the count of the local route again.
@@ -167,7 +188,8 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const waitingCount =
     held.length +
     pending.length +
-    (loaded?.outcomes ?? []).reduce((n, o) => (o.ok ? n + o.page.waiting.length + o.page.pending.length : n), 0) +
+    sets.length +
+    (loaded?.outcomes ?? []).reduce((n, o) => (o.ok ? n + o.page.waiting.length + o.page.pending.length + (o.page.sets ?? NO_SETS).length : n), 0) +
     allNotices.held.length +
     allNotices.refused.reduce((n, s) => n + s.rows.length, 0);
   // A failed read of this machine's requests sets nothing (never an invented 0): the shell keeps its own count.
@@ -278,7 +300,8 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       ))}
 
       <HeldRequests rows={rows} allow={allow} reachability={reachability} allowStyle={allowStyle.style} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
-      {rows.length === 0 && <Notice variant="default" label={`No held request${filter === ALL ? '' : ' for this machine'}.`} />}
+      {rows.length === 0 && setItems.length === 0 && <Notice variant="default" label={`No held request${filter === ALL ? '' : ' for this machine'}.`} />}
+      <AllowSets items={setItems} errors={setErrors} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
       <ExpiredNotices rows={expiredRows} {...(onRefresh !== undefined ? { onRefresh } : {})} />
 
       {showSelf && (
