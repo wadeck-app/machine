@@ -266,7 +266,12 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
                 <VerticalStack gap="gap-1.5">
                   <div data-testid="held-header" className="flex flex-wrap items-baseline justify-between gap-x-2">
                     <span className="flex flex-wrap items-baseline gap-x-2">
-                      {inline && rowCanAllow && left > 0 && <Checkbox aria-label={`Select ${r.command}`} checked={ticked.has(r.id)} onChange={(e) => tick(r.id, e.target.checked)} />}
+                      {inline && rowCanAllow && left > 0 && (
+                        // The icon Checkbox (dsl-ui 458) is a 20 px box with no text baseline: centred on the line of the text next to it, not aligned on a baseline.
+                        <span className="inline-flex self-center">
+                          <Checkbox aria-label={`Select ${r.command}`} checked={ticked.has(r.id)} onChange={(e) => tick(r.id, e.target.checked)} />
+                        </span>
+                      )}
                       <span className="text-sm text-muted">
                         From <MachineName name={r.peerText} />
                         {/* Who asks whom: the machine that holds the request is the target, this machine for its own rows. */}

@@ -12,7 +12,7 @@ describe('AllowStyleSwitch', () => {
     expect(screen.getByRole('radio', { name: 'Dialog' })).not.toBeChecked();
   });
 
-  // dsl-ui 2026.12.6-457 draws each radio as a lucide icon (Circle / CircleDot, aria-hidden, h-4 w-4): an SVG has a size and a viewBox, so it is centred at any
+  // dsl-ui 2026.12.6-457 draws each radio as a lucide icon (Circle / CircleDot, aria-hidden, h-5 w-5 since 458): an SVG has a size and a viewBox, so it is centred at any
   // browser zoom (the former ring + dot span was not). jsdom has no layout: the structure is asserted here, the look is measured in the real browser.
   it('each radio renders an icon: the checked one the CircleDot, the other one the Circle, both hidden from assistive technology', () => {
     render(<AllowStyleSwitch value="inline" onChange={() => undefined} />);
@@ -25,7 +25,7 @@ describe('AllowStyleSwitch', () => {
     expect(otherIcon!.getAttribute('class')).not.toMatch(/lucide-circle-dot/);
     expect(checkedIcon).toHaveAttribute('aria-hidden', 'true');
     expect(otherIcon).toHaveAttribute('aria-hidden', 'true');
-    expect(checkedIcon!.getAttribute('class')).toMatch(/h-4 w-4/);
+    expect(checkedIcon!.getAttribute('class')).toMatch(/h-5 w-5/);
     // No wrapper workaround any more: the standard group is used as is.
     expect(screen.getByRole('radiogroup', { name: 'Allow style' }).closest('[class*="[&_[role=radio]"]')).toBeNull();
   });
