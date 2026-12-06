@@ -176,7 +176,8 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
     expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked ~5 min');
     const tip = 'The admin key stays in this page only; it locks when the time runs out, on Lock, or on reload';
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveAttribute('title', tip);
+    expect(screen.getByTestId('unlocked-key-chip').getAttribute('title')).toMatch(/^Locks in 5 min 0 s \(at \d{1,2}:\d{2}:\d{2}[^)]*\)\. /);
+    expect(screen.getByTestId('unlocked-key-chip').getAttribute('title')).toContain(tip);
     advance(5 * MIN);
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
     const announced = screen.getByRole('status');

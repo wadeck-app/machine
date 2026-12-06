@@ -4,17 +4,19 @@ import { formatKeyTime, isWarning, KEY_TIME_CHARS, msUntilNextChange, spokenCoun
 const S = 1000;
 const MIN = 60 * S;
 
-// The time of the admin key chip (chosen: whole-minute family "~N min", in steps of 5 minutes). The label never says MORE than the truth: it rounds DOWN.
-describe('formatKeyTime: steps of 5 min, rounded DOWN, never more than the time left', () => {
-  it('an hour and just under', () => {
+// The time of the admin key chip: "~N min", N a multiple of 5, ROUNDED TO THE NEAREST (an hour just chosen reads "~60 min", not "~55 min"). The exact time is in the tooltip.
+describe('formatKeyTime: steps of 5 min, rounded to the nearest', () => {
+  it('an hour just chosen (and a few minutes later) still reads ~60 min', () => {
     expect(formatKeyTime(60 * MIN)).toBe('~60 min');
-    expect(formatKeyTime(60 * MIN - 1)).toBe('~55 min');
-    expect(formatKeyTime(59 * MIN + 59 * S)).toBe('~55 min');
+    expect(formatKeyTime(60 * MIN - 1)).toBe('~60 min');
+    expect(formatKeyTime(59 * MIN + 59 * S)).toBe('~60 min');
+    expect(formatKeyTime(57 * MIN + 30 * S)).toBe('~60 min');
+    expect(formatKeyTime(57 * MIN + 29 * S)).toBe('~55 min');
   });
-  it('10:00 and 9:59, 5:00 and 4:59', () => {
+  it('10:00 and below, 5:00 and 4:59', () => {
     expect(formatKeyTime(10 * MIN)).toBe('~10 min');
-    expect(formatKeyTime(10 * MIN - 1)).toBe('~5 min');
-    expect(formatKeyTime(9 * MIN + 59 * S)).toBe('~5 min');
+    expect(formatKeyTime(7 * MIN + 30 * S)).toBe('~10 min');
+    expect(formatKeyTime(7 * MIN + 29 * S)).toBe('~5 min');
     expect(formatKeyTime(5 * MIN)).toBe('~5 min');
     expect(formatKeyTime(5 * MIN - 1)).toBe('< 5 min');
     expect(formatKeyTime(4 * MIN + 59 * S)).toBe('< 5 min');
@@ -28,12 +30,10 @@ describe('formatKeyTime: steps of 5 min, rounded DOWN, never more than the time 
     expect(formatKeyTime(-1)).toBe('< 1 min');
     expect(formatKeyTime(-5 * MIN)).toBe('< 1 min');
   });
-  it('never exceeds the time left', () => {
-    for (let ms = 1; ms <= 61 * MIN; ms += 7_919) {
-      const m = /^~(\d+) min$/.exec(formatKeyTime(ms));
-      if (m) {
-        expect(Number(m[1]) * MIN).toBeLessThanOrEqual(ms);
-      }
+  it('is never more than 2.5 min away from the time left', () => {
+    for (let ms = 5 * MIN; ms <= 61 * MIN; ms += 7_919) {
+      const m = /^~(\d+) min$/.exec(formatKeyTime(ms))!;
+      expect(Math.abs(Number(m[1]) * MIN - ms)).toBeLessThanOrEqual(2.5 * MIN);
     }
   });
 });
@@ -48,16 +48,16 @@ describe('isWarning: strictly under 60 s', () => {
 });
 
 describe('msUntilNextChange: the chip is drawn again at a step boundary only, never per second', () => {
-  it('between 5 min and an hour: when the time left goes under the next multiple of 5 min', () => {
-    // 12:30 left shows ~10 min until it is under 10:00 (2:30 later, the text changes on the next millisecond).
-    expect(msUntilNextChange(12 * MIN + 30 * S)).toBe(2 * MIN + 30 * S + 1);
-    // Exactly 10:00 left still shows ~10 min: the change is one millisecond after the 10:00 mark.
-    expect(msUntilNextChange(10 * MIN)).toBe(1);
-    expect(msUntilNextChange(60 * MIN)).toBe(1);
+  it('between 5 min and an hour: when the time left goes under the middle of the step', () => {
+    // 11:00 left shows ~10 min until it is under 7:30 (3:30 later, plus one millisecond); 12:30 shows ~15 and changes at once.
+    expect(msUntilNextChange(11 * MIN)).toBe(3 * MIN + 30 * S + 1);
+    expect(msUntilNextChange(12 * MIN + 30 * S)).toBe(1);
+    expect(msUntilNextChange(60 * MIN)).toBe(2 * MIN + 30 * S + 1);
     expect(msUntilNextChange(5 * MIN)).toBe(1);
+    expect(msUntilNextChange(7 * MIN + 29 * S)).toBe(2 * MIN + 29 * S + 1);
   });
   it('the text is the new one at the scheduled moment, and the old one just before', () => {
-    for (const left of [60 * MIN, 47 * MIN + 13 * S, 12 * MIN + 30 * S, 10 * MIN, 5 * MIN + 1, 5 * MIN]) {
+    for (const left of [60 * MIN, 47 * MIN + 13 * S, 12 * MIN + 30 * S, 10 * MIN, 7 * MIN + 30 * S, 5 * MIN + 1, 5 * MIN]) {
       const d = msUntilNextChange(left)!;
       expect(formatKeyTime(left - d)).not.toBe(formatKeyTime(left));
       expect(formatKeyTime(left - d + 1)).toBe(formatKeyTime(left));
@@ -79,7 +79,7 @@ describe('msUntilNextChange: the chip is drawn again at a step boundary only, ne
     expect(msUntilNextChange(-1)).toBeNull();
   });
   it('is never within the same second as the previous update in the middle of a step', () => {
-    expect(msUntilNextChange(12 * MIN + 30 * S)).toBeGreaterThan(S);
+    expect(msUntilNextChange(11 * MIN)).toBeGreaterThan(S);
   });
 });
 

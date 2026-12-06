@@ -3,7 +3,7 @@ import { ButtonAction, HeaderActions, HorizontalStack, Notice } from '@wadeck-ap
 import { adminKeyHolder, formatCountdown, type KeepChoice } from '../lib/adminKeyHolder.js';
 import { KeyChipMenu } from './KeyChipMenu.js';
 import { KeyChipTrigger } from './KeyChipTriggers.js';
-import { msUntilNextChange } from '../lib/keyChipTime.js';
+import { msUntilNextChange, spokenCountdown } from '../lib/keyChipTime.js';
 // The indicator exists once per page: while a pill is mounted, a bar (the dialogs and inline prompts) only says that no passphrase is needed.
 // The chips mounted in the page, in mount order: only the first one is drawn (a page that writes two shows one).
 const pills: symbol[] = [];
@@ -115,6 +115,12 @@ function useKeyClock(expiresAt: number, active: boolean): { now: number; read: (
   return { now: Date.now(), read };
 }
 
+// The tooltip of the chip: the EXACT time left (read again when the pointer enters, see useKeyClock), the clock time of the lock, then what the key is.
+export function chipTip(expiresAt: number, now: number): string {
+  const at = new Date(expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return `Locks in ${spokenCountdown(expiresAt - now)} (at ${at}). ${PILL_TIP}`;
+}
+
 function KeyChip({ expiresAt, keep, drawn }: { expiresAt: number; keep: KeepChoice; drawn: boolean }) {
   const { now, read } = useKeyClock(expiresAt, drawn);
   if (!drawn) {
@@ -123,7 +129,7 @@ function KeyChip({ expiresAt, keep, drawn }: { expiresAt: number; keep: KeepChoi
   return (
     <HeaderActions>
       {/* Pushed to the end of the row of the shell, never squeezed by a long page subtitle. */}
-      <div data-testid="unlocked-key-chip" title={PILL_TIP} className="ml-auto shrink-0">
+      <div data-testid="unlocked-key-chip" title={chipTip(expiresAt, now)} className="ml-auto shrink-0">
         <KeyChipMenu keep={keep} expiresAt={expiresAt} trigger={<KeyChipTrigger expiresAt={expiresAt} now={now} onRead={read} />} />
       </div>
     </HeaderActions>

@@ -285,10 +285,10 @@ describe('the time of the chip: same font as the label, shared baseline, fixed w
     unlock();
     expect(timeBox()).toHaveTextContent('~60 min');
     const first = timeBox().style.minWidth;
-    advance(51 * MIN);
+    advance(53 * MIN);
     expect(timeBox()).toHaveTextContent('~5 min');
     expect(timeBox().style.minWidth).toBe(first);
-    advance(8 * MIN + 30_000);
+    advance(6 * MIN + 30_000);
     expect(timeBox()).toHaveTextContent('< 1 min');
     expect(timeBox().style.minWidth).toBe(first);
   });
@@ -318,6 +318,26 @@ describe('the time of the chip: the accessible name holds the exact time when it
     expect(nameOf()).toBe('Admin key menu, locks in 4 min 2 s');
   });
 
+  it('the tooltip holds the real countdown, read again when the pointer enters', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    unlock();
+    const tip = () => screen.getByTestId('unlocked-key-chip').getAttribute('title') ?? '';
+    expect(tip()).toMatch(/^Locks in 5 min 0 s \(at /);
+    advance(7_000);
+    act(() => void fireEvent.pointerEnter(trigger().parentElement!));
+    expect(tip()).toMatch(/^Locks in 4 min 53 s \(at /);
+  });
+
+  it('an hour just chosen reads ~60 min (never ~55 min), and the tooltip says 59 min 59 s at most', () => {
+    render(<Shell><AdminKeyChip /></Shell>);
+    adminKeyHolder.setKeep('60');
+    unlock();
+    advance(1_000);
+    expect(timeBox()).toHaveTextContent('~60 min');
+    act(() => void fireEvent.pointerEnter(trigger().parentElement!));
+    expect(screen.getByTestId('unlocked-key-chip').getAttribute('title')).toMatch(/^Locks in 59 min 59 s/);
+  });
+
   it('under a minute the name says seconds only', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
@@ -339,30 +359,31 @@ describe('the time of the chip: drawn again at the step boundaries only (fake ti
     return count;
   };
 
-  it('a key of 15 minutes: ~15 min, then ~10 min at 14:59.999, ~5 min at 9:59.999, < 5 min at 4:59.999', () => {
+  it('a key of 15 minutes: ~15 min until 12:30, ~10 min until 7:30, ~5 min until 5:00, then < 5 min (nearest step)', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     adminKeyHolder.setKeep('15');
     unlock();
+    expect(timeBox()).toHaveTextContent('~15 min');
+    advance(2.5 * MIN);
+    // 12:30.000 left: still the nearest step is 15.
     expect(timeBox()).toHaveTextContent('~15 min');
     advance(1);
     expect(timeBox()).toHaveTextContent('~10 min');
     advance(5 * MIN - 2);
     expect(timeBox()).toHaveTextContent('~10 min');
-    advance(1);
-    expect(timeBox()).toHaveTextContent('~10 min');
-    advance(1);
+    advance(2);
     expect(timeBox()).toHaveTextContent('~5 min');
-    advance(5 * MIN);
+    advance(2.5 * MIN);
     expect(timeBox()).toHaveTextContent('< 5 min');
   });
 
-  it('nothing is drawn between two boundaries (no per-second redraw): 4 min 58 s of quiet inside a step of an hour-long key', () => {
+  it('nothing is drawn between two boundaries (no per-second redraw): 2 min 28 s of quiet inside a step of an hour-long key', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     adminKeyHolder.setKeep('60');
     unlock();
-    // The first redraw is 1 ms after the unlock; the next boundary is 5 min later.
+    // The first change is 2 min 30 s after the unlock (under 57:30 left).
     advance(500);
-    expect(mutationsDuring(4 * MIN + 58_000)).toBe(0);
+    expect(mutationsDuring(2 * MIN + 28_000)).toBe(0);
   });
 
   it('redraws once at each of the 11 boundaries over the hour, and nothing in the last minute', () => {
@@ -402,8 +423,8 @@ describe('the menu items give feedback on hover and keyboard focus', () => {
     const items = within(screen.getByRole('menu')).getAllByRole('menuitem').filter((i) => !(i as HTMLButtonElement).disabled);
     expect(items).toHaveLength(7);
     for (const i of items.slice(0, -1)) {
-      expect(i.className).toContain('hover:bg-surface-subtle');
-      expect(i.className).toContain('focus:bg-surface-subtle');
+      expect(i.className).toContain('hover:bg-muted-bg');
+      expect(i.className).toContain('focus:bg-muted-bg');
     }
     expect(items[items.length - 1]!.className).toContain('hover:bg-danger/10');
     expect(items[items.length - 1]!.className).toContain('focus:bg-danger/10');
