@@ -17,7 +17,6 @@ import { HeldDetails } from './HeldDetails.js';
 import { HeldStatusRow } from './HeldStatusRow.js';
 import { MachineName } from './MachineName.js';
 import { RequestProgressCard } from './RequestProgressCard.js';
-import { useAllowCardVariant } from './useAllowCardVariant.js';
 import { useAllowProgress } from './useAllowProgress.js';
 import { MONO_STYLE, HELD_COMMAND } from '../lib/styleTokens.js';
 
@@ -130,7 +129,6 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
   const api = useRef<AllowApi | null>(null);
   api.current ??= shellAllowApi();
   const progress = useAllowProgress<HeldRequestRow>(api.current);
-  const cardVariant = useAllowCardVariant();
 
   // The seconds left of every row are those of the moment the rows arrived: a new list (a refresh) starts the count again.
   const fetchedAt = useMemo(() => Date.now(), [rows]);
@@ -237,7 +235,6 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
                 record={progressOf}
                 now={progress.now}
                 canRetry={rowCanAllow}
-                variant={cardVariant}
                 {...(warning !== undefined ? { warning } : {})}
                 onRetry={() => {
                   if (inline) {

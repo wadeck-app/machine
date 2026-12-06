@@ -2,7 +2,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { ButtonAction, Card, HorizontalStack, IconButton, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { summaryOf, type ProgressRecord } from '../lib/allowProgress.js';
-import { HEADER_OF, type AllowCardVariant } from './AllowCardVariants.js';
+import { AllowCardHeader } from './AllowCardVariants.js';
 import { AllowProgress } from './AllowProgress.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { AllowProgressDetails } from './AllowProgressDetails.js';
@@ -20,19 +20,17 @@ export interface RequestProgressCardProps {
   canRetry: boolean;
   /** One line the owner wants next to the progress (the notice recipients were not sent ...). */
   warning?: string;
-  /** The layout of the header (A/B test "allowcard" of the host dock, chosen once by the list). Default A, the reference. */
-  variant?: AllowCardVariant;
   onRetry: () => void;
   onDismiss: () => void;
 }
 
 /**
  * A request that is only a progress display (after Allow). Header: the command as the primary element, a muted line (machine, lifetime), ONE status badge
- * next to the duration (AllowCardVariants.tsx, three layouts). While it runs, or after a failure: the thin stepper (bar and chips) and the one-line cause;
+ * next to the duration (AllowCardVariants.tsx). While it runs, or after a failure: the thin stepper (bar and chips) and the one-line cause;
  * a failure stays open until it is dismissed and offers Allow again when nothing was installed. A success is slim AT ONCE: no bar, no chips, and the
  * duration and the buttons only on hover or focus (or with Details open); the vertical steps and the long explanation are behind Details.
  */
-export function RequestProgressCard({ row, record, now, canRetry, warning, variant = 'A', onRetry, onDismiss }: RequestProgressCardProps) {
+export function RequestProgressCard({ row, record, now, canRetry, warning, onRetry, onDismiss }: RequestProgressCardProps) {
   const summary = summaryOf(record, now);
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -51,7 +49,6 @@ export function RequestProgressCard({ row, record, now, canRetry, warning, varia
 
   const delivery = summary.delivery !== undefined && summary.delivery.tone === 'warning' ? summary.delivery : undefined;
   const slim = summary.succeeded && !open;
-  const Header = HEADER_OF[variant];
 
   // Hover and focus come from the IconButton of dsl-ui (ghost: muted icon, background and content colour on hover, focus ring on keyboard focus, tooltip).
   const actions = (
@@ -68,7 +65,7 @@ export function RequestProgressCard({ row, record, now, canRetry, warning, varia
       <div className="group">
         <Card padding="sm">
           <VerticalStack gap="gap-1">
-            <Header command={row.command} record={record} summary={summary} now={now} slim={slim} actions={actions} />
+            <AllowCardHeader command={row.command} record={record} summary={summary} now={now} slim={slim} actions={actions} />
             {!summary.succeeded && <AllowProgress record={record} now={now} />}
             {!collapsed && summary.cause !== undefined && <Notice variant={summary.tone === 'danger' ? 'danger' : 'default'} label={summary.cause} />}
             {!collapsed && <AuditNoteLine note={summary.auditNote} />}

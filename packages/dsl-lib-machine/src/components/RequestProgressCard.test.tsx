@@ -162,18 +162,17 @@ describe('what was signed (one-click Allow)', () => {
   });
 });
 
-// The header hierarchy (user feedback 2026-12-06, A/B test "allowcard", three layouts): the command is the primary element (14px mono, truncated with a
+// The header hierarchy (user feedback 2026-12-06, layout C chosen after an A/B test): the command is the primary element (14px mono, truncated with a
 // tooltip, never wrapping the layout); the machine and the lifetime are muted 12px secondary text; the status is ONE badge next to the duration; a finished
 // success is calm, a failure or a running step stays prominent.
 const SIGNED = { short: 'permanent, until you remove it', full: 'sh "ls" on thinkcentre, permanent, until you remove it' };
 const LONG = 'base64 -d | tar -xzf - -C /home/wadeck/sbx-capture-with-a-very-long-directory-name/and/another/level/below';
-const VARIANTS = ['A', 'B', 'C'] as const;
 
-describe.each(VARIANTS)('the header of layout %s', (variant) => {
+describe('the header of the card', () => {
   const releasedSigned = (): ProgressRecord => reduceProgress(released(), { type: 'signed', summary: SIGNED }, T0 + 4000);
 
   it('has the command as primary (mono 14px, truncated, full text in a tooltip) and the machine and the lifetime as muted 12px text', () => {
-    render(<RequestProgressCard {...props(releasedSigned(), { variant, row: { id: 'aaaa1111', command: LONG } })} />);
+    render(<RequestProgressCard {...props(releasedSigned(), { row: { id: 'aaaa1111', command: LONG } })} />);
     const c = screen.getByRole('listitem');
     const command = within(c).getByText(LONG);
     expect(command).toHaveClass('font-mono', 'text-sm');
@@ -188,7 +187,7 @@ describe.each(VARIANTS)('the header of layout %s', (variant) => {
   });
 
   it('shows ONE status badge, once on the whole card, and the duration', () => {
-    render(<RequestProgressCard {...props(releasedSigned(), { variant, now: T0 + 4000 })} />);
+    render(<RequestProgressCard {...props(releasedSigned(), { now: T0 + 4000 })} />);
     const c = card();
     expect(within(c).getAllByText('Released')).toHaveLength(1);
     const status = within(c).getByTestId('allow-status');
@@ -197,7 +196,7 @@ describe.each(VARIANTS)('the header of layout %s', (variant) => {
   });
 
   it('a success drops the bar and the chips at once, and shows the duration and the buttons only on hover or focus (or when Details is open)', async () => {
-    render(<RequestProgressCard {...props(releasedSigned(), { variant, now: T0 + 4000 })} />);
+    render(<RequestProgressCard {...props(releasedSigned(), { now: T0 + 4000 })} />);
     const c = card();
     expect(within(c).queryByTestId('allow-progress')).toBeNull();
     expect(within(c).queryByRole('progressbar')).toBeNull();
@@ -215,21 +214,21 @@ describe.each(VARIANTS)('the header of layout %s', (variant) => {
   });
 
   it('a running or failed request keeps the bar, the chips, the duration and the buttons visible', () => {
-    const { unmount } = render(<RequestProgressCard {...props(stored(), { variant })} />);
+    const { unmount } = render(<RequestProgressCard {...props(stored())} />);
     expect(within(card()).getByRole('progressbar')).toBeInTheDocument();
     expect(within(card()).getByText('6 s').closest('[class*="opacity-0"]')).toBeNull();
     unmount();
-    render(<RequestProgressCard {...props(denied(), { variant, now: T0 + 4000 })} />);
+    render(<RequestProgressCard {...props(denied(), { now: T0 + 4000 })} />);
     expect(within(card()).getByRole('progressbar')).toBeInTheDocument();
     expect(within(card()).getByText('4 s').closest('[class*="opacity-0"]')).toBeNull();
     expect(within(card()).getByRole('button', { name: 'Dismiss' }).closest('[class*="opacity-0"]')).toBeNull();
   });
 
   it('keeps a running step prominent (primary chip) and a failed step prominent (danger chip and its cause)', () => {
-    const { unmount } = render(<RequestProgressCard {...props(stored(), { variant })} />);
+    const { unmount } = render(<RequestProgressCard {...props(stored())} />);
     expect(within(within(card()).getByTestId('allow-progress')).getByText('Installed').className).toMatch(/text-primary/);
     unmount();
-    render(<RequestProgressCard {...props(denied(), { variant, now: T0 + 4000 })} />);
+    render(<RequestProgressCard {...props(denied(), { now: T0 + 4000 })} />);
     expect(within(within(card()).getByTestId('allow-progress')).getByText('Released').className).toMatch(/danger/);
     expect(within(card()).getByRole('alert')).toHaveTextContent('denied: nothing ran');
     expect(within(card()).getByTestId('allow-status').querySelector('[class*="danger"]')).not.toBeNull();

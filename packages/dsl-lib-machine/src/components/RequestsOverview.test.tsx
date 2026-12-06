@@ -118,7 +118,7 @@ describe('the passphrase hint of the load dialog', () => {
 });
 
 describe('the admin key kept in the page (decision 92)', () => {
-  it('after the first load the page shows the chip "Key unlocked 4:59" with Lock, once, and the NEXT load asks no passphrase and signs with the held key', async () => {
+  it('after the first load the page shows the chip "Unlocked 4:59", once, and the NEXT load asks no passphrase and signs with the held key', async () => {
     // The chip is written once by the view, after the page header (machine:AdminKeyChip), not by the component.
     render(
       <>
@@ -130,12 +130,12 @@ describe('the admin key kept in the page (decision 92)', () => {
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
     await load();
     const bar = await screen.findByTestId('unlocked-key-chip');
-    expect(bar).toHaveTextContent(/Key unlocked [45]:[0-9]{2}/);
-    expect(within(bar).getByRole('button', { name: 'Admin key menu' })).toBeInTheDocument();
+    expect(bar).toHaveTextContent(/Unlocked [45]:[0-9]{2}/);
+    expect(within(bar).getByRole('button', { name: /^Admin key menu/ })).toBeInTheDocument();
     expect(screen.getAllByTestId('unlocked-key-chip')).toHaveLength(1);
 
     // With the key held, Refresh signs and pulls at once: no dialog, no passphrase. The key indicator exists ONCE for the page.
-    expect(screen.getAllByText(/key unlocked/i)).toHaveLength(1);
+    expect(screen.getAllByTestId('key-time')).toHaveLength(1);
     expect(screen.queryByTestId('unlocked-key-bar')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(calls.filter((c) => c.url === 'POST /api/modules/machine/requests/remote')).toHaveLength(4), { timeout: 5000 });
@@ -147,7 +147,7 @@ describe('the admin key kept in the page (decision 92)', () => {
     }
 
     // Lock now brings the passphrase prompt back.
-    await userEvent.click(within(screen.getByTestId('unlocked-key-chip')).getByRole('button', { name: 'Admin key menu' }));
+    await userEvent.click(within(screen.getByTestId('unlocked-key-chip')).getByRole('button', { name: /^Admin key menu/ }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Lock now' }));
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));

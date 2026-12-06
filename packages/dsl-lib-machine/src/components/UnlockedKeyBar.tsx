@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ButtonAction, HeaderActions, HorizontalStack, Notice, useAbExperiments, useAbTest, useRegisterAbTests } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder, formatCountdown, type KeepChoice } from '../lib/adminKeyHolder.js';
 import { KeyChipMenu } from './KeyChipMenu.js';
-import { TRIGGER_OF, type KeyChipTriggerVariant } from './KeyChipTriggers.js';
+import { KeyChipTrigger } from './KeyChipTriggers.js';
+import { msUntilNextChange, type KeyTimeVariant } from '../lib/keyChipTime.js';
 // The indicator exists once per page: while a pill is mounted, a bar (the dialogs and inline prompts) only says that no passphrase is needed.
 // The chips mounted in the page, in mount order: only the first one is drawn (a page that writes two shows one).
 const pills: symbol[] = [];
@@ -45,15 +46,15 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
     };
   }, [isPill, me]);
 
-  // One tick per second, only while a key is held.
+  // The bar (dialogs and inline prompts) ticks once per second while a key is held. The chip owns its clock (useKeyClock), stepped by its time variant.
   useEffect(() => {
-    if (!unlocked) {
+    if (!unlocked || isPill) {
       return undefined;
     }
     setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [unlocked, expiresAt]);
+  }, [unlocked, isPill, expiresAt]);
 
   // The pill tells a screen reader once that the key locked (the countdown itself is not announced).
   const wasUnlocked = useRef(false);
@@ -80,7 +81,7 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
   }
   if (variant === 'chip') {
     // The pill lives in the header actions slot of the host (the breadcrumb row of app-core): no measuring, no fixed offset.
-    return <KeyChip expiresAt={expiresAt} now={now} keep={keep} drawn={drawsChip} />;
+    return <KeyChip expiresAt={expiresAt} keep={keep} drawn={drawsChip} />;
   }
   if (pageHasPill) {
     return <Notice variant="default" label="No passphrase needed: the admin key is unlocked in this page." />;
@@ -95,37 +96,53 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
   );
 }
 
-const TRIGGER_OPTIONS = {
-  '1': { label: '1: badge + chevron', hint: 'The former look without the Lock icon: a green badge with the time, a small chevron button opens the menu.' },
-  '2': { label: '2: outlined chip', hint: 'One outlined pill: open padlock, the time, chevron. The whole pill opens the menu.' },
-  '3': { label: '3: ghost, time only', hint: 'A quiet ghost button: open padlock and "4:32" only.' },
-  '4': { label: '4: secondary button', hint: 'A toolbar-weight bordered button: key icon and "Admin key 4:32".' },
-  '5': { label: '5: icon only', hint: 'One open padlock, green (amber under a minute); the time is in the tooltip.' },
-  '6': { label: '6: split button', hint: 'A bordered frame: state and time on the left, chevron button on the right.' },
-  '7': { label: '7: status dot', hint: 'A dot (green, amber under a minute) and "Unlocked 4:32" as a ghost button.' },
-  '8': { label: '8: filled chip', hint: 'The loudest: a primary-filled pill "Unlocked 4:32" with chevron.' },
+const TIME_OPTIONS = {
+  A: { label: 'A: every second', hint: 'The plain fix: "Unlocked 4:32" in monospace, drawn again every second. The reference.' },
+  B: { label: 'B: 30 s steps', hint: 'Steps of 30 s, rounded up, with a leading ~ ("~4:30"). Drawn again every 30 s.' },
+  C: { label: 'C: 1 min steps', hint: 'Whole minutes, rounded up, with a leading ~ ("~5 min"). Drawn again every minute.' },
+  D: { label: 'D: words, then min', hint: 'Whole minutes ("5 min"), then "<1 min" in the warning colour under a minute. Drawn again every minute.' },
+  E: { label: 'E: bar, then count', hint: 'No number: a thin bar drains (drawn every 30 s). The exact countdown "0:45" only in the last 60 s.' },
 } as const;
 
-// The menu is chosen (variant A of the former test "keychip"); what is still an A/B test is its TRIGGER, in the dock of the host (dev only, `dev --ab-tests`):
-// the host does not run experiments in production, and the trigger is then the reference 1 whatever a browser stored.
-function useKeyChipTrigger(): KeyChipTriggerVariant {
+// How the time is drawn is an A/B test of the dock of the host (dev only, `dev --ab-tests`): the host does not run experiments in production, and the time is
+// then the reference A whatever a browser stored. The trigger itself is chosen (KeyChipTriggers.tsx).
+function useKeyChipTime(): KeyTimeVariant {
   const host = useAbExperiments();
-  const test = useAbTest<KeyChipTriggerVariant>({ id: 'keychip-trigger', label: 'Key chip trigger', initial: '1', options: TRIGGER_OPTIONS });
+  const test = useAbTest<KeyTimeVariant>({ id: 'keychip-time', label: 'Key chip time', initial: 'A', options: TIME_OPTIONS });
   useRegisterAbTests([test]);
-  return host?.enabled ? test.value : '1';
+  return host?.enabled ? test.value : 'A';
 }
 
-function KeyChip({ expiresAt, now, keep, drawn }: { expiresAt: number; now: number; keep: KeepChoice; drawn: boolean }) {
-  const variant = useKeyChipTrigger();
+// The clock of the chip: drawn again at the next step boundary of the variant (msUntilNextChange), never per second for a stepped variant. The time is read at
+// each draw, so a draw for another reason (the menu opens) is never stale. `read` forces a draw (focus, pointer): the accessible name then holds the exact time.
+function useKeyClock(variant: KeyTimeVariant, expiresAt: number, active: boolean): { now: number; read: () => void } {
+  const [tick, setTick] = useState(0);
+  const read = useCallback(() => setTick((t) => t + 1), []);
+  useEffect(() => {
+    if (!active) {
+      return undefined;
+    }
+    const delay = msUntilNextChange(variant, expiresAt - Date.now());
+    if (delay === null) {
+      return undefined;
+    }
+    const id = setTimeout(read, delay);
+    return () => clearTimeout(id);
+  }, [active, variant, expiresAt, tick, read]);
+  return { now: Date.now(), read };
+}
+
+function KeyChip({ expiresAt, keep, drawn }: { expiresAt: number; keep: KeepChoice; drawn: boolean }) {
+  const variant = useKeyChipTime();
+  const { now, read } = useKeyClock(variant, expiresAt, drawn);
   if (!drawn) {
     return null;
   }
-  const Trigger = TRIGGER_OF[variant];
   return (
     <HeaderActions>
       {/* Pushed to the end of the row of the shell, never squeezed by a long page subtitle. */}
       <div data-testid="unlocked-key-chip" title={PILL_TIP} className="ml-auto shrink-0">
-        <KeyChipMenu keep={keep} expiresAt={expiresAt} trigger={<Trigger expiresAt={expiresAt} now={now} />} />
+        <KeyChipMenu keep={keep} expiresAt={expiresAt} trigger={<KeyChipTrigger expiresAt={expiresAt} now={now} variant={variant} onRead={read} />} />
       </div>
     </HeaderActions>
   );

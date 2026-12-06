@@ -22,9 +22,11 @@ describe('the packaged module and the key chip A/B test', () => {
     expect(text).not.toContain('z-[9999]');
   });
 
-  it('declares only the trigger test, once (id keychip-trigger; the menu test "keychip" is chosen and gone), and registers the chip in the page', () => {
+  it('declares only the time test, once (id keychip-time; the menu, the trigger and the Allow card layout are chosen and their tests gone), and registers the chip in the page', () => {
     const text = bundle();
-    expect(text.match(/id:\s*"keychip-trigger"/g)).toHaveLength(1);
+    expect(text.match(/id:\s*"keychip-time"/g)).toHaveLength(1);
+    expect(text.match(/id:\s*"keychip-trigger"/g)).toBeNull();
+    expect(text.match(/id:\s*"allowcard"/g)).toBeNull();
     expect(text.match(/id:\s*"keychip"/g)).toBeNull();
     expect(text).toContain('AdminKeyChip');
   });

@@ -5,7 +5,7 @@ import { Check, Lock } from 'lucide-react';
 import { adminKeyHolder, formatClock, KEEP_CHOICES, type KeepChoice } from '../lib/adminKeyHolder.js';
 
 // The menu of the admin key chip (variant A "quick menu" of the former A/B test "keychip", chosen 2026-12-06). One click applies and closes; Escape closes and
-// the focus returns to the trigger; a polite live region says what was applied. The trigger is the A/B test "keychip-trigger" (KeyChipTriggers.tsx).
+// the focus returns to the trigger; a polite live region says what was applied. The trigger is the filled chip (KeyChipTriggers.tsx).
 //
 // "Lock now" is the ONLY immediate lock. A duration applies to the held key from now; "Ask every time" applies from the NEXT unlock (the key held now keeps
 // its own expiry), and its label says so before the click.

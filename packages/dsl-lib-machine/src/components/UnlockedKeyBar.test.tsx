@@ -125,15 +125,15 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     expect(screen.getByTestId('header-actions-slot')).toBeEmptyDOMElement();
   });
 
-  it('shows "Key unlocked 5:00" counting down, with a menu button whose Lock now locks the key', () => {
+  it('shows "Unlocked 5:00" counting down, with a menu button whose Lock now locks the key', () => {
     render(<UnlockedKeyBar variant="chip" />, { wrapper: HeaderActionsHost });
     act(() => void adminKeyHolder.hold(fakeKey()));
     const pill = screen.getByTestId('unlocked-key-chip');
-    expect(pill).toHaveTextContent('Key unlocked 5:00');
+    expect(pill).toHaveTextContent('Unlocked 5:00');
     advance(28_000);
-    expect(pill).toHaveTextContent('Key unlocked 4:32');
+    expect(pill).toHaveTextContent('Unlocked 4:32');
     expect(screen.queryByTestId('unlocked-key-bar')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Admin key menu' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Admin key menu/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Lock now' }));
     expect(adminKeyHolder.current()).toBeNull();
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
@@ -168,14 +168,13 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     }
   });
 
-  it('the time is a role=status that does not announce every second; the lock itself is announced once', () => {
+  it('the countdown is not announced (no live region for it); the lock itself is announced once', () => {
     render(<UnlockedKeyBar variant="chip" />, { wrapper: HeaderActionsHost });
     act(() => void adminKeyHolder.hold(fakeKey()));
-    // The chip also holds an empty polite region for the confirmation of a choice (UnlockedKeyChip.test.tsx).
-    const time = screen.getAllByRole('status').find((s) => s.getAttribute('aria-live') === 'off')!;
-    expect(time).toHaveAttribute('aria-live', 'off');
-    expect(screen.getAllByRole('status').filter((s) => s.getAttribute('aria-live') === 'polite')).toHaveLength(1);
-    expect(time).toHaveTextContent('Key unlocked 5:00');
+    // The only live region of the chip is the empty polite one for the confirmation of a choice (UnlockedKeyChip.test.tsx).
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
+    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked 5:00');
     const tip = 'The admin key stays in this page only; it locks when the time runs out, on Lock, or on reload';
     expect(screen.getByTestId('unlocked-key-chip')).toHaveAttribute('title', tip);
     advance(5 * MIN);
@@ -185,16 +184,17 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     expect(announced).toHaveTextContent('Admin key locked');
   });
 
-  it('the badge is green, and amber when less than 60 seconds remain', () => {
+  it('is in the ok state, and in the warning state (warning triangle) when less than 60 seconds remain', () => {
     render(<UnlockedKeyBar variant="chip" />, { wrapper: HeaderActionsHost });
     act(() => void adminKeyHolder.hold(fakeKey()));
     advance(4 * MIN);
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Key unlocked 1:00');
-    expect(screen.getByText('Key unlocked 1:00').className).toMatch(/bg-success/);
+    const chip = screen.getByTestId('unlocked-key-chip');
+    expect(chip).toHaveTextContent('Unlocked 1:00');
+    expect(chip.querySelector('[data-key-state="ok"]')).not.toBeNull();
     advance(1_000);
-    expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Key unlocked 0:59');
-    expect(screen.getByText('Key unlocked 0:59').className).toMatch(/bg-warning/);
-    expect(screen.getByText('Key unlocked 0:59').className).not.toMatch(/bg-success/);
+    expect(chip).toHaveTextContent('Unlocked 0:59');
+    expect(chip.querySelector('[data-key-state="warning"]')).not.toBeNull();
+    expect(chip.querySelector('[data-key-state="ok"]')).toBeNull();
   });
 });
 
@@ -208,10 +208,10 @@ describe('one indicator per page', () => {
       { wrapper: HeaderActionsHost },
     );
     act(() => void adminKeyHolder.hold(fakeKey()));
-    expect(screen.getAllByText(/key unlocked/i)).toHaveLength(1);
+    expect(screen.getAllByTestId('key-time')).toHaveLength(1);
     // The chip is one menu button: no Lock button of the dialog bar, no Lock icon.
     expect(screen.queryAllByRole('button', { name: /^lock/i })).toHaveLength(0);
-    expect(screen.getAllByRole('button', { name: 'Admin key menu' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Admin key menu/ })).toHaveLength(1);
     expect(screen.queryByTestId('unlocked-key-bar')).toBeNull();
     expect(screen.getByText('No passphrase needed: the admin key is unlocked in this page.')).toBeInTheDocument();
   });

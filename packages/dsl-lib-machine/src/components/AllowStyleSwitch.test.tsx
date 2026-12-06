@@ -12,6 +12,38 @@ describe('AllowStyleSwitch', () => {
     expect(screen.getByRole('radio', { name: 'Dialog' })).not.toBeChecked();
   });
 
+  // User feedback 2026-12-06: the active option showed only a coloured ring, which reads as unselected. The dot of the dsl-ui RadioGroup (2026.12.1-445) is an
+  // inline span with h-2.5 w-2.5, so a browser draws it 0 x 0 (measured in the real page); the group is wrapped so that every dot is a block. jsdom does not
+  // lay out: what is asserted here is the structure, the size is measured in the real browser (see the report of the change).
+  it('the checked option has a filled dot inside its ring, the other one an empty ring', () => {
+    render(<AllowStyleSwitch value="inline" onChange={() => undefined} />);
+    const checked = screen.getByRole('radio', { name: 'Inline' });
+    const other = screen.getByRole('radio', { name: 'Dialog' });
+    const dot = checked.querySelector('span > span.rounded-full');
+    expect(dot).not.toBeNull();
+    expect(dot!.className).toMatch(/h-2\.5 w-2\.5/);
+    expect(dot!.className).toMatch(/bg-\[var\(--color-primary-solid\)\]/);
+    expect(other.querySelector('span')).toBeNull();
+    expect(checked.className).toMatch(/border-\[var\(--color-primary-solid\)\]/);
+    expect(other.className).toMatch(/border-border/);
+  });
+
+  it('draws the dot as a block (the inline span of the dsl-ui RadioGroup has no size), for the checked option only', () => {
+    render(<AllowStyleSwitch value="dialog" onChange={() => undefined} />);
+    const group = screen.getByRole('radiogroup', { name: 'Allow style' });
+    expect(group.closest('[class*="[&_[role=radio]>span>span]:block"]')).not.toBeNull();
+    expect(screen.getByRole('radio', { name: 'Dialog' }).querySelector('span > span')).not.toBeNull();
+    expect(screen.getByRole('radio', { name: 'Inline' }).querySelector('span')).toBeNull();
+  });
+
+  it('moving the choice moves the dot', () => {
+    const { rerender } = render(<AllowStyleSwitch value="dialog" onChange={() => undefined} />);
+    expect(screen.getByRole('radio', { name: 'Dialog' }).querySelector('span')).not.toBeNull();
+    rerender(<AllowStyleSwitch value="inline" onChange={() => undefined} />);
+    expect(screen.getByRole('radio', { name: 'Dialog' }).querySelector('span')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Inline' }).querySelector('span')).not.toBeNull();
+  });
+
   it('a click on the other option reports it', async () => {
     const onChange = vi.fn();
     render(<AllowStyleSwitch value="inline" onChange={onChange} />);
