@@ -23,7 +23,7 @@ export type RetainedItem =
   | { to: Recipient; kind: 'notice-recipients'; document: SignedDocument; noticeList: SignedNoticeRecipients };
 
 export interface RetainedDelivery {
-  kind: 'approval' | 'revocation' | 'rename' | 'aliases';
+  kind: 'approval' | 'revocation' | 'rename' | 'aliases' | 'notice-recipients';
   subject: Recipient;
   /** Every machine the first run told, in the order of its answer. */
   told: Recipient[];
@@ -46,7 +46,7 @@ const keyOf = (configDir: string, uuid: string): string => `${configDir}\n${uuid
 export const retainedDelivery = (configDir: string, uuid: string): RetainedDelivery | undefined => store.get(keyOf(configDir, uuid));
 
 /** What a retained delivery is called in the report ("the rename stands: nothing was undone"). */
-const WHAT: Record<RetainedDelivery['kind'], string> = { approval: 'the approval', revocation: 'the revocation', rename: 'the rename', aliases: 'the network aliases' };
+const WHAT: Record<RetainedDelivery['kind'], string> = { approval: 'the approval', revocation: 'the revocation', rename: 'the rename', aliases: 'the network aliases', 'notice-recipients': 'the list of notice recipients' };
 
 /** Forgets everything kept (tests). */
 export const clearRetainedDeliveries = (): void => store.clear();
@@ -92,7 +92,7 @@ const fail = (reason: string, message: string): RetryDeliveryAnswer => ({ ok: fa
 const BAD_PAYLOAD = 'expected exactly {"uuid": "<uuid of the machine the approval, the revocation or the rename was about, or of the network aliases>"}, nothing else: reload the page and try again';
 
 /**
- * Delivers again the documents kept after a run of `approveDistribute`, `revokeApply`, `renameApply` or `aliasesApply` that did not store them all. Payload: exactly `{ uuid }`. Every kept document is
+ * Delivers again the documents kept after a run of `approveDistribute`, `revokeApply`, `renameApply`, `aliasesApply` or `noticeRecipientsApply` that did not store them all. Payload: exactly `{ uuid }`. Every kept document is
  * verified again (pinned admin key, addressee, expiry at `now`) before it is sent; nothing is signed and no passphrase is involved, so no right is widened (hard rule 4).
  */
 export async function retryDelivery(

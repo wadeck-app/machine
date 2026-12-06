@@ -7,6 +7,11 @@ import { signDocument, verifyDocument } from './signed.js';
 
 export const NOTICE_RECIPIENTS_DOMAIN = 'machine/notice-recipients/v1';
 export const MAX_NOTICE_RECIPIENTS = 8;
+/**
+ * The list has no subject machine, but a delivery retry is keyed by one uuid (the daemon keeps what was not delivered in memory under it): this reserved, valid version 4
+ * uuid is that key. It is no machine. The browser (dsl-lib-machine) and the module mock hold a copy; a test keeps them equal.
+ */
+export const NOTICE_RECIPIENTS_SUBJECT_UUID = '00000000-0000-4000-8000-0000000b07ce';
 
 export interface NoticeRecipientsBody {
   v: 1;

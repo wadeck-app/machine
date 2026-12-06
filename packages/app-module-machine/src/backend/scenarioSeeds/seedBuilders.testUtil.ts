@@ -2,7 +2,7 @@ import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
-import { candidacyCode, finalCode, keyId, signAliases, signRegistration, type RegistrationBody, type SignedAliases } from '@wadeck-app/machine-core';
+import { candidacyCode, finalCode, keyId, signAliases, signNoticeRecipients, signRegistration, type RegistrationBody, type SignedAliases, type SignedNoticeRecipients } from '@wadeck-app/machine-core';
 import { vi } from 'vitest';
 import register from '../index.js';
 import { makeTempDir, removeTempDir } from '../tempDir.testUtil.js';
@@ -375,5 +375,20 @@ export function buildMachinesAliases(): Record<string, SignedAliases> {
     // `tc` for mac-m2 and `work` for thinkcentre: the Aliases scenarios start from it (setting `tc` for another machine is refused).
     'alias-set': sign([{ alias: 'tc', uuid: UUID.macM2 }, { alias: 'work', uuid: UUID.thinkcentre }]),
     'alias-remove': sign([{ alias: 'box', uuid: UUID.macM2 }, { alias: 'work', uuid: UUID.thinkcentre }]),
+  };
+}
+
+/**
+ * The list of notice recipients the Notices scenarios start from, signed by the throwaway scenario key (`KEYS.admin`): the page verifies the held list against the pinned key
+ * before it signs the next one, so a seed cannot hold an unsigned list. This machine and thinkcentre receive the notices. Ed25519 is deterministic: rewriting it
+ * (WRITE_SEEDS=1) gives the same bytes.
+ */
+export function buildMachinesNotices(): Record<string, SignedNoticeRecipients> {
+  const sign = (recipients: string[]): SignedNoticeRecipients =>
+    signNoticeRecipients({ v: 1, adminKeyId: keyId(KEYS.admin.publicKey), serial: NOW - 86_400, issuedAt: NOW - 86_400, recipients }, KEYS.admin.privateKeyPkcs8);
+  return {
+    default: sign([UUID.midgard2, UUID.thinkcentre]),
+    // Only this machine is trusted: it is the only machine that can receive.
+    self: sign([UUID.midgard2]),
   };
 }

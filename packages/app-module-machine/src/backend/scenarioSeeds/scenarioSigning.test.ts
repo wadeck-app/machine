@@ -1,6 +1,7 @@
 import { decryptAdminKey, type AdminKeyEnvelope } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { adminKeyHint } from '@wadeck-app/machine-webcrypto';
+import { adminKeyHint, buildNoticeRecipients, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
+import type { NoticeRecipientsApplyAnswer, NoticeRecipientsContextAnswer } from '../../commons/noticeRecipientsState.js';
 import { readAdminKeyHint } from '../../../../dsl-lib-machine/src/lib/allowFlow.js';
 import { checkApprovable, loadApproveContext, signAndApprove, type ApproveRow } from '../../../../dsl-lib-machine/src/lib/approveFlow.js';
 import { loadAliasesContext, previewAliasChange, signAndChangeAlias } from '../../../../dsl-lib-machine/src/lib/aliasesFlow.js';
@@ -70,7 +71,7 @@ describe('the throwaway admin key of the scenarios', () => {
 
   it('every scenario where something can be signed publishes the passphrase in its hint, and none still says placeholder', () => {
     const signable = SCENARIOS.filter((s) => !['empty', 'relay-error-503', 'relay-unreachable-502', 'internal-error-500', 'pending-with-problems', 'candidate-expired', 'approval-codes-recallable', 'only-this-machine', 'activity-several'].includes(s.id));
-    expect(signable.length).toBe(36);
+    expect(signable.length).toBe(41);
     for (const s of signable) expect(s.hint, s.id).toContain(`passphrase ${PASSPHRASE}`);
     for (const s of SCENARIOS) expect(s.hint, s.id).not.toMatch(/placeholder/i);
   });
@@ -330,5 +331,50 @@ describe('Network aliases, by the real code of the page, with the published pass
     expect(postedExceptAudit(rig.sent)).toEqual([]);
     expect(auditReports(rig.sent)).toHaveLength(1);
     expect(auditReports(rig.sent)[0]).toMatchObject({ stage: 'sign', message: expect.stringContaining('wrong passphrase') });
+  });
+});
+
+describe('Notice recipients, by the real builder of the page, with the published passphrase', () => {
+  // The page builds the list with `buildNoticeRecipients` (machine-webcrypto): the seeded list must verify against the key the file unlocks, and what it builds must be accepted by the mock.
+  const run = async (name: MachinesSeedName, recipients: (ctx: NoticeRecipientsContextAnswer) => string[]) => {
+    const routes = machinesRoutes(machinesSeed(name));
+    const rig = apiOver(routes);
+    const ctx = (await rig.api.get('/notice-recipients-context')) as NoticeRecipientsContextAnswer;
+    const file = ((await rig.api.get('/admin-key')) as { file: string }).file;
+    const key = await unlockAdminKey(file, PASSPHRASE, { extractable: false });
+    let built;
+    try {
+      built = await buildNoticeRecipients({ adminPrivateKey: key.privateKey, adminPublicKey: ctx.adminPublicKey, adminUuid: ctx.adminMachine.uuid, current: ctx.current as never, recipients: recipients(ctx), machines: ctx.machines, registrations: ctx.recipients as never, now: NOW });
+    } finally {
+      key.lock();
+    }
+    const answer = (await rig.api.post('/notice-recipients', { signed: built.signed, documents: built.documents })) as NoticeRecipientsApplyAnswer;
+    return { rig, routes, ctx, built, answer };
+  };
+
+  it.each([
+    ['notices-set', 'delivered', ['delivered', 'delivered']],
+    ['notices-partial', 'partial', ['delivered', 'failed']],
+    ['notices-failed', 'partial', ['failed', 'failed']],
+  ] as const)('%s: the held list verifies against the unlocked key, the built list and one document per peer are accepted', async (name, _status, states) => {
+    const { built, ctx, answer } = await run(name, (c) => c.machines.map((m) => m.uuid));
+    expect(built.failures).toEqual([]);
+    expect(built.documents).toHaveLength(ctx.recipients.length);
+    expect(answer.machines.map((m) => m.state)).toEqual(states);
+    expect(answer.recipients.map((r) => r.name)).toEqual(['midgard2', 'thinkcentre', 'mac-m2']);
+  });
+
+  it('notices-none: the first list is signed without a held one', async () => {
+    const { ctx, answer } = await run('notices-none', (c) => [c.adminMachine.uuid]);
+    expect(ctx.current).toBeNull();
+    expect(answer.recipients.map((r) => r.name)).toEqual(['midgard2']);
+  });
+
+  it('the new list is what the next machines list shows; a wrong passphrase never reaches the builder', async () => {
+    const { rig } = await run('notices-set', (c) => [c.adminMachine.uuid]);
+    const list = (await rig.api.get('/machines')) as MachinesAnswer;
+    expect(list.machines.map((m) => m.receivesNotices)).toEqual(['yes', 'no', 'no']);
+    const file = ((await rig.api.get('/admin-key')) as { file: string }).file;
+    await expect(unlockAdminKey(file, 'another passphrase of twelve', { extractable: false })).rejects.toThrow('wrong passphrase');
   });
 });

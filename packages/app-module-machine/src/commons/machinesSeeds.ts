@@ -1,6 +1,7 @@
 import base from './scenarioSeeds/approval-codes-recallable.json';
 import aliasLists from './scenarioSeeds/machines-aliases.json';
-import type { DeliveryPlan, MachinesState, PeerEntry, SignedAliasesWire } from './machinesState.js';
+import noticeLists from './scenarioSeeds/machines-notices.json';
+import type { DeliveryPlan, MachinesState, PeerEntry, SignedAliasesWire, SignedNoticeRecipientsWire } from './machinesState.js';
 import type { SignedRegistrationWire } from './routeContracts.js';
 
 // The initial states of the Machines scenarios, built from the FAKE material of the Candidacies seeds (admin machine, its placeholder key file, the registrations of two
@@ -38,6 +39,9 @@ const REVOKED_SERIAL = 3;
 // The signed network aliases of the scenarios (machines-aliases.json: signed by the throwaway scenario key, rewritten by `WRITE_SEEDS=1`).
 const aliasList = (name: 'alias-set' | 'alias-remove'): SignedAliasesWire => structuredClone(aliasLists[name]) as SignedAliasesWire;
 
+// The signed list of notice recipients of the Notices scenarios (machines-notices.json: this machine and thinkcentre; signed by the throwaway scenario key, rewritten by `WRITE_SEEDS=1`).
+const noticeList = (name: 'default' | 'self' = 'default'): SignedNoticeRecipientsWire => structuredClone(noticeLists[name]) as SignedNoticeRecipientsWire;
+
 const state = (peers: PeerEntry[], plan: DeliveryPlan, revoked: MachinesState['revoked'] = [], networkAliases: SignedAliasesWire | null = null): MachinesState => ({
   admin: { ...admin },
   adminKeyFile: base.adminKeyFile,
@@ -48,7 +52,7 @@ const state = (peers: PeerEntry[], plan: DeliveryPlan, revoked: MachinesState['r
   networkAliases,
 });
 
-export const MACHINES_SEED_NAMES = ['only-this-machine', 'two-trusted-peers', 'peer-revoked-earlier', 'revoke-delivered', 'revoke-partial', 'revoke-failed', 'relay-unreachable', 'rename-delivered', 'rename-partial', 'rename-failed', 'rename-self-delivered', 'alias-set', 'alias-remove', 'alias-conflict', 'alias-partial', 'self-allow-list-local'] as const;
+export const MACHINES_SEED_NAMES = ['only-this-machine', 'two-trusted-peers', 'peer-revoked-earlier', 'revoke-delivered', 'revoke-partial', 'revoke-failed', 'relay-unreachable', 'rename-delivered', 'rename-partial', 'rename-failed', 'rename-self-delivered', 'alias-set', 'alias-remove', 'alias-conflict', 'alias-partial', 'self-allow-list-local', 'notices-set', 'notices-partial', 'notices-failed', 'notices-none', 'notices-only-this-machine'] as const;
 
 export type MachinesSeedName = (typeof MACHINES_SEED_NAMES)[number];
 
@@ -92,5 +96,17 @@ export function machinesSeed(name: MachinesSeedName): MachinesState {
     // This machine took its allow list over (policy mode local): the column says so, the peers stay not reported.
     case 'self-allow-list-local':
       return { ...state([THINKCENTRE, MAC_M2], 'delivered'), policyMode: 'local' };
+    // The Notices scenarios: this machine and thinkcentre receive the notices of the requests held elsewhere; the delivery of a new list is the one the scenario plans.
+    case 'notices-set':
+      return { ...state([THINKCENTRE, MAC_M2], 'delivered'), noticeRecipients: noticeList() };
+    case 'notices-partial':
+      return { ...state([THINKCENTRE, MAC_M2], 'mixed'), noticeRecipients: noticeList() };
+    case 'notices-failed':
+      return { ...state([THINKCENTRE, MAC_M2], 'failed'), noticeRecipients: noticeList() };
+    // No list was ever signed here: nobody receives, the page says what to run.
+    case 'notices-none':
+      return { ...state([THINKCENTRE, MAC_M2], 'delivered'), noticeRecipients: null };
+    case 'notices-only-this-machine':
+      return { ...state([], 'delivered'), noticeRecipients: noticeList('self') };
   }
 }

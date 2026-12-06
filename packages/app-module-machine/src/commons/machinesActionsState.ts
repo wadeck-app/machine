@@ -88,7 +88,7 @@ const machinesOf = (state: MachinesState): Array<{ uuid: string; name: string }>
 const networkMapOf = (state: MachinesState): Record<string, string> => Object.fromEntries((state.networkAliases?.body.entries ?? []).map((e) => [e.alias, e.uuid]));
 
 /** The delivery the scenario plans for `told` (in this order). MOCK: the daemon's CLI texts, hand-written. */
-function plannedFor(plan: DeliveryPlan, told: Array<{ uuid: string; name: string }>, what: string, retry: string, kindOfDocument: string): Omit<RenameApplyAnswer, 'ok' | 'subject' | 'retry'> {
+export function plannedFor(plan: DeliveryPlan, told: Array<{ uuid: string; name: string }>, what: string, retry: string, kindOfDocument: string): Omit<RenameApplyAnswer, 'ok' | 'subject' | 'retry'> {
   const row = (m: { uuid: string; name: string }, state: DeliveryRow['state'], code: string, reason: string, next: string): DeliveryRow => ({ uuid: m.uuid, name: m.name, state, code, reason, next });
   if (told.length === 0) {
     return { failed: false, report: {}, text: { out: '[ok] no other peer to inform\n', err: '' }, machines: [] };
@@ -124,7 +124,7 @@ function plannedFor(plan: DeliveryPlan, told: Array<{ uuid: string; name: string
 }
 
 /** What the daemon keeps for a retry when the delivery failed (in memory): by subject uuid. A delivery that failed nothing leaves nothing. */
-function retained(state: MachinesState, subject: { uuid: string; name: string }, answer: { failed: boolean; machines: DeliveryRow[]; retry: string }): MachinesState {
+export function retained(state: MachinesState, subject: { uuid: string; name: string }, answer: { failed: boolean; machines: DeliveryRow[]; retry: string }): MachinesState {
   const { [subject.uuid]: _forgotten, ...others } = state.retainedDeliveries ?? {};
   return { ...state, retainedDeliveries: answer.failed ? { ...others, [subject.uuid]: { subject, machines: answer.machines, retry: answer.retry } } : others };
 }

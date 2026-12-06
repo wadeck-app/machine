@@ -32,6 +32,12 @@ export interface SignedAliasesWire {
   signature: string;
 }
 
+/** The list of machines that receive request notices the daemon holds, signed (request-notices.md). Information only, never a right. */
+export interface SignedNoticeRecipientsWire {
+  body: { v: 1; adminKeyId: string; serial: number; issuedAt: number; recipients: string[] };
+  signature: string;
+}
+
 export interface MachinesState {
   admin: { uuid: string; name: string; identityPublicKey: string; publicKey: string; keyId: string };
   /** The allow list THIS machine follows (daemon `list`): absent in a seed, read as `admin`. */
@@ -49,6 +55,11 @@ export interface MachinesState {
   plan: DeliveryPlan;
   /** The network aliases held here (signed by the scenario key), or absent/null when none was ever signed. */
   networkAliases?: SignedAliasesWire | null;
+  /**
+   * The list of notice recipients held here (signed by the scenario key). `null`: none was ever signed (the page says what to run). Absent: the scenario does not model the
+   * list, the `receivesNotices` flag of each peer says who receives notices.
+   */
+  noticeRecipients?: SignedNoticeRecipientsWire | null;
   /** MOCK memory of the daemon for a rename or an aliases delivery that failed (by subject uuid): what a retry delivers. */
   retainedDeliveries?: Record<string, { subject: { uuid: string; name: string }; machines: DeliveryRow[]; retry: string }>;
   /** MOCK memory of the daemon: the answer of a revocation whose delivery failed (by uuid of the revoked machine), so its documents are still to send again. Absent in a seed; set by `POST /revoke`. */
@@ -72,6 +83,8 @@ export interface MachineRow {
 export interface MachinesAnswer {
   machines: MachineRow[];
   noticesText: string;
+  /** What the daemon says when no list is known (and what to run), or why it cannot tell. */
+  noticesNote?: string;
   reachableNote?: string;
   count: number;
   enrolled: boolean;
@@ -138,10 +151,16 @@ function aliasesOf(state: MachinesState, uuid: string): string {
   return aliasesCellText((state.networkAliases?.body.entries ?? []).filter((e) => e.uuid === uuid).map((e) => e.alias));
 }
 
+/** The wording of the daemon when it holds no list of notice recipients (machine-cli `noticeHolders`, admin machine). */
+const NO_LIST_NOTE = 'no list of request-notice recipients is signed here yet: run `machine admin notify-to <machine>...` (or any `machine admin allow`) on this machine';
+
 /** `GET /machines`. */
 export function listMachines(state: MachinesState): MachinesStep<MachinesAnswer> {
+  const held = state.noticeRecipients;
+  // A scenario that models the list (`noticeRecipients` set, or null for none): the list says who receives. Else the flag of each peer does (this machine always).
+  const receives = (uuid: string, flag: boolean): 'yes' | 'no' => ((held === undefined ? flag : held !== null && held.body.recipients.includes(uuid)) ? 'yes' : 'no');
   const own = selfAllowList(state.policyMode ?? 'admin');
-  const self: MachineRow = { uuid: state.admin.uuid, name: state.admin.name, self: true, role: 'this machine', aliasesText: aliasesOf(state, state.admin.uuid), allowList: own.cell, allowListText: own.text, reachableState: 'self', reachable: 'this machine', receivesNotices: 'yes', listHeldText: 'holds the list' };
+  const self: MachineRow = { uuid: state.admin.uuid, name: state.admin.name, self: true, role: 'this machine', aliasesText: aliasesOf(state, state.admin.uuid), allowList: own.cell, allowListText: own.text, reachableState: 'self', reachable: 'this machine', receivesNotices: receives(state.admin.uuid, true), listHeldText: 'holds the list' };
   const peers = state.peers.map((p): MachineRow => ({
     uuid: p.registration.body.uuid,
     name: p.registration.body.name,
@@ -152,15 +171,17 @@ export function listMachines(state: MachinesState): MachinesStep<MachinesAnswer>
     allowListText: `${PEERS_NOT_REPORTED.cell}: ${PEERS_NOT_REPORTED.reason}`,
     reachableState: p.reachableState,
     reachable: p.reachable,
-    receivesNotices: p.receivesNotices ? 'yes' : 'no',
+    receivesNotices: receives(p.registration.body.uuid, p.receivesNotices),
     listHeldText: p.listHeldText,
   }));
-  const receivers = [state.admin.name, ...state.peers.filter((p) => p.receivesNotices).map((p) => p.registration.body.name)];
+  const receivers = [self, ...peers].filter((m) => m.receivesNotices === 'yes').map((m) => m.name);
+  const serial = held === undefined || held === null ? 1 : held.body.serial;
   return {
     state,
     answer: ok({
       machines: [self, ...peers],
-      noticesText: `Request notices go to ${receivers.join(', ')} (list serial 1).`,
+      noticesText: held === null ? '' : `Request notices go to ${receivers.length === 0 ? 'nobody (the list is empty)' : receivers.join(', ')} (list serial ${serial}).`,
+      ...(held === null ? { noticesNote: NO_LIST_NOTE } : {}),
       count: peers.length + 1,
       enrolled: true,
       ...(peers.length === 0 ? { nextStep: NEXT_STEP } : {}),

@@ -83,6 +83,8 @@ Deviations:
 - **Confirmation:** the `requests-list` answer carries `noticeRecipientsSerial` (number, `null` = holds none or cannot read it, absent = older build). Absent records nothing: the machine stays `unknown`.
 - **`machine admin notify-to --list`** (admin machine): the recipients, then one line per trusted machine: `has the current list (serial N)`, `has a newer list`, `sent <date>, not confirmed`, `the last send FAILED`, `has an older list (serial M)`, `has no list`, `unknown (older build or never asked)`, and the command to run for the missing ones (`machine admin notify-to <recipients>`; it signs a new list with the same recipients and sends it to every trusted machine). A confirmation more recent than the last send wins; a send newer than the last answer reads as `sent, not confirmed`.
 
+- **From the page:** the Machines page signs the list in the browser (`noticeRecipientsContext` / `noticeRecipientsApply`, see admin-ui.md); the daemon re-verifies and delivers like `notify-to`. The CLI cannot sign an empty list (`notify-to` needs at least one machine); the daemon accepts one.
+
 ## Allow button (built 2026-11-21)
 
 - Context of `GET /allow/<machine>` (another machine only) adds `noticeRecipients: { selfUuid, current }` (`current`: the list stored on this admin machine, verified, or null). A damaged stored list stops the context with its path and fix (`notice-recipients-invalid`), before any passphrase.

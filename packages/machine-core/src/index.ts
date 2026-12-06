@@ -279,6 +279,7 @@ export {
 export {
   MAX_NOTICE_RECIPIENTS,
   NOTICE_RECIPIENTS_DOMAIN,
+  NOTICE_RECIPIENTS_SUBJECT_UUID,
   assertNoticeRecipientsBody,
   canonicalSignedNoticeRecipients,
   compareNoticeRecipients,

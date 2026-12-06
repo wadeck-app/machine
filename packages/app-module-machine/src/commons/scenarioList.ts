@@ -238,6 +238,31 @@ const machines: MachinesScenario[] = [
     label: 'This machine manages its own allow list',
     hint: `The Allow list column says local for this machine (midgard2) and not reported for the peers (no machine publishes its allow list type yet): open a row for the whole sentence. ${SIGN}`,
   },
+  {
+    id: 'notices-set',
+    label: 'Notices: choose the recipients',
+    hint: `Request notices go to midgard2 and thinkcentre. In the Request notices panel press Edit, tick mac-m2, Save, then unlock with the scenario key: both peers take the list directly. ${SIGN}`,
+  },
+  {
+    id: 'notices-partial',
+    label: 'Notices: delivery partial',
+    hint: `Request notices go to midgard2 and thinkcentre. Edit, change the choice, Save: thinkcentre takes the list, mac-m2 does not (failed) and Retry delivery sends it to the relay inbox. ${SIGN}`,
+  },
+  {
+    id: 'notices-failed',
+    label: 'Notices: delivery failed',
+    hint: `Request notices go to midgard2 and thinkcentre. Edit, change the choice, Save: the relay refuses every document; the list stands here, both machines are listed as failed with the terminal command. ${SIGN}`,
+  },
+  {
+    id: 'notices-none',
+    label: 'Notices: no list signed yet',
+    hint: `No list of request-notice recipients was ever signed: nobody receives notices and the page says what to run. Edit, tick at least one machine, Save. ${SIGN}`,
+  },
+  {
+    id: 'notices-only-this-machine',
+    label: 'Notices: only this machine',
+    hint: `A single machine (midgard2): it is the only one that can receive notices, and nobody else is told when the list changes. ${SIGN}`,
+  },
 ];
 
 interface RequestsScenario {

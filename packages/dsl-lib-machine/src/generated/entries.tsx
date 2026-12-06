@@ -125,6 +125,7 @@ import { CandidaciesTable } from '../components/CandidaciesTable.js'
 import { FinalCodeDisplay } from '../components/FinalCodeDisplay.js'
 import { HeldRequests } from '../components/HeldRequests.js'
 import { MachinesTable } from '../components/MachinesTable.js'
+import { NoticeRecipientsPanel } from '../components/NoticeRecipientsPanel.js'
 import { PassphraseSigner } from '../components/PassphraseSigner.js'
 import { RequestsOverview } from '../components/RequestsOverview.js'
 import * as nodeSchemas0 from '@wadeck-app/dsl-ui/dist/schemas/generated-node-schemas.js'
@@ -2235,6 +2236,17 @@ export const MachinesTableEntry: ComponentRegistryEntry = {
 	},
 }
 
+export const NoticeRecipientsPanelEntry: ComponentRegistryEntry = {
+	name: 'NoticeRecipientsPanel', category: 'composite', tags: ["machines","notices","recipients","admin"],
+	nodeSchema: null as never,
+	render: ({ node, ctx }: RegistryRenderProps) => {
+		const rows = coerceProp(resolveExpressionValue(node['rows'], ctx), 'NoticeRecipientsPanel.rows', 'array', false) as import('../components/NoticeRecipientsPanel.js').NoticeRecipientsPanelProps['rows']
+		const text = coerceProp(resolveExpressionValue(node['text'], ctx), 'NoticeRecipientsPanel.text', 'string', false) as import('../components/NoticeRecipientsPanel.js').NoticeRecipientsPanelProps['text']
+		const onRefresh = coerceProp(resolveExpressionValue(node['onRefresh'], ctx) ?? ctx['$refresh'], 'NoticeRecipientsPanel.onRefresh', 'function', false) as import('../components/NoticeRecipientsPanel.js').NoticeRecipientsPanelProps['onRefresh']
+		return <NoticeRecipientsPanel rows={rows} text={text} onRefresh={onRefresh} />
+	},
+}
+
 export const PassphraseSignerEntry: ComponentRegistryEntry = {
 	name: 'PassphraseSigner', category: 'composite', tags: ["passphrase","signing","admin"],
 	nodeSchema: null as never,
@@ -2387,6 +2399,7 @@ export const allEntries: ComponentRegistryEntry[] = [
 	FinalCodeDisplayEntry,
 	HeldRequestsEntry,
 	MachinesTableEntry,
+	NoticeRecipientsPanelEntry,
 	PassphraseSignerEntry,
 	RequestsOverviewEntry,
 ]
@@ -2555,5 +2568,6 @@ CandidaciesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["appr
 FinalCodeDisplayEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["adminPublicKey","candidatePublicKey","onConfirm","random"] : [];
 HeldRequestsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","allowStyle","onRefresh","reachability","rows","saferMode"] : [];
 MachinesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["emptyMessage","onRefresh","rows","sourceErrors"] : [];
+NoticeRecipientsPanelEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["onRefresh","rows","text"] : [];
 PassphraseSignerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["keyFileUrl","onSigned","onUnlocked","registration","unlockSeconds"] : [];
 RequestsOverviewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","expired","held","history","machines","notices","noticesError","onRefresh","pending","remote","self","sourceErrors"] : [];

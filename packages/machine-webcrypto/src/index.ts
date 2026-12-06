@@ -76,5 +76,6 @@ export {
   type SignedAliases,
 } from './aliases.js';
 export { buildRename, buildRenameSelf, type BuildRenameInput, type BuildRenameSelfInput, type BuiltRename, type RenameBuildFailure } from './renameBuilder.js';
+export { buildNoticeRecipients, type BuildNoticeRecipientsInput, type BuiltNoticeRecipients, type NoticeRecipientsBuildFailure } from './noticeRecipientsBuilder.js';
 export { buildAliases, type AliasesBuildFailure, type BuildAliasesInput, type BuiltAliases } from './aliasesBuilder.js';
 export { INPUT_DEFAULT_MAX_BYTES, describeInput, type InputDeclaration } from './inputDeclaration.js';
