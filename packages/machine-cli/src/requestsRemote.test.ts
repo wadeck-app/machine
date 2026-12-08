@@ -3,7 +3,7 @@ import { generateSigningKeyPair, newRequestsList, signRequestsList, type Json, t
 import { connectToPeer } from '@wadeck-app/machine-transport';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startPeerListener, type PeerServiceDeps } from './peerService.js';
-import { listRequestsOnPeer } from './requestsRemote.js';
+import { listRequestsOnPeer, peekRequestsOnPeer } from './requestsRemote.js';
 
 const A = '1b4e28ba-2fa1-4d3b-a3f4-0123456789ab';
 const B = '9c5d1e2f-3a4b-4c6d-8e7f-abcdef012345';
@@ -18,7 +18,7 @@ const group = (i: number, command = `cmd${i}`): PendingGroup => ({ peer: A, peer
 
 const heldReq = (n: number): WaitingRequest => ({ id: `0000000${n}-0000-4000-8000-000000000000`, peer: A, peerName: 'a', shell: 'sh', command: `hostname${n}`, since: NOW - 3, deadline: NOW + 597 });
 
-async function world(over: { waiting?: WaitingRequest[]; requests?: boolean; noAdmin?: boolean; groups?: PendingGroup[]; maxFrameBytes?: number; failAudit?: boolean } = {}) {
+async function world(over: { waiting?: WaitingRequest[]; requests?: boolean; noAdmin?: boolean; groups?: PendingGroup[]; maxFrameBytes?: number; failAudit?: boolean; recipients?: string[] } = {}) {
   const admin = generateSigningKeyPair();
   const a = generateSigningKeyPair();
   const b = generateSigningKeyPair();
@@ -45,6 +45,7 @@ async function world(over: { waiting?: WaitingRequest[]; requests?: boolean; noA
       : {
           requests: {
             adminPublicKey: () => (over.noAdmin ? undefined : admin.publicKey),
+            ...(over.recipients === undefined ? {} : { recipients: () => over.recipients }),
             list: (limit: number) => {
               listed.push(limit);
               const pending = over.groups ?? [group(1), group(2)];
@@ -165,5 +166,31 @@ describe('requests-list on the peer service', () => {
     const r = await listRequestsOnPeer(await w.connect(), input(w));
     expect(r).toMatchObject({ ok: true, answer: { truncated: true, pendingTotal: 100 } });
     if (r.ok) expect(r.answer.pending.length).toBeLessThan(100);
+  });
+});
+
+describe('peekRequestsOnPeer (requests-peek: no admin key)', () => {
+  it('reads the pending groups as a recipient of the target, without signing anything', async () => {
+    const w = await world({ recipients: [A] });
+    const r = await peekRequestsOnPeer(await w.connect(), { limit: 10 });
+    expect(r).toMatchObject({ ok: true, answer: { machine: { name: 'target' }, policyMode: 'admin', pendingTotal: 2 } });
+    if (r.ok) expect(r.answer.pending.map((g) => g.command)).toEqual(['cmd1', 'cmd2']);
+    expect(w.listed).toEqual([10]);
+    expect(w.entries.find((e) => e['event'] === 'requests-peek')).toMatchObject({ source: A, limit: 10 });
+  });
+
+  it('shows the refusal of a machine that is not a recipient, with the fix', async () => {
+    const w = await world({ recipients: [B] });
+    const r = await peekRequestsOnPeer(await w.connect(), { limit: 10 });
+    expect(r).toMatchObject({ ok: false, reason: 'not-a-recipient' });
+    if (!r.ok) expect(r.message).toMatch(/machine admin notify-to/);
+    expect(w.listed).toEqual([]);
+  });
+
+  it('shows a target that does not know the frame as "peer too old", naming the machine update and the signed fallback', async () => {
+    const w = await world();
+    const r = await peekRequestsOnPeer(await w.connect(), { limit: 10 });
+    expect(r).toMatchObject({ ok: false, reason: 'peer-too-old' });
+    if (!r.ok) expect(r.message).toMatch(/machine cli update/);
   });
 });

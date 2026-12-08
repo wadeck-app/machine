@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
-import { ButtonAction, Collapsible, CompactSelect, DataTable, FieldSelect, Notice, Text, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, Collapsible, CompactSelect, DataTable, FieldSelect, Notice, Text, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
@@ -29,7 +29,13 @@ export type HistoryRow = {
   whenText: string;
   peerText: string;
   kind: string;
+  /** The tooltip of the Kind badge: what this kind of entry is. */
+  kindTitle?: string;
+  /** The variant of the Kind badge when the entry says it (an outcome); else the one of its kind. */
+  kindTone?: BadgeVariant;
   text: string;
+  /** The tooltip of the What cell: the raw event name of the log (the cell says it in words). */
+  textTitle?: string;
   unverified?: boolean;
 };
 type HistoryTableRow = HistoryRow & { rowId: string };
@@ -77,11 +83,14 @@ export interface RequestsOverviewProps {
 }
 
 const ALL = 'all';
+const KIND_VARIANT: Record<string, BadgeVariant> = { run: 'info', refused: 'warning', session: 'default', document: 'default' };
 const HISTORY_COLUMNS: Array<TableColumn<HistoryTableRow>> = [
   { key: 'whenText', label: 'When', nowrap: true, render: (r) => r.whenText },
   { key: 'peerText', label: 'From', nowrap: true, render: (r) => r.peerText },
-  { key: 'kind', label: 'Kind', nowrap: true, render: (r) => r.kind },
-  { key: 'text', label: 'What', render: (r) => r.text },
+  // The kind is one of a fixed list: a badge (never bare text), the variant of the entry or of its kind, an unknown kind shown as it is.
+  { key: 'kind', label: 'Kind', nowrap: true, render: (r) => <Badge label={r.kind} variant={r.kindTone ?? KIND_VARIANT[r.kind] ?? 'default'} tone="subtle" {...(r.kindTitle !== undefined ? { title: r.kindTitle } : {})} /> },
+  // A sentence (what happened): it wraps between words, never inside one.
+  { key: 'text', label: 'What', wrap: 'words', render: (r) => (r.textTitle === undefined ? r.text : <span title={r.textTitle}>{r.text}</span>) },
 ];
 const NO_HELD: HeldRequestRow[] = [];
 const NO_PENDING: PendingRequestRow[] = [];
@@ -106,6 +115,8 @@ function RefusedTitle({ children }: { children: React.ReactNode }) {
 function failureCause(name: string, message: string): { headline: string; details?: string } {
   const http = HTTP_ANSWER.exec(message);
   if (http !== null) return { headline: `the module backend answered ${http[1]}: retry in a few seconds`, details: message };
+  // A machine too old to know `requests-peek` (D-requests-peek): the short line is what to do, the whole message (with the signed alternative) is in Details.
+  if (message.includes('does not know the requests-peek message')) return { headline: `update ${name} (\`machine cli update\` on it), it cannot list its requests without the admin key yet`, details: message };
   return { headline: message.replace(`cannot reach ${name}: `, '') };
 }
 
@@ -272,14 +283,8 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
     () => Object.fromEntries(machines.filter((m) => m.self !== true && m.reachableState !== undefined && m.reachable !== undefined).map((m) => [m.uuid, { state: m.reachableState as string, text: m.reachable as string }])),
     [machines],
   );
-  // The one muted line about the other machines: what is shown and why it may be old, or how to see them.
-  const remoteLine = remoteState.unlocked
-    ? loaded === null
-      ? 'Asking the other machines...'
-      : `Updated ${clock(loaded.at)}, every ${PULL_EVERY_MS / 1000} s`
-    : loaded === null
-      ? 'Unlock to see requests of other machines'
-      : `Loaded at ${clock(loaded.at)}. Unlock to refresh.`;
+  // The one muted line about the other machines: when they were read. Locked or not, the page pulls by itself (D-requests-peek): there is never an unlock line.
+  const remoteLine = loaded === null ? 'Asking the other machines...' : `Updated ${clock(loaded.at)}, every ${PULL_EVERY_MS / 1000} s`;
 
   // The failed sources of the page, each told by what it is. Where the requests were never read, nothing below is shown: empty lists would read as "nothing is waiting".
   const refresh = onRefresh === undefined ? undefined : () => onRefresh();
@@ -312,9 +317,9 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       <div className="flex flex-wrap items-end gap-3">
         {/* Variant B draws the machine filter in the row of the filters of its table. */}
         {layout === 'A' && machineFilter}
-        {remote?.available === true && peers.length > 0 && (
-          remoteState.unlocked ? <ButtonAction label="Refresh" variant="secondary" disabled={remoteState.pulling} onClick={remoteState.refresh} /> : <ButtonAction label="Unlock" variant="secondary" onClick={() => void start()} />
-        )}
+        {remote?.available === true && peers.length > 0 && <ButtonAction label="Refresh" variant="secondary" disabled={remoteState.pulling} onClick={remoteState.refresh} />}
+        {/* Locked and a machine refused the peek (not a recipient, too old): signing the list with the admin key is the way to read it. */}
+        {remote?.available === true && peers.length > 0 && !remoteState.unlocked && failures.length > 0 && <ButtonAction label="Unlock" variant="secondary" onClick={() => void start()} />}
         {allow?.available === true && (
           <div className="ml-auto flex flex-wrap items-end gap-x-6 gap-y-2">
             <SaferModeSwitch value={saferMode.on} onChange={saferMode.choose} problem={saferMode.problem} />

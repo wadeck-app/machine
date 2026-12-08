@@ -44,6 +44,8 @@ Wire (after the normal handshake, so the sender is the authenticated, pinned, pa
 2. Any `machine admin allow|distribute|approve` from the admin machine delivers the recipients list (or `machine admin notify-to <this machine>`).
 3. Until then targets write `notice-no-recipient` once and notify nobody.
 
+The recipients list also decides who may READ the pending log of the target without the admin key (`requests-peek`, requests.md, decision 178, T-39(h)): a machine added with `machine admin notify-to` sees that target's held and refused requests on its Requests page and with `machine requests <target>`, no passphrase. Not a recipient: `not-a-recipient` with the fix.
+
 ## Threat model rows (see threat-model.md T-40 to T-43)
 
 Notice spam by a compromised peer; notice spoofing (revoked or unknown peer, another machine's name inside the notice); display injection through the command text; admin-side parse surface; timing and metadata (the recipient learns when a peer is asked; the relay sees nothing new).

@@ -17,7 +17,8 @@ const WIDTHS = [1280, 1024];
 // Columns whose cell must stay on ONE line, everywhere (a short value: names, times, counts, buttons).
 // `Command` is the only column that may wrap, and only its command text, and only when that text is longer than the cell (its notes and buttons never wrap).
 // `Status` (Candidacies) is a headline made to wrap at its spaces ("the column that gives way", CandidaciesTable.tsx), the buttons next to it never wrap.
-const WRAP_OK = new Set(['Command', 'Status']);
+// `What` (the history of the Requests page) is a sentence in words (explainHistory), the column that gives way, like Command.
+const WRAP_OK = new Set(['Command', 'Status', 'What']);
 
 /**
  * The pages: a scenario of the dock and a route. `real`: no scenario, the real daemon answers.

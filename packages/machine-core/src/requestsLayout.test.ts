@@ -197,7 +197,7 @@ describe('layoutHistory', () => {
     expect(lines[0]).toBe('thinkcentre: history, 2 entries, oldest first');
     expect(lines.join('\n')).toMatch(/WHEN +FROM +KIND +WHAT/);
     expect(lines.join('\n')).toMatch(/10 min ago +midgard2 +run +sh "uptime" -> exit 0 in 1\.5 s/);
-    expect(lines.join('\n')).toMatch(/refused +\(not-listed\) sh "df -h"/);
+    expect(lines.join('\n')).toMatch(/refused +Refused: the command is not on the allowed list: sh "df -h"/);
     expect(lines[lines.length - 1]).toBe('  - this machine only');
   });
 

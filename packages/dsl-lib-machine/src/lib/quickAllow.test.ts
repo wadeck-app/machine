@@ -68,9 +68,9 @@ describe('cardStatus: ONE short line', () => {
   it('is empty when there is nothing to say', () => {
     expect(cardStatus({ shell: 'sh' })).toBe('');
   });
-  it('merges the renewal, the caller ask, the notice and the truncation', () => {
-    const text = cardStatus({ shell: 'sh', renewal: { note: 'entry used 1 of 1 call(s)' }, ask: { times: 3, why: 'rerun' }, isNotice: true, commandTruncated: true });
-    expect(text).toBe('Renewal: entry used 1 of 1 call(s). Caller asked: 3 calls; reason given: rerun. Reported, may be out of date. Command truncated.');
+  it('merges the renewal, the caller ask and the truncation (a reported notice is the Reported badge, not a sentence)', () => {
+    const text = cardStatus({ shell: 'sh', renewal: { note: 'entry used 1 of 1 call(s)' }, ask: { times: 3, why: 'rerun' }, commandTruncated: true });
+    expect(text).toBe('Renewal: entry used 1 of 1 call(s). Caller asked: 3 calls; reason given: rerun. Command truncated.');
   });
 });
 

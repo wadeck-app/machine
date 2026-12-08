@@ -121,6 +121,18 @@ describe('makeRequestsListDeps (what the daemon hands to the requests-list excha
     expect(logged.join('\n')).toMatch(/notice-recipients\.json/);
   });
 
+  it('hands the admin-signed notice recipients to the requests-peek gate: none before the list is installed, then the uuids, a damaged file throws with its name', () => {
+    initMachine(dir, 'target');
+    const { recipients } = makeRequestsListDeps(dir, () => NOW, () => undefined);
+    expect(recipients?.()).toBeUndefined();
+    const admin = generateSigningKeyPair();
+    writeFileSync(join(dir, 'admin.json'), JSON.stringify({ v: 1, adminPublicKey: admin.publicKey, adminKeyId: keyId(admin.publicKey) }));
+    installNoticeRecipients(dir, signNoticeRecipients({ v: 1, adminKeyId: keyId(admin.publicKey), serial: 7, issuedAt: 7, recipients: [PEER] }, admin.privateKeyPkcs8), admin.publicKey);
+    expect(recipients?.()).toEqual([PEER]);
+    writeFileSync(noticeRecipientsFile(dir), '{not json');
+    expect(() => recipients?.()).toThrow(/notice-recipients\.json/);
+  });
+
   it('reports a broken chain by its line', () => {
     initMachine(dir, 'target');
     writeLog([refusal(-300, 'ls')]);

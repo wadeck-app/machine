@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ButtonAction, DataTable, Markdown, type TableColumn } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, DataTable, Markdown, type TableColumn } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { aliasesSummary } from '../lib/aliasesSummary.js';
@@ -24,6 +24,8 @@ export type MachineTableRow = {
   /** The whole sentence of the row details: the value and where it comes from (or why it is not reported). */
   allowListText?: string;
   reachable?: string;
+  /** The state of the probe (`$sources.machines.machines`): self, direct, not-direct or unknown. Absent: the badge is neutral. */
+  reachableState?: string;
   receivesNotices?: string;
   listHeldText?: string;
 };
@@ -62,6 +64,10 @@ function AliasesCell({ text }: { text: string }) {
   );
 }
 
+const ALLOW_LIST_VARIANT: Record<string, BadgeVariant> = { admin: 'info', local: 'default', 'not reported': 'warning' };
+const REACHABLE_VARIANT: Record<string, BadgeVariant> = { direct: 'success', 'not-direct': 'warning', unknown: 'default', self: 'default' };
+// The probe states in one word (the Requests table says the same); a row without a state keeps the headline of the daemon's sentence.
+const REACHABLE_LABEL: Record<string, string> = { direct: 'direct', 'not-direct': 'via relay', unknown: 'unknown', self: 'this machine' };
 const COLUMNS_BASE: Array<TableColumn<MachineTableRow>> = [
   // The Role column went when Allow list came (at 1024 px the actions were pushed out of view): this machine is marked next to its name, the role is in the row details.
   {
@@ -77,9 +83,10 @@ const COLUMNS_BASE: Array<TableColumn<MachineTableRow>> = [
   },
   { key: 'aliasesText', label: 'Aliases', nowrap: true, render: (r) => <AliasesCell text={r.aliasesText ?? ''} /> },
   // One short value (admin, local, not reported): never blank, so a missing value is not read as the default.
-  { key: 'allowList', label: 'Allow list', nowrap: true, render: (r) => r.allowList ?? 'not reported' },
+  // A badge (the value is one of admin, local, not reported); the sentence of the details is its tooltip. An unknown value is shown as it is.
+  { key: 'allowList', label: 'Allow list', nowrap: true, render: (r) => <Badge label={r.allowList ?? 'not reported'} variant={ALLOW_LIST_VARIANT[r.allowList ?? 'not reported'] ?? 'default'} tone="subtle" {...(r.allowListText !== undefined && r.allowListText !== '' ? { title: r.allowListText } : {})} /> },
   // A short headline on one line; the daemon's whole sentence is in the row details.
-  { key: 'reachable', label: 'Reachable', nowrap: true, render: (r) => <CellText text={splitHeadline(r.reachable ?? '').headline} width="max-w-40" /> },
+  { key: 'reachable', label: 'Reachable', nowrap: true, render: (r) => <Badge label={REACHABLE_LABEL[r.reachableState ?? ''] ?? splitHeadline(r.reachable ?? '').headline} variant={REACHABLE_VARIANT[r.reachableState ?? ''] ?? 'default'} tone="subtle" {...((r.reachable ?? '') !== '' ? { title: r.reachable as string } : {})} /> },
 ];
 
 // The row details: the whole name and aliases (the cells are cut), the uuid, the whole reachability sentence when the cell shows only its headline, and the notice columns

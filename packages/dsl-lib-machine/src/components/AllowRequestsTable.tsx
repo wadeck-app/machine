@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ButtonAction, DataTable, HorizontalStack, InfoTip, Notice, type TableColumn, Text } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, DataTable, HorizontalStack, Notice, type TableColumn, Text } from '@wadeck-app/dsl-ui';
 import { deliveryNotice, noticeRecipientsText, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
 import { MachineName } from './MachineName.js';
@@ -115,7 +115,8 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
 
   const columns: Array<TableColumn<PendingRow>> = [
     { key: 'peerText', label: 'From', nowrap: true, render: (r) => <MachineName name={r.peerText} /> },
-    { key: 'shell', label: 'Shell', nowrap: true, render: (r) => r.shell },
+    // The shell is one of a fixed list (sh, bash, powershell, ...): a badge, like every column of that kind.
+    { key: 'shell', label: 'Shell', nowrap: true, render: (r) => <Badge label={r.shell} variant="default" tone="subtle" /> },
     {
       key: 'command',
       label: 'Command',
@@ -136,11 +137,8 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
           )}
           {r.note !== undefined && (
             <div data-testid="notice-note">
-              {/* One short muted line; the full sentence (how to confirm) is the text of the info tip, never lost. */}
-              <HorizontalStack gap="gap-1" align="items-center">
-                <Text tone="muted" size="xs" text={r.noteShort ?? r.note} />
-                {r.noteShort !== undefined && <InfoTip label="About this report" text={r.note} />}
-              </HorizontalStack>
+              {/* The word as a badge; what it means (where the information comes from) is its tooltip. */}
+              <Badge label={r.noteShort ?? 'Reported'} variant="default" tone="subtle" title={r.note} />
             </div>
           )}
         </>

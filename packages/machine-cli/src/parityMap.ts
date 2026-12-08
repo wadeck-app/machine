@@ -29,7 +29,7 @@ export const PARITY: Record<string, Parity> = {
   'daemon': { kind: 'cli-only', reason: 'runs the daemon the page depends on: started by orch or by the user, never from the page (spec section 4)' },
   'stop': { kind: 'planned', item: 'P3.6 stop (likely not offered)', reason: 'stopping the daemon would kill the backend of the page itself; probably never offered' },
   'join': { kind: 'cli-only', reason: 'candidate side of the enrollment: the machine is not enrolled yet, so the module cannot exist on it (spec section 4)' },
-  'requests': { kind: 'module', route: ['/requests', '/requests/remote', '/hold-progress/:machine/:id', '/allow', '/deny', '/dismiss-notice'], note: 'the Requests page: list, remote list of the peers, hold progress, Allow, Deny, Dismiss' },
+  'requests': { kind: 'module', route: ['/requests', '/requests/remote', '/requests/peek', '/hold-progress/:machine/:id', '/allow', '/deny', '/dismiss-notice'], note: 'the Requests page: list, remote list of the peers (signed, or the unsigned peek while the key is locked), hold progress, Allow, Deny, Dismiss' },
   'log': { kind: 'module', route: ['/activity'], note: 'the Activity page (the commands this machine sent and received)' },
   'wake': { kind: 'planned', item: 'P2.5 wake now + peer connect', reason: 'sends UDP packets from the backend process and needs a sensitive route; not built yet' },
   'wake-info': { kind: 'planned', item: 'P1.6 wake / connect view + wake-info', reason: 'a read-only checklist, not built yet' },

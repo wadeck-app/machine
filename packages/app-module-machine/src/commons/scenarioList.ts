@@ -273,37 +273,37 @@ interface RequestsScenario {
 }
 
 // The Requests page (`/requests`): midgard2 is the admin machine and holds requests of its own; thinkcentre and mac-m2 hold others. The key starts LOCKED: the page shows the
-// requests of this machine and the line "Unlock to see requests of other machines"; the passphrase of the scenario key unlocks it and the other machines are listed at once.
+// requests of this machine and, with no unlock line, those of the other machines at once (the unsigned requests-peek: they list midgard2 as a notice recipient); the passphrase of the scenario key only matters to sign an Allow.
 const requests: RequestsScenario[] = [
   {
     id: 'requests-two-peers',
     label: 'Requests: two peers',
-    hint: `Starts locked: Unlock, then the requests of thinkcentre and mac-m2 are listed with this machine's, every 15 s. Allow and Deny work on every row (Allow: lifetime, passphrase only if locked). ${SIGN}`,
+    hint: `Starts locked and needs no unlock: the requests of thinkcentre and mac-m2 are listed with this machine's at once, every 15 s, no unlock line. Deny works on every row; Allow asks the passphrase only if locked (lifetime on the row). ${SIGN}`,
   },
   {
     id: 'requests-peer-unreachable',
     label: 'Requests: a peer unreachable',
-    hint: `After the unlock, mac-m2 cannot be reached: one line with the cause and the fix, thinkcentre and this machine are still listed. ${SIGN}`,
+    hint: `mac-m2 cannot be reached: one line with the cause and the fix, thinkcentre and this machine are still listed (no unlock needed). ${SIGN}`,
   },
   {
     id: 'requests-peer-too-old',
     label: 'Requests: a peer too old',
-    hint: `After the unlock, mac-m2 does not know the requests list: one line with the fix (update it). ${SIGN}`,
+    hint: `mac-m2 does not know the requests-peek frame: one line "update mac-m2" with the fix, instead of an empty list (no unlock needed). ${SIGN}`,
   },
   {
     id: 'requests-truncated',
     label: 'Requests: 130 refused groups',
-    hint: `After the unlock, mac-m2 answers its 100 newest refused groups of 130 and says so in its section. ${SIGN}`,
+    hint: `mac-m2 answers its 100 newest refused groups of 130 and says so in its section (no unlock needed). ${SIGN}`,
   },
   {
     id: 'requests-deny-refused',
     label: 'Requests: Deny refused',
-    hint: `Unlock, then Deny a request of mac-m2: mac-m2 refuses (midgard2 is not a notice recipient) and the sentence says what to run. Deny of this machine's own request works. ${SIGN}`,
+    hint: `Deny a request of mac-m2 (no unlock needed): mac-m2 refuses (midgard2 is not a notice recipient) and the sentence says what to run. Deny of this machine's own request works. ${SIGN}`,
   },
   {
     id: 'requests-only-refused',
     label: 'Requests: only refused requests',
-    hint: `Nothing waits: every row is Refused earlier, at different times (Asked sorts them, newest first). Allow opens the confirmation; Deny hides the row in this browser (nothing is sent), Show hidden (N) brings it back. After the unlock thinkcentre adds its own. ${SIGN}`,
+    hint: `Nothing waits: every row is Refused earlier, at different times (Asked sorts them, newest first). Allow opens the confirmation; Deny hides the row in this browser (nothing is sent), Show hidden (N) brings it back. thinkcentre adds its own rows at once. ${SIGN}`,
   },
   {
     id: 'requests-only-waiting',
@@ -318,12 +318,12 @@ const requests: RequestsScenario[] = [
   {
     id: 'requests-refused-hide',
     label: 'Requests: refused rows to hide',
-    hint: `Refused rows on every machine and nothing waiting: Deny hides one (kept in this browser, per machine; nothing is signed or sent), Show hidden (N) brings them all back. Unlock to see the peers' rows. ${SIGN}`,
+    hint: `Refused rows on every machine and nothing waiting: Deny hides one (kept in this browser, per machine; nothing is signed or sent), Show hidden (N) brings them all back. The peers' rows are listed at once. ${SIGN}`,
   },
   {
     id: 'requests-bad-placeholder',
     label: 'Requests: a command the policy cannot hold',
-    hint: `Unlock, then Allow the request of mac-m2 for "git <name>": the derivation refuses it (an angle bracket must belong to a complete typed word). The failure is recorded in the audit log: the dialog or the card says so. ${SIGN}`,
+    hint: `Allow the request of mac-m2 for "git <name>" (the passphrase signs it): the derivation refuses it (an angle bracket must belong to a complete typed word). The failure is recorded in the audit log: the dialog or the card says so. ${SIGN}`,
   },
 ];
 
@@ -395,7 +395,7 @@ export const SCENARIOS: readonly ScenarioDef[] = [
   {
     id: 'requests-notices',
     label: 'Requests: notices of another machine',
-    hint: `thinkcentre reported a held and a refused request: they are listed at once, without unlocking the key, with the note "Reported, may be out of date". Unlock to sign an Allow. ${SIGN}`,
+    hint: `thinkcentre reported a held and a refused request: they are listed at once, without unlocking the key, with a "Reported" badge (its tooltip says the information comes from the notice of that machine, not read just now). Unlock to sign an Allow. ${SIGN}`,
     pages: ['/requests'],
     create: () => ({ routes: requestsRoutes(requestsNoticesSeed(Date.now())) }),
   },

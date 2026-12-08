@@ -179,3 +179,57 @@ describe('POST /requests/remote (a request signed in the browser with the admin 
     expect(out.body.error).toBe(`because ${reason}`);
   });
 });
+
+// D-requests-peek: the same read WITHOUT the admin key. Nothing is signed in the browser; the target decides from the signed notice-recipients list it holds.
+describe('POST /requests/peek (the daemon asks a peer that lists this machine as a notice recipient: no admin key, no signature)', () => {
+  const header = { 'x-machine-module': '1' };
+  const peerAnswer = { ok: true, answer: { type: 'requests-list', id: 'x', machine: { uuid: PEER, name: 'laptop' }, policyMode: 'admin', now: NOW, chain: { ok: true }, pendingTotal: 1, allowedNow: 0, truncated: false, waiting: [], pending: [{ peer: SELF, peerName: 'desktop', shell: 'sh', command: 'ls', count: 1, firstSeen: NOW - 60, lastSeen: NOW - 60, reason: 'not-listed' }] } };
+
+  // Protection class: sensitive (the app-core PIN) like /requests/remote, which it replaces while the key is locked: it makes the daemon contact another machine and shows what that machine refused.
+  it('is declared sensitive (the PIN of app-core), like the signed list it replaces', () => {
+    expect(routes().get('POST /requests/peek')?.options).toEqual({ effect: 'sensitive' });
+  });
+
+  it('refuses a call that does not come from the pages of the module', async () => {
+    await withDaemon({ remoteRequestsPeek: peerAnswer });
+    expect((await call(routes(), 'POST /requests/peek', { body: { machine: 'laptop' } })).status).toBe(403);
+  });
+
+  it.each([[{}], [{ machine: '' }], [{ machine: 7 }], [{ machine: 'laptop', limit: 0 }], [{ machine: 'laptop', limit: 'many' }]])('refuses the body %j naming what is expected', async (body) => {
+    await withDaemon({ remoteRequestsPeek: peerAnswer });
+    const out = await call(routes(), 'POST /requests/peek', { headers: header, body });
+    expect(out.status).toBe(400);
+    expect(out.body.error).toMatch(/machine/);
+  });
+
+  it('forwards only the machine (and the limit) to the daemon: no signature, no document, and answers the peer rows', async () => {
+    const seen = await withDaemon({ remoteRequestsPeek: peerAnswer });
+    const out = await call(routes(), 'POST /requests/peek', { headers: header, body: { machine: 'laptop', request: { body: {}, signature: 'x' }, other: 1 } });
+    expect(seen).toEqual([{ command: 'remoteRequestsPeek', body: { peer: 'laptop' } }]);
+    expect(out.status).toBe(200);
+    expect(out.body.machine.name).toBe('laptop');
+    expect(out.body.pending[0]).toMatchObject({ peerText: 'desktop', nextCommand: 'machine admin allow laptop --shell sh -- ls' });
+  });
+
+  it('passes the limit when given', async () => {
+    const seen = await withDaemon({ remoteRequestsPeek: peerAnswer });
+    await call(routes(), 'POST /requests/peek', { headers: header, body: { machine: 'laptop', limit: 20 } });
+    expect(seen).toEqual([{ command: 'remoteRequestsPeek', body: { peer: 'laptop', limit: 20 } }]);
+  });
+
+  it.each([
+    ['unknown-peer', 404],
+    ['bad-payload', 400],
+    ['not-a-recipient', 403],
+    ['recipients-unreadable', 502],
+    ['unreachable', 502],
+    ['peer-too-old', 502],
+    ['rate-limited', 429],
+  ])('maps the failure "%s" to %i and keeps its message', async (reason, status) => {
+    await withDaemon({ remoteRequestsPeek: { ok: false, reason, message: `because ${reason}` } });
+    const out = await call(routes(), 'POST /requests/peek', { headers: header, body: { machine: 'laptop' } });
+    expect(out.status).toBe(status);
+    expect(out.body.kind).toBe(reason);
+    expect(out.body.error).toBe(`because ${reason}`);
+  });
+});

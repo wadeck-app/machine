@@ -158,7 +158,10 @@ const COLUMNS:Array<TableColumn<ActivityRowData>> = [
       <>
         <MachineName name={r.fromText} /> &rarr; <MachineName name={r.toText} />
         <div>
-          <Text tone="muted" size="xs" text={`${r.directionText.toLowerCase()}, ${r.shell === '' ? '-' : r.shell}`} />
+          <HorizontalStack gap="gap-1" align="items-center">
+            <Badge label={r.directionText.toLowerCase()} variant="default" tone="subtle" />
+            <Badge label={r.shell === '' ? '-' : r.shell} variant="default" tone="subtle" />
+          </HorizontalStack>
         </div>
       </>
     ),

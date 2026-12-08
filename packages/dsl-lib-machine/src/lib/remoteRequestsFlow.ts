@@ -103,3 +103,26 @@ async function fetchRemoteRequestsNow(api: AllowApi, input: FetchRemoteInput): P
   }
   return outcomes;
 }
+
+export interface PeekRemoteInput {
+  peers: RemotePeer[];
+}
+
+/**
+ * The same section WITHOUT the admin key (D-requests-peek, route /requests/peek): nothing is signed, no passphrase, no key file. Only {machine, limit} go to the
+ * module backend; the PEER decides from the admin-signed notice-recipients list it holds (a refusal comes back as the outcome of that peer, with its fix).
+ */
+export async function peekRemoteRequests(api: AllowApi, input: PeekRemoteInput): Promise<RemoteOutcome[]> {
+  if (input.peers.length === 0) {
+    throw new Error('there is no other trusted machine to ask: see the Machines page, or `machine list`');
+  }
+  const outcomes: RemoteOutcome[] = [];
+  for (const peer of input.peers) {
+    try {
+      outcomes.push({ peer, ok: true, page: asPage(await api.post('/requests/peek', { machine: peer.uuid, limit: GROUPS_ASKED })) });
+    } catch (e) {
+      outcomes.push({ peer, ok: false, message: (e as Error).message });
+    }
+  }
+  return outcomes;
+}

@@ -44,17 +44,17 @@ export interface MergedNotices {
 
 const clock = (seconds: number): string => new Date(seconds * 1000).toTimeString().slice(0, 5);
 
-/** The muted note of every notice row. */
+/** What the Reported badge means, in ONE line (its tooltip, and the note of the Details of a card): where the information comes from and that it was not read just now. */
 export function noticeNote(machineName: string, receivedAtSeconds: number): string {
-  return `${machineName} told us at ${clock(receivedAtSeconds)}. Unlock the admin key to refresh.`;
+  return `Reported by ${machineName} at ${clock(receivedAtSeconds)}, from its notice: not read from it just now.`;
 }
 
 /**
- * The note of a table cell: ONE short line, the words of the held card ("Reported, may be out of date."). No machine name (the section heading is that machine) and no
- * time (First and Last say it). The full sentence (`noticeNote`) is reachable from an info tip next to it.
+ * The label of the badge of a notice row, in a table cell and on a card: ONE word, no sentence in the cell (a sentence there read as a fault of the page). What it means is
+ * the tooltip of the badge (`noticeNote`).
  */
 export function noticeNoteShort(): string {
-  return 'Reported, may be out of date';
+  return 'Reported';
 }
 
 const TRUNCATED_NEXT = 'The command is truncated: Allow is not offered for it. Unlock the admin key on this page to see the whole command.';

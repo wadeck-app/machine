@@ -120,6 +120,7 @@ The held request lives on the target; the admin machine reads it with the existi
 | CLI | `machine requests <machine>` and `--all` print the same layout as the local view (WAITING NOW with time left on the clock of this machine, exact allow command) |
 | Allow | from the admin machine: `machine admin allow <machine> ...` signs, the relay inbox delivers, the target daemon installs it (within about 5 s while it holds a request, because its relay inbox poll runs every 5 s instead of 60 s; a failing relay still backs off), the 1 s hold poll then runs the command (test: holdRemoteAllowE2e.test.ts) |
 | Page | Requests page: machine filter, held and refused requests of every trusted machine; the admin machine loads the peers on demand (PIN, then admin passphrase each time, request signed in the browser, one per peer); Allow signs for the machine of the row |
+| Listing | The held requests of another machine are listed without the admin key: `requests-peek` (requests.md, decision 178), same recipients list as Deny; Allow still signs with the admin key. |
 | Deny | Built from another machine (decision 85): the machine that holds the request accepts it only from a machine of its notice-recipients list, never from the requester or another peer; `machine requests <peer> --deny <id>` and the Deny button of the Requests page (no signature, no passphrase, optional reason) send it |
 
 ## Layout of `machine requests`

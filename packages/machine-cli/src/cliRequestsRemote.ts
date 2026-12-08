@@ -11,7 +11,8 @@ import { connectWithWake } from './wakeConnect.js';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
 import { confirmFromAnswer } from './noticeRecipientsSent.js';
-import { listRequestsOnPeer } from './requestsRemote.js';
+import type { PeerSession } from '@wadeck-app/machine-transport';
+import { listRequestsOnPeer, peekRequestsOnPeer, type ListRequestsResult } from './requestsRemote.js';
 
 // `machine requests <machine>` and `machine requests --all` (decision 74): the ADMIN machine asks peers for the requests they refused because
 // the command is not allowed. Read-only on both sides. The request is signed with the admin key (one passphrase for all the peers), so only the
@@ -23,6 +24,8 @@ interface PeerOutcome {
   ok: boolean;
   answer?: ReadRequestsListAnswer;
   error?: string;
+  /** Why the peek was refused (`not-a-recipient`, `peer-too-old`, ...): the admin machine may then sign the list instead. */
+  reason?: string;
 }
 
 export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Promise<number> {
@@ -42,9 +45,7 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
     limit = n;
   }
 
-  if (!existsSync(adminKeyFile(configDir))) {
-    return fail('this machine does not hold the admin key, and only the admin may list the requests of another machine: run this on the admin machine (`machine requests` alone shows this machine\'s own requests)');
-  }
+  const haveAdminKey = existsSync(adminKeyFile(configDir));
   let self;
   try {
     self = readMachine(configDir);
@@ -65,20 +66,40 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
     peers = [trusted];
   }
 
-  // One unlock for every peer. The explanation first: what is signed, and that nothing is changed.
-  io.stderr(`Signing a read-only request to list the pending requests of ${peers.map((p) => p.peer.name).join(', ')} (nothing is run, nothing is changed). Enter the admin passphrase to confirm, Ctrl-C to cancel.\n`);
-  const pair = await unlockAdminKey(configDir, prompt);
-
+  // First WITHOUT the admin key (D-requests-peek): a peer that lists this machine among its notice recipients answers, no passphrase. Only a peer that refuses
+  // (not a recipient, too old to know the frame) is asked with a signed request, and only when this machine holds the admin key.
   const outcomes: PeerOutcome[] = [];
   for (const trusted of peers) {
     const { peer } = trusted;
     const outcome: PeerOutcome = { name: peer.name, uuid: peer.peerId, ok: false };
     outcomes.push(outcome);
-    const asked = await askPeerForRequests(ctx, trusted, pair.privateKeyPkcs8, self.uuid, limit);
+    const asked = await askPeer(ctx, trusted, (session) => peekRequestsOnPeer(session, { limit }));
     if (asked.ok) {
       outcome.ok = true;
       outcome.answer = asked.answer;
-    } else outcome.error = asked.error;
+    } else {
+      outcome.error = asked.error;
+      if (asked.reason !== undefined) outcome.reason = asked.reason;
+    }
+  }
+  const signable = outcomes.filter((o) => !o.ok && haveAdminKey && (o.reason === 'not-a-recipient' || o.reason === 'peer-too-old'));
+  if (signable.length > 0) {
+    // One unlock for every peer that needs it. The explanation first: what is signed, and that nothing is changed.
+    io.stderr(`Signing a read-only request to list the pending requests of ${signable.map((o) => o.name).join(', ')} (nothing is run, nothing is changed). Enter the admin passphrase to confirm, Ctrl-C to cancel.\n`);
+    const pair = await unlockAdminKey(configDir, prompt);
+    for (const outcome of signable) {
+      const trusted = peers.find((t) => t.peer.peerId === outcome.uuid) as TrustedPeer;
+      const asked = await askPeerForRequests(ctx, trusted, pair.privateKeyPkcs8, self.uuid, limit);
+      delete outcome.reason;
+      if (asked.ok) {
+        outcome.ok = true;
+        outcome.answer = asked.answer;
+        delete outcome.error;
+      } else outcome.error = asked.error;
+    }
+  } else if (!haveAdminKey && outcomes.some((o) => !o.ok && (o.reason === 'not-a-recipient' || o.reason === 'peer-too-old'))) {
+    // Said once, with the way out: this machine cannot sign the list itself.
+    io.stderr('[note] this machine does not hold the admin key: it can list the requests of a machine only when that machine lists it as a notice recipient (`machine admin notify-to` on the admin machine), or from the admin machine\n');
   }
 
   const now = epochSeconds();
@@ -107,6 +128,12 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
 
 /** Asks ONE peer for its requests with the admin key (already unlocked by the caller): connection, wake, signed read-only request, the record of the notice-recipients list. */
 export async function askPeerForRequests(ctx: CommandContext, trusted: TrustedPeer, adminPrivateKeyPkcs8: Uint8Array, selfUuid: string, limit: number): Promise<{ ok: true; answer: ReadRequestsListAnswer } | { ok: false; error: string }> {
+  const epochSeconds = () => Math.floor((ctx.io.now?.() ?? new Date()).getTime() / 1000);
+  return askPeer(ctx, trusted, (session) => listRequestsOnPeer(session, { adminPrivateKeyPkcs8, source: selfUuid, target: trusted.peer.peerId, limit, now: epochSeconds() }));
+}
+
+/** Connects to ONE peer (wake included), sends what `ask` sends (a signed list or an unsigned peek), records the notice-recipients list the answer tells. */
+async function askPeer(ctx: CommandContext, trusted: TrustedPeer, ask: (session: PeerSession) => Promise<ListRequestsResult>): Promise<{ ok: true; answer: ReadRequestsListAnswer } | { ok: false; error: string; reason?: string }> {
   const { io, configDir } = ctx;
   const epochSeconds = () => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
   const { peer } = trusted;
@@ -119,8 +146,8 @@ export async function askPeerForRequests(ctx: CommandContext, trusted: TrustedPe
     const target = await targetFor(ctx, peer, read.connection, sinks.warn);
     const { connected } = await connectWithWake(makeWakeEnv(ctx, trusted, { requestedBy: 'run', sinks, pinned: pinnedOf(read.connection) }), target, wake.settings);
     try {
-      const result = await listRequestsOnPeer(connected.session, { adminPrivateKeyPkcs8, source: selfUuid, target: peer.peerId, limit, now: epochSeconds() });
-      if (!result.ok) return { ok: false, error: `${result.reason}: ${result.message}` };
+      const result = await ask(connected.session);
+      if (!result.ok) return { ok: false, error: `${result.reason}: ${result.message}`, reason: result.reason };
       // Which notice-recipients list this peer holds, kept for `machine admin notify-to --list`; a record that cannot be written is a warning, never a failure.
       const recordProblem = confirmFromAnswer(configDir, peer.peerId, result.answer, epochSeconds());
       if (recordProblem !== undefined) io.stderr(`[warn] ${recordProblem}\n`);

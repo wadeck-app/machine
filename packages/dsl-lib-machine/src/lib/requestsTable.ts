@@ -51,8 +51,11 @@ export const entryMatches = (entry: Pick<RequestEntry, 'command' | 'searchText'>
   return q === '' || (entry.searchText ?? entry.command).toLowerCase().includes(q);
 };
 
-/** The Type column. */
-export const typeText = (entry: Pick<RequestEntry, 'kind' | 'commandCount'>): string => (entry.kind === 'single' ? 'Single request' : `Set of ${entry.commandCount ?? 0} ${entry.commandCount === 1 ? 'command' : 'commands'}`);
+/** The tooltip of the Type badge: what the row is, in full. */
+export const typeText = (entry: Pick<RequestEntry, 'kind' | 'commandCount'>): string => (entry.kind === 'single' ? 'One command' : 'A set of commands sent with machine batch-allow');
+
+/** The word of the Type badge. */
+export const typeBadge = (kind: RequestEntry['kind']): string => (kind === 'single' ? 'Single' : 'Batch');
 
 /** A request answered a moment ago was waiting: it stays under "Waiting now". */
 export function filterEntries<E extends Pick<RequestEntry, 'state' | 'command' | 'searchText'>>(entries: E[], filter: { state: StateFilter; query: string }): E[] {

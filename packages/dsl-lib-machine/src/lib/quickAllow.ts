@@ -74,17 +74,14 @@ export function readOnlyDefaultKind(rows: ReadonlyArray<{ shell?: string; comman
   return rows.length > 0 && rows.every((r) => readOnlyVerdict(r).readOnly) ? 'permanent' : 'once';
 }
 
-/** The ONE grey line of a card (the long explanations are in its Details): the renewal, the caller's ask, a reported notice, a cut command. */
-export function cardStatus(row: { shell: string; renewal?: { note: string }; ask?: CallerAsk; isNotice?: boolean; commandTruncated?: boolean }): string {
+/** The ONE grey line of a card (the long explanations are in its Details): the renewal, the caller's ask, a cut command. A reported notice is the Reported badge, not a sentence. */
+export function cardStatus(row: { shell: string; renewal?: { note: string }; ask?: CallerAsk; commandTruncated?: boolean }): string {
   const parts: string[] = [];
   if (row.renewal !== undefined) {
     parts.push(`Renewal: ${row.renewal.note}.`);
   }
   if (row.ask !== undefined && askSummary(row.ask) !== '') {
     parts.push(`Caller asked: ${askSummary(row.ask)}.`);
-  }
-  if (row.isNotice === true) {
-    parts.push('Reported, may be out of date.');
   }
   if (row.commandTruncated === true) {
     parts.push('Command truncated.');

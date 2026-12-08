@@ -25,7 +25,7 @@ export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle, compa
   // The chip says Permanent only when nothing else decides the starting lifetime (the caller's ask for a lifetime, a renewal).
   const startedHere = readOnly.readOnly && row.renewal === undefined && (row.ask === undefined || choiceFromAsk(row.ask) === undefined);
   const callerRisk = row.ask !== undefined ? askRisk(row.ask) : undefined;
-  const status = cardStatus({ shell: row.shell, ...(row.renewal !== undefined ? { renewal: row.renewal } : {}), ...(row.ask !== undefined ? { ask: row.ask } : {}), isNotice: row.note !== undefined, ...(row.commandTruncated === true ? { commandTruncated: true } : {}) });
+  const status = cardStatus({ shell: row.shell, ...(row.renewal !== undefined ? { renewal: row.renewal } : {}), ...(row.ask !== undefined ? { ask: row.ask } : {}), ...(row.commandTruncated === true ? { commandTruncated: true } : {}) });
   return (
     <div className={`flex min-w-0 gap-1.5 text-xs${compact ? ' items-start' : ' items-center'}`}>
       <div className={`flex min-w-0 flex-1 items-center gap-1.5${compact ? ' flex-wrap' : ''}`}>
@@ -46,7 +46,9 @@ export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle, compa
           <InfoTip label="About: read-only (recognised)" text={`${readOnly.why}${startedHere ? ' Allow starts from Permanent for it; you can pick anything else, and nothing is signed until you click.' : " The caller's own ask or the entry being renewed decides the starting lifetime instead."}`} />
         </span>
       )}
-      {status !== '' && <span data-testid="held-status" className={`min-w-0 text-muted ${compact ? 'break-words' : 'truncate'}`} title={status}>{compact ? status.replace('Reported, may be out of date.', 'May be out of date.') : status}</span>}
+      {/* A notice of another machine: the word as a badge, what it means in its tooltip (no sentence on the line). */}
+      {row.note !== undefined && <Badge label={row.noteShort ?? 'Reported'} variant="default" tone="subtle" title={row.note} />}
+      {status !== '' && <span data-testid="held-status" className={`min-w-0 text-muted ${compact ? 'break-words' : 'truncate'}`} title={status}>{status}</span>}
       </div>
       <span className="ml-auto shrink-0">
         <IconButton icon={open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={onToggle} />

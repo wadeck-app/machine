@@ -1,8 +1,8 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Layers, ListChecks, Terminal, X } from 'lucide-react';
+import { Check, ListChecks, X } from 'lucide-react';
 import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Notice, SearchBar, Text, VerticalStack, useDataTableSelection, type TableColumn } from '@wadeck-app/dsl-ui';
-import { askedCell, filterEntries, STATE_LABEL, typeText, type RequestEntry, type StateFilter } from '../lib/requestsTable.js';
+import { askedCell, filterEntries, STATE_LABEL, typeBadge, typeText, type RequestEntry, type StateFilter } from '../lib/requestsTable.js';
 import { hiddenKey, hiddenTotal, isHiddenRequest } from '../lib/hiddenRequests.js';
 import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
@@ -469,7 +469,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         {p.inputDecl !== undefined && <StdinBadge decl={p.inputDecl} compact />}
         {p.renewal !== undefined && <Badge label="Renewal" variant="warning" tone="subtle" />}
         {p.commandTruncated === true && <Text tone="muted" size="xs" text="Truncated: only the first part of the command was reported." />}
-        {p.note !== undefined && <Text tone="muted" size="xs" text={p.noteShort ?? p.note} />}
+        {p.note !== undefined && <span data-testid="notice-note"><Badge label={p.noteShort ?? 'Reported'} variant="default" tone="subtle" title={p.note} /></span>}
         {!r.canAllow && <Text mono size="xs" tone="muted" text={p.nextCommand} />}
       </CommandCell>
     );
@@ -480,13 +480,8 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       key: 'typeLabel',
       label: 'Type',
       nowrap: true,
-      // A small icon (the column stays narrow so the command keeps its room at 1024 px); its name is the tooltip and the text of a screen reader.
-      render: (r) => (
-        <span title={r.typeLabel} className="inline-flex items-center text-muted">
-          {r.isSet ? <Layers size={16} aria-hidden="true" /> : <Terminal size={16} aria-hidden="true" />}
-          <span className="sr-only">{r.typeLabel}</span>
-        </span>
-      ),
+      // A badge with one word (an icon was not understood); the full sentence is its tooltip.
+      render: (r) => <Badge label={typeBadge(r.isSet ? 'set' : 'single')} variant="default" tone="subtle" title={r.typeLabel} />,
     },
     {
       key: 'stateRank',

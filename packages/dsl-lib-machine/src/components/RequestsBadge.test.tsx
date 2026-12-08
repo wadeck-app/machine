@@ -51,6 +51,9 @@ beforeEach(() => {
   window.addEventListener('app-core:entry-indicator', onEvent);
   adminKeyHolder.reset();
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
+    if (url === 'POST /api/modules/machine/requests/peek') {
+      throw new Error(`${(body as { machine: string }).machine === THINK ? 'thinkcentre' : 'laptop'} does not list you as a recipient of its request notices, so you may not read its requests without the admin key: add this machine with notify-to on the admin machine, or unlock the admin key to list them with a signed request`);
+    }
     if (url === 'POST /api/modules/machine/requests/remote') {
       const machine = (body as { machine: string }).machine;
       // thinkcentre: 2 held and 1 refused; laptop: nothing held and 2 refused.
@@ -112,14 +115,15 @@ describe('the figure of the Requests entry of the side menu', () => {
     expect(indicator).toEqual({ count: 7 });
   });
 
-  it('the key locks: the page keeps listing what the last pull got, and the figure keeps matching the list (no number the page does not show)', async () => {
+  it('the key locks: the page asks again with the unsigned peek, no unlock line; the figure keeps matching the list (no number the page does not show)', async () => {
     await unlockHolder();
     render(<RequestsOverview {...props()} />);
     await waitFor(() => expect(indicator).toEqual({ count: 7 }));
     act(() => adminKeyHolder.lock());
-    expect(await screen.findByText(/Unlock to refresh/)).toBeInTheDocument();
-    expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
-    expect(indicator).toEqual({ count: 7 });
+    // In this test no peer lists this machine: the peek is refused, the rows of those peers leave the page, and the figure follows the list (this machine: 1 held, 1 refused).
+    await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Held request hostname' })).toBeNull());
+    expect(screen.queryByText(/Unlock to refresh|Unlock to see/)).toBeNull();
+    await waitFor(() => expect(indicator).toEqual({ count: 2 }));
   });
 
   it('a page that leaves clears its figure, the shell goes back to the count of the local route', async () => {

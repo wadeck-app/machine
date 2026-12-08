@@ -68,7 +68,7 @@ Only the admin (holder of the admin key) can ask, so the exposure is limited to 
 
 ### Module page
 
-One list for every trusted machine (this one included), with From and To. This machine's rows come from the page source; the others are pulled by the page (`POST /api/modules/machine/requests/remote`, `sensitive`: the app-core PIN; header `x-machine-module`; body `{ machine, request }`, `request` signed in the browser with the unlocked admin key, one per peer, 30 s). The daemon verifies it (admin signature, target, source, dates) before it forwards it and returns the peer rows. Pull: right after the unlock, Refresh, and every 15 s while the page is visible and the key is unlocked; the timer never asks a passphrase and never extends the key's idle time. Locked: this machine's rows and "Unlock to see requests of other machines" (one Unlock button, PIN then passphrase); the last pull stays with "Loaded at <time>. Unlock to refresh.". A peer that does not answer is one line ("Requests of <peer> are not shown: <cause and fix>", unreachable or too old), never an empty list. Allow signs the policy of the machine of the row (decision 76); Deny (no signature) is sent to the machine that holds it (decision 85). The daemon never holds the admin key; the module backend never sees it.
+One list for every trusted machine (this one included), with From and To. This machine's rows come from the page source; the others are pulled by the page (`POST /api/modules/machine/requests/remote`, `sensitive`: the app-core PIN; header `x-machine-module`; body `{ machine, request }`, `request` signed in the browser with the unlocked admin key, one per peer, 30 s). The daemon verifies it (admin signature, target, source, dates) before it forwards it and returns the peer rows. Pull: at once, Refresh, and every 15 s while the page is visible; the timer never asks a passphrase and never extends the key's idle time. Key unlocked: signed as above. Key LOCKED: the unsigned `requests-peek` (below, `POST /api/modules/machine/requests/peek`, body `{ machine, limit? }`), so there is no unlock line; the muted line is "Updated <time>, every 15 s". The Unlock button appears only when a machine refused the peek (not a recipient, too old) and offers the signed list (PIN then passphrase). Every machine pulls, admin key or not (`remote.available` is always true); Allow stays admin only. A peer too old to know the frame is one line "update <peer>" (`machine cli update` on it). A peer that does not answer is one line ("Requests of <peer> are not shown: <cause and fix>", unreachable or too old), never an empty list. Allow signs the policy of the machine of the row (decision 76); Deny (no signature) is sent to the machine that holds it (decision 85). The daemon never holds the admin key; the module backend never sees it.
 
 ### Allow button (decision 76)
 
@@ -79,3 +79,17 @@ Each pending row of the page has an Allow button on the admin machine in policy 
 - Chain behaviour on a log written by an older build (entries without `shell` and `command` on `no-policy` are simply not pending).
 - The page rendering in a browser with the real app-core (not registered from this work: checked by the packaged real-server test only).
 - Remote view across NAT or through the relay record; tests run on loopback with pinned addresses.
+
+## Requests without the admin key: `requests-peek` (D-requests-peek, decision 178)
+
+User rule: listing needs no passphrase. Unsigned frame `{ "type": "requests-peek", "id": uuid, "limit": 1..100 }`; the answer is the `requests-list` answer (same parser). Authorised when the machine authenticated on the connection is in the target's admin-signed notice-recipients list (the admin chose who may read by signing it; precedent `request-deny`, `allow-set-resolve`). Otherwise `not-a-recipient` with the fix (`machine admin notify-to`); an unreadable list is `recipients-unreadable`; a target without the frame answers `unknown-message`, shown as "update <machine>".
+
+| Gate (in order) | Refusal |
+|---|---|
+| rate, 30 per minute per peer, before any parsing | `rate-limited` |
+| strict shape (no unknown field) | `bad-requests-peek` |
+| recipients list | `not-a-recipient`, `recipients-unreadable` |
+| replay (the id plays the nonce) | `replay` |
+| audit line `requests-peek` written BEFORE the read | `audit-unavailable` |
+
+Nothing is written but the audit line. Allow keeps the admin signature; Deny keeps the recipient gate (no admin key). Clients: `machine requests <m>` and `--all` peek first and sign (one passphrase, explained) only for the peers that refused `not-a-recipient` or `peer-too-old` and only when this machine holds the admin key; a machine without the admin key no longer stops at once. Page: daemon command `remoteRequestsPeek`, route `POST /requests/peek`, class `sensitive` (app-core PIN, like the signed route it replaces: it makes the daemon contact another machine and shows what that machine refused; no body signature exists, only machine and limit reach the daemon). Not verified against a real relay or two real machines (loopback tests only).

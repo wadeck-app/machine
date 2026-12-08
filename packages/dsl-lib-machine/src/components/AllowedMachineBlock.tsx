@@ -1,4 +1,4 @@
-import { DataTable, IconButton, type SortDir, type TableColumn, Notice, Text } from '@wadeck-app/dsl-ui';
+import { Badge, DataTable, IconButton, type SortDir, type TableColumn, Notice, Text } from '@wadeck-app/dsl-ui';
 import { PatternText } from './PatternText.js';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
@@ -8,7 +8,6 @@ import { AllowedEditDialog } from './AllowedEditDialog.js';
 import { AllowedEntryDetails } from './AllowedEntryDetails.js';
 import type { AllowedEntryData, AllowedMachineData } from './AllowedList.js';
 
-const TYPED_TAG = 'ml-2 rounded border border-border px-1 text-xs text-muted';
 
 /** True when the entry shows under the search word (empty: all): its command, shell, list, peer or lifetime contains it. */
 export const matches = (needle: string, e: AllowedEntryData): boolean =>
@@ -23,11 +22,11 @@ const COLUMNS: Array<TableColumn<AllowedEntryData>> = [
     render: (r) => (
       <>
         <span className="break-all"><PatternText size="sm" text={r.text} /></span>
-        {r.typed ? <span className={TYPED_TAG}>typed</span> : null}
+        {r.typed ? <span className="ml-2"><Badge label="typed" variant="default" tone="subtle" title="A typed entry: each placeholder in it accepts only a value of its declared type" /></span> : null}
       </>
     ),
   },
-  { key: 'shell', label: 'Shell', sortable: true, nowrap: true, render: (r) => <span className="text-muted">{r.shell}</span> },
+  { key: 'shell', label: 'Shell', sortable: true, nowrap: true, render: (r) => <Badge label={r.shell} variant="default" tone="subtle" /> },
   {
     key: 'lifetimeText',
     label: 'Lifetime',

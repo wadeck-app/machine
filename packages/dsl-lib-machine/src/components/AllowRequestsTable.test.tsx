@@ -66,6 +66,12 @@ describe('the table', () => {
     expect(within(rowOf('ls')).getByRole('button', { name: 'Allow ls' })).toBeInTheDocument();
   });
 
+  it('the Shell is a Badge (#258)', () => {
+    render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
+    const shell = within(rowOf('df -h')).getByText(ROWS[0]!.shell);
+    expect(shell.className).toMatch(/rounded/);
+  });
+
   it('is the standard DataTable: every cell of a row has the same padding above and below, so the button sits on the middle of a two-line row', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     const row = rowOf('df -h');

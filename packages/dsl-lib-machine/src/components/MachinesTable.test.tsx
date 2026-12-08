@@ -125,6 +125,18 @@ describe('the table', () => {
     expect(document.body.textContent).toMatch(/allow list: not reported: this machine does not publish its allow list type yet/);
   });
 
+  it('the Allow list and Reachable values are Badges, the whole sentence is their tooltip (#258)', () => {
+    const rows: MachineTableRow[] = [{ ...ROWS[1]!, allowList: 'admin', allowListText: 'admin (the allow list is signed by the admin)', reachable: 'direct now (12 ms, checked 3 s ago)', reachableState: 'direct' }];
+    render(<MachinesTable rows={rows} />);
+    const admin = within(tableRow('laptop')).getByText('admin');
+    expect(admin.className).toMatch(/rounded/);
+    expect(admin).toHaveAttribute('title', 'admin (the allow list is signed by the admin)');
+    // With the state of the probe the badge says the state in one word; the sentence (ms, age) is its tooltip.
+    const reach = within(tableRow('laptop')).getByText('direct');
+    expect(reach.className).toMatch(/rounded/);
+    expect(reach).toHaveAttribute('title', 'direct now (12 ms, checked 3 s ago)');
+  });
+
   it('a row without the field (an older module) says "not reported", never an empty cell that reads as admin', () => {
     render(<MachinesTable rows={[ROWS[1]!]} />);
     expect(within(tableRow('laptop')).getByText('not reported')).toBeInTheDocument();
@@ -356,11 +368,10 @@ describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6,
     expect(within(tableRow('laptop')).queryByText(/^[+][0-9]/)).toBeNull();
   });
 
-  it('the Reachable headline is one line (no 3-line "not / reachable / now"): nowrap, cut at its width with the headline as tooltip; the actions column is nowrap too', () => {
+  it('the Reachable headline is one Badge (no 3-line "not / reachable / now"): nowrap, the whole text as its tooltip; the actions column is nowrap too', () => {
     render(<MachinesTable rows={[ROWS[0]!, ROW]} />);
     const text = within(tableRow(LONG_NAME)).getByText('directly reachable');
-    expect(text.className).toMatch(/ truncate |^truncate | truncate$/);
-    expect(text.className).toMatch(/max-w-/);
+    expect(text.className).toMatch(/rounded/);
     expect(text.closest('td')?.className).toMatch(/whitespace-nowrap/);
     expect(text).toHaveAttribute('title', 'directly reachable');
   });

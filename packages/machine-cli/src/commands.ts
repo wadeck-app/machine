@@ -22,7 +22,7 @@ import { denyRemoteCommand, type DenyOnPeerResult } from './denyRemote.js';
 import { allowSetLocalCommand, type LocalSetsAnswer } from './allowSetLocal.js';
 import { allowSetResolveRemoteCommand, type ResolveOnPeerResult } from './allowSetResolveSend.js';
 import type { Activity, RestartRequest } from './restartGate.js';
-import { remoteRequestsCommand, type RemoteRequestsAnswer } from './requestsViaDaemon.js';
+import { remoteRequestsCommand, remoteRequestsPeekCommand, type RemoteRequestsAnswer } from './requestsViaDaemon.js';
 import { allowedAnswer, type AllowedAnswer } from './allowedAnswer.js';
 import { createAdminLoginService, type AdminLoginAnswer } from './adminLoginFromPage.js';
 import { createAdminFailureRecorder, type RecordAnswer } from './adminFailureAudit.js';
@@ -282,6 +282,11 @@ export function makeCommands(configDir: string, version: string | (() => string)
     /** The Requests page, remote section (decision 74): forwards a request signed in the browser with the admin key to a peer. Read-only; signs nothing. */
     remoteRequests(payload?: unknown): Promise<RemoteRequestsAnswer> {
       return remoteRequestsCommand(configDir, payload, now());
+    },
+
+    /** The Requests page, remote section, WITHOUT the admin key (D-requests-peek): asks a peer that lists this machine as a notice recipient. Read-only; signs nothing. */
+    remoteRequestsPeek(payload?: unknown): Promise<RemoteRequestsAnswer> {
+      return remoteRequestsPeekCommand(configDir, payload, now());
     },
 
     /**

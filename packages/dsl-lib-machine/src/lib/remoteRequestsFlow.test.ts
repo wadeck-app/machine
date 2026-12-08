@@ -2,7 +2,7 @@ import { encryptAdminKey, generateSigningKeyPair, verifyRequestsList } from '@wa
 import { describe, expect, it } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
-import { elevateForRemote, fetchRemoteRequests } from './remoteRequestsFlow.js';
+import { elevateForRemote, fetchRemoteRequests, peekRemoteRequests } from './remoteRequestsFlow.js';
 
 // The remote part of the Requests page without React: the PIN, the encrypted key, the unlock (passphrase), one read-only `requests-list` document signed
 // per peer, locked again, then posted to the module backend. Real crypto (one unlock derives 600 000 PBKDF2 rounds: few tests here).
@@ -128,5 +128,38 @@ describe('fetchRemoteRequests with the held key (decision 92)', () => {
     const api = stubApi(() => page('thinkcentre'));
     await expect(fetchRemoteRequests(api, { selfUuid: SELF, peers: [first], passphrase: null, now: NOW })).rejects.toThrow(/admin key is locked/i);
     expect(api.sent).toEqual([]);
+  });
+});
+
+describe('peekRemoteRequests (requests-peek: no key, no passphrase, nothing signed)', () => {
+  it('posts only {machine, limit} to /requests/peek, one per peer, and reads no key file', async () => {
+    const api = stubApi((_p, body) => page((body as { machine: string }).machine === THINK ? 'thinkcentre' : 'laptop'));
+    const out = await peekRemoteRequests(api, { peers });
+    expect(out.map((o) => [o.peer.name, o.ok])).toEqual([['thinkcentre', true], ['laptop', true]]);
+    expect(api.sent.map((s) => `${s.method} ${s.path}`)).toEqual(['POST /requests/peek', 'POST /requests/peek']);
+    expect(api.sent.map((s) => s.body)).toEqual([
+      { machine: THINK, limit: 50 },
+      { machine: LAPTOP, limit: 50 },
+    ]);
+    expect(api.elevated).toBe(0);
+  });
+
+  it('a peer that refuses is reported with its own message and the others are still loaded', async () => {
+    const api = stubApi((_p, body) => {
+      if ((body as { machine: string }).machine === THINK) throw new Error('thinkcentre does not list you as a recipient: add this machine with `machine admin notify-to <machines>`');
+      return page('laptop');
+    });
+    const out = await peekRemoteRequests(api, { peers });
+    expect(out[0]).toMatchObject({ ok: false, message: expect.stringMatching(/notify-to/) });
+    expect(out[1]).toMatchObject({ ok: true });
+  });
+
+  it('refuses an answer that is not a requests page, naming the fix', async () => {
+    const out = await peekRemoteRequests(stubApi(() => ({ nope: 1 })), { peers: [first] });
+    expect(out[0]).toMatchObject({ ok: false, message: expect.stringMatching(/unexpected answer.*update the machine module/s) });
+  });
+
+  it('no peer to ask is an error that says so', async () => {
+    await expect(peekRemoteRequests(stubApi(() => page('x')), { peers: [] })).rejects.toThrow(/no other trusted machine/);
   });
 });

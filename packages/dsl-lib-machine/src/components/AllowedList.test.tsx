@@ -170,6 +170,18 @@ describe('the table of a machine', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getByText('typed')).toBeInTheDocument();
   });
+
+  it('shows the Shell and the typed tag as Badges (#258)', async () => {
+    const user = userEvent.setup();
+    render(<AllowedList data={answer()} />);
+    await ready();
+    await user.click(tab(/^laptop/));
+    await screen.findByText('typed');
+    expect(screen.getByText('typed').className).toMatch(/rounded/);
+    expect(screen.getByText('typed')).toHaveAttribute('title', expect.stringMatching(/typed/i));
+    const table = screen.getByRole('table');
+    for (const shell of within(table).getAllByText('sh')) expect(shell.className).toMatch(/rounded/);
+  });
 });
 
 describe('the details of a row', () => {

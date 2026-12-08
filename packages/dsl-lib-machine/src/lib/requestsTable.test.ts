@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askedCell, entryMatches, filterEntries, selectionOf, STATE_LABEL, typeText, type RequestEntry } from './requestsTable.js';
+import { askedCell, entryMatches, filterEntries, selectionOf, STATE_LABEL, typeBadge, typeText, type RequestEntry } from './requestsTable.js';
 
 const entry = (over: Partial<RequestEntry>): RequestEntry => ({ key: 'k', kind: 'single', state: 'waiting', from: 'laptop', to: 'midgard2', shell: 'sh', command: 'ls', timesText: 'waiting now', askedAtMs: 1_000_000, askedFallback: '', canAllow: true, ...over });
 
@@ -32,10 +32,12 @@ describe('the unified table of the Requests page', () => {
     expect(entryMatches(entry({ command: 'ls' }), '')).toBe(true);
   });
 
-  it('the Type column says a single request or a set of N commands', () => {
-    expect(typeText(entry({}))).toBe('Single request');
-    expect(typeText(entry({ kind: 'set', commandCount: 5 }))).toBe('Set of 5 commands');
-    expect(typeText(entry({ kind: 'set', commandCount: 1 }))).toBe('Set of 1 command');
+  it('the Type column is a Single or Batch badge with the full sentence as its tooltip', () => {
+    // The tooltip of the Type badge says it in full; the badge itself says Single or Batch (typeBadge).
+    expect(typeText(entry({}))).toBe('One command');
+    expect(typeText(entry({ kind: 'set', commandCount: 5 }))).toBe('A set of commands sent with machine batch-allow');
+    expect(typeBadge('single')).toBe('Single');
+    expect(typeBadge('set')).toBe('Batch');
   });
 
   it('the text search of a set looks at its entries too', () => {

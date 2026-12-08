@@ -59,7 +59,18 @@ export interface RequestsState {
   /** What the sets of commands went through (marks, denials, entries signed); starts empty. */
   setsState?: SetsState;
   /** The audit-log rows of this machine (newest first), `agoSeconds` before the start of the scenario; none by default. */
-  history?: Array<{ agoSeconds: number; peerText: string; kind: string; text: string }>;
+  history?: HistorySeedRow[];
+}
+
+/** One audit-log row as the backend sends it (made-up): the optional fields are the tooltips and the Kind tone of the real page (explainHistory of machine-core). */
+export interface HistorySeedRow {
+  agoSeconds: number;
+  peerText: string;
+  kind: string;
+  text: string;
+  kindTitle?: string;
+  kindTone?: 'default' | 'info' | 'success' | 'warning' | 'danger';
+  textTitle?: string;
 }
 
 /** A notice as the backend sends it (`NoticeData` of dsl-lib-machine). */
@@ -145,7 +156,7 @@ export function listRequests(state: RequestsState, nowMs: number): RequestsStep<
       noticesError: '',
       history: (state.history ?? []).map((h) => {
         const at = Math.floor(state.startedAtMs / 1000) - h.agoSeconds;
-        return { at, whenText: AGO(Math.floor(nowMs / 1000) - at), peerText: h.peerText, kind: h.kind, text: h.text, unverified: false };
+        return { at, whenText: AGO(Math.floor(nowMs / 1000) - at), peerText: h.peerText, kind: h.kind, text: h.text, unverified: false, ...(h.kindTitle !== undefined ? { kindTitle: h.kindTitle } : {}), ...(h.kindTone !== undefined ? { kindTone: h.kindTone } : {}), ...(h.textTitle !== undefined ? { textTitle: h.textTitle } : {}) };
       }),
       historyTotal: state.history?.length ?? 0,
       logPresent: true,
@@ -163,7 +174,7 @@ export const requestsMachines = (state: RequestsState): RequestsStep<unknown> =>
 export const requestsAdminKey = (state: RequestsState): RequestsStep<unknown> => ({ state, answer: machinesAdminKey(state.machines).answer });
 
 /** `POST /requests/remote`: the page asks one peer (the document is signed by the page; the scenario does not check it, the unit tests of machine-core do). */
-export function remoteRequests(state: RequestsState, body: unknown, nowMs: number): RequestsStep<unknown> {
+export function remoteRequests(state: RequestsState, body: unknown, nowMs: number, via: 'signed' | 'peek' = 'signed'): RequestsStep<unknown> {
   const uuid = typeof body === 'object' && body !== null ? (body as { machine?: unknown }).machine : undefined;
   const peer = state.machines.peers.find((p) => p.registration.body.uuid === uuid || p.registration.body.name === uuid);
   if (peer === undefined) return { state, answer: err(404, 'unknown-peer', `"${String(uuid)}" is not a trusted peer of this machine: see \`machine list\``) };
@@ -173,7 +184,7 @@ export function remoteRequests(state: RequestsState, body: unknown, nowMs: numbe
     return { state, answer: err(502, 'unreachable', `cannot reach ${name}: cannot connect to "${name}": 192.0.2.10:7411 no answer, 198.51.100.20:7411 refused (each 3 s); see: machine peer connect ${name} --show`) };
   }
   if (seed.mode === 'too-old') {
-    return { state, answer: err(502, 'peer-too-old', 'the peer is too old to list its requests (it does not know the requests-list message): update it with `machine cli update` on that machine') };
+    return { state, answer: err(502, 'peer-too-old', via === 'peek' ? 'the peer is too old to list its requests without the admin key (it does not know the requests-peek message): update it with `machine cli update` on that machine, or unlock the admin key to list them with a signed request' : 'the peer is too old to list its requests (it does not know the requests-list message): update it with `machine cli update` on that machine') };
   }
   const { waiting, pending } = rowsOf(seed, { uuid: peerUuid, name }, state, nowMs);
   const total = seed.pendingTotal ?? pending.length;
@@ -197,6 +208,9 @@ export function remoteRequests(state: RequestsState, body: unknown, nowMs: numbe
     }),
   };
 }
+
+/** `POST /requests/peek` (D-requests-peek): the same page of one peer, asked without the admin key (nothing is signed; the scenario peers all list this machine as a recipient). */
+export const peekRequests = (state: RequestsState, body: unknown, nowMs: number): RequestsStep<unknown> => remoteRequests(state, body, nowMs, 'peek');
 
 /** `POST /allow-sets/resolve`: entries marked declined, or the set denied (a scenario may refuse it, to show the failed mark). */
 export function resolveAllowSet(state: RequestsState, body: unknown): RequestsStep<unknown> {

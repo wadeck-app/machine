@@ -5,6 +5,7 @@ import { adminKeyFile, adminPinFile, readAdminPin } from './admin.js';
 import { readNoticeRecipients } from './noticeRecipientsStore.js';
 import type { RequestsListDeps } from './peerService.js';
 import { NotInitializedError } from './errors.js';
+import { makeNoticeRecipients } from './noticeWiring.js';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
 import { readNotices } from './noticesStore.js';
@@ -192,6 +193,8 @@ function heldListSerial(configDir: string, log: (line: string) => void): number 
 /** The two readers the peer service needs for `requests-list` (decision 74): the pinned admin key and the pending groups of this machine's log. */
 export function makeRequestsListDeps(configDir: string, now: () => number, log: (line: string) => void): RequestsListDeps {
   return {
+    // Who may read with the unsigned `requests-peek` (D-requests-peek): the machines of the admin-signed notice-recipients list. A damaged list or pin throws with its fix.
+    recipients: makeNoticeRecipients(configDir),
     adminPublicKey: () => {
       try {
         return readAdminPin(configDir).adminPublicKey;

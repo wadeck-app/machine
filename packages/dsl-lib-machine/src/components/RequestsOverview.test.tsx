@@ -60,6 +60,10 @@ beforeEach(() => {
     if (url === 'GET /api/modules/machine/admin-key') {
       return { file: keyFileText };
     }
+    // D-requests-peek: in these tests no peer lists this machine as a notice recipient, so the unsigned peek is refused and the Unlock offers the signed list.
+    if (url === 'POST /api/modules/machine/requests/peek') {
+      throw new Error(`${(body as { machine: string }).machine === THINK ? 'thinkcentre' : 'laptop'} does not list you as a recipient of its request notices, so you may not read its requests without the admin key: add this machine with notify-to on the admin machine, or unlock the admin key to list them with a signed request`);
+    }
     if (url === 'POST /api/modules/machine/requests/remote') {
       const answer = remoteAnswer((body as { machine: string }).machine);
       if (answer instanceof Error) {
@@ -87,7 +91,7 @@ afterEach(() => {
 const props = (over: Partial<RequestsOverviewProps> = {}): RequestsOverviewProps => ({ self: { uuid: SELF, name: 'midgard2' }, machines: MACHINES, held: OWN_HELD, pending: OWN_PENDING, allow: ALLOW, remote: { available: true, note: '' }, ...over });
 
 async function load() {
-  await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
   const dialog = await screen.findByRole('dialog');
   await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), PASSPHRASE);
   await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and show' }));
@@ -98,12 +102,12 @@ describe('the passphrase hint of the load dialog', () => {
   it('is shown before the passphrase is typed, and absent when the key has none', async () => {
     keyFileText = hintedKeyFile;
     const { unmount } = render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
     expect(await screen.findByText('Hint: the street of my first school')).toBeInTheDocument();
     unmount();
     keyFileText = keyFile;
     render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
     await screen.findByLabelText('Admin passphrase');
     expect(screen.queryByText(/Hint:/)).toBeNull();
   });
@@ -111,7 +115,7 @@ describe('the passphrase hint of the load dialog', () => {
   it('a malformed hint is reported next to the button, no passphrase is asked', async () => {
     keyFileText = JSON.stringify({ ...JSON.parse(hintedKeyFile), hint: 'x'.repeat(81) });
     render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/the hint is malformed/);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -150,7 +154,7 @@ describe('the admin key kept in the page (decision 92)', () => {
     await userEvent.click(within(screen.getByTestId('unlocked-key-chip')).getByRole('button', { name: /^Admin key menu/ }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Lock now' }));
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
     expect(await within(await screen.findByRole('dialog')).findByLabelText('Admin passphrase')).toBeInTheDocument();
   }, 120_000);
 });
@@ -266,18 +270,19 @@ describe('loading the other machines', () => {
 
   it('a wrong passphrase keeps the dialog open with the message, and posts nothing', async () => {
     render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), 'not the passphrase');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and show' }));
     expect(await within(dialog).findByRole('alert', {}, { timeout: 20_000 })).toHaveTextContent(/passphrase/i);
-    expect(calls.filter((c) => c.url.startsWith('POST'))).toEqual([]);
+    // The unsigned peek of the page may have gone out; nothing signed did.
+    expect(calls.filter((c) => c.url === 'POST /api/modules/machine/requests/remote')).toEqual([]);
   }, 120_000);
 
   it('a cancelled PIN is reported and no dialog opens', async () => {
     elevate.mockRejectedValueOnce(new Error('Sensitive action cancelled: PIN not entered'));
     render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/PIN not entered/);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -287,14 +292,16 @@ describe('request notices (reported by other machines, no passphrase)', () => {
   const NOTICE_ID = 'cccc3333-0000-4000-8000-000000000000';
   const RECEIVED = Math.floor(new Date(2026, 10, 21, 14, 2, 30).getTime() / 1000);
   const notice = (over: Partial<NoticeData> = {}): NoticeData => ({ id: NOTICE_ID, machine: LAPTOP, machineName: 'laptop', peerText: 'thinkcentre', peer: THINK, shell: 'sh', command: 'uptime', commandTruncated: false, state: 'held', secondsLeft: 300, receivedAt: RECEIVED, ...over });
-  const NOTE = 'laptop told us at 14:02. Unlock the admin key to refresh.';
+  const NOTE = 'Reported by laptop at 14:02, from its notice: not read from it just now.';
 
   it('shows a held notice next to the own rows, labelled with the machine that reported it, with the short status line (the full note in Details), Allow and Deny', async () => {
     render(<RequestsOverview {...props({ notices: [notice()] })} />);
     const item = screen.getByRole('listitem', { name: 'Held request uptime' });
     expect(item).toHaveAttribute('data-testid', 'notice-row');
     expect(within(item).getByText('laptop')).toBeInTheDocument();
-    expect(within(item).getByTestId('held-status')).toHaveTextContent('Reported, may be out of date.');
+    // A badge, no sentence: its tooltip says what it means (the info is from the notice of the other machine, not read just now).
+    expect(within(item).getByText('Reported')).toHaveAttribute('title', NOTE);
+    expect(within(item).queryByText(/may be out of date/)).toBeNull();
     await userEvent.click(within(item).getByRole('button', { name: 'Details' }));
     expect(within(item).getByTestId('notice-note')).toHaveTextContent(NOTE);
     expect(within(item).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
@@ -331,10 +338,10 @@ describe('request notices (reported by other machines, no passphrase)', () => {
     expect(screen.getByRole('heading', { name: 'Refused earlier on laptop: nobody is waiting' })).toBeInTheDocument();
     const row = screen.getByTestId('notice-note').closest('tr') as HTMLElement;
     expect(row).toHaveTextContent('whoami');
-    // One short line in the cell (a boxed sentence wrapped on two lines in the real browser); the full sentence is the description of the info tip.
-    expect(within(row).getByTestId('notice-note')).toHaveTextContent('Reported, may be out of date');
-    expect(within(within(row).getByTestId('notice-note')).getByText('Reported, may be out of date')).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'About this report' })).toHaveAccessibleDescription(NOTE);
+    // The word Reported as a badge (no sentence in the cell); what it means is its tooltip.
+    expect(within(row).getByTestId('notice-note')).toHaveTextContent(/^Reported$/);
+    expect(within(within(row).getByTestId('notice-note')).getByText('Reported')).toHaveAttribute('title', NOTE);
+    expect(within(row).queryByText(/may be out of date/)).toBeNull();
     expect(within(row).getByRole('button', { name: 'Allow whoami' })).toBeInTheDocument();
   });
 
@@ -573,6 +580,29 @@ describe('history of this machine (#98)', () => {
     expect(screen.queryByText('ran uname')).toBeNull();
     await userEvent.selectOptions(screen.getByLabelText('Machine'), 'all');
     expect(screen.getByText('ran uname')).toBeInTheDocument();
+  });
+
+  // #258: a column of values from a fixed list is a Badge, never plain text.
+  it('shows the Kind as a Badge (variant of the kind, or the one the row carries) with the tooltip the row carries', () => {
+    const rows = [
+      { at: 3000, whenText: 'now', peerText: 'laptop', kind: 'session', text: 'closed', unverified: false },
+      { at: 2000, whenText: '1 min ago', peerText: 'laptop', kind: 'refused', text: '(not-listed) sh "ls"', unverified: false },
+      { at: 1000, whenText: '2 min ago', peerText: 'laptop', kind: 'run', text: 'ran', unverified: false, kindTone: 'success' as const, kindTitle: 'A command that ran here' },
+    ];
+    render(<RequestsOverview {...props({ history: rows })} />);
+    const table = screen.getByRole('heading', { name: 'History of this machine' }).parentElement?.parentElement as HTMLElement;
+    const session = within(table).getByText('session');
+    const refused = within(table).getByText('refused');
+    const run = within(table).getByText('run');
+    // A Badge is a pill (rounded, tinted), not the bare text of the cell.
+    for (const badge of [session, refused, run]) expect(badge.className).toMatch(/rounded/);
+    expect(run).toHaveAttribute('title', 'A command that ran here');
+    expect(run.className).not.toBe(refused.className);
+  });
+
+  it('puts the tooltip of the row on the What cell', () => {
+    render(<RequestsOverview {...props({ history: [{ at: 1000, whenText: 'now', peerText: 'laptop', kind: 'session', text: 'The daemon was stopped', textTitle: 'daemon-stopping (command)', unverified: false }] })} />);
+    expect(screen.getByText('The daemon was stopped')).toHaveAttribute('title', 'daemon-stopping (command)');
   });
 
   it('keeps the empty message when this machine has no entry', () => {

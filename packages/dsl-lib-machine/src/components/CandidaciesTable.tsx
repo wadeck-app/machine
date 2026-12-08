@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ButtonAction, Collapsible, DataTable, Markdown, Notice, Text, VerticalTimeline, type TableColumn, type TimelineStep } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, Collapsible, DataTable, Markdown, Notice, Text, VerticalTimeline, type TableColumn, type TimelineStep } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { overlayApproval, type ApprovalProgress } from '../lib/approvalTimeline.js';
 import type { ApproveRow } from '../lib/approveFlow.js';
@@ -61,10 +61,17 @@ export const NO_CANDIDACY = 'No pending candidacy. Run `machine join` on the new
 // Four columns that fit at 1024 px, whatever the text (UX review 4): the name is one line cut at a fixed width (the whole name is its tooltip and the first line of the row
 // expansion), the age and the buttons never wrap, the status is the column that gives way: a short headline that WRAPS at its spaces and never inside a word, so the buttons
 // stay in view next to the timeline. The hostname and the address are in the row expansion, and the rest of a long status (the problems of the candidacy) too.
+function statusVariant(r: { statusText: string; problems: readonly string[] }): BadgeVariant {
+  if (r.problems.length > 0) return 'danger';
+  if (r.statusText.startsWith('Approved')) return 'success';
+  if (r.statusText.startsWith('Relay status')) return 'default';
+  return 'warning';
+}
 const COLUMNS_BASE: Array<TableColumn<CandidacyTableRow>> = [
   { key: 'name', label: 'Name', nowrap: true, render: (r) => <CellText text={r.name} width="max-w-32" /> },
   { key: 'ageText', label: 'Age', nowrap: true, render: (r) => r.ageText },
-  { key: 'statusText', label: 'Status', wrap: 'words', render: (r) => statusHeadlineOf(r) },
+  // The status is one of a short list (pending, cannot be approved, approved, relay status): a badge, the whole text is its tooltip.
+  { key: 'statusText', label: 'Status', wrap: 'words', render: (r) => <Badge label={statusHeadlineOf(r)} variant={statusVariant(r)} tone="subtle" {...(statusHeadlineOf(r) !== r.statusText ? { title: r.statusText } : {})} /> },
 ];
 
 // Our wording for a step this page holds no record of: not "To do" (it would claim the step is still ahead). The other statuses keep the dsl-ui words.

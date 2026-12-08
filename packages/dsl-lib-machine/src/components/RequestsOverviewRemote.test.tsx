@@ -1,4 +1,4 @@
-import { encryptAdminKey, generateSigningKeyPair, verifyRequestsList } from '@wadeck-app/machine-core';
+import { encryptAdminKey, generateSigningKeyPair, keyId, verifyRequestsList } from '@wadeck-app/machine-core';
 import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -8,6 +8,7 @@ import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview
 
 // The requests of ALL the trusted machines in ONE list (decision 74, revised): pulled by the admin page itself, signed in the browser with the unlocked key,
 // right after the unlock and every 15 s while the page is visible and the key is unlocked. No "load" button, no passphrase prompt from the timer.
+// With the key LOCKED the page pulls with the unsigned `requests-peek` (D-requests-peek, route /requests/peek): no unlock line, no passphrase, the peer decides.
 
 const PASSPHRASE = 'correct horse battery staple 7391';
 const SELF = '22222222-2222-4222-8222-222222222222';
@@ -44,13 +45,16 @@ interface Call { url: string; body: unknown }
 let calls: Call[];
 let elevate: ReturnType<typeof vi.fn>;
 let remoteAnswer: (machine: string) => unknown;
+let peekAnswer: (machine: string) => unknown;
 const posts = () => calls.filter((c) => c.url === 'POST /api/modules/machine/requests/remote');
+const peeks = () => calls.filter((c) => c.url === 'POST /api/modules/machine/requests/peek');
 
 beforeEach(() => {
   adminKeyHolder.reset();
   calls = [];
   elevate = vi.fn(async () => undefined);
   remoteAnswer = (machine) => (machine === THINK ? pageOf(THINK, 'thinkcentre', [heldRow('bbbb2222-0000-4000-8000-000000000000', 'hostname')]) : pageOf(LAPTOP, 'laptop', []));
+  peekAnswer = remoteAnswer;
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
     calls.push({ url, body });
     if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
@@ -59,6 +63,13 @@ beforeEach(() => {
       if (answer instanceof Error) throw answer;
       return answer;
     }
+    if (url === 'POST /api/modules/machine/requests/peek') {
+      const answer = peekAnswer((body as { machine: string }).machine);
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }
+    // The context of an Allow of a request held on thinkcentre: what the page needs before it asks for the passphrase.
+    if (url === `GET /api/modules/machine/allow/${THINK}`) return { ok: true, target: { uuid: THINK, name: 'thinkcentre', identityPublicKey: generateSigningKeyPair().publicKey }, toSelf: false, policyMode: 'admin', adminKeyId: keyId(admin.publicKey), adminPublicKey: admin.publicKey, current: null, source: 'the last one signed here', delivery: 'inbox', noticeRecipients: { selfUuid: SELF, current: null } };
     if (url === 'POST /api/modules/machine/deny') return { ok: true };
     throw new Error(`unexpected call ${url}`);
   };
@@ -76,31 +87,98 @@ async function unlockHolder(): Promise<void> {
   adminKeyHolder.hold(await unlockAdminKey(keyFile, PASSPHRASE, { extractable: false }));
 }
 
-describe('key locked', () => {
-  it('shows the muted line and the single Unlock button, keeps this machine\'s requests, has no "load" button and contacts nobody', async () => {
+describe('key locked (requests-peek: no admin key, no passphrase)', () => {
+  it('lists the other machines at once with the unsigned peek, shows NO unlock line, asks nothing and keeps this machine\'s requests', async () => {
     render(<RequestsOverview {...props()} />);
-    expect(screen.getByText('Unlock to see requests of other machines')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Unlock' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Load the other machines|Reload the other machines/ })).toBeNull();
+    expect(await screen.findByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
     expect(screen.getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
+    expect(screen.queryByText(/Unlock to see requests of other machines|Unlock to refresh/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Unlock' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(elevate).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.url === 'GET /api/modules/machine/admin-key')).toBe(false);
+    // Only the machine and the limit go out: nothing is signed.
+    expect(peeks().map((p) => p.body)).toEqual([
+      { machine: THINK, limit: 50 },
+      { machine: LAPTOP, limit: 50 },
+    ]);
     expect(posts()).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
+    expect(screen.getByText(/^Updated \d\d:\d\d:\d\d, every 15 s$/)).toBeInTheDocument();
   });
 
-  it('Unlock asks the PIN, then ONE passphrase form, then lists every machine in one list with a single pull per peer', async () => {
+  it('pulls again every 15 s with the peek while the key stays locked, and a request gone on the peer is gone at the next pull', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     render(<RequestsOverview {...props()} />);
+    await vi.waitFor(() => expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument());
+    expect(peeks()).toHaveLength(2);
+    peekAnswer = (machine) => pageOf(machine, machine === THINK ? 'thinkcentre' : 'laptop', []);
+    await act(async () => {
+      vi.advanceTimersByTime(14_000);
+    });
+    expect(peeks()).toHaveLength(2);
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+    await vi.waitFor(() => expect(peeks()).toHaveLength(4));
+    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: 'Held request hostname' })).toBeNull());
+    expect(posts()).toEqual([]);
+    expect(elevate).not.toHaveBeenCalled();
+  });
+
+  it('Refresh pulls now with the peek', async () => {
+    render(<RequestsOverview {...props()} />);
+    await screen.findByRole('listitem', { name: 'Held request hostname' });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(peeks()).toHaveLength(4));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Allow still needs the key: it asks for the passphrase and signs nothing; nothing is posted to /allow', async () => {
+    render(<RequestsOverview {...props()} />);
+    const item = await screen.findByRole('listitem', { name: 'Held request hostname' });
+    await userEvent.click(within(item).getByRole('button', { name: 'Allow' }));
+    expect(await screen.findByLabelText('Admin passphrase')).toBeInTheDocument();
+    expect(calls.some((c) => c.url === 'POST /api/modules/machine/allow')).toBe(false);
+  });
+
+  it('Deny of a request held elsewhere needs no key (it restricts): it posts the machine with the id', async () => {
+    render(<RequestsOverview {...props()} />);
+    const item = await screen.findByRole('listitem', { name: 'Held request hostname' });
+    await userEvent.click(within(item).getByRole('button', { name: 'Deny' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Confirm deny/ }));
+    await waitFor(() => expect(calls.some((c) => c.url === 'POST /api/modules/machine/deny')).toBe(true));
+    expect(calls.find((c) => c.url === 'POST /api/modules/machine/deny')?.body).toMatchObject({ id: 'bbbb2222-0000-4000-8000-000000000000', machine: THINK });
+  });
+
+  it('a peer that does not list this machine says so with the fix (from the peer), and the Unlock button then offers the signed list; the passphrase form pulls with the signature', async () => {
+    peekAnswer = (machine) => (machine === LAPTOP ? new Error('laptop does not list you as a recipient of its request notices, so you may not read its requests without the admin key: add this machine with `machine admin notify-to <machines>` on the admin machine, or unlock the admin key to list them with a signed request') : remoteAnswerOf(THINK));
+    render(<RequestsOverview {...props()} />);
+    expect(await screen.findByText(/Requests of laptop are not shown: laptop does not list you.*machine admin notify-to/)).toBeInTheDocument();
+    expect(await screen.findByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), PASSPHRASE);
     await userEvent.click(within(dialog).getByRole('button', { name: /^Sign and/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     expect(elevate).toHaveBeenCalledTimes(1);
-    expect(await screen.findByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
-    // The unlock pulls once; the holder change that follows must not pull a second time.
-    await new Promise((r) => setTimeout(r, 300));
-    expect(posts().map((p) => (p.body as { machine: string }).machine)).toEqual([THINK, LAPTOP]);
+    await waitFor(() => expect(posts().map((p) => (p.body as { machine: string }).machine)).toEqual([THINK, LAPTOP]));
     expect(JSON.stringify(calls)).not.toContain(PASSPHRASE);
-    expect(screen.queryByText('Unlock to see requests of other machines')).toBeNull();
+    expect(screen.queryByText(/Unlock to see requests of other machines/)).toBeNull();
   }, 120_000);
+
+  it('a peer too old to know the frame is told as "update <machine>", not as an empty list', async () => {
+    peekAnswer = (machine) => (machine === LAPTOP ? new Error('the peer is too old to list its requests without the admin key (it does not know the requests-peek message): update it with `machine cli update` on that machine, or unlock the admin key to list them with a signed request') : remoteAnswerOf(THINK));
+    render(<RequestsOverview {...props()} />);
+    expect(await screen.findByText(/Requests of laptop are not shown: update laptop /)).toBeInTheDocument();
+  });
+
+  it('a machine that does not hold the admin key (remote available, Allow not) still lists the others with the peek, without the old "only the admin machine" note', async () => {
+    render(<RequestsOverview {...props({ allow: { available: false, machine: { uuid: SELF, name: 'midgard2' }, note: 'Only the admin machine can allow a command.' } })} />);
+    expect(await screen.findByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
+    expect(peeks()).toHaveLength(2);
+    expect(screen.queryByText(/Only the admin machine can ask/)).toBeNull();
+  });
 });
 
 describe('key unlocked', () => {
@@ -182,7 +260,7 @@ describe('key unlocked', () => {
     state.mockRestore();
   }, 120_000);
 
-  it('when the key locks, the timer stops pulling and asks nothing: the last list stays with one muted line and the Unlock button', async () => {
+  it('when the key locks, the timer goes on with the peek (no signed pull, no passphrase, no dialog) and no unlock line appears', async () => {
     await unlockHolder();
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     render(<RequestsOverview {...props()} />);
@@ -190,13 +268,13 @@ describe('key unlocked', () => {
     await screen.findByRole('listitem', { name: 'Held request hostname' });
     act(() => adminKeyHolder.lock());
     await act(async () => {
-      vi.advanceTimersByTime(60_000);
+      vi.advanceTimersByTime(15_000);
     });
+    await vi.waitFor(() => expect(peeks().length).toBeGreaterThanOrEqual(2));
     expect(posts()).toHaveLength(2);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(elevate).not.toHaveBeenCalled();
-    expect(screen.getByText(/Loaded at \d\d:\d\d.*Unlock to refresh/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Unlock' })).toBeInTheDocument();
+    expect(screen.queryByText(/Unlock to refresh|Unlock to see/)).toBeNull();
   }, 120_000);
 });
 

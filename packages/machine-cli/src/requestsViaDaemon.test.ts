@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeCommands } from './commands.js';
 import { startMachineDaemon } from './daemonEntry.js';
 import { readMachine } from './identity.js';
-import { unlockAdminKey } from './admin.js';
+import { readAdminPin, unlockAdminKey } from './admin.js';
+import { signNoticeRecipientsFor } from './noticeRecipientsStore.js';
 import { cli, provision } from './testing.js';
 
 // The module backend asks ITS daemon to forward a request that the browser signed with the admin key (decision 74). Here the "browser" is
@@ -139,5 +140,39 @@ describe('requests (daemon command for the module backend)', () => {
     }
     expect(damaged.notices).toEqual([]);
     expect(damaged.noticesError).toContain('notices.json');
+  });
+});
+
+// `requests-peek` through the module backend (D-requests-peek): the daemon asks the peer WITHOUT the admin key; the peer decides from its signed recipients list.
+describe('remoteRequestsPeek (daemon command for the module backend, no admin key)', () => {
+  async function listA(): Promise<void> {
+    const key = await unlockAdminKey(a, async () => passphrase);
+    signNoticeRecipientsFor(b, { adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminPublicKey: readAdminPin(a).adminPublicKey, selfUuid: readMachine(a).uuid, now: Math.floor(Date.now() / 1000), recipients: [readMachine(a).uuid] });
+  }
+
+  it('returns the answer of the peer when this machine is in its notice-recipients list, with nothing signed', async () => {
+    await listA();
+    const r = await makeCommands(a, 'e2e').remoteRequestsPeek({ peer: 'laptop' });
+    expect(r).toMatchObject({ ok: true, answer: { machine: { name: 'laptop' } } });
+    if (r.ok) expect(r.answer.pending.map((g) => g.command)).toEqual(['echo something']);
+  });
+
+  it('relays the refusal of a peer that does not list this machine, with the fix', async () => {
+    const r = await makeCommands(a, 'e2e').remoteRequestsPeek({ peer: 'laptop' });
+    expect(r).toMatchObject({ ok: false, reason: 'not-a-recipient' });
+    if (!r.ok) expect(r.message).toMatch(/machine admin notify-to/);
+  });
+
+  it('refuses an unknown peer and a payload of the wrong shape, with the cause, before any connection', async () => {
+    const commands = makeCommands(a, 'e2e');
+    expect(await commands.remoteRequestsPeek({ peer: 'nas' })).toMatchObject({ ok: false, reason: 'unknown-peer' });
+    expect(await commands.remoteRequestsPeek({})).toMatchObject({ ok: false, reason: 'bad-payload' });
+    expect(await commands.remoteRequestsPeek(undefined)).toMatchObject({ ok: false, reason: 'bad-payload' });
+    expect(await commands.remoteRequestsPeek({ peer: 'laptop', limit: 0 })).toMatchObject({ ok: false, reason: 'bad-payload' });
+  });
+
+  it('reports a peer that cannot be reached with the cause', async () => {
+    await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1']);
+    expect(await makeCommands(a, 'e2e').remoteRequestsPeek({ peer: 'laptop' })).toMatchObject({ ok: false, reason: 'unreachable' });
   });
 });

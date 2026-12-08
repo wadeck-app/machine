@@ -197,7 +197,7 @@ describe('typed entries in the history (typed-parameters.md): the template that 
     const lines = log([refused(0, THINK, { command: 'orch logs build --tail 9999', detail: 'closest typed entry "orch logs <j:name> --tail <n:int(1,500)>": token 5: int: outside the allowed range' })]);
     const r = summarizeRequests(lines, base());
     expect(r.history[0]).toMatchObject({ kind: 'refused', detail: 'closest typed entry "orch logs <j:name> --tail <n:int(1,500)>": token 5: int: outside the allowed range' });
-    expect(describeHistory(r.history[0] as HistoryEntry)).toBe('(not-listed) sh "orch logs build --tail 9999": closest typed entry "orch logs <j:name> --tail <n:int(1,500)>": token 5: int: outside the allowed range');
+    expect(describeHistory(r.history[0] as HistoryEntry)).toBe('Refused: the command is not on the allowed list: sh "orch logs build --tail 9999" (closest typed entry "orch logs <j:name> --tail <n:int(1,500)>": token 5: int: outside the allowed range)');
   });
 
   it('an accepted run names the template that let it through', () => {
@@ -209,7 +209,7 @@ describe('typed entries in the history (typed-parameters.md): the template that 
 
   it('an entry without them prints as before', () => {
     const lines = log([refused(0, THINK)]);
-    expect(describeHistory(summarizeRequests(lines, base()).history[0] as HistoryEntry)).toBe('(not-listed) sh "ls"');
+    expect(describeHistory(summarizeRequests(lines, base()).history[0] as HistoryEntry)).toBe('Refused: the command is not on the allowed list: sh "ls"');
   });
 });
 
@@ -265,7 +265,7 @@ describe('summarizeRequests: waiting (held requests, hold-for-approval)', () => 
   it('shows the hold events in the history in words', () => {
     const r = summarizeRequests(log([held(0, 'h1'), ended(10, 'h1', 'denied')]), base({ now: T0 + 100, history: { kinds: ['session'] } }));
     const text = r.history.map((h) => describeHistory(h));
-    expect(text[0]).toContain('held');
+    expect(text[0]).toContain('waiting for the owner');
     expect(text[1]).toContain('denied');
   });
 });

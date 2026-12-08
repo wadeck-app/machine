@@ -50,6 +50,8 @@ const REMOTE_STATUS: Record<string, number> = {
   'source-mismatch': 400,
   'bad-signature': 403,
   'no-admin': 403,
+  // `requests-peek`: this machine is not in the notice-recipients list of the peer (the message names the fix).
+  'not-a-recipient': 403,
   'rate-limited': 429,
 };
 
@@ -501,22 +503,47 @@ export default function register(ctx: ModuleContextLike): void {
       if (typeof machine !== 'string' || machine.length === 0 || typeof request !== 'object' || request === null) {
         return reply.code(400).send(errorBody(400, 'bad_request', 'expected {"machine": "<name or uuid>", "request": <requests-list document signed with the admin key>}'));
       }
-      try {
-        const answer = (await callDaemon(configDir(), 'remoteRequests', REMOTE_TIMEOUT_MS, { peer: machine, request })) as { ok?: boolean; answer?: ReadRequestsListAnswer; reason?: string; message?: string };
-        if (answer.ok === true && answer.answer !== undefined) {
-          // The sets the peer reported: statuses against the policy THIS machine signed for it (nothing is asked when there is none).
-          const sets = await remoteSets({ call: (command, payload) => callDaemon(configDir(), command, undefined, payload), machine: answer.answer.machine, answer: answer.answer });
-          return reply.code(200).send(remoteRequestsPage(answer.answer, Math.floor(Date.now() / 1000), sets));
-        }
-        const reason = typeof answer.reason === 'string' ? answer.reason : 'refused';
-        return reply.code(REMOTE_STATUS[reason] ?? 502).send(errorBody(REMOTE_STATUS[reason] ?? 502, reason, typeof answer.message === 'string' ? answer.message : 'the peer did not answer with a list'));
-      } catch (err) {
-        const failure = failureOf(err);
-        return reply.code(failure.status).send(failure);
-      }
+      return remoteListing(reply, 'remoteRequests', { peer: machine, request });
     },
     { effect: 'sensitive' },
   );
+
+  // The same section WITHOUT the admin key (D-requests-peek, user rule 'listing needs no passphrase'): nothing is signed in the browser, the daemon asks the peer
+  // with the unsigned `requests-peek` frame and the PEER decides from the admin-signed notice-recipients list it holds. Same protection class as /requests/remote
+  // (sensitive: the PIN of app-core), because it makes this machine contact another one and shows what that machine refused; no body signature exists to check,
+  // so only the machine (and the limit) reach the daemon, re-built here.
+  ctx.registerRoute(
+    'POST',
+    '/requests/peek',
+    async (req, reply) => {
+      const refusal = checkModuleHeader(req);
+      if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
+      const { machine, limit } = typeof body === 'object' && body !== null ? (body as { machine?: unknown; limit?: unknown }) : {};
+      if (typeof machine !== 'string' || machine.length === 0 || machine.length > 64 || (limit !== undefined && (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1))) {
+        return reply.code(400).send(errorBody(400, 'bad_request', 'expected {"machine": "<name or uuid>", "limit": <whole number, optional>}: the machine whose requests to list (no signature is needed)'));
+      }
+      return remoteListing(reply, 'remoteRequestsPeek', { peer: machine, ...(limit === undefined ? {} : { limit }) });
+    },
+    { effect: 'sensitive' },
+  );
+
+  /** What both remote listings answer: the peer rows (with the statuses of its sets against the policy THIS machine signed for it), or the failure with its status. */
+  const remoteListing = async (reply: ReplyLike, command: string, payload: unknown): Promise<unknown> => {
+    try {
+      const answer = (await callDaemon(configDir(), command, REMOTE_TIMEOUT_MS, payload)) as { ok?: boolean; answer?: ReadRequestsListAnswer; reason?: string; message?: string };
+      if (answer.ok === true && answer.answer !== undefined) {
+        // The sets the peer reported: statuses against the policy THIS machine signed for it (nothing is asked when there is none).
+        const sets = await remoteSets({ call: (c, p) => callDaemon(configDir(), c, undefined, p), machine: answer.answer.machine, answer: answer.answer });
+        return reply.code(200).send(remoteRequestsPage(answer.answer, Math.floor(Date.now() / 1000), sets));
+      }
+      const reason = typeof answer.reason === 'string' ? answer.reason : 'refused';
+      return reply.code(REMOTE_STATUS[reason] ?? 502).send(errorBody(REMOTE_STATUS[reason] ?? 502, reason, typeof answer.message === 'string' ? answer.message : 'the peer did not answer with a list'));
+    } catch (err) {
+      const failure = failureOf(err);
+      return reply.code(failure.status).send(failure);
+    }
+  };
 
   // The Allow button of the Requests page (decision 76, app-module-parity.md P2.0 and P2.2). The admin passphrase and the unlocked key exist ONLY in
   // the browser: the page reads the ENCRYPTED key file here, unlocks it, signs the next policy and posts back only signed documents. These three

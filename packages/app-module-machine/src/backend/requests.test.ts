@@ -56,12 +56,32 @@ describe('requestsPage (the Requests page, local machine)', () => {
     const page = requestsPage(daemonAnswer(audit), NOW);
     const text = page.history.map((h) => `${h.kind}: ${h.text}`);
     expect(text).toContain('run: sh "uptime" -> exit 0 in 1.5 s');
-    expect(text).toContain('refused: (not-listed) sh "df -h"');
-    expect(text).toContain('session: session-closed (too-many-refusals)');
+    expect(text).toContain('refused: Refused: the command is not on the allowed list: sh "df -h"');
+    expect(text).toContain('session: The connection with thinkcentre was closed after 21 refused messages');
     // Newest first: the most recent entry opens the list.
     expect(page.history[0]?.whenText).toBe('10 s ago');
     // The epoch seconds of the entry: Clear history of the page compares with it.
     expect(page.history[0]?.at).toBe(NOW - 10);
+  });
+
+  it('gives each history row a Kind tooltip and tone and a What tooltip with the raw event (task 259)', () => {
+    const page = requestsPage(
+      daemonAnswer(
+        lines([
+          { ts: iso(-20), event: 'daemon-stopping', reason: 'command', holds: 0, running: 0 },
+          { ts: iso(-10), event: 'request-notice-end', source: PEER, id: 'n1', outcome: 'allowed' },
+          { ts: iso(-5), event: 'refused', source: PEER, reason: 'unknown-message' },
+        ]),
+      ),
+      NOW,
+    );
+    const [refused, ended, stopping] = page.history;
+    expect(refused).toMatchObject({ kind: 'refused', kindTone: 'warning', textTitle: expect.stringContaining('unknown-message') });
+    expect(refused?.text).toBe('Refused: thinkcentre sent a message this version does not know: update the machines (machine cli update)');
+    expect(refused?.kindTitle).toMatch(/refused/i);
+    expect(ended).toMatchObject({ text: 'thinkcentre told us a request ended: it was allowed', kindTone: 'success', textTitle: expect.stringContaining('request-notice-end') });
+    expect(stopping).toMatchObject({ kindTone: 'warning', textTitle: expect.stringContaining('daemon-stopping') });
+    expect(stopping?.text).not.toContain('daemon-stopping');
   });
 
   it('shows only the 10 newest history entries, newest first, and says how many exist', () => {
@@ -96,16 +116,16 @@ describe('requestsPage (the Requests page, local machine)', () => {
     expect(page.emptyMessage).toMatch(/no request ever reached this machine/i);
   });
 
-  it('says what is true about the other machines: the admin machine loads them from the page, any other one is told where to go', () => {
+  // D-requests-peek: every machine may ask the others WITHOUT the admin key (a peer answers when it lists this machine among its notice recipients), so the page of a machine
+  // without the admin key pulls too; the peer that refuses says why, with the fix. Allow stays admin only (see the Allow note).
+  it('offers the other machines to every machine: the admin key is not needed to list them', () => {
     const admin = requestsPage(daemonAnswer(audit, { adminKeyHere: true }), NOW);
     expect(admin.remote).toEqual({ available: true, note: '' });
-    // The component says it itself (muted line, Unlock button): no second note from the backend for the admin machine.
     expect(admin.remoteNote).toBe('');
     const other = requestsPage(daemonAnswer(audit, { adminKeyHere: false }), NOW);
-    expect(other.remote.available).toBe(false);
-    expect(other.remote.note).toMatch(/Only the admin machine/);
-    expect(other.remote.note).toMatch(/machine requests <machine>/);
-    expect(other.remoteNote).toBe(other.remote.note);
+    expect(other.remote).toEqual({ available: true, note: '' });
+    expect(other.remoteNote).toBe('');
+    expect(other.allow.available).toBe(false);
   });
 
   describe('the Allow button (decision 76)', () => {

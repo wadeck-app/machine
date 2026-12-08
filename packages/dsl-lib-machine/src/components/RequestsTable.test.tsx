@@ -138,16 +138,13 @@ describe('one table for the whole page', () => {
     expect(cellsOf('uname -a')[CELL.command]).toHaveTextContent('1 time');
   });
 
-  it('the type is a small icon with its name for a screen reader and as a tooltip', () => {
+  it('the type is a Badge with a word (an icon was not understood), the full sentence is its tooltip', () => {
     render(<RequestsTable {...mixed()} />);
     const cell = cellsOf('uname -a')[CELL.type] as HTMLElement;
-    expect(cell.querySelector('[title="Single request"]')).not.toBeNull();
-    expect(cell.querySelector('svg')).not.toBeNull();
-  });
-
-  it('says the type of each row: a single request here', () => {
-    render(<RequestsTable {...mixed()} />);
-    expect(cellsOf('uname -a')[CELL.type]).toHaveTextContent('Single request');
+    const badge = within(cell).getByText('Single');
+    expect(badge.className).toMatch(/rounded/);
+    expect(badge).toHaveAttribute('title', 'One command');
+    expect(cell.querySelector('svg')).toBeNull();
   });
 
   it('says who asks whom, with both machine names', () => {
@@ -405,10 +402,10 @@ describe('the actions of a row', () => {
 });
 
 describe('a set of commands is a row of the same table', () => {
-  it('says Set of 2 commands in the Type column, the name, the tool and the number of commands in the Command column, who asked whom', () => {
+  it('says Batch in the Type column, the name, the tool and the number of commands in the Command column, who asked whom', () => {
     render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
     const cells = cellsOf('task remote');
-    expect(cells[CELL.type]).toHaveTextContent('Set of 2 commands');
+    expect(within(cells[CELL.type] as HTMLElement).getByText('Batch')).toHaveAttribute('title', 'A set of commands sent with machine batch-allow');
     expect(cells[CELL.state]).toHaveTextContent('Waiting now');
     expect(cells[CELL.who]).toHaveTextContent('laptop -> midgard2');
     expect(cells[CELL.command]).toHaveTextContent('2 commands, task 2026.12.1');

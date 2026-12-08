@@ -4,6 +4,7 @@ import { verifySegment } from './auditSegments.js';
 import { askAllowFlags, parseCallerAsk, type CallerAsk } from './callerAsk.js';
 import { assertInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import type { Renewal } from './policy.js';
+import { explainHistory } from './explainHistory.js';
 import { declarationFlags } from './stdinInput.js';
 
 // Reader of the audit log of a machine (T-07, T-21): what the peers asked and what became of it. Pure: it takes the lines of the
@@ -136,6 +137,11 @@ export interface HistoryEntry {
   error?: string;
   /** `admin-action-failed` only: the one line of the failure (describeAdminActionFailed), built from the line of the log. */
   adminLine?: string;
+  /**
+   * Session and document entries only: the scalar fields of the line that explain it (a whitelist, HISTORY_FACT_KEYS), printable and bounded, as text. Absent when the
+   * line has none and for runs and refusals (their fields are typed above). Read by `explainHistory`; an older daemon does not send it.
+   */
+  facts?: Record<string, string>;
 }
 
 export type RequestsChain =
@@ -184,6 +190,24 @@ export interface SummarizeOptions {
 export function printable(value: string, max: number = MAX_TEXT): string {
   const text = value.length > max ? `${value.slice(0, max)}...` : value;
   return text.replace(/[^\x20-\x7e]/g, '?');
+}
+
+/** The fields of an audit line that `explainHistory` reads (never an arbitrary field: a line may carry more than a page or a terminal should show). */
+export const HISTORY_FACT_KEYS: readonly string[] = ['state', 'outcome', 'cause', 'error', 'recipientName', 'kind', 'setId', 'name', 'by', 'byName', 'count', 'dropped', 'limit', 'refusals', 'holds', 'running', 'lists', 'accepted', 'refused', 'changed', 'firstProblem', 'to', 'from', 'tested', 'deny', 'closedBy', 'segments', 'entries', 'why', 'message', 'note'];
+const FACT_MAX = 200;
+
+/** The whitelisted scalar fields of a line, as bounded printable text. */
+function factsOf(entry: Record<string, unknown>): Record<string, string> {
+  const facts: Record<string, string> = {};
+  for (const key of HISTORY_FACT_KEYS) {
+    const v = entry[key];
+    if (typeof v === 'string') {
+      facts[key] = printable(v, FACT_MAX);
+    } else if (typeof v === 'number' || typeof v === 'boolean') {
+      facts[key] = String(v);
+    }
+  }
+  return facts;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? printable(v) : undefined);
@@ -339,6 +363,11 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
     };
     if (event === 'admin-action-failed') {
       row.adminLine = describeAdminActionFailed(entry);
+    } else if (kind === 'session' || kind === 'document') {
+      const facts = factsOf(entry);
+      if (Object.keys(facts).length > 0) {
+        row.facts = facts;
+      }
     }
     if (event === 'hold-ended') {
       const outcome = str(entry['outcome']);
@@ -430,35 +459,10 @@ export function allowCommand(group: Pick<PendingGroup, 'shell' | 'command'> & { 
   return machine.policyMode === 'local' ? `machine policy allow ${tail}` : `machine admin allow ${machine.name} ${tail}`;
 }
 
-/** One line about a history entry (without its time, peer and kind): `sh "ls" -> exit 0 in 1.5 s`, `(not-listed) sh "ls"`, `session-closed (too-many-refusals)`. */
-export function describeHistory(h: HistoryEntry): string {
-  if (h.event === 'admin-action-failed' && h.adminLine !== undefined) {
-    return h.adminLine;
-  }
-  switch (h.kind) {
-    case 'run': {
-      const call = `${h.shell ?? '?'} "${h.command ?? '?'}"`;
-      const typed = h.template !== undefined ? ` [typed: ${h.template}]` : '';
-      if (h.outcome === 'completed') {
-        const exit = h.exitCode === null || h.exitCode === undefined ? 'none' : String(h.exitCode);
-        return `${call} -> exit ${exit}${h.timedOut ? ' (timed out)' : ''}${h.durationMs !== undefined ? ` in ${(h.durationMs / 1000).toFixed(1)} s` : ''}${typed}`;
-      }
-      if (h.outcome === 'failed') {
-        return `${call} -> could not run${h.error !== undefined ? `: ${h.error}` : ''}${typed}`;
-      }
-      return `${call} -> accepted, no completion in the log (crash or cut)${typed}`;
-    }
-    case 'refused':
-      return `(${h.reason ?? 'unknown reason'})${h.shell !== undefined ? ` ${h.shell} "${h.command ?? '?'}"` : ''}${h.detail !== undefined ? `: ${h.detail}` : ''}`;
-    case 'session':
-      if (h.event === 'held') {
-        return `held ${h.shell ?? '?'} "${h.command ?? '?'}" waiting for approval`;
-      }
-      if (h.event === 'hold-ended') {
-        return `hold ended: ${h.holdOutcome ?? 'unknown'}${h.note !== undefined ? ` (${h.note})` : ''}${h.command !== undefined ? ` ${h.shell ?? '?'} "${h.command}"` : ''}`;
-      }
-      return `${h.event}${h.reason !== undefined ? ` (${h.reason})` : ''}`;
-    default:
-      return `${h.event}${h.reason !== undefined ? ` (${h.reason})` : ''}`;
-  }
+/**
+ * One line about a history entry (without its time, peer and kind): `sh "ls" -> exit 0 in 1.5 s`, `Refused: the command is not on the allowed list: sh "ls"`,
+ * `The connection with laptop was closed after 11 refused messages`. The sentence of `explainHistory` (explainHistory.ts), so the page and `machine requests` say the same.
+ */
+export function describeHistory(h: HistoryEntry, options: { nameOf?: (uuid: string) => string | undefined } = {}): string {
+  return explainHistory(h, options).text;
 }

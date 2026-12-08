@@ -61,6 +61,7 @@ beforeEach(() => {
   window.localStorage.clear();
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
     if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
+    if (url === 'POST /api/modules/machine/requests/peek') throw new Error(`${(body as { machine: string }).machine === THINK ? 'thinkcentre' : 'laptop'} does not list you as a recipient of its request notices, so you may not read its requests without the admin key: add this machine with notify-to on the admin machine, or unlock the admin key to list them with a signed request`);
     if (url === 'POST /api/modules/machine/requests/remote') return (body as { machine: string }).machine === THINK ? thinkPage : laptopPage;
     throw new Error(`unexpected call ${url}`);
   };
@@ -114,7 +115,7 @@ describe('variant B on the page', () => {
   it('lists the sets of commands as rows of the same table, no card above it', () => {
     inShell(<RequestsOverview {...props({ sets: [SET] })} />);
     expect(screen.queryByText('Sets of commands: a caller asked for several at once')).toBeNull();
-    expect(screen.getByText('Set of 1 command')).toBeInTheDocument();
+    expect(screen.getByText('Batch')).toBeInTheDocument();
   });
 
   it('does not offer the choice of the style of the Allow (every Allow is the confirmation), but keeps Safer mode', () => {
@@ -125,7 +126,7 @@ describe('variant B on the page', () => {
 
   it('after the unlock the requests of the other machines are rows of the same table, from -> to', async () => {
     inShell(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), PASSPHRASE);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and show' }));

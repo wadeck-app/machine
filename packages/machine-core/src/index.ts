@@ -248,9 +248,11 @@ export {
   type SegmentVerification,
   type SetWarning as AuditSegmentWarning,
 } from './auditSegments.js';
+export { HISTORY_KIND_TITLES, explainHistory, type ExplainOptions, type HistoryExplanation, type HistoryTone } from './explainHistory.js';
 export {
   DEFAULT_HISTORY_LIMIT,
   DEFAULT_PENDING_LIMIT,
+  HISTORY_FACT_KEYS,
   HISTORY_KINDS,
   MAX_LIMIT,
   allowCommand,
@@ -581,6 +583,7 @@ export {
   type RequestNoticeEnd,
   type StoredNotice,
 } from './requestNotice.js';
+export { MAX_REQUESTS_PEEKS_PER_MINUTE, REQUESTS_PEEK_TYPE,authorizeRequestsPeek, buildRequestsPeek, parseRequestsPeek, type ParsedRequestsPeek, type RequestsPeek, type RequestsPeekAuthorization } from './requestsPeek.js';
 export { MAX_DENY_FRAME_BYTES, buildRequestDeny, parseRequestDeny, type ParsedRequestDeny, type RequestDeny } from './requestDeny.js';
 export { CLOCK_SKEW_WARN_SECONDS, NOT_YET_VALID_LEEWAY_SECONDS, TIME_SYNC_FIX, clockSkewProblem, describeClockSkew, formatDuration, measuredSkew } from './clockSkew.js';
 export { MAX_DELIVER_FRAME_BYTES, MAX_DELIVERS_PER_MINUTE, buildDeliverDocument, parseDeliverAck, peerClock, parseDeliverDocument, type DeliverDocumentFrame, type DeliverOutcome } from './documentDelivery.js';

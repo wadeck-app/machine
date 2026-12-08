@@ -104,11 +104,12 @@ describe('machine requests <machine> (the admin machine asks a peer)', () => {
     expect(log).not.toContain('requests-list');
   });
 
-  it('fails with the fix on a machine that does not hold the admin key', async () => {
+  // D-requests-peek: a machine without the admin key no longer stops at once, it asks WITHOUT signing (the peer decides); here the peer is not reachable, said as it is.
+  it('a machine that does not hold the admin key asks without signing, and names the peer it cannot reach', async () => {
     const r = await cli(b, ['requests', 'desktop', '--address', '127.0.0.1:1'], prompt);
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/admin key/);
-    expect(r.err).toMatch(/admin machine/);
+    expect(r.err).toMatch(/\[fail\] desktop: cannot reach/);
+    expect(r.err).not.toMatch(/Signing/);
   });
 
   it('says what is not supported remotely instead of ignoring it', async () => {

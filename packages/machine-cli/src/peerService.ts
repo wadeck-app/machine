@@ -23,6 +23,10 @@ import {
   deniedMessage,
   waitedText,
   MAX_REQUESTS_LISTS_PER_MINUTE,
+  MAX_REQUESTS_PEEKS_PER_MINUTE,
+  REQUESTS_LIST_MAX_LIFETIME_SECONDS,
+  authorizeRequestsPeek,
+  parseRequestsPeek,
   MAX_NOTICES_PER_MINUTE,
   parseRequestDeny,
   MAX_DELIVERS_PER_MINUTE,
@@ -242,6 +246,11 @@ export interface RequestsListDeps {
   adminPublicKey: () => string | undefined;
   /** The pending groups of this machine's audit log, at most `limit` (the reader of machine-core, over audit.log). */
   list: (limit: number) => Omit<RequestsListData, 'id' | 'now'>;
+  /**
+   * The uuids of the admin-signed notice-recipients list; undefined when this machine holds none. May throw (damaged file).
+   * Present: a machine of that list may read the requests with the unsigned `requests-peek` frame. Absent: `requests-peek` is an unknown message, as with an older build.
+   */
+  recipients?: () => string[] | undefined;
 }
 
 export type PeerAnswer =
@@ -562,6 +571,47 @@ class PeerService {
       return this.refuse(session, body.id, 'audit-unavailable', 'this machine cannot write its audit log; nothing was sent. Fix the disk or permissions of the machine\'s audit log');
     }
     return buildRequestsListAnswer({ id: body.id, now, ...requests.list(body.limit), ...this.setsForAdmin(now) }, (this.deps.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES) - 1024);
+  }
+
+  private readonly peekLimiter = new PeerRateLimiter(MAX_REQUESTS_PEEKS_PER_MINUTE, 'requests-peek-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
+
+  /**
+   * `requests-peek` (D-requests-peek): the same read as `requests-list` for a machine of the admin-signed notice-recipients list, WITHOUT the admin key. Read-only.
+   * Gates, in this order: rate (a flood costs one counter), shape, the recipient list, replay, audit, then the read. Allow and Deny keep their own gates.
+   */
+  private requestsPeek(session: PeerSession, message: unknown, requests: RequestsListDeps, recipients: () => string[] | undefined): ServiceAnswer {
+    const now = this.deps.now();
+    const claimedId = (message as { id?: unknown }).id;
+    const id = typeof claimedId === 'string' ? claimedId : undefined;
+    if (this.peekLimiter.hit(session.peerId)) {
+      return this.refuse(session, id, 'rate-limited', `too many requests peeks from this peer (limit ${MAX_REQUESTS_PEEKS_PER_MINUTE} per minute): retry in a minute`);
+    }
+    const parsed = parseRequestsPeek(message);
+    if (!parsed.ok) return this.refuse(session, id, 'bad-requests-peek', `${parsed.message}: the peer runs an incompatible version`);
+    const { peek } = parsed;
+    const allowed = authorizeRequestsPeek({ selfName: this.deps.self.name, peer: session.peerId, recipients });
+    if (!allowed.ok) {
+      if (allowed.reason === 'recipients-unreadable') this.problem(`cannot read the notice recipients (${allowed.message}): requests peeks are refused until it is fixed`);
+      return this.refuse(session, peek.id, allowed.reason, allowed.message);
+    }
+    // The nonce of a signed frame does not exist here: the id plays it, and the connection is already authenticated.
+    const fresh = this.replay.accept(session.peerId, `peek:${peek.id}`, now + REQUESTS_LIST_MAX_LIFETIME_SECONDS, now);
+    if (!fresh.ok) return this.refuse(session, peek.id, fresh.reason, fresh.message);
+    // No audit, no disclosure: the exchange is recorded BEFORE the log is read.
+    try {
+      this.recordStrict({ event: 'requests-peek', source: session.peerId, id: peek.id, limit: peek.limit });
+    } catch (e) {
+      this.problem(`cannot write the audit log (${(e as Error).message}): requests peeks are refused until it works again`);
+      return this.refuse(session, peek.id, 'audit-unavailable', 'this machine cannot write its audit log; nothing was sent. Fix the disk or permissions of the machine\'s audit log');
+    }
+    let data: Omit<RequestsListData, 'id' | 'now'>;
+    try {
+      data = requests.list(peek.limit);
+    } catch (e) {
+      this.problem(`cannot list the requests for a peek (${(e as Error).message})`);
+      return this.refuse(session, peek.id, 'cannot-list', `${this.deps.self.name} cannot read its requests: ${safe((e as Error).message, 400)}`);
+    }
+    return buildRequestsListAnswer({ id: peek.id, now, ...data, ...this.setsForAdmin(now) }, (this.deps.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES) - 1024);
   }
 
   private setsListFailed = false;
@@ -1180,6 +1230,10 @@ class PeerService {
     // `requests-list` (decision 74): read-only, admin-signed. Without `deps.requests` it is an unknown message, exactly as for an older build.
     if (deps.requests && typeof message === 'object' && message !== null && (message as { type?: unknown }).type === 'requests-list') {
       return this.requestsList(session, message, deps.requests);
+    }
+    // `requests-peek` (D-requests-peek): read-only, unsigned, for a machine of the signed notice-recipients list. Without `deps.requests.recipients` it is an unknown message.
+    if (deps.requests?.recipients && kind === 'requests-peek') {
+      return this.requestsPeek(session, message, deps.requests, deps.requests.recipients);
     }
     if (typeof message !== 'object' || message === null || (message as { type?: unknown }).type !== 'run') {
       return this.refuse(session, undefined, 'unknown-message', 'this machine only understands {"type":"run"} requests');

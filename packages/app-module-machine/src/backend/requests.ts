@@ -1,4 +1,4 @@
-import { assertInputDeclaration, allowCommand, clockSkewProblem, describeHistory, parseCallerAsk, parseWaitingRenewal, type InputDeclaration, type HistoryEntry, type PendingGroup, type ReadRequestsListAnswer, type RequestsSummary, type CallerAsk, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
+import { assertInputDeclaration, allowCommand, clockSkewProblem, explainHistory, parseCallerAsk, parseWaitingRenewal, type InputDeclaration, type HistoryEntry, type PendingGroup, type ReadRequestsListAnswer, type RequestsSummary, type CallerAsk, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
 import { NO_SETS, type LoadedSets, type SetRow } from './allowSets.js';
 import { ageText } from './candidacies.js';
 
@@ -104,8 +104,15 @@ export interface HistoryRow {
   whenText: string;
   peerText: string;
   kind: string;
+  /** The sentence of the What column (explainHistory of machine-core, the wording of `machine requests` too). */
   text: string;
   unverified: boolean;
+  /** Tooltip of the Kind badge: what that kind of entry is. */
+  kindTitle?: string;
+  /** Variant of the Kind badge. */
+  kindTone?: 'default' | 'info' | 'success' | 'warning' | 'danger';
+  /** Tooltip of the What cell: the raw event name, the reason and the fields of the line. */
+  textTitle?: string;
 }
 
 /** Whether the Allow button of the rows is offered on this machine (decision 76), and why not. The button signs IN THE BROWSER; see AllowRequestsTable. */
@@ -200,7 +207,8 @@ function waitingRow(w: WaitingRequest, machine: { name: string; policyMode: 'adm
 }
 
 function historyRow(h: HistoryEntry, now: number): HistoryRow {
-  return { at: h.at, whenText: ago(h.at, now), peerText: h.peerName ?? (h.peer === undefined ? '-' : h.peer.slice(0, 8)), kind: h.kind, text: describeHistory(h), unverified: !h.verified };
+  const explained = explainHistory(h);
+  return { at: h.at, whenText: ago(h.at, now), peerText: h.peerName ?? (h.peer === undefined ? '-' : h.peer.slice(0, 8)), kind: h.kind, text: explained.text, unverified: !h.verified, kindTitle: explained.kindTitle, kindTone: explained.tone, textTitle: explained.title };
 }
 
 function isAnswer(answer: unknown): answer is RequestsAnswerLike {
@@ -306,9 +314,8 @@ export function requestsPage(answer: unknown, nowSeconds: number, sets: LoadedSe
   if (summary.historyTotal > HISTORY_PAGE_ROWS) notes.push(`Showing the ${HISTORY_PAGE_ROWS} newest of ${summary.historyTotal} entries; the whole history is on the Activity page and in \`machine log\`.`);
   if (summary.allowedNow > 0) notes.push(`${summary.allowedNow} earlier request${summary.allowedNow === 1 ? ' is' : 's are'} allowed now and not listed.`);
   if (summary.skipped > 0) notes.push(`${summary.skipped} verified entr${summary.skipped === 1 ? 'y has' : 'ies have'} no usable time or event name and ${summary.skipped === 1 ? 'is' : 'are'} not shown.`);
-  const remote: RemoteCapability = answer.adminKeyHere
-    ? { available: true, note: '' }
-    : { available: false, note: 'Only the admin machine can ask the other machines for their requests: it holds the admin key that signs the request. Run `machine requests <machine>` there.' };
+  // Every machine may ask the others (D-requests-peek): without the admin key it is the unsigned peek, and the peer says why when it refuses (not a recipient: the fix).
+  const remote: RemoteCapability = { available: true, note: '' };
   let allowNote = '';
   if (answer.policyMode === 'local') {
     allowNote = `${answer.self.name} manages its own allow list (policy mode local): an admin signature would be refused. Run the command shown in each row on ${answer.self.name} (\`machine policy allow\`, it asks the local passphrase).`;

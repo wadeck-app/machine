@@ -53,6 +53,23 @@ describe('requests scenarios', () => {
     expect(old.body.message).toMatch(/too old.*machine cli update/);
   });
 
+  // D-requests-peek: the page pulls with the unsigned peek while the key is locked; the scenarios answer it as they answer the signed list (same rows, same causes).
+  it('POST /requests/peek answers the same rows as /requests/remote, with no signature in the body', () => {
+    const { routes } = make('requests-two-peers');
+    const peek = call(routes, 'POST /requests/peek', { body: { machine: THINK, limit: 50 } }).body;
+    expect(peek.waiting.map((w: { command: string }) => w.command)).toEqual(['journalctl -n 50', 'systemctl status nginx']);
+    expect(call(routes, 'POST /requests/peek', { body: { machine: 'nobody' } }).status).toBe(404);
+  });
+
+  it('POST /requests/peek on an unreachable peer and on a peer too old for the frame names the cause and the fix', () => {
+    const unreachable = call(make('requests-peer-unreachable').routes, 'POST /requests/peek', { body: { machine: MAC } });
+    expect(unreachable.status).toBe(502);
+    expect(unreachable.body.message).toMatch(/^cannot reach mac-m2/);
+    const old = call(make('requests-peer-too-old').routes, 'POST /requests/peek', { body: { machine: MAC } });
+    expect(old.status).toBe(502);
+    expect(old.body.message).toMatch(/does not know the requests-peek message.*machine cli update/);
+  });
+
   it('a truncated peer answers 100 groups of 130 and says so', () => {
     const { body } = call(make('requests-truncated').routes, 'POST /requests/remote', { body: { machine: MAC } });
     expect(body.pending).toHaveLength(100);

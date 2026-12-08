@@ -82,8 +82,10 @@ describe('the timeline', () => {
     expect(rows).toHaveLength(3);
     const sent = within(rows[1] as HTMLElement);
     // The direction and the shell are the muted second line of the route cell.
-    expect(sent.getByText('sent, sh')).toBeInTheDocument();
-    expect(within(rows[2] as HTMLElement).getByText('received, sh')).toBeInTheDocument();
+    // #258: both are values of a fixed list, so Badges.
+    expect(sent.getByText('sent').className).toMatch(/rounded/);
+    expect(sent.getByText('sh').className).toMatch(/rounded/);
+    expect(within(rows[2] as HTMLElement).getByText('received').className).toMatch(/rounded/);
     expect(sent.getByText('desktop')).toBeInTheDocument();
     expect(sent.getByText('laptop')).toBeInTheDocument();
     expect(sent.getByText('ran').className).toMatch(/bg-success-bg/);

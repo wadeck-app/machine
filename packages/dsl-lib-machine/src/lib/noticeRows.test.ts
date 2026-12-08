@@ -24,16 +24,15 @@ const notice = (over: Partial<NoticeData> = {}): NoticeData => ({
 const merge = (notices: NoticeData[], over: Partial<Parameters<typeof mergeNotices>[0]> = {}) => mergeNotices({ notices, selfUuid: SELF, loadedMachines: new Set(), filter: 'all', allowAvailable: true, ...over });
 
 describe('noticeNote', () => {
-  it('names the machine that reported, the time, and how to confirm', () => {
-    expect(noticeNote('laptop', RECEIVED)).toBe('laptop told us at 14:02. Unlock the admin key to refresh.');
+  it('names the machine that reported and the time, in ONE line (the tooltip of the Reported badge): the info is from its notice, not read just now', () => {
+    expect(noticeNote('laptop', RECEIVED)).toBe('Reported by laptop at 14:02, from its notice: not read from it just now.');
   });
 });
 
 describe('noticeNoteShort', () => {
-  // The note of a table cell: ONE short line (a table cell is narrow); the full sentence stays in `note`, reachable from an info tip.
-  it('says it is reported and not verified, in one short line (at most 30 characters: a cell of a 1024 px page is about 250 px)', () => {
-    expect(noticeNoteShort()).toBe('Reported, may be out of date');
-    expect(noticeNoteShort().length).toBeLessThanOrEqual(30);
+  // The label of the badge of a table cell: ONE word, no sentence in the cell; the line that says what it means is `note`, the tooltip of the badge.
+  it('is the word Reported', () => {
+    expect(noticeNoteShort()).toBe('Reported');
   });
 
   it('holds no machine name, no time and no instruction: the section heading, First/Last and the full note say them', () => {
@@ -42,8 +41,8 @@ describe('noticeNoteShort', () => {
 
   it('a notice row carries both: the short line for the cell and the full sentence', () => {
     const { held, refused } = merge([notice(), notice({ id: 'bbbb2222-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null })]);
-    expect(held[0]).toMatchObject({ noteShort: 'Reported, may be out of date', note: noticeNote('laptop', RECEIVED) });
-    expect(refused[0]?.rows[0]).toMatchObject({ noteShort: 'Reported, may be out of date', note: noticeNote('laptop', RECEIVED) });
+    expect(held[0]).toMatchObject({ noteShort: 'Reported', note: noticeNote('laptop', RECEIVED) });
+    expect(refused[0]?.rows[0]).toMatchObject({ noteShort: 'Reported', note: noticeNote('laptop', RECEIVED) });
   });
 });
 
@@ -65,7 +64,7 @@ describe('mergeNotices', () => {
       secondsLeft: 300,
       machine: { uuid: LAPTOP, name: 'laptop' },
       canAllow: true,
-      note: 'laptop told us at 14:02. Unlock the admin key to refresh.',
+      note: 'Reported by laptop at 14:02, from its notice: not read from it just now.',
     });
     // The Deny button is offered like for any row; the machine to tell is the one that holds it (decision 85).
     expect(held[0]).not.toHaveProperty('denyText');
@@ -123,7 +122,7 @@ describe('mergeNotices', () => {
   it('the label is the machine that REPORTED, never a name found in the notice', () => {
     const { held } = merge([notice({ peerText: 'laptop-fake', machineName: 'laptop' })]);
     expect(held[0]?.machine?.name).toBe('laptop');
-    expect(held[0]?.note).toContain('laptop told us at');
+    expect(held[0]?.note).toContain('Reported by laptop at');
     expect(held[0]?.note).not.toContain('laptop-fake');
   });
 

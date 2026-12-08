@@ -100,6 +100,16 @@ describe('the table', () => {
     expect(screen.getByText(/MACBOOK-PRO-DE-WADECK/)).toBeInTheDocument();
   });
 
+  it('the Status is a Badge (warning while pending, danger when it cannot be approved, success once approved), the whole status text is its tooltip (#258)', () => {
+    render(<CandidaciesTable rows={[rowOf('c1', A), rowOf('c2', B, { canApprove: false, problems: ['the candidacy is expired'], statusText: 'Cannot be approved: the candidacy is expired' })]} />);
+    const pending = screen.getByText('Pending');
+    expect(pending.className).toMatch(/rounded/);
+    expect(pending.className).toMatch(/bg-warning-bg/);
+    const refused = screen.getByText('Cannot be approved: expired');
+    expect(refused.className).toMatch(/bg-danger-bg/);
+    expect(refused).toHaveAttribute('title', 'Cannot be approved: the candidacy is expired');
+  });
+
   it('the row expansion shows the name once (the details of the module already start with it)', async () => {
     render(<CandidaciesTable rows={[rowOf('c1', A)]} />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand row' }));
@@ -326,11 +336,11 @@ describe('long texts never hide the actions (UX review 4, a)', () => {
   it('the status wraps at its spaces only: no word is cut in the middle (the cell breaks nowhere inside a word)', () => {
     render(<CandidaciesTable rows={[rowOf('c1', A, { statusText: 'Warning: uuid already bound to a token', canApprove: false })]} onAction={vi.fn()} />);
     const text = within(tableRow('laptop')).getByText('Warning: uuid already bound to a token');
-    // The column is `wrap: words` of the DataTable: the cell itself breaks between words, no wrapper element overrides it.
-    expect(text.tagName).toBe('TD');
-    expect(text.className).toMatch(/break-words/);
-    expect(text.className).not.toMatch(/break-all/);
-    expect(text.querySelector('span')).toBeNull();
+    // The column is `wrap: words` of the DataTable (the cell breaks between words); its value is a Badge (#258).
+    const cell = text.closest('td') as HTMLElement;
+    expect(text.className).toMatch(/rounded/);
+    expect(cell.className).toMatch(/break-words/);
+    expect(cell.className).not.toMatch(/break-all/);
   });
 
   it('the reason a candidacy cannot be approved is in the status, in a few words', async () => {

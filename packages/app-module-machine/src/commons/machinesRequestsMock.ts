@@ -1,4 +1,4 @@
-import { allowContext, denyRequest, listRequests, resolveAllowSet, remoteRequests, requestsAdminKey, requestsMachines, submitAllow, type RequestsState, type RequestsStep } from './machinesRequestsState.js';
+import { allowContext, denyRequest, listRequests, resolveAllowSet, peekRequests, remoteRequests, requestsAdminKey, requestsMachines, submitAllow, type RequestsState, type RequestsStep } from './machinesRequestsState.js';
 import { adminActionFailedAnswer } from './adminActionFailedMock.js';
 import { MODULE_PREFIX, type MockRoutes } from './mockRoutes.js';
 
@@ -28,6 +28,8 @@ export function requestsRoutes(seed: RequestsState, clock: () => number = Date.n
     [key('GET /machines')]: () => run((s) => requestsMachines(s), READ_MS),
     [key('GET /admin-key')]: () => run((s) => requestsAdminKey(s), READ_MS),
     [key('POST /requests/remote')]: (req) => run((s) => remoteRequests(s, req.body, clock()), PULL_MS),
+    // The same list WITHOUT the admin key (D-requests-peek): what the page pulls while the key is locked.
+    [key('POST /requests/peek')]: (req) => run((s) => peekRequests(s, req.body, clock()), PULL_MS),
     [key('POST /deny')]: (req) => run((s) => denyRequest(s, req.body), WRITE_MS),
     [key('POST /allow-sets/resolve')]: (req) => run((s) => resolveAllowSet(s, req.body), WRITE_MS),
     [key('GET /allow/:machine')]: (req) => run((s) => allowContext(s, req.params['machine'] ?? ''), READ_MS),

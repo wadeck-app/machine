@@ -157,20 +157,23 @@ describe('machine requests --history', () => {
     const r = await run('requests', '--history');
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/run .*sh "uptime" -> exit 0 in 1\.5 s/);
-    expect(r.out).toMatch(/refused +\(not-listed\) sh "df -h"/);
-    expect(r.out).toMatch(/session .*session-closed \(too-many-refusals\)/);
+    expect(r.out).toMatch(/refused +Refused: the command is not on the allowed list: sh "df -h"/);
+    expect(r.out).toMatch(/session +The connection with 11111111 was closed/);
+    // The What column is cut to the width of the terminal: --full shows the whole sentence.
+    const full = await run('requests', '--history', '--full');
+    expect(full.out).toMatch(/session +The connection with 11111111 was closed after 21 refused\s+messages/);
   });
 
   it('filters by --event, --since and --limit', async () => {
     seed();
     const events = await run('requests', '--history', '--event', 'session');
-    expect(events.out).toContain('session-closed');
+    expect(events.out).toContain('The connection with');
     expect(events.out).not.toContain('uptime');
     const since = await run('requests', '--history', '--since', '10m', '--event', 'refused');
     expect(since.out).toContain('df -h');
     expect(since.out).not.toContain('3 h ago');
     const limited = await run('requests', '--history', '--limit', '1');
-    expect(limited.out).toContain('session-closed');
+    expect(limited.out).toContain('The connection with');
     expect(limited.out).toMatch(/last 1 of 6 entries/);
   });
 
