@@ -23,9 +23,9 @@ const noop = () => undefined;
 export function KeyChipTrigger({ expiresAt, now, onRead }: KeyChipTriggerProps) {
   const ms = expiresAt - now;
   const warning = isWarning(ms);
-  // Under a minute the warning colour on the filled chip would be orange on orange: the time sits on a surface-coloured pill (its 0.5rem of padding is part of
-  // the reserved width, which is the same for every text, so the chip never changes size).
-  const pill = warning ? ' rounded-sm px-1 bg-surface text-warning' : '';
+  // Under a minute the warning colour on the filled chip would be orange on orange: the time sits on a surface-coloured pill. Its padding (px-1) is cancelled by
+  // an equal negative margin (-mx-1) in EVERY state, so the footprint is the reserved width alone: the chip never changes size and leaves no gap before the arrow.
+  const pill = warning ? ' bg-surface text-warning' : '';
   return (
     <span data-key-state={warning ? 'warning' : 'ok'} className="inline-flex items-center" onFocus={onRead} onPointerEnter={onRead}>
       <ChipButton
@@ -39,7 +39,7 @@ export function KeyChipTrigger({ expiresAt, now, onRead }: KeyChipTriggerProps) 
         {/* ONE row, one baseline: the time has no font, size or line height of its own (it inherits the label's); tabular figures keep the digits at a fixed width. */}
         <span className="inline-flex items-baseline gap-1">
           <span>Unlocked</span>{' '}
-          <span data-testid="key-time" className={`inline-block text-left tabular-nums${pill}`} style={{ minWidth: `calc(${KEY_TIME_CHARS}ch + 0.5rem)` }}>
+          <span data-testid="key-time" className={`inline-block rounded-sm px-1 -mx-1 text-left tabular-nums${pill}`} style={{ minWidth: `${KEY_TIME_CHARS}ch` }}>
             {formatKeyTime(ms)}
           </span>
         </span>

@@ -268,6 +268,7 @@ describe('the time of the chip: same font as the label, shared baseline, fixed w
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     const widths = new Set<string>();
+    const classes = timeBox().className;
     for (let i = 0; i < 301; i += 1) {
       widths.add(timeBox().style.minWidth);
       advance(1_000);
@@ -276,7 +277,10 @@ describe('the time of the chip: same font as the label, shared baseline, fixed w
       }
     }
     expect(widths.size).toBe(1);
-    expect([...widths][0]).toBe('calc(7ch + 0.5rem)');
+    // No slack after the longest text: the padding of the pill is cancelled by its negative margin, so the gap before the arrow is the row's own.
+    expect([...widths][0]).toBe('7ch');
+    expect(classes).toMatch(/\bpx-1\b/);
+    expect(classes).toMatch(/-mx-1\b/);
   });
 
   it('a key held for an hour keeps the same reserved width down to the last second', () => {
