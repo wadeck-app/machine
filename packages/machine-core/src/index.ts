@@ -176,6 +176,7 @@ export {
 } from './manifest.js';
 export { canonicalEntry, hasAngleBracket, looksLikePlaceholder, matchTemplate, MAX_PLACEHOLDERS, MAX_TEXT, parseEntryText, parseTemplate, templateExamples, type EntryText, type Template, type TemplateMatch, type Token } from './template.js';
 export { canonicalType, checkValue, describeType, parseTypeSpec, sampleValues, TemplateError, type Platform, type TypeSpec, type ValueCheck } from './typedParams.js';
+export { describePlaceholder, splitTypedText, type PlaceholderDescription, type TextSegment } from './placeholderText.js';
 export { candidacyCode, finalCode, formatFinalCode, newCandidacyRandom } from './sas.js';
 export { approvalSealContext, importCandidateSealContext, pairSecretContext, type SealContextParts } from './approvalContext.js';
 export { ADMIN_KEY_COPY_MAX_BYTES, checkAdminKeyCopy, parseAdminKeyCopyText } from './adminKeyCopy.js';

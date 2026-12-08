@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ButtonAction, Checkbox, Notice, Badge, Card, VerticalStack, Text } from '@wadeck-app/dsl-ui';
+import { PatternText } from './PatternText.js';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
 import { agoText } from '../lib/agoText.js';
@@ -300,7 +301,7 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
                     <Badge label={leftText(left)} variant={left <= URGENT_SECONDS ? 'danger' : 'warning'} tone="subtle" />
                   </div>
                   {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
-                  <div className={HELD_COMMAND} style={MONO_STYLE}>{r.command}</div>
+                  <div className={HELD_COMMAND} style={MONO_STYLE}><PatternText text={r.command} mono={false} /></div>
                   <HeldStatusRow row={r} choiceFlags={rowCanAllow ? cardFlags(choiceOf(r), undefined) : []} open={detailsOpen.has(r.id)} panelId={`${panelBase}-${r.id}`} onToggle={() => toggleDetails(r.id)} />
                   <div id={`${panelBase}-${r.id}`}>
                     {detailsOpen.has(r.id) && <HeldDetails row={r} machine={target} words={wordsOf(choiceOf(r))} />}

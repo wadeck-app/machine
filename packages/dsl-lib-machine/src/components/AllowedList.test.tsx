@@ -84,7 +84,9 @@ describe('the tabs', () => {
     tab(/^desktop/).focus();
     await user.keyboard('{ArrowRight}');
     expect(tab(/^laptop/)).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByText('orch logs <j:name>')).toBeInTheDocument();
+    // The placeholder is a chip (PatternText): the text around it and the chip are two nodes.
+    expect(await screen.findByText(/^orch logs/)).toBeInTheDocument();
+    expect(screen.getByTestId('pattern-chip')).toHaveTextContent('<j:name>');
     expect(screen.queryByText('echo recent')).toBeNull();
   });
 

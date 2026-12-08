@@ -1,5 +1,6 @@
 import React from 'react';
 import { CompactSelect, InfoTip, Text } from '@wadeck-app/dsl-ui';
+import { PatternText } from './PatternText.js';
 import { genericOf, previewLine, type AllowScope } from '../lib/genericAllow.js';
 
 // The choice of a read-only request that has a generic form (user rule 2026-12-05): "Allow as" the template that stands for every variant, or the exact
@@ -31,6 +32,7 @@ export function GenericScope({ row, scope, onChange, disabled = false }: Generic
       </div>
       {scope === 'generic' && (
         <span data-testid="generic-preview" className="break-words">
+          <PatternText size="xs" text={proposal.template} />{' '}
           <Text tone="muted" size="xs" text={previewLine(proposal)} />
         </span>
       )}

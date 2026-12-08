@@ -1,5 +1,6 @@
 import React from 'react';
 import { Badge, Checkbox, Text, type BadgeVariant } from '@wadeck-app/dsl-ui';
+import { PatternText } from './PatternText.js';
 import type { AllowSetEntry } from '../lib/allowSetFlow.js';
 import { StdinBadge } from './StdinBadge.js';
 
@@ -42,7 +43,7 @@ export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onT
               <Text size="xs" tone="muted" text={`${e.index}.`} />
               <Text mono size="xs" text={e.shell} />
               <span className="min-w-0 flex-1 basis-48 break-all">
-                <Text mono size="sm" text={e.text} />
+                <PatternText size="sm" text={e.text} />
               </span>
               <span className="flex flex-wrap items-center gap-1.5">
                 {e.kind === 'typed' && <Badge label="Typed" variant="default" tone="subtle" />}

@@ -1,4 +1,5 @@
 import { DataTable, IconButton, type SortDir, type TableColumn, Notice, Text } from '@wadeck-app/dsl-ui';
+import { PatternText } from './PatternText.js';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { AllowApi } from '../lib/allowFlow.js';
@@ -21,7 +22,7 @@ const COLUMNS: Array<TableColumn<AllowedEntryData>> = [
     sortable: true,
     render: (r) => (
       <>
-        <span className="break-all"><Text mono size="sm" text={r.text} /></span>
+        <span className="break-all"><PatternText size="sm" text={r.text} /></span>
         {r.typed ? <span className={TYPED_TAG}>typed</span> : null}
       </>
     ),

@@ -7,6 +7,7 @@ import { choiceFromAsk } from '../lib/callerAsk.js';
 import { dismissFailureMessage } from '../lib/dismissNotice.js';
 import { choiceFromLimits, lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeKind } from '../lib/lifetimeChoice.js';
 import { Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { PatternText } from './PatternText.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import type { PendingRequestRow } from './AllowRequestsTable.js';
@@ -222,7 +223,7 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
       titleContent={
         <span className="flex min-w-0 items-baseline gap-1.5">
           <span>Allow</span>{" "}
-          <span className="min-w-0 max-w-[22rem] truncate" title={row.command}><Text mono text={shown} /></span>{" "}
+          <span className="min-w-0 max-w-[22rem] truncate" title={row.command}><PatternText text={shown} /></span>{" "}
           <span className="whitespace-nowrap">on {machine.name}?</span>
         </span>
       }
@@ -249,7 +250,7 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
     >
       {cut && (
         <div data-testid="allow-command" className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border px-2 py-1 text-sm">
-          <Text mono text={row.command} />
+          <PatternText text={row.command} />
         </div>
       )}
       {/* Visible, not folded: the payload on stdin is part of what this signature allows (user feedback 2026-12-06). */}

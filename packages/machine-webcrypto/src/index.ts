@@ -79,3 +79,4 @@ export { buildRename, buildRenameSelf, type BuildRenameInput, type BuildRenameSe
 export { buildNoticeRecipients, type BuildNoticeRecipientsInput, type BuiltNoticeRecipients, type NoticeRecipientsBuildFailure } from './noticeRecipientsBuilder.js';
 export { buildAliases, type AliasesBuildFailure, type BuildAliasesInput, type BuiltAliases } from './aliasesBuilder.js';
 export { INPUT_DEFAULT_MAX_BYTES, describeInput, type InputDeclaration } from './inputDeclaration.js';
+export { describePlaceholder, splitTypedText, type PlaceholderDescription, type TextSegment } from './placeholderText.js';

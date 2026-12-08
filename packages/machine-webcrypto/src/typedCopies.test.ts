@@ -15,7 +15,7 @@ import { classifyReadOnly as coreReadOnly, proposeGenericEntry as coreGeneric, c
 const here = dirname(fileURLToPath(import.meta.url));
 const core = join(here, '..', '..', 'machine-core', 'src');
 const normalize = (text: string): string => text.replace(/\r\n/g, '\n');
-const FILES = ['typedParams.ts', 'template.ts', 'lifetime.ts', 'readOnly.ts', 'genericReadOnly.ts', 'inputDeclaration.ts'];
+const FILES = ['typedParams.ts', 'template.ts', 'lifetime.ts', 'readOnly.ts', 'genericReadOnly.ts', 'inputDeclaration.ts', 'placeholderText.ts'];
 
 describe('the typed-parameter modules are byte for byte the ones of machine-core', () => {
   it.each(FILES)('%s', (file) => {

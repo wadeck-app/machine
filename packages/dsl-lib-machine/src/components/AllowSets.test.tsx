@@ -85,7 +85,10 @@ describe('a set that waits on this machine (scenario requests-set-waiting)', () 
     const entries = within(c).getAllByTestId('set-entry');
     expect(entries).toHaveLength(5);
     expect(entries[0]).toHaveTextContent('task list --json');
-    expect(entries[1]).toHaveTextContent('task show <taskId:hexid(8)> --json');
+    // The typed entry is shown with its placeholder as a chip (PatternText): the fixed words around it stay text.
+    expect(entries[1]).toHaveTextContent('task show <taskId:hexid(8)>');
+    expect(within(entries[1] as HTMLElement).getByTestId('pattern-chip')).toHaveTextContent('<taskId:hexid(8)>');
+    expect(entries[1]).toHaveTextContent('--json');
     expect(entries[1]).toHaveTextContent('Typed');
     expect(entries[3]).toHaveTextContent('queue push remote.probe --stdin');
     expect(within(entries[3] as HTMLElement).getByTestId('stdin-badge')).toBeInTheDocument();

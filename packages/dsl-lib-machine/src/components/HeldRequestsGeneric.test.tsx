@@ -62,6 +62,8 @@ describe('the card proposes the generic template of a read-only request', () => 
     expect(within(select).getByRole('option', { name: /systemctl status <unit:name\(dot\)>/ })).toBeInTheDocument();
     expect(within(select).getByRole('option', { name: /systemctl status nginx/ })).toBeInTheDocument();
     expect(within(itemOf('systemctl status nginx')).getByTestId('generic-preview')).toHaveTextContent(/Accepts systemctl status job1.*Refuses systemctl status -a/);
+    // The template that the Allow signs is shown with its placeholder as a chip (user rule #255).
+    expect(within(within(itemOf('systemctl status nginx')).getByTestId('generic-preview')).getByTestId('pattern-chip')).toHaveTextContent('<unit:name(dot)>');
     await userEvent.selectOptions(select, 'exact');
     expect(select).toHaveValue('exact');
     expect(within(itemOf('systemctl status nginx')).queryByTestId('generic-preview')).toBeNull();

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Badge, type BadgeVariant, HorizontalStack, Text } from '@wadeck-app/dsl-ui';
+import { PatternText } from './PatternText.js';
 import { elapsedText, signedHeadline, type ProgressRecord, type ProgressSummary, type StepState } from '../lib/allowProgress.js';
 import { MachineName } from './MachineName.js';
 import { StepMarker } from './StepMarker.js';
@@ -35,7 +36,7 @@ function Command({ command, summary, marker }: { command: string; summary: Progr
         </span>
       )}
       <span title={command} className="min-w-0 truncate">
-        <Text mono size="sm" text={command} />
+        <PatternText size="sm" text={command} />
       </span>
     </HorizontalStack>
   );
