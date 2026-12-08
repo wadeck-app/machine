@@ -106,10 +106,13 @@ const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').sli
 const commandOf = (row: HTMLElement) => within(row).getByTestId('command-text').textContent ?? '';
 const commandsInOrder = () => bodyRows().map(commandOf);
 const rowOf = (command: string) => bodyRows().find((r) => commandOf(r).startsWith(command)) as HTMLElement;
-// The chevron column exists only when a set is in the table: without it a placeholder keeps the indexes below.
+// The chevron column and the Type column exist only when a set is in the table: without them a placeholder keeps the indexes below.
 const cellsOf = (command: string) => {
   const cells = within(rowOf(command)).getAllByRole('cell');
-  return screen.queryByRole('button', { name: /the entries of the set/ }) === null ? [cells[0] as HTMLElement, document.createElement('td'), ...cells.slice(1)] : cells;
+  const hasChevron = screen.queryByRole('button', { name: /the entries of the set/ }) !== null;
+  const hasType = screen.queryByRole('columnheader', { name: 'Type' }) !== null;
+  let next = 1;
+  return [cells[0] as HTMLElement, hasChevron ? (cells[next++] as HTMLElement) : document.createElement('td'), hasType ? (cells[next++] as HTMLElement) : document.createElement('td'), ...cells.slice(next)];
 };
 // Cells of a row: 0 select, 1 chevron, 2 Type, 3 State, 4 From -> To, 5 Command (with its times), 6 Asked, 7 actions.
 const CELL = { type: 2, state: 3, who: 4, command: 5, asked: 6 } as const;
@@ -118,12 +121,18 @@ const tick = async (command: string) => userEvent.click(within(rowOf(command)).g
 const batchBar = () => screen.getByRole('toolbar', { name: 'Batch actions' });
 
 describe('one table for the whole page', () => {
-  it('is the DataTable of dsl-ui: one table, the columns Type, State, From -> To, Command, Asked and the actions, a select box per row', () => {
+  it('is the DataTable of dsl-ui: one table, the columns State, From -> To, Command, Asked and the actions, a select box per row (no Type column while every row is a single request: it would say the same thing everywhere and cost the command 76 px)', () => {
     render(<RequestsTable {...mixed()} />);
     expect(screen.getAllByRole('table')).toHaveLength(1);
     const heads = within(screen.getByRole('table')).getAllByRole('columnheader').map((h) => h.textContent?.trim());
-    expect(heads).toEqual(['', 'Type', 'State', 'From -> To', 'Command', 'Asked', 'Actions']);
+    expect(heads).toEqual(['', 'State', 'From -> To', 'Command', 'Asked', 'Actions']);
     expect(within(rowOf('uname -a')).getByRole('checkbox')).toBeInTheDocument();
+  });
+
+  it('adds the Type column (with the chevron) as soon as a set of commands is in the table', () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], sets: [SET_ITEM] })} />);
+    const heads = within(screen.getByRole('table')).getAllByRole('columnheader').map((h) => h.textContent?.trim());
+    expect(heads).toEqual(['', '', 'Type', 'State', 'From -> To', 'Command', 'Asked', 'Actions']);
   });
 
   it('names the state of each row: Waiting now for a held request, Refused earlier for the others', () => {
@@ -139,7 +148,7 @@ describe('one table for the whole page', () => {
   });
 
   it('the type is a Badge with a word (an icon was not understood), the full sentence is its tooltip', () => {
-    render(<RequestsTable {...mixed()} />);
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], sets: [SET_ITEM] })} />);
     const cell = cellsOf('uname -a')[CELL.type] as HTMLElement;
     const badge = within(cell).getByText('Single');
     expect(badge.className).toMatch(/rounded/);
@@ -411,6 +420,14 @@ describe('a set of commands is a row of the same table', () => {
     expect(cells[CELL.command]).toHaveTextContent('2 commands, task 2026.12.1');
   });
 
+  it('tells the number of commands and the tool as two texts, so that a narrow Command cell wraps between them instead of inside one (1024 px)', () => {
+    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
+    const cell = cellsOf('task remote')[CELL.command] as HTMLElement;
+    expect(within(cell).getByText('2 commands,')).toBeInTheDocument();
+    expect(within(cell).getByText('task 2026.12.1')).toBeInTheDocument();
+    expect(cell).toHaveTextContent('2 commands, task 2026.12.1');
+  });
+
   it('shows in the row, before it is opened, that some of its commands accept a payload on stdin', () => {
     render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
     expect(within(rowOf('task remote')).getByText('1 accepts stdin')).toBeInTheDocument();
@@ -447,6 +464,15 @@ describe('a set of commands is a row of the same table', () => {
     render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], sets: [SET_ITEM] })} />);
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search commands' }), 'nginx');
     expect(commandsInOrder()).toEqual(['task remote']);
+  });
+});
+
+describe('a long list (a peer answers its 100 newest refused groups of 130, #265)', () => {
+  it('lists every group it was given, none is paged away: the 100 rows are in the table', () => {
+    const peer = { machine: { uuid: 'mac-uuid', name: 'mac-m2' }, allow: ALLOW, rows: Array.from({ length: 100 }, (_, i) => refused(`ls /srv/job-${i}`, 240 + i)) };
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], refused: [{ ...OWN, rows: [refused('df -h', 300)] }, peer] })} />);
+    expect(bodyRows()).toHaveLength(1 + 1 + 100);
+    expect(commandsInOrder()).toContain('ls /srv/job-99');
   });
 });
 

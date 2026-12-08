@@ -26,7 +26,14 @@ export function CommandCell({ text, set, children }: CommandCellProps) {
           <span data-testid="command-text" className="break-words font-semibold">
             <Text text={text} />
           </span>
-          <Text size="xs" tone="muted" text={`${set.count} ${set.count === 1 ? 'command' : 'commands'}${set.tool !== undefined ? `, ${set.tool}` : ''}`} />
+          {/* Two texts, not one: a narrow cell wraps between the number and the tool, never inside the tool (check:layout at 1024 px). The space between keeps the text whole for a reader and a test. */}
+          <Text size="xs" tone="muted" text={`${set.count} ${set.count === 1 ? 'command' : 'commands'}${set.tool !== undefined ? ',' : ''}`} />
+          {set.tool !== undefined && (
+            <>
+              {' '}
+              <Text size="xs" tone="muted" text={set.tool} />
+            </>
+          )}
           {/* Part of what the Allow signs: visible with the row closed. */}
           {set.stdinCount > 0 && <Badge label={`${set.stdinCount} accept${set.stdinCount === 1 ? 's' : ''} stdin`} variant="warning" tone="subtle" />}
         </div>

@@ -343,7 +343,7 @@ const requestsSets: RequestsSetsScenario[] = [
   {
     id: 'requests-set-partly-renew',
     label: 'Requests: a set partly to renew',
-    hint: `Unlock: thinkcentre holds "flow remote" with one entry per status. The card says which entries need a look (renew needed, different shell) and leaves them unticked; already allowed, declined and refused ones cannot be ticked. ${SIGN}`,
+    hint: `thinkcentre holds "flow remote" with one entry per status (listed at once, no unlock needed; the passphrase only signs an Allow). The card says which entries need a look (renew needed, different shell) and leaves them unticked; already allowed, declined and refused ones cannot be ticked. ${SIGN}`,
   },
   {
     id: 'requests-set-resolved',
@@ -353,7 +353,7 @@ const requestsSets: RequestsSetsScenario[] = [
   {
     id: 'requests-set-error',
     label: 'Requests: a set that ended meanwhile',
-    hint: `The set was withdrawn by its caller: Allow signs, then the mark is refused (a warning with Mark again), and Deny shows the sentence of the machine. After the unlock thinkcentre cannot read its sets (a warning line). ${SIGN}`,
+    hint: `The set was withdrawn by its caller: Allow signs, then the mark is refused (a warning with Mark again), and Deny shows the sentence of the machine. thinkcentre cannot read its sets (a warning line above the table, no unlock needed). ${SIGN}`,
   },
   {
     id: 'requests-sets-unreadable',
@@ -381,7 +381,7 @@ export const SCENARIOS: readonly ScenarioDef[] = [
   {
     id: 'requests-long-command',
     label: 'Requests: a long command',
-    hint: `Unlock: this machine and thinkcentre each hold a request whose command is longer than 80 characters: see the Allow form of the card, the batch bar and the dialog with it. ${SIGN}`,
+    hint: `This machine and thinkcentre each hold a request whose command is longer than 80 characters (listed at once, no unlock needed): see the Allow form of the card, the batch bar and the dialog with it. ${SIGN}`,
     pages: ['/requests'],
     create: () => ({ routes: requestsRoutes(requestsLongSeed(Date.now())) }),
   },
@@ -395,7 +395,7 @@ export const SCENARIOS: readonly ScenarioDef[] = [
   {
     id: 'requests-notices',
     label: 'Requests: notices of another machine',
-    hint: `thinkcentre reported a held and a refused request: they are listed at once, without unlocking the key, with a "Reported" badge (its tooltip says the information comes from the notice of that machine, not read just now). Unlock to sign an Allow. ${SIGN}`,
+    hint: `thinkcentre cannot be reached (one line says why) but it reported a held and a refused request earlier: they are listed at once, without unlocking the key, with a "Reported" badge (its tooltip says the information comes from the notice of that machine, not read just now). The other machines answer live. Unlock to sign an Allow. ${SIGN}`,
     pages: ['/requests'],
     create: () => ({ routes: requestsRoutes(requestsNoticesSeed(Date.now())) }),
   },

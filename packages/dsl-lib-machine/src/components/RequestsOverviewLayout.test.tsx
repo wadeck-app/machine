@@ -76,17 +76,17 @@ describe('requests-layout: which variant the page draws', () => {
   it('is B, the one table, in production (the host does not run experiments) whatever a browser stored', () => {
     window.localStorage.setItem('ab.requests-layout', 'A');
     inShell(<RequestsOverview {...props()} />, false);
-    expect(screen.getByRole('columnheader', { name: 'Type' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'State' })).toBeInTheDocument();
     expect(screen.queryByText('A caller is waiting now')).toBeNull();
   });
 
   it('is B in the dev dock until a choice is made, and A when the person chose A', () => {
     const { unmount } = inShell(<RequestsOverview {...props()} />, true);
-    expect(screen.getByRole('columnheader', { name: 'Type' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'State' })).toBeInTheDocument();
     unmount();
     window.localStorage.setItem('ab.requests-layout', 'A');
     inShell(<RequestsOverview {...props()} />, true);
-    expect(screen.queryByRole('columnheader', { name: 'Type' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'State' })).toBeNull();
     expect(screen.getByText('A caller is waiting now')).toBeInTheDocument();
   });
 

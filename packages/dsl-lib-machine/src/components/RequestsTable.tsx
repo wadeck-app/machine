@@ -475,14 +475,16 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
     );
   };
 
+  // The Type column tells a single request from a set: while no set is in the table it would say "Single" on every row and cost the command 76 px (at 1024 px that was the Command wrapping and the Actions cut off).
+  const typeColumn: TableColumn<TableRow> = {
+    key: 'typeLabel',
+    label: 'Type',
+    nowrap: true,
+    // A badge with one word (an icon was not understood); the full sentence is its tooltip.
+    render: (r) => <Badge label={typeBadge(r.isSet ? 'set' : 'single')} variant="default" tone="subtle" title={r.typeLabel} />,
+  };
   const columns: Array<TableColumn<TableRow>> = [
-    {
-      key: 'typeLabel',
-      label: 'Type',
-      nowrap: true,
-      // A badge with one word (an icon was not understood); the full sentence is its tooltip.
-      render: (r) => <Badge label={typeBadge(r.isSet ? 'set' : 'single')} variant="default" tone="subtle" title={r.typeLabel} />,
-    },
+    ...(rows.some((r) => r.isSet) ? [typeColumn] : []),
     {
       key: 'stateRank',
       label: 'State',

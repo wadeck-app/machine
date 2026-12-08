@@ -19,4 +19,12 @@ describe('requests-notices seed', () => {
       expect(typeof n['receivedAt']).toBe('number');
     }
   });
+
+  // The page replaces the notices of a machine by its live rows when that machine answers (the unsigned peek is pulled at once): a scenario meant to show the Reported rows must leave thinkcentre unanswering (#265).
+  it('thinkcentre answers neither the peek nor the signed list, so that its reported rows stay on the page', () => {
+    const routes = requestsRoutes(requestsNoticesSeed(START), () => START);
+    const call = (r: string) => (routes[`POST ${P}/${r}`] as (i: unknown) => { status: number }) ({ params: {}, body: { machine: '22222222-2222-4222-8222-222222222222' } });
+    expect(call('requests/peek').status).toBe(502);
+    expect(call('requests/remote').status).toBe(502);
+  });
 });
