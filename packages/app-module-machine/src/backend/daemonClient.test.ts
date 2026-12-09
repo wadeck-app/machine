@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DaemonAuthError, DaemonCommandError, DaemonUnreachableError, callDaemon } from './daemonClient.js';
+import { refusedPort } from './refusedPort.testUtil.js';
 import { makeTempDir, removeTempDir } from './tempDir.testUtil.js';
 
 const TOKEN = 'health-token-secret-value';
@@ -113,9 +114,8 @@ describe('callDaemon', () => {
   });
 
   it('says the daemon is unreachable when nothing listens on the recorded port (stale file)', async () => {
-    const { port } = await fakeDaemon(() => ({ status: 200, body: {} }));
-    // The server is closed first: the port is now free.
-    await closeAll();
+    // A port on which a connect attempt was just refused (a freed port can be reused by another test and answer 401).
+    const port = await refusedPort();
     writePortFile(port);
     writeToken();
     const error = await callDaemon(configDir, 'list').catch((e: unknown) => e);

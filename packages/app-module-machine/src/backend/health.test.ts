@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import register from './index.js';
 import { runHealth } from './health.js';
+import { refusedPort } from './refusedPort.testUtil.js';
 import { makeTempDir, removeTempDir } from './tempDir.testUtil.js';
 
 const MACHINE_TOKEN = 'machine-token-secret-value';
@@ -173,9 +174,8 @@ describe('GET /health', () => {
   });
 
   it('relay: a relay that is down is ok:true with "relay unreachable: <cause>" (an update cannot fix it)', async () => {
-    const port = await listen(() => ({ status: 200, body: {} }));
-    const url = `http://127.0.0.1:${port}`;
-    await new Promise<void>((resolve) => { (servers.pop() as Server).close(() => resolve()); });
+    // A port on which a connect attempt was just refused (a freed port can be reused by another test).
+    const url = `http://127.0.0.1:${await refusedPort()}`;
     writeSecret('identity.json', identity());
     writeSecret('relay.json', tokenFile(url, MACHINE_TOKEN));
     const { body } = await health();

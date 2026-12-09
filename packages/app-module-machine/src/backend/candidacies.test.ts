@@ -5,6 +5,7 @@ import { candidacyCode, generateSigningKeyPair, newCandidacyRandom } from '@wade
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { pathToFileURL } from 'node:url';
 import { ADMIN_TOKEN_WHY, LOGIN_ADVICE, PAIRING_CLICK_PATH, RelayNotConfiguredError, RelayRequestError, approveCandidacy, findApprovable, listCandidacies, rejectCandidacy } from './candidacies.js';
+import { refusedPort } from './refusedPort.testUtil.js';
 import { makeTempDir, removeTempDir } from './tempDir.testUtil.js';
 
 const TOKEN = 'admin-token-secret-value';
@@ -318,11 +319,8 @@ describe('listCandidacies', () => {
   });
 
   it('says the relay is unreachable when it does not answer, with no token in the message', async () => {
-    const relay = await fakeRelay(() => ({ status: 200, body: {} }));
-    const dead = relay.url;
-    await Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
-    servers = [];
-    writeAdminConfig(dead);
+    // A port on which a connect attempt was just refused (a freed port can be reused by another test).
+    writeAdminConfig(`http://127.0.0.1:${await refusedPort()}`);
     const error = await listCandidacies(configDir, NOW).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(RelayRequestError);
     expect((error as Error).message).toContain('unreachable');
