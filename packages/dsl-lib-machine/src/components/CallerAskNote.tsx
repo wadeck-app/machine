@@ -1,6 +1,7 @@
 import React from 'react';
-import { Notice, Text } from '@wadeck-app/dsl-ui';
+import { Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { askRisk, askSummary, type CallerAsk } from '../lib/callerAsk.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 export interface CallerAskNoteProps {
   ask: CallerAsk;
@@ -20,30 +21,30 @@ export function CallerAskNote({ ask, where, warning = true }: CallerAskNoteProps
   // In the dialog the consequence sentence already says what the Allow widens: the ask and its warning are ONE paragraph of normal text (decision 124), no second coloured box.
   if (where === 'dialog') {
     return (
-      <p>
-        <span data-testid="caller-ask"><Text size="sm" text={`Requested by the caller: ${askSummary(ask)}. The lifetime below starts from it: change it if you want another.`} /></span>
+      <LabelledStack as="p" direction="block">
+        <LabelledStack as="span" direction="block" testId="caller-ask"><Text size="sm" text={`Requested by the caller: ${askSummary(ask)}. The lifetime below starts from it: change it if you want another.`} /></LabelledStack>
         {warning && risk !== undefined && (
           <>
             {' '}
-            <span data-testid="caller-ask-warning" role="note"><Text size="sm" text={`Warning: ${risk} was asked by the caller, not decided by you. Check it before you sign.`} /></span>
+            <LabelledStack as="span" direction="block" testId="caller-ask-warning" role="note"><Text size="sm" text={`Warning: ${risk} was asked by the caller, not decided by you. Check it before you sign.`} /></LabelledStack>
           </>
         )}
-      </p>
+      </LabelledStack>
     );
   }
   return (
-    <div className="flex flex-col gap-1">
-      <div data-testid="caller-ask">
+    <VerticalStack gap="gap-1">
+      <LabelledStack direction="block" testId="caller-ask">
         <Notice
           variant="default"
           label={`Requested by the caller (not your decision): ${askSummary(ask)}. Allow starts from it and you can change it; nothing is applied until you sign.`}
         />
-      </div>
+      </LabelledStack>
       {warning && risk !== undefined && (
-        <div data-testid="caller-ask-warning" role="note">
+        <LabelledStack direction="block" testId="caller-ask-warning" role="note">
           <Notice variant="warning" label={`Warning: ${risk} was asked by the caller, not decided by you. Check it before you sign.`} />
-        </div>
+        </LabelledStack>
       )}
-    </div>
+    </VerticalStack>
   );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Badge, ButtonAction, Card, CompactSelect, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, Card, CompactSelect, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { loadContext, noticeRecipientsText, prunedMore, prunedText, readAdminKeyHint, type AllowApi, type AllowContext } from '../lib/allowFlow.js';
@@ -12,6 +12,8 @@ import { AuditNoteLine } from './AuditNoteLine.js';
 import { CompactLifetime } from './CompactLifetime.js';
 import { CustomLifetimeFields } from './CustomLifetimeFields.js';
 import { DenyForm } from './DenyForm.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 import { InlineAllowForm } from './InlineAllowForm.js';
 import { MachineName } from './MachineName.js';
 import { RequestProgressCard } from './RequestProgressCard.js';
@@ -263,15 +265,15 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
           }}
         />
         {mark.status === 'failed' && (
-          <li aria-label={`Mark of set ${set.name}`} className="flex flex-wrap items-center gap-2">
+          <LabelledStack as="li" direction="row" wrap align="center" gap="2" label={`Mark of set ${set.name}`}>
             <Notice variant="warning" label={mark.message} />
             <ButtonAction label="Mark again" variant="secondary" size="sm" disabled={marking} onClick={() => void markAgain()} />
-          </li>
+          </LabelledStack>
         )}
         {mark.status === 'marked' && (
-          <li aria-label={`Mark of set ${set.name}`}>
+          <LabelledStack as="li" direction="block" label={`Mark of set ${set.name}`}>
             <Notice variant="info" label={`Entries ${mark.declined.join(', ')} were not ticked: ${set.peerText} reads them declined.`} />
-          </li>
+          </LabelledStack>
         )}
       </>
     );
@@ -288,42 +290,42 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
           {panel ? (
             <Text mono size="xs" tone="muted" text={`digest ${set.digest}`} />
           ) : (
-          <div data-testid="set-header" className="flex flex-wrap items-baseline justify-between gap-x-2">
-            <span className="flex flex-wrap items-baseline gap-x-2">
-              <span className="break-words text-base font-semibold text-content">{set.name}</span>
+          <LabelledStack direction="row" wrap align="baseline" justify="between" gapX="2" testId="set-header">
+            <LabelledStack direction="row" wrap align="baseline" gapX="2">
+              <TextRun size="base" weight="semibold" wrap="words" text={set.name} />
               {set.tool !== undefined && <Text size="sm" tone="muted" text={set.tool} />}
-              <span className="text-sm text-muted">
-                from <MachineName name={set.peerText} />
+              <Text size="sm" tone="muted" text="from ">
+                <MachineName name={set.peerText} />
                 {other !== undefined && (
                   <>
-                    {' '}
-                    to <MachineName name={other} />
+                    <Text size="sm" tone="muted" text=" to " />
+                    <MachineName name={other} />
                   </>
                 )}
-              </span>
+              </Text>
               <Text mono size="xs" tone="muted" text={`digest ${set.digest}`} />
-            </span>
+            </LabelledStack>
             <Badge label={leftText(left)} variant={urgent ? 'danger' : 'warning'} tone="subtle" />
-          </div>
+          </LabelledStack>
           )}
           <Text size="xs" tone="muted" text={`${set.entries.length} ${set.entries.length === 1 ? 'command' : 'commands'} asked for in one request${set.why !== undefined ? `; reason given: ${set.why}` : ''}. Nothing is allowed until you sign: the ticked entries are signed in one policy.`} />
           {set.statusNote !== undefined && <Notice variant="warning" label={set.statusNote} />}
           {set.lookNote !== '' && canAllow && <Notice variant="info" label={set.lookNote} />}
           <AllowSetEntries entries={set.entries} ticked={ticked} canAllow={canAllow && left > 0} frozen={frozen} onToggle={tick} />
           {!canAllow && (
-            <div className="flex flex-col gap-1">
+            <VerticalStack gap="gap-1">
               {allowNote !== undefined && allowNote !== '' && <Notice variant="default" label={allowNote} />}
-              <span className="break-all">
+              <TextRun wrap="all">
                 <Text mono size="xs" text={nextCommand} />
-              </span>
-            </div>
+              </TextRun>
+            </VerticalStack>
           )}
           {left > 0 && phase.kind !== 'denying' && phase.kind !== 'ready' && phase.kind !== 'signing' && (
-            <div className="flex flex-col gap-1.5">
+            <VerticalStack gap="gap-1.5">
               {canAllow && toDecline.length > 0 && picked.length > 0 && (
                 <Text size="xs" tone="muted" text={`Not ticked: ${toDecline.length === 1 ? 'entry' : 'entries'} ${toDecline.join(', ')} will be marked declined once the policy is delivered (${set.peerText} reads ${toDecline.length === 1 ? 'it' : 'them'} declined).`} />
               )}
-              <div role="group" aria-label={`Answer set ${set.name}`} className="flex flex-wrap items-center gap-2">
+              <LabelledStack direction="row" wrap align="center" gap="2" role="group" label={`Answer set ${set.name}`}>
                 {phase.kind === 'confirm' ? (
                   <>
                     <ButtonAction label="Confirm allow" variant="primary" size="sm" onClick={() => go(true)} />
@@ -341,42 +343,35 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
                     <ButtonAction label="Deny set" variant="danger-outline" size="sm" disabled={frozen} onClick={() => setPhase({ kind: 'denying' })} />
                   </>
                 )}
-              </div>
+              </LabelledStack>
               {canAllow && mode === 'chosen' && <CustomLifetimeFields choice={choice} onChange={setChoice} disabled={frozen} problem={null} />}
               {phase.kind === 'confirm' && (
-                <div data-testid="flagged-line" className="text-xs text-muted">
-                  Flagged: {flags.join('; ')}. A flagged lifetime needs a second click: Confirm allow signs it, Cancel signs nothing.
-                </div>
+                <LabelledStack direction="block" testId="flagged-line">
+                  <Text size="xs" tone="muted" text={`Flagged: ${flags.join('; ')}. A flagged lifetime needs a second click: Confirm allow signs it, Cancel signs nothing.`} />
+                </LabelledStack>
               )}
               {problem !== null && <Notice variant="danger" label={problem} />}
-            </div>
+            </VerticalStack>
           )}
           {left <= 0 && <Notice variant="default" label="This set expired on the machine that holds it: nothing was granted. The caller sends its manifest again if it still needs it." />}
           {phase.kind === 'loading' && <Notice variant="default" label="Checking the current policy..." />}
           {phase.kind === 'signing' && <Notice variant="default" label="Signing..." />}
           {phase.kind === 'failed' && (
-            <div className="flex flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-2">
+            <VerticalStack gap="gap-1">
+              <HorizontalStack wrap gap="gap-2" align="items-center">
                 <Notice variant="danger" label={phase.message} />
                 <ButtonAction label="Close" variant="secondary" size="sm" onClick={() => setPhase({ kind: 'idle' })} />
-              </div>
+              </HorizontalStack>
               <AuditNoteLine note={phase.auditNote} />
-            </div>
+            </VerticalStack>
           )}
           {phase.kind === 'ready' && (
-            <div className="flex flex-col gap-1.5">
-              <div data-testid="set-summary" className="flex flex-col gap-0.5 text-sm text-content">
-                <span>
-                  Policy for &quot;{phase.context.target.name}&quot;: version {phase.prepared.fromVersion} to {phase.prepared.toVersion}. Adds {phase.prepared.added.length}
-                  {phase.prepared.renewed > 0 ? `, renews ${phase.prepared.renewed}` : ''}
-                  {phase.prepared.skipped > 0 ? `, already allowed ${phase.prepared.skipped} (skipped)` : ''}
-                  {toDecline.length > 0 ? `, declines ${toDecline.length}` : ''}.
-                </span>
-                <span className="text-muted">Lifetime: {lifetimeSentence(phase.prepared)}.</span>
-                <span className="text-muted">
-                  {phase.prepared.defaultCount} {phase.prepared.defaultCount === 1 ? 'entry' : 'entries'} allowed to every trusted peer after this change; {phase.prepared.sizeLine}.
-                </span>
-              </div>
+            <VerticalStack gap="gap-1.5">
+              <LabelledStack gap="0.5" testId="set-summary">
+                <Text size="sm" text={`Policy for "${phase.context.target.name}": version ${phase.prepared.fromVersion} to ${phase.prepared.toVersion}. Adds ${phase.prepared.added.length}${phase.prepared.renewed > 0 ? `, renews ${phase.prepared.renewed}` : ''}${phase.prepared.skipped > 0 ? `, already allowed ${phase.prepared.skipped} (skipped)` : ''}${toDecline.length > 0 ? `, declines ${toDecline.length}` : ''}.`} />
+                <Text size="sm" tone="muted" text={`Lifetime: ${lifetimeSentence(phase.prepared)}.`} />
+                <Text size="sm" tone="muted" text={`${phase.prepared.defaultCount} ${phase.prepared.defaultCount === 1 ? 'entry' : 'entries'} allowed to every trusted peer after this change; ${phase.prepared.sizeLine}.`} />
+              </LabelledStack>
               {phase.prepared.sizeWarning !== undefined && <Notice variant="warning" label={phase.prepared.sizeWarning} />}
               {phase.prepared.peersWithOwnList.length > 0 && (
                 <Notice variant="warning" label={`${phase.prepared.peersWithOwnList.length} ${phase.prepared.peersWithOwnList.length === 1 ? 'peer has' : 'peers have'} their own list and ${phase.prepared.peersWithOwnList.length === 1 ? 'is' : 'are'} NOT affected by this change: the entries go to the default list.`} />
@@ -392,7 +387,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
                 onCancel={() => setPhase({ kind: 'idle' })}
                 onSubmit={(_lifetime, take) => sign(phase.context, phase.prepared, take)}
               />
-            </div>
+            </VerticalStack>
           )}
           {phase.kind === 'denying' && (
             <DenyForm
@@ -407,8 +402,8 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
         </VerticalStack>
   );
   return (
-    <li aria-label={`Set of commands ${set.name}`} data-testid="set-card">
+    <LabelledStack as="li" direction="block" label={`Set of commands ${set.name}`} testId="set-card">
       {panel ? body : <Card padding="sm">{body}</Card>}
-    </li>
+    </LabelledStack>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ButtonAction, HeaderActions, HorizontalStack, Notice, Tooltip } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder, formatCountdown, type KeepChoice } from '../lib/adminKeyHolder.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 import { KeyChipMenu } from './KeyChipMenu.js';
 import { KeyChipTrigger } from './KeyChipTriggers.js';
 import { msUntilNextChange, spokenCountdown } from '../lib/keyChipTime.js';
@@ -72,9 +73,9 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
   if (!unlocked || expiresAt === null) {
     if (variant === 'chip' && lockedSinceMount) {
       return (
-        <span role="status" aria-live="polite" className="sr-only">
+        <LabelledStack as="span" direction="block" role="status" live srOnly>
           Admin key locked
-        </span>
+        </LabelledStack>
       );
     }
     return null;
@@ -87,12 +88,12 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
     return <Notice variant="default" label="No passphrase needed: the admin key is unlocked in this page." />;
   }
   return (
-    <div data-testid="unlocked-key-bar">
+    <LabelledStack direction="block" testId="unlocked-key-bar">
       <HorizontalStack gap="gap-2" align="items-center">
         <Notice variant="success" label={`Admin key unlocked, locks in ${formatCountdown(expiresAt - now)}`} />
         <ButtonAction label="Lock now" variant="secondary" size="sm" onClick={() => adminKeyHolder.lock()} />
       </HorizontalStack>
-    </div>
+    </LabelledStack>
   );
 }
 
@@ -129,7 +130,7 @@ function KeyChip({ expiresAt, keep, drawn }: { expiresAt: number; keep: KeepChoi
   return (
     <HeaderActions>
       {/* Pushed to the end of the row of the shell, never squeezed by a long page subtitle. */}
-      <div data-testid="unlocked-key-chip" className="ml-auto shrink-0">
+      <LabelledStack direction="block" testId="unlocked-key-chip" pushEnd noShrink>
         {/* The tooltip wraps the TRIGGER only: the menu is portaled but still a React child, so a focus inside it (the first item) would reopen the card over the menu.
             The exact time left is read at each draw, and `read` draws again when the pointer or the focus enters the trigger, before the card opens. */}
         <KeyChipMenu
@@ -141,7 +142,7 @@ function KeyChip({ expiresAt, keep, drawn }: { expiresAt: number; keep: KeepChoi
             </Tooltip>
           }
         />
-      </div>
+      </LabelledStack>
     </HeaderActions>
   );
 }

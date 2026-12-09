@@ -1,5 +1,7 @@
 import React from 'react';
-import { Badge, Checkbox, Text, type BadgeVariant } from '@wadeck-app/dsl-ui';
+import { Badge, Card, Checkbox, HorizontalStack, Text, VerticalStack, type BadgeVariant } from '@wadeck-app/dsl-ui';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 import { PatternText } from './forks/PatternText.js';
 import type { AllowSetEntry } from '../lib/allowSetFlow.js';
 import { StdinBadge } from './StdinBadge.js';
@@ -28,36 +30,42 @@ export interface AllowSetEntriesProps {
 
 export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onToggle }: AllowSetEntriesProps) {
   return (
-    <ul aria-label="Entries of the set" className="flex flex-col gap-1.5">
+    <LabelledStack as="ul" gap="1.5" label="Entries of the set">
       {entries.map((e) => {
         const badge = STATUS_BADGE[e.status];
         return (
-          <li key={e.index} aria-label={`Entry ${e.index}`} data-testid="set-entry" data-status={e.status} className="flex flex-col gap-1 rounded-md border border-border px-2 py-1.5">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              {canAllow && (
-                // The icon Checkbox is a 20 px box with no text baseline: centred on the line of the text next to it.
-                <span className="inline-flex self-center">
-                  <Checkbox aria-label={`Select entry ${e.index}`} checked={ticked.has(e.index)} disabled={frozen || !e.pickable} onChange={(ev) => onToggle(e.index, ev.target.checked)} />
-                </span>
-              )}
+          <LabelledStack as="li" direction="block" key={e.index} label={`Entry ${e.index}`} testId="set-entry" status={e.status}>
+            <Card padding="sm">
+              <VerticalStack gap="gap-1">
+                <LabelledStack direction="row" wrap align="center" gapX="2" gapY="1">
+                  {canAllow && (
+                    // The icon Checkbox is a 20 px box with no text baseline: centred on the line of the text next to it.
+                    <LabelledStack inlineCentered direction="block">
+                      <Checkbox aria-label={`Select entry ${e.index}`} checked={ticked.has(e.index)} disabled={frozen || !e.pickable} onChange={(ev) => onToggle(e.index, ev.target.checked)} />
+                    </LabelledStack>
+                  )}
               <Text size="xs" tone="muted" text={`${e.index}.`} />
               <Text mono size="xs" text={e.shell} />
-              <span className="min-w-0 flex-1 basis-48 break-all">
-                <PatternText size="sm" text={e.text} />
-              </span>
-              <span className="flex flex-wrap items-center gap-1.5">
+                  <LabelledStack direction="block" growBasis>
+                    <TextRun wrap="all">
+                      <PatternText size="sm" text={e.text} />
+                    </TextRun>
+                  </LabelledStack>
+                  <HorizontalStack wrap align="items-center" gap="gap-1.5">
                 {e.kind === 'typed' && <Badge label="Typed" variant="default" tone="subtle" />}
                 <Badge label={`Hint: ${e.hintText}`} variant={e.flag !== undefined ? 'warning' : 'default'} tone="subtle" />
                 {e.stdin !== undefined && <StdinBadge decl={e.stdin} />}
                 {badge !== undefined && <Badge label={badge.label} variant={badge.variant} tone="subtle" />}
-              </span>
-            </div>
+                  </HorizontalStack>
+                </LabelledStack>
             {e.why !== undefined && <Text size="xs" tone="muted" text={`Why: ${e.why}`} />}
             {e.flag !== undefined && <Text size="xs" tone="muted" text={`Asked by the caller, not decided by you: ${e.flag}`} />}
             {e.note !== undefined && <Text size="xs" tone="muted" text={e.note} />}
-          </li>
+              </VerticalStack>
+            </Card>
+          </LabelledStack>
         );
       })}
-    </ul>
+    </LabelledStack>
   );
 }

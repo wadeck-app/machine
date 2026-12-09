@@ -1,6 +1,8 @@
 import React from 'react';
 import { Badge, Text } from '@wadeck-app/dsl-ui';
 import { PatternText } from './forks/PatternText.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 
 // The Command cell of the unified table of the Requests page: ONE small component, so that what is shown of a command (today plain monospace text) changes in one place.
 // A command is untrusted text (a notice comes from another machine, a caller wrote it): a text node only, never interpreted.
@@ -16,16 +18,16 @@ export interface CommandCellProps {
 
 export function CommandCell({ text, set, children }: CommandCellProps) {
   return (
-    <div data-testid="command-cell" className="flex min-w-0 flex-col gap-1">
+    <LabelledStack gap="1" shrinkable testId="command-cell">
       {set === undefined ? (
-        <span data-testid="command-text">
+        <TextRun testId="command-text">
           <PatternText text={text} />
-        </span>
+        </TextRun>
       ) : (
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <span data-testid="command-text" className="break-words font-semibold">
+        <LabelledStack direction="row" wrap align="baseline" gapX="2">
+          <TextRun testId="command-text" wrap="words" weight="semibold">
             <Text text={text} />
-          </span>
+          </TextRun>
           {/* Two texts, not one: a narrow cell wraps between the number and the tool, never inside the tool (check:layout at 1024 px). The space between keeps the text whole for a reader and a test. */}
           <Text size="xs" tone="muted" text={`${set.count} ${set.count === 1 ? 'command' : 'commands'}${set.tool !== undefined ? ',' : ''}`} />
           {set.tool !== undefined && (
@@ -36,9 +38,9 @@ export function CommandCell({ text, set, children }: CommandCellProps) {
           )}
           {/* Part of what the Allow signs: visible with the row closed. */}
           {set.stdinCount > 0 && <Badge label={`${set.stdinCount} accept${set.stdinCount === 1 ? 's' : ''} stdin`} variant="warning" tone="subtle" />}
-        </div>
+        </LabelledStack>
       )}
       {children}
-    </div>
+    </LabelledStack>
   );
 }

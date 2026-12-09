@@ -1,7 +1,7 @@
 import { inMachines } from '../lib/machineFilter.js';
 import React, { useMemo, useRef, useState } from 'react';
 import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
-import { Badge, type BadgeVariant, ButtonAction, Collapsible, CompactMultiSelect, DataTable, Notice, Text, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn, Tooltip } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, Collapsible, CompactMultiSelect, DataTable, HorizontalStack, Notice, Text, VerticalStack, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn, Tooltip } from '@wadeck-app/dsl-ui';
 import { readAdminIdentity, readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
@@ -14,6 +14,9 @@ import { AllowStyleSwitch } from './AllowStyleSwitch.js';
 import { AllowRequestsTable, type PendingRequestRow } from './AllowRequestsTable.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { ExpiredNotices } from './ExpiredNotices.js';
+import { BlockTitle } from './forks/BlockTitle.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 import { MachineName } from './MachineName.js';
 import { HeldRequests, type HeldRequestRow } from './HeldRequests.js';
 import { SOURCE_SUBJECTS, type SourceError } from '../lib/loadFailure.js';
@@ -90,7 +93,7 @@ const HISTORY_COLUMNS: Array<TableColumn<HistoryTableRow>> = [
   // The kind is one of a fixed list: a badge (never bare text), the variant of the entry or of its kind, an unknown kind shown as it is.
   { key: 'kind', label: 'Kind', nowrap: true, render: (r) => <Badge label={r.kind} variant={r.kindTone ?? KIND_VARIANT[r.kind] ?? 'default'} tone="subtle" {...(r.kindTitle !== undefined ? { title: r.kindTitle } : {})} /> },
   // A sentence (what happened): it wraps between words, never inside one.
-  { key: 'text', label: 'What', wrap: 'words', render: (r) => (r.textTitle === undefined ? r.text : <Tooltip content={r.textTitle}><span>{r.text}</span></Tooltip>) },
+  { key: 'text', label: 'What', wrap: 'words', render: (r) => (r.textTitle === undefined ? r.text : <Tooltip content={r.textTitle}><TextRun text={r.text} /></Tooltip>) },
 ];
 const NO_HELD: HeldRequestRow[] = [];
 const NO_PENDING: PendingRequestRow[] = [];
@@ -104,10 +107,7 @@ const HTTP_ANSWER = /^(?:GET|POST|PUT|PATCH|DELETE) \S+ answered (\d{3})\b/;
 /** The heading of a table of commands refused earlier, with its one muted line: no caller waits on these, so Allow only changes the list for the next call. */
 function RefusedTitle({ children }: { children: React.ReactNode }) {
   return (
-    <div>
-      <h3 className="text-base font-semibold text-content">{children}</h3>
-      <p className="text-sm text-muted">Allow only adds the command to the list for next time.</p>
-    </div>
+    <BlockTitle title={children} hint="Allow only adds the command to the list for next time." />
   );
 }
 
@@ -303,26 +303,29 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
     ...noticeRows.refused.map((section) => ({ machine: section.machine, allow: { available: allow?.available === true, machine: section.machine, note: '' }, rows: section.rows })),
   ];
   if (sourceErrors?.['requests'] !== undefined && self === undefined) {
-    return <div className="flex flex-col gap-4">{alerts}</div>;
+    return <VerticalStack gap="gap-4">{alerts}</VerticalStack>;
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <VerticalStack gap="gap-4">
       {alerts}
-      <div className="flex flex-wrap items-end gap-3">
+      {/* The line under the row of controls sits closer to it than the blocks of the page do. */}
+      <VerticalStack gap="gap-2">
+      <HorizontalStack wrap align="items-end" gap="gap-3">
         {/* Variant B draws the machine filter in the row of the filters of its table. */}
         {layout === 'A' && machineFilter}
         {remote?.available === true && peers.length > 0 && <ButtonAction label="Refresh" variant="secondary" disabled={remoteState.pulling} onClick={remoteState.refresh} />}
         {/* Locked and a machine refused the peek (not a recipient, too old): signing the list with the admin key is the way to read it. */}
         {remote?.available === true && peers.length > 0 && !remoteState.unlocked && failures.length > 0 && <ButtonAction label="Unlock" variant="secondary" onClick={() => void start()} />}
         {allow?.available === true && (
-          <div className="ml-auto flex flex-wrap items-end gap-x-6 gap-y-2">
+          <LabelledStack direction="row" wrap align="end" gapX="6" gapY="2" pushEnd>
             <SaferModeSwitch value={saferMode.on} onChange={saferMode.choose} problem={saferMode.problem} />
             {layout === 'A' && <AllowStyleSwitch value={allowStyle.style} onChange={allowStyle.choose} problem={allowStyle.problem} />}
-          </div>
+          </LabelledStack>
         )}
-      </div>
-      {remote?.available === true && peers.length > 0 && <p className="-mt-2 text-sm text-muted">{remoteLine}</p>}
+      </HorizontalStack>
+      {remote?.available === true && peers.length > 0 && <Text size="sm" tone="muted" text={remoteLine} />}
+      </VerticalStack>
       {remote !== undefined && !remote.available && remote.note !== '' && <Notice variant="default" label={remote.note} />}
       {remote?.available === true && peers.length === 0 && <Notice variant="default" label="This machine trusts no other machine yet: there is nothing to load (see the Machines page)." />}
       {startError !== null && <Notice variant="danger" label={startError} />}
@@ -331,16 +334,16 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
         <Notice variant="danger" label={`Request notices from the other machines may be missing: ${noticesError}`} />
       )}
       {failureGroups(failures.filter((f) => inMachines(chosen, f.peer.uuid)).map((f) => ({ name: f.peer.name, message: f.message }))).map((g) => (
-        <div key={g.line} className="flex flex-col gap-1">
+        <VerticalStack key={g.line} gap="gap-1">
           <Notice variant="warning" label={g.line} />
           {g.details !== undefined && (
             <Collapsible title="Details">
-              <div className="break-words">
+              <TextRun block wrap="words">
                 <Text mono size="xs" text={g.details} />
-              </div>
+              </TextRun>
             </Collapsible>
           )}
-        </div>
+        </VerticalStack>
       ))}
 
       {layout === 'B' ? (
@@ -373,14 +376,14 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       <ExpiredNotices rows={expiredRows} {...(onRefresh !== undefined ? { onRefresh } : {})} />
 
       {showSelf && (
-        <div className="flex flex-col gap-2">
+        <VerticalStack gap="gap-2">
           <RefusedTitle>Refused earlier{self !== undefined && <> on <MachineName name={self.name} /></>}: nobody is waiting</RefusedTitle>
           <AllowRequestsTable rows={pending} allow={allow} emptyMessage={emptyMessage} {...(onRefresh !== undefined ? { onRefresh } : {})} />
-        </div>
+        </VerticalStack>
       )}
       {/* A machine with nothing refused has no section: an empty table per machine would only repeat "nothing". Its failures and notes (a cut list, a broken log) still show. */}
       {pages.filter((page) => page.pending.length > 0 || !page.chainOk || page.notes.length > 0).map((page) => (
-        <div key={page.machine.uuid} className="flex flex-col gap-2">
+        <VerticalStack key={page.machine.uuid} gap="gap-2">
           <RefusedTitle>Refused earlier on <MachineName name={page.machine.name} />: nobody is waiting</RefusedTitle>
           {!page.chainOk && <Notice variant="warning" label={page.chainText} />}
           {/* The cut list is told first: 100 rows below would hide it. */}
@@ -388,26 +391,26 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
             <Notice key={n} variant="default" label={n} />
           ))}
           <AllowRequestsTable rows={page.pending} allow={page.allow} emptyMessage={`No refused request on ${page.machine.name}`} />
-        </div>
+        </VerticalStack>
       ))}
 
       {noticeRows.refused.map((section) => (
-        <div key={section.machine.uuid} className="flex flex-col gap-2">
+        <VerticalStack key={section.machine.uuid} gap="gap-2">
           <RefusedTitle>Refused earlier on <MachineName name={section.machine.name} />: nobody is waiting</RefusedTitle>
           <AllowRequestsTable rows={section.rows} allow={{ available: allow?.available === true, machine: section.machine, note: '' }} emptyMessage={`No refused request on ${section.machine.name}`} {...(onRefresh !== undefined ? { onRefresh } : {})} />
-        </div>
+        </VerticalStack>
       ))}
         </>
       )}
 
       {/* The audit log is the one of THIS machine: under a peer filter it would read as that peer's history, so it is not shown (the Machine filter says which machine the page is about). */}
       {showSelf && history !== undefined && (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className="text-base font-semibold text-content">History of this machine</h3>
+        <VerticalStack gap="gap-2">
+          <LabelledStack direction="row" wrap align="center" gapX="3" gapY="1">
+            <BlockTitle title="History of this machine" />
             {self !== undefined && shownHistory.length > 0 && <ButtonAction label="Clear history" variant="secondary" size="sm" onClick={() => cleared.set((shownHistory[0] as HistoryRow).at)} />}
             {hiddenHistory > 0 && <ButtonAction label={`Show cleared (${hiddenHistory})`} variant="ghost" size="sm" onClick={() => cleared.set(null)} />}
-          </div>
+          </LabelledStack>
           {cleared.problem !== undefined && <Notice variant="warning" label={`History view: ${cleared.problem}`} />}
           <DataTable<HistoryTableRow>
             rows={shownHistory.map((h, i) => ({ ...h, rowId: String(i) }))}
@@ -415,7 +418,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
             rowKey="rowId"
             emptyMessage={hiddenHistory > 0 ? `History cleared: ${hiddenHistory} ${hiddenHistory === 1 ? 'entry' : 'entries'} hidden. The audit log is untouched.` : 'No entry in the audit log'}
           />
-        </div>
+        </VerticalStack>
       )}
 
       {asking && (
@@ -435,6 +438,6 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
           onCancel={() => setAsking(false)}
         />
       )}
-    </div>
+    </VerticalStack>
   );
 }

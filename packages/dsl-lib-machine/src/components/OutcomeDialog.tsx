@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Badge, ButtonAction, CodeBlock, Collapsible, Dialog, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { DeliveryOutcome } from '../lib/deliveryOutcome.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 // The ONE result dialog of the actions that sign and send documents (approve, revoke, rename, network aliases; admin-ui.md, "Result and progress UX"): the title says the
 // outcome, ONE sentence says what happened (coloured only when something needs attention), a plain list names ONLY the machines that need attention, and the footer is
@@ -113,14 +114,14 @@ export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry,
       <VerticalStack gap="gap-3">
         {outcome.tone === 'plain' ? <Text text={outcome.sentence} /> : <Notice variant={outcome.tone} label={outcome.sentence} />}
         {outcome.attention.length > 0 && (
-          <ul aria-label="Machines that need attention" className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
+          <LabelledStack as="ul" label="Machines that need attention" gap="1" textSm>
             {outcome.attention.map((a) => (
-              <li key={`${a.machine}:${a.what}`} className="break-words">
+              <LabelledStack as="li" direction="block" key={`${a.machine}:${a.what}`} breakWords="words">
                 {a.state === 'offline' && <Badge label="Offline" variant="warning" tone="subtle" size="sm" />}{a.state === 'offline' && ' '}
                 <Text mono text={a.machine} />: {a.what}. <Text inlineCode text={a.fix} />
-              </li>
+              </LabelledStack>
             ))}
-          </ul>
+          </LabelledStack>
         )}
         {problem !== undefined && <Notice variant="danger" label={problem} />}
         {copyNote !== undefined && <Text tone={copyNote.ok ? 'success' : 'danger'} size="sm" text={copyNote.text} />}
@@ -133,17 +134,17 @@ export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry,
                 <VerticalStack gap="gap-2">
                   <Text size="sm" text="If Retry delivery says the daemon holds nothing to send (it restarted), run this on this machine, in a terminal. It asks the admin passphrase and is safe to run again:" />
                   {/* `break-words`: the command breaks only when it is longer than the line (a long uuid), never because it could. */}
-                  <div className="break-words">
+                  <LabelledStack direction="block" breakWords="words">
                     <Text mono size="sm" text={command} />
-                  </div>
+                  </LabelledStack>
                   {commandNote !== undefined && commandNote !== '' && (
-                    <p className="m-0 break-words text-sm text-muted">
+                    <LabelledStack as="p" direction="block" breakWords="words" textSm muted>
                       <Text inlineCode text={commandNote} />
-                    </p>
+                    </LabelledStack>
                   )}
-                  <div>
+                  <LabelledStack direction="block">
                     <ButtonAction label="Copy command" variant="neutral" size="xs" onClick={() => void copy(command)} />
-                  </div>
+                  </LabelledStack>
                 </VerticalStack>
               )}
             </VerticalStack>

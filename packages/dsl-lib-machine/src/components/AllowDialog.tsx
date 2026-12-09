@@ -6,7 +6,7 @@ import type { ProgressEvent } from '../lib/allowProgress.js';
 import { choiceFromAsk } from '../lib/callerAsk.js';
 import { dismissFailureMessage } from '../lib/dismissNotice.js';
 import { choiceFromLimits, lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeKind } from '../lib/lifetimeChoice.js';
-import { Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { PatternText } from './forks/PatternText.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
@@ -16,6 +16,10 @@ import { GenericScope } from './GenericScope.js';
 import { StdinBadge } from './StdinBadge.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import { entryTextOf, genericOf, type AllowScope } from '../lib/genericAllow.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { ShrinkableTooltip } from './forks/ShrinkableTooltip.js';
+import { TextRun } from './forks/TextRun.js';
+import { CommandBox } from './forks/CommandBox.js';
 
 type Phase =
   | { kind: 'loading' }
@@ -225,20 +229,24 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
     <ConfirmSignModal
       title={`Allow ${shown} on ${machine.name}?`}
       titleContent={
-        <span className="flex min-w-0 items-baseline gap-1.5">
-          <span>Allow</span>{" "}
-          <Tooltip content={row.command} maxWidth="md" describe={false} className="min-w-0 max-w-[22rem]"><span className="min-w-0 truncate"><PatternText text={shown} /></span></Tooltip>{" "}
-          <span className="whitespace-nowrap">on {machine.name}?</span>
-        </span>
+        <LabelledStack as="span" direction="row" align="baseline" gap="1.5" shrinkable>
+          <TextRun text="Allow" />{' '}
+          <ShrinkableTooltip content={row.command} maxWidth="md" describe={false} capped>
+            <TextRun wrap="truncate">
+              <PatternText text={shown} />
+            </TextRun>
+          </ShrinkableTooltip>{' '}
+          <TextRun wrap="never" text={`on ${machine.name}?`} />
+        </LabelledStack>
       }
       summary={`Asked by ${row.peerText} (${row.countText}), shell ${row.shell}.`}
       consequence={renewal !== undefined ? renewalConsequenceText(machine.name, renewal.entry, sentenceWords) : consequenceText(machine.name, sentenceWords, generic)}
       folded={
         <VerticalStack gap="gap-1">
           {notes.map((n, i) => (
-            <p key={i}>
+            <LabelledStack as="p" direction="block" key={i}>
               <Text tone="muted" size="sm" text={n} />
-            </p>
+            </LabelledStack>
           ))}
         </VerticalStack>
       }
@@ -256,9 +264,9 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
       extensionIdentity={{ adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey }}
     >
       {cut && (
-        <div data-testid="allow-command" className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border px-2 py-1 text-sm">
+        <CommandBox testId="allow-command">
           <PatternText text={row.command} />
-        </div>
+        </CommandBox>
       )}
       {/* Visible, not folded: the payload on stdin is part of what this signature allows (user feedback 2026-12-06). */}
       {row.inputDecl !== undefined && <StdinBadge decl={row.inputDecl} />}

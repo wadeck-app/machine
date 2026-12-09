@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ButtonAction, Notice } from '@wadeck-app/dsl-ui';
+import { ButtonAction, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { failedBatch, loadContexts, prepareBatch, readAdminKeyHint, signAndSubmitBatch, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
 import { groupSelection, inputGroups, selectionSummary } from '../lib/batchAllow.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { StickyBar } from './forks/StickyBar.js';
+import { TextRun } from './forks/TextRun.js';
 import { StdinBadge } from './StdinBadge.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import { untilPhrase, type AllowDialogEvent } from './AllowDialog.js';
@@ -47,7 +50,6 @@ type Phase =
  * The parent keys this component by the selection: another selection starts again from the closed bar.
  */
 /** The bar sticks to the bottom of the list while the requests above it are read. */
-const BAR = 'sticky bottom-0 z-10 flex flex-col gap-2 rounded-lg border border-primary bg-surface px-3 py-2 text-content shadow-lg';
 
 export function BatchAllowBar<R>({ items, entryOf, api, onEvent, onDone, onClear }: BatchAllowBarProps<R>) {
   const [phase, setPhase] = useState<Phase>({ kind: 'collapsed' });
@@ -100,37 +102,37 @@ export function BatchAllowBar<R>({ items, entryOf, api, onEvent, onDone, onClear
   const itemsOf = (uuid: string) => items.filter((i) => i.machine.uuid === uuid);
 
   return (
-    <div role="region" aria-label="Allow selected requests" className={BAR}>
+    <StickyBar label="Allow selected requests">
       {/* One badge per distinct declaration: the stdin the signature accepts is said before the click and before the passphrase (user feedback 2026-12-06). */}
       {stdinGroups.length > 0 && (phase.kind === 'collapsed' || phase.kind === 'ready') && (
-        <div className="flex flex-col gap-1">
+        <VerticalStack gap="gap-1">
           {stdinGroups.map((g) => (
-            <div key={JSON.stringify(g.input)} data-testid="stdin-group" className="flex flex-wrap items-center gap-1.5 text-xs">
+            <LabelledStack key={JSON.stringify(g.input)} direction="row" wrap align="center" gap="1.5" testId="stdin-group">
               <StdinBadge decl={g.input} />
-              <span className="text-muted">{g.count} {g.count === 1 ? 'request' : 'requests'}</span>
-            </div>
+              <Text size="xs" tone="muted" text={`${g.count} ${g.count === 1 ? 'request' : 'requests'}`} />
+            </LabelledStack>
           ))}
-        </div>
+        </VerticalStack>
       )}
       {phase.kind === 'collapsed' && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <HorizontalStack wrap align="items-center" justify="justify-between" gap="gap-2">
           <ButtonAction label={selectionSummary(groups)} variant="primary" onClick={() => void open()} />
           <ButtonAction label="Clear" variant="secondary" onClick={onClear} />
-        </div>
+        </HorizontalStack>
       )}
       {phase.kind === 'loading' && <Notice variant="default" label="Checking the current policies..." />}
       {(phase.kind === 'info' || phase.kind === 'failed') && (
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <VerticalStack gap="gap-1">
+          <HorizontalStack wrap align="items-center" justify="justify-between" gap="gap-2">
             <Notice variant={phase.kind === 'failed' ? 'danger' : 'default'} label={phase.message} />
             <ButtonAction label="Close" variant="secondary" size="sm" onClick={() => setPhase({ kind: 'collapsed' })} />
-          </div>
+          </HorizontalStack>
           {phase.kind === 'failed' && <AuditNoteLine note={phase.auditNote} />}
-        </div>
+        </VerticalStack>
       )}
       {phase.kind === 'ready' && (
         <>
-          <div className="text-sm font-semibold">{selectionSummary(groups, true)}</div>
+          <TextRun block size="sm" weight="semibold" text={selectionSummary(groups, true)} />
           <InlineAllowForm
             label={selectionSummary(groups)}
             hint={phase.hint}
@@ -194,6 +196,6 @@ export function BatchAllowBar<R>({ items, entryOf, api, onEvent, onDone, onClear
           />
         </>
       )}
-    </div>
+    </StickyBar>
   );
 }

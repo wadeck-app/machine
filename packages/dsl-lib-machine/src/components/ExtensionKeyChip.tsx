@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
 import { ButtonAction, HeaderActions, HorizontalStack, Text, Tooltip } from '@wadeck-app/dsl-ui';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import { useSignerRoute } from './useSignerRoute.js';
 
@@ -19,12 +21,12 @@ export function ExtensionKeyChip() {
   }
   return (
     <HeaderActions>
-      <div data-testid="extension-key-chip" className="ml-auto shrink-0">
+      <LabelledStack direction="block" testId="extension-key-chip" pushEnd noShrink>
         <HorizontalStack gap="gap-2" align="items-center">
           <Tooltip content={EXTENSION_CHIP_TIP} maxWidth="md" side="bottom" align="end">
-            <span tabIndex={0}>
+            <TextRun focusable>
               <Text size="sm" text="Unlocked in the extension" />
-            </span>
+            </TextRun>
           </Tooltip>
           <ButtonAction
             label="Lock now"
@@ -38,7 +40,7 @@ export function ExtensionKeyChip() {
             }}
           />
         </HorizontalStack>
-      </div>
+      </LabelledStack>
     </HeaderActions>
   );
 }

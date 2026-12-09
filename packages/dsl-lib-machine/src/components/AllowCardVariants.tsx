@@ -1,6 +1,9 @@
 import React from 'react';
-import { Badge, type BadgeVariant, HorizontalStack, Text, Tooltip } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, HorizontalStack, Text } from '@wadeck-app/dsl-ui';
+import { LabelledStack } from './forks/LabelledStack.js';
 import { PatternText } from './forks/PatternText.js';
+import { ShrinkableTooltip } from './forks/ShrinkableTooltip.js';
+import { TextRun } from './forks/TextRun.js';
 import { elapsedText, signedHeadline, type ProgressRecord, type ProgressSummary } from '../lib/allowProgress.js';
 import { MachineName } from './MachineName.js';
 
@@ -11,8 +14,7 @@ import { MachineName } from './MachineName.js';
 const OUTCOME_VARIANT: Record<ProgressSummary['tone'], BadgeVariant> = { active: 'primary', success: 'success', warning: 'warning', danger: 'danger' };
 
 // A success is slim: what is only useful while it runs (the duration, the buttons) shows on hover, on keyboard focus anywhere in the card, or when Details is
-// open. They stay in the DOM and in the tab order. The card carries the `group` class.
-const REVEAL = 'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100';
+// open (`reveal` of LabelledStack). They stay in the DOM and in the tab order. The card carries the `group` class.
 
 export interface AllowCardHeaderParts {
   command: string;
@@ -28,11 +30,11 @@ export interface AllowCardHeaderParts {
 function Command({ command }: { command: string }) {
   return (
     <HorizontalStack gap="gap-2" align="items-center">
-      <Tooltip content={command} maxWidth="md" describe={false} className="min-w-0">
-        <span className="min-w-0 truncate">
+      <ShrinkableTooltip content={command} maxWidth="md" describe={false}>
+        <TextRun wrap="truncate">
           <PatternText size="sm" text={command} />
-        </span>
-      </Tooltip>
+        </TextRun>
+      </ShrinkableTooltip>
     </HorizontalStack>
   );
 }
@@ -47,11 +49,11 @@ function MetaLine({ record }: { record: ProgressRecord }) {
       {signed !== undefined && (
         <>
           <Text tone="muted" size="xs" text="·" />
-          <Tooltip content={signed.full} maxWidth="md" className="min-w-0">
-            <span className="min-w-0 truncate">
+          <ShrinkableTooltip content={signed.full} maxWidth="md">
+            <TextRun wrap="truncate">
               <Text tone="muted" size="xs" text={`Signed: ${signedHeadline(signed.short)}`} />
-            </span>
-          </Tooltip>
+            </TextRun>
+          </ShrinkableTooltip>
         </>
       )}
     </HorizontalStack>
@@ -60,25 +62,29 @@ function MetaLine({ record }: { record: ProgressRecord }) {
 
 function Duration({ record, now, slim }: { record: ProgressRecord; now: number; slim: boolean }) {
   return (
-    <span className={`shrink-0 ${slim ? REVEAL : ''}`}>
+    <LabelledStack direction="block" noShrink reveal={slim}>
       <Text tone="muted" size="xs" text={elapsedText(record, now)} />
-    </span>
+    </LabelledStack>
   );
 }
 
 /** The ONE status of the request (badge, announced to a screen reader). */
 function StatusBadge({ summary }: { summary: ProgressSummary }) {
   return (
-    <span data-testid="allow-status" aria-live="polite" className="shrink-0">
+    <LabelledStack direction="block" noShrink live testId="allow-status">
       <HorizontalStack gap="gap-2" align="items-center">
         <Badge label={summary.text} variant={OUTCOME_VARIANT[summary.tone]} tone="subtle" />
       </HorizontalStack>
-    </span>
+    </LabelledStack>
   );
 }
 
 function Buttons({ actions, slim }: { actions: React.ReactNode; slim: boolean }) {
-  return <span className={`shrink-0 ${slim ? REVEAL : ''}`}>{actions}</span>;
+  return (
+    <LabelledStack direction="block" noShrink reveal={slim}>
+      {actions}
+    </LabelledStack>
+  );
 }
 
 /** The status badge leads line 1 and replaces the icon; the duration and the buttons close it; line 2 is the machine and the lifetime. */
@@ -86,24 +92,24 @@ export function AllowCardHeader({ command, record, summary, now, slim, actions }
   return (
     <>
       <HorizontalStack gap="gap-3" align="items-center" justify="justify-between">
-        <div className="min-w-0 flex-1">
+        <LabelledStack direction="block" grow>
           <HorizontalStack gap="gap-2" align="items-center">
             <StatusBadge summary={summary} />
-            <div className="min-w-0">
+            <LabelledStack direction="block" shrinkable>
               <Command command={command} />
-            </div>
+            </LabelledStack>
           </HorizontalStack>
-        </div>
-        <div className="shrink-0">
+        </LabelledStack>
+        <LabelledStack direction="block" noShrink>
           <HorizontalStack gap="gap-2" align="items-center">
             <Duration record={record} now={now} slim={slim} />
             <Buttons actions={actions} slim={slim} />
           </HorizontalStack>
-        </div>
+        </LabelledStack>
       </HorizontalStack>
-      <div>
+      <LabelledStack direction="block">
         <MetaLine record={record} />
-      </div>
+      </LabelledStack>
     </>
   );
 }

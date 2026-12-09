@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Badge, type BadgeVariant, ButtonAction, Collapsible, DataTable, Markdown, Notice, Text, VerticalTimeline, type TableColumn, type TimelineStep } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, Collapsible, DataTable, HorizontalStack, Markdown, Notice, Text, VerticalStack, VerticalTimeline, type TableColumn, type TimelineStep } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { overlayApproval, type ApprovalProgress } from '../lib/approvalTimeline.js';
 import type { ApproveRow } from '../lib/approveFlow.js';
@@ -11,6 +11,10 @@ import { SourceFailureNotice } from './SourceFailureNotice.js';
 import { RejectCandidacyConfirm } from './RejectCandidacyConfirm.js';
 import { SecurityCodeCompare } from './forks/SecurityCodeCompare.js';
 import { useFocusReturn } from './useFocusReturn.js';
+import { CardTitle } from './forks/CardTitle.js';
+import { EmptyNote } from './forks/EmptyNote.js';
+import { FocusRoot } from './forks/FocusRoot.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 /** One row of the Candidacies list, as the module backend answers it. */
 export type CandidacyTableRow = ApproveRow & {
@@ -113,7 +117,7 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
   const [running, setRunning] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const latest = useRef<ApprovalProgress | undefined>(undefined);
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
   // A closed panel gives the focus back to the button that opened it (to the list when the row is gone), never to the page body.
   const focus = useFocusReturn(root, rows);
   // Stable for the panel: it is told when an approval runs, and the refusal said for a second one goes when it stops.
@@ -186,10 +190,10 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
       label: '',
       nowrap: true,
       render: (r) => (
-        <span className="flex items-center justify-end gap-2">
+        <HorizontalStack gap="gap-2" align="items-center" justify="justify-end">
           {r.canApprove && <ButtonAction label="Approve" ariaLabel={`Approve ${r.name}`} variant="primary" size="xs" onClick={() => approve(r)} />}
           {r.canDecide && <ButtonAction label="Reject" ariaLabel={`Reject ${r.name}`} variant="danger-outline" size="xs" onClick={() => askReject(r)} />}
-        </span>
+        </HorizontalStack>
       ),
     },
   ];
@@ -198,22 +202,23 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
   // No candidacy: five steps to do that follow nobody say nothing. The timeline appears with the candidacy it follows.
   const steps = timeline === undefined || rows.length === 0 ? undefined : overlayApproval(timeline, progress);
   return (
-    <div ref={root} tabIndex={-1} data-testid="candidacies-root" className="flex items-start gap-4 focus:outline-none">
+    <FocusRoot ref={root} testId="candidacies-root">
+    <HorizontalStack gap="gap-4" align="items-start">
       {steps !== undefined && steps.length > 0 && (
-        <div className="w-44 shrink-0 xl:w-52">
+        <LabelledStack direction="block" width="rail">
           <VerticalTimeline steps={steps} ariaLabel="Approval steps" statusLabels={TIMELINE_STATUS_LABELS} />
-        </div>
+        </LabelledStack>
       )}
-      <div className="min-w-0 flex-1 flex flex-col gap-2">
+      <LabelledStack grow gap="2">
         {problem !== null && <CommandNotice variant="danger" label={problem} />}
         {refusal !== null && <CommandNotice variant="danger" label={refusal} />}
         {failure !== undefined && <SourceFailureNotice source="candidacies" error={failure} onRefresh={onRefresh} />}
         {/* A failed load with nothing to show is the alert above, never the empty message (it would say "nothing pending"). */}
         {/* Nothing pending: a padded block that says it and names the next step (an empty table header says nothing, and its message is plain text: no command in monospace). */}
         {failure === undefined && rows.length === 0 && (
-          <div data-testid="empty-candidacies" className="rounded border border-border px-4 py-10 text-center text-sm text-content">
+          <EmptyNote testId="empty-candidacies">
             <Text inlineCode text={emptyMessage} />
-          </div>
+          </EmptyNote>
         )}
         {rows.length > 0 && (
           <DataTable<CandidacyTableRow>
@@ -243,16 +248,17 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
         )}
         {approvalsProblem !== '' && <Notice variant="warning" label={approvalsProblem} />}
         {approvals.length > 0 && (
-          <div className="flex flex-col gap-1">
-            <h3 className="text-sm font-medium text-content">Security codes of recent approvals</h3>
+          <VerticalStack gap="gap-1">
+            <CardTitle title="Security codes of recent approvals" />
             {approvals.map((a) => (
               <Collapsible key={a.uuid} title={`Show security code: ${a.name} (approved ${a.ageText} ago)`}>
                 <SecurityCodeCompare code={a.code} name={a.name} />
               </Collapsible>
             ))}
-          </div>
+          </VerticalStack>
         )}
-      </div>
-    </div>
+      </LabelledStack>
+    </HorizontalStack>
+    </FocusRoot>
   );
 }

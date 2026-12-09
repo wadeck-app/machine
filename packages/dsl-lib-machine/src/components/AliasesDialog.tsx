@@ -8,6 +8,7 @@ import { NAME_RULE } from '../lib/renameFlow.js';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { OutcomeDialog } from './OutcomeDialog.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 // The network aliases of ONE machine (decision 116; admin-ui.md, "Rename and aliases from the page"): the admin-signed labels that mean the same machine on every machine of
 // the network. One form: the aliases the machine has, one alias field, the passphrase, [Close] [Save alias]. EACH change is its own signature, in the same dialog: the admin
@@ -240,18 +241,18 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
       {entries.length === 0 ? (
         <Text size="sm" tone="muted" text="No network alias yet: add one below." />
       ) : (
-        <ul aria-label={`Aliases of ${row.name}`} className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+        <LabelledStack as="ul" label={`Aliases of ${row.name}`} gap="2" textSm>
           {entries.map((e) => (
-            <li key={e.alias} className="flex items-center justify-between gap-3">
-              <span className="min-w-0 flex-1">
+            <LabelledStack as="li" key={e.alias} direction="row" align="center" justify="between" gap="3">
+              <LabelledStack as="span" direction="block" grow>
                 <Text mono text={e.alias} />
-              </span>
-              <span className="shrink-0">
+              </LabelledStack>
+              <LabelledStack as="span" direction="block" noShrink>
                 <ButtonAction label="Remove" ariaLabel={`Remove alias ${e.alias}`} variant="danger-outline" size="xs" onClick={() => remove(e.alias)} />
-              </span>
-            </li>
+              </LabelledStack>
+            </LabelledStack>
           ))}
-        </ul>
+        </LabelledStack>
       )}
       <VerticalStack gap="gap-2">
         <FieldText

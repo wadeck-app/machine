@@ -17,6 +17,8 @@
       "ButtonAction",
       "CompactSelect",
       "DataTable",
+      "HorizontalStack",
+      "LabelledStack",
       "Notice",
       "RefreshButton",
       "SearchBar",
@@ -61,6 +63,7 @@
     ],
     "uses": [
       "AllowedMachineBlock",
+      "LabelledStack",
       "Notice",
       "SourceFailureNotice",
       "Tabs"
@@ -86,10 +89,12 @@
       "ButtonAction",
       "DataTable",
       "HorizontalStack",
+      "LabelledStack",
       "MachineName",
       "Notice",
       "StdinBadge",
-      "Text"
+      "Text",
+      "VerticalStack"
     ]
   },
   "CandidaciesTable": {
@@ -114,15 +119,21 @@
     "uses": [
       "ApproveCandidacyPanel",
       "ButtonAction",
+      "CardTitle",
       "Collapsible",
       "CommandNotice",
       "DataTable",
+      "EmptyNote",
+      "FocusRoot",
+      "HorizontalStack",
+      "LabelledStack",
       "Markdown",
       "Notice",
       "RejectCandidacyConfirm",
       "SecurityCodeCompare",
       "SourceFailureNotice",
       "Text",
+      "VerticalStack",
       "VerticalTimeline"
     ]
   },
@@ -170,13 +181,16 @@
       "AllowDialog",
       "Badge",
       "BatchAllowBar",
+      "BlockTitle",
       "Card",
       "Checkbox",
+      "CommandLine",
       "DenyForm",
       "GenericScope",
       "HeldAnswer",
       "HeldDetails",
       "HeldStatusRow",
+      "LabelledStack",
       "MachineName",
       "Notice",
       "PatternText",
@@ -204,6 +218,8 @@
       "AliasesDialog",
       "ButtonAction",
       "DataTable",
+      "FocusRoot",
+      "HorizontalStack",
       "Markdown",
       "RenameMachineDialog",
       "RevokeMachineDialog",
@@ -228,6 +244,7 @@
       "ButtonAction",
       "Checkbox",
       "ConfirmSignModal",
+      "LabelledStack",
       "Notice",
       "OutcomeDialog",
       "Text"
@@ -249,9 +266,12 @@
     ],
     "uses": [
       "ButtonAction",
+      "HiddenUsername",
+      "LabelledStack",
       "Notice",
       "PassphraseRow",
-      "UnlockedKeyBar"
+      "UnlockedKeyBar",
+      "VerticalStack"
     ]
   },
   "RequestsOverview": {
@@ -285,6 +305,7 @@
       "AllowRequestsTable",
       "AllowSets",
       "AllowStyleSwitch",
+      "BlockTitle",
       "ButtonAction",
       "Collapsible",
       "CompactMultiSelect",
@@ -292,13 +313,17 @@
       "DataTable",
       "ExpiredNotices",
       "HeldRequests",
+      "HorizontalStack",
+      "LabelledStack",
       "MachineName",
       "Notice",
       "RefusedTitle",
       "RequestsTable",
       "SaferModeSwitch",
       "SourceFailureNotice",
-      "Text"
+      "Text",
+      "TextRun",
+      "VerticalStack"
     ]
   }
 }

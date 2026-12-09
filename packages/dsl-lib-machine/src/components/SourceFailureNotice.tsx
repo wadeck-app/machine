@@ -4,6 +4,7 @@ import { cancelAdminLogin, readAdminLogin, startAdminLogin, type AdminLoginState
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { loadFailureView, SOURCE_SUBJECTS, type FailureView, type SourceError } from '../lib/loadFailure.js';
 import { CommandNotice } from './CommandNotice.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 // A failed source of a page, told by what it is (lib/loadFailure.ts, admin-ui.md "A failed source: three cases"): an internal error says so and copies its details; a
 // missing admin relay token is a state to configure, with a button that logs in from the page; the relay that does not answer is the cause and Retry. A command is never
@@ -91,14 +92,14 @@ function Details({ view, onCopyCommand }: { view: FailureView; onCopyCommand: ((
     <Collapsible title="Details">
       <VerticalStack gap="gap-2">
         {view.command !== undefined && (
-          <div className="break-all">
+          <LabelledStack direction="block" breakWords="all">
             <Text mono size="xs" text={view.command} />
-          </div>
+          </LabelledStack>
         )}
         {onCopyCommand !== undefined && <ButtonAction label="Copy command" variant="neutral" size="xs" onClick={onCopyCommand} />}
-        <div className="break-words">
+        <LabelledStack direction="block" breakWords="words">
           <Text mono size="xs" text={view.details} />
-        </div>
+        </LabelledStack>
       </VerticalStack>
     </Collapsible>
   );

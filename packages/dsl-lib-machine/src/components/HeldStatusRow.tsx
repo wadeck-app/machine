@@ -1,10 +1,13 @@
 import React from 'react';
 import { IconButton, Badge, InfoTip, Tooltip } from '@wadeck-app/dsl-ui';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { Glyph } from './forks/Glyph.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 import { askRisk, choiceFromAsk } from '../lib/callerAsk.js';
 import { cardStatus, readOnlyVerdict } from '../lib/quickAllow.js';
 import type { HeldRequestRow } from './HeldRequests.js';
 import { StdinBadge } from './StdinBadge.js';
+import { ShrinkableTooltip } from './forks/ShrinkableTooltip.js';
 
 // The ONE status line of a held card (what is not the command): badges that flag what must be seen before the click, one short grey line, the Details toggle.
 // Every fact and every long sentence lives in HeldDetails.
@@ -27,32 +30,42 @@ export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle, compa
   const callerRisk = row.ask !== undefined ? askRisk(row.ask) : undefined;
   const status = cardStatus({ shell: row.shell, ...(row.renewal !== undefined ? { renewal: row.renewal } : {}), ...(row.ask !== undefined ? { ask: row.ask } : {}), ...(row.commandTruncated === true ? { commandTruncated: true } : {}) });
   return (
-    <div className={`flex min-w-0 gap-1.5 text-xs${compact ? ' items-start' : ' items-center'}`}>
-      <div className={`flex min-w-0 flex-1 items-center gap-1.5${compact ? ' flex-wrap' : ''}`}>
+    <LabelledStack direction="row" gap="1.5" shrinkable textXs align={compact ? 'start' : 'center'}>
+      <LabelledStack direction="row" gap="1.5" grow align="center" wrap={compact}>
       {/* Part of what the Allow signs, asked by the caller: first on the line, visible with Details closed (user feedback 2026-12-06). */}
       {row.inputDecl !== undefined && <StdinBadge decl={row.inputDecl} compact={compact} />}
-      {row.renewal !== undefined && <span data-testid="renewal-badge"><Badge label="Renewal" variant="warning" tone="subtle" /></span>}
-      {callerRisk !== undefined && <span data-testid="caller-ask-warning" role="note"><Badge label={`Caller asks: ${callerRisk}`} variant="warning" tone="subtle" /></span>}
+      {row.renewal !== undefined && (
+        <LabelledStack direction="block" testId="renewal-badge">
+          <Badge label="Renewal" variant="warning" tone="subtle" />
+        </LabelledStack>
+      )}
+      {callerRisk !== undefined && (
+        <LabelledStack direction="block" role="note" testId="caller-ask-warning">
+          <Badge label={`Caller asks: ${callerRisk}`} variant="warning" tone="subtle" />
+        </LabelledStack>
+      )}
       {/* The choice that is the caller's own ask is already flagged by its badge: only a DIFFERENT flagged choice is added. */}
       {choiceFlags.filter((f) => f !== callerRisk).map((f) => (
-        <span key={f} data-testid="choice-warning" role="note"><Badge label={`Chosen: ${f}`} variant="warning" tone="subtle" /></span>
+        <LabelledStack key={f} direction="block" role="note" testId="choice-warning">
+          <Badge label={`Chosen: ${f}`} variant="warning" tone="subtle" />
+        </LabelledStack>
       ))}
       {/* Neutral on purpose: it informs, it never warns. The rule that matched is in the tooltip so the owner sees WHY; the select below can still be changed. */}
       {readOnly.readOnly && (
-        <span className="inline-flex shrink-0 items-center gap-0.5">
-          <span data-testid="read-only-chip">
+        <LabelledStack direction="row" noShrink align="center" gap="0.5">
+          <LabelledStack direction="block" testId="read-only-chip">
             <Badge label={compact ? 'read-only' : `read-only (recognised)${startedHere ? ': permanent by default' : ''}`} variant="default" tone="subtle" />
-          </span>
+          </LabelledStack>
           <InfoTip label="About: read-only (recognised)" text={`${readOnly.why}${startedHere ? ' Allow starts from Permanent for it; you can pick anything else, and nothing is signed until you click.' : " The caller's own ask or the entry being renewed decides the starting lifetime instead."}`} />
-        </span>
+        </LabelledStack>
       )}
       {/* A notice of another machine: the word as a badge, what it means in its tooltip (no sentence on the line). */}
       {row.note !== undefined && <Badge label={row.noteShort ?? 'Reported'} variant="default" tone="subtle" title={row.note} />}
-      {status !== '' && <Tooltip content={status} maxWidth="md" describe={false} className="min-w-0"><span data-testid="held-status" className={`min-w-0 text-muted ${compact ? 'break-words' : 'truncate'}`}>{status}</span></Tooltip>}
-      </div>
-      <span className="ml-auto shrink-0">
-        <IconButton icon={open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={onToggle} />
-      </span>
-    </div>
+      {status !== '' && <ShrinkableTooltip content={status} maxWidth="md" describe={false}><TextRun testId="held-status" shrinkable tone="muted" wrap={compact ? 'words' : 'truncate'} text={status} /></ShrinkableTooltip>}
+      </LabelledStack>
+      <LabelledStack direction="block" pushEnd noShrink>
+        <IconButton icon={<Glyph name={open ? 'chevron-up' : 'chevron-down'} size="px14" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={onToggle} />
+      </LabelledStack>
+    </LabelledStack>
   );
 }

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Badge, ButtonAction, DataTable, HorizontalStack, Notice, type TableColumn, Text } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, DataTable, HorizontalStack, Notice, type TableColumn, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { deliveryNotice, noticeRecipientsText, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
 import { MachineName } from './MachineName.js';
@@ -7,6 +7,7 @@ import { AllowDialog } from './AllowDialog.js';
 import { StdinBadge } from './StdinBadge.js';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 export type PendingRequestRow = {
   peerText: string;
@@ -126,20 +127,20 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
           {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
           {r.command}
           {r.inputDecl !== undefined && (
-            <div>
+            <LabelledStack direction="block">
               <StdinBadge decl={r.inputDecl} />
-            </div>
+            </LabelledStack>
           )}
           {r.commandTruncated === true && (
-            <div>
+            <LabelledStack direction="block">
               <Text tone="muted" size="xs" text="Truncated: only the first part of the command was reported." />
-            </div>
+            </LabelledStack>
           )}
           {r.note !== undefined && (
-            <div data-testid="notice-note">
+            <LabelledStack direction="block" testId="notice-note">
               {/* The word as a badge; what it means (where the information comes from) is its tooltip. */}
               <Badge label={r.noteShort ?? 'Reported'} variant="default" tone="subtle" title={r.note} />
-            </div>
+            </LabelledStack>
           )}
         </>
       ),
@@ -165,7 +166,7 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
   ];
 
   return (
-    <div className="flex flex-col gap-3">
+    <VerticalStack gap="gap-3">
       {dismissError !== null && <Notice variant="danger" label={dismissError} />}
       {result !== null && <Notice variant={result.tone} label={result.text} />}
       {allow !== undefined && !canAllow && allow.note !== '' && (
@@ -175,6 +176,6 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
       {selected !== null && allow !== undefined && (
         <AllowDialog key={rowKey(selected)} row={selected} machine={allow.machine} api={api.current} onClose={() => setSelected(null)} onAlreadyAllowed={() => alreadyAllowed(selected)} onDone={(answer, entry) => done(selected, answer, entry)} />
       )}
-    </div>
+    </VerticalStack>
   );
 }

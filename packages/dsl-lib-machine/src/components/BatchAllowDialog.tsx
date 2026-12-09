@@ -13,6 +13,8 @@ import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { StdinBadge } from './StdinBadge.js';
 import { untilPhrase, type AllowDialogEvent } from './AllowDialog.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 
 // The confirmation of the Allow of SEVERAL requests (the bulk action of the unified table of the Requests page, and the Review of a set): ONE lifetime, ONE passphrase (or the key held in
 // the page), one policy per machine, every selected command of a machine in the same version. The sets of commands in the batch put their ticked entries in the same policy of their
@@ -224,9 +226,9 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
       folded={
         <VerticalStack gap="gap-1">
           {notes.map((n) => (
-            <p key={n}>
+            <LabelledStack as="p" direction="block" key={n}>
               <Text tone="muted" size="sm" text={n} />
-            </p>
+            </LabelledStack>
           ))}
         </VerticalStack>
       }
@@ -244,17 +246,17 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
     >
       {/* Visible, not folded: the payload on stdin is part of what this signature allows (one badge per distinct declaration). */}
       {stdin.length > 0 && (
-        <div className="flex flex-col gap-1">
+        <VerticalStack gap="gap-1">
           {stdin.map((g) => (
-            <div key={JSON.stringify(g.input)} data-testid="stdin-group" className="flex flex-wrap items-center gap-1.5 text-xs">
+            <LabelledStack key={JSON.stringify(g.input)} direction="row" wrap align="center" gap="1.5" textXs testId="stdin-group">
               <StdinBadge decl={g.input} />
-              <span className="text-muted">{g.count} {g.count === 1 ? 'request' : 'requests'}</span>
-            </div>
+              <TextRun tone="muted" text={`${g.count} ${g.count === 1 ? 'request' : 'requests'}`} />
+            </LabelledStack>
           ))}
-        </div>
+        </VerticalStack>
       )}
       {sets.map((i) => (
-        <div key={i.set.id} className="flex flex-col gap-1">
+        <VerticalStack key={i.set.id} gap="gap-1">
           <Text size="sm" text={`Set "${i.set.name}" from ${i.set.peerText}: ${setPicks(i).picked.length} of ${i.set.entries.length} entries ticked. The entries you do not tick are marked declined for the caller.`} />
           <AllowSetEntries
             entries={i.set.entries}
@@ -270,7 +272,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
               })
             }
           />
-        </div>
+        </VerticalStack>
       ))}
       {sets.length > 0 && <Text size="xs" tone="muted" text="One lifetime for every entry: the hints of the callers are shown on the entries, they are not applied here." />}
       <LifetimePicker choice={choice} onChange={setChoice} busy={busy} label="How long?" quiet />

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Badge, type BadgeVariant, ButtonAction, DataTable, Markdown, type TableColumn, Text, Tooltip } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, DataTable, HorizontalStack, Markdown, type TableColumn, Text, Tooltip } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { aliasesSummary } from '../lib/aliasesSummary.js';
@@ -9,6 +9,8 @@ import { AliasesDialog } from './AliasesDialog.js';
 import { RenameMachineDialog } from './RenameMachineDialog.js';
 import { RevokeMachineDialog } from './RevokeMachineDialog.js';
 import { useFocusReturn } from './useFocusReturn.js';
+import { FocusRoot } from './forks/FocusRoot.js';
+import { TextRun } from './forks/TextRun.js';
 
 /** One row of the Machines list, as the module backend answers it. */
 export type MachineTableRow = {
@@ -55,12 +57,10 @@ function AliasesCell({ text }: { text: string }) {
   const { first, more } = aliasesSummary(text);
   return (
     <Tooltip content={text === '' ? undefined : text} maxWidth="md" describe={false}>
-      <span className="flex flex-col">
-        <span className="flex items-center gap-1">
-          <Text text={first} truncate maxWidth="4xs" />
-          {more > 0 && <span className="shrink-0 text-xs text-muted">{`+${more}`}</span>}
-        </span>
-      </span>
+      <HorizontalStack gap="gap-1" align="items-center">
+        <Text text={first} truncate maxWidth="4xs" />
+        {more > 0 && <TextRun size="xs" tone="muted" noShrink text={`+${more}`} />}
+      </HorizontalStack>
     </Tooltip>
   );
 }
@@ -76,10 +76,10 @@ const COLUMNS_BASE: Array<TableColumn<MachineTableRow>> = [
     label: 'Name',
     nowrap: true,
     render: (r) => (
-      <span className="flex items-center gap-1">
+      <HorizontalStack gap="gap-1" align="items-center">
         <Text text={r.name} truncate maxWidth="3xs" />
-        {r.self && <Tooltip content="this machine"><span className="shrink-0 text-xs text-muted">(this)</span></Tooltip>}
-      </span>
+        {r.self && <Tooltip content="this machine"><TextRun size="xs" tone="muted" noShrink text="(this)" /></Tooltip>}
+      </HorizontalStack>
     ),
   },
   { key: 'aliasesText', label: 'Aliases', nowrap: true, render: (r) => <AliasesCell text={r.aliasesText ?? ''} /> },
@@ -127,7 +127,7 @@ export function MachinesTable({ rows = [], emptyMessage = 'No machine', sourceEr
   // The name a renamed machine has now (set when the daemon trusts it, used when the dialog closes to find its button again).
   const [renamedTo, setRenamedTo] = useState<string | undefined>(undefined);
   const api = useRef<AllowApi | null>(null);
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
   // The dialog gives the focus back to the Revoke button that opened it (to the list when the row is gone), never to the page body.
   const focus = useFocusReturn(root, rows);
   api.current ??= shellAllowApi();
@@ -139,18 +139,18 @@ export function MachinesTable({ rows = [], emptyMessage = 'No machine', sourceEr
       label: '',
       nowrap: true,
       render: (r) => (
-        <span className="flex items-center justify-end gap-2">
+        <HorizontalStack gap="gap-2" align="items-center" justify="justify-end">
           <ButtonAction label="Rename" ariaLabel={`Rename ${r.name}`} variant="neutral" size="xs" onClick={() => setSelected({ action: 'rename', row: r })} />
           <ButtonAction label="Aliases" ariaLabel={`Aliases ${r.name}`} variant="neutral" size="xs" onClick={() => setSelected({ action: 'aliases', row: r })} />
           {!r.self && <ButtonAction label="Revoke" ariaLabel={`Revoke ${r.name}`} variant="danger-outline" size="xs" onClick={() => setSelected({ action: 'revoke', row: r })} />}
-        </span>
+        </HorizontalStack>
       ),
     },
   ];
 
   const failure = sourceErrors?.['machines'];
   return (
-    <div ref={root} tabIndex={-1} data-testid="machines-root" className="focus:outline-none">
+    <FocusRoot ref={root} testId="machines-root">
       {failure !== undefined && <SourceFailureNotice source="machines" error={failure} onRefresh={onRefresh} />}
       {/* A failed load with nothing to show is the alert above, never the empty message. */}
       {(failure === undefined || rows.length > 0) && (
@@ -204,6 +204,6 @@ export function MachinesTable({ rows = [], emptyMessage = 'No machine', sourceEr
           }}
         />
       )}
-    </div>
+    </FocusRoot>
   );
 }

@@ -12,6 +12,10 @@ import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFai
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { OutcomeView } from './OutcomeDialog.js';
 import { SecurityCodeCompare } from './forks/SecurityCodeCompare.js';
+import { CardTitle } from './forks/CardTitle.js';
+import { FocusRoot } from './forks/FocusRoot.js';
+import { HiddenUsername } from './forks/HiddenUsername.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 // The approval of ONE candidacy, INLINE on the Candidacies page (admin-ui.md, "Approve from the page"): what `machine admin approve <id>` does, with the admin passphrase and the
 // unlocked key living ONLY in this page. It replaced a modal dialog: the page has a timeline that follows the approval, and a dialog laid over it hid what it was showing.
@@ -59,11 +63,11 @@ const FORM_ID = 'approve-candidacy-form';
 /** The frame of every phase: a named region of the page, one card with the title and, in its footer, the buttons. */
 const Frame = React.forwardRef<HTMLElement, { row: ApproveRow; title: string; footer?: React.ReactNode; children: React.ReactNode }>(function Frame({ row, title, footer, children }, ref) {
   return (
-    <section ref={ref} tabIndex={-1} aria-label={`Approval of ${row.name}`} className="focus:outline-none">
-      <Card padding="md" header={<h3 className="m-0 text-sm font-medium text-content">{title}</h3>} {...(footer === undefined ? {} : { footer })}>
+    <FocusRoot ref={ref} as="section" label={`Approval of ${row.name}`}>
+      <Card padding="md" header={<CardTitle title={title} />} {...(footer === undefined ? {} : { footer })}>
         {children}
       </Card>
-    </section>
+    </FocusRoot>
   );
 });
 
@@ -281,9 +285,9 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
           <VerticalStack gap="gap-2">
             <SecurityCodeCompare code={phase.result.finalCode} name={row.name} {...(documentsMissing ? { heldBack: HELD_BACK } : {})} />
             {!documentsMissing && (
-              <p className="m-0 break-words text-sm">
+              <LabelledStack as="p" direction="block" breakWords="words" textSm>
                 <Text inlineCode text={`Compare it with the code shown on ${row.name} and answer there: N if they differ, then run \`machine admin revoke ${row.name}\` on this machine.`} />
-              </p>
+              </LabelledStack>
             )}
           </VerticalStack>
         )}
@@ -308,26 +312,25 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
       <VerticalStack gap="gap-3">
         {/* While busy the form is replaced by ONE status line. The field stays MOUNTED (plain `hidden`): the passphrase was taken already, and the focus returns to it after an error. */}
         {busy && (
-          <div data-testid="busy-line">
+          <LabelledStack direction="block" testId="busy-line">
             <Spinner size="sm" label={delivering ? 'Sending the documents...' : 'Signing...'} />
-          </div>
+          </LabelledStack>
         )}
-        <div hidden={busy}>
+        <LabelledStack direction="block" hidden={busy}>
           <VerticalStack gap="gap-3">
             {/* Plain text, not a Notice: it is a help line, and a Notice of this length offers a "Show more" that hides nothing. */}
             <Text size="sm" text={validitySentence(row.name, checked.peersToInform.map((p) => p.name))} />
             {checked.warnings.map((w) => (
               <Notice key={w} variant="warning" label={w} />
             ))}
-            <form id={FORM_ID} onSubmit={submit}>
+            <LabelledStack as="form" direction="block" id={FORM_ID} onSubmit={submit}>
               <VerticalStack gap="gap-3">
                 {viaExtension ? (
                   <ExtensionSignRow supported identity={{ adminKeyId: phase.context.adminKeyId, adminPublicKey: phase.context.adminPublicKey }} />
                 ) : (
                   <>
                     {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
-                    {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
-                    <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
+                    <HiddenUsername />
                     {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read by take() and cleared at once. */}
                     <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" disabled={busy} />
                   </>
@@ -335,9 +338,9 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
                 {shown !== null && <Notice variant="danger" label={shownMessage(shown)} />}
                 {shown !== null && localError === null && <AuditNoteLine note={auditNote} />}
               </VerticalStack>
-            </form>
+            </LabelledStack>
           </VerticalStack>
-        </div>
+        </LabelledStack>
       </VerticalStack>
     </Frame>
   );

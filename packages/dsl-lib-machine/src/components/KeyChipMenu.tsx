@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ContextMenu } from '@wadeck-app/dsl-ui';
 import type { ContextMenuItem } from '@wadeck-app/dsl-ui';
-import { Check, Lock } from 'lucide-react';
+import { Glyph } from './forks/Glyph.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 import { adminKeyHolder, formatClock, KEEP_CHOICES, type KeepChoice } from '../lib/adminKeyHolder.js';
 
 // The menu of the admin key chip (variant A "quick menu" of the former A/B test "keychip", chosen 2026-12-06). One click applies and closes; Escape closes and
@@ -35,24 +36,24 @@ export function KeyChipMenu({ keep, expiresAt, trigger }: KeyChipMenuProps) {
     adminKeyHolder.extend(EXTEND_MS);
     setMessage(`Extended by ${labelOf('5')}: locks at ${formatClock(adminKeyHolder.snapshot().expiresAt ?? Date.now())} unless you sign.`);
   };
-  const mark = (on: boolean) => <Check className={on ? 'h-4 w-4' : 'h-4 w-4 invisible'} aria-hidden="true" />;
+  const mark = (on: boolean) => <Glyph name="check" size="md" invisible={!on} />;
   const noop = () => undefined;
   const items: ContextMenuItem[] = [
     // The standard menu has no header row: a disabled item says until when, another names the group of durations.
     { label: `Unlocked until ${formatClock(expiresAt)}`, onClick: noop, disabled: true },
-    { label: 'Extend by 5 min', icon: <span className="h-4 w-4" />, onClick: extend },
+    { label: 'Extend by 5 min', icon: <Glyph name="check" size="md" invisible />, onClick: extend },
     { separator: true, label: '', onClick: noop },
     { label: 'Keep unlocked for', onClick: noop, disabled: true },
     ...MENU_CHOICES.map((c) => ({ label: c.label, icon: mark(c.value === keep), onClick: () => choose(c.value) })),
     { separator: true, label: '', onClick: noop },
-    { label: 'Lock now', icon: <Lock className="h-4 w-4" aria-hidden="true" />, danger: true, onClick: () => adminKeyHolder.lock() },
+    { label: 'Lock now', icon: <Glyph name="lock" size="md" />, danger: true, onClick: () => adminKeyHolder.lock() },
   ];
   return (
     <>
       <ContextMenu side="bottom" align="end" items={items} trigger={trigger} />
-      <span role="status" aria-live="polite" className="sr-only">
+      <LabelledStack as="span" direction="block" role="status" live srOnly>
         {message}
-      </span>
+      </LabelledStack>
     </>
   );
 }

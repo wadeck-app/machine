@@ -1,5 +1,8 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ButtonAction, Checkbox, Notice, Badge, Card, VerticalStack, Text } from '@wadeck-app/dsl-ui';
+import { BlockTitle } from './forks/BlockTitle.js';
+import { CommandLine } from './forks/CommandLine.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 import { PatternText } from './forks/PatternText.js';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
@@ -19,7 +22,6 @@ import { HeldStatusRow } from './HeldStatusRow.js';
 import { MachineName } from './MachineName.js';
 import { RequestProgressCard } from './RequestProgressCard.js';
 import { useAllowProgress } from './useAllowProgress.js';
-import { MONO_STYLE, HELD_COMMAND } from '../lib/styleTokens.js';
 
 export interface HeldRequestRow {
   /** What the Deny button posts: the id of the held request. */
@@ -271,43 +273,46 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
             );
           }
           return (
-            <li key={r.id} aria-label={`Held request ${r.command}`} {...(r.note !== undefined ? { 'data-testid': 'notice-row' } : {})}>
+            <LabelledStack as="li" direction="block" key={r.id} label={`Held request ${r.command}`} {...(r.note !== undefined ? { testId: 'notice-row' } : {})}>
               <Card padding="sm">
                 <VerticalStack gap="gap-1.5">
-                  <div data-testid="held-header" className="flex flex-wrap items-baseline justify-between gap-x-2">
-                    <span className="flex flex-wrap items-baseline gap-x-2">
+                  <LabelledStack direction="row" wrap align="baseline" justify="between" gapX="2" testId="held-header">
+                    <LabelledStack direction="row" wrap align="baseline" gapX="2">
                       {inline && rowCanAllow && left > 0 && (
                         // The icon Checkbox (dsl-ui 458) is a 20 px box with no text baseline: centred on the line of the text next to it, not aligned on a baseline.
-                        <span className="inline-flex self-center">
+                        <LabelledStack inlineCentered direction="block">
                           <Checkbox aria-label={`Select ${r.command}`} checked={ticked.has(r.id)} onChange={(e) => tick(r.id, e.target.checked)} />
-                        </span>
+                        </LabelledStack>
                       )}
-                      <span className="text-sm text-muted">
-                        From <MachineName name={r.peerText} />
+                      <Text size="sm" tone="muted" text="From ">
+                        <MachineName name={r.peerText} />
                         {/* Who asks whom: the machine that holds the request is the target, this machine for its own rows. */}
                         {(r.machine?.name ?? r.targetName) !== undefined && (
                           <>
-                            {' '}
-                            to <MachineName name={(r.machine?.name ?? r.targetName) as string} />
+                            <Text size="sm" tone="muted" text=" to " />
+                            <MachineName name={(r.machine?.name ?? r.targetName) as string} />
                           </>
-                        )}{' '}
-                        in <Text mono text={r.shell} />
-                        {r.note === undefined && <>, asked {r.askedSecondsAgo === undefined ? r.askedText : agoText(r.askedSecondsAgo + elapsedSince(r.fetchedAtMs ?? fetchedAt))}</>}
-                      </span>
+                        )}
+                        <Text size="sm" tone="muted" text=" in " />
+                        <Text mono text={r.shell} />
+                        {r.note === undefined && <Text size="sm" tone="muted" text={`, asked ${r.askedSecondsAgo === undefined ? r.askedText : agoText(r.askedSecondsAgo + elapsedSince(r.fetchedAtMs ?? fetchedAt))}`} />}
+                      </Text>
                       {reach !== undefined && (
-                        <span data-testid="reachable-badge">
+                        <LabelledStack as="div" direction="block" testId="reachable-badge">
                           <Badge label={`Reachability: ${reach.text}`} variant={reach.state === 'direct' ? 'success' : reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" />
-                        </span>
+                        </LabelledStack>
                       )}
-                    </span>
+                    </LabelledStack>
                     <Badge label={leftText(left)} variant={left <= URGENT_SECONDS ? 'danger' : 'warning'} tone="subtle" />
-                  </div>
+                  </LabelledStack>
                   {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
-                  <div className={HELD_COMMAND} style={MONO_STYLE}><PatternText text={r.command} mono={false} /></div>
+                  <CommandLine>
+                    <PatternText text={r.command} mono={false} />
+                  </CommandLine>
                   <HeldStatusRow row={r} choiceFlags={rowCanAllow ? cardFlags(choiceOf(r), undefined) : []} open={detailsOpen.has(r.id)} panelId={`${panelBase}-${r.id}`} onToggle={() => toggleDetails(r.id)} />
-                  <div id={`${panelBase}-${r.id}`}>
+                  <LabelledStack direction="block" id={`${panelBase}-${r.id}`}>
                     {detailsOpen.has(r.id) && <HeldDetails row={r} machine={target} words={wordsOf(choiceOf(r))} />}
-                  </div>
+                  </LabelledStack>
                   {left > 0 && denying !== r.id && rowCanAllow && <GenericScope row={r} scope={scopeOf(r)} onChange={(s) => setScopes((prev) => ({ ...prev, [r.id]: s }))} />}
                   {left > 0 && denying !== r.id && api.current !== null && (
                     <HeldAnswer
@@ -329,28 +334,29 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
                   {left > 0 && denying === r.id && api.current !== null && <DenyForm id={r.id} {...(r.machine !== undefined ? { machine: r.machine.uuid } : {})} api={api.current} onCancel={() => setDenying(null)} onDenied={(reason) => denied(r, reason)} />}
                 </VerticalStack>
               </Card>
-            </li>
+            </LabelledStack>
           );
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <VerticalStack gap="gap-4">
       {result !== null && <Notice variant="success" label={result} />}
       {waiting.length > 0 && (
-        <section aria-label="A caller is waiting now" className="flex flex-col gap-2">
-          <div>
-            <h3 className="text-base font-semibold text-content">A caller is waiting now</h3>
-            <p className="text-sm text-muted">Allow answers it at once.</p>
-          </div>
+        <LabelledStack as="section" label="A caller is waiting now" gap="2">
+          <BlockTitle title="A caller is waiting now" hint="Allow answers it at once." />
           {allow !== undefined && !canAllow && allow.note !== '' && <Notice variant="default" label={allow.note} />}
-          <ul className="flex flex-col gap-2">{waiting.map(renderCard)}</ul>
-        </section>
+          <LabelledStack as="ul" gap="2">
+            {waiting.map(renderCard)}
+          </LabelledStack>
+        </LabelledStack>
       )}
       {answeredCards.length > 0 && (
-        <section aria-label="Answered just now" className="flex flex-col gap-2">
-          <h3 className="text-base font-semibold text-content">Answered just now</h3>
-          <ul className="flex flex-col gap-2">{answeredCards.map(renderCard)}</ul>
-        </section>
+        <LabelledStack as="section" label="Answered just now" gap="2">
+          <BlockTitle title="Answered just now" />
+          <LabelledStack as="ul" gap="2">
+            {answeredCards.map(renderCard)}
+          </LabelledStack>
+        </LabelledStack>
       )}
       {inline && batchItems.length > 0 && api.current !== null && (
         <BatchAllowBar
@@ -376,6 +382,6 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
           onDone={(answer) => allowed(selected, answer)}
         />
       )}
-    </div>
+    </VerticalStack>
   );
 }

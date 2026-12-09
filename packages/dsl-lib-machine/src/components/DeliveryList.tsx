@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Badge, ButtonAction, CodeBlock, Collapsible, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 import type { DeliveryMachine, DeliveryState } from '../lib/approvalResult.js';
 
 // What a dialog shows of a delivery of documents (admin-ui.md, "Result and progress UX"): one short line per machine (state, one reason, one next action), "Retry delivery"
@@ -100,22 +102,22 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
   return (
     <VerticalStack gap="gap-2">
       {machines.length > 0 && (
-        <ul aria-label="Machines told" className="flex list-none flex-col gap-2 p-0 text-sm">
+        <LabelledStack as="ul" gap="2" textSm label="Machines told">
           {machines.map((m) => (
-            <li key={m.uuid} className="flex flex-col gap-0.5">
-              <span className="flex flex-wrap items-center gap-2">
+            <LabelledStack as="li" key={m.uuid} gap="0.5">
+              <HorizontalStack wrap align="items-center" gap="gap-2">
                 <Badge label={STATE_LABEL[m.state]} variant={STATE_VARIANT[m.state]} tone="subtle" size="sm" />
                 <Text mono text={m.name} />
                 {addsToBadge(m.reason, STATE_LABEL[m.state]) && <Text tone="muted" text={m.reason} />}
-              </span>
+              </HorizontalStack>
               {shownNext(m.next, said ?? retryCommand) && (
-                <span className="break-words">
+                <TextRun wrap="words">
                   <Text inlineCode text={m.next} />
-                </span>
+                </TextRun>
               )}
-            </li>
+            </LabelledStack>
           ))}
-        </ul>
+        </LabelledStack>
       )}
       {onRetry !== undefined && (
         <HorizontalStack gap="gap-2" align="items-center" wrap>
@@ -139,13 +141,13 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
               }
             />
             {/* `break-words`: the command breaks only when it is longer than the line (a long uuid), never because it could. */}
-            <div className="break-words">
+            <TextRun block wrap="words">
               <Text mono size="sm" text={retryCommand} />
-            </div>
+            </TextRun>
             {retryNote !== undefined && retryNote !== '' && (
-              <p className="m-0 break-words text-sm text-muted">
+              <TextRun block wrap="words" size="sm" tone="muted">
                 <Text inlineCode text={retryNote} />
-              </p>
+              </TextRun>
             )}
             <HorizontalStack gap="gap-2" align="items-center" wrap>
               <ButtonAction label="Copy command" variant="neutral" size="xs" onClick={() => void copy(retryCommand)} />

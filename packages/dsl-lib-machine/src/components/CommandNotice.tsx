@@ -1,6 +1,7 @@
 import React from 'react';
 import { Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { splitCommandText } from '../lib/commandText.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 // The texts of the module (and of the daemon) write a command between backticks. They are shown with the Text atom in monospace, never with their backticks (UX review).
 // A Notice takes plain text only: the prose stays in its box and the sentences that hold a command follow it (lib/commandText.ts).
@@ -21,9 +22,9 @@ export function CommandNotice({ label, variant = 'info' }: CommandNoticeProps) {
     <VerticalStack gap="gap-1">
       {prose !== '' && <Notice label={prose} variant={variant} />}
       {withCommands.map((sentence, i) => (
-        <p key={i} className="m-0 break-words text-sm">
+        <LabelledStack as="p" direction="block" key={i} breakWords="words" textSm>
           <Text inlineCode text={sentence} />
-        </p>
+        </LabelledStack>
       ))}
     </VerticalStack>
   );

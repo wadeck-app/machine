@@ -10,6 +10,8 @@ import type { IdentitySource } from './ExtensionPairPanel.js';
 import { useSignerRoute } from './useSignerRoute.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import { useAdminKey } from './useAdminKey.js';
+import { HiddenUsername } from './forks/HiddenUsername.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 // A confirmation dialog that asks for the admin passphrase (decision 76), built on the standard Dialog of dsl-ui (focus trap, Escape, backdrop, "Close dialog"). Used by the buttons that widen rights (the Allow button of the Requests page;
 // approve and revoke later). It is NOT a registry component on purpose (no @registryCategory): it can never be wired from a view, so the passphrase
@@ -106,7 +108,7 @@ const FORM_ID = 'confirm-sign-form';
 export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, errorNote = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel, extensionSigning = false, extensionFolder, extensionIdentity }: ConfirmSignModalProps) {
   const passphrase = useRef<FieldSecretHandle>(null);
   // The height of the form, kept while busy: the form is replaced by ONE status line, and a shorter dialog would move the footer buttons.
-  const body = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLElement>(null);
   const formHeight = useRef(0);
   useLayoutEffect(() => {
     if (!busy && body.current !== null) {
@@ -198,28 +200,28 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
     }
   }, [shown, busy]);
   const content = (
-    <div ref={body} data-testid="sign-body" style={busy && formHeight.current > 0 ? { minHeight: `${formHeight.current}px` } : undefined}>
+    <LabelledStack ref={body} direction="block" testId="sign-body" {...(busy && formHeight.current > 0 ? { minHeightPx: formHeight.current } : {})}>
     <VerticalStack gap="gap-3">
       {/* While busy the form is replaced by ONE status line. The fields stay MOUNTED (plain `hidden`, not unmounted): the caller took the passphrase already, and the focus effect above refocuses the field after an error. */}
       {busy && (
-        <div data-testid="busy-line">
+        <LabelledStack direction="block" testId="busy-line">
           <Spinner size="sm" label={viaExtension ? 'Waiting for the extension window...' : busyLabel} />
-        </div>
+        </LabelledStack>
       )}
-      <div hidden={busy}>
+      <LabelledStack direction="block" hidden={busy}>
         <VerticalStack gap="gap-3">
           {compact ? (
             <>
               {summary !== undefined && (
-                <p>
+                <LabelledStack as="p" direction="block">
                   <Text tone="muted" size="sm" text={summary} />
-                </p>
+                </LabelledStack>
               )}
               {children}
               {consequence !== undefined && (
-                <p data-testid="consequence">
+                <LabelledStack as="p" direction="block" testId="consequence">
                   <Text size="sm" text={consequence} />
-                </p>
+                </LabelledStack>
               )}
               {(folded !== undefined || (needsPassphrase && !unlocked && !askEveryTime && !viaSetting)) && (
                 <Collapsible title="Details">
@@ -244,27 +246,26 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
             </>
           )}
         </VerticalStack>
-      </div>
-      <form id={FORM_ID} onSubmit={submit}>
+      </LabelledStack>
+      <LabelledStack as="form" direction="block" id={FORM_ID} onSubmit={submit}>
         <VerticalStack gap="gap-3">
-          <div hidden={busy}>
+          <LabelledStack direction="block" hidden={busy}>
             <VerticalStack gap="gap-3">
               {needsPassphrase && unlocked && !compact && !viaSetting && <UnlockedKeyBar />}
               {viaSetting && <ExtensionSignRow supported={extensionSigning} extensionFolder={extensionFolder} identity={extensionIdentity} />}
               {needsPassphrase && !unlocked && !viaSetting && (
                 <>
                   {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
-                  {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
-                  <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
+                  <HiddenUsername />
                   <PassphraseRow passphrase={passphrase} hint={hint} busy={busy} showKeep={!askEveryTime && !compact} />
                 </>
               )}
               {/* The alert about the passphrase has its place reserved (two lines): when it appears the buttons below do not jump, which would move them under the pointer. */}
               {needsPassphrase && !compact ? (
-                <div data-testid="alert-slot" className="min-h-16">
+                <LabelledStack direction="block" reserve testId="alert-slot">
                   {shown !== null && <Notice variant="danger" label={shownMessage(shown)} />}
                   {shown !== null && note}
-                </div>
+                </LabelledStack>
               ) : (
                 shown !== null && (
                   <>
@@ -274,11 +275,11 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
                 )
               )}
             </VerticalStack>
-          </div>
+          </LabelledStack>
         </VerticalStack>
-      </form>
+      </LabelledStack>
     </VerticalStack>
-    </div>
+    </LabelledStack>
   );
   return (
     <Dialog

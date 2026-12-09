@@ -9,6 +9,8 @@ import type { AllowedEntryData, AllowedMachineData } from './AllowedList.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { useAdminKey } from './useAdminKey.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 
 // The confirmation of a delete or a change of lifetime on the Allowed page (decision 112): the machine, the shell(s), the EXACT command(s) and what happens,
 // then the admin passphrase (or one click when the key is unlocked in this page, decision 92). The next policy is computed here from the verified base
@@ -238,14 +240,14 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
         <>
           <LifetimePicker choice={choice} onChange={(c) => { setChoice(c); setAcknowledged(false); setError(null); }} busy={busy} />
           {prepared !== undefined && prepared.widening && (
-            <div role="note"><Notice variant="warning" label="Widens rights: at least one command is allowed for longer, for more calls, or for ever than before." /></div>
+            <LabelledStack direction="block" role="note"><Notice variant="warning" label="Widens rights: at least one command is allowed for longer, for more calls, or for ever than before." /></LabelledStack>
           )}
           {preview !== null && 'problem' in preview && <Notice variant="danger" label={preview.problem} />}
           {needsAck && (
-            <label className="flex items-start gap-2 text-sm">
+            <LabelledStack as="label" direction="row" align="start" gap="2" textSm>
               <Checkbox aria-label={`I understand this lifetime is flagged: ${flags.join('; ')}`} checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
-              <span>{`I understand: ${flags.join('; ')}.`}</span>
-            </label>
+              <TextRun text={`I understand: ${flags.join('; ')}.`} />
+            </LabelledStack>
           )}
         </>
       )}

@@ -1,5 +1,6 @@
 import React from 'react';
-import { CompactSelect, FieldText, Notice } from '@wadeck-app/dsl-ui';
+import { CompactSelect, FieldText, HorizontalStack, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
+import { LabelledStack } from './forks/LabelledStack.js';
 import { lifetimeInput, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 
 // The "Custom" lifetime form, shared by the held card, the Allow dialog, the batch bar and the Allowed "Change lifetime" dialog: ONE compact line under the
@@ -29,11 +30,11 @@ export function CustomLifetimeFields({ choice, onChange, disabled = false, probl
   if (!custom && shown === null) return null;
   const calls = choice.customKind === 'calls';
   return (
-    <div className="flex flex-col gap-1">
+    <VerticalStack gap="gap-1">
       {custom && (
-        <div className="flex flex-wrap items-start gap-2">
+        <HorizontalStack gap="gap-2" align="items-start" wrap>
           <CompactSelect size={size} ariaLabel="Limit by" value={choice.customKind} options={KINDS} disabled={disabled} onChange={(v) => onChange({ ...choice, customKind: v as 'calls' | 'duration', customText: '' })} />
-          <div className="w-48">
+          <LabelledStack direction="block" width="48">
             <FieldText
               size={size}
               hideLabel
@@ -46,10 +47,10 @@ export function CustomLifetimeFields({ choice, onChange, disabled = false, probl
               disabled={disabled}
               onChange={(v) => onChange({ ...choice, customText: v })}
             />
-          </div>
-        </div>
+          </LabelledStack>
+        </HorizontalStack>
       )}
       {shown !== null && <Notice variant="danger" label={shown} />}
-    </div>
+    </VerticalStack>
   );
 }

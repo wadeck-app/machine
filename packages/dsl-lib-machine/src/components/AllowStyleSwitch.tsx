@@ -1,5 +1,5 @@
 import React from 'react';
-import { RadioGroup, Notice } from '@wadeck-app/dsl-ui';
+import { RadioGroup, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AllowStyle } from '../lib/allowStyle.js';
 
 export interface AllowStyleSwitchProps {
@@ -20,9 +20,9 @@ const OPTIONS = [
  */
 export function AllowStyleSwitch({ value, onChange, problem }: AllowStyleSwitchProps) {
   return (
-    <div className="flex flex-col gap-1">
+    <VerticalStack gap="gap-1">
       <RadioGroup label="Allow style" orientation="horizontal" options={OPTIONS} value={value} onChange={(v) => onChange(v as AllowStyle)} />
       {problem !== undefined && problem !== '' && <Notice variant="danger" label={problem} />}
-    </div>
+    </VerticalStack>
   );
 }

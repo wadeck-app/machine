@@ -1,5 +1,6 @@
 import React from 'react';
-import { Switch, Notice, Tooltip } from '@wadeck-app/dsl-ui';
+import { Switch, Notice, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
+import { TextRun } from './forks/TextRun.js';
 
 export interface SaferModeSwitchProps {
   value: boolean;
@@ -13,14 +14,14 @@ const TITLE = 'Off: Allow signs in one click for every lifetime. On: a permanent
 /** The switch `Safer mode: confirm risky lifetimes` of the Requests page (off by default): the dsl-ui Switch (role=switch), not a checkbox. */
 export function SaferModeSwitch({ value, onChange, problem }: SaferModeSwitchProps) {
   return (
-    <div className="flex flex-col gap-1">
+    <VerticalStack gap="gap-1">
       <Tooltip content={TITLE} maxWidth="md">
         {/* A span: the Switch does not take the aria-describedby of the tooltip. */}
-        <span>
+        <TextRun>
           <Switch label="Safer mode: confirm risky lifetimes" checked={value} onChange={onChange} size="sm" />
-        </span>
+        </TextRun>
       </Tooltip>
       {problem !== undefined && problem !== '' && <Notice variant="danger" label={problem} />}
-    </div>
+    </VerticalStack>
   );
 }

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, type BadgeVariant, ButtonAction, CompactSelect, DataTable, HorizontalStack, InfoTip, Notice, RefreshButton, SearchBar, type TableColumn, Text, Tooltip } from '@wadeck-app/dsl-ui';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 import { appFetcher } from '../lib/shellApi.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { MachineName } from './MachineName.js';
@@ -148,7 +150,7 @@ const EXIT_VARIANT: Record<ActivityRowData['exitTone'], BadgeVariant> = { ok: 's
 const MAX_BADGE_CHARS = 16;
 
 const COLUMNS:Array<TableColumn<ActivityRowData>> = [
-  { key: 'whenText', label: 'When', muted: true, nowrap: true, render: (r) => <Tooltip content={r.ts}><span>{r.whenText}</span></Tooltip> },
+  { key: 'whenText', label: 'When', muted: true, nowrap: true, render: (r) => <Tooltip content={r.ts}><TextRun text={r.whenText} /></Tooltip> },
   {
     key: 'fromText',
     label: 'From → To',
@@ -157,12 +159,12 @@ const COLUMNS:Array<TableColumn<ActivityRowData>> = [
     render: (r) => (
       <>
         <MachineName name={r.fromText} /> &rarr; <MachineName name={r.toText} />
-        <div>
+        <LabelledStack direction="block">
           <HorizontalStack gap="gap-1" align="items-center">
             <Badge label={r.directionText.toLowerCase()} variant="default" tone="subtle" />
             <Badge label={r.shell === '' ? '-' : r.shell} variant="default" tone="subtle" />
           </HorizontalStack>
-        </div>
+        </LabelledStack>
       </>
     ),
   },
@@ -185,19 +187,19 @@ const COLUMNS:Array<TableColumn<ActivityRowData>> = [
       );
     },
   },
-  { key: 'exitText', label: 'Exit', nowrap: true, render: (r) => <span data-exit=""><Badge label={r.exitText} variant={EXIT_VARIANT[r.exitTone]} tone="subtle" title={r.exitTitle} /></span> },
+  { key: 'exitText', label: 'Exit', nowrap: true, render: (r) => <LabelledStack as="span" direction="block" data={{ 'data-exit': '' }}><Badge label={r.exitText} variant={EXIT_VARIANT[r.exitTone]} tone="subtle" title={r.exitTitle} /></LabelledStack> },
   {
     key: 'ranText',
     label: 'Ran for',
     nowrap: true,
     render: (r) => (
       <>
-        <Tooltip content={r.ranTitle}><span>{r.ranText}</span></Tooltip>
+        <Tooltip content={r.ranTitle}><TextRun text={r.ranText} /></Tooltip>
         {/* The wait for approval: a muted second line, nothing when the request was not held. */}
         {r.waitedText !== '-' && r.waitedText !== '' ? (
-          <div>
+          <LabelledStack direction="block">
             <Text tone="muted" size="xs" text={`wait ${r.waitedText}`} />
-          </div>
+          </LabelledStack>
         ) : null}
       </>
     ),
@@ -290,8 +292,8 @@ export function ActivityLog({ pageSize = DEFAULT_PAGE_SIZE }: ActivityLogProps) 
   const goTo = (n: number): void => setPage(Math.max(1, n));
 
   return (
-    <section className="flex flex-col gap-3" aria-label="Activity">
-      <div className="flex flex-wrap items-end gap-3">
+    <LabelledStack as="section" gap="3" label="Activity">
+      <HorizontalStack wrap align="items-end" gap="gap-3">
         {/* The toolbar selects carry no visible label (CompactSelect names them for a screen reader): each default option says what it filters. */}
         <CompactSelect size="sm" ariaLabel="Direction" tooltip="Direction" value={filters.direction} options={DIRECTIONS} onChange={(v) => change('direction', v)} />
         <CompactSelect size="sm" ariaLabel="Machine" tooltip="Machine" value={filters.machine} options={withCurrent([{ value: '', label: 'All machines' }, ...(data?.machines ?? []).map((m) => ({ value: m, label: m }))], filters.machine)} onChange={(v) => change('machine', v)} />
@@ -299,7 +301,7 @@ export function ActivityLog({ pageSize = DEFAULT_PAGE_SIZE }: ActivityLogProps) 
         <CompactSelect size="sm" ariaLabel="Period" tooltip="Period" value={filters.since} options={PERIODS.map((p) => ({ value: p.since, label: p.label }))} onChange={(v) => change('since', v)} />
         <SearchBar size="sm" placeholder="Search commands, machines, outcomes" value={filters.text} onChange={(v) => change('text', v.slice(0, 100))} />
         <RefreshButton loading={loading} onClick={() => setReload((n) => n + 1)} />
-      </div>
+      </HorizontalStack>
 
       {error !== undefined ? <SourceFailureNotice source="activity" error={error} onRefresh={() => setReload((n) => n + 1)} /> : null}
       {data?.chainText ? <Notice variant="warning" label={data.chainText} /> : null}
@@ -316,17 +318,17 @@ export function ActivityLog({ pageSize = DEFAULT_PAGE_SIZE }: ActivityLogProps) 
       {known && rows.length === 0 ? <Notice variant="default" label={data.emptyMessage} /> : null}
       {rows.length > 0 ? <DataTable<ActivityRowData> rows={rows} columns={COLUMNS} rowKey="key" /> : null}
 
-      <nav aria-label="Pages of the activity" className="flex flex-wrap items-center gap-2">
+      <LabelledStack as="nav" direction="row" wrap align="center" gap="2" label="Pages of the activity">
         <ButtonAction label="First" ariaLabel="First page" variant="secondary" size="xs" disabled={page <= 1} onClick={() => goTo(1)} />
         <ButtonAction label="Previous" ariaLabel="Previous page" variant="secondary" size="xs" disabled={page <= 1} onClick={() => goTo(page - 1)} />
         <Text tone="muted" size="sm" text={known ? `Page ${data.page} of ${grouped(pageCount)}${data.totalExact ? '' : '+'}` : `Page ${page}`} />
         <ButtonAction label="Next" ariaLabel="Next page" variant="secondary" size="xs" disabled={atLast} onClick={() => goTo(page + 1)} />
         <ButtonAction label="Last" ariaLabel="Last page" variant="secondary" size="xs" disabled={atLast || !data?.totalExact} onClick={() => goTo(pageCount)} />
-        <label className="ml-auto flex items-center gap-2 text-xs text-muted">
+        <LabelledStack as="label" direction="row" align="center" gap="2" pushEnd textXs muted>
           Rows per page
           <CompactSelect size="sm" ariaLabel="Rows per page" tooltip="Rows per page" value={String(size)} options={(data?.pageSizes ?? PAGE_SIZES).map((n) => ({ value: String(n), label: String(n) }))} onChange={(v) => { setSize(Number(v)); setPage(1); }} />
-        </label>
-      </nav>
-    </section>
+        </LabelledStack>
+      </LabelledStack>
+    </LabelledStack>
   );
 }

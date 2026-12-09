@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { ButtonAction, Notice, Text, Tooltip } from '@wadeck-app/dsl-ui';
+import { ButtonAction, HorizontalStack, Notice, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 import type { WaitingRenewal } from '@wadeck-app/machine-core';
 import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import type { CallerAsk } from '../lib/callerAsk.js';
@@ -65,25 +67,25 @@ export function HeldAnswer({ row, machine, canAllow, inline, saferMode = false, 
 
   if (phase === 'sign') {
     return (
-      <div className="flex flex-col gap-1.5">
+      <VerticalStack gap="gap-1.5">
         {/* The lifetime that will be signed stays in view, frozen while the form is open (Cancel to change it). */}
         {showSelect && (
-          <div className="flex flex-col gap-1.5">
-            <div className="flex flex-wrap items-center gap-2">
+          <VerticalStack gap="gap-1.5">
+            <HorizontalStack wrap align="items-center" gap="gap-2">
               <CompactLifetime choice={choice} onChange={onChoice} disabled />
-            </div>
+            </HorizontalStack>
             <CustomLifetimeFields choice={choice} onChange={onChoice} disabled />
-          </div>
+          </VerticalStack>
         )}
         <InlineAllow row={row} machine={machine} choice={choice} autoSign={auto} api={api} onEvent={onEvent} onClose={() => setPhase('idle')} onDone={onDone} />
-      </div>
+      </VerticalStack>
     );
   }
 
   return (
-    <div className="flex flex-col gap-1">
+    <VerticalStack gap="gap-1">
       {/* The buttons say "Allow" and "Deny": the group tells which request they answer (the design-system button has no aria-label). */}
-      <div role="group" aria-label={`Answer ${row.command}`} className="flex flex-wrap items-center gap-2">
+      <LabelledStack direction="row" wrap align="center" gap="2" role="group" label={`Answer ${row.command}`}>
         {showSelect && <CompactLifetime choice={choice} onChange={onChoice} disabled={phase === 'confirm'} />}
         {canAllow ? (
           phase === 'confirm' ? (
@@ -94,23 +96,25 @@ export function HeldAnswer({ row, machine, canAllow, inline, saferMode = false, 
           ) : (
             <Tooltip content={saferMode && flags.length > 0 ? `Flagged: ${flags.join('; ')}. With the admin key unlocked, Allow asks for a second click before it signs.` : undefined}>
               {/* A span: the button does not take the aria-describedby of the tooltip. */}
-              <span>
+              <TextRun>
                 <ButtonAction label="Allow" variant="primary" size="sm" onClick={go} />
-              </span>
+              </TextRun>
             </Tooltip>
           )
         ) : (
-          <span className="break-all"><Text mono size="xs" text={row.nextCommand} /></span>
+          <TextRun wrap="all">
+            <Text mono size="xs" text={row.nextCommand} />
+          </TextRun>
         )}
         {phase !== 'confirm' && <ButtonAction label="Deny" variant="danger-outline" size="sm" onClick={onDeny} />}
-      </div>
+      </LabelledStack>
       {showSelect && <CustomLifetimeFields choice={choice} onChange={onChoice} disabled={phase === 'confirm'} problem={problem} />}
       {phase === 'confirm' && (
-        <div data-testid="flagged-line" className="text-xs text-muted">
-          Flagged: {flags.join('; ')}. A flagged lifetime needs a second click: Confirm allow signs it, Cancel signs nothing.
-        </div>
+        <LabelledStack direction="block" testId="flagged-line">
+          <Text size="xs" tone="muted" text={`Flagged: ${flags.join('; ')}. A flagged lifetime needs a second click: Confirm allow signs it, Cancel signs nothing.`} />
+        </LabelledStack>
       )}
       {problem !== null && !showSelect && <Notice variant="danger" label={problem} />}
-    </div>
+    </VerticalStack>
   );
 }

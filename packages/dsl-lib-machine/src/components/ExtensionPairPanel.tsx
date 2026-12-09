@@ -3,6 +3,7 @@ import { ButtonAction, Collapsible, Notice, Spinner, Text, VerticalStack } from 
 import { pairSteps } from '../lib/signer/guide.js';
 import { pairExtension } from '../lib/signer/pairing.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 // The extension answers but is not paired with THIS page address: nothing can be signed until the human pairs it in the extension window. The page only proposes
 // the admin key (id and public key it pinned); the key id typed, the key file and the passphrase are all in the extension window, never here.
@@ -42,24 +43,24 @@ export function ExtensionPairPanel({ identity, origin = window.location.origin }
     );
   };
   return (
-    <div data-testid="signer-unpaired">
+    <LabelledStack direction="block" testId="signer-unpaired">
       <VerticalStack gap="gap-2">
         <Notice variant="warning" label={`The Machine signer extension is installed but not paired with this page (${origin}). Nothing can be signed until you pair it.`} />
         <Collapsible title="How pairing works">
           <VerticalStack gap="gap-1">
             {pairSteps(origin).map((step) => (
-              <p key={step}>
+              <LabelledStack as="p" direction="block" key={step}>
                 <Text size="sm" text={step} />
-              </p>
+              </LabelledStack>
             ))}
           </VerticalStack>
         </Collapsible>
         {identity === undefined && <Notice variant="warning" label="This dialog does not know the admin key of this machine, so it cannot propose it to the extension: reload the page and try again." />}
         {error !== null && <Notice variant="danger" label={error} />}
-        <div>
+        <LabelledStack direction="block">
           {busy ? <Spinner size="sm" label="Waiting for the extension window..." /> : <ButtonAction label="Pair the extension" variant="primary" size="sm" disabled={identity === undefined} onClick={pair} />}
-        </div>
+        </LabelledStack>
       </VerticalStack>
-    </div>
+    </LabelledStack>
   );
 }

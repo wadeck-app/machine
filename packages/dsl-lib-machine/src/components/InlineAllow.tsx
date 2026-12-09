@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ButtonAction, Notice } from '@wadeck-app/dsl-ui';
+import { ButtonAction, HorizontalStack, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { allowRenewalOf, failedAllow, loadContext, prepareAllow, readAdminKeyHint, signAndSubmitAllow, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
@@ -11,6 +11,7 @@ import { AuditNoteLine } from './AuditNoteLine.js';
 import { InlineAllowForm } from './InlineAllowForm.js';
 import { MachineName } from './MachineName.js';
 import { MachineText } from './MachineText.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 type Phase =
   | { kind: 'loading' }
@@ -140,13 +141,13 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
   }
   if (phase.kind === 'info' || phase.kind === 'failed') {
     return (
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
+      <VerticalStack gap="gap-1">
+        <HorizontalStack gap="gap-2" align="items-center" wrap>
           {phase.kind === 'failed' ? <Notice variant="danger" label={phase.message} /> : <MachineText text={phase.message} names={[machine.name]} />}
           <ButtonAction label="Close" variant="secondary" size="sm" onClick={onClose} />
-        </div>
+        </HorizontalStack>
         {phase.kind === 'failed' && <AuditNoteLine note={phase.auditNote} />}
-      </div>
+      </VerticalStack>
     );
   }
   const { context, hint } = phase;

@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Check, ListChecks, X } from 'lucide-react';
+import { DomSlot, SlotPortal, useSlotElements } from './forks/DomSlot.js';
+import { Glyph } from './forks/Glyph.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { TextRun } from './forks/TextRun.js';
 import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Notice, SearchBar, Text, Tooltip, VerticalStack, useDataTableSelection, type TableColumn } from '@wadeck-app/dsl-ui';
 import { askedCell, filterEntries, STATE_LABEL, typeBadge, typeText, type RequestEntry, type StateFilter } from '../lib/requestsTable.js';
 import { hiddenKey, hiddenTotal, isHiddenRequest } from '../lib/hiddenRequests.js';
@@ -100,21 +102,6 @@ type TableRow = RequestEntry & {
 // Short on purpose (a narrow column): whole minutes while there are many, seconds only in the last minute.
 const leftText = (seconds: number): string => (seconds <= 0 ? 'expired' : seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min left` : seconds >= 60 ? `${Math.floor(seconds / 60)} min left` : `${seconds} s left`);
 
-/** The part of the page of a set that lives in the row's expansion: the card of the set is mounted ONCE by the table (a portal), so folding the row never loses its ticks or its progress. */
-function SetSlot({ el }: { el: HTMLElement }) {
-  const host = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const h = host.current;
-    if (h === null) return undefined;
-    h.appendChild(el);
-    return () => {
-      if (el.parentElement === h) h.removeChild(el);
-    };
-  }, [el]);
-  return <div ref={host} />;
-}
-
-/** Hands the "clear the selection" function of the DataTable to the table: the selection goes once a batch was signed. */
 function SelectionHandle({ onReady }: { onReady: (clear: () => void) => void }) {
   const selection = useDataTableSelection();
   const clear = selection?.clearSelection;
@@ -149,15 +136,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
   const [setsActive, setSetsActive] = useState<Readonly<Record<string, AllowSetItem>>>({});
   const panelBase = useId();
   const clearSelection = useRef<(() => void) | null>(null);
-  const slots = useRef(new Map<string, HTMLDivElement>());
-  const slotOf = (id: string): HTMLDivElement => {
-    let el = slots.current.get(id);
-    if (el === undefined) {
-      el = document.createElement('div');
-      slots.current.set(id, el);
-    }
-    return el;
-  };
+  const slotOf = useSlotElements();
 
   // The seconds left of every row are those of the moment the rows arrived: a new list (a refresh) starts the count again.
   const fetchedAt = useMemo(() => Date.now(), [held]);
@@ -457,7 +436,9 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
           {src.answered ? null : (
             <>
               <HeldStatusRow compact row={h} choiceFlags={[]} open={detailsOpen.has(h.id)} panelId={`${panelBase}-${h.id}`} onToggle={() => toggleDetails(h.id)} />
-              <div id={`${panelBase}-${h.id}`}>{detailsOpen.has(h.id) && <HeldDetails row={h} machine={src.target} words="for the lifetime you choose when you allow it" />}</div>
+              <LabelledStack direction="block" id={`${panelBase}-${h.id}`}>
+                {detailsOpen.has(h.id) && <HeldDetails row={h} machine={src.target} words="for the lifetime you choose when you allow it" />}
+              </LabelledStack>
               {!r.canAllow && <Text mono size="xs" tone="muted" text={h.nextCommand} />}
             </>
           )}
@@ -470,7 +451,9 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         {p.inputDecl !== undefined && <StdinBadge decl={p.inputDecl} compact />}
         {p.renewal !== undefined && <Badge label="Renewal" variant="warning" tone="subtle" />}
         {p.commandTruncated === true && <Text tone="muted" size="xs" text="Truncated: only the first part of the command was reported." />}
-        {p.note !== undefined && <span data-testid="notice-note"><Badge label={p.noteShort ?? 'Reported'} variant="default" tone="subtle" title={p.note} /></span>}
+        {p.note !== undefined && <TextRun testId="notice-note">
+            <Badge label={p.noteShort ?? 'Reported'} variant="default" tone="subtle" title={p.note} />
+          </TextRun>}
         {!r.canAllow && <Text mono size="xs" tone="muted" text={p.nextCommand} />}
       </CommandCell>
     );
@@ -495,10 +478,10 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         const left = r.src.kind === 'held' || r.src.kind === 'set' ? r.src.left : undefined;
         const variant = r.state === 'refused' ? 'default' : r.state === 'answered' ? 'info' : r.expired ? 'danger' : left !== undefined && left <= URGENT_SECONDS ? 'danger' : 'warning';
         return (
-          <div className="flex flex-col items-start gap-0.5">
+          <LabelledStack align="start" gap="0.5">
             <Badge label={r.expired ? 'Expired' : STATE_LABEL[r.state]} variant={variant} tone="subtle" />
             {r.state === 'waiting' && left !== undefined && !r.expired && <Text size="xs" tone="muted" text={leftText(left)} />}
-          </div>
+          </LabelledStack>
         );
       },
     },
@@ -509,16 +492,16 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       render: (r) => {
         const reach = r.src.kind === 'held' && r.src.row.machine !== undefined ? reachability?.[r.src.row.machine.uuid] : undefined;
         return (
-          <div className="flex flex-col items-start gap-0.5">
+          <LabelledStack align="start" gap="0.5">
             {/* Two lines: who asked, then toward whom. The column stays narrow so the command keeps its room at 1024 px. */}
-            <span className="block whitespace-nowrap">
+            <TextRun block wrap="never">
               <MachineName name={r.from} />
-            </span>{' '}
-            <span className="block whitespace-nowrap">
+            </TextRun>{' '}
+            <TextRun block wrap="never">
               <Text text="->" tone="muted" /> <MachineName name={r.to} />
-            </span>
-            {reach !== undefined && <Tooltip content={`Reachability: ${reach.text}`}><span><Badge label={reach.state === 'direct' ? 'direct' : reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'direct' ? 'success' : reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" /></span></Tooltip>}
-          </div>
+            </TextRun>
+            {reach !== undefined && <Tooltip content={`Reachability: ${reach.text}`}><TextRun><Badge label={reach.state === 'direct' ? 'direct' : reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'direct' ? 'success' : reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" /></TextRun></Tooltip>}
+          </LabelledStack>
         );
       },
     },
@@ -530,13 +513,13 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       sortable: true,
       render: (r) => {
         const cell = askedCell(r, now);
-        return <Tooltip content={cell.title}><span>{cell.text}</span></Tooltip>;
+        return <Tooltip content={cell.title}><TextRun text={cell.text} /></Tooltip>;
       },
     },
     ColumnHelpers.actions<TableRow>([
-      { label: 'Allow', icon: <Check size={14} aria-hidden="true" />, variant: 'primary', action: 'allow', condition: 'showAllow', enabledWhen: 'allowable', disabledReason: 'Allow is not offered for this request: it ended, or this machine cannot sign for the machine that holds it' },
-      { label: 'Review', icon: <ListChecks size={14} aria-hidden="true" />, variant: 'primary', action: 'review', condition: 'showReview', enabledWhen: 'reviewable', disabledReason: 'Review is not offered for this set: it ended, or this machine cannot sign for the machine that holds it' },
-      { label: 'Deny', icon: <X size={14} aria-hidden="true" />, variant: 'danger-outline', action: 'deny', condition: 'showDeny', enabledWhen: 'denyable', disabledReason: 'The request ended: nobody waits for an answer' },
+      { label: 'Allow', icon: <Glyph name="check" size="px14" />, variant: 'primary', action: 'allow', condition: 'showAllow', enabledWhen: 'allowable', disabledReason: 'Allow is not offered for this request: it ended, or this machine cannot sign for the machine that holds it' },
+      { label: 'Review', icon: <Glyph name="list-checks" size="px14" />, variant: 'primary', action: 'review', condition: 'showReview', enabledWhen: 'reviewable', disabledReason: 'Review is not offered for this set: it ended, or this machine cannot sign for the machine that holds it' },
+      { label: 'Deny', icon: <Glyph name="x" size="px14" />, variant: 'danger-outline', action: 'deny', condition: 'showDeny', enabledWhen: 'denyable', disabledReason: 'The request ended: nobody waits for an answer' },
     ]),
   ];
 
@@ -552,7 +535,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
   const clearedFromBatch = () => clearSelection.current?.();
 
   return (
-    <div className="flex flex-col gap-3">
+    <VerticalStack gap="gap-3">
       {result !== null && <Notice variant={result.tone} label={result.text} />}
       {dismissError !== null && <Notice variant="danger" label={dismissError} />}
       {hiddenStore.problem !== undefined && <Notice variant="warning" label={`Hidden requests: ${hiddenStore.problem}`} />}
@@ -576,16 +559,16 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         collapseLabel="Hide the entries of the set"
         renderNode={(_node, ctx) => {
           const row = ctx['row'] as TableRow;
-          return row.src.kind === 'set' ? <SetSlot el={slotOf(row.src.item.set.id)} /> : null;
+          return row.src.kind === 'set' ? <DomSlot el={slotOf(row.src.item.set.id)} /> : null;
         }}
         filtersTop={
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
+          <LabelledStack direction="row" wrap align="center" gapX="4" gapY="2" inset>
             {machineFilter}
             <FilterChips bind="state" mode="single" options={STATE_OPTIONS} value={[stateFilter]} onChange={(v) => setStateFilter((v[0] ?? 'all') as StateFilter)} />
             <SearchBar size="sm" value={query} onChange={setQuery} debounceMs={0} placeholder="Search commands" ariaLabel="Search commands" />
             {hiddenCount > 0 && <ButtonAction label={`Show hidden (${hiddenCount})`} variant="ghost" size="sm" onClick={hiddenStore.restore} />}
             <SelectionHandle onReady={(clear) => (clearSelection.current = clear)} />
-          </div>
+          </LabelledStack>
         }
       />
 
@@ -606,7 +589,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       )}
 
       {answeredCards.length > 0 && (
-        <ul aria-label="Answered just now" className="flex flex-col gap-2">
+        <LabelledStack as="ul" gap="2" label="Answered just now">
           {answeredCards.map((r) => {
             const record = progress.entries[r.id]?.record;
             if (record === undefined) return null;
@@ -634,16 +617,16 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
               />
             );
           })}
-        </ul>
+        </LabelledStack>
       )}
 
-      {/* The card of every set, mounted here once and shown in the expansion of its row (SetSlot): a folded row keeps its ticks and its progress. */}
+      {/* The card of every set, mounted here once and shown in the expansion of its row (DomSlot): a folded row keeps its ticks and its progress. */}
       {api.current !== null &&
         rows.flatMap((r) =>
           r.src.kind === 'set'
             ? [
-                createPortal(
-                  <ul className="flex flex-col gap-2">
+                <SlotPortal el={slotOf(r.src.item.set.id)} id={r.src.item.set.id} key={r.src.item.set.id}>
+                  <LabelledStack as="ul" gap="2">
                     <AllowSetCard
                       set={r.src.item.set}
                       machineRef={r.src.item.machineRef}
@@ -666,10 +649,8 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
                         void onRefresh?.('requests');
                       }}
                     />
-                  </ul>,
-                  slotOf(r.src.item.set.id),
-                  r.src.item.set.id,
-                ),
+                  </LabelledStack>
+                </SlotPortal>,
               ]
             : [],
         )}
@@ -730,6 +711,6 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
           onClose={() => setBatch(null)}
         />
       )}
-    </div>
+    </VerticalStack>
   );
 }

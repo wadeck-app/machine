@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { adminKeyHint, signRegistration, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
-import { ButtonAction, type FieldSecretHandle, Notice } from '@wadeck-app/dsl-ui';
+import { ButtonAction, type FieldSecretHandle, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { PassphraseRow } from './PassphraseRow.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 import { useAdminKey } from './useAdminKey.js';
 import { useSignerRoute } from './useSignerRoute.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { HiddenUsername } from './forks/HiddenUsername.js';
 
 // Where the secrets live (decision D25): the passphrase only in the input element, read at submit and cleared at once; the
 // unlocked key only in the module-level holder (adminKeyHolder, decision 92), as a NON-EXTRACTABLE CryptoKey, shared with the Allow flows. Neither goes
@@ -132,33 +134,33 @@ export function PassphraseSigner({ keyFileUrl, registration, unlockSeconds, onSi
     return <Notice variant="warning" label="Signing only with the extension is on, but this component unlocks the key with a passphrase typed in the page, which that setting forbids, and it cannot sign with the extension yet (not built). Nothing can be signed here: use the command line (machine admin ...), or turn off signing only with the extension." />;
   }
   return (
-    <div className="flex flex-col gap-3">
+    <VerticalStack gap="gap-3">
       {unlocked ? (
-        <div className="flex flex-col gap-2">
+        <VerticalStack gap="gap-2">
           <UnlockedKeyBar />
-          <div>
+          <LabelledStack direction="block">
             <ButtonAction label="Sign" variant="primary" onClick={sign} />
-          </div>
-        </div>
+          </LabelledStack>
+        </VerticalStack>
       ) : (
-        <form
-          className="flex flex-col gap-2"
+        <LabelledStack
+          as="form"
+          gap="2"
           onSubmit={e => {
             e.preventDefault();
             void unlock();
           }}
         >
           {/* The browser saves a password under site + username: a fixed username makes this a login of its own, apart from the app-core PIN. */}
-          {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
-          <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
+          <HiddenUsername />
           {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read at submit and cleared at once. */}
           <PassphraseRow passphrase={passphraseInput} hint={hint} busy={busy} />
-          <div>
+          <LabelledStack direction="block">
             <ButtonAction type="submit" label={busy ? 'Unlocking...' : 'Unlock'} variant="primary" disabled={busy} />
-          </div>
-        </form>
+          </LabelledStack>
+        </LabelledStack>
       )}
       {error !== null && <Notice variant="danger" label={error} />}
-    </div>
+    </VerticalStack>
   );
 }

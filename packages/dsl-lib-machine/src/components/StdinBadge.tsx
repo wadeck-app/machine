@@ -2,6 +2,7 @@ import React from 'react';
 import { Badge, InfoTip } from '@wadeck-app/dsl-ui';
 import type { InputDeclaration } from '@wadeck-app/machine-core';
 import { stdinNotice } from '../lib/stdinNotice.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 export interface StdinBadgeProps {
   decl: InputDeclaration;
@@ -17,9 +18,9 @@ export interface StdinBadgeProps {
 export function StdinBadge({ decl, compact = false }: StdinBadgeProps) {
   const notice = stdinNotice(decl);
   return (
-    <span data-testid="stdin-badge" data-broad={String(notice.broad)} className="inline-flex shrink-0 items-center gap-0.5">
+    <LabelledStack as="span" direction="row" inline noShrink align="center" gap="0.5" testId="stdin-badge" data={{ 'data-broad': String(notice.broad) }}>
       <Badge label={compact ? notice.compactLabel : notice.label} variant={notice.broad ? 'danger' : 'warning'} tone="subtle" />
       <InfoTip label="About: stdin" text={notice.tip} />
-    </span>
+    </LabelledStack>
   );
 }

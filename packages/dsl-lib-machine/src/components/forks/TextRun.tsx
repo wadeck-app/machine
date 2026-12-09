@@ -1,0 +1,63 @@
+import React from 'react';
+
+/**
+ * @fork
+ * @upstream TextRun
+ * @lacks an inline run of text with a base size, a weight and a break rule (words, anywhere, never); Text has sizes inherit, xs and sm only, no weight, and truncates or does not break
+ * @considered Text, Badge, Tag
+ */
+
+// An inline run of text with the size, weight, tone and break rule that Text does not have. Its content is a text or nodes
+// (a Text inside): it is never interpreted as markup. The classes are chosen by typed props, never passed in.
+
+export interface TextRunProps {
+  text?: string;
+  size?: 'xs' | 'sm' | 'base';
+  weight?: 'medium' | 'semibold';
+  tone?: 'default' | 'muted';
+  /** `words` breaks a long word at the edge, `all` breaks anywhere (a path or a hash), `never` keeps one line, `truncate` cuts it with an ellipsis. */
+  wrap?: 'words' | 'all' | 'never' | 'truncate';
+  /** Can shrink under its content (min-w-0). */
+  shrinkable?: boolean;
+  /** Does not shrink in a row (shrink-0): a count next to a truncated text. */
+  noShrink?: boolean;
+  /** Takes the keyboard focus (tab index 0): the element a tooltip describes when it holds only text. */
+  focusable?: boolean;
+  /** A small space before it (a badge after a command). */
+  marginStart?: boolean;
+  /** Takes a line of its own (display block). */
+  block?: boolean;
+  testId?: string;
+  /** Given by a Tooltip to its child: the element the tooltip describes. */
+  'aria-describedby'?: string;
+  children?: React.ReactNode;
+}
+
+// Full class names: Tailwind reads the source text.
+// @formatter:off
+const SIZE: Record<NonNullable<TextRunProps['size']>, string> = { xs: 'text-xs', sm: 'text-sm', base: 'text-base' };
+const WEIGHT: Record<NonNullable<TextRunProps['weight']>, string> = { medium: 'font-medium', semibold: 'font-semibold' };
+const WRAP: Record<NonNullable<TextRunProps['wrap']>, string> = { words: 'break-words', all: 'break-all', never: 'whitespace-nowrap', truncate: 'min-w-0 truncate' };
+// @formatter:on
+
+export function TextRun({ text, size, weight, tone, wrap, block = false, marginStart = false, shrinkable = false, noShrink = false, focusable = false, testId, children, ...aria }: TextRunProps) {
+  const classes = [
+    block ? 'block' : '',
+    marginStart ? 'ml-2' : '',
+    shrinkable ? 'min-w-0' : '',
+    noShrink ? 'shrink-0' : '',
+    wrap !== undefined ? WRAP[wrap] : '',
+    size !== undefined ? SIZE[size] : '',
+    weight !== undefined ? WEIGHT[weight] : '',
+    // A muted run says so; a run with a size or a weight and no tone reads as content, as the title it is.
+    tone === 'muted' ? 'text-muted' : size !== undefined || weight !== undefined ? 'text-content' : '',
+  ]
+    .filter((c) => c !== '')
+    .join(' ');
+  return (
+    <span {...(focusable ? { tabIndex: 0 } : {})} {...(aria['aria-describedby'] !== undefined ? { 'aria-describedby': aria['aria-describedby'] } : {})} {...(testId !== undefined ? { 'data-testid': testId } : {})} {...(classes !== '' ? { className: classes } : {})}>
+      {text}
+      {children}
+    </span>
+  );
+}

@@ -1,7 +1,9 @@
 import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS, choiceOfBatchOption, type LifetimeChoice } from '../lib/lifetimeChoice.js';
-import { Badge, DataTable, IconButton, type SortDir, type TableColumn, Notice, Text, Tooltip } from '@wadeck-app/dsl-ui';
+import { Badge, DataTable, HorizontalStack, IconButton, type SortDir, type TableColumn, Notice, Text, Tooltip } from '@wadeck-app/dsl-ui';
+import { Glyph } from './forks/Glyph.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 import { PatternText } from './forks/PatternText.js';
-import { Pencil, Trash2 } from 'lucide-react';
+import { TextRun } from './forks/TextRun.js';
 import { useMemo, useRef, useState } from 'react';
 import type { AllowApi } from '../lib/allowFlow.js';
 import type { EditAction, EditOutcome } from '../lib/allowedEdit.js';
@@ -22,8 +24,14 @@ const COLUMNS: Array<TableColumn<AllowedEntryData>> = [
     sortable: true,
     render: (r) => (
       <>
-        <span className="break-all"><PatternText size="sm" text={r.text} /></span>
-        {r.typed ? <span className="ml-2"><Badge label="typed" variant="default" tone="subtle" title="A typed entry: each placeholder in it accepts only a value of its declared type" /></span> : null}
+        <TextRun wrap="all">
+          <PatternText size="sm" text={r.text} />
+        </TextRun>
+        {r.typed ? (
+          <TextRun marginStart>
+            <Badge label="typed" variant="default" tone="subtle" title="A typed entry: each placeholder in it accepts only a value of its declared type" />
+          </TextRun>
+        ) : null}
       </>
     ),
   },
@@ -32,7 +40,7 @@ const COLUMNS: Array<TableColumn<AllowedEntryData>> = [
     key: 'lifetimeText',
     label: 'Lifetime',
     nowrap: true,
-    render: (r) => <span className={r.limited ? '' : 'text-muted'}>{r.lifetimeText}</span>,
+    render: (r) => <Text tone={r.limited ? 'default' : 'muted'} text={r.lifetimeText} />,
     // The same text is in the details of the row: the tooltip is only a shortcut.
     cellTitle: (r) => (r.limitNote === '' ? undefined : r.limitNote),
   },
@@ -42,7 +50,7 @@ const COLUMNS: Array<TableColumn<AllowedEntryData>> = [
     label: 'Last used',
     sortable: true,
     nowrap: true,
-    render: (r) => <span className={r.lastUsedAt === null ? 'text-muted' : ''}>{r.lastUsedText}</span>,
+    render: (r) => <Text tone={r.lastUsedAt === null ? 'muted' : 'default'} text={r.lastUsedText} />,
     cellTitle: (r, ctx) => (r.lastUsedAt === null ? r.lastUsedNote : (ctx?.dates.exact(r.lastUsedAt * 1000) ?? new Date(r.lastUsedAt * 1000).toISOString())),
   },
 ];
@@ -55,10 +63,10 @@ function actionsColumn(begin: (action: EditAction['kind'], rows: AllowedEntryDat
     label: '',
     nowrap: true,
     render: (r) => (
-      <span className="flex items-center gap-1">
-        <IconButton icon={<Pencil className="h-3 w-3" aria-hidden="true" />} aria-label={`Change lifetime of ${r.text}`} size="icon-xs" onClick={() => begin('lifetime', [r])} />
-        <IconButton icon={<Trash2 className="h-3 w-3" aria-hidden="true" />} aria-label={`Delete ${r.text}`} size="icon-xs" variant="danger-outline" onClick={() => begin('delete', [r])} />
-      </span>
+      <HorizontalStack gap="gap-1" align="items-center">
+        <IconButton icon={<Glyph name="pencil" size="xs" />} aria-label={`Change lifetime of ${r.text}`} size="icon-xs" onClick={() => begin('lifetime', [r])} />
+        <IconButton icon={<Glyph name="trash" size="xs" />} aria-label={`Delete ${r.text}`} size="icon-xs" variant="danger-outline" onClick={() => begin('delete', [r])} />
+      </HorizontalStack>
     ),
   };
 }
@@ -97,35 +105,43 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
   const canEdit = machine.canEdit && machine.version !== null;
   const columns = useMemo(() => (canEdit ? [...COLUMNS, actionsColumn((a, r) => beginRef.current(a, r))] : COLUMNS), [canEdit]);
   return (
-    <section className="flex flex-col gap-2" aria-label={`Allowed on ${machine.name}`}>
-      <p className="flex flex-wrap items-baseline gap-x-3 text-sm text-muted">
-        <span>{machine.sourceText}</span>
-        {machine.version !== null ? <span>{`version ${machine.version}`}</span> : null}
-        {machine.signedText !== '' ? <Tooltip content={machine.signedIso}><span>{machine.signedText}</span></Tooltip> : null}
-      </p>
+    <LabelledStack as="section" gap="2" label={`Allowed on ${machine.name}`}>
+      <LabelledStack direction="row" wrap align="baseline" gapX="3">
+        <Text size="sm" tone="muted" text={machine.sourceText} />
+        {machine.version !== null ? <Text size="sm" tone="muted" text={`version ${machine.version}`} /> : null}
+        {machine.signedText !== '' ? (
+          <Tooltip content={machine.signedIso}>
+            <TextRun size="sm" tone="muted" text={machine.signedText} />
+          </Tooltip>
+        ) : null}
+      </LabelledStack>
       {machine.problem !== '' ? <Notice variant="danger" label={machine.problem} /> : null}
       {machine.emptyText !== '' ? (
-        <p>
+        <LabelledStack direction="block">
           <Text tone="muted" size="sm" text={`${machine.emptyText} Allow a first command with `} />
-          <span className="break-all"><Text mono size="sm" text={machine.fillCommand} /></span>
-        </p>
+          <TextRun wrap="all">
+            <Text mono size="sm" text={machine.fillCommand} />
+          </TextRun>
+        </LabelledStack>
       ) : null}
       {machine.version !== null && total === 0 ? <Notice variant="default" label={`Nothing is allowed for ${machine.name}: this policy has no entry, so every command is refused.`} /> : null}
       {total > 0 ? (
         <>
-          <p className="text-sm text-muted">
+          <TextRun block size="sm" tone="muted">
             {canEdit ? (
               'Delete or change the lifetime of a row with its buttons, or select several rows. Add from a terminal: '
             ) : (
               <>
                 {/* One line that says why nothing can be changed here, and where to do it. */}
-                <span>{machine.editNote}</span>
+                <Text size="sm" tone="muted" text={machine.editNote} />
                 {' Add from a terminal: '}
               </>
             )}
-            <span className="break-all"><Text mono size="sm" text={machine.fillCommand} /></span>
+            <TextRun wrap="all">
+              <Text mono size="sm" text={machine.fillCommand} />
+            </TextRun>
             {canEdit ? '.' : '. Open a row for the command that withdraws it.'}
-          </p>
+          </TextRun>
           <DataTable<AllowedEntryData>
             id={`allowed-${machine.uuid}`}
             rows={rows}
@@ -174,6 +190,6 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
           }}
         />
       ) : null}
-    </section>
+    </LabelledStack>
   );
 }

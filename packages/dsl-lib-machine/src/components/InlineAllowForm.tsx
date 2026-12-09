@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ButtonAction, Collapsible, type FieldSecretHandle, Notice, Text } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Collapsible, type FieldSecretHandle, HorizontalStack, Notice, Text } from '@wadeck-app/dsl-ui';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeResolution } from '../lib/lifetimeChoice.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
@@ -11,6 +11,8 @@ import { signerRoute } from '../lib/signer/signerRoute.js';
 import type { IdentitySource } from './ExtensionPairPanel.js';
 import { ExtensionSignRow } from './ExtensionSignRow.js';
 import { useSignerRoute } from './useSignerRoute.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { HiddenUsername } from './forks/HiddenUsername.js';
 
 // The form of an Allow made in place (no modal): the lifetime, the key hint, the admin passphrase, one consequence sentence, Sign and allow / Cancel. It is NOT a
 // registry component (a view can never wire it): the passphrase it reads can only go to the code that renders it.
@@ -106,9 +108,11 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
 
   const shown = localError ?? error;
   return (
-    <form
-      aria-label={label}
-      className="flex flex-col gap-2 border-t border-border pt-2"
+    <LabelledStack
+      as="form"
+      label={label}
+      gap="2"
+      ruleAbove
       onSubmit={submit}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !busy) {
@@ -119,31 +123,30 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
     >
       {fixedChoice === undefined && <LifetimePicker choice={choice} onChange={setChoice} busy={busy} label="How long?" quiet />}
       {fixedChoice === undefined && consequence !== undefined && (
-        <p data-testid="consequence">
+        <LabelledStack as="p" direction="block" testId="consequence">
           <Text size="sm" text={consequence(words)} />
-        </p>
+        </LabelledStack>
       )}
       {viaExtension && <ExtensionSignRow supported identity={extensionIdentity} />}
       {!viaExtension && !unlocked && (
         <>
           {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
-          {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
-          <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
+          <HiddenUsername />
           {/* With the lifetime select on screen, the unlock time is a setting, not a question: it sits in Details. */}
           <PassphraseRow passphrase={passphrase} hint={hint} busy={busy} showKeep={fixedChoice !== undefined} />
           {fixedChoice === undefined && (
             <Collapsible title="Details">
-              <div className="w-40"><KeepUnlockedSelect busy={busy} /></div>
+              <LabelledStack direction="block" width="40"><KeepUnlockedSelect busy={busy} /></LabelledStack>
             </Collapsible>
           )}
         </>
       )}
       {shown !== null && <Notice variant="danger" label={shown} />}
       {shown !== null && localError === null && <AuditNoteLine note={errorNote} />}
-      <div className="flex justify-end gap-2">
+      <HorizontalStack gap="gap-2" align="items-stretch" justify="justify-end">
         <ButtonAction label={cancelLabel} variant="secondary" size="sm" onClick={onCancel} disabled={busy} />
         <ButtonAction type="submit" label={busy ? 'Signing...' : viaExtension ? 'Sign with extension' : 'Sign and allow'} variant="primary" size="sm" disabled={busy || (viaExtension && !extensionReady)} />
-      </div>
-    </form>
+      </HorizontalStack>
+    </LabelledStack>
   );
 }

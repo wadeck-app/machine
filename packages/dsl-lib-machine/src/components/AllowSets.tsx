@@ -1,8 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Notice } from '@wadeck-app/dsl-ui';
+import { Notice, VerticalStack } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { AllowSetCard } from './AllowSetCard.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { BlockTitle } from './forks/BlockTitle.js';
 
 // The sets of commands that callers asked for in ONE request (allow-set-request.md, slice 3): one card per open set, on this machine and, from the admin machine, on the others. The
 // section is absent when nothing waits. A set that left the list of the page while its card shows a progress stays until the owner dismisses it, like a held request.
@@ -48,14 +50,14 @@ export function AllowSets({ items, errors = NO_ERRORS, saferMode = false, onRefr
   if (shown.length === 0 && errors.length === 0 && line === null) return null;
 
   return (
-    <div className="flex flex-col gap-2">
-      {shown.length > 0 && <h3 className="text-base font-semibold text-content">Sets of commands: a caller asked for several at once</h3>}
+    <VerticalStack gap="gap-2">
+      {shown.length > 0 && <BlockTitle title="Sets of commands: a caller asked for several at once" />}
       {line !== null && <Notice variant="success" label={line} />}
       {errors.map((e) => (
         <Notice key={e} variant="warning" label={e} />
       ))}
       {shown.length > 0 && api.current !== null && (
-        <ul className="flex flex-col gap-2">
+        <LabelledStack as="ul" gap="2">
           {shown.map((item) => (
             <AllowSetCard
               key={item.set.id}
@@ -79,8 +81,8 @@ export function AllowSets({ items, errors = NO_ERRORS, saferMode = false, onRefr
               }}
             />
           ))}
-        </ul>
+        </LabelledStack>
       )}
-    </div>
+    </VerticalStack>
   );
 }

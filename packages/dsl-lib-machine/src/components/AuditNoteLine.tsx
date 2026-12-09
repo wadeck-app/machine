@@ -1,6 +1,7 @@
 import React from 'react';
 import { Notice, Text } from '@wadeck-app/dsl-ui';
 import type { AuditNote } from '../lib/adminFailure.js';
+import { LabelledStack } from './forks/LabelledStack.js';
 
 /**
  * Under the error of a failed admin action (decision 125): whether the failure was recorded in the audit log of this machine. A recorded failure is ONE short muted line (not a
@@ -12,14 +13,14 @@ export function AuditNoteLine({ note }: { note: AuditNote | null | undefined }) 
   }
   if (note.recorded) {
     return (
-      <p data-testid="audit-note">
+      <LabelledStack as="p" direction="block" testId="audit-note">
         <Text tone="muted" size="sm" text={note.text} />
-      </p>
+      </LabelledStack>
     );
   }
   return (
-    <div data-testid="audit-note">
+    <LabelledStack direction="block" testId="audit-note">
       <Notice variant="warning" label={note.text} />
-    </div>
+    </LabelledStack>
   );
 }

@@ -1,6 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
 import { ButtonAction, Card, Collapsible, HorizontalStack, IconButton, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { summaryOf, type ProgressRecord } from '../lib/allowProgress.js';
 import type { AllowApi } from '../lib/allowFlow.js';
 import { AllowCardHeader } from './AllowCardVariants.js';
@@ -8,6 +7,8 @@ import { AllowProgress } from './AllowProgress.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { AllowProgressDetails } from './AllowProgressDetails.js';
 import { OfflineRetryPanel } from './OfflineRetryPanel.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import { Glyph } from './forks/Glyph.js';
 
 /** After a success, the notes under the header (a delivery warning, the audit note) stay open this long after the end, then collapse. */
 export const COLLAPSE_AFTER_MS = 10_000;
@@ -68,15 +69,15 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
   const actions = (
     <HorizontalStack gap="gap-1" align="items-center">
       {summary.retryable && canRetry && <ButtonAction label="Allow again" variant="secondary" size="sm" onClick={onRetry} />}
-      <IconButton icon={open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={() => setOpen((v) => !v)} />
-      {summary.finished && <IconButton icon={<X size={14} aria-hidden="true" />} aria-label="Dismiss" size="icon-xs" onClick={onDismiss} />}
+      <IconButton icon={<Glyph name={open ? 'chevron-up' : 'chevron-down'} size="px14" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={() => setOpen((v) => !v)} />
+      {summary.finished && <IconButton icon={<Glyph name="x" size="px14" />} aria-label="Dismiss" size="icon-xs" onClick={onDismiss} />}
     </HorizontalStack>
   );
 
   return (
-    <li aria-label={label ?? `Held request ${row.command}`}>
+    <LabelledStack as="li" direction="block" label={label ?? `Held request ${row.command}`}>
       {/* `group`: the duration and the buttons of a succeeded card appear when the pointer or the focus is anywhere in the card. */}
-      <div className="group">
+      <LabelledStack direction="block" group>
         <Card padding="sm">
           <VerticalStack gap="gap-1">
             <AllowCardHeader command={row.command} record={record} summary={summary} now={now} slim={slim} actions={actions} />
@@ -99,19 +100,19 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
             {info !== undefined && <Notice variant="info" label={info} />}
             {info !== undefined && infoMore !== undefined && (
               <Collapsible title={infoMore.title}>
-                <ul className="m-0 list-none p-0">
+                <LabelledStack as="ul" direction="block">
                   {infoMore.lines.map((line, i) => (
-                    <li key={i} className="text-xs text-muted-foreground">
+                    <LabelledStack as="li" direction="block" key={i} textXs>
                       {line}
-                    </li>
+                    </LabelledStack>
                   ))}
-                </ul>
+                </LabelledStack>
               </Collapsible>
             )}
-            <div id={panelId}>{open && <AllowProgressDetails record={record} />}</div>
+            <LabelledStack direction="block" id={panelId}>{open && <AllowProgressDetails record={record} />}</LabelledStack>
           </VerticalStack>
         </Card>
-      </div>
-    </li>
+      </LabelledStack>
+    </LabelledStack>
   );
 }
