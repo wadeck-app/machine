@@ -23,11 +23,16 @@ import { describeAddress } from './peerAddresses.js';
 /** What the approval may weigh, as for the relay (relay-api.md "Decision"). */
 export const APPROVAL_MAX_BYTES = 16 * 1024;
 /** A guest receives at most the candidacy (4 KiB) and is answered with at most an approval and its envelope. */
-const GUEST_SEND_MAX_BYTES = 64 * 1024;
+// (a sealed document is at most 64 KiB, and rides in a small envelope).
+const GUEST_SEND_MAX_BYTES = 128 * 1024;
 /** A guest whose proof verified must send its candidacy within this time. */
 const DEFAULT_CANDIDACY_TIMEOUT_MS = 10_000;
 /** After a final answer the session is left this long to be read, then closed. */
 const LINGER_MS = 5_000;
+/** The approved machine keeps its session this long after the decision: it receives the documents the approver delivers next (`deliver`), until `finish`. */
+const APPROVED_LINGER_MS = 60_000;
+/** Longest wait for the acknowledgement of one document (the machine only keeps it until its human confirmed the security code). */
+const DEFAULT_DELIVER_TIMEOUT_MS = 5_000;
 
 export type IntroductionRefusal = 'no-daemon' | 'no-admin-key' | 'not-enrolled' | 'already-open' | 'bad-minutes';
 export type IntroductionOpenAnswer =
@@ -67,6 +72,10 @@ export type IntroductionDecideAnswer =
   | { ok: true }
   | { ok: false; reason: 'no-window' | 'unknown' | 'not-connected' | 'too-large' | 'already-decided' | 'bad-request'; message: string };
 
+export type IntroductionDeliverAnswer =
+  | { ok: true }
+  | { ok: false; reason: 'unknown' | 'not-approved' | 'not-connected' | 'no-answer' | 'bad-request'; message: string };
+
 export interface IntroductionDeps {
   configDir: string;
   /** Epoch milliseconds. */
@@ -78,6 +87,7 @@ export interface IntroductionDeps {
   addresses: () => { addresses: AddressEntry[]; problem?: string };
   /** Tests only. */
   candidacyTimeoutMs?: number;
+  deliverTimeoutMs?: number;
   random?: (n: number) => Buffer;
 }
 
@@ -87,6 +97,10 @@ export interface IntroductionService {
   status(): IntroductionStatusAnswer;
   candidacies(): IntroductionCandidacy[];
   decide(decision: IntroductionDecision): IntroductionDecideAnswer;
+  /** After an approval: hands one sealed, admin-signed document to the approved machine over its session; resolves when the machine acknowledged it (it installs it once its human confirmed the security code). */
+  deliver(id: string, document: unknown): Promise<IntroductionDeliverAnswer>;
+  /** Nothing more comes for the approved machine: it is told, and its session ends shortly after. */
+  finish(id: string): { ok: true } | { ok: false; reason: 'unknown' | 'not-approved' | 'not-connected'; message: string };
   /** The one callback of `listenForPeers` (hard rule 1, amended). */
   onUnknownPeer(info: { peerPublicKey: string; remoteAddress: string }): GuestAdmission | { refused: string } | undefined;
   /** The daemon stops: the window closes (audited) and the guest sessions end. */
@@ -100,6 +114,8 @@ interface Candidate {
   createdAt: number;
   status: 'pending' | 'approved' | 'rejected';
   session: PeerSession | undefined;
+  /** Documents sent and waiting for their acknowledgement, by document id. */
+  waiting: Map<string, () => void>;
 }
 
 const REASON_TEXT: Record<'closed' | 'address-blocked' | 'slot-taken', string> = {
@@ -132,7 +148,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
     closeAudited = true;
     if (timer !== undefined) clearTimeout(timer);
     write({ event: 'introduction-closed', reason });
-    for (const s of sessions) setTimeout(() => s.close(), reason === 'decided' ? LINGER_MS : 0).unref();
+    for (const s of sessions) setTimeout(() => s.close(), reason !== 'decided' ? 0 : candidate?.status === 'approved' && candidate.session === s ? APPROVED_LINGER_MS : LINGER_MS).unref();
   }
 
   function schedule(minutes: number): void {
@@ -180,6 +196,11 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
             attach(session, address, parsed.frame);
             continue;
           }
+          const ack = message as { type?: unknown; id?: unknown };
+          if (ack.type === 'introduction-document-ack' && typeof ack.id === 'string') {
+            candidate?.waiting.get(ack.id)?.();
+            continue;
+          }
           session.send({ type: 'refused', reason: 'unknown-message', message: 'this machine only understands a candidacy from a machine that is not yet part of the network' });
         }
       } catch {
@@ -196,7 +217,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
   function attach(session: PeerSession, address: string, frame: CandidacyFrame): void {
     const same = candidate !== undefined && candidate.frame.identityPublicKey === frame.identityPublicKey && candidate.frame.random === frame.random && candidate.frame.uuid === frame.uuid;
     if (!same) {
-      candidate = { id: (deps.random ?? randomBytes)(16).toString('base64url'), frame, address, createdAt: seconds(deps.nowMs()), status: 'pending', session };
+      candidate = { id: (deps.random ?? randomBytes)(16).toString('base64url'), frame, address, createdAt: seconds(deps.nowMs()), status: 'pending', session, waiting: new Map() };
       write({ event: 'introduction-accepted', keyId: tryKeyId(frame.identityPublicKey) ?? 'unknown', name: frame.name, hostname: frame.hostname, address });
     } else {
       (candidate as Candidate).session = session;
@@ -306,6 +327,49 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       candidate.status = approve ? 'approved' : 'rejected';
       window.close('decided');
       noticeClosed();
+      return { ok: true };
+    },
+
+    async deliver(id, document) {
+      const target = candidate;
+      if (target === undefined || target.id !== id) return { ok: false, reason: 'unknown', message: `no candidate of this window has the id "${String(id).slice(0, 40)}": nothing was sent` };
+      if (target.status !== 'approved') return { ok: false, reason: 'not-approved', message: `"${target.frame.name}" is not approved yet: documents can only follow an approval` };
+      const session = target.session;
+      if (session === undefined) return { ok: false, reason: 'not-connected', message: `"${target.frame.name}" is no longer connected (its connection ended): the documents were not delivered, send them again later with \`machine admin distribute\`` };
+      const documentId = (document as { body?: { id?: unknown } } | null)?.body?.id;
+      if (typeof documentId !== 'string') return { ok: false, reason: 'bad-request', message: 'a document has a body.id: this one has none, nothing was sent' };
+      const limit = deps.deliverTimeoutMs ?? DEFAULT_DELIVER_TIMEOUT_MS;
+      let timer: NodeJS.Timeout | undefined;
+      const acknowledged = new Promise<boolean>((resolve) => {
+        target.waiting.set(documentId, () => resolve(true));
+        timer = setTimeout(() => resolve(false), limit);
+      });
+      try {
+        session.send({ type: 'introduction-document', document });
+      } catch (e) {
+        clearTimeout(timer);
+        target.waiting.delete(documentId);
+        return { ok: false, reason: 'not-connected', message: `the document could not be sent to "${target.frame.name}" (${(e as Error).message}): send it again later with \`machine admin distribute\`` };
+      }
+      const done = await acknowledged;
+      clearTimeout(timer);
+      target.waiting.delete(documentId);
+      if (!done) return { ok: false, reason: 'no-answer', message: `"${target.frame.name}" did not acknowledge the document within ${Math.round(limit / 1000)} s (an older build, or the connection broke)` };
+      return { ok: true };
+    },
+
+    finish(id) {
+      const target = candidate;
+      if (target === undefined || target.id !== id) return { ok: false, reason: 'unknown', message: `no candidate of this window has the id "${String(id).slice(0, 40)}"` };
+      if (target.status !== 'approved') return { ok: false, reason: 'not-approved', message: `"${target.frame.name}" is not approved` };
+      const session = target.session;
+      if (session === undefined) return { ok: false, reason: 'not-connected', message: `"${target.frame.name}" is no longer connected` };
+      try {
+        session.send({ type: 'introduction-end' });
+      } catch (e) {
+        return { ok: false, reason: 'not-connected', message: `"${target.frame.name}" could not be told that nothing more comes (${(e as Error).message})` };
+      }
+      setTimeout(() => session.close(), LINGER_MS).unref();
       return { ok: true };
     },
 

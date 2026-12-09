@@ -6,7 +6,7 @@ import { adminKeyFileForApproval } from './adminKeyCopy.js';
 import { recordCopySent } from './adminKeyCopyLedger.js';
 import { sealApproval, sealBundle } from './approval.js';
 import { distributeAdminRenewal, distributeMachine, formatDistribution, type DistributionReport, type FormattedDistribution } from './distribute.js';
-import { directDeliveryFor } from './directDelivery.js';
+import { directDeliveryFor, type DirectDelivery } from './directDelivery.js';
 import { clockText, expiryText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
 import { PromptTimeoutError } from './prompt.js';
 import { createSteps, trackedSay } from './steps.js';
@@ -211,6 +211,10 @@ export interface IntroductionSource {
   list(): Promise<{ candidacies: unknown[]; unavailable?: string }>;
   /** Throws an Error whose message names the cause and the fix. */
   decide(id: string, decision: { approval: unknown } | { reject: true }): Promise<void>;
+  /** After the approval: one sealed document for the approved machine over its introduction session; resolves when it acknowledged. Throws an Error whose message names the cause. */
+  deliver(id: string, document: unknown): Promise<void>;
+  /** Nothing more comes for the approved machine (best effort, never throws). */
+  finish(id: string): Promise<void>;
 }
 
 export interface ApproveOptions {
@@ -259,6 +263,25 @@ export type ApproveResult =
       /** What was sent to the other peers (distribution.md). A failure never undoes the approval: `formatted.failed` makes the command exit 1. */
       distribution: { report: DistributionReport | undefined; formatted: FormattedDistribution };
     };
+
+/**
+ * The delivery of an approval: the other machines directly (their address and pair secret are known), the approved machine over its introduction session when it came through the window of this
+ * machine. A document handed over that way is installed by the new machine once its human confirmed the security code, so the report says "handed over".
+ */
+function directFor(configDir: string, now: () => number, via: { intro: IntroductionSource; id: string; uuid: string } | undefined): DirectDelivery {
+  const base = directDeliveryFor(configDir, { now });
+  if (via === undefined) return base;
+  return async (to, document) => {
+    if (to.uuid !== via.uuid) return base(to, document);
+    const started = performance.now();
+    try {
+      await via.intro.deliver(via.id, document);
+      return { ok: true, outcome: 'installed', handedOver: true, ms: Math.round(performance.now() - started) };
+    } catch (e) {
+      return { ok: false, code: 'unreachable', cause: (e as Error).message, ms: Math.round(performance.now() - started) };
+    }
+  };
+}
 
 function pick(views: CandidacyView[], id: string): CandidacyView {
   const exact = views.filter((v) => v.id === id);
@@ -511,6 +534,8 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   // Only after the decision went through: the other peers are told about the new machine (and it about them). A failure is reported
   // loudly with the retry command and never undoes the approval.
   const retry = `machine admin distribute ${uuid}`;
+  // The approved machine is reached over the introduction session it is still connected with (it has no address here and its key is not pinned yet); the others directly.
+  const direct = directFor(configDir, o.now, view.source === 'introduction' ? { intro: intro as IntroductionSource, id: view.id, uuid } : undefined);
   let report: DistributionReport | undefined;
   let formatted: FormattedDistribution;
   if (selfApproval) {
@@ -523,7 +548,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
       stepsOf?.begin('distribute');
       try {
         const unlocked = await unlockAdminKey(configDir, prompt);
-        report = await distributeAdminRenewal(configDir, self.registration, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+        report = await distributeAdminRenewal(configDir, self.registration, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct });
         formatted = formatDistribution(report, 'the approval', retryRenewal);
       } catch (e) {
         formatted = {
@@ -544,7 +569,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
     stepsOf?.begin('distribute');
     try {
       const unlocked = await unlockAdminKey(configDir, prompt);
-      report = await distributeMachine(configDir, uuid, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+      report = await distributeMachine(configDir, uuid, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct });
       formatted = formatDistribution(report, 'the approval', retry);
     } catch (e) {
       formatted = {
@@ -554,6 +579,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
       };
     }
   }
+  if (view.source === 'introduction') await (intro as IntroductionSource).finish(view.id);
   if (formatted.out) o.say(formatted.out);
   if (keyChanged) {
     o.say(

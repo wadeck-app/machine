@@ -27,7 +27,7 @@ import { allowedAnswer, type AllowedAnswer } from './allowedAnswer.js';
 import { createAdminLoginService, type AdminLoginAnswer } from './adminLoginFromPage.js';
 import { createAdminFailureRecorder, type RecordAnswer } from './adminFailureAudit.js';
 import { createKeyCopyAuditor, type KeyCopyAuditAnswer } from './adminKeyCopyAudit.js';
-import type { IntroductionCandidacy, IntroductionDecideAnswer, IntroductionDecision, IntroductionOpenAnswer, IntroductionService, IntroductionStatusAnswer } from './introductionService.js';
+import type { IntroductionCandidacy, IntroductionDecideAnswer, IntroductionDeliverAnswer, IntroductionDecision, IntroductionOpenAnswer, IntroductionService, IntroductionStatusAnswer } from './introductionService.js';
 import { activityFromPayload, type ActivityAnswer } from './activityView.js'; // run-log
 
 // The daemon commands. Each is a plain function of the config directory, so the CLI runs the very same code in-process
@@ -154,6 +154,20 @@ export function makeCommands(configDir: string, version: string | (() => string)
       if (hooks.introduction === undefined) return noDaemon();
       const p = payloadOf(payload);
       return hooks.introduction().decide({ id: typeof p['id'] === 'string' ? p['id'] : '', ...(p['approval'] !== undefined ? { approval: p['approval'] } : {}), ...(p['reject'] === true ? { reject: true as const } : {}) } as IntroductionDecision);
+    },
+
+    /** After an approval: one sealed, admin-signed document for the approved machine, handed over its introduction session (relay-free.md section 10). */
+    introductionDeliver(payload?: unknown): Promise<IntroductionDeliverAnswer> | { ok: false; reason: 'no-daemon'; message: string } {
+      if (hooks.introduction === undefined) return noDaemon();
+      const p = payloadOf(payload);
+      return hooks.introduction().deliver(typeof p['id'] === 'string' ? p['id'] : '', p['document']);
+    },
+
+    /** Nothing more comes for the approved machine. */
+    introductionFinish(payload?: unknown): ReturnType<IntroductionService['finish']> | { ok: false; reason: 'no-daemon'; message: string } {
+      if (hooks.introduction === undefined) return noDaemon();
+      const p = payloadOf(payload);
+      return hooks.introduction().finish(typeof p['id'] === 'string' ? p['id'] : '');
     },
 
     /** One audit line of an admin key copy (sent, accepted, rejected): ids and results only, validated field by field. Answers whether it was written, never throws. */

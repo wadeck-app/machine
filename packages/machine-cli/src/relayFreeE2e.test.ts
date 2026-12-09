@@ -11,6 +11,7 @@ import { readMachine } from './identity.js';
 import { buildApproval, cliRaw, makeAdmin, provision } from './testing.js';
 import { completeDraft } from './approvalDraft.js';
 import { loadNetwork } from './network.js';
+import { readNoticeRecipients } from './noticeRecipientsStore.js';
 import type { IntroductionCandidacy } from './introductionService.js';
 
 // Relay-free enrollment end to end (relay-free.md 7, TDD item 4): a machine of the network opens the window, a new machine joins through it, the approver signs, the
@@ -88,10 +89,17 @@ describe('machine join --via: the whole flow with no relay', () => {
     const approved = await approve();
     const joined = await joining.done;
 
-    // the approval stands; the other peer (b has no daemon here) could not be told: loud, with the retry command
+    // the approval stands; the other peer (b has no daemon here) is offline: named with the retry command, and the command exits 0 (nothing failed)
+    expect(approved.code, approved.err).toBe(0);
     expect(approved.out).toMatch(/Security code of "newbox"/);
     expect(approved.out).toMatch(/introduction/);
-    expect(approved.err + approved.out).toMatch(/machine admin distribute/);
+    expect(approved.out).toMatch(/offline, not told yet: \w+/);
+    expect(approved.out).toMatch(/machine admin distribute/);
+    expect(approved.err).toBe('');
+    // the documents for the NEW machine came over the introduction session: b is known there (peer document), with the notice list
+    expect(loadNetwork(c, Math.floor(Date.now() / 1000)).directory.find(readMachine(b).uuid)).toBeDefined();
+    expect(readNoticeRecipients(c, readAdminPin(c).adminPublicKey)).toBeDefined();
+    expect(approved.out).toMatch(/Handed over to newbox on its introduction connection/);
     expect(joined.code, joined.err).toBe(0);
     const adminCode = SECURITY_CODE.exec(approved.out)?.[1];
     const newCode = SECURITY_CODE.exec(joined.out)?.[1];
@@ -274,11 +282,10 @@ describe('machine join --via: the whole flow with no relay', () => {
     await waitingCandidacy(first);
     const approved = await cliRaw(first, ['admin', 'approve'], async () => generated, { ask: async () => 'y' });
     const joined = await joining.done;
-    // The approval stands. The extra documents for the NEW machine (notice recipients, aliases) cannot be delivered: its address is unknown here and there is no relay inbox.
-    // That is loud (exit 1, cause and retry command), never silent: Part 1 (carriers, address hints) is what will make it flow.
-    expect(approved.code).toBe(1);
-    expect(approved.err).toMatch(/not stored: no relay is configured/);
-    expect(approved.err).toMatch(/machine admin distribute/);
+    // The approval stands and the documents of the NEW machine (notice recipients) came over the introduction session: nothing failed, nobody is offline.
+    expect(approved.code, approved.err).toBe(0);
+    expect(approved.err).toBe('');
+    expect(readNoticeRecipients(c, readAdminPin(c).adminPublicKey)).toBeDefined();
     expect(joined.code, joined.err).toBe(0);
     expect(SECURITY_CODE.exec(joined.out)?.[1]).toBe(SECURITY_CODE.exec(approved.out)?.[1]);
     expect(readAdminPin(c).adminKeyId).toBe(readAdminPin(first).adminKeyId);

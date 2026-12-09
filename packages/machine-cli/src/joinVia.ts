@@ -6,6 +6,7 @@ import { adminPinFile, type Prompt } from './admin.js';
 import type { AllowListMode } from './allowListStep.js';
 import { updateConnection } from './connectionsStore.js';
 import { readMachine } from './identity.js';
+import { createDocumentApplier } from './documentApply.js';
 import { enroll, sanitizeHostname, type EnrollOptions, type EnrollWords, type Enrolled } from './join.js';
 import { exportMachineInfo } from './network.js';
 import { describeAddress } from './peerAddresses.js';
@@ -84,10 +85,13 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
     o.say(`[ok] connected to ${where}: it knows the introduction key, so it is the machine that showed it\n`);
     const approval = await waitForApproval(session, o, where);
     ended = true;
+    // The approver may hand over documents on this same session while the human compares the code (peers, notice recipients, aliases): kept in memory, applied only after the admin key is pinned.
+    const documents = collectDocuments(session);
     const received = Math.floor((o.now?.() ?? new Date()).getTime() / 1000);
     const state: CandidacyState = { v: 1, id: 'introduction', random, name: info.name, identityPublicKey: info.identityPublicKey, createdAt: received, expiresAt: received + 15 * 60, uuid: info.uuid, ...(mode !== undefined ? { policyMode: mode } : {}), approval, approvalReceivedAt: received };
     const enrollOptions: EnrollOptions = { say: o.say, ask: o.ask, words: VIA_WORDS(where), ...(o.now ? { now: o.now } : {}), ...(o.step ? { step: (key: 'login' | 'candidacy' | 'compare') => o.step?.(key as 'candidacy' | 'compare') } : {}) };
     const enrolled = await enroll(configDir, state, info, enrollOptions);
+    await applyCollected(configDir, me, documents, o, where);
     // The address the person typed is how this machine reaches the introducer from now on (connections.json, public): `machine run` works with no relay.
     const introducer = enrolled.peers.find((p) => p.uuid !== info.uuid);
     if (introducer !== undefined) {
@@ -102,6 +106,62 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
     if (!ended) session.close();
     else setTimeout(() => session.close(), 200).unref();
   }
+}
+
+const MAX_COLLECTED_DOCUMENTS = 256;
+/** After the code was confirmed, how long to wait for the end of the documents the approver is still sending. */
+const COLLECT_GRACE_MS = 10_000;
+
+interface Collected {
+  documents: unknown[];
+  /** Resolves when the approver said it is done, or the session ended. */
+  done: Promise<void>;
+}
+
+function collectDocuments(session: PeerSession): Collected {
+  const documents: unknown[] = [];
+  const done = (async () => {
+    for (;;) {
+      let message: unknown;
+      try {
+        message = await session.next();
+      } catch {
+        return;
+      }
+      const m = (typeof message === 'object' && message !== null ? message : {}) as { type?: unknown; document?: unknown };
+      if (m.type === 'introduction-end') return;
+      if (m.type !== 'introduction-document' || documents.length >= MAX_COLLECTED_DOCUMENTS) continue;
+      documents.push(m.document);
+      const id = (m.document as { body?: { id?: unknown } } | null)?.body?.id;
+      try {
+        if (typeof id === 'string') session.send({ type: 'introduction-document-ack', id });
+      } catch {
+        return;
+      }
+    }
+  })();
+  return { documents, done };
+}
+
+/** The documents the approver handed over, applied with the very code of the relay inbox and the direct delivery: verified against the admin key just pinned. A refusal is told with the fix, never silent. */
+async function applyCollected(configDir: string, me: ReturnType<typeof readMachine>, collected: Collected, o: JoinViaOptions, where: string): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([collected.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, COLLECT_GRACE_MS)))]);
+  clearTimeout(timer);
+  if (collected.documents.length === 0) {
+    o.say(`[warn] ${where} handed over no document: this machine does not know the other machines yet. Ask its admin to run \`machine admin distribute ${me.name}\` when they are online\n`);
+    return;
+  }
+  const apply = createDocumentApplier({ configDir, self: me, now: () => Math.floor((o.now?.() ?? new Date()).getTime() / 1000), log: (line) => o.say(`${line}\n`) });
+  const kinds: string[] = [];
+  const problems: string[] = [];
+  for (const document of collected.documents) {
+    const result = apply(document);
+    if (result.status === 'installed' || result.status === 'already-installed') kinds.push(result.kind);
+    else problems.push(`${'kind' in result ? result.kind : 'document'}: ${'message' in result ? result.message : result.status}`);
+  }
+  if (kinds.length > 0) o.say(`[ok] ${kinds.length} document(s) from ${where} installed (${[...new Set(kinds)].join(', ')})\n`);
+  if (problems.length > 0) o.say(`[warn] ${problems.length} document(s) from ${where} were not installed (${problems.join('; ')}). Ask its admin to run \`machine admin distribute ${me.name}\`\n`);
 }
 
 async function waitForApproval(session: PeerSession, o: JoinViaOptions, where: string): Promise<unknown> {

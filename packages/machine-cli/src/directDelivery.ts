@@ -25,7 +25,8 @@ export interface DeliverSession {
 export type DirectCode = 'unknown-peer' | 'unreachable' | 'no-answer' | 'peer-too-old' | 'refused' | 'unexpected-answer';
 
 /** `peerNow`: the clock of the target (epoch seconds) when it said so in its answer; absent for an older build. */
-export type DirectAttempt = { ok: true; outcome: DeliverOutcome; ms: number; peerNow?: number } | { ok: false; code: DirectCode; cause: string; ms: number; peerNow?: number };
+/** `handedOver`: given to a machine over its introduction session (relay-free.md section 10); it installs the document when its human confirmed the security code (outcome is then `installed` by convention, the sentence says the truth). */
+export type DirectAttempt = { ok: true; outcome: DeliverOutcome; handedOver?: true; ms: number; peerNow?: number } | { ok: false; code: DirectCode; cause: string; ms: number; peerNow?: number };
 
 /** Delivers one document to one machine; never throws. */
 export type DirectDelivery = (to: { uuid: string; name: string }, document: SignedDocument) => Promise<DirectAttempt>;

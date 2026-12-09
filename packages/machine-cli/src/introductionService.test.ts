@@ -37,7 +37,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-async function boot(configDir = a, options: { candidacyTimeoutMs?: number } = {}): Promise<void> {
+async function boot(configDir = a, options: { candidacyTimeoutMs?: number; deliverTimeoutMs?: number } = {}): Promise<void> {
   service = createIntroductionService({
     configDir,
     nowMs: () => t,
@@ -45,6 +45,7 @@ async function boot(configDir = a, options: { candidacyTimeoutMs?: number } = {}
     log: (line) => logs.push(line),
     addresses: () => ({ addresses: [{ host: '192.168.1.20', port: 47921 }] }),
     ...(options.candidacyTimeoutMs !== undefined ? { candidacyTimeoutMs: options.candidacyTimeoutMs } : {}),
+    ...(options.deliverTimeoutMs !== undefined ? { deliverTimeoutMs: options.deliverTimeoutMs } : {}),
   });
   closers.push(() => service.stop());
   listener = await listenForPeers({
@@ -290,5 +291,62 @@ describe('the decision of the approver', () => {
     const status = JSON.stringify(service.status());
     expect(status).toMatch(/newbox/);
     expect(status).not.toContain(key);
+  });
+});
+
+describe('documents for the approved machine over the same session (relay-free.md section 10)', () => {
+  const document = (id: string) => ({ body: { id, kind: 'aliases', to: 'x' }, signature: 's' });
+  async function approved(): Promise<{ session: PeerSession; id: string }> {
+    await boot();
+    const { session } = await candidate(keyOf(await openWindow()));
+    const id = service.candidacies()[0]?.id ?? '';
+    expect(service.decide({ id, approval: { v: 1 } })).toEqual({ ok: true });
+    expect(await session.next()).toMatchObject({ status: 'approved' });
+    return { session, id };
+  }
+
+  it('sends the document on the session of the approved machine and resolves when it acknowledges', async () => {
+    const { session, id } = await approved();
+    const sent = service.deliver(id, document('d1'));
+    expect(await session.next()).toEqual({ type: 'introduction-document', document: document('d1') });
+    session.send({ type: 'introduction-document-ack', id: 'd1' });
+    expect(await sent).toEqual({ ok: true });
+  });
+
+  it('a machine that never acknowledges is a refusal with a cause, not a hang', async () => {
+    await boot(a, { deliverTimeoutMs: 100 });
+    const { session } = await candidate(keyOf(await openWindow()));
+    const id = service.candidacies()[0]?.id ?? '';
+    service.decide({ id, approval: { v: 1 } });
+    await session.next();
+    const answer = await service.deliver(id, document('d1'));
+    expect(answer).toMatchObject({ ok: false, reason: 'no-answer' });
+    if (!answer.ok) expect(answer.message).toMatch(/did not acknowledge/);
+  });
+
+  it('an unknown candidate, a pending one and a disconnected one are refused with the cause', async () => {
+    await boot();
+    const { session } = await candidate(keyOf(await openWindow()));
+    const id = service.candidacies()[0]?.id ?? '';
+    expect(await service.deliver('nope', document('d1'))).toMatchObject({ ok: false, reason: 'unknown' });
+    expect(await service.deliver(id, document('d1'))).toMatchObject({ ok: false, reason: 'not-approved' });
+    service.decide({ id, approval: { v: 1 } });
+    await session.next();
+    session.close();
+    await until(() => service.status().ok && (service.status() as { candidate?: { connected: boolean } }).candidate?.connected === false, 'session gone');
+    expect(await service.deliver(id, document('d1'))).toMatchObject({ ok: false, reason: 'not-connected' });
+  });
+
+  it('finish tells the machine that nothing more comes (introduction-end)', async () => {
+    const { session, id } = await approved();
+    expect(service.finish(id)).toEqual({ ok: true });
+    expect(await session.next()).toEqual({ type: 'introduction-end' });
+  });
+
+  it('the session of the approved machine outlives the 5 s of the others (it still has documents to receive)', async () => {
+    const { session } = await approved();
+    await new Promise((r) => setTimeout(r, 300));
+    session.send({ type: 'introduction-document-ack', id: 'unrelated' });
+    expect(service.status()).toMatchObject({ ok: true });
   });
 });

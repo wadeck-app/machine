@@ -2,7 +2,8 @@ import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
 import { parseAdvertise } from './addressDiscovery.js';
 import { adminKeyCopyStatus, pendingCopyLines } from './adminKeyCopy.js';
 import { relativeText, whenText } from './humanTime.js';
-import { addRelayView, relayLines } from './listPresence.js';
+import { addRelayView, derivePresence, relayLines } from './listPresence.js';
+import type { ReachabilityEntry } from './reachabilityProbe.js';
 import type { ReenrolledMachine, RevokedMachine } from './network.js';
 import { runNetworkCommand } from './cliNetwork.js';
 import { printUpdateNotice, runCliMeta } from './cliMeta.js';
@@ -1123,10 +1124,10 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         const nowSeconds = Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
         const view = await addRelayView(configDir, r, nowSeconds, undefined, { allowLocal: io.allowLoopbackPeers === true });
         // Can this machine reach each peer directly now (decision 86)? The daemon answers from its probe; without a daemon this probes once. A failure is a warning, never an error of `list`.
-        let reach = new Map<string, { state: string; text: string }>();
+        let reach = new Map<string, ReachabilityEntry & { text: string }>();
         if (r.peers.length > 0) {
           try {
-            const answer = (await (client as unknown as { send(command: string): Promise<unknown> }).send('reachability')) as { machines?: Array<{ uuid: string; state: string; text: string }> };
+            const answer = (await (client as unknown as { send(command: string): Promise<unknown> }).send('reachability')) as { machines?: Array<ReachabilityEntry & { text: string }> };
             reach = new Map((answer.machines ?? []).map((m) => [m.uuid, m]));
           } catch (e) {
             io.stderr(`[warn] reachability is not shown: ${(e as Error).message}${/Unknown command/.test((e as Error).message) ? ': the running daemon is older than this CLI, run `machine cli update` and restart it' : ''}\n`);
@@ -1134,11 +1135,13 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         }
         // Every alias is a network alias (signed by the admin): shown plain.
         const aliasText = (m: { aliases: string[] }) => (m.aliases.length ? ` aliases: ${m.aliases.join(', ')}` : '');
-        const lines = [`${r.self.name} (${r.self.uuid}) [this machine]${aliasText(r.self)} policy: ${r.policyMode}`,...view.peers.flatMap((p) => [`${p.name} (${p.uuid})${aliasText(p)} policy: unknown`, ...(p.revocationVersionSeen === undefined ? [] : [`  revocations: version ${p.revocationVersionSeen} at the last handshake`]), ...relayLines(p.relay, nowSeconds), ...(reach.has(p.uuid) ? [`  reachable: ${reach.get(p.uuid)?.text}`] : [])])];
+        // Presence by dialling where the relay said nothing (relay-free.md section 10): the probe above is the dial.
+        const presenceOf = new Map(view.peers.map((p) => [p.uuid, derivePresence(p.relay, reach.get(p.uuid), nowSeconds)] as const));
+        const lines = [`${r.self.name} (${r.self.uuid}) [this machine]${aliasText(r.self)} policy: ${r.policyMode}`,...view.peers.flatMap((p) => [`${p.name} (${p.uuid})${aliasText(p)} policy: unknown`, ...(p.revocationVersionSeen === undefined ? [] : [`  revocations: version ${p.revocationVersionSeen} at the last handshake`]), ...relayLines(p.relay, nowSeconds, presenceOf.get(p.uuid)), ...(reach.has(p.uuid) ? [`  reachable: ${reach.get(p.uuid)?.text}`] : [])])];
         if (r.revocationWarning !== undefined) io.stderr(`[warn] ${r.revocationWarning}
 `);
         if (view.relayWarning !== undefined) io.stderr(`[warn] ${view.relayWarning}\n`);
-        emit({ ...view, peers: view.peers.map((p) => ({ ...p, ...(reach.has(p.uuid) ? { reachable: reach.get(p.uuid) } : {}) })) }, `${lines.join('\n')}\n${r.note ? `${r.note}\n` : ''}${bareView ? 'more: machine peer --help (info, import, connect, wake, forget-record)\n' : ''}`);
+        emit({ ...view, peers: view.peers.map((p) => ({ ...p, ...(reach.has(p.uuid) ? { reachable: reach.get(p.uuid) } : {}), ...(presenceOf.get(p.uuid) !== undefined ? { presence: presenceOf.get(p.uuid) } : {}) })) }, `${lines.join('\n')}\n${r.note ? `${r.note}\n` : ''}${bareView ? 'more: machine peer --help (info, import, connect, wake, forget-record)\n' : ''}`);
         return EXIT.ok;
       }
       case 'resolve': {

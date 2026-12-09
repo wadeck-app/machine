@@ -108,6 +108,15 @@ const ADMIN_LOGIN_STATUS: Record<string, number> = {
   'relay-unsupported': 502,
 };
 
+/** The HTTP status of a refusal of the daemon command `introductionOpen` (`machine admin invite` from the page; anything not listed is 502). */
+const INTRODUCTION_STATUS: Record<string, number> = {
+  'no-daemon': 409,
+  'no-admin-key': 409,
+  'not-enrolled': 409,
+  'already-open': 409,
+  'bad-minutes': 400,
+};
+
 /** Starting the login asks the relay once (its own timeout is 15 s). */
 const ADMIN_LOGIN_TIMEOUT_MS = 20_000;
 
@@ -656,6 +665,26 @@ export default function register(ctx: ModuleContextLike): void {
   ctx.registerRoute('GET', '/admin-login', async (_req, reply) => {
     try {
       return reply.code(200).send(await callDaemon(configDir(), 'adminLoginStatus'));
+    } catch (err) {
+      const failure = failureOf(err);
+      return reply.code(failure.status).send(failure);
+    }
+  });
+
+  // `machine admin invite` from the page (relay-free.md section 10): the daemon owns the window (memory only). Open and close make the machine act: sensitive plus the module header. The key is in the answer of
+  // the opening ONLY, shown once; the status never carries it. Only the number of minutes reaches the daemon.
+  ctx.registerRoute('POST', '/introduction', (req, reply) => {
+    const refusal = checkModuleHeader(req);
+    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
+    const minutes = typeof body === 'object' && body !== null ? (body as { minutes?: unknown }).minutes : undefined;
+    if (minutes !== undefined && typeof minutes !== 'number') return reply.code(400).send(errorBody(400, 'bad_request', 'expected {"minutes": <whole number from 1 to 15>} or no body: "minutes" is how long the window stays open'));
+    return viaDaemon(req, reply, 'introductionOpen', minutes === undefined ? {} : { minutes }, undefined, (r) => r, INTRODUCTION_STATUS);
+  }, SENSITIVE);
+  ctx.registerRoute('POST', '/introduction/close', (req, reply) => viaDaemon(req, reply, 'introductionClose', undefined, undefined, (r) => r, INTRODUCTION_STATUS), SENSITIVE);
+  ctx.registerRoute('GET', '/introduction', async (_req, reply) => {
+    try {
+      return reply.code(200).send(await callDaemon(configDir(), 'introductionStatus'));
     } catch (err) {
       const failure = failureOf(err);
       return reply.code(failure.status).send(failure);

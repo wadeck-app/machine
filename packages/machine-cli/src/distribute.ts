@@ -59,11 +59,16 @@ export interface DistributionReport {
   /** The machines those lists were stored for (names), so the output can say it even when there is no other peer to inform. */
   noticeNames?: string[];
   /** Documents the addressee took straight over the peer channel (decision 86): they are NOT in the relay inbox. Lists of notice recipients are counted in `noticeDirectNames`. */
-  direct?: Array<{ toUuid: string; toName: string; kind: DocumentKind; outcome: DeliverOutcome; ms: number }>;
+  direct?: Array<{ toUuid: string; toName: string; kind: DocumentKind; outcome: DeliverOutcome; handedOver?: true; ms: number }>;
   /** Documents whose direct delivery did not happen, so they went to the relay inbox: with the cause, for the one-line report. */
   fallbacks?: Array<{ toUuid: string; toName: string; kind: DocumentKind; code: DirectCode; cause: string; ms: number }>;
   /** The machines a list of notice recipients was delivered to directly. */
   noticeDirectNames?: string[];
+  /**
+   * No relay and the machine could not be reached directly (relay-free.md section 10): nothing failed, the document was not delivered and is not stored anywhere. It is sealed to its
+   * addressee and safe to send again: `machine admin distribute` when the machine is online. Never set when a relay is configured (the inbox keeps the document).
+   */
+  offline?: Array<{ toUuid: string; toName: string; kind: DocumentKind; cause: string }>;
   /** Problems that do not fail the distribution (the record of what was sent could not be written): printed as `[warn]`. */
   warnings?: string[];
 }
@@ -162,7 +167,7 @@ export async function put(sender: DeliveryContext, report: DistributionReport, t
         report.noticeLists = (report.noticeLists ?? 0) + 1;
         (report.noticeDirectNames ??= []).push(to.name);
       } else {
-        (report.direct ??= []).push({ toUuid: to.uuid, toName: to.name, kind, outcome: attempt.outcome, ms: attempt.ms });
+        (report.direct ??= []).push({ toUuid: to.uuid, toName: to.name, kind, outcome: attempt.outcome, ...(attempt.handedOver === true ? { handedOver: true as const } : {}), ms: attempt.ms });
       }
       return true;
     }
@@ -183,6 +188,17 @@ export async function put(sender: DeliveryContext, report: DistributionReport, t
         (report.noticeNames ??= []).push(to.name);
       }
       else report.alreadyThere++;
+      return true;
+    }
+    // No relay (relay-free.md section 10): a machine that could not be dialled is offline, which is not a failure of what was decided; one that answered and refused is.
+    if (raw instanceof RelayError && raw.code === 'no_relay' && report.fallbacks !== undefined) {
+      const tried = [...report.fallbacks].reverse().find((f) => f.toUuid === to.uuid && f.kind === kind);
+      if (tried !== undefined && (tried.code === 'unreachable' || tried.code === 'no-answer')) {
+        report.fallbacks.splice(report.fallbacks.lastIndexOf(tried), 1);
+        (report.offline ??= []).push({ toUuid: to.uuid, toName: to.name, kind, cause: tried.cause });
+        return true;
+      }
+      report.failures.push({ toUuid: to.uuid, toName: to.name, kind, id: document.body.id, message: tried === undefined ? (adminRelayError(raw) as Error).message : `${tried.cause} (no relay is configured to keep the document)` });
       return true;
     }
     const message = (adminRelayError(raw) as Error).message;
@@ -646,6 +662,7 @@ export function formatDistribution(report: DistributionReport, what: string, ret
     out += `[ok] request notices list stored by the relay for ${[...new Set(report.noticeNames)].join(', ')} (each reads it at its next inbox check)\n`;
   }
   const warned = (report.warnings ?? []).map((w) => `[warn] ${w}\n`).join('');
+  out += offlineLines(report, what, retry);
   // Not every caller prints `err` when nothing failed: a warning rides `out` then, so it is never lost.
   if (!failed) {
     return { out: `${out}${warned}`, err: '', failed: false };
@@ -658,6 +675,20 @@ export function formatDistribution(report: DistributionReport, what: string, ret
   return { out, err: `${warned}${lines.join('\n')}\n`, failed: true };
 }
 
+/** No relay and a machine that could not be reached: one line per machine with what it misses and the command that finishes the job (never a failure: the decision stands). */
+function offlineLines(report: DistributionReport, what: string, retry: string): string {
+  const byMachine = new Map<string, { name: string; kinds: string[]; cause: string }>();
+  for (const o of report.offline ?? []) {
+    const entry = byMachine.get(o.toUuid) ?? { name: o.toName, kinds: [], cause: o.cause };
+    if (!entry.kinds.includes(o.kind)) entry.kinds.push(o.kind);
+    byMachine.set(o.toUuid, entry);
+  }
+  if (byMachine.size === 0) return '';
+  const names = [...byMachine.values()].map((m) => `${m.name} (${m.kinds.join(', ')})`).join(', ');
+  const causes = [...byMachine.values()].map((m) => `${m.name}: ${m.cause}`).join('; ');
+  return `[warn] offline, not told yet: ${names}. No relay is configured and they could not be reached directly, so ${what} stands and every online machine has it, but these do not know it yet. When they are online, run \`${retry}\` from this machine to send what is missing (safe to run again; carriers are not built yet). Cause: ${causes}\n`;
+}
+
 /** One line per machine for the documents that were delivered directly (success form) and for those that fell back to the inbox (warning form). */
 function directPathLines(report: DistributionReport): string {
   let out = '';
@@ -667,6 +698,10 @@ function directPathLines(report: DistributionReport): string {
   }
   for (const [name, entries] of direct) {
     const ms = entries.reduce((sum, e) => sum + e.ms, 0);
+    if (entries.every((e) => e.handedOver === true)) {
+      out += `[ok] Handed over to ${name} on its introduction connection (${entries.length} document(s), ${(ms / 1000).toFixed(1)} s): it installs them when its security code is confirmed\n`;
+      continue;
+    }
     const outcomes = [...new Set(entries.map((e) => e.outcome))].join(' and ');
     out += `[ok] ${describeDirect(name, entries.length === 1 ? outcomes : `${entries.length} documents, ${outcomes}`, ms)}\n`;
   }

@@ -10,6 +10,13 @@ export function introductionSourceVia(configDir: string): IntroductionSource {
       if (answer.ok) return { candidacies: answer.candidacies };
       return { candidacies: [], unavailable: answer.message };
     },
+    async deliver(id, document) {
+      const answer = await daemonCall<{ ok: true }>(configDir, 'introductionDeliver', { id, document });
+      if (!answer.ok) throw new Error(answer.message);
+    },
+    async finish(id) {
+      await daemonCall(configDir, 'introductionFinish', { id });
+    },
     async decide(id, decision) {
       const answer = await daemonCall<{ ok: true }>(configDir, 'introductionDecide', { id, ...decision });
       if (!answer.ok) throw new Error(answer.message);

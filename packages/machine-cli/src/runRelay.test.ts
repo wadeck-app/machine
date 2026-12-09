@@ -262,11 +262,13 @@ describe('machine list with a relay', () => {
     expect(r.out + r.err).toMatch(/refused/);
   });
 
-  it('without a relay: the list is what it was, no warning and no request', async () => {
+  // Presence by dialling (relay-free.md section 10) may add a `presence: ... (dialled ...)` line; nothing says the relay was asked.
+  it('without a relay: no warning, no request, no relay line (a dialled presence is allowed)', async () => {
     const r = await cli(a, ['list']);
     expect(r.code).toBe(0);
     expect(r.err).toBe('');
-    expect(r.out).not.toMatch(/online|offline|last known/);
+    expect(r.out).not.toMatch(/relay:|last known/);
+    expect(r.out.match(/(online|offline)/g) ?? []).toEqual(r.out.match(/presence: (online|offline) \(dialled/g)?.map((m) => m.split(' ')[1]) ?? []);
     expect(relay.requests).toHaveLength(0);
   });
 });

@@ -78,7 +78,7 @@ machine join --via 192.168.1.20:47921      # on the new machine: the key is type
 machine admin approve                      # on the machine that invited: admin passphrase, then the security code
 ```
 
-The window is closed unless you open it, lives in the memory of the daemon (a restart closes it), lasts 10 minutes by default (`--minutes`, at most 15), takes ONE new machine, and closes at the first decision, with Ctrl-C or `machine admin invite --close`, or after 20 failed proofs. The key creates no right: nothing is enrolled before `approve` and the code compared on the new machine (same as with a relay). `machine run`, `ping` and `list` also work with no relay: they use the last verified address of the peer (one `[warn]`), or `--address`, or an address pinned by `machine peer connect`.
+The window is closed unless you open it, lives in the memory of the daemon (a restart closes it), lasts 10 minutes by default (`--minutes`, at most 15), takes ONE new machine, and closes at the first decision, with Ctrl-C or `machine admin invite --close`, or after 20 failed proofs. The key creates no right: nothing is enrolled before `approve` and the code compared on the new machine (same as with a relay). With no relay, `approve` hands the new machine its documents over the same connection and exits 0 when the approval stands; machines that are offline are named with `machine admin distribute <machine>` to run later. `machine list` shows `presence: online|offline (dialled ...)` there. `machine run`, `ping` and `list` also work with no relay: they use the last verified address of the peer (one `[warn]`), or `--address`, or an address pinned by `machine peer connect`.
 
 Limits without a relay (said by the commands when they bite): `machine list` shows no `online` flag (presence needs a relay; `ping` dials), and two machines on different networks with no VPN or port forward cannot find each other: `join --via` then fails with that cause, and only a relay can introduce them. A machine that cannot be reached directly is told nothing by the approval (the other machines and the new machine's extra documents wait: `machine admin distribute <machine>`).
 
@@ -491,7 +491,7 @@ Specs: [decision log](.claude/specs/2026-11-13_machine-network/_index.md), [thre
 
 ## Not verified
 
-- Relay-free enrollment (`admin invite`, `join --via`, `setup` with no relay) and the remembered-address fallback: tested on loopback in one process family only; never run on two real machines or against a real relay.
+- Relay-free enrollment (`admin invite`, `join --via`, `setup` with no relay) and the remembered-address fallback: tested on loopback in one process family only; never run on two real machines or against a real relay (one rehearsal with two real daemon processes on loopback). Other `machine admin` commands (`allow`, `revoke`, `rename`, ...) still need a relay admin token; `admin allow --out` plus `policy install` works without. The page cannot open the introduction window yet (routes exist, no page entry).
 - Real wake on hardware: one Linux box only (see "Trace and limits"); the router and switch behaviour and other hardware are not verified.
 - The macOS and Windows Wake-on-LAN settings; the Linux netplan recipe was run on one target, the NetworkManager recipe was not.
 - The BIOS/UEFI names, `systemctl reboot --firmware-setup` and the router DHCP reservation come from general knowledge, not from a run of this project.
