@@ -52,7 +52,7 @@ const state = (peers: PeerEntry[], plan: DeliveryPlan, revoked: MachinesState['r
   networkAliases,
 });
 
-export const MACHINES_SEED_NAMES = ['only-this-machine', 'two-trusted-peers', 'peer-revoked-earlier', 'revoke-delivered', 'revoke-partial', 'revoke-failed', 'relay-unreachable', 'rename-delivered', 'rename-partial', 'rename-failed', 'rename-self-delivered', 'alias-set', 'alias-remove', 'alias-conflict', 'alias-partial', 'self-allow-list-local', 'notices-set', 'notices-partial', 'notices-failed', 'notices-none', 'notices-only-this-machine'] as const;
+export const MACHINES_SEED_NAMES = ['only-this-machine', 'two-trusted-peers', 'peer-revoked-earlier', 'revoke-delivered', 'revoke-partial', 'revoke-offline', 'revoke-failed', 'relay-unreachable', 'rename-delivered', 'rename-partial', 'rename-offline', 'rename-failed', 'rename-self-delivered', 'alias-set', 'alias-remove', 'alias-conflict', 'alias-partial', 'alias-offline', 'self-allow-list-local', 'notices-set', 'notices-partial', 'notices-offline', 'notices-failed', 'notices-none', 'notices-only-this-machine'] as const;
 
 export type MachinesSeedName = (typeof MACHINES_SEED_NAMES)[number];
 
@@ -69,6 +69,9 @@ export function machinesSeed(name: MachinesSeedName): MachinesState {
       return state([THINKCENTRE, MAC_M2], 'delivered');
     case 'revoke-partial':
       return state([THINKCENTRE, MAC_M2], 'partial');
+    // No relay: the peer that stays (mac-m2, not reachable now) is offline; nothing keeps the revocation for it.
+    case 'revoke-offline':
+      return state([THINKCENTRE, MAC_M2], 'offline');
     case 'revoke-failed':
       return state([THINKCENTRE, MAC_M2], 'failed');
     case 'relay-unreachable':
@@ -81,6 +84,9 @@ export function machinesSeed(name: MachinesSeedName): MachinesState {
       return state([THINKCENTRE, MAC_M2], 'delivered', [], aliasList('alias-set'));
     case 'rename-partial':
       return state([THINKCENTRE, MAC_M2], 'mixed');
+    // No relay: thinkcentre takes the documents directly, the renamed mac-m2 cannot be reached (offline).
+    case 'rename-offline':
+      return state([THINKCENTRE, MAC_M2], 'offline');
     case 'rename-failed':
       return state([THINKCENTRE, MAC_M2], 'failed');
     // The network list holds `tc` for mac-m2 and `work` for thinkcentre.
@@ -93,6 +99,8 @@ export function machinesSeed(name: MachinesSeedName): MachinesState {
       return state([THINKCENTRE, MAC_M2], 'delivered', [], aliasList('alias-set'));
     case 'alias-partial':
       return state([THINKCENTRE, MAC_M2], 'mixed');
+    case 'alias-offline':
+      return state([THINKCENTRE, MAC_M2], 'offline');
     // This machine took its allow list over (policy mode local): the column says so, the peers stay not reported.
     case 'self-allow-list-local':
       return { ...state([THINKCENTRE, MAC_M2], 'delivered'), policyMode: 'local' };
@@ -101,6 +109,8 @@ export function machinesSeed(name: MachinesSeedName): MachinesState {
       return { ...state([THINKCENTRE, MAC_M2], 'delivered'), noticeRecipients: noticeList() };
     case 'notices-partial':
       return { ...state([THINKCENTRE, MAC_M2], 'mixed'), noticeRecipients: noticeList() };
+    case 'notices-offline':
+      return { ...state([THINKCENTRE, MAC_M2], 'offline'), noticeRecipients: noticeList() };
     case 'notices-failed':
       return { ...state([THINKCENTRE, MAC_M2], 'failed'), noticeRecipients: noticeList() };
     // No list was ever signed here: nobody receives, the page says what to run.

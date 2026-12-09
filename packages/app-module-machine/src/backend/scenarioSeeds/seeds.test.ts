@@ -37,6 +37,7 @@ const NAMES = [
   'internal-error-500',
   'approve-result-delivered',
   'approve-result-partial',
+  'approve-result-offline',
   'approve-result-failed',
   'approve-result-refused',
   'approve-result-with-aliases',
@@ -214,9 +215,10 @@ describe('the approval context, checked by the REAL code of the page', () => {
 });
 
 describe('the delivery answers, checked by the REAL code of the page', () => {
-  const plans: Array<[string, 'delivered' | 'partial' | 'failed' | 'refused', string, RegExp]> = [
+  const plans: Array<[string, 'delivered' | 'partial' | 'offline' | 'failed' | 'refused', string, RegExp]> = [
     ['approve-result-delivered', 'delivered', 'plain', /^All 2 machines took the documents\.$/],
     ['approve-result-partial', 'partial', 'plain', /^1 machine took the documents; \S+ has the documents waiting in the relay inbox/],
+    ['approve-result-offline', 'offline', 'warning', /^1 machine took the documents; thinkcentre is offline: signed and recorded here, not delivered yet\.$/],
     ['approve-result-refused', 'refused', 'warning', /^1 machine took the documents; thinkcentre could not take the documents.$/],
     ['approve-result-failed', 'failed', 'danger', /^No machine took the documents; .+ did not get the documents\.$/],
   ];
@@ -231,8 +233,14 @@ describe('the delivery answers, checked by the REAL code of the page', () => {
     const summary = describeOutcome({ status: answer.failed ? 'partial' : 'delivered', machines: answer.machines, retry: false });
     expect(summary.tone).toBe(tone);
     expect(summary.sentence).toMatch(sentence);
-    expect(answer.machines.map((m) => m.state)).toEqual(plan === 'delivered' ? ['delivered', 'delivered'] : plan === 'partial' || plan === 'refused' ? ['inbox', 'delivered'] : ['failed', 'failed']);
+    expect(answer.machines.map((m) => m.state)).toEqual(plan === 'delivered' ? ['delivered', 'delivered'] : plan === 'partial' || plan === 'refused' ? ['inbox', 'delivered'] : plan === 'offline' ? ['offline', 'delivered'] : ['failed', 'failed']);
     expect(answer.failed).toBe(plan === 'failed');
+    if (plan === 'offline') {
+      // No relay: signed and recorded here, the warning names the machine and the exact command, the exit is a success.
+      expect(answer.machines[0]).toMatchObject({ name: 'thinkcentre', code: 'unreachable', reason: 'signed and recorded here, not delivered yet', next: `thinkcentre cannot be reached. It gets the documents when you press Retry delivery, or run \`${answer.retry}\`, while it is online` });
+      expect(answer.text.out).toContain('[warn] offline, not told yet: thinkcentre');
+      expect(answer.text.out).toContain(answer.retry);
+    }
     if (plan === 'refused') expect(answer.machines[0]).toMatchObject({ code: 'peer-too-old', cause: expect.stringMatching(/does not know the document kind.*machine cli update/) });
     expect(answer.text.err).toBe(plan === 'failed' ? answer.text.err : '');
     expect(answer.text.err === '' ? answer.text.out : answer.text.err).toContain(plan === 'failed' ? answer.retry : '[ok]');

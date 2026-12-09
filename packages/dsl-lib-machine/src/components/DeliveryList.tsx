@@ -6,8 +6,8 @@ import type { DeliveryMachine, DeliveryState } from '../lib/approvalResult.js';
 // when the delivery can be sent again without the passphrase, the raw report of the CLI folded in "Details", and the terminal command folded as the last resort (with
 // Copy). The command is said ONCE (UX review 4: it was in the headline, in each machine line and again in the open details). Shared by the approval and the revocation.
 
-const STATE_LABEL: Record<DeliveryState, string> = { delivered: 'Delivered', inbox: 'Waiting in the relay inbox', failed: 'Failed' };
-const STATE_VARIANT = { delivered: 'success', inbox: 'info', failed: 'danger' } as const;
+const STATE_LABEL: Record<DeliveryState, string> = { delivered: 'Delivered', inbox: 'Waiting in the relay inbox', offline: 'Offline', failed: 'Failed' };
+const STATE_VARIANT = { delivered: 'success', inbox: 'info', offline: 'warning', failed: 'danger' } as const;
 
 /** What the daemon says when there is nothing to do: not a line of its own. */
 const NOTHING_TO_DO = /^nothing to do.?$/i;

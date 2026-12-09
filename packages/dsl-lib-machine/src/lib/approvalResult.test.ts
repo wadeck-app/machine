@@ -16,6 +16,10 @@ describe('isDeliveryMachine', () => {
     expect(isDeliveryMachine({ ...machine(), cause: 42 })).toBe(false);
   });
 
+  it('accepts the offline state (signed and recorded here, not delivered yet)', () => {
+    expect(isDeliveryMachine(machine({ state: 'offline', code: 'unreachable' }))).toBe(true);
+  });
+
   it('refuses any other shape instead of showing a half-known state', () => {
     expect(isDeliveryMachine({ ...machine(), state: 'waiting' })).toBe(false);
     expect(isDeliveryMachine(null)).toBe(false);

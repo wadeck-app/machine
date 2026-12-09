@@ -8,6 +8,21 @@ const target = { uuid: 'u', name: 'thinkcentre' };
 const SKEW_CAUSE = "thinkcentre refused the document (not-yet-valid): thinkcentre's clock is 3 min behind this machine (its time 10:00:00, this machine 10:03:00): fix its time sync (Linux: `timedatectl status`, Windows: `w32tm /query /status`)";
 const inbox = (fallback: AllowResult['fallback'], text: string): AllowResult => ({ ok: true, target, version: 1, delivery: 'inbox', ...(fallback !== undefined ? { fallback } : {}), deliveryText: { tone: 'warning', text } });
 
+describe('deliverySummary: offline (signed and recorded here, not delivered yet)', () => {
+  it('a warning line naming the machine, the cause on its own line, the long sentence (with the exact fix) for Details', () => {
+    const text = 'Signed and recorded here (version 1), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin distribute --policy f` while it is online';
+    const s = deliverySummary({ ok: true, target, version: 1, delivery: 'offline', fallback: { code: 'unreachable', cause: 'connect timed out' }, deliveryText: { tone: 'warning', text } });
+    expect(s).toEqual({ tone: 'warning', text: 'Not delivered yet (thinkcentre is offline)', cause: 'connect timed out', explanation: text });
+  });
+
+  it('without a structured cause: no second line, the explanation still holds the sentence', () => {
+    const s = deliverySummary({ ok: true, target, version: 1, delivery: 'offline' });
+    expect(s.text).toBe('Not delivered yet (thinkcentre is offline)');
+    expect(s.cause).toBeUndefined();
+    expect(s.explanation).toContain('machine admin distribute --policy');
+  });
+});
+
 describe('deliverySummary', () => {
   it('a refusal for the clock names the skew in the short line, and the cause is not repeated in a second line', () => {
     const s = deliverySummary(inbox({ code: 'refused', cause: SKEW_CAUSE }, `thinkcentre did not take the document directly: stored in the relay inbox, it installs it when it comes back (next poll within 60 s, or 5 s while it holds a request). Cause: ${SKEW_CAUSE}`));

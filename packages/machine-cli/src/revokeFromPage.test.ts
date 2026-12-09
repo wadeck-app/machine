@@ -279,7 +279,7 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
     expect(answer.text.out).toMatch(/offline, not told yet/);
     expect(answer.text.out).toContain(`machine admin distribute ${uuidOf('laptop')}`);
     expect(installedRevocations(adminDir)).toHaveLength(1);
-    expect(answer.machines.map((m) => [m.state, m.code])).toEqual([['failed', 'unreachable']]);
+    expect(answer.machines.map((m) => [m.state, m.code])).toEqual([['offline', 'unreachable']]);
     expect(newPuts()).toHaveLength(0);
   });
 

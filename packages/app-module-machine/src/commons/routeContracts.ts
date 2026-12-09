@@ -141,7 +141,8 @@ export interface DistributeRequest {
   noticeRecipients: Record<string, unknown> | null;
 }
 
-export type DeliveryState = 'delivered' | 'inbox' | 'failed';
+/** `offline`: no relay keeps the documents and the machine cannot be reached now: signed and recorded here, not delivered yet; Retry delivery (or the command) delivers it while it is online. */
+export type DeliveryState = 'delivered' | 'inbox' | 'offline' | 'failed';
 
 export interface DeliveryMachineWire {
   uuid: string;

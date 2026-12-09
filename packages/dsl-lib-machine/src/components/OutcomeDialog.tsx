@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ButtonAction, CodeBlock, Collapsible, Dialog, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, CodeBlock, Collapsible, Dialog, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { DeliveryOutcome } from '../lib/deliveryOutcome.js';
 
 // The ONE result dialog of the actions that sign and send documents (approve, revoke, rename, network aliases; admin-ui.md, "Result and progress UX"): the title says the
@@ -116,6 +116,7 @@ export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry,
           <ul aria-label="Machines that need attention" className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
             {outcome.attention.map((a) => (
               <li key={`${a.machine}:${a.what}`} className="break-words">
+                {a.state === 'offline' && <Badge label="Offline" variant="warning" tone="subtle" size="sm" />}{a.state === 'offline' && ' '}
                 <Text mono text={a.machine} />: {a.what}. <Text inlineCode text={a.fix} />
               </li>
             ))}

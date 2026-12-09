@@ -159,6 +159,20 @@ describe('POST /allow (the signed policy)', () => {
     expect(seen).toEqual([{ command: 'submitPolicy', body: { policy: SIGNED_POLICY, document: SIGNED_DOCUMENT } }]);
   });
 
+  it('an OFFLINE answer (signed and recorded, target unreachable, no relay) is a 200 success carrying its sentence and the cause, never relay-error', async () => {
+    const offline = {
+      ok: true,
+      target: { uuid: SELF, name: 'laptop' },
+      version: 3,
+      delivery: 'offline',
+      fallback: { code: 'unreachable', cause: 'connect timed out' },
+      deliveryText: { tone: 'warning', text: 'Signed and recorded here (version 3), not delivered yet: laptop cannot be reached (connect timed out). It gets the policy when you run `machine admin distribute --policy f` while it is online' },
+    };
+    await withDaemon({ submitPolicy: offline });
+    const out = await call(routes(), 'POST /allow', { headers: HEADER, body: { policy: SIGNED_POLICY, document: SIGNED_DOCUMENT } });
+    expect(out).toEqual({ status: 200, body: offline });
+  });
+
   it('forwards the signed list of notice recipients too, re-built with exactly its two fields', async () => {
     const seen = await withDaemon({ submitPolicy: { ok: true } });
     const list = { signed: { body: { v: 1, serial: 5 }, signature: 'sig' }, document: SIGNED_DOCUMENT };

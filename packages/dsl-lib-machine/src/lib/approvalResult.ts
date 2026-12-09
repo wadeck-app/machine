@@ -1,8 +1,8 @@
 // The structure of a delivery of documents as the daemon answers it (`deliveryMachines`, from the same report as the text), never parsed from the text. What the page SAYS
 // about it is lib/deliveryOutcome.ts; the raw CLI text is shown behind "Details", without the lines it repeats (`dedupeReport`).
 
-/** The state of one machine after the delivery: it took the documents, the relay holds them for it, or they were not stored. */
-export type DeliveryState = 'delivered' | 'inbox' | 'failed';
+/** The state of one machine after the delivery: it took the documents, the relay holds them for it, it is offline with no relay to keep them (signed and recorded here, not delivered yet), or they were not stored. */
+export type DeliveryState = 'delivered' | 'inbox' | 'offline' | 'failed';
 
 export interface DeliveryMachine {
   uuid: string;
@@ -40,7 +40,7 @@ export function isDeliveryMachine(value: unknown): value is DeliveryMachine {
     value !== null &&
     typeof (value as DeliveryMachine).uuid === 'string' &&
     typeof (value as DeliveryMachine).name === 'string' &&
-    ((value as DeliveryMachine).state === 'delivered' || (value as DeliveryMachine).state === 'inbox' || (value as DeliveryMachine).state === 'failed') &&
+    ((value as DeliveryMachine).state === 'delivered' || (value as DeliveryMachine).state === 'inbox' || (value as DeliveryMachine).state === 'offline' || (value as DeliveryMachine).state === 'failed') &&
     typeof (value as DeliveryMachine).code === 'string' &&
     typeof (value as DeliveryMachine).reason === 'string' &&
     typeof (value as DeliveryMachine).next === 'string' &&

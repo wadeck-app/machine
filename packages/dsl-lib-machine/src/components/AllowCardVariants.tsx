@@ -8,7 +8,7 @@ import { MachineName } from './MachineName.js';
 // tooltip, never wrapping the layout); the machine and the lifetime are muted 12px; the status is ONE badge that leads line 1 and replaces the icon, then the
 // command, the duration and the buttons at the end; line 2 is the machine and the lifetime. Standard dsl-ui atoms and layout utilities only, theme tokens only.
 
-const OUTCOME_VARIANT: Record<'active' | 'success' | 'danger', BadgeVariant> = { active: 'primary', success: 'success', danger: 'danger' };
+const OUTCOME_VARIANT: Record<ProgressSummary['tone'], BadgeVariant> = { active: 'primary', success: 'success', warning: 'warning', danger: 'danger' };
 
 // A success is slim: what is only useful while it runs (the duration, the buttons) shows on hover, on keyboard focus anywhere in the card, or when Details is
 // open. They stay in the DOM and in the tab order. The card carries the `group` class.

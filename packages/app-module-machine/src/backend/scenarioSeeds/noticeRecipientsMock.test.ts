@@ -147,6 +147,16 @@ describe('POST /notice-recipients', () => {
     expect(kind(call(routes, 'POST /delivery-retry', { uuid: NOTICE_RECIPIENTS_SUBJECT_UUID }))).toEqual([409, 'nothing-retained']);
   });
 
+  it('notices-offline: thinkcentre took the list, mac-m2 cannot be reached (offline, not failed); the retry delivers it, once', () => {
+    const routes = make('notices-offline');
+    const out = call(routes, 'POST /notice-recipients', bodyFor(routes, [ADMIN, MAC])).body as NoticeRecipientsApplyAnswer;
+    expect([out.failed, out.machines.map((m) => [m.name, m.state])]).toEqual([false, [['thinkcentre', 'delivered'], ['mac-m2', 'offline']]]);
+    expect(out.text.err).toContain('machine admin notify-to midgard2 mac-m2');
+    const retry = call(routes, 'POST /delivery-retry', { uuid: NOTICE_RECIPIENTS_SUBJECT_UUID });
+    expect([retry.status, (retry.body as { failed: boolean }).failed]).toEqual([200, false]);
+    expect(kind(call(routes, 'POST /delivery-retry', { uuid: NOTICE_RECIPIENTS_SUBJECT_UUID }))).toEqual([409, 'nothing-retained']);
+  });
+
   it('notices-failed: the relay refuses every document; the list stands (it is installed here) and the retry command is named', () => {
     const routes = make('notices-failed');
     const out = call(routes, 'POST /notice-recipients', bodyFor(routes, [ADMIN])).body as NoticeRecipientsApplyAnswer;

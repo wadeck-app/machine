@@ -236,3 +236,26 @@ describe('the header of the card', () => {
     expect(within(card()).getByTestId('allow-status').querySelector('[class*="danger"]')).not.toBeNull();
   });
 });
+
+describe('a policy signed and recorded for a machine that is OFFLINE (no relay keeps it)', () => {
+  const offlineResult = {
+    ok: true as const,
+    delivery: 'offline' as const,
+    target: { uuid: 'u', name: 'thinkcentre' },
+    version: 2,
+    fallback: { code: 'unreachable', cause: 'connect timed out' },
+    deliveryText: { tone: 'warning' as const, text: 'Signed and recorded here (version 2), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin distribute --policy f` while it is online' },
+  };
+  const offline = (): ProgressRecord => reduceProgress(reduceProgress(start(), { type: 'signed' }, T0), { type: 'result', result: offlineResult }, T0 + 500);
+
+  it('shows a warning badge, never Installed or Delivery failed, names the machine and the cause, and offers no Allow again', () => {
+    render(<RequestProgressCard {...props(offline(), { now: T0 + 4000 })} />);
+    const c = card();
+    expect(within(c).getByTestId('allow-status')).toHaveTextContent('Not delivered yet');
+    expect(within(c).getByTestId('allow-status').querySelector('[class*="warning"]')).not.toBeNull();
+    expect(within(c).queryByText('Installed', { selector: '[data-testid="allow-status"] *' })).toBeNull();
+    expect(c).toHaveTextContent('Not delivered yet (thinkcentre is offline) connect timed out');
+    expect(within(c).queryByRole('button', { name: 'Allow again' })).toBeNull();
+    expect(within(c).queryByRole('alert')).toBeNull();
+  });
+});

@@ -313,9 +313,14 @@ describe('retained deliveries after an approval from the page', () => {
     const down = async () => ({ ok: false as const, code: 'unreachable' as const, cause: 'connect ECONNREFUSED', ms: 1 });
     const offline = retried(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds(), { direct: down }));
     expect(offline.failed).toBe(false);
-    expect(stateOf(offline, 'laptop')).toMatchObject({ state: 'failed', code: 'unreachable' });
+    expect(stateOf(offline, 'laptop')).toMatchObject({ state: 'offline', code: 'unreachable' });
     expect(inboxPuts()).toHaveLength(before);
     expect(retainedDelivery(adminDir, uuidOf('server'))).toBeDefined();
+    // Still down: still offline (an offline machine is never "settled"), and still kept.
+    const again = retried(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds(), { direct: down }));
+    expect(again.failed).toBe(false);
+    expect(stateOf(again, 'laptop')).toMatchObject({ state: 'offline' });
+    expect(retainedDelivery(adminDir, uuidOf('server'))?.settled.map((m) => m.state)).not.toContain('offline');
     // The machine is back: the same kept documents are taken directly and nothing is kept any more.
     const up = async () => ({ ok: true as const, outcome: 'installed' as const, ms: 1 });
     const done = retried(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds(), { direct: up }));

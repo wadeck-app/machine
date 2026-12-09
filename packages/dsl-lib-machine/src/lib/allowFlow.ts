@@ -161,8 +161,8 @@ export interface AllowResult {
   ok: true;
   target: { uuid: string; name: string };
   version: number;
-  /** `installed`: the target is this machine. `direct`: the target took the policy over the peer channel and installed it (decision 86). `inbox`: stored in the relay inbox. */
-  delivery: 'installed' | 'direct' | 'inbox';
+  /** `installed`: the target is this machine. `direct`: the target took the policy over the peer channel and installed it (decision 86). `inbox`: stored in the relay inbox. `offline`: signed and recorded here, the target cannot be reached and no relay keeps the policy (it is not delivered yet). */
+  delivery: 'installed' | 'direct' | 'inbox' | 'offline';
   /** The sentence of the CLI for this delivery (the same words), with the colour it deserves: shown as it is. Absent: an older daemon. */
   deliveryText?: { tone: 'success' | 'warning'; text: string };
   /** Why the target was not reached directly (delivery `inbox` after a direct attempt). */
@@ -742,6 +742,9 @@ export function deliveryNotice(result: AllowResult): { tone: 'success' | 'warnin
     return result.deliveryText;
   }
   const name = result.target.name;
+  if (result.delivery === 'offline') {
+    return { tone: 'warning', text: `Signed and recorded here, not delivered yet: ${name} cannot be reached. It gets the policy when you run \`machine admin distribute --policy <recorded policy file of ${name}>\` while it is online` };
+  }
   if (result.delivery === 'inbox') {
     return { tone: 'warning', text: `Stored in the relay inbox of ${name}: it installs it at its next poll (within 60 s, or 5 s while it holds a request)` };
   }

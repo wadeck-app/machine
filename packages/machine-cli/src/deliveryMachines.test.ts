@@ -111,8 +111,12 @@ describe('deliveryMachines without a relay (relay-free.md section 10)', () => {
   it('an offline machine is NOT "waiting in the relay inbox" (there is none): it has not got the documents, with the command to run when it is online', () => {
     const out = deliveryMachines(report({ direct: [direct(A)], offline: [{ toUuid: B.uuid, toName: B.name, kind: 'peer', cause: 'connect ECONNREFUSED' }] }), [A, B], RETRY);
     expect(out[0]).toMatchObject({ state: 'delivered' });
-    expect(out[1]).toMatchObject({ uuid: B.uuid, state: 'failed', code: 'unreachable', reason: 'offline, and no relay keeps the documents', cause: 'connect ECONNREFUSED' });
-    expect(out[1]?.next).toContain(`\`${RETRY}\``);
-    expect(out[1]?.next).toMatch(/online/);
+    expect(out[1]).toMatchObject({ uuid: B.uuid, state: 'offline', code: 'unreachable', reason: 'signed and recorded here, not delivered yet', cause: 'connect ECONNREFUSED' });
+    expect(out[1]?.next).toBe(`${B.name} cannot be reached. It gets the documents when you press Retry delivery, or run \`${RETRY}\`, while it is online`);
+  });
+
+  it('a document that failed for a machine that is also offline stays failed (a real failure wins)', () => {
+    const out = deliveryMachines(report({ failures: [{ toUuid: B.uuid, toName: B.name, kind: 'peer', id: 'x', message: 'refused' }], offline: [{ toUuid: B.uuid, toName: B.name, kind: 'peer', cause: 'down' }] }), [B], RETRY);
+    expect(out[0]).toMatchObject({ state: 'failed', code: 'not-stored' });
   });
 });

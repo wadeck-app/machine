@@ -222,8 +222,8 @@ export type SubmitAnswer =
       ok: true;
       target: { uuid: string; name: string };
       version: number;
-      /** `installed`: this machine is the target. `direct`: the target took the document over the peer channel (decision 86). `inbox`: stored in the relay inbox. */
-      delivery: 'installed' | 'direct' | 'inbox';
+      /** `installed`: this machine is the target. `direct`: the target took the document over the peer channel (decision 86). `inbox`: stored in the relay inbox. `offline`: signed and recorded here, the target cannot be reached and no relay keeps it. */
+      delivery: 'installed' | 'direct' | 'inbox' | 'offline';
       /** How the delivery reads for a person, in the words of the CLI (the page shows it as it is): the success colour for an installation, the warning colour for the relay inbox. */
       deliveryText?: { tone: 'success' | 'warning'; text: string };
       /** The same policy was already installed here, or the target already had it (direct), or the relay already held the document. */
@@ -341,6 +341,20 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
   };
   if (relayOf(access).relayFree) {
     // Not reached directly and no relay to keep the document: recorded, not delivered, never reported as stored.
+    // A machine that could not be dialled is OFFLINE (relay-free.md section 10): the decision stands, it gets the policy later. One that answered and refused, or no direct attempt at all, is a failure.
+    if (attempt !== undefined && !attempt.ok && (attempt.code === 'unreachable' || attempt.code === 'no-answer')) {
+      return {
+        ok: true,
+        target,
+        version: policy.body.version,
+        delivery: 'offline',
+        fallback: { code: attempt.code, cause: attempt.cause },
+        deliveryText: {
+          tone: 'warning',
+          text: `Signed and recorded here (version ${policy.body.version}), not delivered yet: ${target.name} cannot be reached (${attempt.cause}). It gets the policy when you run \`machine admin distribute --policy ${policyRecordFile(configDir, target.uuid)}\` while it is online`,
+        },
+      };
+    }
     const why = attempt === undefined ? 'no direct delivery is available in this process' : attempt.ok ? 'it did not install it' : attempt.cause;
     return { ...fail('relay-error', `the policy is signed and recorded (version ${policy.body.version}) but "${target.name}" could not be reached directly (${why}) and this machine has no relay to keep it for later. Run \`machine admin distribute --policy ${policyRecordFile(configDir, target.uuid)}\` when "${target.name}" is online; it is safe to run again`), recorded: true };
   }

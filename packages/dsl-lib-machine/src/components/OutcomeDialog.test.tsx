@@ -161,3 +161,25 @@ describe('Retry delivery', () => {
   });
 });
 
+
+describe('an OFFLINE machine (no relay keeps the documents)', () => {
+  const offline = (over: Partial<DeliveryMachine> = {}): DeliveryMachine =>
+    m({ uuid: 'o', name: 'laptop', state: 'offline', code: 'unreachable', reason: 'signed and recorded here, not delivered yet', next: 'laptop cannot be reached', ...over });
+
+  it('is a warning sentence, one row with an Offline Badge, the machine named and the exact fix, and Retry delivery is offered', () => {
+    show({ machines: [m({}), offline()] }, { onRetry: vi.fn(async () => undefined) });
+    expect(screen.getByRole('dialog')).toHaveTextContent('1 machine took the documents; laptop is offline: signed and recorded here, not delivered yet.');
+    const item = within(screen.getByRole('list', { name: 'Machines that need attention' })).getByRole('listitem');
+    expect(within(item).getByText('Offline')).toBeInTheDocument();
+    expect(item).toHaveTextContent('laptop: is offline: signed and recorded here, not delivered yet.');
+    expect(item).toHaveTextContent('Use "Retry delivery" while it is online.');
+    expect(screen.getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
+    expect(coloured().some((e) => e.className.includes('danger'))).toBe(false);
+  });
+
+  it('without a page retry the terminal command is the fix and Copy command is offered', () => {
+    show({ machines: [offline()] });
+    expect(screen.getByRole('listitem')).toHaveTextContent(`Run ${RETRY} in a terminal while it is online.`);
+    expect(screen.getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
+  });
+});

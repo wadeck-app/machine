@@ -271,7 +271,7 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
     expect(answer.failed).toBe(false);
     expect(answer.text.out).toMatch(/offline, not told yet/);
-    expect(answer.machines.every((m) => m.state === 'failed' && m.code === 'unreachable')).toBe(true);
+    expect(answer.machines.every((m) => m.state === 'offline' && m.code === 'unreachable')).toBe(true);
     expect(newPuts()).toHaveLength(0);
   });
 

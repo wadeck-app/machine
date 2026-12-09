@@ -7,7 +7,7 @@ import { adminKeyFile, unlockAdminKey } from './admin.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
 import { adminKeyText, allowContext, submitPolicy } from './policyWeb.js';
-import { readPolicyRecord } from './adminAllow.js';
+import { policyRecordFile, readPolicyRecord } from './adminAllow.js';
 import { adminRelayAccess } from './distribute.js';
 import type { DirectDelivery } from './directDelivery.js';
 import { readNoticeSent } from './noticeRecipientsSent.js';
@@ -521,17 +521,32 @@ describe('the Allow button also sends the list of notice recipients (request-not
       expect(relay.requests.slice(mark).filter((q) => q.method === 'PUT')).toEqual([]);
     });
 
-    it('with no admin relay token and a target that cannot be reached: recorded, NOT reported as stored, with the exact command to send it later', async () => {
+    it('with no admin relay token and a target that cannot be reached: OFFLINE (signed and recorded, not delivered), the machine named and the exact command, not an error', async () => {
       await twoMachines();
       rmSync(join(a, '_secrets_', 'relay-admin.json'));
       const mark = relay.requests.length;
       const signed = await browserSigns('laptop', 'echo hello');
       const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: unreachable([]) });
-      expect(answer).toMatchObject({ ok: false, reason: 'relay-error', recorded: true });
-      const message = (answer as { message: string }).message;
-      expect(message).toMatch(/signed and recorded \(version 1\).*connect timed out.*no relay to keep it/);
-      expect(message).toMatch(/machine admin distribute --policy /);
+      expect(answer).toMatchObject({ ok: true, delivery: 'offline', version: 1, target: { name: 'laptop' }, fallback: { code: 'unreachable', cause: 'connect timed out' } });
+      const text = (answer as { deliveryText: { tone: string; text: string } }).deliveryText;
+      expect(text.tone).toBe('warning');
+      expect(text.text).toBe(
+        `Signed and recorded here (version 1), not delivered yet: laptop cannot be reached (connect timed out). It gets the policy when you run \`machine admin distribute --policy ${policyRecordFile(a, readMachine(b).uuid)}\` while it is online`,
+      );
+      expect(readPolicyRecord(a, readMachine(b).uuid, adminPublicKey())?.body.version).toBe(1);
       expect(relay.requests.slice(mark).filter((q) => q.method === 'PUT')).toEqual([]);
+    });
+
+    it('with no admin relay token, a target that did not answer in time is offline too; one that ANSWERED and refused keeps the relay-error failure', async () => {
+      await twoMachines();
+      rmSync(join(a, '_secrets_', 'relay-admin.json'));
+      const signed = await browserSigns('laptop', 'echo hello');
+      const silent: DirectDelivery = async () => ({ ok: false, code: 'no-answer', cause: 'no ack in 5 s', ms: 5000 });
+      expect(await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: silent })).toMatchObject({ ok: true, delivery: 'offline', fallback: { code: 'no-answer' } });
+      const refused: DirectDelivery = async () => ({ ok: false, code: 'refused', cause: 'stale base', ms: 5 });
+      const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: refused });
+      expect(answer).toMatchObject({ ok: false, reason: 'relay-error', recorded: true });
+      expect((answer as { message: string }).message).toMatch(/signed and recorded \(version 1\).*stale base.*no relay to keep it/);
     });
 
     it('the list of notice recipients goes directly too, and the answer says which path', async () => {

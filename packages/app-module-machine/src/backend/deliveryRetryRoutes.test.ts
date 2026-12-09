@@ -116,6 +116,14 @@ describe('POST /delivery-retry: send again what an approval or a revocation coul
     expect(bodies).toEqual([{ command: 'retryDelivery', body: { uuid: SUBJECT } }]);
   });
 
+  it('a machine still offline after the retry stays in the answer as state offline (a 200, not an error)', async () => {
+    const stillOffline = { ...DONE, machines: [{ uuid: SUBJECT, name: 'laptop', state: 'offline', code: 'unreachable', reason: 'signed and recorded here, not delivered yet', next: 'laptop cannot be reached. It gets the documents when you press Retry delivery, or run `machine admin distribute x`, while it is online' }] };
+    await startDaemon({ retryDelivery: stillOffline });
+    const out = await call(RETRY, { headers: HEADER, body: { uuid: SUBJECT } });
+    expect(out.status).toBe(200);
+    expect(out.body).toEqual(stillOffline);
+  });
+
   it('a refusal of the daemon keeps its reason and its message (cause and fix), with a status per reason', async () => {
     const cases: Array<[string, number]> = [['bad-payload', 400], ['nothing-retained', 409], ['no-admin-key', 409], ['no-admin-token', 409], ['not-initialized', 409], ['bad-document', 422]];
     for (const [reason, status] of cases) {

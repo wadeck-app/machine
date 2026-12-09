@@ -254,6 +254,21 @@ export function submitAllow(state: RequestsState, body: unknown): RequestsStep<u
   const entries = policy.defaults as Array<{ shell?: unknown; command?: unknown }>;
   const released = seed.held.filter((h) => entries.some((e) => e.shell === h.shell && e.command === h.command)).map((h) => h.id);
   const self = target.uuid === state.machines.admin.uuid;
+  // No relay and the machine cannot be reached (the scenario says so): the policy is signed and recorded here, NOT delivered, and the answer says so in the words of the daemon.
+  if (!self && seed.mode === 'unreachable') {
+    const cause = 'connect ETIMEDOUT';
+    return {
+      state,
+      answer: ok({
+        ok: true,
+        target: { uuid: target.uuid, name: target.name },
+        version: 1,
+        delivery: 'offline',
+        fallback: { code: 'unreachable', cause },
+        deliveryText: { tone: 'warning', text: `Signed and recorded here (version 1), not delivered yet: ${target.name} cannot be reached (${cause}). It gets the policy when you run \`machine admin distribute --policy ~/.machine/policies/${target.uuid}.json\` while it is online` },
+      }),
+    };
+  }
   // The entries of the policy are allowed from now on: a set that holds them reads them `already-allowed`, and is over when nothing in it is left to decide.
   const before = state.setsState ?? emptySetsState();
   const setsState: SetsState = { ...before, allowed: [...before.allowed, ...allowedKeys(target.uuid, entries)] };

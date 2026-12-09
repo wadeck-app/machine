@@ -131,6 +131,19 @@ describe('the routes of the Candidacies page', () => {
     expect((out.body as DistributeAnswer).machines.map((m) => m.state)).toEqual(['inbox', 'delivered']);
   });
 
+  it('POST /delivery-retry: an OFFLINE machine (no relay) is kept by the daemon; the first retry delivers it directly (nothing failed before, nothing stored on a relay), then nothing is retained', () => {
+    const routes = make('approve-result-offline');
+    const c = first('approve-result-offline');
+    const body = { candidateUuid: c.uuid, documents: [], noticeRecipients: null };
+    call(routes, 'POST /candidacies/:id/approve', { id: c.id }, approveBody(c));
+    const planned = call(routes, 'POST /approve-distribute', {}, body).body as DistributeAnswer;
+    expect([planned.failed, planned.machines.map((m) => [m.name, m.state])]).toEqual([false, [['thinkcentre', 'offline'], ['mac-m2', 'delivered']]]);
+    const answer = call(routes, 'POST /delivery-retry', {}, { uuid: c.uuid }).body as DistributeAnswer;
+    expect([answer.failed, answer.machines.map((m) => [m.name, m.state, m.code])]).toEqual([false, [['thinkcentre', 'delivered', 'direct'], ['mac-m2', 'delivered', 'direct']]]);
+    expect(answer.text.out).toContain('Delivered directly to thinkcentre');
+    expect((call(routes, 'POST /delivery-retry', {}, { uuid: c.uuid }).body as ErrorBody).kind).toBe('nothing-retained');
+  });
+
   it('POST /delivery-retry: after a failed delivery the first retry delivers everything (all machines told, none failed), then nothing is retained (409)', () => {
     const routes = make('approve-result-failed');
     const c = first('approve-result-failed');

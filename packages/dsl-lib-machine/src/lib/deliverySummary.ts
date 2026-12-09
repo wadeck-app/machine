@@ -33,6 +33,10 @@ const REASON: Record<string, string> = {
 /** The delivery of one Allow result as the card words it. */
 export function deliverySummary(result: AllowResult): DeliverySummary {
   const notice = deliveryNotice(result);
+  if (result.delivery === 'offline') {
+    // No relay keeps the policy and the machine cannot be reached: the short line names the machine, the cause is the line under it, the sentence with the exact fix is for Details.
+    return { tone: 'warning', text: `Not delivered yet (${result.target.name} is offline)`, ...(result.fallback !== undefined ? { cause: result.fallback.cause } : {}), explanation: notice.text };
+  }
   if (result.delivery !== 'inbox') {
     return { tone: notice.tone, text: notice.text };
   }

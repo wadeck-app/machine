@@ -84,7 +84,8 @@ export function reduceProgress(record: ProgressRecord, event: ProgressEvent, now
       return { ...record, signed: true, ...(event.summary !== undefined ? { signedSummary: event.summary } : {}) };
     case 'result':
       // Nobody waits for the request: nothing more can be observed from here.
-      return { ...record, result: event.result, ...(record.held ? {} : { finishedAt: now }) };
+      // An OFFLINE result (signed and recorded, the target cannot be reached) ends the observation too: the target holds nothing to release and receives the policy later.
+      return { ...record, result: event.result, ...(record.held && event.result.delivery !== 'offline' ? {} : { finishedAt: now }) };
     case 'failed':
       return { ...record, failed: event.message, ...(event.auditNote !== undefined ? { auditNote: event.auditNote } : {}), finishedAt: now };
     case 'hold':
@@ -130,7 +131,10 @@ export function stepsOf(record: ProgressRecord, _now: number): ProgressStep[] {
   steps.push({ id: 'signed', short: 'Signed', label: record.signed ? 'Signed' : 'Signing', state: record.signed ? 'done' : failed !== undefined ? 'failed' : 'active', ...(!record.signed && failed !== undefined ? { detail: failed } : {}) });
 
   // Step 2: the delivery.
-  if (result !== undefined) {
+  if (result !== undefined && result.delivery === 'offline') {
+    // Not a failure and not a success: the decision stands here, the target does not have it yet. The cause is NOT copied here: the card says it once (deliverySummary).
+    steps.push({ id: 'delivered', short: 'Not delivered', label: `Signed and recorded here, not delivered: ${name} is offline`, state: 'skipped' });
+  } else if (result !== undefined) {
     const label = result.delivery === 'direct' ? `Delivered directly to ${name}` : result.delivery === 'inbox' ? 'Stored on the relay' : (result.deliveryText?.text ?? `Installed on ${name}`);
     // The cause of a fallback is NOT copied here: the card says it once (deliverySummary), the long sentence is in the details.
     steps.push({ id: 'delivered', short: result.delivery === 'inbox' ? 'Stored' : 'Delivered', label, state: 'done' });
@@ -143,7 +147,9 @@ export function stepsOf(record: ProgressRecord, _now: number): ProgressStep[] {
   // Step 3: the target installs the policy.
   const acknowledged = result !== undefined && (result.delivery === 'direct' || result.delivery === 'installed');
   const impliedByEnd = ended?.outcome === 'allowed';
-  if (acknowledged || impliedByEnd) {
+  if (result !== undefined && result.delivery === 'offline') {
+    steps.push({ id: 'installs', short: 'Installed', label: `${name} installs the policy when it receives it`, state: 'skipped' });
+  } else if (acknowledged || impliedByEnd) {
     steps.push({ id: 'installs', short: 'Installed', label: `${name} installed the policy`, state: 'done' });
   } else if (result !== undefined && result.delivery === 'inbox') {
     if (ended !== undefined) {
@@ -159,7 +165,9 @@ export function stepsOf(record: ProgressRecord, _now: number): ProgressStep[] {
 
   // Step 4: the end of the hold, only for a request somebody waits for.
   if (record.held) {
-    if (ended?.outcome === 'allowed') {
+    if (result !== undefined && result.delivery === 'offline') {
+      steps.push({ id: 'released', short: 'Released', label: 'The held command is not released', state: 'skipped' });
+    } else if (ended?.outcome === 'allowed') {
       steps.push({ id: 'released', short: 'Released', label: 'The held command was released', state: 'done' });
     } else if (ended !== undefined) {
       steps.push({ id: 'released', short: 'Released', label: 'The held command was not released', state: 'failed', detail: endedText(ended) });
@@ -182,7 +190,7 @@ export function percentOf(record: ProgressRecord): number {
 
 export interface ProgressSummary {
   /** active: it goes on; success: released (or installed when nobody waits); danger: it ended without the result the person wanted. */
-  tone: 'active' | 'success' | 'danger';
+  tone: 'active' | 'success' | 'warning' | 'danger';
   /** The outcome in one short line: it goes next to the command and the machine. */
   text: string;
   /** Why, in a smaller line (the failure message, the actionable message of a timeout). Never repeated in the details. */
@@ -211,6 +219,10 @@ export function summaryOf(record: ProgressRecord, now: number): ProgressSummary 
   const base = { ...(delivery !== undefined ? { delivery } : {}), finished: record.finishedAt !== undefined };
   if (record.timedOut) {
     return { ...base, tone: 'danger', text: 'Not confirmed', cause: noConfirmationMessage(record.machineName), succeeded: false, retryable: false };
+  }
+  // Signed and recorded here, the target cannot be reached: neither a success nor a failure (the delivery line says which machine and what to run).
+  if (record.result !== undefined && record.result.delivery === 'offline') {
+    return { ...base, tone: 'warning', text: 'Not delivered yet', succeeded: false, retryable: false };
   }
   const failed = steps.find((s) => s.state === 'failed');
   if (failed !== undefined) {

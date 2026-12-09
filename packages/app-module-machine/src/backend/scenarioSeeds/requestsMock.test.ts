@@ -95,6 +95,16 @@ describe('requests scenarios', () => {
     expect(call(routes, 'POST /requests/remote', { body: { machine: MAC } }).body.waiting).toEqual([]);
   });
 
+  it('Allow to a machine that cannot be reached (no relay): the answer is OFFLINE (signed and recorded, not delivered), the machine named with the exact command, never a direct delivery', () => {
+    const { routes } = make('requests-peer-unreachable');
+    const answer = call(routes, 'POST /allow', { body: { policy: { body: { target: MAC, defaults: [{ shell: 'sh', command: 'queue --version' }] }, signature: 'x' } } });
+    expect(answer.status ?? 200).toBe(200);
+    expect(answer.body).toMatchObject({ ok: true, version: 1, delivery: 'offline', target: { name: 'mac-m2' }, fallback: { code: 'unreachable' } });
+    expect(answer.body.deliveryText).toEqual({ tone: 'warning', text: expect.stringMatching(/^Signed and recorded here \(version 1\), not delivered yet: mac-m2 cannot be reached \(.+\)\. It gets the policy when you run `machine admin distribute --policy .+\.json` while it is online$/) });
+    // Nothing was installed there: no held request of mac-m2 was released.
+    expect(call(routes, 'POST /requests/remote', { body: { machine: MAC } }).status).toBe(502);
+  });
+
   // The unified table of the Requests page sorts on the time of each request and hides a refused one until it is asked again: the rows carry it.
   it('every refused row carries lastSeenAt (epoch seconds) of its own, and every set the age of its ask', () => {
     const { routes } = make('requests-two-peers');

@@ -150,6 +150,18 @@ describe('POST /rename', () => {
     expect(kind(call(routes, 'POST /delivery-retry', {}, { uuid: MAC }))).toEqual([409, 'nothing-retained']);
   });
 
+  it('rename-offline: thinkcentre took it, the renamed machine cannot be reached (offline, not failed): the retry delivers it, once', () => {
+    const routes = make('rename-offline');
+    const out = call(routes, 'POST /rename', {}, renameBody(routes, MAC, 'box')).body as RenameApplyAnswer;
+    expect([out.failed, out.machines.map((m) => [m.name, m.state, m.code])]).toEqual([false, [['thinkcentre', 'delivered', 'direct'], ['box', 'offline', 'unreachable']]]);
+    expect(out.machines[1]?.next).toBe(`box cannot be reached. It gets the documents when you press Retry delivery, or run \`${out.retry}\`, while it is online`);
+    expect(out.text.err).toContain('offline, not told yet: box');
+    const retry = call(routes, 'POST /delivery-retry', {}, { uuid: MAC });
+    const again = retry.body as { failed: boolean; machines: Array<{ name: string; state: string }> };
+    expect([retry.status, again.failed, again.machines.map((m) => [m.name, m.state])]).toEqual([200, false, [['thinkcentre', 'delivered'], ['box', 'delivered']]]);
+    expect(kind(call(routes, 'POST /delivery-retry', {}, { uuid: MAC }))).toEqual([409, 'nothing-retained']);
+  });
+
   it('rename-failed: the relay refuses everything, both machines failed', () => {
     const routes = make('rename-failed');
     const out = call(routes, 'POST /rename', {}, renameBody(routes, MAC, 'box')).body as RenameApplyAnswer;
@@ -257,6 +269,17 @@ describe('POST /aliases', () => {
     }
     expect((out as AliasesApplyAnswer).machines.map((m) => [m.name, m.state])).toEqual([['thinkcentre', 'delivered'], ['mac-m2', 'delivered']]);
     expect(aliasesContext(routes).current?.body.entries).toEqual([]);
+  });
+
+  it('alias-offline: thinkcentre took the list, mac-m2 cannot be reached (offline, not failed); the retry (reserved subject uuid) delivers it, once', () => {
+    const routes = make('alias-offline');
+    const out = call(routes, 'POST /aliases', {}, listWith(routes, [{ alias: 'box', uuid: MAC }])).body as AliasesApplyAnswer;
+    expect([out.failed, out.machines.map((m) => [m.name, m.state])]).toEqual([false, [['thinkcentre', 'delivered'], ['mac-m2', 'offline']]]);
+    expect(out.text.err).toContain('machine admin alias send');
+    const retry = call(routes, 'POST /delivery-retry', {}, { uuid: NETWORK_ALIASES_SUBJECT_UUID });
+    expect([retry.status, (retry.body as { failed: boolean }).failed]).toEqual([200, false]);
+    expect((retry.body as { machines: Array<{ state: string }> }).machines.map((m) => m.state)).toEqual(['delivered', 'delivered']);
+    expect(kind(call(routes, 'POST /delivery-retry', {}, { uuid: NETWORK_ALIASES_SUBJECT_UUID }))).toEqual([409, 'nothing-retained']);
   });
 
   it('alias-partial: thinkcentre took the list, mac-m2 failed; the retry (under the reserved subject uuid) delivers it, once', () => {

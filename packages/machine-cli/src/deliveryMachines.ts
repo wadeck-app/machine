@@ -5,8 +5,12 @@ import type { DistributionReport, Recipient } from './distribute.js';
 // The per-machine view of a distribution report, for the Candidacies page (admin-ui.md, "Approve from the page"): the page shows one short line per machine and keeps
 // the raw CLI text (`formatDistribution`, untouched) in a collapsed "Details". Same report, so the two cannot disagree.
 
-/** `delivered`: the machine took every document straight over the peer channel. `inbox`: the relay holds them, the machine installs them at its next check. `failed`: not stored anywhere. */
-export type DeliveryState = 'delivered' | 'inbox' | 'failed';
+/**
+ * `delivered`: the machine took every document straight over the peer channel. `inbox`: the relay holds them, the machine installs them at its next check. `offline`: no relay
+ * keeps the documents and the machine cannot be reached now: the decision is signed and recorded here, the machine does not have it yet, and a retry while it is online delivers
+ * it (not a failure). `failed`: not stored anywhere.
+ */
+export type DeliveryState = 'delivered' | 'inbox' | 'offline' | 'failed';
 
 /** Why: `direct` (peer channel), `inbox` (no peer channel in use), a `DirectCode` (the peer channel failed, the inbox took over), `not-stored` (a document failed) or `not-attempted` (the run stopped before it). */
 export type DeliveryCode = 'direct' | 'inbox' | DirectCode | 'not-stored' | 'not-attempted';
@@ -50,7 +54,14 @@ export function deliveryMachines(report: DistributionReport, recipients: Recipie
     // No relay (relay-free.md section 10): nothing holds the documents of a machine that could not be dialled, so it is NOT "waiting in the relay inbox": it does not have them yet.
     const offline = (report.offline ?? []).find((o) => o.toUuid === to.uuid);
     if (offline !== undefined) {
-      return { ...base, state: 'failed', code: 'unreachable', reason: 'offline, and no relay keeps the documents', ...(offline.cause.trim() !== '' ? { cause: causeOf(offline.cause) } : {}), next: `run \`${retry}\` when it is online` };
+      return {
+        ...base,
+        state: 'offline',
+        code: 'unreachable',
+        reason: 'signed and recorded here, not delivered yet',
+        ...(offline.cause.trim() !== '' ? { cause: causeOf(offline.cause) } : {}),
+        next: `${to.name} cannot be reached. It gets the documents when you press Retry delivery, or run \`${retry}\`, while it is online`,
+      };
     }
     const fallback = (report.fallbacks ?? []).find((f) => f.toUuid === to.uuid);
     if (fallback !== undefined) {

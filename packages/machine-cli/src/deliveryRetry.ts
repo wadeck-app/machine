@@ -63,7 +63,8 @@ export function keepForRetry(
     return;
   }
   const { machines, ...entry } = run;
-  store.set(key, { ...entry, settled: machines.filter((m) => m.state !== 'failed') });
+  // An offline machine is not settled: it still has its documents to receive, so its entry is always the one of the latest run.
+  store.set(key, { ...entry, settled: machines.filter((m) => m.state !== 'failed' && m.state !== 'offline') });
 }
 
 /** The target ANSWERED and said no (or could not read the document): the relay inbox holds a copy, but the machine will not install it until it is fixed or updated. */

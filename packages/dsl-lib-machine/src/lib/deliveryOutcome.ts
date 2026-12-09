@@ -2,7 +2,7 @@ import type { DeliveryMachine } from './approvalResult.js';
 
 // What the result dialog says of a delivery of documents (admin-ui.md, "Result and progress UX"): ONE sentence, a tone that is plain unless something needs attention, and a
 // list of ONLY the machines that need attention (state failed, or a refusal). A machine whose direct connection failed but whose documents wait in the relay inbox is not
-// attention: it installs them at its next check, and it is named in the sentence. The page never says "offline" (presence is never consulted by the daemon).
+// attention: it installs them at its next check, and it is named in the sentence. With NO relay, a machine that cannot be reached is `offline`: signed and recorded here, not delivered yet (attention, a warning).
 
 export type OutcomeTone = 'plain' | 'warning' | 'danger';
 
@@ -13,6 +13,8 @@ export interface AttentionLine {
   fix: string;
   /** The terminal command of the fix, when the fix is the terminal (no page retry): the dialog offers to copy it. */
   command?: string;
+  /** `offline`: the row carries the Offline Badge (the machine cannot be reached and no relay keeps the documents). Absent for every other line. */
+  state?: 'offline';
 }
 
 export interface DeliveryOutcome {
@@ -94,7 +96,12 @@ export function describeOutcome(input: OutcomeInput): DeliveryOutcome {
   const waiting = machines.filter((m) => m.state === 'inbox' && !REFUSAL.has(m.code));
   const refused = machines.filter((m) => m.state === 'inbox' && REFUSAL.has(m.code));
   const lost = machines.filter((m) => m.state === 'failed');
+  // No relay keeps the documents of a machine that cannot be reached: the decision stands here, the machine does not have it yet (not a failure, not "waiting in an inbox").
+  const offline = machines.filter((m) => m.state === 'offline');
   const attention: AttentionLine[] = [];
+  for (const m of offline) {
+    attention.push({ ...line(m.name, 'is offline: signed and recorded here, not delivered yet', `${capital(retryClause)} while it is online.${noteTail}`), state: 'offline' });
+  }
   for (const m of [...refused, ...lost]) {
     const fix = m.state === 'failed' ? `${capital(retryClause)}.${noteTail}` : `${m.code === 'peer-too-old' ? 'Update that machine' : m.code === 'unexpected-answer' ? 'Check that machine runs the same version' : 'Fix the cause on that machine'}, then ${retryClause}.${noteTail}`;
     attention.push(line(m.name, whatOf(m), fix));
@@ -125,6 +132,9 @@ export function describeOutcome(input: OutcomeInput): DeliveryOutcome {
     if (unable.length > 0) {
       parts.push(`${names(unable)} could not take the documents`);
     }
+    if (offline.length > 0) {
+      parts.push(`${names(offline)} ${offline.length > 1 ? 'are' : 'is'} offline: signed and recorded here, not delivered yet`);
+    }
     if (lost.length > 0) {
       parts.push(`${names(lost)} did not get the documents`);
     }
@@ -135,7 +145,7 @@ export function describeOutcome(input: OutcomeInput): DeliveryOutcome {
   const sentence = `${prefix}${parts.join('; ')}.`;
 
   // Nothing reached any machine, though some had to be told: the danger tone. A revocation that only fails to clean the relay is a warning.
-  const nothingTaken = machines.length > 0 && delivered.length === 0 && waiting.length === 0;
+  const nothingTaken = machines.length > 0 && delivered.length === 0 && waiting.length === 0 && (refused.length > 0 || lost.length > 0);
   const tone: OutcomeTone = attention.length === 0 ? 'plain' : nothingTaken ? 'danger' : 'warning';
   return { sentence, tone, attention, waitingNames: waiting.map((m) => m.name), deliveredCount: delivered.length, showDetails: attention.length > 0 };
 }
@@ -170,7 +180,7 @@ export function outcomeOf(distribution: DistributionLike, retry: boolean, comman
 
 /**
  * Whether the page offers "Retry delivery": a document was not stored, or a machine ANSWERED with a refusal (older build, incompatible answer): the daemon keeps those documents
- * in memory so the same ones can go straight to the machine once it is fixed or updated. A machine that is only offline or waiting installs from the relay inbox by itself.
+ * in memory so the same ones can go straight to the machine once it is fixed or updated. A machine that only waits in the relay inbox installs by itself; an offline machine (no relay) is delivered by the retry once it is online.
  */
 export const canRetryFromPage = (distribution: Pick<DistributionLike, 'status' | 'machines'>): boolean =>
-  distribution.status === 'partial' || distribution.status === 'failed' || distribution.machines.some((m) => m.state === 'inbox' && REFUSAL.has(m.code));
+  distribution.status === 'partial' || distribution.status === 'failed' || distribution.machines.some((m) => (m.state === 'inbox' && REFUSAL.has(m.code)) || m.state === 'offline');

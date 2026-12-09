@@ -15,6 +15,7 @@ import approveResultDelivered from './scenarioSeeds/approve-result-delivered.jso
 import approveResultFailed from './scenarioSeeds/approve-result-failed.json';
 import approveResultRefused from './scenarioSeeds/approve-result-refused.json';
 import approveResultPartial from './scenarioSeeds/approve-result-partial.json';
+import approveResultOffline from './scenarioSeeds/approve-result-offline.json';
 import approveResultWithAliases from './scenarioSeeds/approve-result-with-aliases.json';
 import candidateAllowListAdmin from './scenarioSeeds/candidate-allow-list-admin.json';
 import candidateAllowListLocal from './scenarioSeeds/candidate-allow-list-local.json';
@@ -105,6 +106,12 @@ const candidacies: CandidaciesScenario[] = [
     seed: approveResultPartial as CandidaciesState,
   },
   {
+    id: 'approve-result-offline',
+    label: 'Approval: a machine is offline (no relay)',
+    hint: `No relay is configured. Planned delivery: mac-m2 takes the documents directly, thinkcentre cannot be reached: its line says it is offline, signed and recorded here, not delivered yet, with the exact fix (a warning, not a failure). Press "Retry delivery": the kept documents go straight to thinkcentre, as when it comes back online. ${SIGN}`,
+    seed: approveResultOffline as CandidaciesState,
+  },
+  {
     id: 'approve-result-failed',
     label: 'Approval: delivery failed',
     hint: `Planned delivery: the relay refuses the documents, both machines failed and the retry command is shown. ${SIGN}`,
@@ -185,6 +192,11 @@ const machines: MachinesScenario[] = [
     hint: `Planned delivery after a Revoke of mac-m2: thinkcentre is offline, its document waits in the relay inbox (warning). ${SIGN}`,
   },
   {
+    id: 'revoke-offline',
+    label: 'Revoke: a peer is offline (no relay)',
+    hint: `No relay is configured. Revoke thinkcentre: the revocation is signed and recorded here, mac-m2 cannot be reached so it does not have it yet (Offline badge, a warning, not a failure). Press "Retry delivery": the kept document goes straight to mac-m2, as when it comes back online. ${SIGN}`,
+  },
+  {
     id: 'revoke-failed',
     label: 'Revoke: delivery failed',
     hint: `Planned delivery after a Revoke of mac-m2: the relay refuses the document; the revocation stands and the retry command is shown. ${SIGN}`,
@@ -203,6 +215,11 @@ const machines: MachinesScenario[] = [
     id: 'rename-partial',
     label: 'Rename: delivery partial',
     hint: `Rename mac-m2: thinkcentre takes the documents, the renamed machine does not (failed): the headline, the line per machine and Retry delivery, which delivers it to the relay inbox. ${SIGN}`,
+  },
+  {
+    id: 'rename-offline',
+    label: 'Rename: the renamed machine is offline (no relay)',
+    hint: `No relay is configured. Rename mac-m2: thinkcentre takes the documents directly, the renamed machine cannot be reached (Offline badge, a warning, not a failure: the rename stands here). Press "Retry delivery": the kept documents go straight to it. ${SIGN}`,
   },
   {
     id: 'rename-failed',
@@ -235,6 +252,11 @@ const machines: MachinesScenario[] = [
     hint: `Aliases: add an alias; thinkcentre takes the list, mac-m2 does not (failed): Retry delivery delivers it to the relay inbox. ${SIGN}`,
   },
   {
+    id: 'alias-offline',
+    label: 'Aliases: a machine is offline (no relay)',
+    hint: `No relay is configured. Add an alias: thinkcentre takes the list, mac-m2 cannot be reached (Offline badge, a warning): "Retry delivery" sends it straight to mac-m2. ${SIGN}`,
+  },
+  {
     id: 'self-allow-list-local',
     label: 'This machine manages its own allow list',
     hint: `The Allow list column says local for this machine (midgard2) and not reported for the peers (no machine publishes its allow list type yet): open a row for the whole sentence. ${SIGN}`,
@@ -248,6 +270,11 @@ const machines: MachinesScenario[] = [
     id: 'notices-partial',
     label: 'Notices: delivery partial',
     hint: `Request notices go to midgard2 and thinkcentre. Edit, change the choice, Save: thinkcentre takes the list, mac-m2 does not (failed) and Retry delivery sends it to the relay inbox. ${SIGN}`,
+  },
+  {
+    id: 'notices-offline',
+    label: 'Notices: a machine is offline (no relay)',
+    hint: `No relay is configured. Request notices go to midgard2 and thinkcentre. Edit, change the choice, Save: thinkcentre takes the list, mac-m2 cannot be reached (Offline badge, a warning): "Retry delivery" sends it straight to mac-m2. ${SIGN}`,
   },
   {
     id: 'notices-failed',
@@ -283,7 +310,7 @@ const requests: RequestsScenario[] = [
   {
     id: 'requests-peer-unreachable',
     label: 'Requests: a peer unreachable',
-    hint: `mac-m2 cannot be reached: one line with the cause and the fix, thinkcentre and this machine are still listed (no unlock needed). ${SIGN}`,
+    hint: `mac-m2 cannot be reached: one line with the cause and the fix, thinkcentre and this machine are still listed (no unlock needed). No relay is configured: an Allow addressed to mac-m2 (Allowed page, a batch) is signed and recorded here and answers OFFLINE (a warning that names mac-m2 and the "machine admin distribute --policy" command), never a delivery. ${SIGN}`,
   },
   {
     id: 'requests-peer-too-old',
@@ -423,7 +450,7 @@ const ALL_SCENARIOS: readonly ScenarioDef[] = [
   {
     id: 'requests-notices',
     label: 'Requests: notices of another machine',
-    hint: `thinkcentre cannot be reached (one line says why) but it reported a held and a refused request earlier: they are listed at once, without unlocking the key, with a "Reported" badge (its tooltip says the information comes from the notice of that machine, not read just now). The other machines answer live. Unlock to sign an Allow. ${SIGN}`,
+    hint: `thinkcentre cannot be reached (one line says why) but it reported a held and a refused request earlier: they are listed at once, without unlocking the key, with a "Reported" badge (its tooltip says the information comes from the notice of that machine, not read just now). The other machines answer live. Unlock to sign an Allow: no relay is configured and thinkcentre cannot be reached, so the policy is signed and recorded here and the result says it is OFFLINE (not delivered yet, with the exact command), not installed. ${SIGN}`,
     pages: ['/requests'],
     create: () => ({ routes: requestsRoutes(requestsNoticesSeed(Date.now())) }),
   },

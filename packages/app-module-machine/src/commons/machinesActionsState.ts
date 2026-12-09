@@ -1,4 +1,5 @@
 import type { DeliveryPlan, DeliveryRow, MachinesState, MachinesStep, PeerEntry, SignedAliasesWire } from './machinesState.js';
+import { OFFLINE_REASON, offlineNext, offlineReport } from './deliveryRetryMock.js';
 import type { RouteAnswer, SignedDocumentWire, SignedRegistrationWire } from './routeContracts.js';
 
 // Rename and network aliases on the Machines page, on mock data (admin-ui.md, "Rename and aliases from the page"): the pure state machine of the four routes
@@ -109,6 +110,17 @@ export function plannedFor(plan: DeliveryPlan, told: Array<{ uuid: string; name:
       machines: told.map((m) => row(m, 'inbox', 'unreachable', 'offline', 'installs by itself when it is back, nothing to do')),
     };
   }
+  if (plan === 'offline') {
+    // No relay: the first machine takes the documents directly, the others cannot be reached and nothing keeps the documents for them.
+    const [first, ...rest] = told as [{ uuid: string; name: string }, ...Array<{ uuid: string; name: string }>];
+    const offline = offlineReport(rest.map((m) => ({ name: m.name, kind: kindOfDocument })), what, retry);
+    return {
+      failed: false,
+      report: {},
+      text: { out: `[ok] Delivered directly to ${first.name} (installed, 0.1 s)\n`, err: offline.err },
+      machines: [row(first, 'delivered', 'direct', 'took the documents directly', 'nothing to do'), ...rest.map((m) => row(m, 'offline', 'unreachable', OFFLINE_REASON, offlineNext(m.name, retry)))],
+    };
+  }
   const why = plan === 'relay-unreachable' ? 'the relay is unreachable' : 'the relay refused the document';
   const lost = plan === 'mixed' ? told.slice(1) : told;
   const stands = `[warn] ${what} stands: nothing was undone. The machines above do not know it yet (they learn it when the document reaches them). Run \`${retry}\` to send what is missing; it is safe to run again`;
@@ -123,10 +135,10 @@ export function plannedFor(plan: DeliveryPlan, told: Array<{ uuid: string; name:
   };
 }
 
-/** What the daemon keeps for a retry when the delivery failed (in memory): by subject uuid. A delivery that failed nothing leaves nothing. */
+/** What the daemon keeps for a retry when the delivery failed or a machine is offline (in memory): by subject uuid. A delivery that failed nothing and left nobody offline leaves nothing. */
 export function retained(state: MachinesState, subject: { uuid: string; name: string }, answer: { failed: boolean; machines: DeliveryRow[]; retry: string }): MachinesState {
   const { [subject.uuid]: _forgotten, ...others } = state.retainedDeliveries ?? {};
-  return { ...state, retainedDeliveries: answer.failed ? { ...others, [subject.uuid]: { subject, machines: answer.machines, retry: answer.retry } } : others };
+  return { ...state, retainedDeliveries: answer.failed || answer.machines.some((m) => m.state === 'offline') ? { ...others, [subject.uuid]: { subject, machines: answer.machines, retry: answer.retry } } : others };
 }
 
 /** `GET /rename-context/:uuid`. */

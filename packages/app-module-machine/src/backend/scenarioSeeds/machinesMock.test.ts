@@ -27,29 +27,34 @@ const call = (routes: MockRoutes, key: string, params: Record<string, string> = 
 };
 const list = (routes: MockRoutes): MachinesAnswer => call(routes, 'GET /machines').body as MachinesAnswer;
 const names = (routes: MockRoutes): string[] => list(routes).machines.map((m: MachineRow) => m.name);
+const kind = (out: MockResponse): [number, string] => [out.status ?? 200, (out.body as ErrorBody).kind];
 const apply = (uuid: string) => ({ uuid, signed: { body: {}, signature: 'x' }, documents: [], noticeRecipients: null });
 
 describe('the seeds of the Machines page', () => {
-  it('are exactly the twenty-one scenarios of the page', () => {
+  it('are exactly the twenty-five scenarios of the page', () => {
     expect([...MACHINES_SEED_NAMES]).toEqual([
       'only-this-machine',
       'two-trusted-peers',
       'peer-revoked-earlier',
       'revoke-delivered',
       'revoke-partial',
+      'revoke-offline',
       'revoke-failed',
       'relay-unreachable',
       'rename-delivered',
       'rename-partial',
+      'rename-offline',
       'rename-failed',
       'rename-self-delivered',
       'alias-set',
       'alias-remove',
       'alias-conflict',
       'alias-partial',
+      'alias-offline',
       'self-allow-list-local',
       'notices-set',
       'notices-partial',
+      'notices-offline',
       'notices-failed',
       'notices-none',
       'notices-only-this-machine',
@@ -202,6 +207,22 @@ describe('the routes of the Machines page', () => {
     const out = call(make('revoke-partial'), 'POST /revoke', {}, apply(MAC)).body as RevokeApplyAnswer;
     expect([out.failed, out.machines.map((m) => [m.name, m.state, m.code])]).toEqual([false, [['thinkcentre', 'inbox', 'unreachable']]]);
     expect(describeOutcome({ status: 'delivered', machines: out.machines, retry: false }).sentence).toContain('waiting');
+  });
+
+  it('revoke-offline: no relay, the peer that stays cannot be reached: state offline (signed and recorded here, not delivered yet), not a failure; one Retry delivery then delivers it', () => {
+    const routes = make('revoke-offline');
+    const out = call(routes, 'POST /revoke', {}, apply(THINK)).body as RevokeApplyAnswer;
+    expect([out.failed, out.machines.map((m) => [m.name, m.state, m.code, m.reason])]).toEqual([false, [['mac-m2', 'offline', 'unreachable', 'signed and recorded here, not delivered yet']]]);
+    expect(out.machines[0]?.next).toBe(`mac-m2 cannot be reached. It gets the documents when you press Retry delivery, or run \`${out.retry}\`, while it is online`);
+    expect(out.text.err).toContain('offline, not told yet: mac-m2');
+    expect(out.text.err).toContain(out.retry);
+    const outcome = describeOutcome({ status: 'delivered', machines: out.machines, retry: true, retryCommand: out.retry });
+    expect(outcome.tone).toBe('warning');
+    expect(outcome.attention.map((a) => [a.machine, a.state])).toEqual([['mac-m2', 'offline']]);
+    const retry = call(routes, 'POST /delivery-retry', {}, { uuid: THINK });
+    const again = retry.body as { failed: boolean; machines: Array<{ name: string; state: string }> };
+    expect([retry.status, again.failed, again.machines.map((m) => [m.name, m.state])]).toEqual([200, false, [['mac-m2', 'delivered']]]);
+    expect(kind(call(routes, 'POST /delivery-retry', {}, { uuid: THINK }))).toEqual([409, 'nothing-retained']);
   });
 
   it('revoke-failed: the relay refuses the documents, the revocation stands, the retry command is in the report', () => {

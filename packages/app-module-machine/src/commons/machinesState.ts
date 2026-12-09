@@ -1,6 +1,6 @@
 import { PEERS_NOT_REPORTED, selfAllowList } from './allowListText.js';
 import { aliasesCellText } from './aliasCell.js';
-import { nothingRetained, retriedAnswer, retryUuid } from './deliveryRetryMock.js';
+import { nothingRetained, OFFLINE_REASON, offlineNext, offlineReport, retriedAnswer, retryUuid } from './deliveryRetryMock.js';
 import type { DistributeAnswer, RouteAnswer, SignedDocumentWire, SignedRegistrationWire } from './routeContracts.js';
 
 // The pure state machine of the Machines page (list, Revoke): what the local daemon of the admin machine holds, and what the four routes of the page answer from it. No
@@ -21,7 +21,7 @@ export interface PeerEntry {
 }
 
 /** What the scenario plans for the delivery of a revocation to the peers that stay. */
-export type RevokePlan = 'delivered' | 'partial' | 'failed' | 'relay-unreachable';
+export type RevokePlan = 'delivered' | 'partial' | 'offline' | 'failed' | 'relay-unreachable';
 
 /** What the scenario plans for the delivery of a rename or of the network aliases; `mixed`: the first machine takes the documents directly, the others fail (so a retry shows). */
 export type DeliveryPlan = RevokePlan | 'mixed';
@@ -114,7 +114,7 @@ export interface RevokeRequest {
 export interface DeliveryRow {
   uuid: string;
   name: string;
-  state: 'delivered' | 'inbox' | 'failed';
+  state: 'delivered' | 'inbox' | 'offline' | 'failed';
   code: string;
   reason: string;
   next: string;
@@ -255,6 +255,11 @@ function planned(plan: RevokePlan, revoked: PeerEntry, stay: PeerEntry[]): Omit<
       machines: stay.map((p) => row(p, 'delivered', 'direct', 'took the documents directly', 'nothing to do')),
     };
   }
+  if (plan === 'offline') {
+    // No relay: the peers that stay cannot be reached, the revocation stands here, nobody keeps the document for them.
+    const offline = offlineReport(stay.map((p) => ({ name: p.registration.body.name, kind: 'revocation' })), 'the revocation', retry);
+    return { failed: false, report: {}, text: { out: '', err: offline.err }, machines: stay.map((p) => row(p, 'offline', 'unreachable', OFFLINE_REASON, offlineNext(p.registration.body.name, retry))) };
+  }
   if (plan === 'partial') {
     return {
       failed: false,
@@ -293,7 +298,7 @@ export function revokeApply(state: MachinesState, body: RevokeRequest): Machines
   const answer: RevokeApplyAnswer = { ok: true, revoked: { uuid: body.uuid, name: peer.registration.body.name }, retry: retryOf(body.uuid), ...planned(state.plan === 'mixed' ? 'failed' : state.plan, peer, stay) };
   // The daemon keeps the documents of a delivery that failed (in memory) for the retry; a delivery that did not fail leaves nothing.
   const { [body.uuid]: _forgotten, ...others } = state.retained ?? {};
-  return { state: { ...next, retained: answer.failed ? { ...others, [body.uuid]: answer } : others }, answer: ok(answer) };
+  return { state: { ...next, retained: answer.failed || answer.machines.some((m) => m.state === 'offline') ? { ...others, [body.uuid]: answer } : others }, answer: ok(answer) };
 }
 
 /** `POST /delivery-retry`: the first retry after a failed revocation delivers everything and removes the revoked machine from the relay; with nothing retained the daemon refuses (409, same words). */

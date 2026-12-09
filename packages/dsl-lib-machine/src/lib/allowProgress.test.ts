@@ -243,6 +243,15 @@ describe('summaryOf: the one line a finished or running request is read from', (
     expect(s).toMatchObject({ tone: 'active', text, finished: false, succeeded: false, retryable: false });
   });
 
+  it('offline (signed and recorded here, target unreachable): a WARNING "Not delivered yet", finished at once even for a held request, never a success and never a failure', () => {
+    const offline = { ok: true as const, delivery: 'offline' as const, target: { uuid: 'u', name: 'thinkcentre' }, version: 1, fallback: { code: 'unreachable', cause: 'connect timed out' }, deliveryText: { tone: 'warning' as const, text: 'Signed and recorded here (version 1), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin distribute --policy f` while it is online' } };
+    const r = withResult(signed(held()), offline as never);
+    expect(r.finishedAt).toBe(T0 + 400);
+    expect(labels(r, T0 + 400)).toEqual(['done:Signed', 'skipped:Signed and recorded here, not delivered: thinkcentre is offline', 'skipped:thinkcentre installs the policy when it receives it', 'skipped:The held command is not released']);
+    expect(stepsOf(r, T0)[1]?.short).toBe('Not delivered');
+    expect(summaryOf(r, T0)).toMatchObject({ tone: 'warning', text: 'Not delivered yet', finished: true, succeeded: false, retryable: false, delivery: { tone: 'warning', text: 'Not delivered yet (thinkcentre is offline)', cause: 'connect timed out' } });
+  });
+
   it('released: the only success', () => {
     const r = reduceProgress(withResult(signed(held()), direct), { type: 'hold', answer: { state: 'ended', outcome: 'allowed' } }, T0 + 2000);
     expect(summaryOf(r, T0)).toMatchObject({ tone: 'success', text: 'Released', finished: true, succeeded: true, retryable: false });

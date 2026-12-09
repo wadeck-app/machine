@@ -172,3 +172,40 @@ describe('canRetryFromPage: the daemon keeps what a machine did not take, so the
     expect(canRetryFromPage({ ...said, status: 'none', machines: [] })).toBe(false);
   });
 });
+
+describe('describeOutcome: an OFFLINE machine (signed and recorded here, not delivered yet, no relay keeps it)', () => {
+  const offline = (over: Partial<DeliveryMachine> = {}): DeliveryMachine =>
+    machine({ uuid: 'u-off', name: 'laptop', state: 'offline', code: 'unreachable', reason: 'signed and recorded here, not delivered yet', next: 'laptop cannot be reached', ...over });
+
+  it('is attention, named with what is missing and the exact fix (Retry delivery when the page can), a warning rather than a danger', () => {
+    const out = describeOutcome({ ...base, status: 'delivered', machines: [machine(), offline()] });
+    expect(out.tone).toBe('warning');
+    expect(out.sentence).toBe('1 machine took the documents; laptop is offline: signed and recorded here, not delivered yet.');
+    expect(out.attention).toEqual([{ machine: 'laptop', what: 'is offline: signed and recorded here, not delivered yet', fix: 'Use "Retry delivery" while it is online.', state: 'offline' }]);
+    expect(out.waitingNames).toEqual([]);
+    expect(out.showDetails).toBe(true);
+  });
+
+  it('when every machine is offline it is still a warning (the decision stands), never "No machine took the documents" in danger', () => {
+    const out = describeOutcome({ ...base, status: 'delivered', machines: [offline(), offline({ uuid: 'u-off2', name: 'nas' })] });
+    expect(out.tone).toBe('warning');
+    expect(out.sentence).toBe('laptop, nas are offline: signed and recorded here, not delivered yet.');
+  });
+
+  it('without a page retry the fix is the terminal command', () => {
+    const out = describeOutcome({ status: 'delivered', machines: [offline()], retry: false, retryCommand: RETRY });
+    expect(out.attention[0]).toEqual({ machine: 'laptop', what: 'is offline: signed and recorded here, not delivered yet', fix: `Run \`${RETRY}\` in a terminal while it is online.`, state: 'offline', command: RETRY });
+  });
+
+  it('a real failure next to an offline machine is a danger when nothing was taken', () => {
+    const out = describeOutcome({ ...base, status: 'partial', machines: [offline(), failed()] });
+    expect(out.tone).toBe('danger');
+    expect(out.attention.map((a) => a.machine)).toEqual(['laptop', 'laptop']);
+  });
+});
+
+describe('canRetryFromPage: offline', () => {
+  it('is offered for an offline machine (the daemon keeps its documents for the retry)', () => {
+    expect(canRetryFromPage({ status: 'delivered', machines: [machine(), machine({ uuid: 'u-off', name: 'laptop', state: 'offline', code: 'unreachable' })] })).toBe(true);
+  });
+});

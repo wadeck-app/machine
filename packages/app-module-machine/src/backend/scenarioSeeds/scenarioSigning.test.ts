@@ -71,7 +71,7 @@ describe('the throwaway admin key of the scenarios', () => {
 
   it('every scenario where something can be signed publishes the passphrase in its hint, and none still says placeholder', () => {
     const signable = SCENARIOS.filter((s) => !['empty', 'relay-error-503', 'relay-unreachable-502', 'internal-error-500', 'pending-with-problems', 'candidate-expired', 'approval-codes-recallable', 'only-this-machine', 'activity-several', 'requests-sets-unreadable', 'signer-extension-absent', 'signer-extension-present'].includes(s.id));
-    expect(signable.length).toBe(49);
+    expect(signable.length).toBe(54);
     for (const s of signable) expect(s.hint, s.id).toContain(`passphrase ${PASSPHRASE}`);
     for (const s of SCENARIOS) expect(s.hint, s.id).not.toMatch(/placeholder/i);
   });
@@ -92,6 +92,7 @@ describe('Approve, by the real code of the page, with the published passphrase',
     ['one-pending', 'delivered', 'none'],
     ['approve-result-delivered', 'delivered', 'delivered'],
     ['approve-result-partial', 'delivered', 'partial'],
+    ['approve-result-offline', 'delivered', 'offline'],
     ['approve-result-refused', 'delivered', 'refused'],
     ['approve-result-failed', 'partial', 'failed'],
     ['approve-result-with-aliases', 'delivered', 'delivered'],
@@ -106,7 +107,7 @@ describe('Approve, by the real code of the page, with the published passphrase',
       // The mock plans a delivery to the candidate itself even when nobody else is trusted.
       expect(result.distribution.machines.length).toBeGreaterThan(0);
     } else {
-      expect(result.distribution.machines.map((m) => m.state)).toEqual(plan === 'delivered' ? ['delivered', 'delivered'] : plan === 'partial' || plan === 'refused' ? ['inbox', 'delivered'] : ['failed', 'failed']);
+      expect(result.distribution.machines.map((m) => m.state)).toEqual(plan === 'delivered' ? ['delivered', 'delivered'] : plan === 'partial' || plan === 'refused' ? ['inbox', 'delivered'] : plan === 'offline' ? ['offline', 'delivered'] : ['failed', 'failed']);
     }
     expect(result.distribution.status).toBe(status);
   });
@@ -157,6 +158,8 @@ describe('Revoke, by the real code of the page, with the published passphrase', 
   it.each([
     ['revoke-delivered', 'delivered', ['delivered']],
     ['revoke-partial', 'delivered', ['inbox']],
+    // No relay: the peer that stays cannot be reached: state offline, the status stays delivered (nothing failed), the retry delivers it.
+    ['revoke-offline', 'delivered', ['offline']],
     ['revoke-failed', 'partial', ['failed']],
     // The revoked machine is never in the list of the machines told (phase A, UX review 7): when the relay could not remove it, its name is `notRemoved`.
     ['relay-unreachable', 'partial', ['failed']],
@@ -199,6 +202,7 @@ describe('Rename, by the real code of the page, with the published passphrase', 
   it.each([
     ['rename-delivered', 'delivered', ['delivered', 'delivered']],
     ['rename-partial', 'partial', ['delivered', 'failed']],
+    ['rename-offline', 'delivered', ['delivered', 'offline']],
     ['rename-failed', 'partial', ['failed', 'failed']],
   ] as const)('%s: signs the new registration and reaches the result with the per-machine lines', async (name, status, states) => {
     const { rig, context } = await open(name);
@@ -325,6 +329,15 @@ describe('Network aliases, by the real code of the page, with the published pass
     expect(again.status).toBe('delivered');
   });
 
+  it('alias-offline: mac-m2 is offline (status delivered, nothing failed), and the retry (reserved uuid, no passphrase) delivers it', async () => {
+    const { rig, context } = await open('alias-offline');
+    const result = await signAndChangeAlias(rig.api as never, context, { action: 'set', alias: 'box', uuid: MAC }, PASSPHRASE, NOW, {});
+    expect(result.distribution.machines.map((m) => m.state)).toEqual(['delivered', 'offline']);
+    expect(result.distribution.status).toBe('delivered');
+    const again = await (result.retryDelivery as () => Promise<{ status: string; machines: Array<{ state: string }> }>)();
+    expect(again.machines.map((m) => m.state)).toEqual(['delivered', 'delivered']);
+  });
+
   it('a wrong passphrase is the normal refusal of the page, and nothing is posted', async () => {
     const { rig, context } = await open('alias-set');
     await expect(signAndChangeAlias(rig.api as never, context, { action: 'set', alias: 'box', uuid: MAC }, 'another passphrase of twelve', NOW, {})).rejects.toThrow('admin key file: wrong passphrase or damaged key file');
@@ -355,6 +368,7 @@ describe('Notice recipients, by the real builder of the page, with the published
   it.each([
     ['notices-set', 'delivered', ['delivered', 'delivered']],
     ['notices-partial', 'partial', ['delivered', 'failed']],
+    ['notices-offline', 'delivered', ['delivered', 'offline']],
     ['notices-failed', 'partial', ['failed', 'failed']],
   ] as const)('%s: the held list verifies against the unlocked key, the built list and one document per peer are accepted', async (name, _status, states) => {
     const { built, ctx, answer } = await run(name, (c) => c.machines.map((m) => m.uuid));

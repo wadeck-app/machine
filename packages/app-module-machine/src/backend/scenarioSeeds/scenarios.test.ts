@@ -25,6 +25,7 @@ const CANDIDACY_SEEDS = [
   'internal-error-500',
   'approve-result-delivered',
   'approve-result-partial',
+  'approve-result-offline',
   'approve-result-failed',
   'approve-result-refused',
   'approve-result-with-aliases',
