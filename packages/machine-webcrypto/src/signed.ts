@@ -34,7 +34,22 @@ export interface SignedBody<T> {
 }
 
 /** Same bytes as machine-core signDocument: Ed25519 over domain, NUL, canonical body. Returns the body with its unpadded base64url signature. */
-export async function signBody<T extends Json>(domain: string, body: T, privateKey: CryptoKey): Promise<SignedBody<T>> {
+/**
+ * Something that signs a body for a domain WITHOUT handing out a CryptoKey: the signer extension (the key and the passphrase stay in it). The builders that took
+ * the admin private key take this too; the domain they pass is the one of the document, so the signer can refuse a domain it does not sign.
+ */
+export interface BodySigner {
+  readonly kind: 'body-signer';
+  signBody<T extends Json>(domain: string, body: T): Promise<SignedBody<T>>;
+}
+
+/** What signs an admin document: the unlocked key of this page, or the signer extension. */
+export type AdminSigner = CryptoKey | BodySigner;
+
+export const isBodySigner = (signer: AdminSigner): signer is BodySigner => (signer as { kind?: unknown }).kind === 'body-signer';
+
+export async function signBody<T extends Json>(domain: string, body: T, privateKey: AdminSigner): Promise<SignedBody<T>> {
+  if (isBodySigner(privateKey)) return privateKey.signBody(domain, body);
   const signature = await signRaw(privateKey, signingInput(domain, body));
   return { body, signature: encodeBase64url(signature) };
 }

@@ -75,8 +75,8 @@ describe('the list of scenarios', () => {
   it('has a scenario per seed of the Candidacies page, of the Machines page and of the Requests page, nothing else', () => {
     expect(onPage('/candidacies').map((s) => s.id)).toEqual(CANDIDACY_SEEDS);
     expect(onPage('/').map((s) => s.id)).toEqual([...MACHINES_SEED_NAMES]);
-    expect(onPage('/requests').map((s) => s.id)).toEqual([...REQUESTS_SEED_NAMES, 'requests-long-command', 'requests-history', 'requests-notices', ...REQUESTS_SETS_SEED_NAMES]);
-    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length + REQUESTS_SEED_NAMES.length + REQUESTS_SETS_SEED_NAMES.length + 4);
+    expect(onPage('/requests').map((s) => s.id)).toEqual([...REQUESTS_SEED_NAMES, 'requests-long-command', 'requests-history', 'requests-notices', ...REQUESTS_SETS_SEED_NAMES, 'signer-extension-absent', 'signer-extension-present']);
+    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length + REQUESTS_SEED_NAMES.length + REQUESTS_SETS_SEED_NAMES.length + 6);
     expect(onPage('/activity').map((s) => s.id)).toEqual(['activity-several']);
   });
 

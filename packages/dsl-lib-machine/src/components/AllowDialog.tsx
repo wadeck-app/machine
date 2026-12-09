@@ -14,6 +14,7 @@ import type { PendingRequestRow } from './AllowRequestsTable.js';
 import { CallerAskNote } from './CallerAskNote.js';
 import { GenericScope } from './GenericScope.js';
 import { StdinBadge } from './StdinBadge.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
 import { entryTextOf, genericOf, type AllowScope } from '../lib/genericAllow.js';
 
 type Phase =
@@ -48,6 +49,8 @@ export interface AllowDialogProps {
    * again). Absent (the table of refused commands): the dialog stays open and busy until the result, and shows a failure itself.
    */
   onEvent?: (event: AllowDialogEvent) => void;
+  /** The folder of the unpacked signer extension, for the install steps shown when signing needs it and the browser does not report it (NOT BUILT on the backend: absent says where to find it). */
+  extensionFolder?: string;
 }
 
 /** The end of the sentence of the dialog, from the words of the lifetime (`lifetimeWords`): until you remove it, once, N times, until a time. */
@@ -76,7 +79,7 @@ function renewalConsequenceText(machineName: string, entry: string, words: strin
 const TITLE_COMMAND_MAX = 40;
 
 /** The confirmation of ONE row: loads the context (after the PIN), shows the exact change and its lifetime, asks the passphrase, signs in the page and posts. */
-export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'permanent', initialScope = 'generic', onClose, onAlreadyAllowed, onDone, onEvent }: AllowDialogProps) {
+export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'permanent', initialScope = 'generic', onClose, onAlreadyAllowed, onDone, onEvent, extensionFolder }: AllowDialogProps) {
   // A read-only request with a generic form is allowed as that template unless the owner picks the exact command (user rule 2026-12-05): `row` is the row as it is signed.
   const [scope, setScope] = useState<AllowScope>(initialScope);
   const row = useMemo(() => ({ ...asked, command: entryTextOf(asked, scope) }), [asked, scope]);
@@ -121,7 +124,8 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
           return;
         }
         // The hint of the key is stored in clear: read it now, so it is on screen before the passphrase is typed (a damaged key file stops here, with its fix).
-        const hint = await readAdminKeyHint(api);
+        // With the extension signing, the page never reads the key file: its hint is shown in the extension window.
+        const hint = signerRoute.enabled() ? undefined : await readAdminKeyHint(api);
         if (!mounted.current) {
           return;
         }
@@ -247,6 +251,8 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
       hint={hint ?? null}
       onConfirm={confirm}
       onCancel={onClose}
+      extensionSigning
+      extensionFolder={extensionFolder}
     >
       {cut && (
         <div data-testid="allow-command" className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border px-2 py-1 text-sm">

@@ -361,3 +361,14 @@ Other choices of the same step (all follow section 16, which wins over section 5
 - `document/v2` is signed sealed (`payload` is exactly `{ sealed }`): the summary shows kind, addressee, id, dates and says what is NOT shown (blind). Kind `admin-key-copy` is refused. Showing the inner content needs the E4 move of sealing into the extension (H4, H5).
 - A policy summary never claims a diff: no trusted previous version exists, so every allow entry is marked as granted (M8). A list over the budget (30 items per list, default) shows `+N more ... not shown`, and `decide()` sets `requireFullView` when a granted item is hidden.
 - The body of a `sign` message is refused above 64 KiB canonical, deeper than 16 levels, or with an unknown field anywhere: nothing signed is invisible to the validator, and every body field appears in the summary text (tested leaf by leaf).
+
+### 17.1 Page side E3 (2026-12-09)
+
+User rules recorded: a click per signature in an extension popup (D-ext-click-required); the passphrase is typed ONLY in the extension window, no page script or component ever has it.
+
+- `ExtensionPort` (`dsl-lib-machine/src/lib/signer/`): `send(message)`, `detect()` with state `present | absent | unknown` and a named code. No message of the protocol has a field a passphrase could ride on: `parsePageMessage` refuses any extra field (tested for every type); `withSignerOrKey` throws if a passphrase reaches the extension route.
+- `BodySigner` (machine-webcrypto `signed.ts`): the builders (`signPolicy`, `signNoticeRecipients`, `sealedPolicyDocument`, `sealedNoticeRecipientsDocument`, `buildDocument`) accept a `CryptoKey` or a `BodySigner`. The page checks every returned signature against the pinned admin key and that the signed body is the proposed one.
+- Setting `signOnlyWithExtension`, default OFF, kept in `localStorage` for now (the spec keeps it in the extension; moves with E1). ON means no fallback: absent extension = blocking notice with the three unpacked-install steps and Check again; an action not yet wired = blocking notice (`withAdminKey` throws).
+- Wired: the single Allow (dialog and the table that opens it). Not wired: batch, inline Allow, allowed edit, allow sets, approve, revoke, rename, aliases, notice recipients, remote requests, PassphraseSigner.
+- Chrome failure signals are unverified (section 11): `chromePort.ts` names each branch.
+- NOT done, conflicts with section 17 (`status` has no `expiresAt`, review M4): the page chip shows no countdown from the extension; exposing it needs your decision. User-defined durations set in the extension popup (persisted in extension storage, explicit maximum, timing code shared with `keyChipTime` / `KEEP_CHOICES`) belong to E1 and are not built; `KEEP_CHOICES` is already duplicated in `signer/messages.ts` and `adminKeyHolder.ts`, so a `typedCopies`-style test is needed when durations become extensible.

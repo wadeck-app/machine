@@ -19,6 +19,7 @@ import {
   verifyBody,
   type LifetimeInput,
   type LifetimeLimits,
+  type AdminSigner,
   type PolicyEdit,
   type UnlockedAdminKey,
 } from '@wadeck-app/machine-webcrypto';
@@ -27,6 +28,8 @@ import { agoText } from './agoText.js';
 import type { InputDeclaration, PolicyBody, PolicyEntry, SignedNoticeRecipients, SignedPolicy } from '@wadeck-app/machine-core';
 import { reportAdminFailure, stagedApi, withFailureReport, type AuditNote } from './adminFailure.js';
 import { appFetcher, elevate } from './shellApi.js';
+import { NOTHING_SIGNED, SignerError, createExtensionBodySigner } from './signer/bodySigner.js';
+import { signerRoute } from './signer/signerRoute.js';
 
 // The Allow button of the Requests page, without React (decision 76): what `machine admin allow <machine> --shell <s> -- <command>` does, with the admin
 // passphrase and the unlocked key living ONLY in this page.
@@ -390,6 +393,10 @@ export const LOCKED_MESSAGE = 'The admin key is locked (it locked itself after i
  * holder owns it, so nothing posted to the network ever depends on it. The passphrase is never stored: it is a parameter of this call only.
  */
 export async function withAdminKey<T>(api: AllowApi, passphrase: string | null, use: (key: UnlockedAdminKey) => Promise<T>): Promise<T> {
+  // Signing with the extension is ON and this action cannot use it yet: loud, never the page passphrase behind the user's back.
+  if (signerRoute.enabled()) {
+    throw new Error(EXTENSION_NOT_WIRED_MESSAGE);
+  }
   if (passphrase === null) {
     const held = adminKeyHolder.current();
     if (held === null) {
@@ -416,10 +423,43 @@ export async function withAdminKey<T>(api: AllowApi, passphrase: string | null, 
   }
 }
 
+export const EXTENSION_NOT_WIRED_MESSAGE =
+  'Signing only with the extension is on, but this action cannot sign with the extension yet (not built). Nothing was signed. Use the CLI (machine admin ...), or turn off signing only with the extension to type the passphrase here';
+
+/** The signing identity of a flow when the extension signs: no key, only the pinned admin key the signatures must verify with. */
+export interface SignerKey {
+  keyId: string;
+  publicKey: string;
+  privateKey: AdminSigner;
+}
+
+/**
+ * The adapter of the flows that can sign with the extension (`withSigner`, spec browser-signer-extension.md 5). Setting OFF (the default): exactly `withAdminKey`. Setting
+ * ON: `passphrase` must be null (the page never has one on this route), the extension must answer, and every signature of `use` is one `{ domain, body }` the extension shows
+ * and a human clicks; the page checks each signature against the pinned admin key. An absent extension throws the blocking sentence with the fix: no fallback.
+ */
+export async function withSignerOrKey<T>(api: AllowApi, passphrase: string | null, context: Pick<AllowContext, 'adminKeyId' | 'adminPublicKey'>, use: (key: SignerKey | UnlockedAdminKey) => Promise<T>): Promise<T> {
+  if (!signerRoute.enabled()) {
+    return withAdminKey(api, passphrase, use);
+  }
+  if (passphrase !== null) {
+    throw new Error('internal error: a passphrase reached the extension route; the page never types one when the extension signs. Reload the page and report it');
+  }
+  const port = signerRoute.port();
+  const seen = await port.detect();
+  if (seen.state !== 'present') {
+    throw seen.state === 'absent'
+      ? new SignerError('absent', `Signing needs the Machine signer extension, which this browser does not report: ${seen.reason}. Install it and use Check again. ${NOTHING_SIGNED}`)
+      : new SignerError('unreachable', `The Machine signer extension did not answer as expected: ${seen.reason}. Use Check again, or reload the page. ${NOTHING_SIGNED}`);
+  }
+  const signer = createExtensionBodySigner(port, { adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey });
+  return use({ keyId: context.adminKeyId, publicKey: context.adminPublicKey, privateKey: signer });
+}
+
 export type AllowPost = { policy: SignedPolicy; document?: unknown; noticeRecipients?: { signed: SignedNoticeRecipients; document: unknown } };
 
 /** With the key unlocked: signs the policy, its inbox document for another machine, and the list of notice recipients (the same unlock, like every distribution of the CLI). */
-export async function signDocuments(key: { privateKey: Parameters<typeof signPolicy>[1] }, context: AllowContext, policyBody: PolicyBody, now: number, check: DeliveryCheck): Promise<AllowPost> {
+export async function signDocuments(key: { privateKey: AdminSigner }, context: AllowContext, policyBody: PolicyBody, now: number, check: DeliveryCheck): Promise<AllowPost> {
   const { targetKey, stored } = check;
   const policy = await signPolicy(policyBody, key.privateKey);
   const body: AllowPost = context.delivery === 'inbox' ? { policy, document: await sealedPolicyDocument(policy, now, key.privateKey, targetKey as string) } : { policy };
@@ -473,7 +513,7 @@ async function signAndSubmitAllowNow(api: AllowApi, context: AllowContext, chang
   const check = await checkDelivery(context);
   // The key held in this page makes no call to the module: the signature starts here.
   at?.('sign');
-  const body = await withAdminKey(api, passphrase, async (key) => {
+  const body = await withSignerOrKey(api, passphrase, context, async (key) => {
     assertPinnedKey(key, context);
     return signDocuments(key, context, prepared.body, now, check);
   });

@@ -5,7 +5,7 @@ import { canonicalize, type Json } from './canonical.js';
 import { InputDeclarationError, assertInputDeclaration } from './inputDeclaration.js';
 import { sha256 } from './keys.js';
 import { sealTo } from './seal.js';
-import { signBody } from './signed.js';
+import { signBody, type AdminSigner } from './signed.js';
 import { canonicalEntry, looksLikePlaceholder, parseTemplate, type Template } from './template.js';
 import { TemplateError } from './typedParams.js';
 
@@ -322,7 +322,7 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   }
 }
 
-export async function signPolicy(body: PolicyBody, adminPrivateKey: CryptoKey): Promise<SignedPolicy> {
+export async function signPolicy(body: PolicyBody, adminPrivateKey: AdminSigner): Promise<SignedPolicy> {
   assertPolicyBody(body);
   return signBody(POLICY_DOMAIN, body as unknown as Json, adminPrivateKey) as unknown as Promise<SignedPolicy>;
 }
@@ -427,7 +427,7 @@ function assertPayloadShape(kind: string, payload: unknown): void {
  * from the policy (`v2:` keeps it apart from the id of an older, clear document), it lives until the policy can no longer be applied (at most the 30 days
  * the relay keeps it). `now` only refuses an already expired one. `recipientIdentityPublicKey` is the key of the target from the registration the admin signed.
  */
-export async function sealedPolicyDocument(signed: SignedPolicy, now: number, adminPrivateKey: CryptoKey, recipientIdentityPublicKey: string): Promise<SignedDocument> {
+export async function sealedPolicyDocument(signed: SignedPolicy, now: number, adminPrivateKey: AdminSigner, recipientIdentityPublicKey: string): Promise<SignedDocument> {
   const to = signed.body.target;
   const issuedAt = signed.body.issuedAt;
   const expiresAt = Math.min(issuedAt + DOCUMENT_RETENTION_SECONDS, signed.body.notAfter);
@@ -462,7 +462,7 @@ function tooLargeMessage(input: { id: string; kind: string; payload: unknown }, 
  * Admin side: validate the real payload, seal it to the addressee and sign the envelope. Refuses to sign what no machine would accept
  * (shape, lifetime, relay size limit). There is no plaintext mode: an input without the key of the addressee is an error.
  */
-export async function buildDocument(input: DocumentInput, adminPrivateKey: CryptoKey): Promise<SignedDocument> {
+export async function buildDocument(input: DocumentInput, adminPrivateKey: AdminSigner): Promise<SignedDocument> {
   if (typeof input.recipientIdentityPublicKey !== 'string' || input.recipientIdentityPublicKey.length === 0) {
     throw new Error(
       'document: recipientIdentityPublicKey is required: every document is sealed to the identity key of its addressee because the relay must not read it, and there is no plaintext mode. Take the key from the registration of the addressee that this machine signed',

@@ -1,7 +1,7 @@
 export { decodeBase64urlAny, decodeBase64urlStrict, encodeBase64url } from './base64url.js';
 export { canonicalize, signingInput, type Json } from './canonical.js';
 export { keyId, tryKeyId } from './keys.js';
-export { signBody, verifyBody, type SignedBody } from './signed.js';
+export { isBodySigner, signBody, verifyBody, type AdminSigner, type BodySigner, type SignedBody } from './signed.js';
 export { MAX_ITERATIONS, MIN_ITERATIONS, adminKeyHint, unlockAdminKey, type UnlockedAdminKey } from './adminKey.js';
 export {
   DOCUMENT_DOMAIN_V2,

@@ -1,7 +1,7 @@
 import type { SignedDocument } from '@wadeck-app/machine-core';
 import type { Json } from './canonical.js';
 import { buildDocument, documentId, DOCUMENT_RETENTION_SECONDS } from './documents.js';
-import { signBody } from './signed.js';
+import { signBody, type AdminSigner } from './signed.js';
 
 // The list of machines that receive request notices (request-notices.md, decisions 83 and 84), signed by the admin page like the CLI does. Same domain,
 // same body, same document as machine-core noticeRecipients.ts and machine-cli distribute.ts `putNoticeRecipients`; noticeRecipients.test.ts proves it.
@@ -81,7 +81,7 @@ export function nextNoticeRecipientsBody(input: { adminKeyId: string; now: numbe
   };
 }
 
-export async function signNoticeRecipients(body: NoticeRecipientsBody, adminPrivateKey: CryptoKey): Promise<SignedNoticeRecipients> {
+export async function signNoticeRecipients(body: NoticeRecipientsBody, adminPrivateKey: AdminSigner): Promise<SignedNoticeRecipients> {
   assertNoticeRecipientsBody(body);
   return signBody(NOTICE_RECIPIENTS_DOMAIN, body as unknown as Json, adminPrivateKey) as unknown as Promise<SignedNoticeRecipients>;
 }
@@ -90,7 +90,7 @@ export async function signNoticeRecipients(body: NoticeRecipientsBody, adminPriv
  * The inbox document that carries a signed list to one machine, sealed to its identity key (decision 78). The id and the lifetime are the ones of
  * machine-cli `putNoticeRecipients`: `v2:notice-recipients:<to>:<serial>:<signature>`, issued now, kept by the relay 30 days.
  */
-export async function sealedNoticeRecipientsDocument(signed: SignedNoticeRecipients, to: string, now: number, adminPrivateKey: CryptoKey, recipientIdentityPublicKey: string): Promise<SignedDocument> {
+export async function sealedNoticeRecipientsDocument(signed: SignedNoticeRecipients, to: string, now: number, adminPrivateKey: AdminSigner, recipientIdentityPublicKey: string): Promise<SignedDocument> {
   return buildDocument(
     {
       kind: 'notice-recipients',

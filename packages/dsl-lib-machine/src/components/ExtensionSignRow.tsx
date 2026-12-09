@@ -1,0 +1,45 @@
+import React from 'react';
+import { ButtonAction, Notice, Spinner, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { signerRoute } from '../lib/signer/signerRoute.js';
+import { SignerAbsentNotice } from './SignerAbsentNotice.js';
+import { useSignerRoute } from './useSignerRoute.js';
+
+// What replaces the passphrase row when the extension signs: only the STATE. The summary and the Sign click are in the extension's popup, the passphrase is typed
+// there and nowhere in the page.
+
+export interface ExtensionSignRowProps {
+  /** False: this action cannot sign with the extension yet (not built): blocking notice, with the way out. */
+  supported: boolean;
+  extensionFolder?: string | undefined;
+}
+
+export function ExtensionSignRow({ supported, extensionFolder }: ExtensionSignRowProps) {
+  const route = useSignerRoute();
+  const { detection, checking } = route;
+  if (!supported) {
+    return (
+      <VerticalStack gap="gap-2">
+        <Notice variant="warning" label="Signing only with the extension is on, but this action cannot sign with the extension yet. Nothing can be signed here: use the command line (machine admin ...), or turn the setting off to type the passphrase." />
+        <div>
+          <ButtonAction label="Turn off signing only with the extension" variant="secondary" size="sm" onClick={() => signerRoute.setEnabled(false)} />
+        </div>
+      </VerticalStack>
+    );
+  }
+  if (detection === null) {
+    return (
+      <div data-testid="signer-checking">
+        <Spinner size="sm" label="Checking for the Machine signer extension..." />
+      </div>
+    );
+  }
+  if (detection.state !== 'present') {
+    return <SignerAbsentNotice detection={detection} extensionFolder={extensionFolder ?? route.extensionFolder} checking={checking} onCheckAgain={() => void signerRoute.check()} />;
+  }
+  const unlocked = detection.status?.unlocked === true;
+  return (
+    <p data-testid="signer-present">
+      <Text size="sm" text={unlocked ? 'The key is unlocked in the extension. It opens a window with what is signed: click Sign there.' : 'The key is locked. The extension asks for the passphrase in its own window, then shows what is signed.'} />
+    </p>
+  );
+}

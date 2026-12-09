@@ -362,7 +362,35 @@ const requestsSets: RequestsSetsScenario[] = [
   },
 ];
 
-export const SCENARIOS: readonly ScenarioDef[] = [
+// The global the page-side signer reads to use a FAKE extension in the real page (dev server only, see dsl-lib-machine lib/signer/signerRoute.ts SCENARIO_GLOBAL). Browser-safe: no import.
+const SIGNER_SCENARIO_GLOBAL = '__MACHINE_SIGNER_SCENARIO__';
+const clearSignerScenario = (): void => void Reflect.deleteProperty(globalThis, SIGNER_SCENARIO_GLOBAL);
+const setSignerScenario = (value: { mode: 'absent' | 'present'; passphrase?: string }): void => void Reflect.set(globalThis, SIGNER_SCENARIO_GLOBAL, value);
+
+const signerScenarios: readonly ScenarioDef[] = [
+  {
+    id: 'signer-extension-absent',
+    label: 'Signer extension: absent',
+    hint: 'Signing only with the extension is ON and the browser does not report it: press Allow on a row, the dialog shows the blocking notice with the install steps (the folder is not provided yet) and Check again (it stays absent here).',
+    pages: ['/requests'],
+    create: () => {
+      setSignerScenario({ mode: 'absent' });
+      return { routes: requestsRoutes(requestsSeed('requests-two-peers', Date.now())) };
+    },
+  },
+  {
+    id: 'signer-extension-present',
+    label: 'Signer extension: present (fake)',
+    hint: `Signing only with the extension is ON and a FAKE extension answers (it holds the scenario key, no popup window exists): press Allow on a row, there is no passphrase field and the button reads Sign with extension. ${SCENARIO_PASSPHRASE} stays inside the fake.`,
+    pages: ['/requests'],
+    create: () => {
+      setSignerScenario({ mode: 'present', passphrase: SCENARIO_PASSPHRASE });
+      return { routes: requestsRoutes(requestsSeed('requests-two-peers', Date.now())) };
+    },
+  },
+];
+
+const ALL_SCENARIOS: readonly ScenarioDef[] = [
   ...candidacies.map((s) => ({
     id: s.id,
     label: s.label,
@@ -427,5 +455,15 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     pages: ['/'],
     create: () => ({ routes: machinesRoutes(machinesSeed(s.id)) }),
   })),
+  ...signerScenarios,
 ];
+
+// Picking any scenario starts from "no fake extension": only the two signer scenarios above set it again.
+export const SCENARIOS: readonly ScenarioDef[] = ALL_SCENARIOS.map((s) => ({
+  ...s,
+  create: () => {
+    clearSignerScenario();
+    return s.create();
+  },
+}));
 

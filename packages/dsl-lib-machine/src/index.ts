@@ -13,6 +13,7 @@ export { CandidaciesTable } from './components/CandidaciesTable.js';
 export type { CandidaciesTableProps, CandidacyTableRow } from './components/CandidaciesTable.js';
 export { MachinesTable } from './components/MachinesTable.js';
 export type { MachineTableRow, MachinesTableProps } from './components/MachinesTable.js';
+export * from './lib/signer/index.js';
 export { ConfirmSignModal } from './components/ConfirmSignModal.js';
 export type { ConfirmSignModalProps } from './components/ConfirmSignModal.js';
 

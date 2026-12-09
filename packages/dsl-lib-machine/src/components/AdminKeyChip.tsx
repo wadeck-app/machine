@@ -1,4 +1,5 @@
 import React from 'react';
+import { ExtensionKeyChip } from './ExtensionKeyChip.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 
 // No props: the interface exists so that the registry generator does not take the component for a container of children.
@@ -14,5 +15,11 @@ export interface AdminKeyChipProps {}
  * @registryTags admin key lock chip header
  */
 export function AdminKeyChip(_props: AdminKeyChipProps) {
-  return <UnlockedKeyBar variant="chip" />;
+  // The page chip shows the key held in this page; the extension chip shows the one held by the extension (each draws nothing otherwise).
+  return (
+    <>
+      <UnlockedKeyBar variant="chip" />
+      <ExtensionKeyChip />
+    </>
+  );
 }

@@ -5,6 +5,9 @@ import { PassphraseRow } from './PassphraseRow.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
+import { ExtensionSignRow } from './ExtensionSignRow.js';
+import { useSignerRoute } from './useSignerRoute.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
 import { useAdminKey } from './useAdminKey.js';
 
 // A confirmation dialog that asks for the admin passphrase (decision 76), built on the standard Dialog of dsl-ui (focus trap, Escape, backdrop, "Close dialog"). Used by the buttons that widen rights (the Allow button of the Requests page;
@@ -77,6 +80,13 @@ export interface ConfirmSignModalProps {
   /** Called with `take` when the person confirms; `take()` returns the typed passphrase and empties the field, or null when the admin key is unlocked in this page (no passphrase then). */
   onConfirm: (take: () => string | null) => void;
   onCancel: () => void;
+  /**
+   * True: the caller signs through `withSignerOrKey`, so with `signOnlyWithExtension` ON this dialog has NO passphrase field: the extension signs (its popup shows what, a click signs),
+   * `take()` returns null and the confirm button reads "Sign with extension". False (default): ON means a blocking notice (this action cannot use the extension yet), never the passphrase.
+   */
+  extensionSigning?: boolean;
+  /** The folder of the unpacked extension, for the install steps of the absent-extension notice (NOT BUILT on the backend: absent says where to find it). */
+  extensionFolder?: string | undefined;
 }
 
 /** What the core says when the key cannot be unlocked (machine-webcrypto adminKey.ts): the same message for a wrong passphrase and a damaged file. */
@@ -90,7 +100,7 @@ function shownMessage(message: string): string {
 // The form the footer submit button belongs to (HTML `form` attribute): one signing dialog is open at a time.
 const FORM_ID = 'confirm-sign-form';
 
-export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, errorNote = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel }: ConfirmSignModalProps) {
+export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, errorNote = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel, extensionSigning = false, extensionFolder }: ConfirmSignModalProps) {
   const passphrase = useRef<FieldSecretHandle>(null);
   // The height of the form, kept while busy: the form is replaced by ONE status line, and a shorter dialog would move the footer buttons.
   const body = useRef<HTMLDivElement>(null);
@@ -103,7 +113,15 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
   const [localError, setLocalError] = React.useState<string | null>(null);
   // Set when another field took the focus for a problem: the effect below must not pull it back to the passphrase.
   const focusTaken = useRef(false);
-  const held = useAdminKey().unlocked;
+  const route = useSignerRoute();
+  // The extension route (setting ON): no passphrase field, no page-held key. Supported only by the callers that say so; the others are blocked with the way out.
+  const viaSetting = route.enabled && needsPassphrase;
+  const viaExtension = viaSetting && extensionSigning;
+  const extensionReady = viaExtension && route.detection?.state === 'present';
+  useEffect(() => {
+    if (viaExtension && route.detection === null && !route.checking) void signerRoute.check();
+  }, [viaExtension, route.detection, route.checking]);
+  const held = useAdminKey().unlocked && !viaSetting;
   const unlocked = held && !askEveryTime;
   const compact = summary !== undefined || consequence !== undefined || folded !== undefined;
 
@@ -113,6 +131,20 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
       return;
     }
     const other = checkBeforeSigning?.() ?? null;
+    if (viaSetting) {
+      if (!extensionReady) {
+        return;
+      }
+      if (other !== null) {
+        focusTaken.current = true;
+        other.focus?.();
+        setLocalError(`${other.message} Nothing was signed.`);
+        return;
+      }
+      setLocalError(null);
+      onConfirm(() => null);
+      return;
+    }
     // Unlocked: nothing to type. The key is read again at signing time; an expiry in between is said by the signing code, with the fix.
     if (!askEveryTime && adminKeyHolder.current() !== null) {
       if (other !== null) {
@@ -168,7 +200,7 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
       {/* While busy the form is replaced by ONE status line. The fields stay MOUNTED (plain `hidden`, not unmounted): the caller took the passphrase already, and the focus effect above refocuses the field after an error. */}
       {busy && (
         <div data-testid="busy-line">
-          <Spinner size="sm" label={busyLabel} />
+          <Spinner size="sm" label={viaExtension ? 'Waiting for the extension window...' : busyLabel} />
         </div>
       )}
       <div hidden={busy}>
@@ -186,12 +218,12 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
                   <Text size="sm" text={consequence} />
                 </p>
               )}
-              {(folded !== undefined || (needsPassphrase && !unlocked && !askEveryTime)) && (
+              {(folded !== undefined || (needsPassphrase && !unlocked && !askEveryTime && !viaSetting)) && (
                 <Collapsible title="Details">
                   <VerticalStack gap="gap-3">
                     {folded}
                     {/* The unlock time is a setting, not a question: it sits in Details (its default, 5 min, is the one of the page chip). */}
-                    {needsPassphrase && !unlocked && !askEveryTime && <KeepUnlockedSelect busy={busy} />}
+                    {needsPassphrase && !unlocked && !askEveryTime && !viaSetting && <KeepUnlockedSelect busy={busy} />}
                   </VerticalStack>
                 </Collapsible>
               )}
@@ -214,8 +246,9 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
         <VerticalStack gap="gap-3">
           <div hidden={busy}>
             <VerticalStack gap="gap-3">
-              {needsPassphrase && unlocked && !compact && <UnlockedKeyBar />}
-              {needsPassphrase && !unlocked && (
+              {needsPassphrase && unlocked && !compact && !viaSetting && <UnlockedKeyBar />}
+              {viaSetting && <ExtensionSignRow supported={extensionSigning} extensionFolder={extensionFolder} />}
+              {needsPassphrase && !unlocked && !viaSetting && (
                 <>
                   {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
                   {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
@@ -258,7 +291,7 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
         <>
           {/* Cancel is the default focus (autoFocus): Enter without thinking must never sign. */}
           <ButtonAction label={needsPassphrase ? cancelLabel : 'Close'} variant="secondary" onClick={onCancel} disabled={busy} autoFocus={autoFocusCancel || !needsPassphrase} />
-          {needsPassphrase && <ButtonAction type="submit" form={FORM_ID} label={confirmLabel} variant={confirmVariant} disabled={busy || confirmDisabled} />}
+          {needsPassphrase && <ButtonAction type="submit" form={FORM_ID} label={viaExtension ? 'Sign with extension' : confirmLabel} variant={confirmVariant} disabled={busy || confirmDisabled || viaSetting && !extensionReady} />}
         </>
       }
       // Escape, the cross and the backdrop ask to close: not while the signature is made (the buttons are off too).
