@@ -1,5 +1,5 @@
 import { encryptAdminKey, generateSigningKeyPair, verifyRequestsList } from '@wadeck-app/machine-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
 import { elevateForRemote, fetchRemoteRequests, peekRemoteRequests } from './remoteRequestsFlow.js';
@@ -145,6 +145,95 @@ describe('fetchRemoteRequests with the held key (decision 92)', () => {
     await expect(fetchRemoteRequests(api, { selfUuid: SELF, peers: [first], passphrase: null, now: NOW })).rejects.toThrow(/admin key is locked/i);
     expect(api.sent).toEqual([]);
   });
+});
+
+// Concurrency of the per-peer posts: fake timers, a stub whose answer time depends on the peer (no real wait, no load).
+describe('the per-peer posts run concurrently', () => {
+  const four = ['a', 'b', 'c', 'd', 'e', 'f'].map((n, i) => ({ uuid: `${i}0000000-0000-4000-8000-000000000000`, name: n }));
+  const delayed = (delays: Record<string, number>, failing: string[] = []) => {
+    let running = 0;
+    let maxRunning = 0;
+    const post = async (_path: string, body: unknown) => {
+      const uuid = (body as { machine: string }).machine;
+      const name = four.find((p) => p.uuid === uuid)?.name ?? 'x';
+      running++;
+      maxRunning = Math.max(maxRunning, running);
+      try {
+        await new Promise((r) => setTimeout(r, delays[name] ?? 0));
+        if (failing.includes(name)) throw new Error(`cannot reach ${name}`);
+        return page(name);
+      } finally {
+        running--;
+      }
+    };
+    return { post, max: () => maxRunning };
+  };
+
+  it('peek: three peers, the middle one slow: the wait is the slowest, not the sum; the order is the peer list order', async () => {
+    vi.useFakeTimers();
+    try {
+      const d = delayed({ a: 1000, b: 45_000, c: 1000 });
+      const api = stubApi(d.post);
+      let done = false;
+      const promise = peekRemoteRequests(api, { peers: four.slice(0, 3) }).then((o) => {
+        done = true;
+        return o;
+      });
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(done).toBe(true);
+      const out = await promise;
+      expect(out.map((o) => o.peer.name)).toEqual(['a', 'b', 'c']);
+      expect(out.every((o) => o.ok)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('peek: a failing peer keeps its own message and hides nobody; one outcome per peer, in order', async () => {
+    const d = delayed({ a: 30, b: 5, c: 1 }, ['b']);
+    const out = await peekRemoteRequests(stubApi(d.post), { peers: four.slice(0, 3) });
+    expect(out.map((o) => [o.peer.name, o.ok])).toEqual([['a', true], ['b', false], ['c', true]]);
+    expect(out[1]).toMatchObject({ message: 'cannot reach b' });
+  });
+
+  it('peek: at most 4 posts are in flight for 6 peers, and all 6 are answered', async () => {
+    vi.useFakeTimers();
+    try {
+      const d = delayed({ a: 100, b: 100, c: 100, d: 100, e: 100, f: 100 });
+      const promise = peekRemoteRequests(stubApi(d.post), { peers: four });
+      await vi.advanceTimersByTimeAsync(1000);
+      const out = await promise;
+      expect(out).toHaveLength(6);
+      expect(d.max()).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // No fake clock here: the key derivation (PBKDF2) is real work; the posts are held by hand instead.
+  it('fetch: the three posts are in flight before any answer, onSigned is said first, the order and the error shape are kept', async () => {
+    adminKeyHolder.reset();
+    const order: string[] = [];
+    const gates = new Map<string, () => void>();
+    const api = stubApi((_p, body) => {
+      const name = four.find((p) => p.uuid === (body as { machine: string }).machine)?.name ?? 'x';
+      order.push(`post ${name}`);
+      return new Promise((resolve, reject) => {
+        gates.set(name, () => (name === 'c' ? reject(new Error('cannot reach c')) : resolve(page(name))));
+      });
+    });
+    const promise = fetchRemoteRequests(api, { selfUuid: SELF, peers: four.slice(0, 3), passphrase: PASSPHRASE, now: NOW, onSigned: () => order.push('signed') });
+    await vi.waitFor(() => expect(gates.size).toBe(3), { timeout: 60_000 });
+    expect(order).toEqual(['signed', 'post a', 'post b', 'post c']);
+    // Answered in the reverse order: the result order is still the order of the peer list.
+    gates.get('c')?.();
+    gates.get('b')?.();
+    gates.get('a')?.();
+    const out = await promise;
+    expect(out.map((o) => [o.peer.name, o.ok])).toEqual([['a', true], ['b', true], ['c', false]]);
+    expect(out[2]).toMatchObject({ message: 'cannot reach c' });
+    adminKeyHolder.reset();
+  }, 120_000);
 });
 
 describe('peekRemoteRequests (requests-peek: no key, no passphrase, nothing signed)', () => {

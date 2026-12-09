@@ -66,7 +66,7 @@ export interface FetchRemoteInput {
   automatic?: boolean;
   /**
    * Called once the key is unlocked, held for its idle time and every document is signed, BEFORE the first post. Everything after is network (up to 45 s per
-   * peer, one after the other): the caller can close its passphrase dialog here and show the wait on the page. Never called when the unlock or a signature fails.
+   * peer, up to MAX_CONCURRENT_PEERS at the same time): the caller can close its passphrase dialog here and show the wait on the page. Never called when the unlock or a signature fails.
    */
   onSigned?: () => void;
 }
@@ -99,15 +99,33 @@ async function fetchRemoteRequestsNow(api: AllowApi, input: FetchRemoteInput): P
     await withAdminKey(api, input.passphrase, signAll);
   }
   input.onSigned?.();
-  const outcomes: RemoteOutcome[] = [];
-  for (const { peer, request } of requests) {
-    try {
-      outcomes.push({ peer, ok: true, page: asPage(await api.post('/requests/remote', { machine: peer.uuid, request })) });
-    } catch (e) {
-      outcomes.push({ peer, ok: false, message: (e as Error).message });
-    }
+  return mapLimited(requests, async ({ peer, request }) => askPeer(peer, () => api.post('/requests/remote', { machine: peer.uuid, request })));
+}
+
+/** Peers asked at the same time: a 20-machine network never opens 20 calls at once (each call can wait up to 45 s on a peer that does not answer). */
+export const MAX_CONCURRENT_PEERS = 4;
+
+/** One outcome per peer, whatever happens: a failure is the outcome of THAT peer only (its own message), never an exception. */
+async function askPeer(peer: RemotePeer, call: () => Promise<unknown>): Promise<RemoteOutcome> {
+  try {
+    return { peer, ok: true, page: asPage(await call()) };
+  } catch (e) {
+    return { peer, ok: false, message: (e as Error).message };
   }
-  return outcomes;
+}
+
+/** `fn` on every item, at most MAX_CONCURRENT_PEERS at once; the results are in the order of `items`. `fn` must not reject. */
+async function mapLimited<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_PEERS, items.length) }, worker));
+  return results;
 }
 
 export interface PeekRemoteInput {
@@ -122,13 +140,5 @@ export async function peekRemoteRequests(api: AllowApi, input: PeekRemoteInput):
   if (input.peers.length === 0) {
     throw new Error('there is no other trusted machine to ask: see the Machines page, or `machine list`');
   }
-  const outcomes: RemoteOutcome[] = [];
-  for (const peer of input.peers) {
-    try {
-      outcomes.push({ peer, ok: true, page: asPage(await api.post('/requests/peek', { machine: peer.uuid, limit: GROUPS_ASKED })) });
-    } catch (e) {
-      outcomes.push({ peer, ok: false, message: (e as Error).message });
-    }
-  }
-  return outcomes;
+  return mapLimited(input.peers, (peer) => askPeer(peer, () => api.post('/requests/peek', { machine: peer.uuid, limit: GROUPS_ASKED })));
 }
