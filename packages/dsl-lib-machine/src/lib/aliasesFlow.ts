@@ -1,7 +1,7 @@
-import { buildAliases, planAliasChange, unlockAdminKey, type AliasChange, type AliasEntry, type SignedAliases } from '@wadeck-app/machine-webcrypto';
+import { buildAliases, planAliasChange, type AliasChange, type AliasEntry, type SignedAliases } from '@wadeck-app/machine-webcrypto';
 import type { SignedRegistration } from '@wadeck-app/machine-core';
 import { stagedApi, withFailureReport } from './adminFailure.js';
-import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
+import { assertPinnedKey, trackSigning, withKeyOnce, type AllowApi } from './allowFlow.js';
 import { canRetryFromPage } from './deliveryOutcome.js';
 import { postDeliveryRetry } from './deliveryRetry.js';
 import { nameShortIds } from './machineIds.js';
@@ -101,14 +101,14 @@ export const ALIASES_SUBJECT_UUID = '00000000-0000-4000-8000-0000000a11a5';
  * (a change the plan refuses, wrong passphrase, another key than the pinned one, the module, the daemon: each says that nothing was installed). A delivery that fails AFTER the
  * daemon kept the list is part of the result, never a throw.
  */
-export function signAndChangeAlias(api: AllowApi, context: AliasesContext, change: AliasChange, passphrase: string, now: number, hooks: AliasesHooks = {}): Promise<AliasesResult> {
+export function signAndChangeAlias(api: AllowApi, context: AliasesContext, change: AliasChange, passphrase: string | null, now: number, hooks: AliasesHooks = {}): Promise<AliasesResult> {
   // A refusal anywhere (the change, the key, the passphrase, the module, the daemon) leaves ONE audit line (decision 125); the error is thrown again, with its note.
   const named = change.action === 'set' ? context.machines.find((m) => m.uuid === change.uuid) : undefined;
   const what = { action: change.action === 'set' ? 'alias-set' : 'alias-remove', ...(change.action === 'set' ? { target: { uuid: change.uuid, ...(named !== undefined ? { name: named.name } : {}) } } : {}) } as const;
   return trackSigning(() => withFailureReport(api, what, (at) => signAndChangeAliasNow(stagedApi(api, at), context, change, passphrase, now, hooks)));
 }
 
-async function signAndChangeAliasNow(api: AllowApi, context: AliasesContext, change: AliasChange, passphrase: string, now: number, hooks: AliasesHooks): Promise<AliasesResult> {
+async function signAndChangeAliasNow(api: AllowApi, context: AliasesContext, change: AliasChange, passphrase: string | null, now: number, hooks: AliasesHooks): Promise<AliasesResult> {
   // Refused before the key file is even read: a change no machine would accept, or that changes nothing, is never signed.
   const preview = previewAliasChange(context, change);
   if (!preview.ok) {
@@ -118,16 +118,11 @@ async function signAndChangeAliasNow(api: AllowApi, context: AliasesContext, cha
   if (!preview.changed) {
     throw new Error(`the network alias "${preview.alias}" already points to "${nameOf((change as { uuid: string }).uuid)}": nothing to sign`);
   }
-  const file = await readKeyFile(api);
-  const key = await unlockAdminKey(file, passphrase, { extractable: false });
-  let built: Awaited<ReturnType<typeof buildAliases>>;
-  try {
+  // The passphrase is asked again for the next change (setting ON: one popup click per document).
+  const built = await withKeyOnce(api, passphrase, context, async (key) => {
     assertPinnedKey(key, context);
-    built = await buildAliases({ adminPrivateKey: key.privateKey, adminPublicKey: key.publicKey, adminUuid: context.adminMachine.uuid, change, current: context.current, machines: context.machines, revoked: context.revoked, recipients: context.recipients, now });
-  } finally {
-    // Locked before anything goes to the network, whatever happened. The passphrase is asked again for the next change.
-    key.lock();
-  }
+    return buildAliases({ adminPrivateKey: key.privateKey, adminPublicKey: key.publicKey, adminUuid: context.adminMachine.uuid, change, current: context.current, machines: context.machines, revoked: context.revoked, recipients: context.recipients, now });
+  });
   hooks.onSigned?.();
 
   const answer = await api.post('/aliases', { signed: built.signed, documents: built.documents });

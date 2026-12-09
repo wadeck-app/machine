@@ -158,6 +158,7 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
       error={error}
       errorNote={error === null ? null : auditNote}
       fixedChoice={choice}
+      extensionIdentity={{ adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey }}
       onCancel={onClose}
       onSubmit={(lifetime, take) => sign(context, lifetime, take)}
     />

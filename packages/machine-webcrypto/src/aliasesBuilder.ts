@@ -3,7 +3,7 @@ import { ALIASES_DOMAIN, assertAliasesBody, planAliasChange, signAliases, type A
 import type { Json } from './canonical.js';
 import { buildDocument, documentId, DOCUMENT_RETENTION_SECONDS, REGISTRATION_DOMAIN } from './documents.js';
 import { keyId } from './keys.js';
-import { verifyBody } from './signed.js';
+import { verifyBody, type AdminSigner } from './signed.js';
 
 // Network aliases from the page (decision 116; admin-ui.md, "Rename and aliases from the page"): what `machine admin alias set|rm` signs and sends, built in the browser with
 // the unlocked admin key. Twin of machine-cli `adminAlias.ts` (the plan), `aliasesStore.ts` `signAliasesFor` (serial = the later of now and the stored serial + 1) and
@@ -12,7 +12,7 @@ import { verifyBody } from './signed.js';
 
 export interface BuildAliasesInput {
   /** The unlocked, non-extractable admin signing key. */
-  adminPrivateKey: CryptoKey;
+  adminPrivateKey: AdminSigner;
   adminPublicKey: string;
   /** The machine that holds the admin key: it keeps the list itself and is not a recipient. */
   adminUuid: string;

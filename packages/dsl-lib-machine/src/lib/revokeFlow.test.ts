@@ -15,6 +15,7 @@ import type { AllowApi } from './allowFlow.js';
 import { outcomeOf } from './deliveryOutcome.js';
 import { loadRevokeContext, signAndRevoke, type RevokeContext, type RevokeRow } from './revokeFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
+import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // Revoke from the page without React: context (after the PIN), then ONE unlock that signs the revocation list and the documents for the peers that stay trusted, the
 // key locked before anything is posted. Real crypto. The server side is a recording stub, so the tests read EVERY byte that leaves the page.
@@ -210,5 +211,36 @@ describe('signAndRevoke: one passphrase, one unlock, the key locked before the n
   it('an answer without the list of machines (an older daemon or module) is loud: the revocation may be installed, the page says how to check and what to run', async () => {
     const answer = { ok: true, revoked: { uuid: REVOKED.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] x\n', err: '' }, retry: RETRY };
     await expect(signAndRevoke(stubApi({ post: answer }), context(), PASSPHRASE, NOW)).rejects.toThrow(/unexpected answer.*Machines page.*update the machine module.*machine admin distribute/s);
+  });
+});
+
+describe('with the signer extension (signOnlyWithExtension ON)', () => {
+  resetExtensionRouteAfterEach();
+
+  it('signs through the extension: one popup per document, no key file read, no passphrase anywhere', async () => {
+    const fake = await extensionFor(admin);
+    const api = stubApi();
+    const result = await signAndRevoke(api, context(), null, NOW);
+    expect(result.name).toBe('laptop');
+    // The revocation, its sealed document for the one peer that stays trusted, a new list of notice recipients (none existed) and its sealed document: 4 explicit approvals, none batched.
+    expect(fake.shown.map((s) => s.domain)).toEqual(['machine/revocation/v1', 'machine/document/v2', 'machine/notice-recipients/v1', 'machine/document/v2']);
+    expect(api.sent.some((s) => s.path === '/admin-key')).toBe(false);
+    const posted = api.sent.find((s) => s.path === '/revoke');
+    expect(posted).toBeDefined();
+    assertNoPassphraseSent(fake);
+  });
+
+  it('a passphrase reaching the route is refused loudly, nothing signed', async () => {
+    const fake = await extensionFor(admin);
+    await expect(signAndRevoke(stubApi(), context(), PASSPHRASE, NOW)).rejects.toThrow(/passphrase reached the extension route/);
+    expect(fake.shown).toEqual([]);
+  });
+
+  it('the human refuses the first click: nothing is posted, the reason is the extension\'s', async () => {
+    const fake = await extensionFor(admin);
+    fake.behavior.popup = 'refuse';
+    const api = stubApi();
+    await expect(signAndRevoke(api, context(), null, NOW)).rejects.toThrow(/Nothing was signed/);
+    expect(api.sent.some((s) => s.path === '/revoke')).toBe(false);
   });
 });

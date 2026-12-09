@@ -1,0 +1,34 @@
+import { SIGNER_PROTOCOL_VERSION } from '@wadeck-app/machine-webcrypto';
+import { SignerError } from './bodySigner.js';
+import { PortError, type ExtensionPort } from './port.js';
+
+// "Pair the extension": the page proposes the admin key id and public key it pinned; the human decides in the extension window (key id typed, key file
+// imported, passphrase typed THERE). No field of the message can carry a passphrase (parsePageMessage refuses extra fields), and nothing here reads one.
+
+/** Pairing waits for a human in a window: long, but not forever. */
+export const PAIR_TIMEOUT_MS = 120_000;
+
+const NOTHING_PAIRED = 'Nothing was paired.';
+
+export async function pairExtension(port: ExtensionPort, identity: { adminKeyId: string; adminPublicKey: string }): Promise<void> {
+  let reply: unknown;
+  try {
+    reply = await port.send({ v: SIGNER_PROTOCOL_VERSION, type: 'pair', adminKeyId: identity.adminKeyId, adminPublicKey: identity.adminPublicKey }, { timeoutMs: PAIR_TIMEOUT_MS });
+  } catch (e) {
+    const why = e instanceof PortError ? e.message : (e as Error).message;
+    if (e instanceof PortError && e.code === 'timeout') {
+      throw new SignerError('timeout', `The pairing window was not answered in time (${why}). Open the Machine signer window from the Chrome toolbar and finish or refuse the pairing, then press Pair the extension again. ${NOTHING_PAIRED}`);
+    }
+    throw new SignerError(e instanceof PortError && e.state === 'absent' ? 'absent' : 'unreachable', `The Machine signer extension is not reachable: ${why}. Install it and press Check again. ${NOTHING_PAIRED}`);
+  }
+  const r = reply as { ok?: unknown; code?: unknown; message?: unknown } | null;
+  if (typeof r !== 'object' || r === null || typeof r.ok !== 'boolean') {
+    throw new SignerError('bad-reply', `The extension answered with something this page does not understand: update the extension or the machine module. ${NOTHING_PAIRED}`);
+  }
+  if (r.ok) return;
+  const said = String(r.message ?? '').slice(0, 300);
+  if (r.code === 'declined') throw new SignerError('declined', `${NOTHING_PAIRED} The extension says: ${said}. Press Pair the extension to try again.`);
+  if (r.code === 'busy') throw new SignerError('busy', `The extension is busy with another request: answer or close its window, then press Pair the extension again. ${NOTHING_PAIRED}`);
+  throw new SignerError('rejected', `The extension refused the pairing (${String(r.code)}): ${said}. ${NOTHING_PAIRED}`);
+}
+

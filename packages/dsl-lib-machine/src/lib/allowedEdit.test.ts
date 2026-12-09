@@ -4,6 +4,7 @@ import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi, AllowContext } from './allowFlow.js';
 import { lifetimeWidens, prepareEdit, signAndSubmitEdit, type EditRef } from './allowedEdit.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
+import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // The delete and the change of lifetime of the Allowed page, without React: the next policy is computed HERE from a base whose signature is verified
 // against the pinned admin key (decision 76), and signed with the admin key exactly like Allow. Real crypto, a recording stub for the server.
@@ -196,5 +197,21 @@ describe('signAndSubmitEdit: signs in the page and posts only signed documents',
     const prepared = await prepareEdit(context(), 4, [ref(1, 'a')], { kind: 'delete' }, NOW);
     await expect(signAndSubmitEdit(api, context(), prepared, 'not the passphrase', NOW)).rejects.toThrow();
     expect(api.sent.filter((s) => s.method === 'POST')).toEqual([]);
+  });
+});
+
+
+describe('signAndSubmitEdit with the signer extension (signOnlyWithExtension ON)', () => {
+  resetExtensionRouteAfterEach();
+
+  it('a deletion is ONE policy: one popup click, no passphrase, no key file read, the posted policy is the extension signature', async () => {
+    const fake = await extensionFor(admin);
+    const api = stubApi();
+    const prepared = await prepareEdit(context(), 4, [ref(1, 'a'), ref(3, 'c')], { kind: 'delete' }, NOW);
+    const result = await signAndSubmitEdit(api, context(), prepared, null, NOW);
+    expect(result).toMatchObject({ ok: true, version: 5 });
+    expect(fake.shown.map((s) => s.domain)).toEqual(['machine/policy/v1']);
+    expect(api.sent.some((s) => s.path === '/admin-key')).toBe(false);
+    assertNoPassphraseSent(fake);
   });
 });

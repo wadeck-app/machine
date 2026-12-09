@@ -5,6 +5,7 @@ import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { PassphraseRow } from './PassphraseRow.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 import { useAdminKey } from './useAdminKey.js';
+import { useSignerRoute } from './useSignerRoute.js';
 
 // Where the secrets live (decision D25): the passphrase only in the input element, read at submit and cleared at once; the
 // unlocked key only in the module-level holder (adminKeyHolder, decision 92), as a NON-EXTRACTABLE CryptoKey, shared with the Allow flows. Neither goes
@@ -52,6 +53,7 @@ async function readKeyFile(url: string): Promise<string> {
 export function PassphraseSigner({ keyFileUrl, registration, unlockSeconds, onSigned, onUnlocked }: PassphraseSignerProps) {
   const passphraseInput = useRef<FieldSecretHandle>(null);
   const { unlocked } = useAdminKey();
+  const viaExtension = useSignerRoute().enabled;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | undefined>(undefined);
@@ -125,6 +127,10 @@ export function PassphraseSigner({ keyFileUrl, registration, unlockSeconds, onSi
     }
   };
 
+  // `signOnlyWithExtension` ON: this component types the passphrase in the page and keeps the key in the page, which that setting forbids. NOT wired to the extension: loud, no field.
+  if (viaExtension) {
+    return <Notice variant="warning" label="Signing only with the extension is on, but this component unlocks the key with a passphrase typed in the page, which that setting forbids, and it cannot sign with the extension yet (not built). Nothing can be signed here: use the command line (machine admin ...), or turn off signing only with the extension." />;
+  }
   return (
     <div className="flex flex-col gap-3">
       {unlocked ? (

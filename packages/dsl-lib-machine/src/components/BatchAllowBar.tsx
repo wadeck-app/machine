@@ -139,6 +139,7 @@ export function BatchAllowBar<R>({ items, entryOf, api, onEvent, onDone, onClear
             error={error}
             errorNote={error === null ? null : auditNote}
             cancelLabel="Cancel"
+            extensionIdentity={{ adminKeyId: (phase.contexts.values().next().value as AllowContext).adminKeyId, adminPublicKey: (phase.contexts.values().next().value as AllowContext).adminPublicKey }}
             consequence={(words) => `Every trusted peer may then run ${items.some((i) => (entryOf?.(i.row) ?? i.row.command) !== i.row.command) ? 'these commands and every variant of the generic ones' : items.length === 1 ? 'exactly this command' : 'exactly these commands'} on ${groups.map((g) => g.machine.name).join(', ')} ${untilPhrase(words)}.`}
             onCancel={() => setPhase({ kind: 'collapsed' })}
             onSubmit={(lifetime, take) => {

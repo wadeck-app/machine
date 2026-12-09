@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ButtonAction, FieldText, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { loadAliasesContext, previewAliasChange, signAndChangeAlias, type AliasChange, type AliasesContext, type AliasesResult, type AliasPreview } from '../lib/aliasesFlow.js';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { NAME_RULE } from '../lib/renameFlow.js';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
@@ -83,7 +84,8 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
   const sign = (ctx: AliasesContext, change: AliasChange, back: Phase, take: () => string | null) => {
     // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.
     let passphrase = take();
-    if (passphrase === null) {
+    // Null is the extension route (setting ON): the passphrase is typed in the extension window and never here.
+    if (passphrase === null && !signerRoute.enabled()) {
       setError('The admin passphrase is asked at every change: type it. Nothing was signed.');
       return;
     }
@@ -168,6 +170,8 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
         errorNote={error === null ? null : auditNote}
         hint={hint ?? null}
         askEveryTime
+        extensionSigning
+        extensionIdentity={{ adminKeyId: ctx.adminKeyId, adminPublicKey: ctx.adminPublicKey }}
         onConfirm={(take) => sign(ctx, change, phase, take)}
         onCancel={() => {
           setError(null);
@@ -225,6 +229,8 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
       errorNote={error === null ? null : auditNote}
       hint={hint ?? null}
       askEveryTime
+      extensionSigning
+      extensionIdentity={{ adminKeyId: ctx.adminKeyId, adminPublicKey: ctx.adminPublicKey }}
       autoFocusCancel={false}
       onConfirm={save}
       onCancel={onClose}

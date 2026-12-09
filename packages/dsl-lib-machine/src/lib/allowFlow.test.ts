@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import { deliveryNotice, prunedMore, prunedText, signingsSettled, trackSigning, loadContext, loadContexts, prepareAllow, prepareBatch, readAdminKeyHint, signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from './allowFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
+import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // The flow of the Allow button without React: context, preview, unlock, signature, post. Real crypto (each unlock derives 600 000 PBKDF2 rounds:
 // a few in this file, not more). The server side is a recording stub, so the tests can read EVERY byte that leaves the page.
@@ -770,4 +771,19 @@ describe('expired entries dropped from the policy the page builds (hold-for-appr
     const policy = (batchApi.sent.find((s) => s.method === 'POST')?.body as { policy: SignedPolicy }).policy;
     expect(policy.body.defaults.map((e) => e.command)).toEqual(['ls', 'a', 'b']);
   }, 120_000);
+});
+
+
+describe('batch with the signer extension (signOnlyWithExtension ON)', () => {
+  resetExtensionRouteAfterEach();
+
+  it('3 entries on one machine are ONE policy, ONE popup click (the extension shows the whole policy, nothing is signed apart from it)', async () => {
+    const E = (command: string) => ({ shell: SHELL, command });
+    const fake = await extensionFor(admin);
+    const api = stubApi({ post: { ok: true, target: { uuid: SELF, name: 'desktop' }, version: 1, delivery: 'installed' } });
+    const outcomes = await signAndSubmitBatch(api, [{ context: context(), entries: [E('ls'), E('df -h'), E('uptime')] }], { times: '1' }, null, NOW);
+    expect(outcomes.map((o) => o.status)).toEqual(['posted']);
+    expect(fake.shown.map((s) => s.domain)).toEqual(['machine/policy/v1']);
+    assertNoPassphraseSent(fake);
+  });
 });

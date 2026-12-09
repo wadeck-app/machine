@@ -233,6 +233,10 @@ function asContext(raw: unknown): AllowContext {
  * Throws with the message of the key file reader when the stored hint is malformed. The route is sensitive: call it after the PIN.
  */
 export async function readAdminKeyHint(api: AllowApi): Promise<string | undefined> {
+  // The extension route never reads the key file: the passphrase is typed in the extension window, so no hint of it is shown here.
+  if (signerRoute.enabled()) {
+    return undefined;
+  }
   const answer = await api.get('/admin-key');
   if (!isObject(answer) || typeof answer['file'] !== 'string') {
     throw unexpected('the admin key file');
@@ -442,6 +446,15 @@ export async function withSignerOrKey<T>(api: AllowApi, passphrase: string | nul
   if (!signerRoute.enabled()) {
     return withAdminKey(api, passphrase, use);
   }
+  return withExtensionSigner(passphrase, context, use);
+}
+
+/**
+ * The extension route of every flow, when `signOnlyWithExtension` is ON: `passphrase` must be null (the page never has one), the extension must answer, and every signature
+ * of `use` is one `{ domain, body }` the extension shows and a human clicks (N signatures = N popups, each from the canonical body: no batch message exists in protocol 1,
+ * spec section 17 Q12). An absent extension throws the blocking sentence with the fix: no fallback.
+ */
+export async function withExtensionSigner<T>(passphrase: string | null, context: Pick<AllowContext, 'adminKeyId' | 'adminPublicKey'>, use: (key: SignerKey) => Promise<T>): Promise<T> {
   if (passphrase !== null) {
     throw new Error('internal error: a passphrase reached the extension route; the page never types one when the extension signs. Reload the page and report it');
   }
@@ -452,8 +465,50 @@ export async function withSignerOrKey<T>(api: AllowApi, passphrase: string | nul
       ? new SignerError('absent', `Signing needs the Machine signer extension, which this browser does not report: ${seen.reason}. Install it and use Check again. ${NOTHING_SIGNED}`)
       : new SignerError('unreachable', `The Machine signer extension did not answer as expected: ${seen.reason}. Use Check again, or reload the page. ${NOTHING_SIGNED}`);
   }
+  if (seen.status?.paired === false) {
+    throw new SignerError('rejected', `The Machine signer extension is not paired with this page: press Pair the extension (it is offered where the passphrase field would be) and confirm in the extension window. ${NOTHING_SIGNED}`);
+  }
   const signer = createExtensionBodySigner(port, { adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey });
   return use({ keyId: context.adminKeyId, publicKey: context.adminPublicKey, privateKey: signer });
+}
+
+/**
+ * The key of an action that never keeps it (revoke, rename, aliases): setting OFF, the passphrase unlocks the key from the key file for this one use and it is LOCKED again before
+ * anything goes to the network (no holder: the passphrase is asked again next time); setting ON, the extension signs (`withExtensionSigner`), and `passphrase` must be null.
+ */
+export async function withKeyOnce<T>(api: AllowApi, passphrase: string | null, context: Pick<AllowContext, 'adminKeyId' | 'adminPublicKey'>, use: (key: SignerKey | UnlockedAdminKey) => Promise<T>): Promise<T> {
+  if (signerRoute.enabled()) {
+    return withExtensionSigner(passphrase, context, use);
+  }
+  if (passphrase === null) {
+    throw new Error('internal error: this action needs the admin passphrase and none was given. Reload the page and report it');
+  }
+  const file = await readKeyFile(api);
+  const key = await unlockAdminKey(file, passphrase, { extractable: false });
+  try {
+    return await use(key);
+  } finally {
+    // Locked before anything goes to the network, whatever happened.
+    key.lock();
+  }
+}
+
+/** What an action that derives pair secrets says on the extension route: the extension cannot do it yet (spec browser-signer-extension.md section 17.2, E4: a derive-and-return endpoint would be a signing oracle). */
+export const EXTENSION_E4_MESSAGE =
+  'Signing only with the extension is on, but this action derives pair secrets from the admin key, which the extension does not do yet (E4, not built: a page-driven derivation would be a signing oracle). Nothing was signed. Use the command line (machine admin ...), or turn off signing only with the extension to type the passphrase here';
+
+/** The key of an action the extension cannot do (E4): the local key, or a loud refusal when the extension is the signer. */
+export function requireLocalKey(key: SignerKey | UnlockedAdminKey): CryptoKey {
+  if ('kind' in key.privateKey && key.privateKey.kind === 'body-signer') {
+    throw new Error(EXTENSION_E4_MESSAGE);
+  }
+  return key.privateKey as CryptoKey;
+}
+
+/** The admin key this machine pinned (id and public key), read from the policy context of a machine: what an action that has no context of its own proposes to the extension. */
+export async function readAdminIdentity(api: AllowApi, machineUuid: string): Promise<Pick<AllowContext, 'adminKeyId' | 'adminPublicKey'>> {
+  const context = asContext(await api.get(`/allow/${encodeURIComponent(machineUuid)}`));
+  return { adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey };
 }
 
 export type AllowPost = { policy: SignedPolicy; document?: unknown; noticeRecipients?: { signed: SignedNoticeRecipients; document: unknown } };
@@ -662,7 +717,9 @@ async function signAndSubmitBatchNow(api: AllowApi, groups: BatchGroupInput[], l
   }
   const bodies = new Map<BatchPlan, AllowPost>();
   at?.('sign');
-  await withAdminKey(api, passphrase, async (key) => {
+  // Setting ON: one popup click per document (policy, sealed document, notice recipients) of every machine: N machines, N explicit approvals, none batched. The signer is the one
+  // admin key of the first machine; a machine pinned to another admin key fails `assertPinnedKey` below, before its document is built.
+  await withSignerOrKey(api, passphrase, (changed[0] as BatchPlan).context, async (key) => {
     for (const plan of changed) {
       assertPinnedKey(key, plan.context);
       bodies.set(plan, await signDocuments(key, plan.context, plan.body as PolicyBody, now, (plan as { check: DeliveryCheck }).check));

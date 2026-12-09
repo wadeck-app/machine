@@ -137,7 +137,7 @@ describe('buildRevocation: refusals, loud, before anything is signed', () => {
   it('a locked key', async () => {
     const s = await setup(1);
     const { markLocked } = await import('./signed.js');
-    markLocked(s.input.adminPrivateKey);
+    markLocked(s.input.adminPrivateKey as CryptoKey);
     await expect(buildRevocation(s.input)).rejects.toThrow(/locked/);
   });
 });

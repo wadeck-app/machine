@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ButtonAction, Card, FieldSecret, HorizontalStack, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
-import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
+import { EXTENSION_E4_MESSAGE, readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
+import { useSignerRoute } from './useSignerRoute.js';
 import type { ApprovalProgress } from '../lib/approvalTimeline.js';
 import { checkApprovable, loadApproveContext, recordApprovalCode, signAndApprove, validitySentence, type Approvable, type ApproveContext, type ApproveResult, type ApproveRow } from '../lib/approveFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
@@ -66,6 +67,8 @@ const Frame = React.forwardRef<HTMLElement, { row: ApproveRow; title: string; fo
 
 export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning }: ApproveCandidacyPanelProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
+  // `signOnlyWithExtension` ON: the passphrase is never typed in this page, and approving (registration + pair secret) is not something the extension signs yet (E4): no field, a blocking notice.
+  const blockedByExtension = useSignerRoute().enabled;
   const [error, setError] = useState<string | null>(null);
   // An empty field: said by the form itself, before anything is read or signed.
   const [localError, setLocalError] = useState<string | null>(null);
@@ -186,7 +189,7 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const field = passphrase.current;
-    if (phase.kind !== 'ready' || field === null) {
+    if (blockedByExtension || phase.kind !== 'ready' || field === null) {
       return;
     }
     if (field.read() === '') {
@@ -283,7 +286,7 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
       footer={
         <HorizontalStack gap="gap-2" justify="justify-end">
           <ButtonAction label="Cancel" variant="secondary" onClick={onClose} disabled={busy} />
-          <ButtonAction type="submit" form={FORM_ID} label="Sign and approve" variant="primary" disabled={busy} />
+          <ButtonAction type="submit" form={FORM_ID} label="Sign and approve" variant="primary" disabled={busy || blockedByExtension} />
         </HorizontalStack>
       }
     >
@@ -301,7 +304,8 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
             {checked.warnings.map((w) => (
               <Notice key={w} variant="warning" label={w} />
             ))}
-            <form id={FORM_ID} onSubmit={submit}>
+            {blockedByExtension && <Notice variant="warning" label={EXTENSION_E4_MESSAGE} />}
+            {!blockedByExtension && <form id={FORM_ID} onSubmit={submit}>
               <VerticalStack gap="gap-3">
                 {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
                 {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
@@ -311,7 +315,7 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
                 {shown !== null && <Notice variant="danger" label={shownMessage(shown)} />}
                 {shown !== null && localError === null && <AuditNoteLine note={auditNote} />}
               </VerticalStack>
-            </form>
+            </form>}
           </VerticalStack>
         </div>
       </VerticalStack>

@@ -136,6 +136,8 @@ interface Pending {
   timer: unknown;
   shownAt: number | null;
   approving: boolean;
+  /** When it was counted against the rate limit of its origin (refunded when the human signs it). */
+  countedAt: number | null;
   data:
     | { kind: 'sign'; message: SignPageMessage; digest: string; summary: Summary; decision: SignDecision; pageLabel: string | null }
     | { kind: 'pair'; adminKeyId: string; adminPublicKey: string }
@@ -161,6 +163,8 @@ export function createSignerCore(deps: SignerCoreDeps) {
   let loading: Promise<StoredState> | null = null;
   let pending: Pending | null = null;
   const opens = new Map<string, number[]>();
+  // The stamp of the last `tooManyOpens` that counted: `open` takes it for the request it is about to show.
+  let lastCountedAt: number | null = null;
 
   const holder = createKeyHolder<UnlockedAdminKey>({ clock, customMinutes: () => state?.customMinutes ?? [] });
 
@@ -195,8 +199,18 @@ export function createSignerCore(deps: SignerCoreDeps) {
       return true;
     }
     recent.push(now);
+    lastCountedAt = now;
     opens.set(origin, recent);
     return false;
+  }
+
+  /** A signature the human clicked does not count: the limit stops a page that floods the window, not a flow of N documents each approved by a click (spec section 17.3). */
+  function refundOpen(origin: string, countedAt: number | null): void {
+    if (countedAt === null) return;
+    const list = opens.get(origin) ?? [];
+    const at = list.indexOf(countedAt);
+    if (at >= 0) list.splice(at, 1);
+    opens.set(origin, list);
   }
 
   /** Makes `data` the one request on screen and returns the promise the page waits on. */
@@ -209,6 +223,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
         data,
         shownAt: null,
         approving: false,
+        countedAt: lastCountedAt,
         resolve: reply => {
           clock.clearTimeout(entry.timer);
           if (pending === entry) pending = null;
@@ -537,6 +552,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
       if (fresh) holder.hold(key);
       else holder.touch();
       const reply: SignReply = { ok: true, signed: { body: signed.body as Record<string, never>, signature: signed.signature } };
+      refundOpen(p.origin, p.countedAt);
       p.resolve(reply);
       return { ok: true };
     } catch (e) {

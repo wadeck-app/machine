@@ -229,6 +229,8 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
       error={error}
       errorNote={error === null ? null : auditNote}
       hint={phase.hint ?? null}
+      extensionSigning
+      extensionIdentity={{ adminKeyId: phase.context.adminKeyId, adminPublicKey: phase.context.adminPublicKey }}
       onConfirm={confirm}
       onCancel={onClose}
     >

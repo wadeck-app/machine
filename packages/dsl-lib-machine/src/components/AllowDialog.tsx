@@ -253,6 +253,7 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
       onCancel={onClose}
       extensionSigning
       extensionFolder={extensionFolder}
+      extensionIdentity={{ adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey }}
     >
       {cut && (
         <div data-testid="allow-command" className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border px-2 py-1 text-sm">

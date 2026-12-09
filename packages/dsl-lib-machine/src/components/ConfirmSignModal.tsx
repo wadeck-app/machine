@@ -6,6 +6,7 @@ import { AuditNoteLine } from './AuditNoteLine.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 import { ExtensionSignRow } from './ExtensionSignRow.js';
+import type { IdentitySource } from './ExtensionPairPanel.js';
 import { useSignerRoute } from './useSignerRoute.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import { useAdminKey } from './useAdminKey.js';
@@ -87,6 +88,8 @@ export interface ConfirmSignModalProps {
   extensionSigning?: boolean;
   /** The folder of the unpacked extension, for the install steps of the absent-extension notice (NOT BUILT on the backend: absent says where to find it). */
   extensionFolder?: string | undefined;
+  /** The admin key this machine pinned (id and public key): what "Pair the extension" proposes to the extension. */
+  extensionIdentity?: IdentitySource | undefined;
 }
 
 /** What the core says when the key cannot be unlocked (machine-webcrypto adminKey.ts): the same message for a wrong passphrase and a damaged file. */
@@ -100,7 +103,7 @@ function shownMessage(message: string): string {
 // The form the footer submit button belongs to (HTML `form` attribute): one signing dialog is open at a time.
 const FORM_ID = 'confirm-sign-form';
 
-export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, errorNote = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel, extensionSigning = false, extensionFolder }: ConfirmSignModalProps) {
+export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, errorNote = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel, extensionSigning = false, extensionFolder, extensionIdentity }: ConfirmSignModalProps) {
   const passphrase = useRef<FieldSecretHandle>(null);
   // The height of the form, kept while busy: the form is replaced by ONE status line, and a shorter dialog would move the footer buttons.
   const body = useRef<HTMLDivElement>(null);
@@ -117,7 +120,7 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
   // The extension route (setting ON): no passphrase field, no page-held key. Supported only by the callers that say so; the others are blocked with the way out.
   const viaSetting = route.enabled && needsPassphrase;
   const viaExtension = viaSetting && extensionSigning;
-  const extensionReady = viaExtension && route.detection?.state === 'present';
+  const extensionReady = viaExtension && route.detection?.state === 'present' && route.detection.status?.paired !== false;
   useEffect(() => {
     if (viaExtension && route.detection === null && !route.checking) void signerRoute.check();
   }, [viaExtension, route.detection, route.checking]);
@@ -247,7 +250,7 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
           <div hidden={busy}>
             <VerticalStack gap="gap-3">
               {needsPassphrase && unlocked && !compact && !viaSetting && <UnlockedKeyBar />}
-              {viaSetting && <ExtensionSignRow supported={extensionSigning} extensionFolder={extensionFolder} />}
+              {viaSetting && <ExtensionSignRow supported={extensionSigning} extensionFolder={extensionFolder} identity={extensionIdentity} />}
               {needsPassphrase && !unlocked && !viaSetting && (
                 <>
                   {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}

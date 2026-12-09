@@ -2,7 +2,7 @@ import { inMachines } from '../lib/machineFilter.js';
 import React, { useMemo, useRef, useState } from 'react';
 import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
 import { Badge, type BadgeVariant, ButtonAction, Collapsible, CompactMultiSelect, DataTable, Notice, Text, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn, Tooltip } from '@wadeck-app/dsl-ui';
-import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
+import { readAdminIdentity, readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
@@ -428,6 +428,9 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
           busy={busy}
           error={modalError}
           hint={hint}
+          // With the extension: one `requests-list` per machine, one click in its window for each (no timer, no batch). The pairing reads the admin key of this machine when pressed.
+          extensionSigning
+          extensionIdentity={self === undefined ? undefined : () => readAdminIdentity(api.current as AllowApi, self.uuid)}
           onConfirm={confirm}
           onCancel={() => setAsking(false)}
         />

@@ -204,3 +204,22 @@ describe('listeners', () => {
     expect(n).toBe(3);
   });
 });
+
+describe('reset (the page holder uses the shared one)', () => {
+  it('locks the key, goes back to 5 minutes and forgets every listener', () => {
+    const { holder } = setup();
+    const key = new FakeKey();
+    holder.hold(key);
+    holder.setKeep('60');
+    let n = 0;
+    holder.subscribe(() => n++);
+    holder.reset();
+    expect(key.locked).toBe(true);
+    expect(holder.current()).toBeNull();
+    expect(holder.keepChoice()).toBe('5');
+    expect(holder.snapshot()).toEqual({ unlocked: false, expiresAt: null, keep: '5' });
+    const told = n;
+    holder.hold(new FakeKey());
+    expect(n).toBe(told);
+  });
+});

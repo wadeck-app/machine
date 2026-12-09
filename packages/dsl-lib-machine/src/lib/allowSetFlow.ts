@@ -2,7 +2,7 @@ import { MAX_DOCUMENT_BYTES, canonicalize, nextPolicyBody, nextPolicyBodyMany, p
 import type { InputDeclaration, PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { stagedApi, withFailureReport } from './adminFailure.js';
 import type { BatchRow } from './batchAllow.js';
-import { assertBase, assertChange, assertPinnedKey, checkDelivery, entryOf, postSigned, prunedOf, signDocuments, trackSigning, withAdminKey, type AllowApi, type AllowContext, type AllowResult, type PrunedEntry } from './allowFlow.js';
+import { assertBase, assertChange, assertPinnedKey, checkDelivery, entryOf, postSigned, prunedOf, signDocuments, trackSigning, withSignerOrKey, type AllowApi, type AllowContext, type AllowResult, type PrunedEntry } from './allowFlow.js';
 
 // The Allow of a SET of commands, without React (allow-set-request.md, slice 3). A caller asked for several commands in one request; the owner ticks the entries it accepts and ONE
 // policy is signed for them here, in the browser, with the admin key (one unlock, one version, hard rule 4): exactly what `machine admin allow-set <machine> <set> --entries ...` signs.
@@ -283,7 +283,7 @@ export function signAndSubmitSet(api: AllowApi, context: AllowContext, input: Se
       const prepared = await prepareSetAllow(context, input.picked, input.lifetime, now);
       const check = await checkDelivery(context);
       at('sign');
-      const body = await withAdminKey(staged, passphrase, async (key) => {
+      const body = await withSignerOrKey(staged, passphrase, context, async (key) => {
         assertPinnedKey(key, context);
         return signDocuments(key, context, prepared.body, now, check);
       });

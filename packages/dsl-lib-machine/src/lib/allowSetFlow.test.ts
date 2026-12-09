@@ -4,6 +4,7 @@ import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi, AllowContext } from './allowFlow.js';
 import { defaultTicks, entryAsBatchRow, entryLimits, markDeclined, prepareSetAllow, resolveSet, selectionOf, signAndSubmitSet, type AllowSetEntry } from './allowSetFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
+import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // The Allow of a SET of commands without React (allow-set-request.md, slice 3): the entries the owner ticked are signed in ONE policy (one version, one passphrase) in the browser,
 // then the set is marked on the machine that holds it. Real crypto for the two tests that sign (each unlock is 600 000 PBKDF2 rounds); everything else is arithmetic.
@@ -273,5 +274,19 @@ describe('a set inside a batch Allow (the unified table of the Requests page)', 
     const withStdin = entryAsBatchRow(set, E[2] as AllowSetEntry);
     expect(withStdin.input).toEqual((E[2] as AllowSetEntry).stdin);
     expect(entryAsBatchRow(set, entry(1, 'flow status')).typed).toBeUndefined();
+  });
+});
+
+
+describe('signAndSubmitSet with the signer extension (signOnlyWithExtension ON)', () => {
+  resetExtensionRouteAfterEach();
+
+  it('the ticked entries are ONE policy: one popup click, the key file is never read, the mark still follows the post', async () => {
+    const fake = await extensionFor(admin);
+    const api = stubApi({ post: { '/allow-sets/resolve': { ok: true, id: SET_ID, name: 'task remote', state: 'partial', declined: [4] } } });
+    await signAndSubmitSet(api, context(), { setId: SET_ID, machineRef: 'self', picked: E, toDecline: [4], lifetime: { mode: 'hints' } }, null, NOW);
+    expect(fake.shown.map((s) => s.domain)).toEqual(['machine/policy/v1']);
+    expect(api.sent.map((s) => `${s.method} ${s.path}`)).toEqual(['POST /allow', 'POST /allow-sets/resolve']);
+    assertNoPassphraseSent(fake);
   });
 });

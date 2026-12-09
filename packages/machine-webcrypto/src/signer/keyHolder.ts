@@ -40,6 +40,8 @@ export interface KeyHolder<K extends HeldKey> {
   setKeep(choice: KeepSetting): void;
   snapshot(): HolderSnapshot;
   subscribe(listener: () => void): () => void;
+  /** Back to the start state (locked, the default choice, no listener). For tests. */
+  reset(): void;
 }
 
 export function createKeyHolder<K extends HeldKey>(deps: KeyHolderDeps): KeyHolder<K> {
@@ -159,6 +161,13 @@ export function createKeyHolder<K extends HeldKey>(deps: KeyHolderDeps): KeyHold
       return () => {
         listeners.delete(listener);
       };
+    },
+
+    reset() {
+      holder.lock();
+      keep = DEFAULT_KEEP;
+      listeners.clear();
+      publish();
     },
   };
   return holder;

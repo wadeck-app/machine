@@ -1,6 +1,6 @@
 // The "Keep unlocked for" choices of the signer, as pure data: the presets of the page key chip (decision 92) plus the durations the user adds in the
-// extension popup. ONE source for the protocol list (`KEEP_CHOICES` of messages.ts) and for the extension. The page holder (dsl-lib-machine
-// adminKeyHolder.ts) still carries its own copy of the presets: `timingParity.test.ts` fails when the two differ.
+// extension popup. ONE source for the protocol list (`KEEP_CHOICES` of messages.ts), for the extension and for the page: the page holder (dsl-lib-machine
+// adminKeyHolder.ts) is a thin wrapper over `createKeyHolder` and re-exports these presets (dsl-lib-machine `timingShared.test.ts` checks the imports).
 
 export const KEEP_PRESETS = [
   { value: '1', label: '1 min', ms: 60_000 },

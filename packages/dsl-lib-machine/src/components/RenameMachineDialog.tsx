@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FieldText, Notice, Text } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
 import { loadRenameContext, NAME_RULE, previewRename, RETRY_SAME_NAME_NOTE, signAndRename, type RenameContext, type RenameResult, type RenameRow } from '../lib/renameFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
@@ -106,7 +107,8 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
     }
     // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.
     let passphrase = take();
-    if (passphrase === null) {
+    // Null is the extension route (setting ON): the passphrase is typed in the extension window and never here.
+    if (passphrase === null && !signerRoute.enabled()) {
       setError('The admin passphrase is asked at every rename: type it. Nothing was signed.');
       return;
     }
@@ -188,6 +190,9 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
       errorNote={error === null ? null : auditNote}
       hint={hint ?? null}
       askEveryTime
+      // Only the admin machine's own rename is signable by the extension; renaming another machine derives pair secrets (E4, not built): blocking notice.
+      extensionSigning={context?.self !== null && context !== undefined}
+      {...(context !== undefined ? { extensionIdentity: { adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey } } : {})}
       autoFocusCancel={false}
       checkBeforeSigning={nameProblem}
       onConfirm={confirm}

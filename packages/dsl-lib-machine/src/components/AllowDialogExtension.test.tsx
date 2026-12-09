@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { EXTENSION_ID } from '@wadeck-app/machine-webcrypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeExtensionPort, type FakeExtension } from '../lib/signer/fakePort.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
@@ -91,6 +92,38 @@ describe('Allow with the extension present', () => {
   });
 });
 
+describe('Allow with the extension installed but not paired', () => {
+  beforeEach(() => {
+    fake.behavior.paired = false;
+  });
+
+  it('shows the pairing steps and Pair the extension INSTEAD of Sign; no passphrase field; Sign stays disabled', async () => {
+    const dialog = await open();
+    expect(await within(dialog).findByTestId('signer-unpaired')).toBeInTheDocument();
+    expect(within(dialog).getByText(/installed but not paired with this page/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Admin passphrase')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Sign with extension' })).toBeDisabled();
+  });
+
+  it('Pair the extension sends ONE pair message with the pinned key (no passphrase field) and the dialog then offers Sign', async () => {
+    const dialog = await open();
+    const pairButtons = [await within(dialog).findByRole('button', { name: 'Pair the extension' })];
+    await userEvent.click(pairButtons[pairButtons.length - 1] as HTMLElement);
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Sign with extension' })).toBeEnabled());
+    const pair = fake.received.filter((m) => (m as { type: string }).type === 'pair');
+    expect(pair).toEqual([{ v: 1, type: 'pair', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey }]);
+  });
+
+  it('a refused pairing is said with the way to retry and the dialog stays on the pairing panel', async () => {
+    fake.behavior.pairWindow = 'cancel';
+    const dialog = await open();
+    const pairButtons = [await within(dialog).findByRole('button', { name: 'Pair the extension' })];
+    await userEvent.click(pairButtons[pairButtons.length - 1] as HTMLElement);
+    expect(await within(dialog).findByText(/Nothing was paired\./)).toBeInTheDocument();
+    expect(within(dialog).getByTestId('signer-unpaired')).toBeInTheDocument();
+  });
+});
+
 describe('Allow with the extension absent', () => {
   beforeEach(() => {
     fake.behavior.installed = false;
@@ -104,12 +137,13 @@ describe('Allow with the extension absent', () => {
     expect(within(dialog).getByText(/machine admin allow <machine> -- <command>/)).toBeInTheDocument();
   });
 
-  it('one install action unfolds the three steps; without a folder it says where to find it', async () => {
+  it('one install action unfolds the steps: build for this page address, Chrome steps, the id to expect; without a folder it names the build folder', async () => {
     const dialog = await open();
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Install the extension' }));
-    expect(within(dialog).getByText('1. Open chrome://extensions in Chrome.')).toBeInTheDocument();
-    expect(within(dialog).getByText('2. Turn on Developer mode (top right).')).toBeInTheDocument();
-    expect(within(dialog).getByText('3. Press Load unpacked and choose the folder the folder printed by `machine status`.')).toBeInTheDocument();
+    expect(within(dialog).getByText(new RegExp(`1\\. Build it for this page: .*--origin ${window.location.origin.replace(/[.]/g, '\\.')}`))).toBeInTheDocument();
+    expect(within(dialog).getByText(/2\. Open chrome:\/\/extensions in Chrome, turn on Developer mode/)).toBeInTheDocument();
+    expect(within(dialog).getByText('3. Press Load unpacked and choose the folder packages/machine-signer-extension/dist.')).toBeInTheDocument();
+    expect(within(dialog).getByText(new RegExp(`must be ${EXTENSION_ID}`))).toBeInTheDocument();
     expect(dialog.querySelector('a[href*="chrome.google.com"], a[href*="chromewebstore"]')).toBeNull();
   });
 

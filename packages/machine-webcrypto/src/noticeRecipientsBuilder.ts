@@ -3,7 +3,7 @@ import type { Json } from './canonical.js';
 import { REGISTRATION_DOMAIN } from './documents.js';
 import { keyId } from './keys.js';
 import { assertNoticeRecipientsBody, nextNoticeRecipientsBody, NOTICE_RECIPIENTS_DOMAIN, sealedNoticeRecipientsDocument, signNoticeRecipients, type SignedNoticeRecipients } from './noticeRecipients.js';
-import { verifyBody } from './signed.js';
+import { verifyBody, type AdminSigner } from './signed.js';
 
 // The list of notice recipients from the page (request-notices.md, decisions 83 and 84; admin-ui.md): what `machine admin notify-to <machine>...` signs and sends, built
 // in the browser with the unlocked admin key. Twin of machine-cli `noticeRecipientsStore.ts` `signNoticeRecipientsFor` (serial = the later of now and the stored serial + 1,
@@ -13,7 +13,7 @@ import { verifyBody } from './signed.js';
 
 export interface BuildNoticeRecipientsInput {
   /** The unlocked, non-extractable admin signing key. */
-  adminPrivateKey: CryptoKey;
+  adminPrivateKey: AdminSigner;
   adminPublicKey: string;
   /** The machine that holds the admin key: it keeps the list itself and is not told. */
   adminUuid: string;

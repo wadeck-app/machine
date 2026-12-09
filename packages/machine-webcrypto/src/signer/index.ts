@@ -43,3 +43,4 @@ export {
 export { createKeyHolder, type HeldKey, type HolderClock, type HolderSnapshot, type KeyHolder, type KeyHolderDeps } from './keyHolder.js';
 export { WARN_BELOW_MS, KEY_TIME_CHARS, formatKeyTime, isWarning, msUntilNextChange, spokenCountdown } from './keyChipTime.js';
 export { prepareSign, type PreparedSign } from './prepare.js';
+export { EXTENSION_ID, EXTENSION_PUBLIC_KEY, extensionIdFromPublicKey } from './extensionId.js';

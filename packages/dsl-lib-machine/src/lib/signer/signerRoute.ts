@@ -1,4 +1,4 @@
-import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
+import { EXTENSION_ID, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import { createChromePort, type ChromeLike } from './chromePort.js';
 import { createFakeExtensionPort } from './fakePort.js';
 import { PortError, type Detection, type ExtensionPort } from './port.js';
@@ -13,11 +13,6 @@ import { appFetcher } from '../shellApi.js';
 /** localStorage key of the setting (a page-side setting for now: the spec keeps it in the extension, E1). */
 export const SETTING_KEY = 'machine.signOnlyWithExtension';
 
-/**
- * The id of the extension. NOT BUILT: the unpacked id derives from the manifest `key` (spec 6, decision 173), which the extension skeleton (E1) fixes. Until then the
- * chrome port answers `no-extension-id` (state unknown, said loudly).
- */
-export const EXTENSION_ID: string | undefined = undefined;
 
 /** The global the dev scenarios set to use a fake extension in the real page (no browser extension involved). Dev servers only: the scenario list is not loaded elsewhere. */
 export const SCENARIO_GLOBAL = '__MACHINE_SIGNER_SCENARIO__';

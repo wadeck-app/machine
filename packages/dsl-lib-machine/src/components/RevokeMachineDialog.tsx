@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Text } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
 import { loadRevokeContext, signAndRevoke, type RevokeContext, type RevokeResult, type RevokeRow } from '../lib/revokeFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
@@ -67,7 +68,8 @@ export function RevokeMachineDialog({ row, api, onClose, onRevoked }: RevokeMach
     const { context, hint } = phase;
     // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.
     let passphrase = take();
-    if (passphrase === null) {
+    // Null is the extension route (setting ON): the passphrase is typed in the extension window and never here.
+    if (passphrase === null && !signerRoute.enabled()) {
       setError('The admin passphrase is asked at every revocation: type it. Nothing was signed.');
       return;
     }
@@ -145,6 +147,8 @@ export function RevokeMachineDialog({ row, api, onClose, onRevoked }: RevokeMach
       errorNote={error === null ? null : auditNote}
       hint={hint ?? null}
       askEveryTime
+      extensionSigning
+      extensionIdentity={{ adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey }}
       onConfirm={confirm}
       onCancel={onClose}
     >

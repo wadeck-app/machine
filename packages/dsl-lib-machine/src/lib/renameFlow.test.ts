@@ -15,6 +15,7 @@ import type { AllowApi } from './allowFlow.js';
 import { outcomeOf } from './deliveryOutcome.js';
 import { loadRenameContext, previewRename, signAndRename, type RenameContext, type RenameRow } from './renameFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
+import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // Rename from the page without React: context (after the PIN), a live preview of the new name, then ONE unlock that signs the re-issued registration and the documents
 // for the other peers and the renamed machine, the key locked before anything is posted. Real crypto; the server side is a recording stub that reads every byte sent.
@@ -254,5 +255,19 @@ describe('previewRename: a refusal starts with a capital letter', () => {
     expect(p.ok).toBe(false);
     expect(p.message.charAt(0)).toBe(p.message.charAt(0).toUpperCase());
     expect(p.message.charAt(0)).toMatch(/[A-Z]/);
+  });
+});
+
+
+describe('with the signer extension (signOnlyWithExtension ON)', () => {
+  resetExtensionRouteAfterEach();
+
+  it('renaming ANOTHER machine derives pair secrets (E4, not built): it fails loudly before any popup, nothing is posted', async () => {
+    const fake = await extensionFor(admin);
+    const api = stubApi();
+    await expect(signAndRename(api, context(), 'box', null, NOW)).rejects.toThrow(/derives pair secrets.*E4.*Nothing was signed/s);
+    expect(fake.shown).toEqual([]);
+    expect(api.sent.some((s) => s.path === '/rename')).toBe(false);
+    assertNoPassphraseSent(fake);
   });
 });

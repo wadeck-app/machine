@@ -240,6 +240,8 @@ export function NoticeRecipientsPanel({ rows = [], text = '', onRefresh }: Notic
           error={error}
           errorNote={error === null ? null : auditNote}
           hint={hint}
+          extensionSigning
+          extensionIdentity={{ adminKeyId: ctx.adminKeyId, adminPublicKey: ctx.adminPublicKey }}
           onConfirm={(take) => sign(ctx, take)}
           onCancel={() => {
             setError(null);

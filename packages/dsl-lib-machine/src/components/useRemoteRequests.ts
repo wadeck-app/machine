@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
 import type { AllowApi } from '../lib/allowFlow.js';
 import { fetchRemoteRequests, peekRemoteRequests, type RemoteOutcome, type RemotePeer } from '../lib/remoteRequestsFlow.js';
 import { useAdminKey } from './useAdminKey.js';
@@ -61,7 +62,8 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     };
   }, []);
 
-  const pull = useCallback((passphrase: string | null, automatic: boolean, onSigned?: () => void): Promise<void> => {
+  // `viaExtension`: the person asked for a SIGNED pull and the extension signs (setting ON): one click in its window per machine, never from the timer.
+  const pull = useCallback((passphrase: string | null, automatic: boolean, onSigned?: () => void, viaExtension = false): Promise<void> => {
     const { api, selfUuid, peers } = latest.current;
     if (selfUuid === undefined || peers.length === 0 || inFlight.current) {
       return Promise.resolve();
@@ -73,7 +75,7 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
       setAsked(!automatic);
     }
     // The key held in this page signs; a locked key (and no passphrase given) peeks.
-    const signed = passphrase !== null || adminKeyHolder.current() !== null;
+    const signed = passphrase !== null || viaExtension || adminKeyHolder.current() !== null;
     lastSigned.current = signed;
     const pulled = signed ? fetchRemoteRequests(api, { selfUuid, peers, passphrase, now: Math.floor(Date.now() / 1000), automatic, ...(onSigned !== undefined ? { onSigned } : {}) }) : peekRemoteRequests(api, { peers });
     return pulled.then(
@@ -132,12 +134,13 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     (take: () => string | null) => {
       // The passphrase is a local variable of this call: read and cleared from the field at once, never stored.
       let passphrase = take();
+      const viaExtension = passphrase === null && signerRoute.enabled();
       return new Promise<void>((resolve, reject) => {
         let signed = false;
         pull(passphrase, false, () => {
           signed = true;
           resolve();
-        }).then(
+        }, viaExtension).then(
           () => resolve(),
           (e: unknown) => {
             // After the signing the failure is the page's (setError in pull): the dialog is gone.

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { EXTENSION_ID, EXTENSION_PUBLIC_KEY, extensionIdFromPublicKey } from '@wadeck-app/machine-webcrypto';
 import { buildManifest, originToMatchPattern } from './manifest.js';
 
 describe('originToMatchPattern', () => {
@@ -48,5 +50,18 @@ describe('buildManifest', () => {
 
   it('deduplicates the origins', () => {
     expect(buildManifest({ origins: [...origins, ...origins], version: '0.1.0' }).externally_connectable.matches).toEqual(['http://localhost:5173/*']);
+  });
+});
+
+describe('the extension id', () => {
+  it('the manifest built with the committed key has the id the page is built with', async () => {
+    const m = buildManifest({ origins: ['http://localhost:5173'], version: '0.1.0', key: EXTENSION_PUBLIC_KEY });
+    expect(await extensionIdFromPublicKey(m.key as string)).toBe(EXTENSION_ID);
+  });
+
+  it('the build script always puts the committed key in the manifest (no build can give another id)', () => {
+    const script = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');
+    expect(script).toMatch(/key: EXTENSION_PUBLIC_KEY/);
+    expect(script).not.toMatch(/--key/);
   });
 });

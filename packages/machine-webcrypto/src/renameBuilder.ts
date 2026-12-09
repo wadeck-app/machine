@@ -5,7 +5,7 @@ import { buildDocument, documentId, DOCUMENT_RETENTION_SECONDS, REGISTRATION_DOM
 import type { SignedNoticeRecipients } from './noticeRecipients.js';
 import { normalizeMachineName, type MachineEntry } from './reference.js';
 import { buildRenamedRegistration, buildRenamedSelfRegistration } from './renameRegistration.js';
-import { verifyBody } from './signed.js';
+import { verifyBody, type AdminSigner } from './signed.js';
 
 // Rename from the page (decision 114; admin-ui.md, "Rename and aliases from the page"): what `machine admin rename <machine> <new-name>` signs and sends, built in the
 // browser with the unlocked admin key. Twin of machine-cli `adminRename.ts` (the plan, the re-issued registration) and `distribute.ts` `distributeRename` (the peer
@@ -145,7 +145,7 @@ export async function buildRename(input: BuildRenameInput): Promise<BuiltRename>
 }
 
 export interface BuildRenameSelfInput {
-  adminPrivateKey: CryptoKey;
+  adminPrivateKey: AdminSigner;
   adminPublicKey: string;
   /** The key id of the pinned admin key (it goes into the registration). */
   adminKeyId: string;

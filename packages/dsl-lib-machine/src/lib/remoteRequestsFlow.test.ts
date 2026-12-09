@@ -1,8 +1,9 @@
-import { encryptAdminKey, generateSigningKeyPair, verifyRequestsList } from '@wadeck-app/machine-core';
+import { encryptAdminKey, generateSigningKeyPair, keyId, verifyRequestsList } from '@wadeck-app/machine-core';
 import { describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
 import { elevateForRemote, fetchRemoteRequests, peekRemoteRequests } from './remoteRequestsFlow.js';
+import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // The remote part of the Requests page without React: the PIN, the encrypted key, the unlock (passphrase), one read-only `requests-list` document signed
 // per peer, locked again, then posted to the module backend. Real crypto (one unlock derives 600 000 PBKDF2 rounds: few tests here).
@@ -266,5 +267,34 @@ describe('peekRemoteRequests (requests-peek: no key, no passphrase, nothing sign
 
   it('no peer to ask is an error that says so', async () => {
     await expect(peekRemoteRequests(stubApi(() => page('x')), { peers: [] })).rejects.toThrow(/no other trusted machine/);
+  });
+});
+
+
+describe('with the signer extension (signOnlyWithExtension ON)', () => {
+  resetExtensionRouteAfterEach();
+
+  const withIdentity = (api: ReturnType<typeof stubApi>) => {
+    const get = api.get.bind(api);
+    api.get = async (path: string) =>
+      path.startsWith('/allow/') ? { ok: true, target: { uuid: SELF, name: 'desktop' }, toSelf: true, delivery: 'install', current: null, adminKeyId: keyId(admin.publicKey), adminPublicKey: admin.publicKey } : get(path);
+    return api;
+  };
+
+  it('a person-started pull signs one requests-list per peer through the extension: N peers = N popups, no key file read', async () => {
+    const fake = await extensionFor(admin);
+    const api = withIdentity(stubApi((_p, body) => page((body as { machine: string }).machine === THINK ? 'thinkcentre' : 'laptop')));
+    const out = await fetchRemoteRequests(api, { selfUuid: SELF, peers, passphrase: null, now: NOW });
+    expect(out.map((o) => o.ok)).toEqual([true, true]);
+    expect(fake.shown.map((s) => s.domain)).toEqual(['machine/requests-list/v1', 'machine/requests-list/v1']);
+    expect(api.sent.some((s) => s.path === '/admin-key')).toBe(false);
+    assertNoPassphraseSent(fake);
+  });
+
+  it('the timer never signs on this route (no click-free grant, spec section 17 Q6): loud, no popup', async () => {
+    const fake = await extensionFor(admin);
+    const api = withIdentity(stubApi(() => page('thinkcentre')));
+    await expect(fetchRemoteRequests(api, { selfUuid: SELF, peers, passphrase: null, now: NOW, automatic: true })).rejects.toThrow(/timer asked for a signed pull/);
+    expect(fake.shown).toEqual([]);
   });
 });

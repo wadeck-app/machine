@@ -23,6 +23,7 @@ import type { AllowApi } from './allowFlow.js';
 import { outcomeOf } from './deliveryOutcome.js';
 import { checkApprovable, loadApproveContext, recordApprovalCode, signAndApprove, type ApproveContext, type ApproveRow } from './approveFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
+import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // The approval from the page without React: context (after the PIN), the checks that need no passphrase, then ONE unlock that signs the approval and the
 // documents for the other peers, the key locked before anything is posted. Real crypto (each unlock derives 600 000 PBKDF2 rounds: a few in this file).
@@ -422,5 +423,19 @@ describe('recordApprovalCode: the code is kept by the module so it can be read a
   it('a refusal is loud: it says the code was not kept, that it is still on screen, and why', async () => {
     const api = stubApi({ post: { '/approval-codes': new Error('approval-codes.json is damaged: delete it') } });
     await expect(recordApprovalCode(api, { uuid: CANDIDATE.uuid, name: 'laptop' }, '12345 67890 12345 67890 12345')).rejects.toThrow(/could not be kept.*damaged.*note it now/s);
+  });
+});
+
+
+describe('with the signer extension (signOnlyWithExtension ON)', () => {
+  resetExtensionRouteAfterEach();
+
+  it('approving derives the pair secret from the admin key (E4, not built): loud, no popup, no key file read, nothing posted', async () => {
+    const fake = await extensionFor(admin);
+    const api = stubApi();
+    await expect(signAndApprove(api, context(), row(), PASSPHRASE, NOW, {})).rejects.toThrow(/derives pair secrets.*E4.*Nothing was signed/s);
+    expect(fake.shown).toEqual([]);
+    expect(api.sent.filter((s) => s.method === 'GET' && s.path === '/admin-key')).toEqual([]);
+    expect(api.sent.filter((s) => s.method === 'POST' && !s.path.startsWith('/audit'))).toEqual([]);
   });
 });

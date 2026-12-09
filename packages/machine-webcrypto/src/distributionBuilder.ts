@@ -7,7 +7,7 @@ import { keyId } from './keys.js';
 import { nextNoticeRecipientsBody, sealedNoticeRecipientsDocument, signNoticeRecipients, type SignedNoticeRecipients } from './noticeRecipients.js';
 import { derivePairSecretFromSignature } from './pairSecret.js';
 import { sealTo } from './seal.js';
-import { verifyBody } from './signed.js';
+import { verifyBody, type AdminSigner } from './signed.js';
 
 // Approve from the page, lot 5 (admin-ui.md): after the approval, the other peers learn the new machine and the new machine learns them. Built in the browser
 // with the SAME unlocked key as the approval (one passphrase), delivered by the daemon of the admin machine, which verifies every document against the pinned
@@ -62,7 +62,7 @@ async function peerDocument(input: BuildDistributionInput, to: SignedRegistratio
  * The `peer` document with a pair secret that is ALREADY sealed to `to` (context `pairSecretDocumentContext(adminUuid, to, about)`): the rename of the admin machine
  * (decision 120) re-sends the secret the pair already shares, sealed by the daemon that holds it, so the page never sees it.
  */
-export async function peerDocumentSealed(input: Pick<BuildDistributionInput, 'adminPrivateKey' | 'adminUuid' | 'now'>, to: SignedRegistration, about: SignedRegistration, sealedPairSecret: string): Promise<SignedDocument> {
+export async function peerDocumentSealed(input: Pick<BuildDistributionInput, 'adminUuid' | 'now'> & { adminPrivateKey: AdminSigner }, to: SignedRegistration, about: SignedRegistration, sealedPairSecret: string): Promise<SignedDocument> {
   // From the two registrations only: a retry builds the same dates.
   const issuedAt = Math.max(to.body.validFrom, about.body.validFrom);
   const expiresAt = Math.min(issuedAt + DOCUMENT_RETENTION_SECONDS, to.body.validTo, about.body.validTo);

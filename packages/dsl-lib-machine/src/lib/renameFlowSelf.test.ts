@@ -18,6 +18,7 @@ import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
 import { loadRenameContext, previewRename, signAndRename, type RenameContext } from './renameFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
+import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // Rename of THE ADMIN MACHINE from the page (decision 120): no registration of it is held, the daemon seals the pair secret of each pair, the page signs ONE registration and one
 // peer document per peer. Real crypto; the server side is a recording stub.
@@ -134,5 +135,22 @@ describe('signAndRename of the admin machine', () => {
     const api = stubApi();
     await expect(signAndRename(api, context(), 'laptop', PASSPHRASE, NOW)).rejects.toThrow(/already used by machine "laptop".*Nothing was signed/s);
     expect(api.sent).toEqual([]);
+  });
+});
+
+
+describe('with the signer extension (signOnlyWithExtension ON)', () => {
+  resetExtensionRouteAfterEach();
+
+  it('the rename of the admin machine signs the registration and each peer document through the extension: one popup each, no key file read', async () => {
+    const fake = await extensionFor(admin);
+    const api = stubApi();
+    const result = await signAndRename(api, context(), 'main', null, NOW);
+    expect(result).toMatchObject({ oldName: 'desktop', newName: 'main' });
+    expect(fake.shown[0]?.domain).toBe('machine/registration/v1');
+    expect(fake.shown.length).toBeGreaterThan(1);
+    expect(api.sent.some((s) => s.path === '/admin-key')).toBe(false);
+    expect(api.sent.some((s) => s.path === '/rename')).toBe(true);
+    assertNoPassphraseSent(fake);
   });
 });

@@ -237,6 +237,8 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
       error={error}
       errorNote={error === null ? null : auditNote}
       hint={hint ?? null}
+      extensionSigning
+      extensionIdentity={{ adminKeyId: (contexts.values().next().value as AllowContext).adminKeyId, adminPublicKey: (contexts.values().next().value as AllowContext).adminPublicKey }}
       onConfirm={confirm}
       onCancel={onClose}
     >

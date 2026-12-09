@@ -1,7 +1,8 @@
 import { newRequestsListBody, signRequestsList } from '@wadeck-app/machine-webcrypto';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowSet } from './allowSetFlow.js';
-import { LOCKED_MESSAGE, trackSigning, withAdminKey, type AllowApi } from './allowFlow.js';
+import { LOCKED_MESSAGE, readAdminIdentity, trackSigning, withSignerOrKey, type AllowApi } from './allowFlow.js';
+import { signerRoute } from './signer/signerRoute.js';
 
 // The requests of the OTHER machines on the Requests page (decision 74), without React. Only the admin machine can ask a peer: the request is signed with
 // the ADMIN key, here, in the browser, one document per peer (each names its target). The passphrase is a parameter of `fetchRemoteRequests` only: never
@@ -80,11 +81,15 @@ async function fetchRemoteRequestsNow(api: AllowApi, input: FetchRemoteInput): P
     throw new Error('there is no other trusted machine to ask: see the Machines page, or `machine list`');
   }
   const requests: Array<{ peer: RemotePeer; request: unknown }> = [];
-  const signAll = async (key: { privateKey: Parameters<typeof signRequestsList>[1] }) => {
+  const signAll = async (key: { privateKey: Parameters<typeof signRequestsList>[1] }): Promise<void> => {
     for (const peer of input.peers) {
       requests.push({ peer, request: await signRequestsList(newRequestsListBody({ source: input.selfUuid, target: peer.uuid, limit: GROUPS_ASKED, now: input.now }), key.privateKey) });
     }
   };
+  if (input.automatic === true && signerRoute.enabled()) {
+    // Spec browser-signer-extension.md section 17 Q6: no click-free grant on the extension route. The timer peeks (no signature); a signed pull is a click of the person.
+    throw new Error('internal error: the timer asked for a signed pull while the extension signs: only the person starts one (Refresh), one click in the extension window per machine. Reload the page and report it');
+  }
   if (input.automatic === true) {
     if (input.passphrase !== null) {
       throw new Error('internal error: an automatic pull never takes a passphrase');
@@ -96,7 +101,9 @@ async function fetchRemoteRequestsNow(api: AllowApi, input: FetchRemoteInput): P
     await signAll(held);
   } else {
     // Passphrase null: the key held in this page (decision 92). Otherwise unlocked here, kept for the chosen idle time or locked before anything goes to the network.
-    await withAdminKey(api, input.passphrase, signAll);
+    // Setting ON: one `requests-list` per peer, one click in the extension window for each (N machines, N explicit approvals; none is a timer's).
+    const identity = signerRoute.enabled() ? await readAdminIdentity(api, input.selfUuid) : { adminKeyId: '', adminPublicKey: '' };
+    await withSignerOrKey(api, input.passphrase, identity, signAll);
   }
   input.onSigned?.();
   return mapLimited(requests, async ({ peer, request }) => askPeer(peer, () => api.post('/requests/remote', { machine: peer.uuid, request })));

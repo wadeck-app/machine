@@ -1,7 +1,7 @@
 import type { PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { describeLimits, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, parseLifetime, type EntryRef, type LifetimeInput, type LifetimeLimits } from '@wadeck-app/machine-webcrypto';
 import { stagedApi, withFailureReport } from './adminFailure.js';
-import { assertBase, assertPinnedKey, checkDelivery, deliveryNotice, noticeRecipientsText, postSigned, signDocuments, trackSigning, withAdminKey, type AllowApi, type AllowContext, type AllowResult } from './allowFlow.js';
+import { assertBase, assertPinnedKey, checkDelivery, deliveryNotice, noticeRecipientsText, postSigned, signDocuments, trackSigning, withSignerOrKey, type AllowApi, type AllowContext, type AllowResult } from './allowFlow.js';
 
 // The delete and the change of lifetime of the Allowed page, without React (decision 112). The same path as the Allow button (decisions 76 and 92):
 //   1. context   : allowFlow `loadContext` (PIN, then the signed policy the next one is edited from, the pinned admin key, where it goes).
@@ -130,7 +130,7 @@ export function signAndSubmitEdit(api: AllowApi, context: AllowContext, prepared
     const staged = stagedApi(api, at);
     const check = await checkDelivery(context);
     at('sign');
-    const body = await withAdminKey(staged, passphrase, async (key) => {
+    const body = await withSignerOrKey(staged, passphrase, context, async (key) => {
       assertPinnedKey(key, context);
       return signDocuments(key, context, prepared.body, now, check);
     });

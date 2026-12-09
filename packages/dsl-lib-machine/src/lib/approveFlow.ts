@@ -2,7 +2,8 @@ import { buildApproval, buildDistribution, unlockAdminKey } from '@wadeck-app/ma
 import type { SignedAliases, SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { LOCAL_MODE_NOTICE } from './policyModeNotice.js';
 import { stagedApi, withFailureReport } from './adminFailure.js';
-import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
+import { EXTENSION_E4_MESSAGE, assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
+import { signerRoute } from './signer/signerRoute.js';
 import { dedupeReport, type DeliveryMachine } from './approvalResult.js';
 import { canRetryFromPage, isWaiting, type DistributionLike } from './deliveryOutcome.js';
 import { postDeliveryRetry, readDeliveryAnswer, type DeliveryAnswer } from './deliveryRetry.js';
@@ -189,6 +190,10 @@ export function signAndApprove(api: AllowApi, context: ApproveContext, row: Appr
 }
 
 async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: ApproveRow, passphrase: string, now: number, hooks: ApproveHooks): Promise<ApproveResult> {
+  // Approving signs the registration AND derives the pair secret from the admin key: the extension cannot do that yet (E4), so with the extension route ON this fails here, loudly, before anything is read or signed.
+  if (signerRoute.enabled()) {
+    throw new Error(EXTENSION_E4_MESSAGE);
+  }
   const checked = await checkApprovable(row, context);
   // `checkApprovable` proved these are present; the types do not know it.
   const uuid = row.uuid as string;

@@ -1,6 +1,6 @@
 import type { Json } from './canonical.js';
 import { machineNameProblem, normalizeMachineName } from './reference.js';
-import { signBody } from './signed.js';
+import { signBody, type AdminSigner } from './signed.js';
 
 // Network aliases (decision 116) as the page signs them: copies of machine-core aliases.ts (shape check, plan of one change), message for message;
 // aliases.test.ts proves the answers equal. An alias is a human-read label, NOT a right.
@@ -91,7 +91,7 @@ export function assertAliasesBody(value: unknown): asserts value is AliasesBody 
 }
 
 /** Signs the list with the unlocked admin key (the body is checked first: no machine would read a body this refuses). */
-export async function signAliases(body: AliasesBody, adminPrivateKey: CryptoKey): Promise<SignedAliases> {
+export async function signAliases(body: AliasesBody, adminPrivateKey: AdminSigner): Promise<SignedAliases> {
   assertAliasesBody(body);
   return signBody(ALIASES_DOMAIN, body as unknown as Json, adminPrivateKey) as unknown as Promise<SignedAliases>;
 }

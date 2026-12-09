@@ -386,6 +386,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
                 error={error}
                 errorNote={error === null ? null : errorNote}
                 fixedChoice={ONCE}
+                extensionIdentity={{ adminKeyId: phase.context.adminKeyId, adminPublicKey: phase.context.adminPublicKey }}
                 onCancel={() => setPhase({ kind: 'idle' })}
                 onSubmit={(_lifetime, take) => sign(phase.context, phase.prepared, take)}
               />

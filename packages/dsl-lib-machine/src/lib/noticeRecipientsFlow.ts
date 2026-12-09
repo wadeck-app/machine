@@ -1,7 +1,7 @@
 import { buildNoticeRecipients } from '@wadeck-app/machine-webcrypto';
 import type { SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { stagedApi, withFailureReport } from './adminFailure.js';
-import { assertPinnedKey, trackSigning, withAdminKey, type AllowApi } from './allowFlow.js';
+import { assertPinnedKey, trackSigning, withSignerOrKey, type AllowApi } from './allowFlow.js';
 import { canRetryFromPage } from './deliveryOutcome.js';
 import { postDeliveryRetry } from './deliveryRetry.js';
 import { distributionOf, hasDeliveryShape, isObject, type PageDistribution } from './pageDelivery.js';
@@ -126,7 +126,7 @@ async function signNow(api: AllowApi, context: NoticeRecipientsContext, selected
   if (!preview.changed) {
     throw new Error('the selected machines are already the list of notice recipients: nothing to sign');
   }
-  const built = await withAdminKey(api, passphrase, async (key) => {
+  const built = await withSignerOrKey(api, passphrase, context, async (key) => {
     assertPinnedKey(key, context);
     return buildNoticeRecipients({
       adminPrivateKey: key.privateKey,

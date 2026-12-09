@@ -1,6 +1,7 @@
 import React from 'react';
 import { ButtonAction, Notice, Spinner, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { signerRoute } from '../lib/signer/signerRoute.js';
+import { ExtensionPairPanel, type IdentitySource } from './ExtensionPairPanel.js';
 import { SignerAbsentNotice } from './SignerAbsentNotice.js';
 import { useSignerRoute } from './useSignerRoute.js';
 
@@ -11,9 +12,11 @@ export interface ExtensionSignRowProps {
   /** False: this action cannot sign with the extension yet (not built): blocking notice, with the way out. */
   supported: boolean;
   extensionFolder?: string | undefined;
+  /** The admin key this machine pinned, proposed to the extension by "Pair the extension". */
+  identity?: IdentitySource | undefined;
 }
 
-export function ExtensionSignRow({ supported, extensionFolder }: ExtensionSignRowProps) {
+export function ExtensionSignRow({ supported, extensionFolder, identity }: ExtensionSignRowProps) {
   const route = useSignerRoute();
   const { detection, checking } = route;
   if (!supported) {
@@ -35,6 +38,9 @@ export function ExtensionSignRow({ supported, extensionFolder }: ExtensionSignRo
   }
   if (detection.state !== 'present') {
     return <SignerAbsentNotice detection={detection} extensionFolder={extensionFolder ?? route.extensionFolder} checking={checking} onCheckAgain={() => void signerRoute.check()} />;
+  }
+  if (detection.status?.paired === false) {
+    return <ExtensionPairPanel identity={identity} />;
   }
   const unlocked = detection.status?.unlocked === true;
   return (

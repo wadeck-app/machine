@@ -24,6 +24,10 @@ export interface FakeBehavior {
   refuseReason: string;
   /** Another request is on screen: every `sign` is answered `busy`. */
   busy: boolean;
+  /** This page's origin is paired with the extension (`status.paired`). False: `pair` is the way in, `sign` answers `not-paired`. */
+  paired: boolean;
+  /** What the human does in the pairing window. */
+  pairWindow: 'confirm' | 'cancel';
   /** What `status` says about the version. */
   protocolVersion: number;
 }
@@ -63,15 +67,18 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     popup: 'sign',
     refuseReason: 'refused in the extension window',
     busy: false,
+    paired: true,
+    pairWindow: 'confirm',
     protocolVersion: SIGNER_PROTOCOL_VERSION,
     ...options.behavior,
   };
   const received: unknown[] = [];
   const shown: PreparedSign[] = [];
 
-  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: true, signOnlyWithExtension: true, unlocked: behavior.unlocked, keep: '5', keyId: id, extVersion: 'fake-1' });
+  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, signOnlyWithExtension: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, extVersion: 'fake-1' });
 
   async function sign(message: Extract<PageMessage, { type: 'sign' }>): Promise<SignReply> {
+    if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: use "Pair the extension" on the page, then confirm in the extension window' };
     if (behavior.busy) return { ok: false, code: 'busy', message: 'the extension is showing another request: finish or close its window, then ask again' };
     if (message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
     const prepared = await prepareSign(message, { now: Math.floor(Date.now() / 1000) });
@@ -102,6 +109,11 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
         return { ok: true };
       case 'sign':
         return sign(message);
+      case 'pair':
+        if (behavior.paired && message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `this extension is already paired with another admin key (${id}) than the one the page proposes (${message.adminKeyId}): the signer serves one admin key` };
+        if (behavior.pairWindow === 'cancel') return { ok: false, code: 'declined', message: 'the pairing window was closed or refused' };
+        behavior.paired = true;
+        return { v: SIGNER_PROTOCOL_VERSION, ok: true };
       default:
         return { ok: false, code: 'internal', message: `the fake extension does not model "${message.type}"` };
     }

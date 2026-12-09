@@ -1,6 +1,6 @@
 import { encodeBase64url } from './base64url.js';
 import type { Json } from './canonical.js';
-import { signBody, type SignedBody } from './signed.js';
+import { signBody, type AdminSigner, type SignedBody } from './signed.js';
 
 // The `requests-list` request of the Requests page: the admin machine asks a peer for its held and refused requests. Read-only, signed with the ADMIN key
 // in the browser (the module backend and the daemon only forward it). Same document as machine-core requestsList.ts (domain, fields, lifetime), checked
@@ -35,6 +35,6 @@ export function newRequestsListBody(input: { source: string; target: string; lim
   return { v: 1, id: crypto.randomUUID(), nonce: encodeBase64url(nonce), source: input.source, target: input.target, limit: input.limit, issuedAt: input.now, expiresAt: input.now + REQUESTS_LIST_LIFETIME_SECONDS };
 }
 
-export function signRequestsList(body: RequestsListBody, adminPrivateKey: CryptoKey): Promise<SignedBody<RequestsListBody>> {
+export function signRequestsList(body: RequestsListBody, adminPrivateKey: AdminSigner): Promise<SignedBody<RequestsListBody>> {
   return signBody(REQUESTS_LIST_DOMAIN, body as unknown as Json, adminPrivateKey) as unknown as Promise<SignedBody<RequestsListBody>>;
 }

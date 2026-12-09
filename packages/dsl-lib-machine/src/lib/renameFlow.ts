@@ -1,7 +1,7 @@
-import { buildRename, buildRenameSelf, buildRenamedRegistration, buildRenamedSelfRegistration, normalizeMachineName, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
+import { buildRename, buildRenameSelf, buildRenamedRegistration, buildRenamedSelfRegistration, normalizeMachineName } from '@wadeck-app/machine-webcrypto';
 import type { SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { stagedApi, withFailureReport } from './adminFailure.js';
-import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
+import { assertPinnedKey, requireLocalKey, trackSigning, withKeyOnce, type AllowApi } from './allowFlow.js';
 import { canRetryFromPage } from './deliveryOutcome.js';
 import { postDeliveryRetry } from './deliveryRetry.js';
 import { nameShortIds } from './machineIds.js';
@@ -177,12 +177,12 @@ const retryCommand = (name: string): string => `machine admin rename ${name} ${n
  * refused (a name the plan refuses, wrong passphrase, another key than the pinned one, the module, the daemon: each says that nothing was installed). A delivery that fails
  * AFTER the daemon installed the registration is part of the result, never a throw: the rename stands.
  */
-export function signAndRename(api: AllowApi, context: RenameContext, typedName: string, passphrase: string, now: number, hooks: RenameHooks = {}): Promise<RenameResult> {
+export function signAndRename(api: AllowApi, context: RenameContext, typedName: string, passphrase: string | null, now: number, hooks: RenameHooks = {}): Promise<RenameResult> {
   // A refusal anywhere (the name, the key, the passphrase, the module, the daemon) leaves ONE audit line (decision 125); the error is thrown again, with its note.
   return trackSigning(() => withFailureReport(api, { action: 'rename', target: { uuid: context.machine.uuid, name: context.machine.name } }, (at) => signAndRenameNow(stagedApi(api, at), context, typedName, passphrase, now, hooks)));
 }
 
-async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName: string, passphrase: string, now: number, hooks: RenameHooks): Promise<RenameResult> {
+async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName: string, passphrase: string | null, now: number, hooks: RenameHooks): Promise<RenameResult> {
   // Refused before the key file is even read: a name no machine would accept is never signed.
   const preview = previewRename(context, typedName, now);
   if (!preview.ok) {
@@ -192,13 +192,11 @@ async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName
   const oldName = machine.name;
   const newName = preview.name;
   const retry = retryCommand(newName);
-  const file = await readKeyFile(api);
-  const key = await unlockAdminKey(file, passphrase, { extractable: false });
-  let built: Awaited<ReturnType<typeof buildRename>>;
-  try {
+  // The key is never handed to a holder: the passphrase is asked again for the next action. Setting ON: the extension signs the renaming of the admin machine itself
+  // (registration + sealed documents, one popup click each); the rename of ANOTHER machine derives pair secrets (E4, not built) and fails loudly before any popup.
+  const built = await withKeyOnce(api, passphrase, context, async (key) => {
     assertPinnedKey(key, context);
-    built =
-      context.self !== null
+    return context.self !== null
         ? await buildRenameSelf({
             adminPrivateKey: key.privateKey,
             adminPublicKey: key.publicKey,
@@ -214,7 +212,7 @@ async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName
             now,
           })
         : await buildRename({
-            adminPrivateKey: key.privateKey,
+            adminPrivateKey: requireLocalKey(key),
             adminPublicKey: key.publicKey,
             adminUuid: context.adminMachine.uuid,
             current: context.current as SignedRegistration,
@@ -226,10 +224,7 @@ async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName
             noticeRecipients: context.noticeRecipients,
             now,
           });
-  } finally {
-    // Locked before anything goes to the network, whatever happened. The key is never handed to a holder: the passphrase is asked again for the next action.
-    key.lock();
-  }
+  });
   hooks.onSigned?.();
 
   const answer = await api.post('/rename', { uuid: machine.uuid, signed: built.signed, documents: built.documents, noticeRecipients: built.noticeRecipients });

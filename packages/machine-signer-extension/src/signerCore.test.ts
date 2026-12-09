@@ -297,6 +297,32 @@ describe('a signature: one request, one summary, one click', () => {
     expect(((await reply) as { ok: boolean }).ok).toBe(true);
   });
 
+  it('a request the human SIGNED does not count against the limit: a flow of N documents works, N explicit clicks (N > 5)', async () => {
+    const s = await setup();
+    for (let i = 0; i < 8; i++) {
+      const asked = await s.ask(aliasesDomainOf(), aliasesBody());
+      const pending = asked.pending!;
+      expect(await s.core.approve({ id: pending.id, digest: pending.digest, ...(i === 0 ? { passphrase: PASSPHRASE } : {}) })).toEqual({ ok: true });
+      expect(((await asked.reply) as { ok: boolean }).ok).toBe(true);
+    }
+  });
+
+  it('refused, closed and expired requests still count (a page that only floods is stopped), even after eight signed ones', async () => {
+    const s = await setup();
+    for (let i = 0; i < 8; i++) {
+      const asked = await s.ask(aliasesDomainOf(), aliasesBody());
+      await s.core.approve({ id: asked.pending!.id, digest: asked.pending!.digest, ...(i === 0 ? { passphrase: PASSPHRASE } : {}) });
+      await asked.reply;
+    }
+    for (let i = 0; i < 5; i++) {
+      const r = s.core.handleExternal(page(), s.signMessage(aliasesDomainOf(), aliasesBody()));
+      await settle();
+      await s.core.refuse((await shownView(s.core)).pending!.id);
+      await r;
+    }
+    expect(await s.core.handleExternal(page(), s.signMessage(aliasesDomainOf(), aliasesBody()))).toMatchObject({ ok: false, code: 'busy', message: expect.stringMatching(/too many/i) });
+  });
+
   it('limits how often a page can open the window (review H2)', async () => {
     const s = await setup();
     for (let i = 0; i < 5; i++) {

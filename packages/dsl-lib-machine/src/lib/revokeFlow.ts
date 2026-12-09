@@ -1,7 +1,7 @@
-import { buildRevocation, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
+import { buildRevocation } from '@wadeck-app/machine-webcrypto';
 import type { RevocationEntry, SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { stagedApi, withFailureReport } from './adminFailure.js';
-import { assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
+import { assertPinnedKey, trackSigning, withKeyOnce, type AllowApi } from './allowFlow.js';
 import { dedupeReport, isDeliveryMachine, type DeliveryMachine } from './approvalResult.js';
 import { canRetryFromPage, isWaiting, type DistributionLike } from './deliveryOutcome.js';
 import { postDeliveryRetry, type DeliveryAnswer } from './deliveryRetry.js';
@@ -98,20 +98,18 @@ const retryCommand = (uuid: string): string => `machine admin distribute ${uuid}
  * refused (wrong passphrase, another key than the pinned one, the module, the daemon: each says that nothing was installed). A delivery that fails AFTER the daemon
  * installed the list is part of the result, never a throw: the revocation stands.
  */
-export function signAndRevoke(api: AllowApi, context: RevokeContext, passphrase: string, now: number, hooks: RevokeHooks = {}): Promise<RevokeResult> {
+export function signAndRevoke(api: AllowApi, context: RevokeContext, passphrase: string | null, now: number, hooks: RevokeHooks = {}): Promise<RevokeResult> {
   // A refusal anywhere (the key, the passphrase, the module, the daemon) leaves ONE audit line (decision 125); the error is thrown again, with its note.
   return trackSigning(() => withFailureReport(api, { action: 'revoke', target: { uuid: context.revoked.uuid, name: context.revoked.name } }, (at) => signAndRevokeNow(stagedApi(api, at), context, passphrase, now, hooks)));
 }
 
-async function signAndRevokeNow(api: AllowApi, context: RevokeContext, passphrase: string, now: number, hooks: RevokeHooks): Promise<RevokeResult> {
+async function signAndRevokeNow(api: AllowApi, context: RevokeContext, passphrase: string | null, now: number, hooks: RevokeHooks): Promise<RevokeResult> {
   const { revoked } = context;
   const retry = retryCommand(revoked.uuid);
-  const file = await readKeyFile(api);
-  const key = await unlockAdminKey(file, passphrase, { extractable: false });
-  let built: Awaited<ReturnType<typeof buildRevocation>>;
-  try {
+  // The key is never handed to a holder: the passphrase is asked again for the next revocation (setting ON: one popup click per document, N signatures, N clicks).
+  const built = await withKeyOnce(api, passphrase, context, async (key) => {
     assertPinnedKey(key, context);
-    built = await buildRevocation({
+    return buildRevocation({
       adminPrivateKey: key.privateKey,
       adminPublicKey: key.publicKey,
       adminUuid: context.adminMachine.uuid,
@@ -121,10 +119,7 @@ async function signAndRevokeNow(api: AllowApi, context: RevokeContext, passphras
       noticeRecipients: context.noticeRecipients,
       now,
     });
-  } finally {
-    // Locked before anything goes to the network, whatever happened. The key is never handed to a holder: the passphrase is asked again for the next revocation.
-    key.lock();
-  }
+  });
   hooks.onSigned?.();
 
   const answer = await api.post('/revoke', { uuid: revoked.uuid, signed: built.signed, documents: built.documents, noticeRecipients: built.noticeRecipients });

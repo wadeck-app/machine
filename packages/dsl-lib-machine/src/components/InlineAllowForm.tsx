@@ -7,12 +7,17 @@ import { AuditNoteLine } from './AuditNoteLine.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { PassphraseRow } from './PassphraseRow.js';
 import { useAdminKey } from './useAdminKey.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
+import type { IdentitySource } from './ExtensionPairPanel.js';
+import { ExtensionSignRow } from './ExtensionSignRow.js';
+import { useSignerRoute } from './useSignerRoute.js';
 
 // The form of an Allow made in place (no modal): the lifetime, the key hint, the admin passphrase, one consequence sentence, Sign and allow / Cancel. It is NOT a
 // registry component (a view can never wire it): the passphrase it reads can only go to the code that renders it.
 //
 // Like ConfirmSignModal, the passphrase lives in the input element only: `onSubmit` receives `take`, which returns it ONCE and empties the field.
 // While the admin key is unlocked in this page (decision 92) there is no field: one click signs and `take()` returns null.
+// With `signOnlyWithExtension` ON there is NO field either: the extension window shows what is signed and takes the passphrase and the click; `take()` returns null.
 
 export interface InlineAllowFormProps {
   /** Names the form for a screen reader (the group of requests it signs). */
@@ -38,13 +43,22 @@ export interface InlineAllowFormProps {
   onCancel: () => void;
   /** The text of the cancel button. */
   cancelLabel?: string;
+  /** The admin key this machine pinned (or the way to read it): what "Pair the extension" proposes when the extension route is ON and not paired. */
+  extensionIdentity?: IdentitySource | undefined;
 }
 
-export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once', defaultChoice, fixedChoice, busy = false, error = null, errorNote = null, onSubmit, onCancel, cancelLabel = 'Cancel' }: InlineAllowFormProps) {
+export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once', defaultChoice, fixedChoice, busy = false, error = null, errorNote = null, onSubmit, onCancel, cancelLabel = 'Cancel', extensionIdentity }: InlineAllowFormProps) {
   const [choice, setChoice] = useState<LifetimeChoice>(defaultChoice ?? { kind: defaultKind, customKind: 'duration', customText: '' });
   const [localError, setLocalError] = useState<string | null>(null);
   const passphrase = useRef<FieldSecretHandle>(null);
-  const { unlocked } = useAdminKey();
+  const route = useSignerRoute();
+  const viaExtension = route.enabled;
+  const extensionReady = viaExtension && route.detection?.state === 'present' && route.detection.status?.paired !== false;
+  const { unlocked: heldHere } = useAdminKey();
+  const unlocked = heldHere && !viaExtension;
+  useEffect(() => {
+    if (viaExtension && route.detection === null && !route.checking) void signerRoute.check();
+  }, [viaExtension, route.detection, route.checking]);
 
   // The form opens to be signed: the cursor is in the passphrase field (an Enter on an empty field signs nothing).
   useEffect(() => {
@@ -63,6 +77,13 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
     // An invalid lifetime stops here, before the passphrase is taken: the field keeps what was typed and nothing is signed.
     if (!resolution.ok) {
       setLocalError(resolution.message);
+      return;
+    }
+    if (viaExtension) {
+      if (extensionReady) {
+        setLocalError(null);
+        onSubmit(resolution, () => null);
+      }
       return;
     }
     if (adminKeyHolder.current() !== null) {
@@ -102,7 +123,8 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
           <Text size="sm" text={consequence(words)} />
         </p>
       )}
-      {!unlocked && (
+      {viaExtension && <ExtensionSignRow supported identity={extensionIdentity} />}
+      {!viaExtension && !unlocked && (
         <>
           {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
           {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
@@ -120,7 +142,7 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
       {shown !== null && localError === null && <AuditNoteLine note={errorNote} />}
       <div className="flex justify-end gap-2">
         <ButtonAction label={cancelLabel} variant="secondary" size="sm" onClick={onCancel} disabled={busy} />
-        <ButtonAction type="submit" label={busy ? 'Signing...' : 'Sign and allow'} variant="primary" size="sm" disabled={busy} />
+        <ButtonAction type="submit" label={busy ? 'Signing...' : viaExtension ? 'Sign with extension' : 'Sign and allow'} variant="primary" size="sm" disabled={busy || (viaExtension && !extensionReady)} />
       </div>
     </form>
   );

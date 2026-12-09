@@ -137,3 +137,13 @@ describe('no message of the protocol can carry a passphrase', () => {
     }
   });
 });
+
+describe('the key file on the extension route', () => {
+  it('readAdminKeyHint answers nothing and never reads the key file (the passphrase is typed in the extension window)', async () => {
+    const { readAdminKeyHint } = await import('../allowFlow.js');
+    const calls: string[] = [];
+    const hint = await readAdminKeyHint({ async elevate() {}, async get(path: string) { calls.push(path); return { file: '{}' }; }, async post() { return {}; } });
+    expect(hint).toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+});

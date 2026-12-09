@@ -18,6 +18,7 @@ import { outcomeOf } from './deliveryOutcome.js';
 import { ALIASES_SUBJECT_UUID, loadAliasesContext, previewAliasChange, signAndChangeAlias, type AliasesContext } from './aliasesFlow.js';
 import type { AllowApi } from './allowFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
+import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // Network aliases from the page without React: context (after the PIN), a live preview of one change (the plan of the CLI), then ONE
 // unlock per change that signs the whole new list and the documents for the machines, the key locked before anything is posted. Real crypto, recording stub server.
@@ -265,5 +266,27 @@ describe('previewAliasChange (UX review 5)', () => {
     expect(msg(previewAliasChange(context(), { action: 'set', alias: 'ser-ver', uuid: LAPTOP.uuid }))).not.toMatch(/\([0-9a-f]{8}\)/);
     expect(msg(previewAliasChange(context(), { action: 'set', alias: 'server', uuid: LAPTOP.uuid }))).toContain('already the name of machine "server"');
     expect(msg(previewAliasChange(context(), { action: 'set', alias: 'server', uuid: LAPTOP.uuid }))).not.toMatch(/\([0-9a-f]{8}\)/);
+  });
+});
+
+describe('with the signer extension (signOnlyWithExtension ON)', () => {
+  resetExtensionRouteAfterEach();
+
+  it('signs the list and each document through the extension, one popup each, no key file read, no passphrase', async () => {
+    const fake = await extensionFor(admin);
+    const api = stubApi();
+    await signAndChangeAlias(api, context(), { action: 'set', alias: 'box', uuid: LAPTOP.uuid }, null, NOW);
+    expect(fake.shown.map((s) => s.domain)).toEqual(['machine/aliases/v1', 'machine/document/v2', 'machine/document/v2']);
+    expect(api.sent.some((s) => s.path === '/admin-key')).toBe(false);
+    expect(api.sent.some((s) => s.path === '/aliases')).toBe(true);
+    assertNoPassphraseSent(fake);
+  });
+
+  it('an absent extension stops before anything is signed, with the install sentence', async () => {
+    const fake = await extensionFor(admin);
+    fake.behavior.installed = false;
+    const api = stubApi();
+    await expect(signAndChangeAlias(api, context(), { action: 'set', alias: 'box', uuid: LAPTOP.uuid }, null, NOW)).rejects.toThrow(/Machine signer extension.*Nothing was signed/s);
+    expect(api.sent.some((s) => s.path === '/aliases')).toBe(false);
   });
 });

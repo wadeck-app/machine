@@ -72,7 +72,7 @@ export function assertRegistrationBody(value: unknown): asserts value is Registr
   if (typeof record.adminKeyId !== 'string' || !KEY_ID.test(record.adminKeyId)) throw new Error('registration: adminKeyId must be 32 lowercase hex characters');
 }
 
-export async function signRegistration(body: RegistrationBody, adminPrivateKey: CryptoKey): Promise<SignedRegistration> {
+export async function signRegistration(body: RegistrationBody, adminPrivateKey: AdminSigner): Promise<SignedRegistration> {
   assertRegistrationBody(body);
   return signBody(REGISTRATION_DOMAIN, body as unknown as Json, adminPrivateKey) as unknown as Promise<SignedRegistration>;
 }
@@ -104,7 +104,7 @@ export function assertRevocationBody(value: unknown): asserts value is Revocatio
   }
 }
 
-export async function signRevocation(body: RevocationBody, adminPrivateKey: CryptoKey): Promise<SignedRevocation> {
+export async function signRevocation(body: RevocationBody, adminPrivateKey: AdminSigner): Promise<SignedRevocation> {
   assertRevocationBody(body);
   return signBody(REVOCATION_DOMAIN, body as unknown as Json, adminPrivateKey) as unknown as Promise<SignedRevocation>;
 }

@@ -18,6 +18,7 @@ import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
 import { loadNoticeRecipientsContext, NOTICE_RECIPIENTS_SUBJECT_UUID, previewNoticeChange, signAndSetNoticeRecipients, type NoticeRecipientsContext } from './noticeRecipientsFlow.js';
+import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // The list of notice recipients from the page without React: context (after the PIN), a live preview of the change, then ONE unlock that signs the new list and the
 // documents for the trusted peers, the key locked (or kept by the holder) before anything is posted. Real crypto, recording stub server.
@@ -233,5 +234,21 @@ describe('signAndSetNoticeRecipients: one unlock, the key locked before the netw
 describe('NOTICE_RECIPIENTS_SUBJECT_UUID', () => {
   it('is the reserved uuid of machine-core (the page cannot import machine-core values: it is copied, and kept equal here)', () => {
     expect(NOTICE_RECIPIENTS_SUBJECT_UUID).toBe(CORE_SUBJECT_UUID);
+  });
+});
+
+
+describe('with the signer extension (signOnlyWithExtension ON)', () => {
+  resetExtensionRouteAfterEach();
+
+  it('signs the list and each document through the extension: one popup each, no key file read, no passphrase', async () => {
+    const fake = await extensionFor(admin);
+    const api = stubApi();
+    await signAndSetNoticeRecipients(api, context(), BOTH, null, NOW);
+    expect(fake.shown[0]?.domain).toBe('machine/notice-recipients/v1');
+    expect(fake.shown.slice(1).every((s) => s.domain === 'machine/document/v2')).toBe(true);
+    expect(api.sent.some((s) => s.path === '/admin-key')).toBe(false);
+    expect(api.sent.some((s) => s.path === '/notice-recipients')).toBe(true);
+    assertNoPassphraseSent(fake);
   });
 });
