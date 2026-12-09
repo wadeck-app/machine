@@ -38,7 +38,7 @@ describe('the module uses the standard components only', () => {
 
   // MONO_STYLE and HELD_COMMAND remain for what Text cannot do (a size above sm, a weight, letter spacing, a pre block): the set of files is closed.
   it.each(['MONO_STYLE', 'HELD_COMMAND'])('%s is used only by the few components that need a large or spaced monospace text', (token) => {
-    const allowed = ['FinalCodeDisplay.tsx', 'SecurityCodeCompare.tsx', 'HeldRequests.tsx', 'ExpiredNotices.tsx', 'DeliveryList.tsx', 'OutcomeDialog.tsx'];
+    const allowed = ['FinalCodeDisplay.tsx', 'HeldRequests.tsx', 'ExpiredNotices.tsx', 'DeliveryList.tsx', 'OutcomeDialog.tsx'];
     const re = new RegExp(`\\b${token}\\b`);
     const offenders = sources('components').filter((f) => re.test(fs.readFileSync(f, 'utf8'))).map((f) => path.basename(f)).filter((f) => !allowed.includes(f));
     expect(offenders).toEqual([]);

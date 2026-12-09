@@ -10,7 +10,7 @@ import { ApproveCandidacyPanel } from './ApproveCandidacyPanel.js';
 import { CommandNotice } from './CommandNotice.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
 import { RejectCandidacyConfirm } from './RejectCandidacyConfirm.js';
-import { SecurityCodeCompare } from './SecurityCodeCompare.js';
+import { SecurityCodeCompare } from './forks/SecurityCodeCompare.js';
 import { useFocusReturn } from './useFocusReturn.js';
 
 /** One row of the Candidacies list, as the module backend answers it. */

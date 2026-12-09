@@ -7,7 +7,7 @@ import type { HeldRequestRow } from './HeldRequests.js';
 import type { PendingRequestRow } from './AllowRequestsTable.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { RequestsTable, type RequestsTableProps } from './RequestsTable.js';
-import { describedTip } from '../testTooltip.js';
+import { describedTip, hoverTip } from '../testTooltip.js';
 
 // Variant B of the A/B test `requests-layout`: ONE table for the held, the answered and the refused requests of every machine the page lists.
 // The app-core shell is a stub on globalThis; the module backend is a recording fake.
@@ -148,12 +148,12 @@ describe('one table for the whole page', () => {
     expect(cellsOf('uname -a')[CELL.command]).toHaveTextContent('1 time');
   });
 
-  it('the type is a Badge with a word (an icon was not understood), the full sentence is its tooltip', () => {
+  it('the type is a Badge with a word (an icon was not understood), the full sentence is its tooltip', async () => {
     render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], sets: [SET_ITEM] })} />);
     const cell = cellsOf('uname -a')[CELL.type] as HTMLElement;
     const badge = within(cell).getByText('Single');
     expect(badge.className).toMatch(/rounded/);
-    expect(badge).toHaveAttribute('title', 'One command');
+    expect(await hoverTip(badge)).toBe('One command');
     expect(cell.querySelector('svg')).toBeNull();
   });
 
@@ -421,10 +421,10 @@ describe('the actions of a row', () => {
 });
 
 describe('a set of commands is a row of the same table', () => {
-  it('says Batch in the Type column, the name, the tool and the number of commands in the Command column, who asked whom', () => {
+  it('says Batch in the Type column, the name, the tool and the number of commands in the Command column, who asked whom', async () => {
     render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
     const cells = cellsOf('task remote');
-    expect(within(cells[CELL.type] as HTMLElement).getByText('Batch')).toHaveAttribute('title', 'A set of commands sent with machine batch-allow');
+    expect(await hoverTip(within(cells[CELL.type] as HTMLElement).getByText('Batch'))).toBe('A set of commands sent with machine batch-allow');
     expect(cells[CELL.state]).toHaveTextContent('Waiting now');
     expect(cells[CELL.who]).toHaveTextContent('laptop -> midgard2');
     expect(cells[CELL.command]).toHaveTextContent('2 commands, task 2026.12.1');

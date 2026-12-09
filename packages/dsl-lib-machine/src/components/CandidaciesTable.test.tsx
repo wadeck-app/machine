@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TimelineStep } from '@wadeck-app/dsl-ui';
 import { CandidaciesTable, type CandidacyTableRow } from './CandidaciesTable.js';
-import { hoverTip } from '../testTooltip.js';
+import { getByVisibleText, hoverTip, visibleText } from '../testTooltip.js';
 
 // The Candidacies page as a user drives it: the table with Approve and Reject on each pending row, the INLINE panel of the approval (never a dialog over the timeline), the timeline
 // that advances only on what the page proves. The app-core shell is a stub on globalThis (the contract of @wadeck-app/app-core-sdk/shell); the module backend is a recording fake.
@@ -101,14 +101,14 @@ describe('the table', () => {
     expect(screen.getByText(/MACBOOK-PRO-DE-WADECK/)).toBeInTheDocument();
   });
 
-  it('the Status is a Badge (warning while pending, danger when it cannot be approved, success once approved), the whole status text is its tooltip (#258)', () => {
+  it('the Status is a Badge (warning while pending, danger when it cannot be approved, success once approved), the whole status text is its tooltip (#258)', async () => {
     render(<CandidaciesTable rows={[rowOf('c1', A), rowOf('c2', B, { canApprove: false, problems: ['the candidacy is expired'], statusText: 'Cannot be approved: the candidacy is expired' })]} />);
     const pending = screen.getByText('Pending');
     expect(pending.className).toMatch(/rounded/);
     expect(pending.className).toMatch(/bg-warning-bg/);
     const refused = screen.getByText('Cannot be approved: expired');
     expect(refused.className).toMatch(/bg-danger-bg/);
-    expect(refused).toHaveAttribute('title', 'Cannot be approved: the candidacy is expired');
+    expect(await hoverTip(refused)).toBe('Cannot be approved: the candidacy is expired');
   });
 
   it('the row expansion shows the name once (the details of the module already start with it)', async () => {
@@ -349,7 +349,8 @@ describe('long texts never hide the actions (UX review 4, a)', () => {
     render(<CandidaciesTable rows={[rowOf('c1', A, { statusText: `Cannot be approved: ${EXPIRED}`, problems: [EXPIRED], canApprove: false, canDecide: false })]} onAction={vi.fn()} />);
     expect(within(tableRow('laptop')).getByText('Cannot be approved: expired')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Expand row' }));
-    expect(screen.getByText(/the candidate must post a new one/)).toBeInTheDocument();
+    // Not the sr-only copy of the Badge tooltip, the sentence of the row expansion.
+    expect(getByVisibleText(/the candidate must post a new one/)).toBeInTheDocument();
   });
 
   it('an expired candidacy has no Reject, and the row expansion says why (the relay drops it and refuses a decision on it: 404)', async () => {
@@ -373,9 +374,10 @@ describe('the status column and the empty and failed states (UX review)', () => 
     expect(within(row).getByText('laptop').closest('td')?.className).toMatch(/whitespace-nowrap/);
     expect(within(row).getByText('30 s').closest('td')?.className).toMatch(/whitespace-nowrap/);
     expect(within(row).getByRole('button', { name: 'Reject laptop' }).closest('td')?.className).toMatch(/whitespace-nowrap/);
-    expect(cell).not.toHaveTextContent('carries no uuid');
+    // What is seen: the sr-only copy of the Badge tooltip holds the whole sentence on purpose.
+    expect(visibleText(cell)).not.toContain('carries no uuid');
     await userEvent.click(screen.getByRole('button', { name: 'Expand row' }));
-    expect(screen.getByText(/the candidacy carries no uuid/)).toBeInTheDocument();
+    expect(getByVisibleText(/the candidacy carries no uuid/)).toBeInTheDocument();
   });
 
   it('a short status is shown as it is', () => {

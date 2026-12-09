@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge, Text } from '@wadeck-app/dsl-ui';
-import { PatternText } from './PatternText.js';
+import { PatternText } from './forks/PatternText.js';
 
 // The Command cell of the unified table of the Requests page: ONE small component, so that what is shown of a command (today plain monospace text) changes in one place.
 // A command is untrusted text (a notice comes from another machine, a caller wrote it): a text node only, never interpreted.

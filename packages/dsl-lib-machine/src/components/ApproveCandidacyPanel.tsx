@@ -8,7 +8,7 @@ import { hintHelpText } from '../lib/passphraseHint.js';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { OutcomeView } from './OutcomeDialog.js';
-import { SecurityCodeCompare } from './SecurityCodeCompare.js';
+import { SecurityCodeCompare } from './forks/SecurityCodeCompare.js';
 
 // The approval of ONE candidacy, INLINE on the Candidacies page (admin-ui.md, "Approve from the page"): what `machine admin approve <id>` does, with the admin passphrase and the
 // unlocked key living ONLY in this page. It replaced a modal dialog: the page has a timeline that follows the approval, and a dialog laid over it hid what it was showing.

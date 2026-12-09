@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge, Checkbox, Text, type BadgeVariant } from '@wadeck-app/dsl-ui';
-import { PatternText } from './PatternText.js';
+import { PatternText } from './forks/PatternText.js';
 import type { AllowSetEntry } from '../lib/allowSetFlow.js';
 import { StdinBadge } from './StdinBadge.js';
 

@@ -19,10 +19,11 @@ import { LiveToggle } from '@wadeck-app/dsl-ui/dist/components/controls/LiveTogg
 import { PageSizeSelect } from '@wadeck-app/dsl-ui/dist/components/controls/PageSizeSelect.js'
 import { RadioGroup } from '@wadeck-app/dsl-ui/dist/components/controls/RadioGroup.js'
 import { RefreshButton } from '@wadeck-app/dsl-ui/dist/components/controls/RefreshButton.js'
+import { SegmentedControl } from '@wadeck-app/dsl-ui/dist/components/controls/SegmentedControl.js'
 import { Slider } from '@wadeck-app/dsl-ui/dist/components/controls/Slider.js'
 import { Switch } from '@wadeck-app/dsl-ui/dist/components/controls/Switch.js'
-import { TabButton } from '@wadeck-app/dsl-ui/dist/components/controls/TabButton.js'
 import { ThemePicker } from '@wadeck-app/dsl-ui/dist/components/controls/ThemePicker.js'
+import { ToggleButton } from '@wadeck-app/dsl-ui/dist/components/controls/ToggleButton.js'
 import { AbTest } from '@wadeck-app/dsl-ui/dist/components/dev/AbTest.js'
 import { Avatar } from '@wadeck-app/dsl-ui/dist/components/display/Avatar.js'
 import { Badge } from '@wadeck-app/dsl-ui/dist/components/display/Badge.js'
@@ -230,6 +231,24 @@ function RadioGroupWithContext({ node, ctx }: RegistryRenderProps) {
 		)
 }
 
+function SegmentedControlWithContext({ node, ctx }: RegistryRenderProps) {
+		const bind = node['bind'] as string
+		const options = coerceProp(resolveExpressionValue(node['options'], ctx), 'SegmentedControl.options', 'array', true) as import('@wadeck-app/dsl-ui/dist/components/controls/SegmentedControl.js').SegmentedControlProps['options']
+		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'SegmentedControl.ariaLabel', 'string', true) as import('@wadeck-app/dsl-ui/dist/components/controls/SegmentedControl.js').SegmentedControlProps['ariaLabel']
+		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'SegmentedControl.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/SegmentedControl.js').SegmentedControlProps['size']
+		const disabled = coerceProp(resolveExpressionValue(node['disabled'], ctx), 'SegmentedControl.disabled', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/SegmentedControl.js').SegmentedControlProps['disabled']
+		const formCtx = useFormContext()
+		const scopedData = formCtx?.formData ?? (ctx['formData'] ?? ctx['row']) as Record<string, unknown> | undefined
+		const scopedChange = formCtx?.onChange ?? ctx['onChange'] as ((key: string, v: unknown) => void) | undefined
+		// No Form and no table row around the field: it is bound to the page variables ($vars), written through $setVar.
+		const pageVars = scopedData === undefined && scopedChange === undefined
+		const formData = pageVars ? ctx['$vars'] as Record<string, unknown> | undefined : scopedData
+		const onChange = pageVars ? ctx['$setVar'] as ((key: string, v: unknown) => void) | undefined : scopedChange
+		return (
+			<SegmentedControl options={options} ariaLabel={ariaLabel} size={size} disabled={disabled} value={String(formData?.[bind] ?? '')} onChange={(v) => onChange?.(bind, v)} />
+		)
+}
+
 function SliderWithContext({ node, ctx }: RegistryRenderProps) {
 		const bind = node['bind'] as string
 		const min = coerceProp(resolveExpressionValue(node['min'], ctx), 'Slider.min', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/Slider.js').SliderProps['min']
@@ -280,6 +299,24 @@ function ThemePickerWithContext({ node, ctx }: RegistryRenderProps) {
 		const onChange = pageVars ? ctx['$setVar'] as ((key: string, v: unknown) => void) | undefined : scopedChange
 		return (
 			<ThemePicker label={label} options={options} value={String(formData?.[bind] ?? '')} onChange={(v) => onChange?.(bind, v)} />
+		)
+}
+
+function ToggleButtonWithContext({ node, ctx }: RegistryRenderProps) {
+		const bind = node['bind'] as string
+		const label = coerceProp(resolveExpressionValue(node['label'], ctx), 'ToggleButton.label', 'string', true) as import('@wadeck-app/dsl-ui/dist/components/controls/ToggleButton.js').ToggleButtonProps['label']
+		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'ToggleButton.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ToggleButton.js').ToggleButtonProps['size']
+		const disabled = coerceProp(resolveExpressionValue(node['disabled'], ctx), 'ToggleButton.disabled', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ToggleButton.js').ToggleButtonProps['disabled']
+		const disabledReason = coerceProp(resolveExpressionValue(node['disabledReason'], ctx), 'ToggleButton.disabledReason', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ToggleButton.js').ToggleButtonProps['disabledReason']
+		const formCtx = useFormContext()
+		const scopedData = formCtx?.formData ?? (ctx['formData'] ?? ctx['row']) as Record<string, unknown> | undefined
+		const scopedChange = formCtx?.onChange ?? ctx['onChange'] as ((key: string, v: unknown) => void) | undefined
+		// No Form and no table row around the field: it is bound to the page variables ($vars), written through $setVar.
+		const pageVars = scopedData === undefined && scopedChange === undefined
+		const formData = pageVars ? ctx['$vars'] as Record<string, unknown> | undefined : scopedData
+		const onChange = pageVars ? ctx['$setVar'] as ((key: string, v: unknown) => void) | undefined : scopedChange
+		return (
+			<ToggleButton label={label} size={size} disabled={disabled} disabledReason={disabledReason} checked={Boolean(formData?.[bind])} onChange={(v) => onChange?.(bind, v)} />
 		)
 }
 
@@ -735,7 +772,7 @@ export const CompactMultiSelectEntry: ComponentRegistryEntry = {
 }
 
 export const CompactSelectEntry: ComponentRegistryEntry = {
-	name: 'CompactSelect', category: 'atomic', tags: ["select","compact","toolbar"],
+	name: 'CompactSelect', category: 'atomic', tags: ["select","compact","toolbar","filter"],
 	nodeSchema: null as never,
 	propSchema: process.env.NODE_ENV !== 'production' ? (nodeSchemas0 as Record<string, unknown>)['CompactSelectNodeSchema'] as ComponentRegistryEntry['propSchema'] : undefined,
 	render: (props: RegistryRenderProps) => <CompactSelectWithContext {...props} />,
@@ -827,6 +864,13 @@ export const RefreshButtonEntry: ComponentRegistryEntry = {
 	},
 }
 
+export const SegmentedControlEntry: ComponentRegistryEntry = {
+	name: 'SegmentedControl', category: 'atomic', tags: ["segmented","control","choice","radio","field"],
+	nodeSchema: null as never,
+	propSchema: process.env.NODE_ENV !== 'production' ? (nodeSchemas0 as Record<string, unknown>)['SegmentedControlNodeSchema'] as ComponentRegistryEntry['propSchema'] : undefined,
+	render: (props: RegistryRenderProps) => <SegmentedControlWithContext {...props} />,
+}
+
 export const SliderEntry: ComponentRegistryEntry = {
 	name: 'Slider', category: 'atomic', tags: ["slider","range","input","number","field"],
 	nodeSchema: null as never,
@@ -841,21 +885,18 @@ export const SwitchEntry: ComponentRegistryEntry = {
 	render: (props: RegistryRenderProps) => <SwitchWithContext {...props} />,
 }
 
-export const TabButtonEntry: ComponentRegistryEntry = {
-	name: 'TabButton', category: 'atomic', tags: [],
-	nodeSchema: null as never,
-	propSchema: process.env.NODE_ENV !== 'production' ? (nodeSchemas0 as Record<string, unknown>)['TabButtonNodeSchema'] as ComponentRegistryEntry['propSchema'] : undefined,
-	render: ({ node, ctx }: RegistryRenderProps) => {
-		const active = coerceProp(resolveExpressionValue(node['active'], ctx), 'TabButton.active', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/TabButton.js').TabButtonProps['active']
-		return <TabButton active={active} />
-	},
-}
-
 export const ThemePickerEntry: ComponentRegistryEntry = {
 	name: 'ThemePicker', category: 'composite', tags: ["field","picker"],
 	nodeSchema: null as never,
 	propSchema: process.env.NODE_ENV !== 'production' ? (nodeSchemas0 as Record<string, unknown>)['ThemePickerNodeSchema'] as ComponentRegistryEntry['propSchema'] : undefined,
 	render: (props: RegistryRenderProps) => <ThemePickerWithContext {...props} />,
+}
+
+export const ToggleButtonEntry: ComponentRegistryEntry = {
+	name: 'ToggleButton', category: 'atomic', tags: ["toggle","boolean"],
+	nodeSchema: null as never,
+	propSchema: process.env.NODE_ENV !== 'production' ? (nodeSchemas0 as Record<string, unknown>)['ToggleButtonNodeSchema'] as ComponentRegistryEntry['propSchema'] : undefined,
+	render: (props: RegistryRenderProps) => <ToggleButtonWithContext {...props} />,
 }
 
 export const AbTestEntry: ComponentRegistryEntry = {
@@ -2350,10 +2391,11 @@ export const allEntries: ComponentRegistryEntry[] = [
 	PageSizeSelectEntry,
 	RadioGroupEntry,
 	RefreshButtonEntry,
+	SegmentedControlEntry,
 	SliderEntry,
 	SwitchEntry,
-	TabButtonEntry,
 	ThemePickerEntry,
+	ToggleButtonEntry,
 	AbTestEntry,
 	AvatarEntry,
 	BadgeEntry,
@@ -2476,11 +2518,12 @@ LiveToggleEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["live","onC
 PageSizeSelectEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["default","onChange","options","resetUrlParams","urlParam","value"] : [];
 RadioGroupEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","label","options","orientation"] : [];
 RefreshButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["disabled","disabledReason","label","loading","onClick","onRefresh","source"] : [];
+SegmentedControlEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","bind","disabled","options","size"] : [];
 SliderEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","disabled","label","max","min","showValue","step"] : [];
 SwitchEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","disabled","label","size"] : [];
-TabButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["active"] : [];
 ThemePickerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","label","options"] : [];
 ThemePickerEntry.requiresContext = ["ThemeContext"];
+ToggleButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","disabled","disabledReason","label","size"] : [];
 AbTestEntry.mapSlots = {"variants":{"keys":["label","hint","view"],"nodeKey":"view"}};
 AbTestEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["id","initial","label","variants"] : [];
 AbTestEntry.providesContext = ["AbParentContext"];

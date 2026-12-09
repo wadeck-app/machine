@@ -1,8 +1,8 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { generateEntries } from '../scripts/generate-entries.js';
-import { LIB_ENTRIES } from './paths.js';
+import { generateEntries, generateKnownKeys } from '../scripts/generate-entries.js';
+import { LIB_ENTRIES, LIB_KNOWN_KEYS } from './paths.js';
 
 describe('generated entries', () => {
   const generated = generateEntries();
@@ -17,5 +17,13 @@ describe('generated entries', () => {
   it('src/generated/entries.tsx is not stale', () => {
     expect(fs.existsSync(LIB_ENTRIES), `${LIB_ENTRIES} is missing: run "npm run entries --workspace=packages/dsl-lib-machine"`).toBe(true);
     expect(fs.readFileSync(LIB_ENTRIES, 'utf8').replace(/\r\n/g, '\n'), 'stale: run "npm run entries --workspace=packages/dsl-lib-machine"').toBe(generated.replace(/\r\n/g, '\n'));
+  });
+
+  it('src/generated/known-keys.json exists, is not stale, and names the machine components', () => {
+    expect(fs.existsSync(LIB_KNOWN_KEYS), `${LIB_KNOWN_KEYS} is missing: run "npm run entries --workspace=packages/dsl-lib-machine"`).toBe(true);
+    const fresh = generateKnownKeys();
+    expect(fs.readFileSync(LIB_KNOWN_KEYS, 'utf8').replace(/\r\n/g, '\n'), 'stale: run "npm run entries --workspace=packages/dsl-lib-machine"').toBe(fresh);
+    const manifest = JSON.parse(fresh) as Record<string, unknown>;
+    expect(Object.keys(manifest)).toEqual(expect.arrayContaining(['CandidaciesTable', 'PassphraseSigner', 'FinalCodeDisplay']));
   });
 });

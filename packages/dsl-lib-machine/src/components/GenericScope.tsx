@@ -1,6 +1,6 @@
 import React from 'react';
 import { CompactSelect, InfoTip, Text } from '@wadeck-app/dsl-ui';
-import { PatternText } from './PatternText.js';
+import { PatternText } from './forks/PatternText.js';
 import { genericOf, previewLine, type AllowScope } from '../lib/genericAllow.js';
 
 // The choice of a read-only request that has a generic form (user rule 2026-12-05): "Allow as" the template that stands for every variant, or the exact

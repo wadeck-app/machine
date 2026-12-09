@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AllowedList, type AllowedPageData } from './AllowedList.js';
-import { describedTip } from '../testTooltip.js';
+import { describedTip, hoverTip } from '../testTooltip.js';
 
 // The Allowed page: what every machine allows, read-only. One tab per machine, one DataTable per tab. The app-core shell is a stub on
 // globalThis; the module backend is a fake that records the URL.
@@ -179,7 +179,7 @@ describe('the table of a machine', () => {
     await user.click(tab(/^laptop/));
     await screen.findByText('typed');
     expect(screen.getByText('typed').className).toMatch(/rounded/);
-    expect(screen.getByText('typed')).toHaveAttribute('title', expect.stringMatching(/typed/i));
+    expect(await hoverTip(screen.getByText('typed'))).toMatch(/typed/i);
     const table = screen.getByRole('table');
     for (const shell of within(table).getAllByText('sh')) expect(shell.className).toMatch(/rounded/);
   });

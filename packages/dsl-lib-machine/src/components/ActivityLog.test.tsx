@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityLog, type ActivityPageData } from './ActivityLog.js';
 import { MONO_STYLE } from '../lib/styleTokens.js';
-import { describedTip } from '../testTooltip.js';
+import { describedTip, hoverTip } from '../testTooltip.js';
 
 // The Activity page: the commands this machine sent and received, with filters, a period and server-side pages. The app-core shell is a stub on
 // globalThis; the module backend is a fake that records the URL of every request (the filters and the page are its query string).
@@ -128,7 +128,7 @@ describe('the timeline', () => {
     expect(cell(3, 'timed out').className).toMatch(/text-danger-text/);
     expect(cell(4, 'killed').className).toMatch(/text-danger-text/);
     expect(cell(5, '-').className).toMatch(/text-muted/);
-    expect(cell(2, '127')).toHaveAttribute('title', 'Exit code 127: the command failed');
+    expect(await hoverTip(cell(2, '127'))).toBe('Exit code 127: the command failed');
     // The code is a Badge of the design system inside the cell of its column.
     expect(cell(1, '0').closest('[data-exit]')?.closest('td')).not.toBeNull();
   });

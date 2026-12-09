@@ -9,6 +9,8 @@ export const SRC_DIR = path.join(PACKAGE_DIR, 'src');
 export const COMPONENTS_DIR = path.join(SRC_DIR, 'components');
 /** Entries generated from dsl-ui and src/components by scripts/generate-entries.ts (committed, like any generated source). */
 export const LIB_ENTRIES = path.join(SRC_DIR, 'generated', 'entries.tsx');
+/** Manifest of the components of src/components (keys, children, uses), written next to the entries; app-core-cli copies it to dist-module/dsl-lib (committed). */
+export const LIB_KNOWN_KEYS = path.join(SRC_DIR, 'generated', 'known-keys.json');
 /** Stylesheet source: what dsl-ui does not own. */
 export const LIB_CSS = path.join(SRC_DIR, 'styles', 'machine.css');
 export const MODULE_VIEWS_DIR = path.join(MODULE_DIR, 'src', 'dsl-views');

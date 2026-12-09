@@ -1,6 +1,6 @@
 import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS, choiceOfBatchOption, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { Badge, DataTable, IconButton, type SortDir, type TableColumn, Notice, Text, Tooltip } from '@wadeck-app/dsl-ui';
-import { PatternText } from './PatternText.js';
+import { PatternText } from './forks/PatternText.js';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { AllowApi } from '../lib/allowFlow.js';

@@ -1,0 +1,304 @@
+{
+  "ActivityLog": {
+    "knownKeys": [
+      "pageSize"
+    ],
+    "category": "composite",
+    "tags": [
+      "activity",
+      "log",
+      "run",
+      "audit",
+      "sent",
+      "received",
+      "history"
+    ],
+    "uses": [
+      "ButtonAction",
+      "CompactSelect",
+      "DataTable",
+      "Notice",
+      "RefreshButton",
+      "SearchBar",
+      "SourceFailureNotice",
+      "Text"
+    ]
+  },
+  "AdminKeyChip": {
+    "knownKeys": [],
+    "category": "atomic",
+    "tags": [
+      "admin",
+      "key",
+      "lock",
+      "chip",
+      "header"
+    ],
+    "uses": [
+      "ExtensionKeyChip",
+      "UnlockedKeyBar"
+    ]
+  },
+  "AllowedList": {
+    "knownKeys": [
+      "data",
+      "loading",
+      "onRefresh",
+      "refreshing",
+      "search",
+      "sourceErrors"
+    ],
+    "category": "composite",
+    "tags": [
+      "allowed",
+      "whitelist",
+      "allow",
+      "list",
+      "policy",
+      "commands",
+      "approved",
+      "machines"
+    ],
+    "uses": [
+      "AllowedMachineBlock",
+      "Notice",
+      "SourceFailureNotice",
+      "Tabs"
+    ]
+  },
+  "AllowRequestsTable": {
+    "knownKeys": [
+      "allow",
+      "emptyMessage",
+      "onRefresh",
+      "rows"
+    ],
+    "category": "composite",
+    "tags": [
+      "requests",
+      "allow",
+      "policy",
+      "admin"
+    ],
+    "uses": [
+      "AllowDialog",
+      "Badge",
+      "ButtonAction",
+      "DataTable",
+      "HorizontalStack",
+      "MachineName",
+      "Notice",
+      "StdinBadge",
+      "Text"
+    ]
+  },
+  "CandidaciesTable": {
+    "knownKeys": [
+      "approvals",
+      "approvalsProblem",
+      "emptyMessage",
+      "onAction",
+      "onRefresh",
+      "rows",
+      "sourceErrors",
+      "timeline"
+    ],
+    "category": "composite",
+    "tags": [
+      "candidacies",
+      "approve",
+      "reject",
+      "admin",
+      "enrollment"
+    ],
+    "uses": [
+      "ApproveCandidacyPanel",
+      "ButtonAction",
+      "Collapsible",
+      "CommandNotice",
+      "DataTable",
+      "Markdown",
+      "Notice",
+      "RejectCandidacyConfirm",
+      "SecurityCodeCompare",
+      "SourceFailureNotice",
+      "Text",
+      "VerticalTimeline"
+    ]
+  },
+  "FinalCodeDisplay": {
+    "knownKeys": [
+      "adminPublicKey",
+      "candidatePublicKey",
+      "onConfirm",
+      "random"
+    ],
+    "category": "atomic",
+    "tags": [
+      "verification",
+      "code",
+      "enrollment"
+    ],
+    "uses": [
+      "ButtonAction",
+      "Checkbox",
+      "Notice",
+      "SecurityCodeCompare",
+      "VerticalStack"
+    ]
+  },
+  "HeldRequests": {
+    "knownKeys": [
+      "allow",
+      "allowStyle",
+      "emptyLabel",
+      "onRefresh",
+      "reachability",
+      "rows",
+      "saferMode"
+    ],
+    "category": "composite",
+    "tags": [
+      "requests",
+      "allow",
+      "deny",
+      "hold",
+      "policy",
+      "admin"
+    ],
+    "uses": [
+      "AllowDialog",
+      "Badge",
+      "BatchAllowBar",
+      "Card",
+      "Checkbox",
+      "DenyForm",
+      "GenericScope",
+      "HeldAnswer",
+      "HeldDetails",
+      "HeldStatusRow",
+      "MachineName",
+      "Notice",
+      "PatternText",
+      "RequestProgressCard",
+      "Text",
+      "VerticalStack"
+    ]
+  },
+  "MachinesTable": {
+    "knownKeys": [
+      "emptyMessage",
+      "onRefresh",
+      "rows",
+      "sourceErrors"
+    ],
+    "category": "composite",
+    "tags": [
+      "machines",
+      "revoke",
+      "rename",
+      "aliases",
+      "admin"
+    ],
+    "uses": [
+      "AliasesDialog",
+      "ButtonAction",
+      "DataTable",
+      "Markdown",
+      "RenameMachineDialog",
+      "RevokeMachineDialog",
+      "SourceFailureNotice"
+    ]
+  },
+  "NoticeRecipientsPanel": {
+    "knownKeys": [
+      "onRefresh",
+      "rows",
+      "text"
+    ],
+    "category": "composite",
+    "tags": [
+      "machines",
+      "notices",
+      "recipients",
+      "admin"
+    ],
+    "uses": [
+      "AuditNoteLine",
+      "ButtonAction",
+      "Checkbox",
+      "ConfirmSignModal",
+      "Notice",
+      "OutcomeDialog",
+      "Text"
+    ]
+  },
+  "PassphraseSigner": {
+    "knownKeys": [
+      "keyFileUrl",
+      "onSigned",
+      "onUnlocked",
+      "registration",
+      "unlockSeconds"
+    ],
+    "category": "composite",
+    "tags": [
+      "passphrase",
+      "signing",
+      "admin"
+    ],
+    "uses": [
+      "ButtonAction",
+      "Notice",
+      "PassphraseRow",
+      "UnlockedKeyBar"
+    ]
+  },
+  "RequestsOverview": {
+    "knownKeys": [
+      "allow",
+      "emptyMessage",
+      "expired",
+      "held",
+      "history",
+      "machines",
+      "notices",
+      "noticesError",
+      "onRefresh",
+      "pending",
+      "remote",
+      "self",
+      "sets",
+      "setsError",
+      "sourceErrors"
+    ],
+    "category": "composite",
+    "tags": [
+      "requests",
+      "allow",
+      "hold",
+      "policy",
+      "admin",
+      "machines"
+    ],
+    "uses": [
+      "AllowRequestsTable",
+      "AllowSets",
+      "AllowStyleSwitch",
+      "ButtonAction",
+      "Collapsible",
+      "CompactMultiSelect",
+      "ConfirmSignModal",
+      "DataTable",
+      "ExpiredNotices",
+      "HeldRequests",
+      "MachineName",
+      "Notice",
+      "RefusedTitle",
+      "RequestsTable",
+      "SaferModeSwitch",
+      "SourceFailureNotice",
+      "Text"
+    ]
+  }
+}

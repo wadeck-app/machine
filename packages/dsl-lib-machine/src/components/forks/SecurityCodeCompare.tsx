@@ -1,6 +1,14 @@
 import React from 'react';
 import { ButtonAction, Text } from '@wadeck-app/dsl-ui';
-import { MONO_STYLE } from '../lib/styleTokens.js';
+// violations-suppress: ts/no-deep-relative the package has no path alias (every other import of lib/ is relative); the fork folder is one level deeper than the components
+import { MONO_STYLE } from '../../lib/styleTokens.js';
+
+/**
+ * @fork
+ * @upstream none
+ * @lacks the 25-digit security code of an approval drawn large in five never-cut columns of monospace digits; no dsl-ui component shows a code to compare, FieldReadOnly and Text do not size it or keep the groups whole
+ * @considered Text, FieldReadOnly, Card
+ */
 
 // The security code of ONE approval (decision 55: 25 digits in five groups), first and large, with what to do with it. It is shown from the code the page computed while
 // signing, or read again later from the one kept by the module (the relay purges the candidacy random once approved, so it cannot be recomputed). Only public values.

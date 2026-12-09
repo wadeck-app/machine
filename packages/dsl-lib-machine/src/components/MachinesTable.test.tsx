@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MachinesTable, type MachineTableRow } from './MachinesTable.js';
-import { hoverTip } from '../testTooltip.js';
+import { getByVisibleText, hoverTip, visibleText } from '../testTooltip.js';
 
 // The Machines page as a user drives it: the table with Revoke on each trusted peer, the dialog of the revocation (PIN, passphrase typed now, signed in the page), the
 // result. The app-core shell is a stub on globalThis (the contract of @wadeck-app/app-core-sdk/shell); the module backend is a recording fake.
@@ -126,16 +126,16 @@ describe('the table', () => {
     expect(document.body.textContent).toMatch(/allow list: not reported: this machine does not publish its allow list type yet/);
   });
 
-  it('the Allow list and Reachable values are Badges, the whole sentence is their tooltip (#258)', () => {
+  it('the Allow list and Reachable values are Badges, the whole sentence is their tooltip (#258)', async () => {
     const rows: MachineTableRow[] = [{ ...ROWS[1]!, allowList: 'admin', allowListText: 'admin (the allow list is signed by the admin)', reachable: 'direct now (12 ms, checked 3 s ago)', reachableState: 'direct' }];
     render(<MachinesTable rows={rows} />);
     const admin = within(tableRow('laptop')).getByText('admin');
     expect(admin.className).toMatch(/rounded/);
-    expect(admin).toHaveAttribute('title', 'admin (the allow list is signed by the admin)');
+    expect(await hoverTip(admin)).toBe('admin (the allow list is signed by the admin)');
     // With the state of the probe the badge says the state in one word; the sentence (ms, age) is its tooltip.
     const reach = within(tableRow('laptop')).getByText('direct');
     expect(reach.className).toMatch(/rounded/);
-    expect(reach).toHaveAttribute('title', 'direct now (12 ms, checked 3 s ago)');
+    expect(await hoverTip(reach)).toBe('direct now (12 ms, checked 3 s ago)');
   });
 
   it('a row without the field (an older module) says "not reported", never an empty cell that reads as admin', () => {
@@ -368,12 +368,12 @@ describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6,
     expect(within(tableRow('laptop')).queryByText(/^[+][0-9]/)).toBeNull();
   });
 
-  it('the Reachable headline is one Badge (no 3-line "not / reachable / now"): nowrap, the whole text as its tooltip; the actions column is nowrap too', () => {
+  it('the Reachable headline is one Badge (no 3-line "not / reachable / now"): nowrap, the whole text as its tooltip; the actions column is nowrap too', async () => {
     render(<MachinesTable rows={[ROWS[0]!, ROW]} />);
-    const text = within(tableRow(LONG_NAME)).getByText('directly reachable');
+    const text = getByVisibleText('directly reachable', tableRow(LONG_NAME));
     expect(text.className).toMatch(/rounded/);
     expect(text.closest('td')?.className).toMatch(/whitespace-nowrap/);
-    expect(text).toHaveAttribute('title', 'directly reachable');
+    expect(await hoverTip(text)).toBe('directly reachable');
   });
 
   it('a machine with no alias has no empty "aliases:" line in the row details', async () => {
@@ -390,9 +390,10 @@ describe('the Reachable column and the failed load (UX review)', () => {
     render(<MachinesTable rows={[ROWS[0]!, ROW]} />);
     const cell = within(tableRow('server')).getByText('not reachable now').closest('td') as HTMLElement;
     expect(cell.className).toMatch(/whitespace-nowrap/);
-    expect(cell).not.toHaveTextContent('relay inbox');
+    // What is seen: the sr-only copy of the Badge tooltip holds the whole sentence on purpose.
+    expect(visibleText(cell)).not.toContain('relay inbox');
     await userEvent.click(within(tableRow('server')).getByRole('button', { name: /expand row/i }));
-    expect(screen.getByText(/documents go through the relay inbox/)).toBeInTheDocument();
+    expect(getByVisibleText(/documents go through the relay inbox/)).toBeInTheDocument();
   });
 
   it('a failed load is ONE alert above the table, and the empty text is NOT shown', () => {

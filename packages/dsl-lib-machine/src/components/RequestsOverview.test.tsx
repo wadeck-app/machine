@@ -7,7 +7,7 @@ import { HeaderActionsHost } from '../testHeaderActions.js';
 import { closeMachineFilter, machineFilterButton, openMachineFilter, toggleMachines } from '../testMachineFilter.js';
 import { AdminKeyChip } from './AdminKeyChip.js';
 import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
-import { describedTip } from '../testTooltip.js';
+import { describedTip, hoverTip, visibleText } from '../testTooltip.js';
 
 // The Requests page for ALL trusted machines: this machine's own requests come from the page, the others are loaded by the admin machine with a request
 // signed in the browser. The app-core shell is a stub on globalThis; the module backend is a recording fake.
@@ -319,7 +319,7 @@ describe('request notices (reported by other machines, no passphrase)', () => {
     expect(item).toHaveAttribute('data-testid', 'notice-row');
     expect(within(item).getByText('laptop')).toBeInTheDocument();
     // A badge, no sentence: its tooltip says what it means (the info is from the notice of the other machine, not read just now).
-    expect(within(item).getByText('Reported')).toHaveAttribute('title', NOTE);
+    expect(await hoverTip(within(item).getByText('Reported'))).toBe(NOTE);
     expect(within(item).queryByText(/may be out of date/)).toBeNull();
     await userEvent.click(within(item).getByRole('button', { name: 'Details' }));
     expect(within(item).getByTestId('notice-note')).toHaveTextContent(NOTE);
@@ -352,14 +352,14 @@ describe('request notices (reported by other machines, no passphrase)', () => {
     expect(within(item).getByText(/command is truncated/i)).toBeInTheDocument();
   });
 
-  it('a refused notice is a row of the machine, in its own section, with the note and Allow', () => {
+  it('a refused notice is a row of the machine, in its own section, with the note and Allow', async () => {
     render(<RequestsOverview {...props({ notices: [notice({ state: 'refused', secondsLeft: null, command: 'whoami' })] })} />);
     expect(screen.getByRole('heading', { name: 'Refused earlier on laptop: nobody is waiting' })).toBeInTheDocument();
     const row = screen.getByTestId('notice-note').closest('tr') as HTMLElement;
     expect(row).toHaveTextContent('whoami');
     // The word Reported as a badge (no sentence in the cell); what it means is its tooltip.
-    expect(within(row).getByTestId('notice-note')).toHaveTextContent(/^Reported$/);
-    expect(within(within(row).getByTestId('notice-note')).getByText('Reported')).toHaveAttribute('title', NOTE);
+    expect(visibleText(within(row).getByTestId('notice-note'))).toBe('Reported');
+    expect(await hoverTip(within(within(row).getByTestId('notice-note')).getByText('Reported'))).toBe(NOTE);
     expect(within(row).queryByText(/may be out of date/)).toBeNull();
     expect(within(row).getByRole('button', { name: 'Allow whoami' })).toBeInTheDocument();
   });
@@ -602,7 +602,7 @@ describe('history of this machine (#98)', () => {
   });
 
   // #258: a column of values from a fixed list is a Badge, never plain text.
-  it('shows the Kind as a Badge (variant of the kind, or the one the row carries) with the tooltip the row carries', () => {
+  it('shows the Kind as a Badge (variant of the kind, or the one the row carries) with the tooltip the row carries', async () => {
     const rows = [
       { at: 3000, whenText: 'now', peerText: 'laptop', kind: 'session', text: 'closed', unverified: false },
       { at: 2000, whenText: '1 min ago', peerText: 'laptop', kind: 'refused', text: '(not-listed) sh "ls"', unverified: false },
@@ -615,7 +615,7 @@ describe('history of this machine (#98)', () => {
     const run = within(table).getByText('run');
     // A Badge is a pill (rounded, tinted), not the bare text of the cell.
     for (const badge of [session, refused, run]) expect(badge.className).toMatch(/rounded/);
-    expect(run).toHaveAttribute('title', 'A command that ran here');
+    expect(await hoverTip(run)).toBe('A command that ran here');
     expect(run.className).not.toBe(refused.className);
   });
 

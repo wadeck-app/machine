@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // The text of the dsl-ui tooltip of an element, read the way a user gets it: the pointer rests on the element, the card opens after its delay (300 ms), then the
@@ -21,4 +21,21 @@ export function describedTip(element: Element): string {
     throw new Error('no dsl-ui tooltip (role="tooltip") describes this element or an ancestor of it');
   }
   return texts.join(' ');
+}
+
+// The text a user SEES in an element: its text content without the sr-only copy of the tooltips it holds (role="tooltip"), which a dsl-ui Tooltip keeps in the page.
+export function visibleText(element: Element): string {
+  const copy = element.cloneNode(true) as Element;
+  for (const tip of Array.from(copy.querySelectorAll('[role="tooltip"]'))) tip.remove();
+  return (copy.textContent ?? '').trim();
+}
+
+// The one element showing `text`, not the sr-only copy of a tooltip: `ignore: '[role="tooltip"]'` of the testing library skips the span itself, not the element
+// inside it that carries the text. Throws when there is none or more than one.
+export function getByVisibleText(text: string | RegExp, container: HTMLElement = document.body): HTMLElement {
+  const found = within(container).getAllByText(text).filter((e) => e.closest('[role="tooltip"]') === null);
+  if (found.length !== 1) {
+    throw new Error(`expected exactly one visible element with the text ${String(text)}, found ${found.length}`);
+  }
+  return found[0] as HTMLElement;
 }

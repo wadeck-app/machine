@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Notice } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Checkbox, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
 import { finalCode } from '@wadeck-app/machine-webcrypto';
-import { MONO_STYLE } from '../lib/styleTokens.js';
+import { SecurityCodeCompare } from './forks/SecurityCodeCompare.js';
 
 export interface FinalCodeDisplayProps {
   /** Candidate identity public key, unpadded base64url. */
@@ -56,23 +56,11 @@ export function FinalCodeDisplay({ candidatePublicKey, adminPublicKey, random, o
     return <Notice variant="default" label="Computing the security code..." />;
   }
   return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm">Compare this security code with the one shown on the candidate machine: it must read exactly the same.</p>
-      <div aria-label="Security code" role="group" style={MONO_STYLE} className="text-2xl tracking-widest">
-        {computed.code}
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={same} onChange={e => setSame(e.target.checked)} />
-        Both machines show the same code
-      </label>
-      <button
-        type="button"
-        disabled={!same}
-        onClick={() => onConfirm?.()}
-        className="self-start rounded bg-primary px-3 py-1 text-sm text-on-solid disabled:opacity-50"
-      >
-        Codes match, continue
-      </button>
-    </div>
+    <VerticalStack gap="gap-3">
+      {/* The code is drawn by the fork (large monospace, five columns) and carries the instruction to compare it with the candidate machine. */}
+      <SecurityCodeCompare code={computed.code} name="the candidate machine" />
+      <Checkbox checked={same} onChange={e => setSame(e.target.checked)} label="Both machines show the same code" />
+      <ButtonAction label="Codes match, continue" variant="primary" disabled={!same} onClick={() => onConfirm?.()} />
+    </VerticalStack>
   );
 }
