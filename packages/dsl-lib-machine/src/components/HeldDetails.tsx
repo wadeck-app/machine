@@ -1,7 +1,7 @@
 import React from 'react';
+import { Text } from '@wadeck-app/dsl-ui';
 import { CallerAskNote } from './CallerAskNote.js';
 import type { HeldRequestRow } from './HeldRequests.js';
-import { MachineName } from './MachineName.js';
 
 // The Details panel of a held card: every fact and every long sentence the card leaves out of its one status line.
 
@@ -27,13 +27,15 @@ export function HeldDetails({ row, machine, words }: HeldDetailsProps) {
       {machine !== undefined && (
         <div data-testid="held-widening">
           {row.renewal === undefined ? (
-            <>
-              Widens rights: every trusted peer may run this on <MachineName name={machine.name} />, byte for byte, {words}.
-            </>
+            <Text size="xs" tone="muted" text="Widens rights: every trusted peer may run this on ">
+              <Text mono size="xs" text={machine.name} />
+              <Text size="xs" tone="muted" text={`, byte for byte, ${words}.`} />
+            </Text>
           ) : (
-            <>
-              Renews {row.shell} {JSON.stringify(row.renewal.entry)} on <MachineName name={machine.name} /> (the used up or expired entry is replaced, its counter starts again), {words}.
-            </>
+            <Text size="xs" tone="muted" text={`Renews ${row.shell} ${JSON.stringify(row.renewal.entry)} on `}>
+              <Text mono size="xs" text={machine.name} />
+              <Text size="xs" tone="muted" text={` (the used up or expired entry is replaced, its counter starts again), ${words}.`} />
+            </Text>
           )}
         </div>
       )}

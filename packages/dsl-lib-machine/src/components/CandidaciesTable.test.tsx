@@ -9,10 +9,10 @@ import {
 } from '@wadeck-app/machine-core';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { TimelineStep } from '@wadeck-app/dsl-ui';
 import { CandidaciesTable, type CandidacyTableRow } from './CandidaciesTable.js';
-import { getByVisibleText, hoverTip, visibleText } from '../testTooltip.js';
+import { getByVisibleText, hoverTip, makeEveryTextLookCut, visibleText } from '../testTooltip.js';
 
 // The Candidacies page as a user drives it: the table with Approve and Reject on each pending row, the INLINE panel of the approval (never a dialog over the timeline), the timeline
 // that advances only on what the page proves. The app-core shell is a stub on globalThis (the contract of @wadeck-app/app-core-sdk/shell); the module backend is a recording fake.
@@ -76,7 +76,7 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, '__APP_CORE_SHELL__');
 });
 
-const tableRow = (name: string): HTMLElement => within(screen.getByRole('table')).getByText(name).closest('tr') as HTMLElement;
+const tableRow = (name: string): HTMLElement => getByVisibleText(name, screen.getByRole('table')).closest('tr') as HTMLElement;
 // The timeline of the PAGE.
 const statusOf = (title: string): string | null => screen.getAllByText(title)[0]?.closest('li')?.getAttribute('data-status') ?? null;
 
@@ -322,11 +322,13 @@ describe('long texts never hide the actions (UX review 4, a)', () => {
   const LONG_NAME = 'thinkcentre-workstation-office-2nd-floor-very-long-hostname-b';
 
   it('a 60-character name is one line cut at a fixed width, the whole name is its tooltip and the first line of the row expansion; Approve and Reject stay in the row, never wrapped', async () => {
+    // jsdom measures nothing: the dsl-ui Text tooltip opens only when the text is cut, so every text looks cut in this test.
+    onTestFinished(makeEveryTextLookCut());
     render(<CandidaciesTable rows={[rowOf('c1', A, { name: LONG_NAME, bindingText: `- name: ${LONG_NAME}` })]} onAction={vi.fn()} />);
     const row = tableRow(LONG_NAME);
-    const text = within(row).getByText(LONG_NAME);
+    const text = getByVisibleText(LONG_NAME, row);
     expect(text.className).toMatch(/ truncate |^truncate | truncate$/);
-    expect(text.className).toMatch(/max-w-/);
+    expect(text.className).toContain('max-w-[128px]');
     expect(await hoverTip(text)).toBe(LONG_NAME);
     expect(within(row).getByRole('button', { name: `Approve ${LONG_NAME}` })).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: `Reject ${LONG_NAME}` }).closest('td')?.className).toMatch(/whitespace-nowrap/);

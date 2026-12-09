@@ -1,10 +1,10 @@
 import { encryptAdminKey, generateSigningKeyPair, keyId, pairSecretDocumentContext, sealTo, signAliases, signRegistration as coreSignRegistration, type RegistrationBody, type SignedAliases } from '@wadeck-app/machine-core';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ALIASES_SUBJECT_UUID } from '../lib/aliasesFlow.js';
 import { MachinesTable, type MachineTableRow } from './MachinesTable.js';
-import { hoverTip } from '../testTooltip.js';
+import { getByVisibleText, hoverTip, makeEveryTextLookCut } from '../testTooltip.js';
 
 // Rename and Aliases from the Machines page, as a user drives them: the row actions, the dialog of each (PIN, the plan said before the passphrase, the passphrase typed now,
 // signed in the page), the result with Retry delivery. The app-core shell is a stub on globalThis; the module backend is a recording fake. Real crypto.
@@ -124,7 +124,7 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, '__APP_CORE_SHELL__');
 });
 
-const tableRow = (name: string): HTMLElement => within(screen.getByRole('table')).getByText(name).closest('tr') as HTMLElement;
+const tableRow = (name: string): HTMLElement => getByVisibleText(name, screen.getByRole('table')).closest('tr') as HTMLElement;
 
 describe('the row actions', () => {
   it('Rename and Aliases are offered on EVERY row, this machine included (decision 120); each next to Revoke in the narrow action column', () => {
@@ -140,13 +140,15 @@ describe('the row actions', () => {
   });
 
   it('with a name of 70 characters the actions are still in the row (the name is cut with its whole text as the tooltip)', async () => {
+    // jsdom measures nothing: the dsl-ui Text tooltip opens only when the text is cut, so every text looks cut in this test.
+    onTestFinished(makeEveryTextLookCut());
     const long = 'a-very-long-machine-name-'.repeat(3).slice(0, 70);
     render(<MachinesTable rows={[{ ...ROWS[1]!, name: long }]} />);
     const row = tableRow(long);
     for (const label of [`Rename ${long}`, `Aliases ${long}`, `Revoke ${long}`]) {
       expect(within(row).getByRole('button', { name: label })).toBeInTheDocument();
     }
-    expect(await hoverTip(within(row).getByText(long))).toBe(long);
+    expect(await hoverTip(getByVisibleText(long, row))).toBe(long);
   });
 });
 

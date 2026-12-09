@@ -5,7 +5,6 @@ import { overlayApproval, type ApprovalProgress } from '../lib/approvalTimeline.
 import type { ApproveRow } from '../lib/approveFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { statusHeadlineOf } from '../lib/problemHeadline.js';
-import { CellText } from './CellText.js';
 import { ApproveCandidacyPanel } from './ApproveCandidacyPanel.js';
 import { CommandNotice } from './CommandNotice.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
@@ -68,7 +67,7 @@ function statusVariant(r: { statusText: string; problems: readonly string[] }): 
   return 'warning';
 }
 const COLUMNS_BASE: Array<TableColumn<CandidacyTableRow>> = [
-  { key: 'name', label: 'Name', nowrap: true, render: (r) => <CellText text={r.name} width="max-w-32" /> },
+  { key: 'name', label: 'Name', nowrap: true, render: (r) => <Text text={r.name} truncate maxWidth="3xs" /> },
   { key: 'ageText', label: 'Age', nowrap: true, render: (r) => r.ageText },
   // The status is one of a short list (pending, cannot be approved, approved, relay status): a badge, the whole text is its tooltip.
   { key: 'statusText', label: 'Status', wrap: 'words', render: (r) => <Badge label={statusHeadlineOf(r)} variant={statusVariant(r)} tone="subtle" {...(statusHeadlineOf(r) !== r.statusText ? { title: r.statusText } : {})} /> },

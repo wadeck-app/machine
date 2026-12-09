@@ -39,3 +39,23 @@ export function getByVisibleText(text: string | RegExp, container: HTMLElement =
   }
   return found[0] as HTMLElement;
 }
+
+// jsdom has no layout: every element measures 0 x 0, so a dsl-ui `Text` with `truncate` never counts as cut and its tooltip (shown only when the text IS cut) never opens.
+// This makes every element look cut (scrollWidth 500 > clientWidth 100) until the returned function restores the measures. Layout itself is checked in a real browser (check:layout).
+export function makeEveryTextLookCut(): () => void {
+  const proto = HTMLElement.prototype;
+  const saved = { scrollWidth: Object.getOwnPropertyDescriptor(proto, 'scrollWidth'), clientWidth: Object.getOwnPropertyDescriptor(proto, 'clientWidth') };
+  Object.defineProperty(proto, 'scrollWidth', { configurable: true, get: () => 500 });
+  Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => 100 });
+  return () => {
+    // jsdom defines both on Element, not on HTMLElement: deleting the own override restores the inherited measure.
+    delete (proto as { scrollWidth?: number }).scrollWidth;
+    delete (proto as { clientWidth?: number }).clientWidth;
+    if (saved.scrollWidth !== undefined) {
+      Object.defineProperty(proto, 'scrollWidth', saved.scrollWidth);
+    }
+    if (saved.clientWidth !== undefined) {
+      Object.defineProperty(proto, 'clientWidth', saved.clientWidth);
+    }
+  };
+}

@@ -61,7 +61,8 @@ describe('AllowProgressDetails', () => {
 
   it('says it when the page could not ask the daemon, and that it asks again', () => {
     render(<AllowProgressDetails record={reduceProgress(waiting(), { type: 'poll-error', message: 'daemon unreachable' }, T0 + 3000)} />);
-    expect(screen.getByText(/could not ask.*just now \(daemon unreachable\); it asks again/)).toBeInTheDocument();
+    // The machine name is a child Text of the sentence: the whole run is read as one text.
+    expect(document.body).toHaveTextContent(/The page could not ask thinkcentre just now \(daemon unreachable\); it asks again\./);
   });
 
   it('names the machine in the machine font', () => {

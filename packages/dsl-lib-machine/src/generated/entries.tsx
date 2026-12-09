@@ -1307,10 +1307,11 @@ export const TagEntry: ComponentRegistryEntry = {
 }
 
 export const TextEntry: ComponentRegistryEntry = {
-	name: 'Text', category: 'atomic', tags: ["text","muted","mono","code","inline"],
+	name: 'Text', category: 'atomic', tags: ["text","muted","mono","code","inline","inline-text"],
 	nodeSchema: null as never,
 	propSchema: process.env.NODE_ENV !== 'production' ? (nodeSchemas0 as Record<string, unknown>)['TextNodeSchema'] as ComponentRegistryEntry['propSchema'] : undefined,
-	render: ({ node, ctx }: RegistryRenderProps) => {
+	render: ({ node, registry, ctx }: RegistryRenderProps) => {
+		const items = node['items'] as unknown[] | undefined
 		const text = coerceProp(resolveExpressionValue(node['text'], ctx), 'Text.text', 'string', true) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['text']
 		const tone = coerceProp(resolveExpressionValue(node['tone'], ctx), 'Text.tone', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['tone']
 		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'Text.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['size']
@@ -1318,7 +1319,11 @@ export const TextEntry: ComponentRegistryEntry = {
 		const inlineCode = coerceProp(resolveExpressionValue(node['inlineCode'], ctx), 'Text.inlineCode', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['inlineCode']
 		const truncate = coerceProp(resolveExpressionValue(node['truncate'], ctx), 'Text.truncate', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['truncate']
 		const maxWidth = coerceProp(resolveExpressionValue(node['maxWidth'], ctx), 'Text.maxWidth', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['maxWidth']
-		return <Text text={text} tone={tone} size={size} mono={mono} inlineCode={inlineCode} truncate={truncate} maxWidth={maxWidth} />
+		return (
+			<Text text={text} tone={tone} size={size} mono={mono} inlineCode={inlineCode} truncate={truncate} maxWidth={maxWidth}>
+				{items ? renderChildren(items, registry, ctx) : null}
+			</Text>
+		)
 	},
 }
 
@@ -2714,7 +2719,8 @@ SkeletonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["count","deco
 SparklineViewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","points"] : [];
 SpinnerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","size"] : [];
 TagEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["color","label","onRemove"] : [];
-TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["inlineCode","maxWidth","mono","size","text","tone","truncate"] : [];
+TextEntry.allowedChildren = {"items":["inline-text"]};
+TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["inlineCode","items","maxWidth","mono","size","text","tone","truncate"] : [];
 ThresholdValueEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["exceeded","format","label","limit","title","value"] : [];
 TimeBrushEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","domain","height","initialWindow","kind","marginRight","syncGroup","valueKey","xKey","yAxisWidth"] : [];
 TimeSeriesChartEntry.itemKeys = {"series":{"keys":["key","name","color","width","dots","pointColorKey","detailKey","gapDash","legend","kind","fromKey","decimals","showValue","axis"]},"bands":{"keys":["from","to","color","opacity","label"]},"rangeAreas":{"keys":["lowKey","highKey","name","color","opacity","legend"]},"legendItems":{"keys":["label","color"]}};

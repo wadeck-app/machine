@@ -4,7 +4,6 @@ import { stepsOf, type ProgressRecord, type StepState } from '../lib/allowProgre
 import { deliverySummary } from '../lib/deliverySummary.js';
 import { MachineText } from './MachineText.js';
 import { STATE_WORDS } from './AllowProgress.js';
-import { MachineSentence } from './forks/MachineSentence.js';
 
 // The content of the Details disclosure of a request: the vertical steps (state in words) and the long explanation of the delivery. What the row above the
 // stepper already says (the outcome, the cause of a failure) is NOT said again here. The timeline is a polite live region: a change of step is announced.
@@ -36,11 +35,11 @@ export function AllowProgressDetails({ record }: { record: ProgressRecord }) {
         />
       </HorizontalStack>
       {record.pollError !== undefined && !record.timedOut && record.finishedAt === undefined && (
-        <MachineSentence status text={`The page could not ask ${record.machineName} just now (${record.pollError}); it asks again.`} names={names} />
+        <MachineText size="xs" tone="muted" text={`The page could not ask ${record.machineName} just now (${record.pollError}); it asks again.`} names={names} />
       )}
-      {record.signedSummary !== undefined && <MachineSentence tone="default" testId="signed-summary" text={`Signed: ${record.signedSummary.full}`} names={names} />}
-      {explanation !== undefined && <MachineSentence text={explanation} names={names} />}
-      {record.result !== undefined && <MachineSentence text={`Policy version ${record.result.version}. \`machine allowed ${record.result.target.name}\` lists it.`} names={[record.result.target.name]} />}
+      {record.signedSummary !== undefined && <HorizontalStack data-testid="signed-summary"><MachineText size="xs" text={`Signed: ${record.signedSummary.full}`} names={names} /></HorizontalStack>}
+      {explanation !== undefined && <MachineText size="xs" tone="muted" text={explanation} names={names} />}
+      {record.result !== undefined && <MachineText size="xs" tone="muted" text={`Policy version ${record.result.version}. \`machine allowed ${record.result.target.name}\` lists it.`} names={[record.result.target.name]} />}
     </VerticalStack>
   );
 }

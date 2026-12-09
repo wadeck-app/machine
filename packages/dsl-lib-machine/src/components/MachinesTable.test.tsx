@@ -1,9 +1,9 @@
 import { encryptAdminKey, generateSigningKeyPair, keyId, signRegistration as coreSignRegistration, type RegistrationBody } from '@wadeck-app/machine-core';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MachinesTable, type MachineTableRow } from './MachinesTable.js';
-import { getByVisibleText, hoverTip, visibleText } from '../testTooltip.js';
+import { getByVisibleText, hoverTip, makeEveryTextLookCut, visibleText } from '../testTooltip.js';
 
 // The Machines page as a user drives it: the table with Revoke on each trusted peer, the dialog of the revocation (PIN, passphrase typed now, signed in the page), the
 // result. The app-core shell is a stub on globalThis (the contract of @wadeck-app/app-core-sdk/shell); the module backend is a recording fake.
@@ -85,7 +85,7 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, '__APP_CORE_SHELL__');
 });
 
-const tableRow = (name: string): HTMLElement => within(screen.getByRole('table')).getByText(name).closest('tr') as HTMLElement;
+const tableRow = (name: string): HTMLElement => getByVisibleText(name, screen.getByRole('table')).closest('tr') as HTMLElement;
 
 describe('the table', () => {
   it('Revoke is offered on each trusted peer, never on this machine', () => {
@@ -321,11 +321,13 @@ describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6,
   });
 
   it('the name is one line cut at a fixed width with the whole text as tooltip; the whole text is in the row details; Revoke stays in the row', async () => {
+    // jsdom measures nothing: the dsl-ui Text tooltip opens only when the text is cut, so every text looks cut in this test.
+    onTestFinished(makeEveryTextLookCut());
     render(<MachinesTable rows={[ROWS[0]!, ROW]} />);
     const row = tableRow(LONG_NAME);
-    const cell = within(row).getByText(LONG_NAME);
+    const cell = getByVisibleText(LONG_NAME, row);
     expect(cell.className).toMatch(/ truncate |^truncate | truncate$/);
-    expect(cell.className).toMatch(/max-w-/);
+    expect(cell.className).toContain('max-w-[128px]');
     expect(await hoverTip(cell)).toBe(LONG_NAME);
     expect(within(row).getByRole('button', { name: `Revoke ${LONG_NAME}` }).closest('td')?.className).toMatch(/whitespace-nowrap/);
     await userEvent.click(within(row).getByRole('button', { name: /expand row/i }));
@@ -334,11 +336,13 @@ describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6,
   });
 
   it('the Aliases cell shows the FIRST alias (cut at a fixed width) with "+N" for the others; the tooltip is the whole list, the whole list is in the row details', async () => {
+    // jsdom measures nothing: the dsl-ui Text tooltip opens only when the text is cut, so every text looks cut in this test.
+    onTestFinished(makeEveryTextLookCut());
     render(<MachinesTable rows={[ROWS[0]!, ROW]} />);
     const row = tableRow(LONG_NAME);
-    const first = within(row).getByText('tc');
+    const first = getByVisibleText('tc', row);
     expect(first.className).toMatch(/ truncate |^truncate | truncate$/);
-    expect(first.className).toMatch(/max-w-/);
+    expect(first.className).toContain('max-w-[96px]');
     expect(within(row).getByText('+3')).toBeInTheDocument();
     expect(within(row).queryByText(new RegExp(LONG_ALIAS))).toBeNull();
     expect(await hoverTip(within(row).getByText('+3'))).toContain(LONG_ALIASES);
@@ -348,16 +352,18 @@ describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6,
 
 
   it('an alias is plain: no mark, the tooltip is the text', async () => {
+    // jsdom measures nothing: the dsl-ui Text tooltip opens only when the text is cut, so every text looks cut in this test.
+    onTestFinished(makeEveryTextLookCut());
     render(<MachinesTable rows={[ROWS[0]!, { ...ROWS[1]!, aliasesText: 'box' }]} />);
-    const plain = within(tableRow('laptop')).getByText('box');
+    const plain = getByVisibleText('box', tableRow('laptop'));
     expect(await hoverTip(plain)).toBe('box');
     expect(screen.queryByText(/this machine only/)).toBeNull();
   });
   it('a first alias of 60 characters is cut too: the cell never takes more than its width', () => {
     render(<MachinesTable rows={[ROWS[0]!, { ...ROW, aliasesText: `${LONG_ALIAS}, other` }]} />);
-    const first = within(tableRow(LONG_NAME)).getByText(LONG_ALIAS);
+    const first = getByVisibleText(LONG_ALIAS, tableRow(LONG_NAME));
     expect(first.className).toMatch(/ truncate |^truncate | truncate$/);
-    expect(first.className).toMatch(/max-w-/);
+    expect(first.className).toContain('max-w-[96px]');
     expect(within(tableRow(LONG_NAME)).getByText('+1')).toBeInTheDocument();
   });
 
