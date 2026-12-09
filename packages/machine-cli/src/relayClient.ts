@@ -354,7 +354,10 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
     } catch (e) {
       const name = (e as Error).name;
       const timedOut = name === 'TimeoutError' || name === 'AbortError';
-      const cause = (e as Error & { cause?: { message?: string } }).cause?.message ?? '';
+      const causeError = (e as Error & { cause?: { message?: string; code?: string } }).cause;
+      const cause = causeError?.message ?? '';
+      // A bare "fetch failed" hides why (reset, refused, timeout of the socket): the code and the message of the cause are appended.
+      const causeText = [causeError?.code, causeError?.message].filter((p): p is string => typeof p === 'string' && p.length > 0).join(', ');
       const redirected = /redirect/i.test(`${(e as Error).message} ${cause}`);
       throw new RelayError({
         status: 0,
@@ -362,7 +365,7 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
           ? `the relay ${baseUrl} answered with a redirect, which is refused (it could send your token to another host): check the relay URL (--relay <url>, the exact https address of the relay, no http-to-https or www redirect), then try again`
           : timedOut
           ? `the relay ${baseUrl} did not answer within ${Math.round(timeoutMs / 1000)} s: check your connection and the URL, then try again`
-          : `cannot reach the relay ${baseUrl} (${(e as Error).message}): check your connection and the URL (--relay <url>), then try again`,
+          : `cannot reach the relay ${baseUrl} (${(e as Error).message}${causeText.length > 0 ? `: ${causeText}` : ''}): check your connection and the URL (--relay <url>), then try again`,
       });
     }
     const text = await readLimited(res, c.maxBytes ?? MAX_ANSWER_BYTES, baseUrl, c.what ?? `${c.method} ${c.path.split('?')[0]}`);

@@ -1040,6 +1040,13 @@ describe('version and whoami (machine ping)', () => {
     expect(e.message).toMatch(/cannot reach the relay https:\/\/relay\.example .*ENOTFOUND/);
   });
 
+  it('an unreachable relay names the cause of a bare "fetch failed" (code and message of error.cause), so a flaky connection is diagnosable', async () => {
+    const cause = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+    const c = createRelayClient({ baseUrl: 'http://127.0.0.1:1', fetch: (async () => { throw new TypeError('fetch failed', { cause }); }) as typeof fetch });
+    const e = await failure(c.getVersion());
+    expect(e.message).toMatch(/cannot reach the relay http:\/\/127\.0\.0\.1:1 \(fetch failed: ECONNRESET, read ECONNRESET\)/);
+  });
+
   it.each([
     [['machine'], ['machine']],
     [['machine-admin'], ['machine-admin']],
