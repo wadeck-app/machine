@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { ButtonAction, Collapsible, Dialog, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, CodeBlock, Collapsible, Dialog, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { DeliveryOutcome } from '../lib/deliveryOutcome.js';
-import { MONO_STYLE } from '../lib/styleTokens.js';
 
 // The ONE result dialog of the actions that sign and send documents (approve, revoke, rename, network aliases; admin-ui.md, "Result and progress UX"): the title says the
 // outcome, ONE sentence says what happened (coloured only when something needs attention), a plain list names ONLY the machines that need attention, and the footer is
@@ -128,7 +127,7 @@ export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry,
         {outcome.showDetails && (
           <Collapsible title="Details">
             <VerticalStack gap="gap-2">
-              <pre style={MONO_STYLE} className="m-0 whitespace-pre-wrap break-words text-xs">{text}</pre>
+              <CodeBlock wrap copyable={false} ariaLabel="Raw report" text={text} />
               {onRetry !== undefined && command !== undefined && (
                 <VerticalStack gap="gap-2">
                   <Text size="sm" text="If Retry delivery says the daemon holds nothing to send (it restarted), run this on this machine, in a terminal. It asks the admin passphrase and is safe to run again:" />

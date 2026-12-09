@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AllowedList, type AllowedPageData } from './AllowedList.js';
-import { describedTip, hoverTip } from '../testTooltip.js';
+import { describedTip, getByVisibleText, hoverTip } from '../testTooltip.js';
 
 // The Allowed page: what every machine allows, read-only. One tab per machine, one DataTable per tab. The app-core shell is a stub on
 // globalThis; the module backend is a fake that records the URL.
@@ -126,8 +126,8 @@ describe('the table of a machine', () => {
     render(<AllowedList data={answer()} />);
     await ready();
     const recent = screen.getByText('2 h ago');
-    expect(recent.closest('td')?.getAttribute('title')).toBeTruthy();
-    expect(screen.getByText('never').closest('td')).toHaveAttribute('title', 'No accepted use in the audit log of this machine (10 lines read).');
+    expect(describedTip(recent)).toBeTruthy();
+    expect(describedTip(screen.getByText('never'))).toBe('No accepted use in the audit log of this machine (10 lines read).');
   });
 
   it('for a list signed here every last use is "not known here" with the reason: never a date', async () => {
@@ -137,7 +137,7 @@ describe('the table of a machine', () => {
     await user.click(tab(/^laptop/));
     const cells = await screen.findAllByText('not known here');
     expect(cells).toHaveLength(2);
-    expect(cells[0]?.closest('td')).toHaveAttribute('title', NOT_KNOWN);
+    expect(describedTip(cells[0] as HTMLElement)).toBe(NOT_KNOWN);
   });
 
   it('shows the lifetime, with the reason of a missing "calls left" in the tooltip AND in the details', async () => {
@@ -148,7 +148,7 @@ describe('the table of a machine', () => {
     await user.click(tab(/^laptop/));
     expect(await screen.findByText('3 calls')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: 'Show details' })[0] as HTMLElement);
-    expect(screen.getByText('calls left: not shown, the counter is kept on laptop')).toBeInTheDocument();
+    expect(getByVisibleText('calls left: not shown, the counter is kept on laptop')).toBeInTheDocument();
   });
 
   it('one compact line per tab: where the list comes from, its version and when it was signed (exact date as tooltip)', async () => {

@@ -13,6 +13,8 @@ const modalProps = { title: 'Allow?', details: [{ label: 'Machine', value: 'desk
 function expectAlignedRow(row: HTMLElement) {
   expect(row.className).toContain('grid');
   expect(row.className).toContain('items-start');
+  // The two tracks: the field takes the free space (at least 12 rem), the select is exactly 10 rem.
+  expect(row.style.gridTemplateColumns).toBe('minmax(12rem, 1fr) minmax(10rem, 10rem)');
   // Never the old `items-end` (a hint under the left field pushed the right label down) nor a flex row that wraps.
   expect(row.className).not.toContain('items-end');
   expect(row.className).not.toContain('flex');
@@ -44,7 +46,7 @@ describe('PassphraseRow', () => {
   it('showKeep=false: only the field, on the whole row', () => {
     render(<PassphraseRow passphrase={{ current: null }} hint="h9" showKeep={false} />);
     expect(screen.queryByLabelText('Keep unlocked for')).toBeNull();
-    expect(screen.getByTestId('passphrase-row').className).toContain('grid-cols-1');
+    expect(screen.getByTestId('passphrase-row').style.gridTemplateColumns).toBe('minmax(0rem, 1fr)');
   });
 
   it('the inline Allow card with a fixed lifetime uses the shared row', () => {

@@ -1,15 +1,13 @@
 import React from 'react';
 import { Badge, type BadgeVariant, HorizontalStack, Text, Tooltip } from '@wadeck-app/dsl-ui';
 import { PatternText } from './forks/PatternText.js';
-import { elapsedText, signedHeadline, type ProgressRecord, type ProgressSummary, type StepState } from '../lib/allowProgress.js';
+import { elapsedText, signedHeadline, type ProgressRecord, type ProgressSummary } from '../lib/allowProgress.js';
 import { MachineName } from './MachineName.js';
-import { StepMarker } from './StepMarker.js';
 
 // The header of the card of a request after Allow (layout C, chosen 2026-12-06 after an A/B test). The command is primary (14px mono, truncated with a
 // tooltip, never wrapping the layout); the machine and the lifetime are muted 12px; the status is ONE badge that leads line 1 and replaces the icon, then the
 // command, the duration and the buttons at the end; line 2 is the machine and the lifetime. Standard dsl-ui atoms and layout utilities only, theme tokens only.
 
-const ICON_STATE: Record<'active' | 'success' | 'danger', StepState> = { active: 'active', success: 'done', danger: 'failed' };
 const OUTCOME_VARIANT: Record<'active' | 'success' | 'danger', BadgeVariant> = { active: 'primary', success: 'success', danger: 'danger' };
 
 // A success is slim: what is only useful while it runs (the duration, the buttons) shows on hover, on keyboard focus anywhere in the card, or when Details is
@@ -27,14 +25,9 @@ export interface AllowCardHeaderParts {
   actions: React.ReactNode;
 }
 
-function Command({ command, summary, marker }: { command: string; summary: ProgressSummary; marker: boolean }) {
+function Command({ command }: { command: string }) {
   return (
     <HorizontalStack gap="gap-2" align="items-center">
-      {marker && (
-        <span className="shrink-0">
-          <StepMarker state={ICON_STATE[summary.tone]} />
-        </span>
-      )}
       <Tooltip content={command} maxWidth="md" describe={false} className="min-w-0">
         <span className="min-w-0 truncate">
           <PatternText size="sm" text={command} />
@@ -97,7 +90,7 @@ export function AllowCardHeader({ command, record, summary, now, slim, actions }
           <HorizontalStack gap="gap-2" align="items-center">
             <StatusBadge summary={summary} />
             <div className="min-w-0">
-              <Command command={command} summary={summary} marker={false} />
+              <Command command={command} />
             </div>
           </HorizontalStack>
         </div>

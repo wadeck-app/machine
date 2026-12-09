@@ -17,16 +17,33 @@ function waiting(): ProgressRecord {
 }
 
 describe('AllowProgressDetails', () => {
-  it('lists the four steps with their state in words, in a polite live region', () => {
+  it('lists the four steps with their state in words (the VerticalTimeline of dsl-ui: title, then the state, then the detail)', () => {
     render(<AllowProgressDetails record={waiting()} />);
-    const status = screen.getByTestId('allow-progress-steps');
-    expect(status).toHaveAttribute('aria-live', 'polite');
-    expect(within(status).getAllByRole('listitem').map((i) => i.textContent)).toEqual([
-      expect.stringMatching(/^doneSigned$/),
-      expect.stringMatching(/^doneStored on the relay$/),
-      expect.stringMatching(/^in progressthinkcentre installs the policy.*next inbox poll/),
-      expect.stringMatching(/^pendingThe held command is released$/),
+    const steps = screen.getByTestId('allow-progress-steps');
+    expect(within(steps).getByRole('list', { name: 'Steps of the request' })).toBeInTheDocument();
+    expect(within(steps).getAllByRole('listitem').map((i) => i.textContent)).toEqual([
+      expect.stringMatching(/^Signeddone$/),
+      expect.stringMatching(/^Stored on the relaydone$/),
+      expect.stringMatching(/^thinkcentre installs the policy.*in progress.*next inbox poll/),
+      expect.stringMatching(/^The held command is releasedpending$/),
     ]);
+    expect(within(steps).getAllByRole('listitem')[2]).toHaveAttribute('aria-current', 'step');
+  });
+
+  it('is a polite live region: nothing is announced at first, then a step that changes state is announced by its title and its new state', () => {
+    const { rerender } = render(<AllowProgressDetails record={waiting()} />);
+    const live = screen.getAllByRole('status').find((e) => e.getAttribute('data-part') === 'live-region') as HTMLElement;
+    expect(live).toHaveAttribute('aria-live', 'polite');
+    expect(live).toBeEmptyDOMElement();
+    rerender(<AllowProgressDetails record={reduceProgress(waiting(), { type: 'hold', answer: { state: 'ended', outcome: 'denied' } }, T0 + 2000)} />);
+    expect(live).toHaveTextContent('thinkcentre installs the policy: not needed. The held command was not released: failed');
+  });
+
+  it('draws a failed step as failed (danger), not as a pending one', () => {
+    render(<AllowProgressDetails record={reduceProgress(waiting(), { type: 'hold', answer: { state: 'ended', outcome: 'denied' } }, T0 + 2000)} />);
+    const failed = screen.getAllByRole('listitem').find((i) => i.getAttribute('data-status') === 'failed');
+    expect(failed).toBeDefined();
+    expect(failed).toHaveTextContent(/failed/);
   });
 
   it('carries the long explanation (with the fix) once, and the policy version with the CLI command that lists it', () => {

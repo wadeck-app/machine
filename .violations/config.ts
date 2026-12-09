@@ -17,11 +17,10 @@ export default {
     'packages/dsl-lib-machine/src/generated/**',
   ],
   rules: {
-    // The three layers of a dsl-lib (dsl-renderer 476): business components never draw, a component that draws lives in forks/ with a @fork block, no export named like a dsl-ui component.
-    // Local one-line re-exports: the installed dsl-renderer 476 exports the rules only from '@wadeck-app/dsl-renderer/violations', not the per-rule subpaths its documentation names.
-    './.violations/rules/no-styling-in-business.js': true,
-    './.violations/rules/fork-contract.js': true,
-    './.violations/rules/no-duplicate-of-dsl-ui.js': true,
+    // The three layers of a dsl-lib (dsl-renderer 476+): business components never draw, a component that draws lives in forks/ with a @fork block, no export named like a dsl-ui component.
+    '@wadeck-app/dsl-renderer/violations/no-styling-in-business': true,
+    '@wadeck-app/dsl-renderer/violations/fork-contract': true,
+    '@wadeck-app/dsl-renderer/violations/no-duplicate-of-dsl-ui': true,
     // The README is the npm page and the user-facing manual of the product (user decision): it is long on purpose.
     'shared/readme-system-length': { $severity: false },
     // Tests use accented text and symbols as DATA (UTF-8 handling, canonical JSON, OEM code page decoding).

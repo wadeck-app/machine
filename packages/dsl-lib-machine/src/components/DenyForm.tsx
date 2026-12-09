@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ButtonAction, FieldText, Notice } from '@wadeck-app/dsl-ui';
+import { ButtonAction, ButtonSubmit, FieldText, Form, FormMessages, type FormMessage } from '@wadeck-app/dsl-ui';
 import type { AllowApi } from '../lib/allowFlow.js';
 
 /** The limits of machine-core's checkDenyReason: the agent reads the reason and the audit log keeps it. */
@@ -51,14 +51,17 @@ export interface DenyFormProps {
   onDenied: (reason: string | undefined) => void;
 }
 
-/** The inline Deny form of a held request: an optional reason for the caller. A restricting action: no signature and no passphrase, but the route is sensitive, so the app-core PIN is asked first (as for Allow). */
+
+/**
+ * The inline Deny form of a held request: an optional reason for the caller. A restricting action: no signature and no passphrase, but the route is sensitive, so the app-core PIN is asked first (as for Allow).
+ * A failure (refused reason, refused PIN, answer of the daemon) is a message of the form that does NOT block (`blocks: false`): it reports the last attempt, so Confirm deny can be pressed again.
+ */
 export function DenyForm({ id, machine, api, send, who = 'the caller', onCancel, onDenied }: DenyFormProps) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async (): Promise<void> => {
     const problem = reasonProblem(reason);
     if (problem !== undefined) {
       setError(problem);
@@ -67,24 +70,35 @@ export function DenyForm({ id, machine, api, send, who = 'the caller', onCancel,
     setBusy(true);
     setError(null);
     const trimmed = reason.trim();
-    // The PIN first, like the Allow dialog (loadContext): a cancelled dialog stops here and nothing is posted.
-    api.elevate().then(() => (send !== undefined ? send(trimmed === '' ? undefined : trimmed) : api.post('/deny', { id, ...(machine !== undefined ? { machine } : {}), ...(trimmed === '' ? {} : { reason: trimmed }) }))).then(
-      () => onDenied(trimmed === '' ? undefined : trimmed),
-      (err: unknown) => {
-        setBusy(false);
-        setError(denyFailureMessage(err));
-      },
-    );
+    try {
+      // The PIN first, like the Allow dialog (loadContext): a cancelled dialog stops here and nothing is posted.
+      await api.elevate();
+      await (send !== undefined ? send(trimmed === '' ? undefined : trimmed) : api.post('/deny', { id, ...(machine !== undefined ? { machine } : {}), ...(trimmed === '' ? {} : { reason: trimmed }) }));
+    } catch (err: unknown) {
+      setBusy(false);
+      setError(denyFailureMessage(err));
+      return;
+    }
+    onDenied(trimmed === '' ? undefined : trimmed);
   };
 
+  const messages: FormMessage[] = error === null ? [] : [{ severity: 'error', text: error, blocks: false }];
   return (
-    <form className="flex flex-col gap-2" onSubmit={submit}>
-      <FieldText label={`Reason for ${who} (optional)`} description={`Shown to the agent and kept in the audit log: printable ASCII, at most ${REASON_MAX} characters, nothing secret.`} name="machine-deny-reason" autoComplete="off" maxLength={REASON_MAX} value={reason} disabled={busy} onChange={setReason} />
-      {error !== null && <Notice variant="danger" label={error} />}
-      <div className="flex gap-2">
-        <ButtonAction type="submit" label="Confirm deny" variant="danger" size="sm" disabled={busy} />
-        <ButtonAction label="Cancel" variant="secondary" size="sm" onClick={onCancel} disabled={busy} />
-      </div>
-    </form>
+    <Form
+      onSubmit={submit}
+      messages={messages}
+      fields={
+        <>
+          <FieldText label={`Reason for ${who} (optional)`} description={`Shown to the agent and kept in the audit log: printable ASCII, at most ${REASON_MAX} characters, nothing secret.`} name="machine-deny-reason" autoComplete="off" maxLength={REASON_MAX} value={reason} disabled={busy} onChange={setReason} />
+          <FormMessages />
+        </>
+      }
+      actions={
+        <>
+          <ButtonSubmit label="Confirm deny" variant="danger" size="sm" />
+          <ButtonAction label="Cancel" variant="secondary" size="sm" onClick={onCancel} disabled={busy} />
+        </>
+      }
+    />
   );
 }
