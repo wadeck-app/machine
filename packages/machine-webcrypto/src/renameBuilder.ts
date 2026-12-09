@@ -1,7 +1,8 @@
 import type { SignedDocument, SignedRegistration } from '@wadeck-app/machine-core';
 import type { Json } from './canonical.js';
-import { buildDistribution, peerDocumentSealed, type DistributionBuildFailure } from './distributionBuilder.js';
-import { buildDocument, documentId, DOCUMENT_RETENTION_SECONDS, REGISTRATION_DOMAIN, signRegistration } from './documents.js';
+import { peerDocumentSealed, type DistributionBuildFailure } from './distributionBuilder.js';
+import { REGISTRATION_DOMAIN, signRegistration } from './documents.js';
+import { distributeWith } from './operationSigner.js';
 import type { SignedNoticeRecipients } from './noticeRecipients.js';
 import { normalizeMachineName, type MachineEntry } from './reference.js';
 import { buildRenamedRegistration, buildRenamedSelfRegistration } from './renameRegistration.js';
@@ -13,8 +14,8 @@ import { verifyBody, type AdminSigner } from './signed.js';
 // against the pinned key before it installs or sends anything. Pure: no I/O, `now` is given.
 
 export interface BuildRenameInput {
-  /** The unlocked, non-extractable admin signing key. */
-  adminPrivateKey: CryptoKey;
+  /** The unlocked key of this page, or the signer extension (it signs the registration and builds the distribution inside). */
+  adminPrivateKey: AdminSigner;
   adminPublicKey: string;
   /** The machine that holds the admin key: it cannot be renamed from here and is not a recipient (it installs the registration itself). */
   adminUuid: string;
@@ -101,8 +102,8 @@ export async function buildRename(input: BuildRenameInput): Promise<BuiltRename>
   }
   const signed = await signRegistration(planned.body, input.adminPrivateKey);
 
-  const distribution = await buildDistribution({
-    adminPrivateKey: input.adminPrivateKey,
+  // With the unlocked key of the page this runs here; with the signer extension it runs inside it (one summary, one click, pair secrets never leave it unsealed).
+  const distribution = await distributeWith(input.adminPrivateKey, {
     adminPublicKey: input.adminPublicKey,
     adminUuid: input.adminUuid,
     subject: signed,
@@ -111,37 +112,10 @@ export async function buildRename(input: BuildRenameInput): Promise<BuiltRename>
     // A rename tells nothing about aliases (an alias points to a uuid and the machine already holds the list).
     aliases: null,
     now: input.now,
+    // The renamed machine also receives its OWN registration so that it takes its new name.
+    selfRegistration: true,
   });
-  const documents = [...distribution.documents];
-  const failures: RenameBuildFailure[] = [...distribution.failures];
-
-  // The renamed machine also receives its OWN registration so that it takes its new name (distribute.ts `selfRegistrationDocument`: id and dates from the registration only).
-  try {
-    const issuedAt = signed.body.validFrom;
-    const expiresAt = Math.min(issuedAt + DOCUMENT_RETENTION_SECONDS, signed.body.validTo);
-    if (expiresAt <= input.now) {
-      throw new Error(
-        `the registration of "${signed.body.name}" is older than the 30 days the relay keeps a document, or has expired: the machine can no longer be told its new name this way. Run \`machine admin approve\` for it (it renews the registration and carries the name)`,
-      );
-    }
-    documents.push(
-      await buildDocument(
-        {
-          kind: 'self-registration',
-          to: signed.body.uuid,
-          id: await documentId(`v2:self-registration:${signed.body.uuid}:${signed.body.serial}`),
-          issuedAt,
-          expiresAt,
-          payload: { registration: signed } as unknown as Json as never,
-          recipientIdentityPublicKey: signed.body.identityPublicKey,
-        },
-        input.adminPrivateKey,
-      ),
-    );
-  } catch (e) {
-    failures.push({ toUuid: signed.body.uuid, toName: signed.body.name, kind: 'self-registration', message: errorText(e) });
-  }
-  return { signed, newName, normalized: normalized.changed, documents, noticeRecipients: distribution.noticeRecipients, failures };
+  return { signed, newName, normalized: normalized.changed, documents: [...distribution.documents], noticeRecipients: distribution.noticeRecipients, failures: [...distribution.failures] };
 }
 
 export interface BuildRenameSelfInput {

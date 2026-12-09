@@ -1,13 +1,18 @@
-export { SIGNER_DOMAINS, isSignerDomain, type SignerDomain } from './domains.js';
+export { OPERATION_KINDS, SIGNER_DOMAINS, isSignerDomain, type OperationKind, type SignerDomain, type SummaryDomain } from './domains.js';
 export {
   KEEP_CHOICES,
+  MAX_DISTRIBUTE_BYTES,
+  MAX_DISTRIBUTE_PEERS,
   MAX_BODY_BYTES,
   MAX_LABEL_LENGTH,
   MESSAGE_TYPES,
   SIGNER_PROTOCOL_VERSION,
   parsePageMessage,
   refusalReply,
+  type ApproveCandidacyPageMessage,
+  type DistributePageMessage,
   type KeepChoice,
+  type MachineIdentityInput,
   type LockPageMessage,
   type MessageRefusal,
   type MessageType,
@@ -43,4 +48,6 @@ export {
 export { createKeyHolder, type HeldKey, type HolderClock, type HolderSnapshot, type KeyHolder, type KeyHolderDeps } from './keyHolder.js';
 export { WARN_BELOW_MS, KEY_TIME_CHARS, formatKeyTime, isWarning, msUntilNextChange, spokenCountdown } from './keyChipTime.js';
 export { prepareSign, type PreparedSign } from './prepare.js';
+export { executeOperation, prepareOperation, type ApproveCandidacyReply, type DistributeReply, type OperationOptions, type OperationReply, type PreparedOperation } from './operations.js';
 export { EXTENSION_ID, EXTENSION_PUBLIC_KEY, extensionIdFromPublicKey } from './extensionId.js';
+export { OperationReplyError, readApprovalReply, readDistributionReply } from './operationReplies.js';

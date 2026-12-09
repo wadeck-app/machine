@@ -8,11 +8,13 @@ import {
   createKeyHolder,
   decide,
   decideKeepChange,
+  executeOperation,
   keepChoices,
   keepMs,
   parseCustomMinutes,
   parseKeep,
   parsePageMessage,
+  prepareOperation,
   prepareSign,
   refusalReply,
   signBody,
@@ -22,10 +24,12 @@ import {
   type KeepChoice,
   type KeepOption,
   type KeepSetting,
+  type PreparedOperation,
+  type SummaryDomain,
   type PageMessage,
   type SignDecision,
   type SignReply,
-  type SignerDomain,
+
   type SignPageMessage,
   type StatusReply,
   type Summary,
@@ -80,7 +84,7 @@ export interface SignPendingView {
   origin: string;
   /** The click must carry it (review H3). */
   digest: string;
-  domain: SignerDomain;
+  domain: SummaryDomain;
   summary: Summary;
   decision: SignDecision;
   pageLabel: string | null;
@@ -140,6 +144,7 @@ interface Pending {
   countedAt: number | null;
   data:
     | { kind: 'sign'; message: SignPageMessage; digest: string; summary: Summary; decision: SignDecision; pageLabel: string | null }
+    | { kind: 'operation'; prepared: PreparedOperation }
     | { kind: 'pair'; adminKeyId: string; adminPublicKey: string }
     | { kind: 'keep-change'; to: KeepChoice };
 }
@@ -268,7 +273,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
     try {
       st = await ensureLoaded();
     } catch (e) {
-      return internal(e);
+      return e instanceof StoredStateError ? fail('damaged-state', e.message) : internal(e);
     }
     try {
       return await route(st, origin, parsed.message);
@@ -316,6 +321,18 @@ export function createSignerCore(deps: SignerCoreDeps) {
         const { digest, summary, decision, pageLabel } = prepared.prepared;
         return open(origin, { kind: 'sign', message, digest, summary, decision, pageLabel }, 'sign');
       }
+      case 'approve-candidacy':
+      case 'distribute': {
+        // E4: the pair secrets are derived in this extension from the inputs shown in the window: no message returns a derived secret.
+        if (message.adminKeyId !== st.keyId || st.publicKey === null) {
+          return fail('wrong-key', `the page asks to act with admin key ${message.adminKeyId}, this extension is paired with ${st.keyId ?? 'no key'}: the signer holds one admin key; use the page of the machine that owns it`);
+        }
+        const busy = cannotOpen(origin);
+        if (busy !== null) return busy;
+        const prepared = await prepareOperation(message, { now: Math.floor(clock.now() / 1000), adminPublicKey: st.publicKey, adminKeyId: st.keyId as string });
+        if (!prepared.ok) return refusalReply(prepared);
+        return open(origin, { kind: 'operation', prepared: prepared.prepared }, 'sign');
+      }
     }
   }
 
@@ -337,7 +354,10 @@ export function createSignerCore(deps: SignerCoreDeps) {
       pending.shownAt ??= clock.now();
       const enabledAt = pending.shownAt + ENABLE_DELAY_MS;
       const d = pending.data;
-      if (d.kind === 'sign') {
+      if (d.kind === 'operation') {
+        const needsPassphrase = d.prepared.decision.passphrase === 'every-time' || holder.current() === null;
+        pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.prepared.digest, domain: d.prepared.summary.domain, summary: d.prepared.summary, decision: d.prepared.decision, pageLabel: d.prepared.pageLabel, needsPassphrase, enabledAt };
+      } else if (d.kind === 'sign') {
         const needsPassphrase = d.decision.passphrase === 'every-time' || holder.current() === null;
         pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.digest, domain: d.summary.domain, summary: d.summary, decision: d.decision, pageLabel: d.pageLabel, needsPassphrase, enabledAt };
       } else if (d.kind === 'pair') {
@@ -505,7 +525,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
     if (p.approving) return fail('busy', 'this request is being signed: wait for the result');
     const d = p.data;
     if (d.kind === 'pair') return fail('bad-request', 'a pairing is completed with the key file, the passphrase and the key id: use the pairing form');
-    const expected = d.kind === 'sign' ? d.digest : `keep:${(state ?? EMPTY_STATE).keep}>${d.to}`;
+    const expected = d.kind === 'sign' ? d.digest : d.kind === 'operation' ? d.prepared.digest : `keep:${(state ?? EMPTY_STATE).keep}>${d.to}`;
     if (args.digest !== expected) return fail('digest-mismatch', 'the click does not match the request on screen (it changed): read it again and click again');
     const soon = tooSoon(p);
     if (soon !== null) return soon;
@@ -518,13 +538,14 @@ export function createSignerCore(deps: SignerCoreDeps) {
         p.resolve({ v: 1, ok: true });
         return { ok: true };
       }
-      if (d.decision.requireFullView) return fail('show-full-list', 'part of what is granted is not shown: choose "Show the full list" before signing');
-      const needsPassphrase = d.decision.passphrase === 'every-time' || holder.current() === null;
+      const decision = d.kind === 'sign' ? d.decision : d.prepared.decision;
+      if (decision.requireFullView) return fail('show-full-list', 'part of what is granted is not shown: choose "Show the full list" before signing');
+      const needsPassphrase = decision.passphrase === 'every-time' || holder.current() === null;
       let key: UnlockedAdminKey | null = null;
       let fresh = false;
       if (needsPassphrase) {
         if (args.passphrase === undefined || args.passphrase === '') {
-          return fail('passphrase-needed', d.decision.passphrase === 'every-time' ? 'this signature widens rights: type the passphrase for it' : 'the key is locked: type the passphrase');
+          return fail('passphrase-needed', decision.passphrase === 'every-time' ? 'this signature widens rights: type the passphrase for it' : 'the key is locked: type the passphrase');
         }
         if (st.keyFile === null) return fail('not-paired', 'the extension is not paired');
         const since = holder.epoch();
@@ -540,10 +561,17 @@ export function createSignerCore(deps: SignerCoreDeps) {
         key = holder.current();
         if (key === null) return fail('passphrase-needed', 'the key locked itself just now: type the passphrase');
       }
-      let signed: Awaited<ReturnType<typeof signBody<Record<string, never>>>>;
+      let reply: unknown;
       try {
-        signed = await signBody(d.message.domain, d.message.body as Record<string, never>, key.privateKey);
-        if (st.publicKey === null || !(await verifyBody(d.message.domain, signed, st.publicKey))) throw new Error('the signature did not verify with the pinned admin key');
+        if (st.publicKey === null || st.keyId === null) throw new Error('the extension is not paired');
+        if (d.kind === 'operation') {
+          // E4: the documents and the pair secrets are built here, from the inputs the human read; only sealed material leaves.
+          reply = await executeOperation(d.prepared, key, { adminPublicKey: st.publicKey, adminKeyId: st.keyId });
+        } else {
+          const signed = await signBody(d.message.domain, d.message.body as Record<string, never>, key.privateKey);
+          if (!(await verifyBody(d.message.domain, signed, st.publicKey))) throw new Error('the signature did not verify with the pinned admin key');
+          reply = { ok: true, signed: { body: signed.body as Record<string, never>, signature: signed.signature } } satisfies SignReply;
+        }
       } catch (e) {
         if (fresh) key.lock();
         return fail('internal', `signing failed: ${(e as Error).message}. Nothing was signed`);
@@ -551,7 +579,6 @@ export function createSignerCore(deps: SignerCoreDeps) {
       // The signature is made: now the key follows the timing (a fresh key is held for the chosen window, or dropped for "Ask every time").
       if (fresh) holder.hold(key);
       else holder.touch();
-      const reply: SignReply = { ok: true, signed: { body: signed.body as Record<string, never>, signature: signed.signature } };
       refundOpen(p.origin, p.countedAt);
       p.resolve(reply);
       return { ok: true };
@@ -607,7 +634,46 @@ export function createSignerCore(deps: SignerCoreDeps) {
     }
   }
 
-  return { handleExternal, view, unlock, lockNow, extend, setKeep, addCustomMinutes, removeCustomMinutes, setSignOnly, approve, approvePair, refuse, showFull };
+  /**
+   * Reset (spec question 16, decided in section 17.4). `unpair`: forgets the pairing, the copy of the key file, the paired pages and "sign only with this extension"; it keeps the
+   * durations and the chosen window (preferences, not secrets). `erase`: replaces EVERYTHING stored by the empty state, also when the data is damaged and cannot be read. Both need
+   * the confirmation of the popup and no passphrase: they only REMOVE the power to sign (the key file on this machine is untouched, pairing again restores it), and a damaged or
+   * lost passphrase must never leave the extension stuck.
+   */
+  async function reset(scope: 'unpair' | 'erase', confirmed: boolean): Promise<CallResult> {
+    if (scope !== 'unpair' && scope !== 'erase') return fail('bad-request', 'reset: the scope must be "unpair" (forget the pairing, keep the durations) or "erase" (forget everything)');
+    if (!confirmed) return fail('confirm-needed', 'confirm the reset in the extension window: nothing was erased');
+    try {
+      let next: StoredState;
+      let message: string;
+      if (scope === 'unpair') {
+        let st: StoredState;
+        try {
+          st = await ensureLoaded();
+        } catch (e) {
+          if (e instanceof StoredStateError) return fail('damaged-state', `${e.message}`);
+          throw e;
+        }
+        if (!st.paired) return fail('not-paired', 'this extension is not paired: there is nothing to unpair');
+        next = { ...structuredClone(EMPTY_STATE), keep: st.keep, customMinutes: [...st.customMinutes] };
+        message = 'Unpaired: the copy of the key file, the paired pages and "sign only with this extension" were erased; your durations were kept. The key file on this machine is untouched. Pair again from the machine page to sign.';
+      } else {
+        next = structuredClone(EMPTY_STATE);
+        message = 'Erased: everything this extension stored (the pairing, the copy of the key file, your durations) is gone. Pair it again from the machine page.';
+      }
+      if (pending !== null && pending.approving) return fail('busy', 'a request is being signed: wait for its result, then reset');
+      // What is on screen is answered before the data goes: a page never waits on a request that can no longer be signed.
+      pending?.resolve(fail('declined', 'the extension was reset while this request was on screen: nothing was signed'));
+      holder.lock();
+      await persist(next);
+      holder.setKeep(next.keep);
+      return { ok: true, message };
+    } catch (e) {
+      return internal(e);
+    }
+  }
+
+  return { handleExternal, view, unlock, lockNow, extend, setKeep, addCustomMinutes, removeCustomMinutes, setSignOnly, approve, approvePair, refuse, showFull, reset };
 }
 
 export type SignerCore = ReturnType<typeof createSignerCore>;

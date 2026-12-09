@@ -1,6 +1,9 @@
+import type { SignedRegistration } from '@wadeck-app/machine-core';
+import { assertAliasesBody, type SignedAliases } from '../aliases.js';
 import { decodeBase64urlStrict } from '../base64url.js';
 import { canonicalize, type Json } from '../canonical.js';
-import { MAX_DOCUMENT_BYTES } from '../documents.js';
+import { MAX_DOCUMENT_BYTES, assertRegistrationBody } from '../documents.js';
+import { assertNoticeRecipientsBody, type SignedNoticeRecipients } from '../noticeRecipients.js';
 import { BodyProblem, assertBodyForDomain } from './bodies.js';
 import { SIGNER_DOMAINS, isSignerDomain, type SignerDomain } from './domains.js';
 import { KEEP_PRESETS, type KeepChoice } from './keepTiming.js';
@@ -19,8 +22,48 @@ const MAX_DEPTH = 16;
 export const KEEP_CHOICES: readonly KeepChoice[] = KEEP_PRESETS.map(p => p.value);
 export type { KeepChoice };
 
-export const MESSAGE_TYPES = ['status', 'pair', 'sign', 'lock', 'setKeepUnlocked'] as const;
+/** At most this many OTHER machines in one `distribute` message (every one is on the summary, none hidden): beyond it the command line does the job. */
+export const MAX_DISTRIBUTE_PEERS = 40;
+/** The canonical size of the data of one `distribute` message (registrations, lists), without the label. */
+export const MAX_DISTRIBUTE_BYTES = 2 * MAX_BODY_BYTES;
+
+// `approve-candidacy` and `distribute` (E4, spec section 17.2 and 17.4): the two operations that derive pair secrets from the admin key. They are added to protocol
+// version 1: the protocol has never been released (no extension of another build exists), and an older extension answers `unknown-type` with the list of types it knows.
+export const MESSAGE_TYPES = ['status', 'pair', 'sign', 'lock', 'setKeepUnlocked', 'approve-candidacy', 'distribute'] as const;
 export type MessageType = (typeof MESSAGE_TYPES)[number];
+
+/** A machine as the approval names it: the page cannot add a field. */
+export interface MachineIdentityInput {
+  uuid: string;
+  name: string;
+  identityPublicKey: string;
+}
+export interface ApproveCandidacyPageMessage {
+  v: 1;
+  type: 'approve-candidacy';
+  adminKeyId: string;
+  /** The candidacy as the relay listed it; `random` is 16 bytes, unpadded base64url. */
+  candidate: MachineIdentityInput & { random: string };
+  /** The machine that holds the admin key; null when it has no identity. */
+  adminMachine: MachineIdentityInput | null;
+  /** Text of the page, shown apart as "from the page, untrusted". Never part of the summary. */
+  label?: string;
+}
+export interface DistributePageMessage {
+  v: 1;
+  type: 'distribute';
+  adminKeyId: string;
+  adminUuid: string;
+  /** The registration of the machine being told about (signed by the admin key: the extension checks it). */
+  subject: SignedRegistration;
+  /** The registrations of the OTHER trusted peers (each signed by the admin key: the extension checks them). */
+  others: SignedRegistration[];
+  noticeRecipients: SignedNoticeRecipients | null;
+  aliases: SignedAliases | null;
+  /** Also give the subject its own registration (a rename). */
+  selfRegistration: boolean;
+  label?: string;
+}
 
 export interface StatusPageMessage {
   v: 1;
@@ -51,7 +94,7 @@ export interface SignPageMessage {
   /** Text of the page, shown apart as "from the page, untrusted" (M3). Never part of the summary. */
   label?: string;
 }
-export type PageMessage = StatusPageMessage | LockPageMessage | SetKeepUnlockedPageMessage | PairPageMessage | SignPageMessage;
+export type PageMessage = StatusPageMessage | LockPageMessage | SetKeepUnlockedPageMessage | PairPageMessage | SignPageMessage | ApproveCandidacyPageMessage | DistributePageMessage;
 
 export type RefusalCode =
   | 'bad-message'
@@ -63,7 +106,8 @@ export type RefusalCode =
   | 'too-large'
   | 'unknown-domain'
   | 'bad-body'
-  | 'key-mismatch';
+  | 'key-mismatch'
+  | 'bad-signature';
 
 export interface MessageRefusal {
   ok: false;
@@ -116,8 +160,10 @@ const FIELDS: Record<MessageType, readonly string[]> = {
   setKeepUnlocked: ['v', 'type', 'keep'],
   pair: ['v', 'type', 'adminKeyId', 'adminPublicKey'],
   sign: ['v', 'type', 'domain', 'body', 'adminKeyId', 'label'],
+  'approve-candidacy': ['v', 'type', 'adminKeyId', 'candidate', 'adminMachine', 'label'],
+  distribute: ['v', 'type', 'adminKeyId', 'adminUuid', 'subject', 'others', 'noticeRecipients', 'aliases', 'selfRegistration', 'label'],
 };
-const OPTIONAL: Record<MessageType, readonly string[]> = { status: [], lock: [], setKeepUnlocked: [], pair: [], sign: ['label'] };
+const OPTIONAL: Record<MessageType, readonly string[]> = { status: [], lock: [], setKeepUnlocked: [], pair: [], sign: ['label'], 'approve-candidacy': ['label'], distribute: ['label'] };
 
 function checkFields(raw: Record<string, unknown>, type: MessageType): MessageRefusal | undefined {
   for (const key of Object.keys(raw)) {
@@ -180,6 +226,164 @@ function walkBody(value: unknown, path: string, depth: number, state: Walk): Mes
   return undefined;
 }
 
+function checkLabel(raw: Record<string, unknown>): MessageRefusal | undefined {
+  if (!('label' in raw)) return undefined;
+  const label = raw.label;
+  if (typeof label !== 'string') return refuse('wrong-type', 'label', 'label must be text (1 to 80 printable ASCII characters), or omitted');
+  if (label.length === 0) return refuse('wrong-type', 'label', `label is empty: write 1 to ${MAX_LABEL_LENGTH} printable ASCII characters, or omit it`);
+  if (label.length > MAX_LABEL_LENGTH) return refuse('too-large', 'label', `label is ${label.length} characters, the limit is ${MAX_LABEL_LENGTH}: shorten it`);
+  if (!PRINTABLE_ASCII.test(label)) return refuse('wrong-type', 'label', 'label must use printable ASCII only (no control or non-ASCII characters): rewrite it');
+  return undefined;
+}
+
+// ---- E4: approve-candidacy and distribute
+
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function checkUuid(path: string, value: unknown): MessageRefusal | undefined {
+  if (typeof value !== 'string' || !UUID_V4.test(value)) return refuse('wrong-type', path, `${path} must be a lowercase version 4 UUID (machine status prints it)`);
+  return undefined;
+}
+
+/** An object with exactly these fields (a name the page invents is refused, never ignored). */
+function checkShape(path: string, value: unknown, fields: readonly string[]): MessageRefusal | undefined {
+  if (!isPlainObject(value)) return refuse('wrong-type', path, `${path} must be an object with ${fields.join(', ')}`);
+  for (const key of Object.keys(value)) {
+    if (!fields.includes(key)) return refuse('unknown-field', `${path}.${key}`, `unknown field ${path}.${key} (${excerpt(key)}): remove it (${path} holds ${fields.join(', ')})`);
+  }
+  for (const key of fields) {
+    if (!(key in value)) return refuse('missing-field', `${path}.${key}`, `${path}.${key} is missing: add it`);
+  }
+  return undefined;
+}
+
+function checkPublicKey(path: string, value: unknown): MessageRefusal | undefined {
+  try {
+    if (typeof value !== 'string') throw new Error('not text');
+    decodeBase64urlStrict(value, 32, 'public key');
+    return undefined;
+  } catch {
+    return refuse('wrong-type', path, `${path} must be the 32-byte public key as unpadded base64url text (43 characters)`);
+  }
+}
+
+function checkMachine(path: string, value: unknown, withRandom: boolean): MessageRefusal | undefined {
+  const shape = checkShape(path, value, withRandom ? ['uuid', 'name', 'identityPublicKey', 'random'] : ['uuid', 'name', 'identityPublicKey']);
+  if (shape !== undefined) return shape;
+  const m = value as Record<string, unknown>;
+  const badUuid = checkUuid(`${path}.uuid`, m.uuid);
+  if (badUuid !== undefined) return badUuid;
+  const badKey = checkPublicKey(`${path}.identityPublicKey`, m.identityPublicKey);
+  if (badKey !== undefined) return badKey;
+  if (withRandom) {
+    try {
+      decodeBase64urlStrict(m.random as string, 16, 'candidacy random');
+    } catch {
+      return refuse('wrong-type', `${path}.random`, `${path}.random must be the candidacy random: 16 bytes as unpadded base64url text (22 characters)`);
+    }
+  }
+  // The name rule is the registration's: everything else of the synthetic body is valid here, so only the name can be refused.
+  try {
+    assertRegistrationBody({ v: 1, uuid: m.uuid, name: m.name, identityPublicKey: m.identityPublicKey, serial: 1, validFrom: 1, validTo: 2, adminKeyId: '0'.repeat(32) });
+  } catch (e) {
+    return refuse('bad-body', `${path}.name`, `${path}.name: ${(e as Error).message}`);
+  }
+  return undefined;
+}
+
+function parseApproveCandidacy(raw: Record<string, unknown>): ParsedMessage {
+  const badKey = checkKeyId('adminKeyId', raw.adminKeyId);
+  if (badKey !== undefined) return badKey;
+  const badLabel = checkLabel(raw);
+  if (badLabel !== undefined) return badLabel;
+  const badCandidate = checkMachine('candidate', raw.candidate, true);
+  if (badCandidate !== undefined) return badCandidate;
+  if (raw.adminMachine !== null) {
+    const badAdmin = checkMachine('adminMachine', raw.adminMachine, false);
+    if (badAdmin !== undefined) return badAdmin;
+  }
+  const c = raw.candidate as Record<string, string>;
+  const a = raw.adminMachine as Record<string, string> | null;
+  const message: ApproveCandidacyPageMessage = {
+    v: 1,
+    type: 'approve-candidacy',
+    adminKeyId: raw.adminKeyId as string,
+    candidate: { uuid: c.uuid as string, name: c.name as string, identityPublicKey: c.identityPublicKey as string, random: c.random as string },
+    adminMachine: a === null ? null : { uuid: a.uuid as string, name: a.name as string, identityPublicKey: a.identityPublicKey as string },
+  };
+  if ('label' in raw) message.label = raw.label as string;
+  return { ok: true, message };
+}
+
+/** `{ body, signature }` with the body checked by its own validator (the signature itself is verified by the extension against the pinned key). */
+function checkSigned(path: string, value: unknown, assertBody: (body: unknown) => void, what: string): MessageRefusal | undefined {
+  const shape = checkShape(path, value, ['body', 'signature']);
+  if (shape !== undefined) return shape;
+  const s = value as { body: unknown; signature: unknown };
+  try {
+    if (typeof s.signature !== 'string') throw new Error('not text');
+    decodeBase64urlStrict(s.signature, 64, 'signature');
+  } catch {
+    return refuse('wrong-type', `${path}.signature`, `${path}.signature must be the 64-byte signature as unpadded base64url text (86 characters)`);
+  }
+  try {
+    assertBody(s.body);
+  } catch (e) {
+    return refuse('bad-body', `${path}.body`, `${path}.body: ${what} refused: ${(e as Error).message}`);
+  }
+  return undefined;
+}
+
+function parseDistribute(raw: Record<string, unknown>): ParsedMessage {
+  const badKey = checkKeyId('adminKeyId', raw.adminKeyId);
+  if (badKey !== undefined) return badKey;
+  const badLabel = checkLabel(raw);
+  if (badLabel !== undefined) return badLabel;
+  const badAdmin = checkUuid('adminUuid', raw.adminUuid);
+  if (badAdmin !== undefined) return badAdmin;
+  if (typeof raw.selfRegistration !== 'boolean') return refuse('wrong-type', 'selfRegistration', 'selfRegistration must be true or false');
+  if (!Array.isArray(raw.others)) return refuse('wrong-type', 'others', 'others must be a list of the signed registrations of the other trusted machines');
+  if (raw.others.length > MAX_DISTRIBUTE_PEERS) {
+    return refuse('too-large', 'others', `${raw.others.length} other machines is more than the ${MAX_DISTRIBUTE_PEERS} the extension window can show: run \`machine admin distribute <machine>\` in a terminal`);
+  }
+  // Plain JSON, bounded in depth and size, before anything is looked at: the same walk as the body of a `sign` message.
+  for (const field of ['subject', 'others', 'noticeRecipients', 'aliases']) {
+    const problem = walkBody(raw[field], field, 0, { bytes: 0 });
+    if (problem !== undefined) return problem;
+  }
+  const size = new TextEncoder().encode(canonicalize({ subject: raw.subject, others: raw.others, noticeRecipients: raw.noticeRecipients, aliases: raw.aliases } as Json)).length;
+  if (size > MAX_DISTRIBUTE_BYTES) return refuse('too-large', 'message', `the registrations and lists are ${size} bytes once canonical, above the limit of ${MAX_DISTRIBUTE_BYTES}: run \`machine admin distribute <machine>\` in a terminal`);
+  const badSubject = checkSigned('subject', raw.subject, assertRegistrationBody, 'the registration');
+  if (badSubject !== undefined) return badSubject;
+  for (let i = 0; i < raw.others.length; i++) {
+    const bad = checkSigned(`others[${i}]`, raw.others[i], assertRegistrationBody, 'the registration');
+    if (bad !== undefined) return bad;
+  }
+  if (raw.noticeRecipients !== null) {
+    const bad = checkSigned('noticeRecipients', raw.noticeRecipients, assertNoticeRecipientsBody, 'the list of notice recipients');
+    if (bad !== undefined) return bad;
+  }
+  if (raw.aliases !== null) {
+    const bad = checkSigned('aliases', raw.aliases, assertAliasesBody, 'the list of aliases');
+    if (bad !== undefined) return bad;
+  }
+  const message: DistributePageMessage = {
+    v: 1,
+    type: 'distribute',
+    adminKeyId: raw.adminKeyId as string,
+    adminUuid: raw.adminUuid as string,
+    subject: raw.subject as SignedRegistration,
+    others: raw.others as SignedRegistration[],
+    noticeRecipients: raw.noticeRecipients as SignedNoticeRecipients | null,
+    aliases: raw.aliases as SignedAliases | null,
+    selfRegistration: raw.selfRegistration,
+  };
+  if ('label' in raw) message.label = raw.label as string;
+  return { ok: true, message };
+}
+
 function parseSign(raw: Record<string, unknown>): ParsedMessage {
   const domain = raw.domain;
   if (typeof domain !== 'string') return refuse('wrong-type', 'domain', `domain must be text: one of ${SIGNER_DOMAINS.join(', ')}`);
@@ -188,13 +392,8 @@ function parseSign(raw: Record<string, unknown>): ParsedMessage {
   }
   const badKey = checkKeyId('adminKeyId', raw.adminKeyId);
   if (badKey !== undefined) return badKey;
-  if ('label' in raw) {
-    const label = raw.label;
-    if (typeof label !== 'string') return refuse('wrong-type', 'label', 'label must be text (1 to 80 printable ASCII characters), or omitted');
-    if (label.length === 0) return refuse('wrong-type', 'label', `label is empty: write 1 to ${MAX_LABEL_LENGTH} printable ASCII characters, or omit it`);
-    if (label.length > MAX_LABEL_LENGTH) return refuse('too-large', 'label', `label is ${label.length} characters, the limit is ${MAX_LABEL_LENGTH}: shorten it`);
-    if (!PRINTABLE_ASCII.test(label)) return refuse('wrong-type', 'label', 'label must use printable ASCII only (no control or non-ASCII characters): rewrite it');
-  }
+  const badLabel = checkLabel(raw);
+  if (badLabel !== undefined) return badLabel;
   const body = raw.body;
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return refuse('wrong-type', 'body', 'body must be a plain JSON object (the unsigned document of the domain)');
   const problem = walkBody(body, 'body', 0, { bytes: 0 });
@@ -260,5 +459,9 @@ export function parsePageMessage(raw: unknown): ParsedMessage {
     }
     case 'sign':
       return parseSign(m);
+    case 'approve-candidacy':
+      return parseApproveCandidacy(m);
+    case 'distribute':
+      return parseDistribute(m);
   }
 }

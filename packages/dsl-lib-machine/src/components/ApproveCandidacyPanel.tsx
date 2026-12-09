@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ButtonAction, Card, FieldSecret, HorizontalStack, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
-import { EXTENSION_E4_MESSAGE, readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
+import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
+import { ExtensionSignRow } from './ExtensionSignRow.js';
 import { useSignerRoute } from './useSignerRoute.js';
 import type { ApprovalProgress } from '../lib/approvalTimeline.js';
 import { checkApprovable, loadApproveContext, recordApprovalCode, signAndApprove, validitySentence, type Approvable, type ApproveContext, type ApproveResult, type ApproveRow } from '../lib/approveFlow.js';
@@ -67,8 +69,13 @@ const Frame = React.forwardRef<HTMLElement, { row: ApproveRow; title: string; fo
 
 export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning }: ApproveCandidacyPanelProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
-  // `signOnlyWithExtension` ON: the passphrase is never typed in this page, and approving (registration + pair secret) is not something the extension signs yet (E4): no field, a blocking notice.
-  const blockedByExtension = useSignerRoute().enabled;
+  // `signOnlyWithExtension` ON: the passphrase is never typed in this page; the approval and the distribution are built inside the extension (E4), behind its window: no field, the state of the extension instead.
+  const route = useSignerRoute();
+  const viaExtension = route.enabled;
+  const extensionReady = viaExtension && route.detection?.state === 'present' && route.detection.status?.paired !== false;
+  useEffect(() => {
+    if (viaExtension && route.detection === null && !route.checking) void signerRoute.check();
+  }, [viaExtension, route.detection, route.checking]);
   const [error, setError] = useState<string | null>(null);
   // An empty field: said by the form itself, before anything is read or signed.
   const [localError, setLocalError] = useState<string | null>(null);
@@ -115,10 +122,10 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
   const shown = localError ?? error;
   // The passphrase is asked here: the focus goes to the field when the form is usable (the person pressed Approve in a row, maybe far above) and again after an error.
   useEffect(() => {
-    if (phase.kind === 'ready') {
+    if (phase.kind === 'ready' && !viaExtension) {
       passphrase.current?.focus();
     }
-  }, [phase.kind, shown]);
+  }, [phase.kind, shown, viaExtension]);
 
   // The form leaves the page when the result (or a refusal) replaces it: the focus goes to the region itself (its name is read, Enter presses nothing), never to the page body.
   useEffect(() => {
@@ -127,7 +134,7 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
     }
   }, [phase.kind]);
 
-  const confirm = (take: () => string) => {
+  const confirm = (take: () => string | null) => {
     if (phase.kind !== 'ready') {
       return;
     }
@@ -188,8 +195,16 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (viaExtension) {
+      // No passphrase on this page: the extension asks for it in its own window, after showing what is approved.
+      if (extensionReady && phase.kind === 'ready') {
+        setLocalError(null);
+        confirm(() => null);
+      }
+      return;
+    }
     const field = passphrase.current;
-    if (blockedByExtension || phase.kind !== 'ready' || field === null) {
+    if (phase.kind !== 'ready' || field === null) {
       return;
     }
     if (field.read() === '') {
@@ -286,7 +301,7 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
       footer={
         <HorizontalStack gap="gap-2" justify="justify-end">
           <ButtonAction label="Cancel" variant="secondary" onClick={onClose} disabled={busy} />
-          <ButtonAction type="submit" form={FORM_ID} label="Sign and approve" variant="primary" disabled={busy || blockedByExtension} />
+          <ButtonAction type="submit" form={FORM_ID} label={viaExtension ? 'Approve with extension' : 'Sign and approve'} variant="primary" disabled={busy || (viaExtension && !extensionReady)} />
         </HorizontalStack>
       }
     >
@@ -304,18 +319,23 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
             {checked.warnings.map((w) => (
               <Notice key={w} variant="warning" label={w} />
             ))}
-            {blockedByExtension && <Notice variant="warning" label={EXTENSION_E4_MESSAGE} />}
-            {!blockedByExtension && <form id={FORM_ID} onSubmit={submit}>
+            <form id={FORM_ID} onSubmit={submit}>
               <VerticalStack gap="gap-3">
-                {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
-                {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
-                <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
-                {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read by take() and cleared at once. */}
-                <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" disabled={busy} />
+                {viaExtension ? (
+                  <ExtensionSignRow supported identity={{ adminKeyId: phase.context.adminKeyId, adminPublicKey: phase.context.adminPublicKey }} />
+                ) : (
+                  <>
+                    {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
+                    {/* violations-suppress: react/no-raw-input a fixed, read-only username for the browser's password manager, not a user input */}
+                    <input type="text" name="machine-admin-username" autoComplete="username" value="machine-admin" readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
+                    {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read by take() and cleared at once. */}
+                    <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" disabled={busy} />
+                  </>
+                )}
                 {shown !== null && <Notice variant="danger" label={shownMessage(shown)} />}
                 {shown !== null && localError === null && <AuditNoteLine note={auditNote} />}
               </VerticalStack>
-            </form>}
+            </form>
           </VerticalStack>
         </div>
       </VerticalStack>

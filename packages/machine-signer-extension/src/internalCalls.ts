@@ -23,6 +23,7 @@ export type InternalCall =
   | { op: 'approvePair'; id: string; keyFile?: string; passphrase: string; typedKeyId: string; enableSignOnly: boolean }
   | { op: 'refuse'; id: string }
   | { op: 'showFull'; id: string }
+  | { op: 'reset'; scope: string; confirmed: boolean }
   | { op: 'external'; sender: SenderLike; message: unknown };
 
 type Kind = 'string' | 'number' | 'boolean';
@@ -39,6 +40,7 @@ const SPEC: Record<InternalCall['op'], { required: Record<string, Kind>; optiona
   approvePair: { required: { id: 'string', passphrase: 'string', typedKeyId: 'string', enableSignOnly: 'boolean' }, optional: { keyFile: 'string' } },
   refuse: { required: { id: 'string' }, optional: {} },
   showFull: { required: { id: 'string' }, optional: {} },
+  reset: { required: { scope: 'string', confirmed: 'boolean' }, optional: {} },
   external: { required: {}, optional: {} },
 };
 
@@ -98,6 +100,8 @@ export async function dispatchInternal(core: SignerCore, call: InternalCall): Pr
       return core.approvePair({ id: call.id, passphrase: call.passphrase, typedKeyId: call.typedKeyId, enableSignOnly: call.enableSignOnly, ...(call.keyFile !== undefined ? { keyFile: call.keyFile } : {}) });
     case 'refuse':
       return core.refuse(call.id);
+    case 'reset':
+      return core.reset(call.scope as 'unpair' | 'erase', call.confirmed);
     case 'showFull':
       return core.showFull(call.id);
     case 'external':

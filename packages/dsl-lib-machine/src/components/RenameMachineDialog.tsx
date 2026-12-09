@@ -190,8 +190,8 @@ export function RenameMachineDialog({ row, api, onClose, onRenamed }: RenameMach
       errorNote={error === null ? null : auditNote}
       hint={hint ?? null}
       askEveryTime
-      // Only the admin machine's own rename is signable by the extension; renaming another machine derives pair secrets (E4, not built): blocking notice.
-      extensionSigning={context?.self !== null && context !== undefined}
+      // The extension signs both renames: the admin machine's own, and another machine's (its registration, then the distribution built inside the extension: E4).
+      extensionSigning
       {...(context !== undefined ? { extensionIdentity: { adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey } } : {})}
       autoFocusCancel={false}
       checkBeforeSigning={nameProblem}

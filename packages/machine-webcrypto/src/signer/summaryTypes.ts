@@ -1,4 +1,4 @@
-import type { SignerDomain } from './domains.js';
+import type { SummaryDomain } from './domains.js';
 
 // What the extension window shows for one signature, as data. Built ONLY from the canonical body (never from text the page supplied): see summary.ts.
 
@@ -27,7 +27,7 @@ export interface SummaryLine {
 }
 
 export interface Summary {
-  domain: SignerDomain;
+  domain: SummaryDomain;
   lines: SummaryLine[];
   /** The whole summary as text (every line, indented, the widening ones prefixed `[WIDENS] `): what the golden tests pin. */
   text: string;
@@ -80,7 +80,7 @@ export class SummaryBuilder {
     this.lines.push(segments === undefined ? { kind, indent, text, widens } : { kind, indent, text, widens, segments });
   }
 
-  build(domain: SignerDomain, widens: boolean): Summary {
+  build(domain: SummaryDomain, widens: boolean): Summary {
     const text = this.lines.map(l => `${'  '.repeat(l.indent)}${l.widens ? WIDENS_MARKER : ''}${l.text}`).join('\n');
     return {
       domain,

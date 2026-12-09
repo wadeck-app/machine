@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NOW, aliasesBody, documentBody, noticeRecipientsBody, policyBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
-import { SIGNER_DOMAINS, type SignerDomain } from './domains.js';
+import { OPERATION_KINDS, SIGNER_DOMAINS, type SignerDomain } from './domains.js';
 import { DOMAIN_RULES, decide, decideKeepChange } from './decide.js';
 import { summarize } from './summary.js';
 
@@ -15,8 +15,13 @@ const sample: Record<SignerDomain, Record<string, unknown>> = {
 };
 
 describe('decide: the rule data', () => {
-  it('has a rule for every domain and only for them', () => {
-    expect(Object.keys(DOMAIN_RULES).sort()).toEqual([...SIGNER_DOMAINS].sort());
+  it('has a rule for every domain and every E4 operation, and only for them', () => {
+    expect(Object.keys(DOMAIN_RULES).sort()).toEqual([...SIGNER_DOMAINS, ...OPERATION_KINDS].sort());
+  });
+
+  it('both E4 operations widen whatever their content: the passphrase is asked every time', () => {
+    for (const kind of OPERATION_KINDS) expect(decide({ domain: kind, widens: true, omittedWidening: 0, blind: false }).passphrase).toBe('every-time');
+    for (const kind of OPERATION_KINDS) expect(decide({ domain: kind, widens: false, omittedWidening: 0, blind: false }).passphrase).toBe('every-time');
   });
 
   it('every signature needs a click in the extension window, whatever the domain (spec 4.4, user requirement)', () => {

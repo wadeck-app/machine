@@ -4,7 +4,7 @@ import { decodeBase64urlStrict } from './base64url.js';
 import type { Json } from './canonical.js';
 import { buildDocument, documentId, DOCUMENT_RETENTION_SECONDS, pairSecretDocumentContext, REGISTRATION_DOMAIN } from './documents.js';
 import { keyId } from './keys.js';
-import { nextNoticeRecipientsBody, sealedNoticeRecipientsDocument, signNoticeRecipients, type SignedNoticeRecipients } from './noticeRecipients.js';
+import { NOTICE_RECIPIENTS_DOMAIN, nextNoticeRecipientsBody, sealedNoticeRecipientsDocument, signNoticeRecipients, type SignedNoticeRecipients } from './noticeRecipients.js';
 import { derivePairSecretFromSignature } from './pairSecret.js';
 import { sealTo } from './seal.js';
 import { verifyBody, type AdminSigner } from './signed.js';
@@ -31,14 +31,16 @@ export interface BuildDistributionInput {
    * new machine only (the others already hold it): the page never creates or alters an alias. Required so that no caller forgets it; a rename passes null.
    */
   aliases: SignedAliases | null;
-  /** Epoch seconds. */
+  /** Epoch seconds. When the SIGNER EXTENSION builds the documents it uses its own clock and ignores this value (the page does not choose the time). */
   now: number;
+  /** Also build the `self-registration` document that gives the subject its own registration (a rename: the machine takes its new name). Default false. */
+  selfRegistration?: boolean;
 }
 
 export interface DistributionBuildFailure {
   toUuid: string;
   toName: string;
-  kind: 'peer' | 'notice-recipients' | 'aliases';
+  kind: 'peer' | 'notice-recipients' | 'aliases' | 'self-registration';
   message: string;
 }
 
@@ -87,6 +89,17 @@ export async function buildDistribution(input: BuildDistributionInput): Promise<
   const { subject, others } = input;
   if (subject.body.uuid === input.adminUuid) {
     throw new Error('the new machine is the admin machine itself: it has no other machine to be told about. Nothing was signed');
+  }
+  // The subject's identity key seals its documents: the daemon and the page that call this are not trusted, so only a registration the admin key signed is used.
+  if (!(await verifyBody(REGISTRATION_DOMAIN, subject as unknown as { body: Json; signature: string }, input.adminPublicKey))) {
+    throw new Error(
+      `the registration of the new machine "${subject.body.name}" (${subject.body.uuid}) is not signed by the admin key that was unlocked: the page was given altered data, or the key file is not the one pinned on this machine. Nothing was signed; reload the page and check \`machine admin show\``,
+    );
+  }
+  if (input.noticeRecipients !== null && !(await verifyBody(NOTICE_RECIPIENTS_DOMAIN, input.noticeRecipients as unknown as { body: Json; signature: string }, input.adminPublicKey))) {
+    throw new Error(
+      'the stored list of notice recipients is not signed by the admin key that was unlocked: the page was given altered data, or the key file is not the one pinned on this machine. Nothing was signed; reload the page and check `machine admin show`',
+    );
   }
   for (const other of others) {
     if (other.body.uuid === subject.body.uuid) throw new Error(`the peers to inform include the new machine "${other.body.name}" itself: reload the page and approve again. Nothing was signed`);
@@ -157,5 +170,32 @@ export async function buildDistribution(input: BuildDistributionInput): Promise<
       ),
     );
   }
+  if (input.selfRegistration === true) {
+    // The renamed machine also receives its OWN registration so that it takes its new name (distribute.ts `selfRegistrationDocument`: id and dates from the registration only).
+    await attempt(subject, 'self-registration', () => selfRegistrationDocument(subject, input.now, input.adminPrivateKey));
+  }
   return { documents, noticeRecipients: signedHere, failures };
+}
+
+/** The `self-registration` document of the machine (id and dates from the registration only, so a retry builds the same one). */
+export async function selfRegistrationDocument(signed: SignedRegistration, now: number, adminPrivateKey: AdminSigner): Promise<SignedDocument> {
+  const issuedAt = signed.body.validFrom;
+  const expiresAt = Math.min(issuedAt + DOCUMENT_RETENTION_SECONDS, signed.body.validTo);
+  if (expiresAt <= now) {
+    throw new Error(
+      `the registration of "${signed.body.name}" is older than the 30 days the relay keeps a document, or has expired: the machine can no longer be told its new name this way. Run \`machine admin approve\` for it (it renews the registration and carries the name)`,
+    );
+  }
+  return buildDocument(
+    {
+      kind: 'self-registration',
+      to: signed.body.uuid,
+      id: await documentId(`v2:self-registration:${signed.body.uuid}:${signed.body.serial}`),
+      issuedAt,
+      expiresAt,
+      payload: { registration: signed } as unknown as Json as never,
+      recipientIdentityPublicKey: signed.body.identityPublicKey,
+    },
+    adminPrivateKey,
+  );
 }

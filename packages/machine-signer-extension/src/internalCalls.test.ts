@@ -42,3 +42,19 @@ describe('dispatchInternal', () => {
     expect(seen).toEqual(['lock', 'pp']);
   });
 });
+
+describe('reset', () => {
+  it('needs the scope and the confirmation as exact fields', () => {
+    expect(parseInternalCall({ target: 'machine-signer-core', op: 'reset', scope: 'unpair', confirmed: true })).toEqual({ ok: true, call: { op: 'reset', scope: 'unpair', confirmed: true } });
+    expect(parseInternalCall({ target: 'machine-signer-core', op: 'reset', scope: 'unpair' }).ok).toBe(false);
+    expect(parseInternalCall({ target: 'machine-signer-core', op: 'reset', scope: 'unpair', confirmed: 'yes' }).ok).toBe(false);
+    expect(parseInternalCall({ target: 'machine-signer-core', op: 'reset', scope: 'unpair', confirmed: true, passphrase: 'x' }).ok).toBe(false);
+  });
+
+  it('is dispatched to the core with the scope and the confirmation', async () => {
+    const seen: unknown[] = [];
+    const core = { reset: async (scope: string, confirmed: boolean) => (seen.push([scope, confirmed]), { ok: true }) } as unknown as SignerCore;
+    expect(await dispatchInternal(core, { op: 'reset', scope: 'erase', confirmed: true })).toEqual({ ok: true });
+    expect(seen).toEqual([['erase', true]]);
+  });
+});

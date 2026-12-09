@@ -13,3 +13,10 @@ export type SignerDomain = (typeof SIGNER_DOMAINS)[number];
 export function isSignerDomain(value: unknown): value is SignerDomain {
   return typeof value === 'string' && (SIGNER_DOMAINS as readonly string[]).includes(value);
 }
+
+/** The two operations of E4 that derive pair secrets inside the extension (they are messages of their own, not `sign` domains: nothing raw is ever signed for them). */
+export const OPERATION_KINDS = ['approve-candidacy', 'distribute'] as const;
+export type OperationKind = (typeof OPERATION_KINDS)[number];
+
+/** What a summary is about: a signed document domain, or an E4 operation. */
+export type SummaryDomain = SignerDomain | OperationKind;

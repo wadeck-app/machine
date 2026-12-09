@@ -1,7 +1,7 @@
 import { buildRename, buildRenameSelf, buildRenamedRegistration, buildRenamedSelfRegistration, normalizeMachineName } from '@wadeck-app/machine-webcrypto';
 import type { SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { stagedApi, withFailureReport } from './adminFailure.js';
-import { assertPinnedKey, requireLocalKey, trackSigning, withKeyOnce, type AllowApi } from './allowFlow.js';
+import { assertPinnedKey, trackSigning, withKeyOnce, type AllowApi } from './allowFlow.js';
 import { canRetryFromPage } from './deliveryOutcome.js';
 import { postDeliveryRetry } from './deliveryRetry.js';
 import { nameShortIds } from './machineIds.js';
@@ -193,7 +193,7 @@ async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName
   const newName = preview.name;
   const retry = retryCommand(newName);
   // The key is never handed to a holder: the passphrase is asked again for the next action. Setting ON: the extension signs the renaming of the admin machine itself
-  // (registration + sealed documents, one popup click each); the rename of ANOTHER machine derives pair secrets (E4, not built) and fails loudly before any popup.
+  // (registration + sealed documents, one popup click each); the rename of ANOTHER machine signs its registration (one popup) then distributes inside the extension (E4: one more popup).
   const built = await withKeyOnce(api, passphrase, context, async (key) => {
     assertPinnedKey(key, context);
     return context.self !== null
@@ -212,7 +212,7 @@ async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName
             now,
           })
         : await buildRename({
-            adminPrivateKey: requireLocalKey(key),
+            adminPrivateKey: key.privateKey,
             adminPublicKey: key.publicKey,
             adminUuid: context.adminMachine.uuid,
             current: context.current as SignedRegistration,

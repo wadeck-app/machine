@@ -2,7 +2,7 @@ import { ALIASES_DOMAIN } from '../aliases.js';
 import { DOCUMENT_DOMAIN_V2, POLICY_DOMAIN, REGISTRATION_DOMAIN, REVOCATION_DOMAIN } from '../documents.js';
 import { NOTICE_RECIPIENTS_DOMAIN } from '../noticeRecipients.js';
 import { REQUESTS_LIST_DOMAIN } from '../requestsList.js';
-import type { SignerDomain } from './domains.js';
+import type { SummaryDomain } from './domains.js';
 import { KEEP_CHOICES, type KeepChoice } from './messages.js';
 import type { Summary } from './summaryTypes.js';
 
@@ -16,7 +16,7 @@ export interface DomainRule {
   timerPull: boolean;
 }
 
-export const DOMAIN_RULES: Readonly<Record<SignerDomain, DomainRule>> = {
+export const DOMAIN_RULES: Readonly<Record<SummaryDomain, DomainRule>> = {
   [POLICY_DOMAIN]: { widening: 'by-content', timerPull: false },
   [REGISTRATION_DOMAIN]: { widening: 'always', timerPull: false },
   [REVOCATION_DOMAIN]: { widening: 'never', timerPull: false },
@@ -24,6 +24,9 @@ export const DOMAIN_RULES: Readonly<Record<SignerDomain, DomainRule>> = {
   [DOCUMENT_DOMAIN_V2]: { widening: 'by-content', timerPull: false },
   [NOTICE_RECIPIENTS_DOMAIN]: { widening: 'never', timerPull: false },
   [REQUESTS_LIST_DOMAIN]: { widening: 'never', timerPull: false },
+  // E4: both derive pair secrets and introduce a machine: they widen, whatever the content.
+  'approve-candidacy': { widening: 'always', timerPull: false },
+  distribute: { widening: 'always', timerPull: false },
 };
 
 export interface SignDecision {

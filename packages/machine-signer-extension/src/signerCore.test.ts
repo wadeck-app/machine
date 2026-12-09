@@ -487,7 +487,7 @@ describe('damaged stored data is loud', () => {
     const storage = memoryStorage();
     storage.raw = { v: 1, junk: true };
     const core = createSignerCore({ clock: manualClock(), storage, unlockKey: kit.unlockKey, requestAttention: () => {}, extVersion: '0.1.0', newId: () => 'x' });
-    expect(await core.handleExternal(page(), { v: 1, type: 'status' })).toMatchObject({ ok: false, code: 'internal', message: expect.stringMatching(/damaged.*junk/) });
+    expect(await core.handleExternal(page(), { v: 1, type: 'status' })).toMatchObject({ ok: false, code: 'damaged-state', message: expect.stringMatching(/damaged.*junk/) });
     await expect(core.view()).rejects.toThrow(/damaged/);
   });
 });

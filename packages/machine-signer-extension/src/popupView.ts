@@ -16,6 +16,8 @@ export interface PopupActions {
   approvePair(args: { id: string; keyFile?: string; passphrase: string; typedKeyId: string; enableSignOnly: boolean }): Promise<CallResult>;
   refuse(id: string): Promise<CallResult>;
   showFull(id: string): Promise<CallResult>;
+  /** `unpair`: forget the pairing, keep the durations. `erase`: forget everything (also damaged data). The popup has asked the human first: `confirmed` is true only after that. */
+  reset(scope: 'unpair' | 'erase', confirmed: boolean): Promise<CallResult>;
 }
 
 type Child = Node | string | null | undefined | false;
@@ -50,6 +52,8 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   let countdownEl: HTMLElement | null = null;
   let signButton: HTMLButtonElement | null = null;
   let signEnabledAt = 0;
+  // The reset the human is being asked to confirm, if any (the popup asks before it sends anything).
+  let confirming: 'unpair' | 'erase' | null = null;
 
   const say = (result: CallResult): void => {
     message = result.ok ? (result.message === undefined ? null : { ok: true, text: result.message }) : { ok: false, text: result.message };
@@ -211,6 +215,48 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     return box;
   }
 
+  /** A reset asks first: what goes, what stays, then one confirmation. No passphrase: a reset only removes the power to sign. */
+  function drawReset(scope: 'unpair' | 'erase', section: HTMLElement, startId: string, startLabel: string, what: string, confirmLabel: string): HTMLElement {
+    if (confirming !== scope) {
+      section.append(button(startLabel, () => {
+        confirming = scope;
+        redraw();
+      }, { id: startId }));
+      return section;
+    }
+    section.append(el(doc, 'p', {}, what));
+    section.append(
+      button(confirmLabel, () => {
+        confirming = null;
+        void run(() => actions.reset(scope, true), refreshHook);
+      }, { id: `${startId}-confirm` }),
+      button('Cancel', () => {
+        confirming = null;
+        redraw();
+      }, { id: `${startId}-cancel` }),
+    );
+    return section;
+  }
+
+  function redraw(): void {
+    lastKey = '';
+    if (last !== null) build(last);
+    else if (erasing !== null) root.replaceChildren(...erasing());
+  }
+
+  function drawUnpair(view: PopupView): HTMLElement | null {
+    if (!view.paired) return null;
+    const box = el(doc, 'section', { class: 'unpair', id: 'unpair-section' }, el(doc, 'h2', {}, 'Unpair'));
+    return drawReset('unpair', box, 'unpair', 'Unpair this extension', 'This erases the copy of the key file, the paired pages and the "sign only with this extension" setting, and locks the key. Your durations are kept. The key file on this machine is untouched: to sign again, pair from the machine page.', 'Yes, unpair');
+  }
+
+  /** The screen of a damaged store: the only action is to erase it. */
+  function drawErase(): HTMLElement {
+    const box = el(doc, 'section', { class: 'erase', id: 'erase-section' });
+    return drawReset('erase', box, 'erase', "Erase the extension's data", 'This erases everything the extension stored: the pairing, the copy of the key file and your durations. The key file on this machine is untouched. Pair again from the machine page afterwards.', 'Yes, erase everything');
+  }
+  let erasing: (() => Node[]) | null = null;
+
   function build(view: PopupView): void {
     countdownEl = null;
     signButton = null;
@@ -221,6 +267,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       drawKey(view),
       drawTiming(view),
       drawSettings(view),
+      drawUnpair(view),
     ];
     root.replaceChildren(...parts.filter((p): p is Node => p !== null && p !== undefined && p !== false && typeof p !== 'string'));
   }
@@ -238,7 +285,8 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     /** Draws `view`; the typed fields survive an update that only moves the clock. */
     update(view: PopupView): void {
       last = view;
-      const key = structureKey(view) + JSON.stringify(message);
+      erasing = null;
+      const key = structureKey(view) + JSON.stringify(message) + String(confirming);
       if (key !== lastKey) {
         lastKey = key;
         build(view);
@@ -250,7 +298,19 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       refreshHook = hook;
     },
     /** A failure of the popup itself (the core does not answer): said in the window. */
-    fail(text: string): void {
+    fail(text: string, options: { erase?: boolean } = {}): void {
+      if (options.erase === true) {
+        // The stored data cannot be read: nothing else can be drawn, and the way out is a reset. The popup asks again every second: the same screen is not drawn again
+        // (the confirmation the human is reading would vanish).
+        const shown = `erase:${text}:${String(confirming)}`;
+        if (erasing !== null && lastKey === shown) return;
+        if (erasing === null) confirming = null;
+        last = null;
+        erasing = () => [el(doc, 'h1', {}, 'Machine signer'), el(doc, 'p', { class: 'error', role: 'alert' }, text), drawErase()];
+        lastKey = `erase:${text}:${String(confirming)}`;
+        root.replaceChildren(...erasing());
+        return;
+      }
       message = { ok: false, text };
       lastKey = '';
       if (last !== null) this.update(last);

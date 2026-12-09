@@ -129,6 +129,9 @@ describe('no message of the protocol can carry a passphrase', () => {
       setKeepUnlocked: { keep: '5' },
       pair: { adminKeyId: 'a'.repeat(32), adminPublicKey: 'A'.repeat(43) },
       sign: { domain: POLICY_DOMAIN, body: {}, adminKeyId: 'a'.repeat(32) },
+      // The E4 operations: the extra field is refused whatever the other fields are.
+      'approve-candidacy': { adminKeyId: 'a'.repeat(32) },
+      distribute: { adminKeyId: 'a'.repeat(32) },
     };
     expect(Object.keys(base).sort()).toEqual([...MESSAGE_TYPES].sort());
     for (const type of MESSAGE_TYPES) {

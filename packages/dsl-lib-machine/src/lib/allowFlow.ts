@@ -493,18 +493,6 @@ export async function withKeyOnce<T>(api: AllowApi, passphrase: string | null, c
   }
 }
 
-/** What an action that derives pair secrets says on the extension route: the extension cannot do it yet (spec browser-signer-extension.md section 17.2, E4: a derive-and-return endpoint would be a signing oracle). */
-export const EXTENSION_E4_MESSAGE =
-  'Signing only with the extension is on, but this action derives pair secrets from the admin key, which the extension does not do yet (E4, not built: a page-driven derivation would be a signing oracle). Nothing was signed. Use the command line (machine admin ...), or turn off signing only with the extension to type the passphrase here';
-
-/** The key of an action the extension cannot do (E4): the local key, or a loud refusal when the extension is the signer. */
-export function requireLocalKey(key: SignerKey | UnlockedAdminKey): CryptoKey {
-  if ('kind' in key.privateKey && key.privateKey.kind === 'body-signer') {
-    throw new Error(EXTENSION_E4_MESSAGE);
-  }
-  return key.privateKey as CryptoKey;
-}
-
 /** The admin key this machine pinned (id and public key), read from the policy context of a machine: what an action that has no context of its own proposes to the extension. */
 export async function readAdminIdentity(api: AllowApi, machineUuid: string): Promise<Pick<AllowContext, 'adminKeyId' | 'adminPublicKey'>> {
   const context = asContext(await api.get(`/allow/${encodeURIComponent(machineUuid)}`));

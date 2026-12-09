@@ -25,6 +25,7 @@ const actions: PopupActions = {
   approvePair: args => call<CallResult>('approvePair', args),
   refuse: id => call<CallResult>('refuse', { id }),
   showFull: id => call<CallResult>('showFull', { id }),
+  reset: (scope, confirmed) => call<CallResult>('reset', { scope, confirmed }),
 };
 
 const root = document.getElementById('app');
@@ -33,7 +34,13 @@ const popup = createPopup(document, root, actions);
 
 async function refresh(): Promise<void> {
   try {
-    popup.update(await call<PopupView>('view'));
+    const reply = await call<PopupView | { ok: false; code: string; message: string }>('view');
+    if ('ok' in reply && reply.ok === false) {
+      // The core answered with a refusal (damaged stored data, a fault): said as it is, with the way out when there is one.
+      popup.fail(reply.message, { erase: reply.code === 'damaged-state' });
+      return;
+    }
+    popup.update(reply as PopupView);
   } catch (e) {
     popup.fail(`The key holder is not reachable (${(e as Error).message}). Reload the extension from chrome://extensions, then reopen this window.`);
   }

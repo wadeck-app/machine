@@ -94,6 +94,11 @@ export async function detectVia(port: Pick<ExtensionPort, 'send'>): Promise<Dete
     if (typeof reply === 'object' && reply !== null && (reply as { ok?: unknown; code?: unknown }).ok === false && (reply as { code?: unknown }).code === 'origin-not-allowed') {
       return { state: 'absent', code: 'origin-not-allowed', reason: `${REASON['origin-not-allowed']}: add this address to the allowed pages of the extension, or reload the extension` };
     }
+    if (typeof reply === 'object' && reply !== null && (reply as { ok?: unknown }).ok === false && typeof (reply as { message?: unknown }).message === 'string') {
+      // The extension is there and says what is wrong (damaged stored data, a fault): its words, with their fix, not a guess.
+      const refused = reply as { code?: unknown; message: string };
+      return { state: 'unknown', code: 'bad-reply', reason: `the extension refused the status request (${String(refused.code).slice(0, 30)}): ${refused.message.slice(0, 300)}` };
+    }
     if (!isStatusReply(reply)) {
       return { state: 'unknown', code: 'bad-reply', reason: `${REASON['bad-reply']}: update the extension or the machine module` };
     }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CORE_TARGET } from './internalCalls.js';
 import { handleExternalAtWorker, handleInternalAtOffscreen } from './routers.js';
 import type { SignerCore } from './signerCore.js';
+import { StoredStateError } from './storedState.js';
 
 const ID = 'abcdefghijklmnopabcdefghijklmnop';
 
@@ -70,5 +71,29 @@ describe('the offscreen document: who may call the core', () => {
   it('refuses a malformed call of the extension itself, loudly', async () => {
     const r = await handleInternalAtOffscreen(core, { id: ID, url: `chrome-extension://${ID}/popup.html` }, ID, { target: CORE_TARGET, op: 'nope' });
     expect(r).toMatchObject({ handled: true, reply: { ok: false, code: 'bad-request' } });
+  });
+});
+
+describe('the offscreen document: a failure of the core is an answer, never a closed channel', () => {
+  const sender = { id: ID, url: `chrome-extension://${ID}/popup.html` };
+
+  it('damaged stored data reaches the popup as damaged-state, with the message that names the field and the fix', async () => {
+    const core = {
+      view: async () => {
+        throw new StoredStateError('customMinutes', 'not a list');
+      },
+    } as unknown as SignerCore;
+    const r = await handleInternalAtOffscreen(core, sender, ID, { target: CORE_TARGET, op: 'view' });
+    expect(r).toMatchObject({ handled: true, reply: { ok: false, code: 'damaged-state' } });
+    expect((r as { reply: { message: string } }).reply.message).toMatch(/customMinutes.*Erase the extension's data/s);
+  });
+
+  it('any other failure is internal, with its message', async () => {
+    const core = {
+      view: async () => {
+        throw new Error('storage unavailable');
+      },
+    } as unknown as SignerCore;
+    expect(await handleInternalAtOffscreen(core, sender, ID, { target: CORE_TARGET, op: 'view' })).toMatchObject({ handled: true, reply: { ok: false, code: 'internal', message: 'storage unavailable' } });
   });
 });

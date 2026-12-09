@@ -1,4 +1,4 @@
-import { SIGNER_PROTOCOL_VERSION, encodeBase64url, keyId, parsePageMessage, prepareSign, refusalReply, type PageMessage, type PreparedSign, type SignReply, type StatusReply } from '@wadeck-app/machine-webcrypto';
+import { SIGNER_PROTOCOL_VERSION, encodeBase64url, executeOperation, keyId, parsePageMessage, prepareOperation, prepareSign, refusalReply, type PageMessage, type PreparedOperation, type PreparedSign, type SignReply, type StatusReply } from '@wadeck-app/machine-webcrypto';
 import { PortError, detectVia, withTimeout, type ExtensionPort, type SendOptions } from './port.js';
 
 // A stand-in for the signer extension, for the jsdom tests and the dev scenarios. It does what the extension does with the E2 code of machine-webcrypto: the message
@@ -40,7 +40,7 @@ export interface FakeExtension extends ExtensionPort {
   /** Every message received, in order (what crossed the page boundary). */
   readonly received: unknown[];
   /** What the popup showed, in order (the summary built from the canonical body). */
-  readonly shown: PreparedSign[];
+  readonly shown: Array<PreparedSign | PreparedOperation>;
 }
 
 export interface FakeKey {
@@ -73,7 +73,7 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     ...options.behavior,
   };
   const received: unknown[] = [];
-  const shown: PreparedSign[] = [];
+  const shown: Array<PreparedSign | PreparedOperation> = [];
 
   const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, signOnlyWithExtension: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, extVersion: 'fake-1' });
 
@@ -96,6 +96,22 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     return { ok: true, signed: { body: message.body, signature } };
   }
 
+  /** E4: `approve-candidacy` and `distribute`, built from the same code as the real extension (prepareOperation, executeOperation), after a click in the fake popup. */
+  async function operate(message: Extract<PageMessage, { type: 'approve-candidacy' | 'distribute' }>): Promise<unknown> {
+    if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: use "Pair the extension" on the page, then confirm in the extension window' };
+    if (behavior.busy) return { ok: false, code: 'busy', message: 'the extension is showing another request: finish or close its window, then ask again' };
+    if (message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
+    const prepared = await prepareOperation(message, { now: Math.floor(Date.now() / 1000), adminPublicKey: key.publicKey, adminKeyId: id });
+    if (!prepared.ok) return refusalReply(prepared);
+    // Both operations widen: the passphrase is typed again in the extension window, whatever the unlock window.
+    if (behavior.unlockWindow === 'cancel') return { ok: false, code: 'declined', message: 'the unlock window was closed: nothing was signed' };
+    behavior.unlocked = true;
+    shown.push(prepared.prepared);
+    if (behavior.popup === 'never') return new Promise<unknown>(() => undefined);
+    if (behavior.popup === 'refuse') return { ok: false, code: 'declined', message: behavior.refuseReason };
+    return executeOperation(prepared.prepared, { privateKey: key.privateKey }, { adminPublicKey: key.publicKey, adminKeyId: id });
+  }
+
   async function answer(raw: unknown): Promise<unknown> {
     const parsed = parsePageMessage(raw);
     if (!parsed.ok) return refusalReply(parsed);
@@ -109,6 +125,9 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
         return { ok: true };
       case 'sign':
         return sign(message);
+      case 'approve-candidacy':
+      case 'distribute':
+        return operate(message);
       case 'pair':
         if (behavior.paired && message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `this extension is already paired with another admin key (${id}) than the one the page proposes (${message.adminKeyId}): the signer serves one admin key` };
         if (behavior.pairWindow === 'cancel') return { ok: false, code: 'declined', message: 'the pairing window was closed or refused' };

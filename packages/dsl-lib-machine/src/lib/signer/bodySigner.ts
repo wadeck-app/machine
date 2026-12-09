@@ -1,8 +1,24 @@
-import { SIGNER_PROTOCOL_VERSION, canonicalize, isSignerDomain, verifyBody, type BodySigner, type Json, type SignReply, type SignedBody } from '@wadeck-app/machine-webcrypto';
+import {
+  OperationReplyError,
+  SIGNER_PROTOCOL_VERSION,
+  canonicalize,
+  isSignerDomain,
+  readApprovalReply,
+  readDistributionReply,
+  verifyBody,
+  type BodySigner,
+  type Json,
+  type SignReply,
+  type SignedBody,
+  type SignerOperations,
+} from '@wadeck-app/machine-webcrypto';
 import { PortError, type ExtensionPort } from './port.js';
 
 // The page side of ONE signature: the page proposes `{ domain, body }`, the extension shows it, a human clicks in its popup, the signature comes back and is
 // checked here against the admin key this machine pinned. The page never holds a key or a passphrase on this route.
+//
+// The same signer also carries the two operations that derive pair secrets (approve a candidacy, distribute a machine): the page sends their INPUTS, the extension
+// shows them, derives and seals inside, and the answer is checked here (signatures against the pinned key, addressees against the request) before anything is posted.
 
 /** A signature waits for a human in a popup: long, but not forever. */
 export const SIGN_TIMEOUT_MS = 120_000;
@@ -51,33 +67,97 @@ function refusal(reply: Extract<SignReply, { ok: false }>): SignerError {
       return new SignerError('busy', `The extension is busy with another request: answer or close its window, then try again. ${NOTHING_SIGNED}`);
     case 'origin-not-allowed':
       return new SignerError('rejected', `The extension does not accept this page (${said}). Add this address to the allowed pages of the extension, or reload the extension. ${NOTHING_SIGNED}`);
+    case 'unknown-type':
+    case 'bad-version':
+      return new SignerError('rejected', `This version of the Machine signer extension does not understand the request (${String(reply.code)}): update the extension (build it again from this machine and reload it), then try again. ${NOTHING_SIGNED}`);
     default:
       return new SignerError('rejected', `The extension refused the request (${String(reply.code)}): ${said}. ${NOTHING_SIGNED}`);
   }
 }
 
-/** A `BodySigner` whose signatures come from the extension, each one decided by a click in its popup. */
+/** One message to the extension and its raw answer; every failure of the port or refusal of the extension is a `SignerError` that says what to do. */
+async function ask(port: ExtensionPort, message: Parameters<ExtensionPort['send']>[0], timeoutMs: number): Promise<Record<string, unknown>> {
+  let reply: unknown;
+  try {
+    reply = await port.send(message, { timeoutMs });
+  } catch (e) {
+    throw portFailure(e);
+  }
+  if (typeof reply !== 'object' || reply === null || typeof (reply as { ok?: unknown }).ok !== 'boolean') {
+    throw new SignerError('bad-reply', `The extension answered with something this page does not understand: update the extension or the machine module. ${NOTHING_SIGNED}`);
+  }
+  if (!(reply as SignReply).ok) throw refusal(reply as Extract<SignReply, { ok: false }>);
+  return reply as Record<string, unknown>;
+}
+
+function operationFailure(e: unknown): never {
+  if (e instanceof OperationReplyError) throw new SignerError('bad-reply', e.message);
+  throw e;
+}
+
+/** The two operations of E4 against the extension: the page proposes inputs, the extension builds, the page verifies what comes back. */
+function createOperations(port: ExtensionPort, identity: SignerIdentity): SignerOperations {
+  const timeoutMs = identity.timeoutMs ?? SIGN_TIMEOUT_MS;
+  const label = identity.label !== undefined ? { label: identity.label } : {};
+  const sameKey = (adminKeyId: string, adminPublicKey: string): void => {
+    if (adminKeyId !== identity.adminKeyId || adminPublicKey !== identity.adminPublicKey) {
+      throw new SignerError('rejected', `The request names another admin key than the one pinned on this machine (${identity.adminKeyId}): reload the page and try again. ${NOTHING_SIGNED}`);
+    }
+  };
+  return {
+    async approveCandidacy(request) {
+      sameKey(request.adminKeyId, request.adminPublicKey);
+      if (request.validForDays !== undefined) {
+        throw new SignerError('rejected', `The extension decides how long a registration lasts (no expiry): this page cannot ask for ${request.validForDays} days. Use the command line for a limited registration. ${NOTHING_SIGNED}`);
+      }
+      const reply = await ask(port, { v: SIGNER_PROTOCOL_VERSION, type: 'approve-candidacy', adminKeyId: identity.adminKeyId, candidate: request.candidate, adminMachine: request.adminMachine, ...label }, timeoutMs);
+      try {
+        return await readApprovalReply(reply, request);
+      } catch (e) {
+        return operationFailure(e);
+      }
+    },
+    async distribute(request) {
+      sameKey(identity.adminKeyId, request.adminPublicKey);
+      const reply = await ask(
+        port,
+        {
+          v: SIGNER_PROTOCOL_VERSION,
+          type: 'distribute',
+          adminKeyId: identity.adminKeyId,
+          adminUuid: request.adminUuid,
+          subject: request.subject,
+          others: request.others,
+          noticeRecipients: request.noticeRecipients,
+          aliases: request.aliases,
+          selfRegistration: request.selfRegistration === true,
+          ...label,
+        },
+        timeoutMs,
+      );
+      try {
+        return await readDistributionReply(reply, { ...request, selfRegistration: request.selfRegistration === true });
+      } catch (e) {
+        return operationFailure(e);
+      }
+    },
+  };
+}
+
+/** A `BodySigner` whose signatures come from the extension, each one decided by a click in its popup. It also carries the E4 operations. */
 export function createExtensionBodySigner(port: ExtensionPort, identity: SignerIdentity): BodySigner {
   return {
     kind: 'body-signer',
+    operations: createOperations(port, identity),
     async signBody<T extends Json>(domain: string, body: T): Promise<SignedBody<T>> {
       if (!isSignerDomain(domain)) {
         throw new SignerError('unknown-domain', `The extension does not sign "${domain}": only its seven document types. ${NOTHING_SIGNED} This is a bug of the page: report it.`);
       }
-      let reply: unknown;
-      try {
-        reply = await port.send(
-          { v: SIGNER_PROTOCOL_VERSION, type: 'sign', domain, body: body as Record<string, Json>, adminKeyId: identity.adminKeyId, ...(identity.label !== undefined ? { label: identity.label } : {}) },
-          { timeoutMs: identity.timeoutMs ?? SIGN_TIMEOUT_MS },
-        );
-      } catch (e) {
-        throw portFailure(e);
-      }
-      if (typeof reply !== 'object' || reply === null || typeof (reply as { ok?: unknown }).ok !== 'boolean') {
-        throw new SignerError('bad-reply', `The extension answered with something this page does not understand: update the extension or the machine module. ${NOTHING_SIGNED}`);
-      }
-      const r = reply as SignReply;
-      if (!r.ok) throw refusal(r);
+      const r = await ask(
+        port,
+        { v: SIGNER_PROTOCOL_VERSION, type: 'sign', domain, body: body as Record<string, Json>, adminKeyId: identity.adminKeyId, ...(identity.label !== undefined ? { label: identity.label } : {}) },
+        identity.timeoutMs ?? SIGN_TIMEOUT_MS,
+      ) as Extract<SignReply, { ok: true }>;
       const signature = r.signed?.signature;
       if (typeof signature !== 'string') {
         throw new SignerError('bad-reply', `The extension said it signed but sent no signature: update the extension. ${NOTHING_SIGNED}`);

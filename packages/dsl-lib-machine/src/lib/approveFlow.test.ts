@@ -430,12 +430,57 @@ describe('recordApprovalCode: the code is kept by the module so it can be read a
 describe('with the signer extension (signOnlyWithExtension ON)', () => {
   resetExtensionRouteAfterEach();
 
-  it('approving derives the pair secret from the admin key (E4, not built): loud, no popup, no key file read, nothing posted', async () => {
+  it('approving goes through the extension: the popup of each operation shows the inputs, the page reads no key file and holds no passphrase, the documents open at their addressees', async () => {
     const fake = await extensionFor(admin);
     const api = stubApi();
-    await expect(signAndApprove(api, context(), row(), PASSPHRASE, NOW, {})).rejects.toThrow(/derives pair secrets.*E4.*Nothing was signed/s);
-    expect(fake.shown).toEqual([]);
-    expect(api.sent.filter((s) => s.method === 'GET' && s.path === '/admin-key')).toEqual([]);
+    const result = await signAndApprove(api, context(), row(), null, NOW, {});
+    // Two operations, two popups (approve, then distribute): the pair secret is derived inside the extension, never asked for.
+    expect(fake.received.map((m) => (m as { type: string }).type).filter((t) => t !== 'status')).toEqual(['approve-candidacy', 'distribute']);
+    expect(fake.shown.map((s) => s.summary.domain)).toEqual(['approve-candidacy', 'distribute']);
+    expect(fake.shown[0]?.summary.text).toContain(result.finalCode);
+    expect(fake.shown[1]?.summary.text).toContain(PEER.name);
+    expect(api.sent.map((s) => `${s.method} ${s.path}`)).toEqual(['POST /candidacies/cand-1/approve', 'POST /approve-distribute']);
+    assertNoPassphraseSent(fake);
+    expect(result.finalCode).toBe(coreFinalCode(CANDIDATE.identity.publicKey, admin.publicKey, RANDOM));
+
+    const approve = api.sent[0]?.body as { approval: { sealed: string }; adminImport: { sealedPairSecret: string } };
+    expect(openSealed(ADMIN_MACHINE.identity.privateKeyPkcs8, approve.adminImport.sealedPairSecret, importCandidateSealContext(ADMIN_MACHINE.uuid, CANDIDATE.uuid, RANDOM))).toHaveLength(32);
+    const distribute = api.sent[1]?.body as { documents: SignedDocument[] };
+    const toPeer = distribute.documents.filter((d) => d.body.to === PEER.uuid);
+    expect(toPeer).toHaveLength(2);
+    expect(toPeer.map((d) => verifyInboxDocument(d, { adminPublicKey: admin.publicKey, selfUuid: PEER.uuid, now: NOW, identityPrivateKeyPkcs8: PEER.identity.privateKeyPkcs8 }).ok)).toEqual([true, true]);
+    // No key text on the wire of the page.
+    expect(JSON.stringify(api.sent)).not.toContain(Buffer.from(admin.privateKeyPkcs8).toString('base64url'));
+  });
+
+  it('a refusal in the first popup: nothing is posted and nothing more is asked', async () => {
+    const fake = await extensionFor(admin);
+    fake.behavior.popup = 'refuse';
+    const api = stubApi();
+    await expect(signAndApprove(api, context(), row(), null, NOW, {})).rejects.toThrow(/Nothing was signed/);
     expect(api.sent.filter((s) => s.method === 'POST' && !s.path.startsWith('/audit'))).toEqual([]);
+    expect(fake.received.map((m) => (m as { type: string }).type).filter((t) => t !== 'status')).toEqual(['approve-candidacy']);
+  });
+
+  it('the checks run before any popup: a candidacy that cannot be approved never reaches the extension', async () => {
+    const fake = await extensionFor(admin);
+    const api = stubApi();
+    await expect(signAndApprove(api, context(), row({ problems: ['its code does not match'] }), null, NOW, {})).rejects.toThrow(/cannot be approved/);
+    expect(fake.received).toEqual([]);
+  });
+
+  it('a candidate that is the admin machine itself is approved with one popup and no distribution', async () => {
+    const fake = await extensionFor(admin);
+    const api = stubApi();
+    const self = { uuid: CANDIDATE.uuid, name: CANDIDATE.name, identityPublicKey: CANDIDATE.identity.publicKey };
+    const result = await signAndApprove(api, context({ adminMachine: self, others: [] }), row(), null, NOW, {});
+    expect(fake.shown.map((s) => s.summary.domain)).toEqual(['approve-candidacy']);
+    expect(result.distribution.status).toBe('none');
+  });
+
+  it('a passphrase handed to the extension route is a bug of the page: loud, nothing sent to the extension', async () => {
+    const fake = await extensionFor(admin);
+    await expect(signAndApprove(stubApi(), context(), row(), PASSPHRASE, NOW, {})).rejects.toThrow(/passphrase reached the extension route/);
+    expect(fake.received).toEqual([]);
   });
 });

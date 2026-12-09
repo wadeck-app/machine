@@ -262,12 +262,35 @@ describe('previewRename: a refusal starts with a capital letter', () => {
 describe('with the signer extension (signOnlyWithExtension ON)', () => {
   resetExtensionRouteAfterEach();
 
-  it('renaming ANOTHER machine derives pair secrets (E4, not built): it fails loudly before any popup, nothing is posted', async () => {
+  it('renaming ANOTHER machine: one popup for the new registration and one for the distribution (the self-registration included), nothing derived by the page, no key file read', async () => {
     const fake = await extensionFor(admin);
     const api = stubApi();
-    await expect(signAndRename(api, context(), 'box', null, NOW)).rejects.toThrow(/derives pair secrets.*E4.*Nothing was signed/s);
-    expect(fake.shown).toEqual([]);
-    expect(api.sent.some((s) => s.path === '/rename')).toBe(false);
+    const result = await signAndRename(api, context(), 'box', null, NOW);
+    expect(result).toMatchObject({ oldName: 'laptop', newName: 'box' });
+    expect(fake.received.map((m) => (m as { type: string }).type).filter((t) => t !== 'status')).toEqual(['sign', 'distribute']);
+    expect(fake.shown.map((s) => s.summary.domain)).toEqual(['machine/registration/v1', 'distribute']);
+    expect(fake.shown[0]?.summary.text).toContain('box');
+    expect(fake.shown[1]?.summary.text).toMatch(/own registration/);
+    expect(api.sent.some((s) => s.path === '/admin-key')).toBe(false);
+    const posted = api.sent.find((s) => s.path === '/rename')?.body as { signed: SignedRegistration; documents: SignedDocument[] };
+    expect(posted.signed.body.name).toBe('box');
+    expect(verifyRegistration(posted.signed, { adminPublicKey: admin.publicKey, now: NOW })).toMatchObject({ ok: true });
+    expect(posted.documents.filter((d) => d.body.kind === 'self-registration')).toHaveLength(1);
+    const own = posted.documents.find((d) => d.body.kind === 'self-registration') as SignedDocument;
+    expect(verifyInboxDocument(own, { adminPublicKey: admin.publicKey, selfUuid: LAPTOP.uuid, now: NOW, identityPrivateKeyPkcs8: LAPTOP.identity.privateKeyPkcs8 })).toMatchObject({ ok: true, kind: 'self-registration' });
     assertNoPassphraseSent(fake);
+  });
+
+  it('a refusal of the distribution popup: nothing is posted', async () => {
+    const fake = await extensionFor(admin);
+    const api = stubApi();
+    let asked = 0;
+    const originalSend = fake.send.bind(fake);
+    fake.send = (message, options) => {
+      if ((message as { type: string }).type === 'distribute' && ++asked === 1) fake.behavior.popup = 'refuse';
+      return originalSend(message, options);
+    };
+    await expect(signAndRename(api, context(), 'box', null, NOW)).rejects.toThrow(/Nothing was signed/);
+    expect(api.sent.some((s) => s.path === '/rename')).toBe(false);
   });
 });

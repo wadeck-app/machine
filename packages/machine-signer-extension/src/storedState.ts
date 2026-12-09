@@ -35,7 +35,7 @@ export const EMPTY_STATE: StoredState = {
 
 export class StoredStateError extends Error {
   constructor(field: string, problem: string) {
-    super(`the extension's stored data is damaged (${field}: ${problem}). Nothing was signed. Fix: remove the extension and load it again (its data is cleared; pair it again), or clear its storage from chrome://extensions`);
+    super(`the extension's stored data is damaged (${field}: ${problem}). Nothing was signed. Fix: open the extension window and press "Erase the extension's data" (pairing and durations are cleared, pair it again), or remove the extension and load it again`);
     this.name = 'StoredStateError';
   }
 }

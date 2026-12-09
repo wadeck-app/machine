@@ -1,6 +1,7 @@
 import { CORE_TARGET, dispatchInternal, parseInternalCall } from './internalCalls.js';
 import { isOwnExtensionPage, type SenderLike } from './originGate.js';
 import type { SignerCore } from './signerCore.js';
+import { StoredStateError } from './storedState.js';
 
 // The two doors, free of any chrome API (the glue passes what it has): the service worker for pages (`onMessageExternal`), the offscreen document for the
 // extension's own pages (`onMessage`).
@@ -45,5 +46,11 @@ export async function handleInternalAtOffscreen(core: SignerCore, sender: Sender
   }
   const parsed = parseInternalCall(raw);
   if (!parsed.ok) return { handled: true, reply: { ok: false, code: 'bad-request', message: parsed.message } };
-  return { handled: true, reply: await dispatchInternal(core, parsed.call) };
+  try {
+    return { handled: true, reply: await dispatchInternal(core, parsed.call) };
+  } catch (e) {
+    // An answer, never a closed channel: the popup would otherwise say that the key holder "did not answer" and hide the cause (damaged stored data, a bug).
+    const damaged = e instanceof StoredStateError;
+    return { handled: true, reply: { ok: false, code: damaged ? 'damaged-state' : 'internal', message: (e as Error).message } };
+  }
 }

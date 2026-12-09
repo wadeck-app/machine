@@ -1,9 +1,8 @@
-import { buildApproval, buildDistribution, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
+import { approveWith, distributeWith } from '@wadeck-app/machine-webcrypto';
 import type { SignedAliases, SignedNoticeRecipients, SignedRegistration } from '@wadeck-app/machine-core';
 import { LOCAL_MODE_NOTICE } from './policyModeNotice.js';
 import { stagedApi, withFailureReport } from './adminFailure.js';
-import { EXTENSION_E4_MESSAGE, assertPinnedKey, readKeyFile, trackSigning, type AllowApi } from './allowFlow.js';
-import { signerRoute } from './signer/signerRoute.js';
+import { assertPinnedKey, trackSigning, withKeyOnce, type AllowApi } from './allowFlow.js';
 import { dedupeReport, type DeliveryMachine } from './approvalResult.js';
 import { canRetryFromPage, isWaiting, type DistributionLike } from './deliveryOutcome.js';
 import { postDeliveryRetry, readDeliveryAnswer, type DeliveryAnswer } from './deliveryRetry.js';
@@ -184,30 +183,23 @@ const retryCommand = (uuid: string): string => `machine admin distribute ${uuid}
  * Throws with the actionable sentence of whoever refused (wrong passphrase, another key than the pinned one, the backend, the relay), before or at the approval; a
  * failure of the delivery AFTER the approval is part of the result, never a throw: the approval stands.
  */
-export function signAndApprove(api: AllowApi, context: ApproveContext, row: ApproveRow, passphrase: string, now: number, hooks: ApproveHooks = {}): Promise<ApproveResult> {
+export function signAndApprove(api: AllowApi, context: ApproveContext, row: ApproveRow, passphrase: string | null, now: number, hooks: ApproveHooks = {}): Promise<ApproveResult> {
   // A refusal before or at the approval (the checks, the key, the passphrase, the module) leaves ONE audit line (decision 125); the error is thrown again, with its note.
   return trackSigning(() => withFailureReport(api, { action: 'approve', target: { ...(row.uuid !== undefined ? { uuid: row.uuid } : {}), name: row.name } }, (at) => signAndApproveNow(stagedApi(api, at), context, row, passphrase, now, hooks)));
 }
 
-async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: ApproveRow, passphrase: string, now: number, hooks: ApproveHooks): Promise<ApproveResult> {
-  // Approving signs the registration AND derives the pair secret from the admin key: the extension cannot do that yet (E4), so with the extension route ON this fails here, loudly, before anything is read or signed.
-  if (signerRoute.enabled()) {
-    throw new Error(EXTENSION_E4_MESSAGE);
-  }
+async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: ApproveRow, passphrase: string | null, now: number, hooks: ApproveHooks): Promise<ApproveResult> {
   const checked = await checkApprovable(row, context);
   // `checkApprovable` proved these are present; the types do not know it.
   const uuid = row.uuid as string;
   const identityPublicKey = row.identityPublicKey as string;
   const random = row.random as string;
 
-  const file = await readKeyFile(api);
-  const key = await unlockAdminKey(file, passphrase, { extractable: false });
-  let built: Awaited<ReturnType<typeof buildApproval>>;
-  let documents: Awaited<ReturnType<typeof buildDistribution>> | undefined;
-  try {
+  // The key is never handed to a holder: the passphrase is asked again for the next approval. With the signer extension (setting ON) there is no key and no passphrase here:
+  // the approval and the distribution run INSIDE the extension (E4), each behind a popup that shows its inputs, and only sealed material comes back.
+  const { built, documents } = await withKeyOnce(api, passphrase, context, async (key) => {
     assertPinnedKey(key, context);
-    built = await buildApproval({
-      adminPrivateKey: key.privateKey,
+    const built = await approveWith(key.privateKey, {
       adminPublicKey: key.publicKey,
       adminKeyId: key.keyId,
       candidate: { uuid, name: row.name, identityPublicKey, random },
@@ -218,22 +210,19 @@ async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: Ap
     if (built.finalCode !== checked.finalCode) {
       throw new Error('the security code computed while signing differs from the one computed before: nothing was sent. Reload the page; if it persists, reject this candidacy');
     }
-    if (!checked.selfApproval) {
-      documents = await buildDistribution({
-        adminPrivateKey: key.privateKey,
-        adminPublicKey: key.publicKey,
-        adminUuid: context.adminMachine.uuid,
-        subject: built.registrations.candidate,
-        others: context.others,
-        noticeRecipients: context.noticeRecipients,
-        aliases: context.aliases,
-        now,
-      });
-    }
-  } finally {
-    // Locked before anything goes to the network, whatever happened. The key is never handed to a holder: the passphrase is asked again for the next approval.
-    key.lock();
-  }
+    const documents = checked.selfApproval
+      ? undefined
+      : await distributeWith(key.privateKey, {
+          adminPublicKey: key.publicKey,
+          adminUuid: context.adminMachine.uuid,
+          subject: built.registrations.candidate,
+          others: context.others,
+          noticeRecipients: context.noticeRecipients,
+          aliases: context.aliases,
+          now,
+        });
+    return { built, documents };
+  });
   hooks.onSigned?.();
 
   const approved = await api.post(`${MODULE_API}/${encodeURIComponent(row.id)}/approve`, { approval: built.approval, adminImport: built.adminImport });

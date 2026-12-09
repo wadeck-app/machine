@@ -198,3 +198,43 @@ describe('buildDistribution', () => {
     expect(built.documents.filter((d) => d.body.kind === 'peer')).toHaveLength(0);
   });
 });
+
+describe('buildDistribution: what the unlocked key refuses to seal for', () => {
+  it('a subject the admin key did not sign is refused: its identity key would receive sealed pair secrets (E4: a page chooses the subject)', async () => {
+    const s = await setup(1);
+    const rogue = newPair();
+    const attacker = machine('attacker');
+    const body: RegistrationBody = { v: 1, uuid: attacker.uuid, name: 'attacker', identityPublicKey: attacker.identity.publicKey, serial: NOW, validFrom: NOW, validTo: NOW + 86_400, adminKeyId: keyId(rogue.publicKey) };
+    const forged = coreSignRegistration(body, rogue.privateKeyPkcs8);
+    await expect(buildDistribution({ ...s.input, subject: forged })).rejects.toThrow(/new machine "attacker".*not signed by the admin key that was unlocked.*Nothing was signed/s);
+  });
+
+  it('a list of notice recipients the admin key did not sign is refused', async () => {
+    const s = await setup(1);
+    const rogue = newPair();
+    const forged = coreSignNoticeRecipients({ v: 1, adminKeyId: keyId(rogue.publicKey), serial: 1, issuedAt: NOW - 5, recipients: [s.adminMachine.uuid] }, rogue.privateKeyPkcs8);
+    await expect(buildDistribution({ ...s.input, noticeRecipients: forged })).rejects.toThrow(/notice recipients is not signed by the admin key that was unlocked.*Nothing was signed/s);
+  });
+
+  it('selfRegistration true adds the document that gives the subject its own registration, built from the registration only', async () => {
+    const s = await setup(1);
+    const without = await buildDistribution(s.input);
+    expect(without.documents.filter((d) => d.body.kind === 'self-registration')).toHaveLength(0);
+    const built = await buildDistribution({ ...s.input, selfRegistration: true });
+    expect(built.failures).toEqual([]);
+    const own = built.documents.filter((d) => d.body.kind === 'self-registration');
+    expect(own).toHaveLength(1);
+    expect(own[0]!.body.to).toBe(s.subject.uuid);
+    expect(own[0]!.body.id).toBe(coreDocumentId(`v2:self-registration:${s.subject.uuid}:${NOW}`));
+    expect(built.documents).toHaveLength(without.documents.length + 1);
+  });
+
+  it('selfRegistration on a registration that has expired reports a failure of kind self-registration and still builds the rest', async () => {
+    const s = await setup(1);
+    const expired = s.sign(s.subject, NOW - 40 * 86_400, NOW + 90 * 86_400);
+    const built = await buildDistribution({ ...s.input, subject: expired, selfRegistration: true });
+    expect(built.failures.filter((f) => f.kind === 'self-registration')).toHaveLength(1);
+    expect(built.failures[0]!.message).toMatch(/older than the 30 days/);
+    expect(built.documents.length).toBeGreaterThan(0);
+  });
+});

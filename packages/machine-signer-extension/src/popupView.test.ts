@@ -46,6 +46,7 @@ function actionsSpy() {
     approvePair: record('approvePair'),
     refuse: record('refuse'),
     showFull: record('showFull'),
+    reset: record('reset'),
   } as PopupActions;
   return { actions, calls };
 }
@@ -248,5 +249,74 @@ describe('sign-only setting', () => {
     q<HTMLButtonElement>(root, '#sign-only-on').click();
     await flush();
     expect(calls).toEqual([['setSignOnly', true]]);
+  });
+});
+
+describe('unpair and erase (spec question 16)', () => {
+  it('paired: Unpair asks first (what goes, what stays), and only the confirmation sends reset with confirmed true', async () => {
+    const { root, calls } = mount(base());
+    q<HTMLButtonElement>(root, '#unpair').click();
+    expect(calls).toEqual([]);
+    expect(root.textContent).toMatch(/key file/);
+    expect(root.textContent).toMatch(/durations are kept/);
+    q<HTMLButtonElement>(root, '#unpair-confirm').click();
+    await flush();
+    expect(calls).toEqual([['reset', ['unpair', true]]]);
+  });
+
+  it('Cancel leaves everything as it was and sends nothing', async () => {
+    const { root, calls } = mount(base());
+    q<HTMLButtonElement>(root, '#unpair').click();
+    q<HTMLButtonElement>(root, '#unpair-cancel').click();
+    expect(root.querySelector('#unpair-confirm')).toBeNull();
+    expect(root.querySelector('#unpair')).not.toBeNull();
+    await flush();
+    expect(calls).toEqual([]);
+  });
+
+  it('not paired: nothing to unpair', () => {
+    const { root } = mount(base({ paired: false, keyId: null, origins: [], hint: null }));
+    expect(root.querySelector('#unpair')).toBeNull();
+  });
+
+  it('a damaged store is a screen of its own: the cause in clear, one Erase button that asks first, then sends reset erase', async () => {
+    document.body.replaceChildren();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const { actions, calls } = actionsSpy();
+    const popup = createPopup(document, root, actions);
+    popup.onRefresh(async () => {});
+    popup.fail("the extension's stored data is damaged (customMinutes: not a list)", { erase: true });
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('customMinutes');
+    q<HTMLButtonElement>(root, '#erase').click();
+    expect(calls).toEqual([]);
+    expect(root.textContent).toMatch(/pairing.*durations/s);
+    q<HTMLButtonElement>(root, '#erase-confirm').click();
+    await flush();
+    expect(calls).toEqual([['reset', ['erase', true]]]);
+  });
+
+  it('a failure that is not damaged data offers no erase', () => {
+    document.body.replaceChildren();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const popup = createPopup(document, root, actionsSpy().actions);
+    popup.fail('the key holder is not reachable');
+    expect(root.querySelector('#erase')).toBeNull();
+  });
+});
+
+describe('the damaged screen is asked again every second by the glue', () => {
+  it('drawing the same failure again keeps the confirmation the human is reading', () => {
+    document.body.replaceChildren();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const popup = createPopup(document, root, actionsSpy().actions);
+    popup.fail('damaged (customMinutes: not a list)', { erase: true });
+    q<HTMLButtonElement>(root, '#erase').click();
+    expect(root.querySelector('#erase-confirm')).not.toBeNull();
+    popup.fail('damaged (customMinutes: not a list)', { erase: true });
+    popup.fail('damaged (customMinutes: not a list)', { erase: true });
+    expect(root.querySelector('#erase-confirm')).not.toBeNull();
   });
 });

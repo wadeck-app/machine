@@ -59,6 +59,14 @@ describe('createChromePort detect()', () => {
     expect(d.reason).toMatch(/update the extension/);
   });
 
+  it('an extension that answers a refusal to status (damaged data, a fault) says its own words, not "something this page does not understand"', async () => {
+    const d = await createChromePort('ext', chromeAnswering((cb) => cb({ ok: false, code: 'damaged-state', message: "the extension's stored data is damaged (customMinutes: not a list). Fix: open the extension window and press Erase" }))).detect();
+    expect(d).toMatchObject({ state: 'unknown', code: 'bad-reply' });
+    expect(d.reason).toContain('damaged-state');
+    expect(d.reason).toContain('open the extension window and press Erase');
+    expect(d.reason).not.toContain('does not understand');
+  });
+
   it('no answer within the timeout: unknown timeout', async () => {
     const port = createChromePort('ext', chromeAnswering(() => undefined));
     await expect(port.send({ v: 1, type: 'status' }, { timeoutMs: 20 })).rejects.toMatchObject({ code: 'timeout', state: 'unknown' });
