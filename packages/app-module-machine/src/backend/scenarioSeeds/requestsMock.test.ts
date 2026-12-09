@@ -100,9 +100,58 @@ describe('requests scenarios', () => {
     const answer = call(routes, 'POST /allow', { body: { policy: { body: { target: MAC, defaults: [{ shell: 'sh', command: 'queue --version' }] }, signature: 'x' } } });
     expect(answer.status ?? 200).toBe(200);
     expect(answer.body).toMatchObject({ ok: true, version: 1, delivery: 'offline', target: { name: 'mac-m2' }, fallback: { code: 'unreachable' } });
-    expect(answer.body.deliveryText).toEqual({ tone: 'warning', text: expect.stringMatching(/^Signed and recorded here \(version 1\), not delivered yet: mac-m2 cannot be reached \(.+\)\. It gets the policy when you run `machine admin distribute --policy .+\.json` while it is online$/) });
+    expect(answer.body.deliveryText).toEqual({ tone: 'warning', text: expect.stringMatching(/^Signed and recorded here \(version 1\), not delivered yet: mac-m2 cannot be reached \(.+\)\. It gets the policy when you press Retry delivery, or run `machine admin distribute --policy .+\.json`, while it is online$/) });
     // Nothing was installed there: no held request of mac-m2 was released.
     expect(call(routes, 'POST /requests/remote', { body: { machine: MAC } }).status).toBe(502);
+  });
+
+  describe('an Allow to a machine that went offline, then Retry delivery (#279)', () => {
+    const allow = (routes: ReturnType<typeof requestsRoutes>) => call(routes, 'POST /allow', { body: { policy: { body: { target: THINK, defaults: [{ shell: 'sh', command: 'journalctl -n 50' }] }, signature: 'x' } } });
+    const retry = (routes: ReturnType<typeof requestsRoutes>, uuid = THINK) => call(routes, 'POST /delivery-retry', { body: { uuid } });
+
+    it('the machine is still listed (its held requests), the Allow answers OFFLINE and the daemon retains the policy', () => {
+      const { routes } = make('requests-allow-offline');
+      expect(call(routes, 'POST /requests/remote', { body: { machine: THINK } }).status ?? 200).toBe(200);
+      expect(allow(routes).body).toMatchObject({ ok: true, delivery: 'offline', target: { uuid: THINK, name: 'thinkcentre' }, fallback: { code: 'unreachable' } });
+      // Nothing was released by an undelivered policy.
+      expect(call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body.waiting.map((w: { command: string }) => w.command)).toContain('journalctl -n 50');
+    });
+
+    it('two retries find the machine still offline (stillOffline, its reason says so, retained) and the third delivers it', () => {
+      const { routes } = make('requests-allow-offline');
+      allow(routes);
+      for (let i = 0; i < 2; i += 1) {
+        const out = retry(routes);
+        expect(out.status ?? 200).toBe(200);
+        expect(out.body).toMatchObject({ ok: true, failed: false, stillOffline: [{ uuid: THINK, name: 'thinkcentre' }], machines: [{ uuid: THINK, state: 'offline', reason: 'still offline: signed and recorded here, not delivered yet' }] });
+      }
+      const done = retry(routes);
+      expect(done.body.stillOffline).toBeUndefined();
+      expect(done.body.machines).toMatchObject([{ uuid: THINK, state: 'delivered', code: 'direct' }]);
+      // Delivered: nothing is retained any more.
+      expect(retry(routes).status).toBe(409);
+    });
+
+    it('a retry with nothing retained (before any Allow, or after the daemon restarted) is a 409 nothing-retained that shows the CLI command', () => {
+      const { routes } = make('requests-allow-offline');
+      const none = retry(routes);
+      expect(none.status).toBe(409);
+      expect(none.body.kind).toBe('nothing-retained');
+      expect(none.body.message).toMatch(/machine admin distribute/);
+    });
+
+    it('requests-allow-offline-restarted: the Allow is offline but the daemon forgets the policy: the first retry is the 409', () => {
+      const { routes } = make('requests-allow-offline-restarted');
+      expect(allow(routes).body).toMatchObject({ delivery: 'offline' });
+      const out = retry(routes);
+      expect(out.status).toBe(409);
+      expect(out.body.kind).toBe('nothing-retained');
+    });
+
+    it('refuses a body that is not exactly {uuid}', () => {
+      const { routes } = make('requests-allow-offline');
+      expect(call(routes, 'POST /delivery-retry', { body: { uuid: THINK, extra: 1 } }).status).toBe(400);
+    });
   });
 
   // The unified table of the Requests page sorts on the time of each request and hides a refused one until it is asked again: the rows carry it.

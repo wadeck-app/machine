@@ -70,6 +70,8 @@ export type ProgressEvent =
   | { type: 'failed'; message: string; auditNote?: AuditNote }
   | { type: 'hold'; answer: HoldPollAnswer }
   | { type: 'timeout' }
+  /** Retry delivery of an offline Allow delivered the retained policy (#279): the target took it directly. */
+  | { type: 'redelivered' }
   | { type: 'poll-error'; message: string };
 
 export function initialProgress(input: { machineName: string; held: boolean; now: number }): ProgressRecord {
@@ -90,6 +92,14 @@ export function reduceProgress(record: ProgressRecord, event: ProgressEvent, now
       return { ...record, failed: event.message, ...(event.auditNote !== undefined ? { auditNote: event.auditNote } : {}), finishedAt: now };
     case 'hold':
       return { ...record, hold: event.answer, ...(event.answer.state === 'ended' ? { finishedAt: now } : {}) };
+    case 'redelivered': {
+      if (record.result === undefined) {
+        return record;
+      }
+      // The retained policy went straight to the target (its answer is the installation): the held request it came from is not observable from here any more, nothing is awaited.
+      const { fallback: _fallback, deliveryText: _text, ...rest } = record.result;
+      return { ...record, held: false, result: { ...rest, delivery: 'direct' }, finishedAt: record.finishedAt ?? now };
+    }
     case 'timeout':
       return { ...record, timedOut: true, finishedAt: now };
     case 'poll-error':

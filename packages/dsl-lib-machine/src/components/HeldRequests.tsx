@@ -247,6 +247,8 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
                 record={progressOf}
                 now={progress.now}
                 canRetry={rowCanAllow}
+                {...(api.current !== null ? { api: api.current } : {})}
+                onDelivered={() => progress.delivered(r.id)}
                 {...(warning !== undefined ? { warning } : {})}
                 {...(info !== undefined ? { info: info.text } : {})}
                 {...(info?.more !== undefined ? { infoMore: info.more } : {})}

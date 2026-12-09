@@ -620,6 +620,8 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
                 record={record}
                 now={progress.now}
                 canRetry={rowCanAllow}
+                {...(api.current !== null ? { api: api.current } : {})}
+                onDelivered={() => progress.delivered(r.id)}
                 {...(warning !== undefined ? { warning } : {})}
                 {...(info !== undefined ? { info: info.text } : {})}
                 {...(info?.more !== undefined ? { infoMore: info.more } : {})}

@@ -14,6 +14,8 @@ export interface DeliveryAnswer {
   text: { out: string; err: string };
   machines: DeliveryMachine[];
   retry: string;
+  /** The machines this retry could not reach either (a policy Allow to an offline machine, #279): nothing was delivered to them. Absent when none (or an older daemon). */
+  stillOffline?: Array<{ uuid: string; name: string }>;
 }
 
 /** The answer of the module for a delivery, checked; `undefined` when it has another shape (an older module or daemon). */
@@ -25,7 +27,12 @@ export function readDeliveryAnswer(answer: unknown): DeliveryAnswer | undefined 
   if (!Array.isArray(machines) || !machines.every(isDeliveryMachine)) {
     return undefined;
   }
-  return { failed: answer['failed'], text: { out: answer['text']['out'], err: answer['text']['err'] }, machines, retry: answer['retry'] };
+  const still = answer['stillOffline'];
+  if (still !== undefined && !(Array.isArray(still) && still.every((m) => isObject(m) && typeof m['uuid'] === 'string' && typeof m['name'] === 'string'))) {
+    return undefined;
+  }
+  const stillOffline = still === undefined ? [] : (still as Array<{ uuid: string; name: string }>).map((m) => ({ uuid: m.uuid, name: m.name }));
+  return { failed: answer['failed'], text: { out: answer['text']['out'], err: answer['text']['err'] }, machines, retry: answer['retry'], ...(stillOffline.length > 0 ? { stillOffline } : {}) };
 }
 
 /**

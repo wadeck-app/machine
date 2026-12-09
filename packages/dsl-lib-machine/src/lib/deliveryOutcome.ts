@@ -66,6 +66,9 @@ function whatOf(m: DeliveryMachine): string {
   return `refused the documents (${cause ?? 'the cause is in Details'})`;
 }
 
+/** A machine a RETRY could not reach either: the daemon says so in its reason ("still offline: ..."), the page repeats it. */
+const stillOffline = (m: DeliveryMachine): boolean => /^still offline/i.test(m.reason);
+
 export function describeOutcome(input: OutcomeInput): DeliveryOutcome {
   const { status, machines, said, retry, retryCommand, commandNote, notRemoved } = input;
   const command = retryCommand !== undefined && retryCommand !== '' ? retryCommand : undefined;
@@ -100,7 +103,7 @@ export function describeOutcome(input: OutcomeInput): DeliveryOutcome {
   const offline = machines.filter((m) => m.state === 'offline');
   const attention: AttentionLine[] = [];
   for (const m of offline) {
-    attention.push({ ...line(m.name, 'is offline: signed and recorded here, not delivered yet', `${capital(retryClause)} while it is online.${noteTail}`), state: 'offline' });
+    attention.push({ ...line(m.name, `is ${stillOffline(m) ? 'still ' : ''}offline: signed and recorded here, not delivered yet`, `${capital(retryClause)} while it is online.${noteTail}`), state: 'offline' });
   }
   for (const m of [...refused, ...lost]) {
     const fix = m.state === 'failed' ? `${capital(retryClause)}.${noteTail}` : `${m.code === 'peer-too-old' ? 'Update that machine' : m.code === 'unexpected-answer' ? 'Check that machine runs the same version' : 'Fix the cause on that machine'}, then ${retryClause}.${noteTail}`;
@@ -133,7 +136,7 @@ export function describeOutcome(input: OutcomeInput): DeliveryOutcome {
       parts.push(`${names(unable)} could not take the documents`);
     }
     if (offline.length > 0) {
-      parts.push(`${names(offline)} ${offline.length > 1 ? 'are' : 'is'} offline: signed and recorded here, not delivered yet`);
+      parts.push(`${names(offline)} ${offline.length > 1 ? 'are' : 'is'} ${offline.every(stillOffline) ? 'still ' : ''}offline: signed and recorded here, not delivered yet`);
     }
     if (lost.length > 0) {
       parts.push(`${names(lost)} did not get the documents`);

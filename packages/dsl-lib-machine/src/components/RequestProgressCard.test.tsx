@@ -1,7 +1,8 @@
 import React from 'react';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AllowApi } from '../lib/allowFlow.js';
 import { initialProgress, reduceProgress, type ProgressRecord } from '../lib/allowProgress.js';
 import { RequestProgressCard } from './RequestProgressCard.js';
 import { hoverTip } from '../testTooltip.js';
@@ -257,5 +258,91 @@ describe('a policy signed and recorded for a machine that is OFFLINE (no relay k
     expect(c).toHaveTextContent('Not delivered yet (thinkcentre is offline) connect timed out');
     expect(within(c).queryByRole('button', { name: 'Allow again' })).toBeNull();
     expect(within(c).queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('Retry delivery of a policy Allow to an OFFLINE machine (#279)', () => {
+  const CMD = 'machine admin distribute --policy C:/cfg/policies/thinkcentre.json';
+  const offlineResult = {
+    ok: true as const,
+    delivery: 'offline' as const,
+    target: { uuid: 'u', name: 'thinkcentre' },
+    version: 2,
+    fallback: { code: 'unreachable', cause: 'connect timed out' },
+    deliveryText: { tone: 'warning' as const, text: `Signed and recorded here (version 2), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you press Retry delivery, or run \`${CMD}\`, while it is online` },
+  };
+  const offline = (): ProgressRecord => reduceProgress(reduceProgress(start(), { type: 'signed' }, T0), { type: 'result', result: offlineResult }, T0 + 500);
+  const machine = (state: 'delivered' | 'offline') => ({ uuid: 'u', name: 'thinkcentre', state, code: state === 'offline' ? 'unreachable' : 'direct', reason: state === 'offline' ? 'still offline: signed and recorded here, not delivered yet' : 'took the documents directly', next: state === 'offline' ? 'thinkcentre cannot be reached' : 'nothing to do' });
+  const answer = (state: 'delivered' | 'offline') => ({ ok: true, subject: { uuid: 'u', name: 'thinkcentre' }, failed: false, report: {}, text: { out: '', err: '' }, machines: [machine(state)], retry: CMD, ...(state === 'offline' ? { stillOffline: [{ uuid: 'u', name: 'thinkcentre' }] } : {}) });
+  const stub = (...posts: Array<unknown | Error>) => {
+    const sent: Array<{ path: string; body: unknown }> = [];
+    const queue = [...posts];
+    const api: AllowApi = {
+      elevate: async () => undefined,
+      get: async () => ({}),
+      post: async (path, body) => {
+        sent.push({ path, body });
+        const next = queue.shift();
+        if (next instanceof Error) throw next;
+        return next;
+      },
+    };
+    return { api, sent };
+  };
+
+  it('offers Retry delivery on the offline card, and only there (not for a relay inbox, not without the page api)', () => {
+    const { api } = stub();
+    const { unmount } = render(<RequestProgressCard {...props(offline(), { api })} />);
+    expect(within(card()).getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
+    unmount();
+    render(<RequestProgressCard {...props(offline())} />);
+    expect(within(card()).queryByRole('button', { name: 'Retry delivery' })).toBeNull();
+    cleanup();
+    render(<RequestProgressCard {...props(stored(), { api })} />);
+    expect(within(card()).queryByRole('button', { name: 'Retry delivery' })).toBeNull();
+  });
+
+  it('delivered: posts {uuid} of the target, says the machine took it, ends the flow (onDelivered, no more button)', async () => {
+    const { api, sent } = stub(answer('delivered'));
+    const onDelivered = vi.fn();
+    render(<RequestProgressCard {...props(offline(), { api, onDelivered })} />);
+    await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));
+    expect(sent).toEqual([{ path: '/delivery-retry', body: { uuid: 'u' } }]);
+    expect(await within(card()).findByText(/thinkcentre took the documents/)).toBeInTheDocument();
+    expect(onDelivered).toHaveBeenCalledTimes(1);
+    expect(within(card()).queryByRole('button', { name: 'Retry delivery' })).toBeNull();
+  });
+
+  it('still offline: the still-offline wording of the machine list is shown, the button stays, a second retry that delivers ends it', async () => {
+    const { api, sent } = stub(answer('offline'), answer('delivered'));
+    const onDelivered = vi.fn();
+    render(<RequestProgressCard {...props(offline(), { api, onDelivered })} />);
+    await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));
+    const list = await within(card()).findByLabelText('Machines that need attention');
+    expect(list).toHaveTextContent('thinkcentre: is still offline: signed and recorded here, not delivered yet');
+    expect(onDelivered).not.toHaveBeenCalled();
+    await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));
+    expect(await within(card()).findByText(/thinkcentre took the documents/)).toBeInTheDocument();
+    expect(sent).toHaveLength(2);
+    expect(onDelivered).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing retained (the daemon restarted): says it with the daemon message and the CLI command to copy, no Retry delivery button any more', async () => {
+    const restarted = Object.assign(new Error('this machine keeps no documents to send again for u: the daemon keeps them only in memory, they are lost when the daemon restarts. Run `machine admin distribute u` in a terminal'), { kind: 'nothing-retained' });
+    const { api } = stub(restarted);
+    render(<RequestProgressCard {...props(offline(), { api })} />);
+    await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));
+    expect(await within(card()).findByText(/they are lost when the daemon restarts/)).toBeInTheDocument();
+    expect(within(card()).getByText(new RegExp(CMD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
+    expect(within(card()).getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
+    expect(within(card()).queryByRole('button', { name: 'Retry delivery' })).toBeNull();
+  });
+
+  it('any other refusal is an alert with its sentence and the button stays', async () => {
+    const { api } = stub(Object.assign(new Error('no admin relay token: run machine admin login'), { kind: 'no-admin-token' }));
+    render(<RequestProgressCard {...props(offline(), { api })} />);
+    await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));
+    expect(await within(card()).findByRole('alert')).toHaveTextContent('no admin relay token: run machine admin login');
+    expect(within(card()).getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
   });
 });

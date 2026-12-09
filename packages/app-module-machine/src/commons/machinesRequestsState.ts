@@ -1,6 +1,7 @@
 import { machinesAdminKey, listMachines, type MachinesState } from './machinesState.js';
 import { allowedKeys, emptySetsState, resolveSetStep, setRowsOf, type SetSeed, type SetsState } from './machinesRequestsSets.js';
-import type { ErrorBody } from './routeContracts.js';
+import { nothingRetained, offlineNext, OFFLINE_REASON, retryUuid } from './deliveryRetryMock.js';
+import type { ErrorBody, RetryDeliveryAnswerWire } from './routeContracts.js';
 
 // The Requests page on mock data (dev-only scenarios, decision 74): this machine (midgard2, the admin machine) and its two trusted peers, each holding requests that
 // other machines asked it to run. The pure state machine behind GET /requests, POST /requests/remote, POST /deny, GET /allow/:machine and POST /allow. It answers what
@@ -42,6 +43,19 @@ export interface RequestsMachineSeed {
   sets?: SetSeed[];
   /** The machine could not read its sets (the sentence it reports); empty by default. */
   setsError?: string;
+  /**
+   * The machine answers the list of its requests but cannot be reached when an Allow is delivered (it went offline meanwhile; no relay keeps the policy). `retries`: what each
+   * Retry delivery finds, in order (the last one repeats); `nothing-retained`: the daemon forgot the policy (it restarted), the first retry is the 409.
+   */
+  allowOffline?: { retries: Array<'still-offline' | 'delivered'> | 'nothing-retained' };
+}
+
+/** A policy Allow the daemon retained for Retry delivery (in memory, by target uuid), and how many retries it has had. */
+export interface RetainedPolicy {
+  name: string;
+  version: number;
+  retry: string;
+  attempts: number;
 }
 
 export interface RequestsState {
@@ -60,6 +74,8 @@ export interface RequestsState {
   setsState?: SetsState;
   /** The audit-log rows of this machine (newest first), `agoSeconds` before the start of the scenario; none by default. */
   history?: HistorySeedRow[];
+  /** The policies the daemon holds for Retry delivery (a page Allow to an offline machine), by target uuid; none by default. */
+  retainedPolicies?: Record<string, RetainedPolicy>;
 }
 
 /** One audit-log row as the backend sends it (made-up): the optional fields are the tooltips and the Kind tone of the real page (explainHistory of machine-core). */
@@ -255,17 +271,20 @@ export function submitAllow(state: RequestsState, body: unknown): RequestsStep<u
   const released = seed.held.filter((h) => entries.some((e) => e.shell === h.shell && e.command === h.command)).map((h) => h.id);
   const self = target.uuid === state.machines.admin.uuid;
   // No relay and the machine cannot be reached (the scenario says so): the policy is signed and recorded here, NOT delivered, and the answer says so in the words of the daemon.
-  if (!self && seed.mode === 'unreachable') {
+  if (!self && (seed.mode === 'unreachable' || seed.allowOffline !== undefined)) {
     const cause = 'connect ETIMEDOUT';
+    const retry = `machine admin distribute --policy ~/.machine/policies/${target.uuid}.json`;
+    // The daemon keeps the signed policy in memory for Retry delivery, unless it was restarted since (the scenario `nothing-retained`).
+    const retained = seed.allowOffline?.retries !== 'nothing-retained';
     return {
-      state,
+      state: retained ? { ...state, retainedPolicies: { ...(state.retainedPolicies ?? {}), [target.uuid]: { name: target.name, version: 1, retry, attempts: 0 } } } : state,
       answer: ok({
         ok: true,
         target: { uuid: target.uuid, name: target.name },
         version: 1,
         delivery: 'offline',
         fallback: { code: 'unreachable', cause },
-        deliveryText: { tone: 'warning', text: `Signed and recorded here (version 1), not delivered yet: ${target.name} cannot be reached (${cause}). It gets the policy when you run \`machine admin distribute --policy ~/.machine/policies/${target.uuid}.json\` while it is online` },
+        deliveryText: { tone: 'warning', text: `Signed and recorded here (version 1), not delivered yet: ${target.name} cannot be reached (${cause}). It gets the policy when you press Retry delivery, or run \`${retry}\`, while it is online` },
       }),
     };
   }
@@ -281,6 +300,50 @@ export function submitAllow(state: RequestsState, body: unknown): RequestsStep<u
       delivery: self ? 'installed' : 'direct',
       ...(self ? {} : { noticeRecipients: 'sent' }),
       deliveryText: { tone: 'success', text: self ? `installed on ${target.name}` : `${target.name} took the policy directly and installed it` },
+    }),
+  };
+}
+
+/**
+ * `POST /delivery-retry` for a policy Allow that was offline (#279): the daemon delivers the retained policy when the machine is back. The scenario of the machine says what each retry
+ * finds (`allowOffline.retries`; a machine that is `unreachable` is still offline at every retry). Nothing retained: the 409 with the CLI command.
+ */
+export function retryAllowDelivery(state: RequestsState, body: unknown): RequestsStep<RetryDeliveryAnswerWire> {
+  const parsed = retryUuid(body);
+  if (!('uuid' in parsed)) return { state, answer: parsed };
+  const held = state.retainedPolicies?.[parsed.uuid];
+  if (held === undefined) return { state, answer: nothingRetained(parsed.uuid) };
+  const seed = state.byMachine[parsed.uuid];
+  const plan = seed?.allowOffline?.retries;
+  const steps = Array.isArray(plan) ? plan : [seed?.mode === 'unreachable' ? 'still-offline' : 'delivered'];
+  const found = steps[Math.min(held.attempts, steps.length - 1)];
+  const subject = { uuid: parsed.uuid, name: held.name };
+  if (found === 'still-offline') {
+    return {
+      state: { ...state, retainedPolicies: { ...state.retainedPolicies, [parsed.uuid]: { ...held, attempts: held.attempts + 1 } } },
+      answer: ok({
+        ok: true,
+        subject,
+        failed: false,
+        report: {},
+        text: { out: `[warn] still offline: ${held.name}: nothing was delivered to it by this retry. Press Retry delivery or run \`${held.retry}\` once it is online\n`, err: '' },
+        machines: [{ ...subject, state: 'offline', code: 'unreachable', reason: `still offline: ${OFFLINE_REASON}`, next: offlineNext(held.name, held.retry) }],
+        retry: held.retry,
+        stillOffline: [subject],
+      }),
+    };
+  }
+  const { [parsed.uuid]: _delivered, ...left } = state.retainedPolicies ?? {};
+  return {
+    state: { ...state, retainedPolicies: left },
+    answer: ok({
+      ok: true,
+      subject,
+      failed: false,
+      report: {},
+      text: { out: `[ok] Delivered directly to ${held.name} (installed, 0.1 s)\n`, err: '' },
+      machines: [{ ...subject, state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do' }],
+      retry: held.retry,
     }),
   };
 }

@@ -18,6 +18,8 @@ export interface AllowProgressState<R> {
   now: number;
   handle: (row: R, target: { uuid: string; name: string }, machineRef: string, event: AllowDialogEvent) => void;
   dismiss: (id: string) => void;
+  /** Retry delivery delivered the retained policy of an offline Allow (#279): the record becomes a direct delivery. */
+  delivered: (id: string) => void;
 }
 
 export function useAllowProgress<R extends { id: string }>(api: AllowApi | null): AllowProgressState<R> {
@@ -85,5 +87,7 @@ export function useAllowProgress<R extends { id: string }>(api: AllowApi | null)
     [stopPolling],
   );
 
-  return { entries, now, handle, dismiss };
+  const delivered = useCallback((id: string) => dispatch(id, { type: 'redelivered' }), [dispatch]);
+
+  return { entries, now, handle, dismiss, delivered };
 }

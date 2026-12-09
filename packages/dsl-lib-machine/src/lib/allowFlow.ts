@@ -743,7 +743,7 @@ export function deliveryNotice(result: AllowResult): { tone: 'success' | 'warnin
   }
   const name = result.target.name;
   if (result.delivery === 'offline') {
-    return { tone: 'warning', text: `Signed and recorded here, not delivered yet: ${name} cannot be reached. It gets the policy when you run \`machine admin distribute --policy <recorded policy file of ${name}>\` while it is online` };
+    return { tone: 'warning', text: `Signed and recorded here, not delivered yet: ${name} cannot be reached. It gets the policy when you press Retry delivery, or run \`machine admin distribute --policy ...\` with the recorded policy file, while it is online` };
   }
   if (result.delivery === 'inbox') {
     return { tone: 'warning', text: `Stored in the relay inbox of ${name}: it installs it at its next poll (within 60 s, or 5 s while it holds a request)` };

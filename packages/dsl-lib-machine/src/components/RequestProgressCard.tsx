@@ -2,10 +2,12 @@ import React, { useEffect, useId, useState } from 'react';
 import { ButtonAction, Card, Collapsible, HorizontalStack, IconButton, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { summaryOf, type ProgressRecord } from '../lib/allowProgress.js';
+import type { AllowApi } from '../lib/allowFlow.js';
 import { AllowCardHeader } from './AllowCardVariants.js';
 import { AllowProgress } from './AllowProgress.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { AllowProgressDetails } from './AllowProgressDetails.js';
+import { OfflineRetryPanel } from './OfflineRetryPanel.js';
 
 /** After a success, the notes under the header (a delivery warning, the audit note) stay open this long after the end, then collapse. */
 export const COLLAPSE_AFTER_MS = 10_000;
@@ -26,6 +28,10 @@ export interface RequestProgressCardProps {
   info?: string;
   /** The detail of the info line, behind a closed disclosure (the removed entries): its title and one text per line. */
   infoMore?: { title: string; lines: readonly string[] };
+  /** The page API: with it, a policy signed for an OFFLINE machine offers Retry delivery (#279). Absent: no button. */
+  api?: AllowApi;
+  /** The retained policy reached the offline machine (Retry delivery): the owner updates the record (`redelivered`). */
+  onDelivered?: () => void;
   onRetry: () => void;
   onDismiss: () => void;
 }
@@ -36,11 +42,13 @@ export interface RequestProgressCardProps {
  * a failure stays open until it is dismissed and offers Allow again when nothing was installed. A success is slim AT ONCE: no bar, no chips, and the
  * duration and the buttons only on hover or focus (or with Details open); the vertical steps and the long explanation are behind Details.
  */
-export function RequestProgressCard({ row, record, now, canRetry, label, warning, info, infoMore, onRetry, onDismiss }: RequestProgressCardProps) {
+export function RequestProgressCard({ row, record, now, canRetry, label, warning, info, infoMore, api, onDelivered, onRetry, onDismiss }: RequestProgressCardProps) {
   const summary = summaryOf(record, now);
   const panelId = useId();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  // Retry delivery delivered the retained policy: the list stays (it says who took it) although the record is a direct delivery now.
+  const [redelivered, setRedelivered] = useState(false);
   const finishedAt = record.finishedAt;
 
   useEffect(() => {
@@ -76,6 +84,17 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
             {!collapsed && summary.cause !== undefined && <Notice variant={summary.tone === 'danger' ? 'danger' : 'default'} label={summary.cause} />}
             {!collapsed && <AuditNoteLine note={summary.auditNote} />}
             {!collapsed && delivery !== undefined && <Notice variant="warning" label={delivery.cause === undefined ? delivery.text : `${delivery.text} ${delivery.cause}`} />}
+            {api !== undefined && record.result !== undefined && (record.result.delivery === 'offline' || redelivered) && (
+              <OfflineRetryPanel
+                api={api}
+                result={record.result}
+                onDelivered={() => {
+                  setRedelivered(true);
+                  onDelivered?.();
+                }}
+                onClose={onDismiss}
+              />
+            )}
             {warning !== undefined && <Notice variant="warning" label={warning} />}
             {info !== undefined && <Notice variant="info" label={info} />}
             {info !== undefined && infoMore !== undefined && (

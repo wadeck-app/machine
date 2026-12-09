@@ -31,7 +31,7 @@ const pending = (peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, c
   ...(lastSeenAgoSeconds !== undefined ? { lastSeenAgoSeconds } : {}),
 });
 
-export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-bad-placeholder'] as const;
+export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-bad-placeholder'] as const;
 export type RequestsSeedName = (typeof REQUESTS_SEED_NAMES)[number];
 
 const base = (): Record<string, RequestsMachineSeed> => ({
@@ -55,6 +55,14 @@ export function requestsSeed(name: RequestsSeedName, startedAtMs: number): Reque
       break;
     case 'requests-peer-unreachable':
       mac.mode = 'unreachable';
+      break;
+    case 'requests-allow-offline':
+      // thinkcentre lists its requests, but is offline when the Allow is delivered: the first two retries still find it offline, the third delivers.
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).allowOffline = { retries: ['still-offline', 'still-offline', 'delivered'] };
+      break;
+    case 'requests-allow-offline-restarted':
+      // Same, but the daemon restarted after the Allow: it holds nothing to send again.
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).allowOffline = { retries: 'nothing-retained' };
       break;
     case 'requests-peer-too-old':
       mac.mode = 'too-old';

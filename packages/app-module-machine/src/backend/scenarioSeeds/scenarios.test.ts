@@ -67,6 +67,7 @@ const REQUESTS_ROUTES = [
   'POST /api/modules/machine/allow-sets/resolve',
   'GET /api/modules/machine/allow/self',
   'POST /api/modules/machine/allow',
+  'POST /api/modules/machine/delivery-retry',
 ];
 
 const list: readonly ScenarioDefinition[] = scenarios;

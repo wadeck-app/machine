@@ -246,6 +246,8 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
           record={record}
           now={now}
           canRetry
+          api={api}
+          onDelivered={() => setRecord((r) => (r === null ? r : reduceProgress(r, { type: 'redelivered' }, Date.now())))}
           {...(warning !== '' ? { warning } : {})}
           {...(info !== '' ? { info } : {})}
           {...(infoMore !== undefined ? { infoMore } : {})}

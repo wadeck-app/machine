@@ -252,6 +252,17 @@ describe('summaryOf: the one line a finished or running request is read from', (
     expect(summaryOf(r, T0)).toMatchObject({ tone: 'warning', text: 'Not delivered yet', finished: true, succeeded: false, retryable: false, delivery: { tone: 'warning', text: 'Not delivered yet (thinkcentre is offline)', cause: 'connect timed out' } });
   });
 
+  it('Retry delivery that delivered (#279): the offline result becomes a direct delivery, the target installed it, nobody is awaited: Installed, a success, never "Released"', () => {
+    const offline = { ok: true as const, delivery: 'offline' as const, target: { uuid: 'u', name: 'thinkcentre' }, version: 1, fallback: { code: 'unreachable', cause: 'connect timed out' }, deliveryText: { tone: 'warning' as const, text: 'Signed and recorded here, not delivered yet' } };
+    const r = reduceProgress(withResult(signed(held()), offline as never), { type: 'redelivered' }, T0 + 9000);
+    expect(r.result).toMatchObject({ delivery: 'direct', version: 1, target: { uuid: 'u', name: 'thinkcentre' } });
+    expect(r.result?.fallback).toBeUndefined();
+    expect(r.result?.deliveryText).toBeUndefined();
+    expect(r.held).toBe(false);
+    expect(labels(r, T0 + 9000)).toEqual(['done:Signed', 'done:Delivered directly to thinkcentre', 'done:thinkcentre installed the policy']);
+    expect(summaryOf(r, T0)).toMatchObject({ tone: 'success', text: 'Installed', succeeded: true, retryable: false });
+  });
+
   it('released: the only success', () => {
     const r = reduceProgress(withResult(signed(held()), direct), { type: 'hold', answer: { state: 'ended', outcome: 'allowed' } }, T0 + 2000);
     expect(summaryOf(r, T0)).toMatchObject({ tone: 'success', text: 'Released', finished: true, succeeded: true, retryable: false });

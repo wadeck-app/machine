@@ -209,3 +209,15 @@ describe('canRetryFromPage: offline', () => {
     expect(canRetryFromPage({ status: 'delivered', machines: [machine(), machine({ uuid: 'u-off', name: 'laptop', state: 'offline', code: 'unreachable' })] })).toBe(true);
   });
 });
+
+describe('describeOutcome: a machine that is STILL offline after a retry (#279)', () => {
+  const still = (): DeliveryMachine =>
+    machine({ uuid: 'u-off', name: 'laptop', state: 'offline', code: 'unreachable', reason: 'still offline: signed and recorded here, not delivered yet', next: 'laptop cannot be reached' });
+
+  it('says the still-offline wording of the daemon (its reason), not the first-time wording, and keeps Retry delivery as the fix', () => {
+    const out = describeOutcome({ ...base, status: 'delivered', machines: [still()] });
+    expect(out.tone).toBe('warning');
+    expect(out.sentence).toBe('laptop is still offline: signed and recorded here, not delivered yet.');
+    expect(out.attention).toEqual([{ machine: 'laptop', what: 'is still offline: signed and recorded here, not delivered yet', fix: 'Use "Retry delivery" while it is online.', state: 'offline' }]);
+  });
+});

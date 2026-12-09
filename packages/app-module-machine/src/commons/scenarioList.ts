@@ -313,6 +313,16 @@ const requests: RequestsScenario[] = [
     hint: `mac-m2 cannot be reached: one line with the cause and the fix, thinkcentre and this machine are still listed (no unlock needed). No relay is configured: an Allow addressed to mac-m2 (Allowed page, a batch) is signed and recorded here and answers OFFLINE (a warning that names mac-m2 and the "machine admin distribute --policy" command), never a delivery. ${SIGN}`,
   },
   {
+    id: 'requests-allow-offline',
+    label: 'Requests: Allow to an offline machine, Retry delivery',
+    hint: `Allow a request of thinkcentre: the policy is signed and recorded here but thinkcentre cannot be reached: the card says Not delivered yet and offers Retry delivery. The first two retries find it still offline (the list says so, the button stays), the third delivers it and ends the card. ${SIGN}`,
+  },
+  {
+    id: 'requests-allow-offline-restarted',
+    label: 'Requests: Allow offline, the daemon restarted',
+    hint: `Allow a request of thinkcentre (offline): Retry delivery answers that the daemon restarted and holds nothing to send again, and shows the terminal command to copy. ${SIGN}`,
+  },
+  {
     id: 'requests-peer-too-old',
     label: 'Requests: a peer too old',
     hint: `mac-m2 does not know the requests-peek frame: one line "update mac-m2" with the fix, instead of an empty list (no unlock needed). ${SIGN}`,
