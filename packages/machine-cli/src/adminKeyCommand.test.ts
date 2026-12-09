@@ -203,7 +203,8 @@ describe('machine admin key accept', () => {
     writeFileSync(adminKeyFile(laptop), `${JSON.stringify(adminFile(), null, 2)}\n`);
     const s = script([]);
     const r = await cli(laptop, ['admin', 'key', 'accept', id], s.prompt, { ask: s.ask });
-    expect(r.code).toBe(0);
+    // The stderr is the message: this assertion failed once on the macOS CI of 30cc5f0 with a bare 'expected 2 to be 0' and no way to see why.
+    expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/already holds exactly this file/);
     expect(readPendingStore(laptop).pending).toHaveLength(0);
   });

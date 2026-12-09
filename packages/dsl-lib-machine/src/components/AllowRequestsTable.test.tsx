@@ -66,6 +66,21 @@ describe('the table', () => {
     expect(within(rowOf('ls')).getByRole('button', { name: 'Allow ls' })).toBeInTheDocument();
   });
 
+  it('gives every column but the command the same width in every table (the DataTable column width), so two tables of one page line their columns up', () => {
+    const short: PendingRequestRow = { ...(ROWS[0] as PendingRequestRow), peerText: 'mac-m2', command: 'free -m' };
+    const long: PendingRequestRow = { ...(ROWS[0] as PendingRequestRow), peerText: 'a-long-machine-name', command: 'journalctl -u nginx --since yesterday --no-pager' };
+    const widths = (rows: PendingRequestRow[]): Array<string | undefined> => {
+      const { unmount } = render(<AllowRequestsTable rows={rows} allow={ALLOW} />);
+      const out = within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => (th as HTMLElement).style.width || undefined);
+      unmount();
+      return out;
+    };
+    const a = widths([short]);
+    expect(widths([long])).toEqual(a);
+    // From, Shell, Times, First, Last and Action are sized; Command takes the rest.
+    expect(a.filter((w) => w !== undefined)).toHaveLength(6);
+  });
+
   it('the Shell is a Badge (#258)', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     const shell = within(rowOf('df -h')).getByText(ROWS[0]!.shell);

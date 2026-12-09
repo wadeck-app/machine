@@ -386,7 +386,7 @@ describe('ApproveCandidacyPanel: the approval', () => {
     expect(colouredBoxes()).toHaveLength(1);
     const items = within(screen.getByRole('list', { name: 'Machines that need attention' })).getAllByRole('listitem');
     expect(items).toHaveLength(1);
-    expect(items[0]).toHaveTextContent('server: was not told: documents not stored. Use "Retry delivery".');
+    expect(items[0]).toHaveTextContent('server was not told: documents not stored. Use "Retry delivery".');
     expect(panel()).toHaveTextContent('laptop has the documents waiting in the relay inbox');
     expect(document.body.textContent).not.toContain(RETRY);
     expect(screen.queryByText(/Compare it with the code shown on laptop/)).toBeNull();
@@ -413,7 +413,7 @@ describe('ApproveCandidacyPanel: the approval', () => {
     await approve();
     await resultShown();
     const item = screen.getByRole('listitem');
-    expect(item).toHaveTextContent('server: refused the documents (the registration of this machine expired).');
+    expect(item).toHaveTextContent('server refused the documents (the registration of this machine expired).');
     expect(panel().textContent).not.toMatch(/waiting|offline/i);
     expect(colouredBoxes()).toHaveLength(1);
   }, 60_000);

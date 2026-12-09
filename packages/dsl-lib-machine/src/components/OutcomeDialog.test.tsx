@@ -67,11 +67,11 @@ describe('a machine that waits in the relay inbox', () => {
 });
 
 describe('a machine that needs attention', () => {
-  it('a refusal: ONE warning Notice, one plain line "<machine>: refused the documents (<cause>)", never "waiting"', () => {
+  it('a refusal: ONE warning Notice, one plain line "<machine> refused the documents (<cause>)", never "waiting"', () => {
     show({ machines: [m({}), refused({ cause: 'the registration expired' })] }, { onRetry: vi.fn(async () => undefined) });
     expect(coloured()).toHaveLength(1);
     const item = within(screen.getByRole('list', { name: 'Machines that need attention' })).getByRole('listitem');
-    expect(item).toHaveTextContent('desktop: refused the documents (the registration expired).');
+    expect(item).toHaveTextContent('desktop refused the documents (the registration expired).');
     expect(item).toHaveTextContent('Retry delivery');
     expect(screen.getByRole('dialog').textContent).not.toMatch(/waiting|offline/i);
   });
@@ -171,7 +171,7 @@ describe('an OFFLINE machine (no relay keeps the documents)', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('1 machine took the documents; laptop is offline: signed and recorded here, not delivered yet.');
     const item = within(screen.getByRole('list', { name: 'Machines that need attention' })).getByRole('listitem');
     expect(within(item).getByText('Offline')).toBeInTheDocument();
-    expect(item).toHaveTextContent('laptop: is offline: signed and recorded here, not delivered yet.');
+    expect(item).toHaveTextContent('laptop is offline: signed and recorded here, not delivered yet.');
     expect(item).toHaveTextContent('Use "Retry delivery" while it is online.');
     expect(screen.getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
     expect(coloured().some((e) => e.className.includes('danger'))).toBe(false);

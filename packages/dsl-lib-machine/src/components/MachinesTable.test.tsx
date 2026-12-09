@@ -233,7 +233,7 @@ describe('Revoke', () => {
     answers.revoke = partial();
     const dialog = await revokeAndSign();
     expect(within(dialog).getByRole('alert')).toHaveTextContent('No machine took the documents; server did not get the documents.');
-    expect(within(dialog).getByRole('listitem')).toHaveTextContent('server: was not told: documents not stored. Use "Retry delivery".');
+    expect(within(dialog).getByRole('listitem')).toHaveTextContent('server was not told: documents not stored. Use "Retry delivery".');
     expect(within(dialog).queryByText(/relay down/)).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
     expect(within(dialog).getByText(/relay down/)).toBeInTheDocument();

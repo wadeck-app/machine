@@ -56,6 +56,24 @@ describe('retryOfflineAllow', () => {
     }
   });
 
+  it('the REAL fetcher of the shell throws an Error with {status} only (no reason, no kind): a 409 with the daemon wording of "nothing retained" is still recognised', async () => {
+    const a = api(async () => {
+      throw Object.assign(new Error(`this machine keeps no documents to send again for ${U}: the daemon keeps them only in memory, they are lost when the daemon restarts. Run \`machine admin distribute ${U}\` in a terminal`), { status: 409 });
+    });
+    const out = await retryOfflineAllow(a, result());
+    expect(out.kind).toBe('nothing-retained');
+    if (out.kind === 'nothing-retained') {
+      expect(out.command).toBe(CMD);
+    }
+  });
+
+  it('another 409 (no admin token) without a reason is NOT taken for "nothing retained"', async () => {
+    const a = api(async () => {
+      throw Object.assign(new Error('no admin relay token: run machine admin login'), { status: 409 });
+    });
+    await expect(retryOfflineAllow(a, result())).rejects.toThrow(/no admin relay token/);
+  });
+
   it('any other refusal is thrown with its sentence (no admin token, expired document...)', async () => {
     const a = api(async () => {
       throw Object.assign(new Error('no admin relay token: run machine admin login'), { kind: 'no-admin-token' });

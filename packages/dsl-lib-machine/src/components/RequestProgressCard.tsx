@@ -62,7 +62,11 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
     return () => clearTimeout(timer);
   }, [summary.succeeded, finishedAt]);
 
-  const delivery = summary.delivery !== undefined && summary.delivery.tone === 'warning' ? summary.delivery : undefined;
+  // An OFFLINE target: the panel (api given) says the fact and the fix ONCE, so the generic delivery line and the explanation of the details are not repeated; the steps
+  // (three of them "not needed") are never drawn for it, neither as the bar nor in the details.
+  const offlineTarget = record.result !== undefined && record.result.delivery === 'offline';
+  const panelShown = api !== undefined && record.result !== undefined && (offlineTarget || redelivered);
+  const delivery = !panelShown && summary.delivery !== undefined && summary.delivery.tone === 'warning' ? summary.delivery : undefined;
   const slim = summary.succeeded && !open;
 
   // Hover and focus come from the IconButton of dsl-ui (ghost: muted icon, background and content colour on hover, focus ring on keyboard focus, tooltip).
@@ -81,11 +85,11 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
         <Card padding="sm">
           <VerticalStack gap="gap-1">
             <AllowCardHeader command={row.command} record={record} summary={summary} now={now} slim={slim} actions={actions} />
-            {!summary.succeeded && <AllowProgress record={record} now={now} />}
+            {!summary.succeeded && !offlineTarget && <AllowProgress record={record} now={now} />}
             {!collapsed && summary.cause !== undefined && <Notice variant={summary.tone === 'danger' ? 'danger' : 'default'} label={summary.cause} />}
             {!collapsed && <AuditNoteLine note={summary.auditNote} />}
             {!collapsed && delivery !== undefined && <Notice variant="warning" label={delivery.cause === undefined ? delivery.text : `${delivery.text} ${delivery.cause}`} />}
-            {api !== undefined && record.result !== undefined && (record.result.delivery === 'offline' || redelivered) && (
+            {panelShown && api !== undefined && record.result !== undefined && (
               <OfflineRetryPanel
                 api={api}
                 result={record.result}
@@ -109,7 +113,7 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
                 </LabelledStack>
               </Collapsible>
             )}
-            <LabelledStack direction="block" id={panelId}>{open && <AllowProgressDetails record={record} />}</LabelledStack>
+            <LabelledStack direction="block" id={panelId}>{open && <AllowProgressDetails record={record} fixSaid={panelShown} />}</LabelledStack>
           </VerticalStack>
         </Card>
       </LabelledStack>

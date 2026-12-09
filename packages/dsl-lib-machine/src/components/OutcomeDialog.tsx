@@ -118,7 +118,7 @@ export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry,
             {outcome.attention.map((a) => (
               <LabelledStack as="li" direction="block" key={`${a.machine}:${a.what}`} breakWords="words">
                 {a.state === 'offline' && <Badge label="Offline" variant="warning" tone="subtle" size="sm" />}{a.state === 'offline' && ' '}
-                <Text mono text={a.machine} />: {a.what}. <Text inlineCode text={a.fix} />
+                <Text mono text={a.machine} /> {a.what}. <Text inlineCode text={a.fix} />
               </LabelledStack>
             ))}
           </LabelledStack>

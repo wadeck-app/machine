@@ -18,13 +18,21 @@ export function offlineRetryCommand(result: AllowResult): string | undefined {
 
 const reasonOf = (e: unknown): unknown => (typeof e === 'object' && e !== null ? ((e as { reason?: unknown }).reason ?? (e as { kind?: unknown }).kind) : undefined);
 
+/**
+ * The fetcher of the shell throws an Error with the message and the status ONLY (the `kind` of the module answer is lost), so a real page never carries the reason. The 409
+ * of "nothing retained" is then told from the other 409s (no admin key, no admin token) by the words of the daemon (machine-cli deliveryRetry.ts).
+ */
+const NOTHING_RETAINED_WORDS = /keeps no documents to send again/;
+const isNothingRetained = (e: unknown): boolean =>
+  reasonOf(e) === 'nothing-retained' || (typeof e === 'object' && e !== null && (e as { status?: unknown }).status === 409 && NOTHING_RETAINED_WORDS.test((e as Error).message));
+
 /** Asks the daemon to deliver the retained policy of `result.target`. Rejects with the sentence of any refusal other than "nothing retained". */
 export async function retryOfflineAllow(api: AllowApi, result: AllowResult): Promise<OfflineRetryOutcome> {
   let answer;
   try {
     answer = await postDeliveryRetry(api, result.target.uuid);
   } catch (e) {
-    if (reasonOf(e) === 'nothing-retained') {
+    if (isNothingRetained(e)) {
       const command = offlineRetryCommand(result);
       return { kind: 'nothing-retained', message: (e as Error).message, ...(command !== undefined ? { command } : {}) };
     }

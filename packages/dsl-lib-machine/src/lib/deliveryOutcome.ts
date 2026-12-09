@@ -6,7 +6,7 @@ import type { DeliveryMachine } from './approvalResult.js';
 
 export type OutcomeTone = 'plain' | 'warning' | 'danger';
 
-/** One machine that needs attention: "<machine>: <what>. <fix>". The fix may hold a `command` between backticks (shown in monospace). */
+/** One machine that needs attention, read as a sentence: "<machine> <what>. <fix>" ("thinkcentre was not told: ..."). The fix may hold a `command` between backticks (shown in monospace). */
 export interface AttentionLine {
   machine: string;
   what: string;

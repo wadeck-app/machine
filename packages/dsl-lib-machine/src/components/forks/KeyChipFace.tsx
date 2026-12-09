@@ -27,8 +27,8 @@ export interface KeyChipFaceProps {
 }
 
 export function KeyChipFace({ warning, label, time, timeChars, onClick, onRead }: KeyChipFaceProps) {
-  // The padding (px-1) of the pill is cancelled by an equal negative margin (-mx-1) in EVERY state, so the footprint is the reserved width alone: the chip never
-  // changes size and leaves no gap before the arrow.
+  // The right padding (px-1) of the pill is cancelled by -mr-1 in EVERY state: no gap before the arrow. The left padding is NOT cancelled: the pill starts a gap after the
+  // word (its colour never touches "Unlocked"). The classes differ by colours only, so the footprint is the same in every state: the chip never changes size.
   const pill = warning ? ' bg-surface text-warning' : '';
   return (
     <span data-key-state={warning ? 'warning' : 'ok'} className="inline-flex items-center" onFocus={onRead} onPointerEnter={onRead}>
@@ -37,7 +37,7 @@ export function KeyChipFace({ warning, label, time, timeChars, onClick, onRead }
         {/* ONE row, one baseline: the time has no font, size or line height of its own (it inherits the label's); tabular figures keep the digits at a fixed width. */}
         <span className="inline-flex items-baseline gap-1">
           <span>Unlocked</span>{' '}
-          <span data-testid="key-time" className={`inline-block rounded-sm px-1 -mx-1 text-left tabular-nums${pill}`} style={{ minWidth: `${timeChars}ch` }}>
+          <span data-testid="key-time" className={`inline-block rounded-sm px-1 -mr-1 text-left tabular-nums${pill}`} style={{ minWidth: `${timeChars}ch` }}>
             {time}
           </span>
         </span>

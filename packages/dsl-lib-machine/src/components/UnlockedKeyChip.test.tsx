@@ -277,10 +277,12 @@ describe('the time of the chip: same font as the label, shared baseline, fixed w
       }
     }
     expect(widths.size).toBe(1);
-    // No slack after the longest text: the padding of the pill is cancelled by its negative margin, so the gap before the arrow is the row's own.
+    // No slack after the longest text: the right padding of the pill is cancelled by its negative margin (no gap before the arrow); the left padding stays, so the pill
+    // never touches the word "Unlocked".
     expect([...widths][0]).toBe('7ch');
     expect(classes).toMatch(/\bpx-1\b/);
-    expect(classes).toMatch(/-mx-1\b/);
+    expect(classes).toMatch(/-mr-1\b/);
+    expect(classes).not.toMatch(/-mx-1\b/);
   });
 
   it('a key held for an hour keeps the same reserved width down to the last second', () => {

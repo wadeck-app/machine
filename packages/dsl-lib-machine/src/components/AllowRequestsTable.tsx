@@ -115,9 +115,9 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
   };
 
   const columns: Array<TableColumn<PendingRow>> = [
-    { key: 'peerText', label: 'From', nowrap: true, render: (r) => <MachineName name={r.peerText} /> },
+    { key: 'peerText', label: 'From', nowrap: true, width: 40, render: (r) => <MachineName name={r.peerText} /> },
     // The shell is one of a fixed list (sh, bash, powershell, ...): a badge, like every column of that kind.
-    { key: 'shell', label: 'Shell', nowrap: true, render: (r) => <Badge label={r.shell} variant="default" tone="subtle" /> },
+    { key: 'shell', label: 'Shell', nowrap: true, width: 20, render: (r) => <Badge label={r.shell} variant="default" tone="subtle" /> },
     {
       key: 'command',
       label: 'Command',
@@ -145,12 +145,15 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
         </>
       ),
     },
-    { key: 'countText', label: 'Times', nowrap: true, render: (r) => r.countText },
-    { key: 'firstSeenText', label: 'First', nowrap: true, render: (r) => r.firstSeenText },
-    { key: 'lastSeenText', label: 'Last', nowrap: true, render: (r) => r.lastSeenText },
+    { key: 'countText', label: 'Times', nowrap: true, width: 24, render: (r) => r.countText },
+    { key: 'firstSeenText', label: 'First', nowrap: true, width: 28, render: (r) => r.firstSeenText },
+    { key: 'lastSeenText', label: 'Last', nowrap: true, width: 28, render: (r) => r.lastSeenText },
     {
       key: 'action',
       label: canAllow ? 'Action' : 'To allow it',
+      // Sized only when it holds buttons: the CLI command of a row without Allow is as wide as it is. Every sized column has the same width in every table of a page (the
+      // Command takes the rest), so two tables (one per machine) line their columns up.
+      ...(canAllow ? { width: 36 } : {}),
       render: (r) => (
         // A row of buttons never wraps: the column takes the width of both (stacked buttons in the real browser, scripts/check-layout.mjs).
         <HorizontalStack gap="gap-2" align="items-center">

@@ -308,34 +308,65 @@ describe('Retry delivery of a policy Allow to an OFFLINE machine (#279)', () => 
     render(<RequestProgressCard {...props(offline(), { api, onDelivered })} />);
     await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));
     expect(sent).toEqual([{ path: '/delivery-retry', body: { uuid: 'u' } }]);
-    expect(await within(card()).findByText(/thinkcentre took the documents/)).toBeInTheDocument();
+    expect(await within(card()).findByText(/thinkcentre took the policy/)).toBeInTheDocument();
     expect(onDelivered).toHaveBeenCalledTimes(1);
     expect(within(card()).queryByRole('button', { name: 'Retry delivery' })).toBeNull();
   });
 
-  it('still offline: the still-offline wording of the machine list is shown, the button stays, a second retry that delivers ends it', async () => {
+  it('says the fact and the fix ONCE before any retry: one notice, the Offline row, Retry delivery and Close; no bar of steps, no second line with the cause', () => {
+    const { api } = stub();
+    render(<RequestProgressCard {...props(offline(), { api })} />);
+    const c = card();
+    expect(c).toHaveTextContent('thinkcentre is offline (connect timed out): the policy is signed and recorded here, not delivered yet. Press Retry delivery once it is online.');
+    expect(c.textContent?.match(/connect timed out/g)).toHaveLength(1);
+    expect(within(c).queryByText(/Not delivered yet \(thinkcentre is offline\)/)).toBeNull();
+    expect(within(c).getByText('Offline')).toBeInTheDocument();
+    expect(within(c).getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
+    expect(within(c).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    // The steps that are "not needed" are not drawn as a bar.
+    expect(within(c).queryByText('Installed')).toBeNull();
+    expect(within(c).queryByText('Released')).toBeNull();
+  });
+
+  it('draws no timeline in the details of an offline target, and does not repeat the explanation of the panel', async () => {
+    const { api } = stub();
+    render(<RequestProgressCard {...props(offline(), { api })} />);
+    await userEvent.click(within(card()).getByRole('button', { name: 'Details' }));
+    expect(within(card()).queryByTestId('allow-progress-steps')).toBeNull();
+    expect(within(card()).queryByText(/It gets the policy when you press Retry delivery/)).toBeNull();
+    expect(within(card()).getByText(/Policy version 2/)).toBeInTheDocument();
+  });
+
+  it('still offline: the SAME notice says "still offline" (the fact is not stated again), the button stays, a second retry that delivers ends it', async () => {
     const { api, sent } = stub(answer('offline'), answer('delivered'));
     const onDelivered = vi.fn();
     render(<RequestProgressCard {...props(offline(), { api, onDelivered })} />);
     await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));
-    const list = await within(card()).findByLabelText('Machines that need attention');
-    expect(list).toHaveTextContent('thinkcentre: is still offline: signed and recorded here, not delivered yet');
+    await within(card()).findByText(/thinkcentre is still offline/);
+    const c = card();
+    // The word says the fact in the notice, and is the Badge of the machine row: nowhere else.
+    expect(c.textContent?.match(/offline/gi)?.length).toBe(2);
+    expect(c.textContent?.match(/not delivered yet/g)).toHaveLength(1);
+    expect(within(c).queryByLabelText('Machines that need attention')).toBeNull();
+    expect(within(c).queryByRole('button', { name: 'Details', expanded: true })).toBeNull();
     expect(onDelivered).not.toHaveBeenCalled();
     await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));
-    expect(await within(card()).findByText(/thinkcentre took the documents/)).toBeInTheDocument();
+    expect(await within(card()).findByText(/thinkcentre took the policy/)).toBeInTheDocument();
     expect(sent).toHaveLength(2);
     expect(onDelivered).toHaveBeenCalledTimes(1);
   });
 
-  it('nothing retained (the daemon restarted): says it with the daemon message and the CLI command to copy, no Retry delivery button any more', async () => {
-    const restarted = Object.assign(new Error('this machine keeps no documents to send again for u: the daemon keeps them only in memory, they are lost when the daemon restarts. Run `machine admin distribute u` in a terminal'), { kind: 'nothing-retained' });
+  it('nothing retained (the daemon restarted): ONE notice with the cause, the CLI command shown, a Copy command button, no Retry delivery button any more', async () => {
+    const restarted = Object.assign(new Error('this machine keeps no documents to send again for u: the daemon keeps them only in memory, they are lost when the daemon restarts. Run `machine admin distribute u` in a terminal'), { status: 409 });
     const { api } = stub(restarted);
     render(<RequestProgressCard {...props(offline(), { api })} />);
     await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));
-    expect(await within(card()).findByText(/they are lost when the daemon restarts/)).toBeInTheDocument();
-    expect(within(card()).getByText(new RegExp(CMD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
+    expect(await within(card()).findByText(/the daemon restarted: it holds nothing to send again/)).toBeInTheDocument();
+    expect(within(card()).getByText(CMD)).toBeInTheDocument();
     expect(within(card()).getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
+    expect(within(card()).getByRole('button', { name: 'Close' })).toBeInTheDocument();
     expect(within(card()).queryByRole('button', { name: 'Retry delivery' })).toBeNull();
+    expect(within(card()).queryByRole('alert')).toBeNull();
   });
 
   it('any other refusal is an alert with its sentence and the button stays', async () => {
