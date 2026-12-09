@@ -279,7 +279,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
     [machines],
   );
   // The one muted line about the other machines: when they were read. Locked or not, the page pulls by itself (D-requests-peek): there is never an unlock line.
-  const remoteLine = loaded === null ? 'Asking the other machines...' : `Updated ${clock(loaded.at)}, every ${PULL_EVERY_MS / 1000} s`;
+  const remoteLine = loaded === null || (remoteState.pulling && remoteState.asked) ? 'Asking the other machines...' : `Updated ${clock(loaded.at)}, every ${PULL_EVERY_MS / 1000} s`;
 
   // The failed sources of the page, each told by what it is. Where the requests were never read, nothing below is shown: empty lists would read as "nothing is waiting".
   const refresh = onRefresh === undefined ? undefined : () => onRefresh();

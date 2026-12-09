@@ -101,6 +101,22 @@ describe('fetchRemoteRequests', () => {
     expect(out[0]).toMatchObject({ ok: false, message: expect.stringMatching(/unexpected answer.*update the machine module/s) });
   });
 
+  it('says the signing is done BEFORE the first post (a slow peer must not keep the passphrase dialog open); a wrong passphrase never says it', async () => {
+    const order: string[] = [];
+    const api = stubApi(() => {
+      order.push('post');
+      return page('thinkcentre');
+    });
+    await fetchRemoteRequests(api, { selfUuid: SELF, peers, passphrase: PASSPHRASE, now: NOW, onSigned: () => order.push('signed') });
+    expect(order).toEqual(['signed', 'post', 'post']);
+    // The key is held (kept for the idle time) when it is announced: the next action needs no derivation.
+    expect(adminKeyHolder.current()).not.toBeNull();
+    adminKeyHolder.reset();
+    let said = false;
+    await expect(fetchRemoteRequests(stubApi(() => page('x')), { selfUuid: SELF, peers, passphrase: 'not the passphrase', now: NOW, onSigned: () => { said = true; } })).rejects.toThrow(/passphrase/i);
+    expect(said).toBe(false);
+  });
+
   it('no peer to ask is an error that says so, before the key is read', async () => {
     const api = stubApi(() => page('x'));
     await expect(fetchRemoteRequests(api, { selfUuid: SELF, peers: [], passphrase: PASSPHRASE, now: NOW })).rejects.toThrow(/no other trusted machine/);

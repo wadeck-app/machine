@@ -167,6 +167,27 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     expect(screen.queryByText(/Unlock to see requests of other machines/)).toBeNull();
   }, 120_000);
 
+  it('the passphrase dialog closes once the key is unlocked and signed: a peer that answers slowly is waited for on the page ("Asking the other machines..."), not in the dialog', async () => {
+    peekAnswer = (machine) => (machine === LAPTOP ? new Error('laptop does not list you as a recipient of its request notices: unlock the admin key to list them with a signed request') : remoteAnswerOf(THINK));
+    render(<RequestsOverview {...props()} />);
+    await screen.findByText(/Requests of laptop are not shown/);
+    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    // The first peer never answers until released: the whole pull is then pending.
+    let release: (v: unknown) => void = () => undefined;
+    const slow = new Promise((resolve) => { release = resolve; });
+    remoteAnswer = () => slow as never;
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), PASSPHRASE);
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Sign and/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
+    expect(posts().length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+    expect(screen.getByText('Asking the other machines...')).toBeInTheDocument();
+    release(pageOf(THINK, 'thinkcentre', []));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    expect(screen.queryByText('Asking the other machines...')).toBeNull();
+  }, 120_000);
+
   it('a peer too old to know the frame is told as "update <machine>", not as an empty list', async () => {
     peekAnswer = (machine) => (machine === LAPTOP ? new Error('the peer is too old to list its requests without the admin key (it does not know the requests-peek message): update it with `machine cli update` on that machine, or unlock the admin key to list them with a signed request') : remoteAnswerOf(THINK));
     render(<RequestsOverview {...props()} />);

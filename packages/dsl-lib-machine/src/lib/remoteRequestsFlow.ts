@@ -64,6 +64,11 @@ export interface FetchRemoteInput {
    * signature the person asked for does that). A locked key rejects with LOCKED_MESSAGE and nothing is signed. Requires `passphrase` null.
    */
   automatic?: boolean;
+  /**
+   * Called once the key is unlocked, held for its idle time and every document is signed, BEFORE the first post. Everything after is network (up to 45 s per
+   * peer, one after the other): the caller can close its passphrase dialog here and show the wait on the page. Never called when the unlock or a signature fails.
+   */
+  onSigned?: () => void;
 }
 
 export function fetchRemoteRequests(api: AllowApi, input: FetchRemoteInput): Promise<RemoteOutcome[]> {
@@ -93,6 +98,7 @@ async function fetchRemoteRequestsNow(api: AllowApi, input: FetchRemoteInput): P
     // Passphrase null: the key held in this page (decision 92). Otherwise unlocked here, kept for the chosen idle time or locked before anything goes to the network.
     await withAdminKey(api, input.passphrase, signAll);
   }
+  input.onSigned?.();
   const outcomes: RemoteOutcome[] = [];
   for (const { peer, request } of requests) {
     try {

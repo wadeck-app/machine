@@ -17,13 +17,19 @@ export interface RemoteLoaded {
 export interface RemoteRequests {
   loaded: RemoteLoaded | null;
   pulling: boolean;
+  /** The running pull was asked for by the person (Unlock, Refresh), not by the timer: the page then says it is waiting for the peers. */
+  asked: boolean;
   /** A failure of the whole pull (not one of a peer): shown by the page. Null when the last pull went through. */
   error: string | null;
   /** The key held in this page is unlocked now. */
   unlocked: boolean;
   /** Pulls now with the held key (the Refresh button). */
   refresh: () => void;
-  /** Unlocks with the passphrase (taken once, never kept) and pulls; resolves when done, rejects with the reason (a wrong passphrase keeps the dialog open). */
+  /**
+   * Unlocks with the passphrase (taken once, never kept) and pulls. Resolves as soon as the key is unlocked, held and the requests are signed (the peers are then
+   * still being asked: `pulling` stays true and a failure of the pull shows in `error`, not in the dialog); rejects with the reason when the unlock or a signature
+   * fails (a wrong passphrase keeps the dialog open).
+   */
   unlockAndPull: (take: () => string | null) => Promise<void>;
 }
 
@@ -37,6 +43,7 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
   const { unlocked } = useAdminKey();
   const [loaded, setLoaded] = useState<RemoteLoaded | null>(null);
   const [pulling, setPulling] = useState(false);
+  const [asked, setAsked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const lastStart = useRef(0);
@@ -54,7 +61,7 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     };
   }, []);
 
-  const pull = useCallback((passphrase: string | null, automatic: boolean): Promise<void> => {
+  const pull = useCallback((passphrase: string | null, automatic: boolean, onSigned?: () => void): Promise<void> => {
     const { api, selfUuid, peers } = latest.current;
     if (selfUuid === undefined || peers.length === 0 || inFlight.current) {
       return Promise.resolve();
@@ -63,11 +70,12 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     lastStart.current = Date.now();
     if (mounted.current) {
       setPulling(true);
+      setAsked(!automatic);
     }
     // The key held in this page signs; a locked key (and no passphrase given) peeks.
     const signed = passphrase !== null || adminKeyHolder.current() !== null;
     lastSigned.current = signed;
-    const pulled = signed ? fetchRemoteRequests(api, { selfUuid, peers, passphrase, now: Math.floor(Date.now() / 1000), automatic }) : peekRemoteRequests(api, { peers });
+    const pulled = signed ? fetchRemoteRequests(api, { selfUuid, peers, passphrase, now: Math.floor(Date.now() / 1000), automatic, ...(onSigned !== undefined ? { onSigned } : {}) }) : peekRemoteRequests(api, { peers });
     return pulled.then(
       (outcomes) => {
         inFlight.current = false;
@@ -124,12 +132,26 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     (take: () => string | null) => {
       // The passphrase is a local variable of this call: read and cleared from the field at once, never stored.
       let passphrase = take();
-      return pull(passphrase, false).finally(() => {
-        passphrase = '';
+      return new Promise<void>((resolve, reject) => {
+        let signed = false;
+        pull(passphrase, false, () => {
+          signed = true;
+          resolve();
+        }).then(
+          () => resolve(),
+          (e: unknown) => {
+            // After the signing the failure is the page's (setError in pull): the dialog is gone.
+            if (!signed) {
+              reject(e);
+            }
+          },
+        ).finally(() => {
+          passphrase = '';
+        });
       });
     },
     [pull],
   );
 
-  return { loaded, pulling, error, unlocked, refresh, unlockAndPull };
+  return { loaded, pulling, asked, error, unlocked, refresh, unlockAndPull };
 }
