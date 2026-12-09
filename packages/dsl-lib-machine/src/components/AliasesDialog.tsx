@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ButtonAction, FieldText, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, FieldText, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { loadAliasesContext, previewAliasChange, signAndChangeAlias, type AliasChange, type AliasesContext, type AliasesResult, type AliasPreview } from '../lib/aliasesFlow.js';
 import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
@@ -243,14 +243,14 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
       ) : (
         <LabelledStack as="ul" label={`Aliases of ${row.name}`} gap="2" textSm>
           {entries.map((e) => (
-            <LabelledStack as="li" key={e.alias} direction="row" align="center" justify="between" gap="3">
+            <HorizontalStack as="li" key={e.alias} align="items-center" justify="justify-between" gap="gap-3">
               <LabelledStack as="span" direction="block" grow>
                 <Text mono text={e.alias} />
               </LabelledStack>
               <LabelledStack as="span" direction="block" noShrink>
                 <ButtonAction label="Remove" ariaLabel={`Remove alias ${e.alias}`} variant="danger-outline" size="xs" onClick={() => remove(e.alias)} />
               </LabelledStack>
-            </LabelledStack>
+            </HorizontalStack>
           ))}
         </LabelledStack>
       )}

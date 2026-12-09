@@ -1,6 +1,5 @@
 import React from 'react';
-import { IconButton, Badge, InfoTip, Tooltip } from '@wadeck-app/dsl-ui';
-import { Glyph } from './forks/Glyph.js';
+import { Icon, IconButton, Badge, InfoTip, Tooltip } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { TextRun } from './forks/TextRun.js';
 import { askRisk, choiceFromAsk } from '../lib/callerAsk.js';
@@ -64,7 +63,7 @@ export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle, compa
       {status !== '' && <ShrinkableTooltip content={status} maxWidth="md" describe={false}><TextRun testId="held-status" shrinkable tone="muted" wrap={compact ? 'words' : 'truncate'} text={status} /></ShrinkableTooltip>}
       </LabelledStack>
       <LabelledStack direction="block" pushEnd noShrink>
-        <IconButton icon={<Glyph name={open ? 'chevron-up' : 'chevron-down'} size="px14" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={onToggle} />
+        <IconButton icon={<Icon name={open ? 'chevron-up' : 'chevron-down'} size="sm" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={onToggle} />
       </LabelledStack>
     </LabelledStack>
   );

@@ -265,15 +265,15 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
           }}
         />
         {mark.status === 'failed' && (
-          <LabelledStack as="li" direction="row" wrap align="center" gap="2" label={`Mark of set ${set.name}`}>
+          <HorizontalStack as="li" wrap align="items-center" gap="gap-2" ariaLabel={`Mark of set ${set.name}`}>
             <Notice variant="warning" label={mark.message} />
             <ButtonAction label="Mark again" variant="secondary" size="sm" disabled={marking} onClick={() => void markAgain()} />
-          </LabelledStack>
+          </HorizontalStack>
         )}
         {mark.status === 'marked' && (
-          <LabelledStack as="li" direction="block" label={`Mark of set ${set.name}`}>
+          <VerticalStack gap="gap-0" as="li" ariaLabel={`Mark of set ${set.name}`}>
             <Notice variant="info" label={`Entries ${mark.declined.join(', ')} were not ticked: ${set.peerText} reads them declined.`} />
-          </LabelledStack>
+          </VerticalStack>
         )}
       </>
     );
@@ -292,7 +292,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
           ) : (
           <LabelledStack direction="row" wrap align="baseline" justify="between" gapX="2" testId="set-header">
             <LabelledStack direction="row" wrap align="baseline" gapX="2">
-              <TextRun size="base" weight="semibold" wrap="words" text={set.name} />
+              <Text size="base" weight="semibold" wrap="words" text={set.name} />
               {set.tool !== undefined && <Text size="sm" tone="muted" text={set.tool} />}
               <Text size="sm" tone="muted" text="from ">
                 <MachineName name={set.peerText} />
@@ -325,7 +325,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
               {canAllow && toDecline.length > 0 && picked.length > 0 && (
                 <Text size="xs" tone="muted" text={`Not ticked: ${toDecline.length === 1 ? 'entry' : 'entries'} ${toDecline.join(', ')} will be marked declined once the policy is delivered (${set.peerText} reads ${toDecline.length === 1 ? 'it' : 'them'} declined).`} />
               )}
-              <LabelledStack direction="row" wrap align="center" gap="2" role="group" label={`Answer set ${set.name}`}>
+              <HorizontalStack wrap align="items-center" gap="gap-2" role="group" ariaLabel={`Answer set ${set.name}`}>
                 {phase.kind === 'confirm' ? (
                   <>
                     <ButtonAction label="Confirm allow" variant="primary" size="sm" onClick={() => go(true)} />
@@ -343,7 +343,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
                     <ButtonAction label="Deny set" variant="danger-outline" size="sm" disabled={frozen} onClick={() => setPhase({ kind: 'denying' })} />
                   </>
                 )}
-              </LabelledStack>
+              </HorizontalStack>
               {canAllow && mode === 'chosen' && <CustomLifetimeFields choice={choice} onChange={setChoice} disabled={frozen} problem={null} />}
               {phase.kind === 'confirm' && (
                 <LabelledStack direction="block" testId="flagged-line">
@@ -367,11 +367,11 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
           )}
           {phase.kind === 'ready' && (
             <VerticalStack gap="gap-1.5">
-              <LabelledStack gap="0.5" testId="set-summary">
+              <VerticalStack gap="gap-0.5" data-testid="set-summary">
                 <Text size="sm" text={`Policy for "${phase.context.target.name}": version ${phase.prepared.fromVersion} to ${phase.prepared.toVersion}. Adds ${phase.prepared.added.length}${phase.prepared.renewed > 0 ? `, renews ${phase.prepared.renewed}` : ''}${phase.prepared.skipped > 0 ? `, already allowed ${phase.prepared.skipped} (skipped)` : ''}${toDecline.length > 0 ? `, declines ${toDecline.length}` : ''}.`} />
                 <Text size="sm" tone="muted" text={`Lifetime: ${lifetimeSentence(phase.prepared)}.`} />
                 <Text size="sm" tone="muted" text={`${phase.prepared.defaultCount} ${phase.prepared.defaultCount === 1 ? 'entry' : 'entries'} allowed to every trusted peer after this change; ${phase.prepared.sizeLine}.`} />
-              </LabelledStack>
+              </VerticalStack>
               {phase.prepared.sizeWarning !== undefined && <Notice variant="warning" label={phase.prepared.sizeWarning} />}
               {phase.prepared.peersWithOwnList.length > 0 && (
                 <Notice variant="warning" label={`${phase.prepared.peersWithOwnList.length} ${phase.prepared.peersWithOwnList.length === 1 ? 'peer has' : 'peers have'} their own list and ${phase.prepared.peersWithOwnList.length === 1 ? 'is' : 'are'} NOT affected by this change: the entries go to the default list.`} />

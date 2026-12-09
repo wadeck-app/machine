@@ -17,6 +17,8 @@ const REPLACED = [
   'POPOVER_SURFACE',
   // Replaced by the Text atom of dsl-ui 413 (tone, size, mono).
   'TEXT_MUTED', 'TEXT_MUTED_SM', 'COMMAND_TEXT',
+  // Replaced by the Text atom of dsl-ui 487 (size lg, weight bold, wrap anywhere).
+  'HELD_COMMAND',
 ];
 
 const dir = path.resolve(__dirname, '..');
@@ -36,8 +38,8 @@ describe('the module uses the standard components only', () => {
     expect(fs.readFileSync(path.join(dir, 'lib', 'styleTokens.ts'), 'utf8')).not.toMatch(new RegExp(`export const ${token}\\b`));
   });
 
-  // MONO_STYLE and HELD_COMMAND remain for what Text cannot do (a size above sm, a weight, letter spacing, a pre block): the set of files is closed.
-  it.each(['MONO_STYLE', 'HELD_COMMAND'])('%s is used only by the few components that need a large or spaced monospace text', (token) => {
+  // MONO_STYLE remains for what Text cannot do (a size above sm, a weight, letter spacing, a pre block): the set of files is closed.
+  it.each(['MONO_STYLE'])('%s is used only by the few components that need a large or spaced monospace text', (token) => {
     const allowed = ['FinalCodeDisplay.tsx', 'HeldRequests.tsx', 'ExpiredNotices.tsx', 'DeliveryList.tsx', 'OutcomeDialog.tsx'];
     const re = new RegExp(`\\b${token}\\b`);
     const offenders = sources('components').filter((f) => re.test(fs.readFileSync(f, 'utf8'))).map((f) => path.basename(f)).filter((f) => !allowed.includes(f));

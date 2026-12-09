@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ButtonAction, Checkbox, Notice, Text } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Checkbox, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
@@ -169,26 +169,26 @@ export function NoticeRecipientsPanel({ rows = [], text = '', onRefresh }: Notic
 
   if (phase.kind === 'rest' || phase.kind === 'loading') {
     return (
-      <LabelledStack direction="row" align="center" justify="between" gap="3" testId="notice-recipients">
+      <HorizontalStack align="items-center" justify="justify-between" gap="gap-3" data-testid="notice-recipients">
         <LabelledStack direction="block" grow>
           <Text text={phase.kind === 'loading' ? 'Reading the list of notice recipients...' : line} {...(phase.kind === 'loading' ? { tone: 'muted' as const } : {})} />
         </LabelledStack>
         <LabelledStack direction="block" noShrink>
           <ButtonAction label="Change recipients" variant="neutral" size="xs" disabled={phase.kind === 'loading'} onClick={open} />
         </LabelledStack>
-      </LabelledStack>
+      </HorizontalStack>
     );
   }
 
   if (phase.kind === 'refused') {
     return (
-      <LabelledStack gap="2" testId="notice-recipients">
+      <VerticalStack gap="gap-2" data-testid="notice-recipients">
         <Notice variant="danger" label={phase.message} />
         <AuditNoteLine note={phase.auditNote ?? null} />
         <LabelledStack direction="block">
           <ButtonAction label="Close" variant="neutral" size="xs" onClick={close} />
         </LabelledStack>
-      </LabelledStack>
+      </VerticalStack>
     );
   }
 
@@ -207,7 +207,7 @@ export function NoticeRecipientsPanel({ rows = [], text = '', onRefresh }: Notic
   };
 
   return (
-    <LabelledStack gap="2" role="group" label="Notice recipients" testId="notice-recipients">
+    <VerticalStack gap="gap-2" role="group" ariaLabel="Notice recipients" data-testid="notice-recipients">
       <Text text="Machines that receive the notices of held requests (and may deny them):" />
       <LabelledStack as="ul" gap="1" textSm>
         {ctx.machines.map((m) => (
@@ -222,10 +222,10 @@ export function NoticeRecipientsPanel({ rows = [], text = '', onRefresh }: Notic
       </LabelledStack>
       {/* The summary already says "No change" or the refused selection; only the empty list needs its own explanation. */}
       {empty && view.problem === undefined && <Text size="sm" tone="muted" text={reason ?? ''} />}
-      <LabelledStack direction="row" align="center" gap="2">
+      <HorizontalStack align="items-center" gap="gap-2">
         <ButtonAction label="Save" variant="primary" size="xs" disabled={reason !== undefined} {...(reason === undefined ? {} : { disabledReason: reason })} onClick={() => setPhase({ kind: 'confirm', context: ctx })} />
         <ButtonAction label="Cancel" variant="neutral" size="xs" onClick={close} />
-      </LabelledStack>
+      </HorizontalStack>
       {phase.kind === 'confirm' && (
         <ConfirmSignModal
           title="Change who receives request notices?"
@@ -251,6 +251,6 @@ export function NoticeRecipientsPanel({ rows = [], text = '', onRefresh }: Notic
           }}
         />
       )}
-    </LabelledStack>
+    </VerticalStack>
   );
 }

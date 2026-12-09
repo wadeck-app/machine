@@ -1,6 +1,5 @@
 import React from 'react';
-import { FieldSelect, Notice } from '@wadeck-app/dsl-ui';
-import { LabelledStack } from './forks/LabelledStack.js';
+import { FieldSelect, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LIFETIME_PRESETS, type LifetimeChoice, type LifetimeKind } from '../lib/lifetimeChoice.js';
 import { CustomLifetimeFields } from './CustomLifetimeFields.js';
 
@@ -22,10 +21,10 @@ export interface LifetimePickerProps {
 
 export function LifetimePicker({ choice, onChange, busy = false, label = 'How long is it allowed?', quiet = false }: LifetimePickerProps) {
   return (
-    <LabelledStack gap="2" testId="lifetime-picker">
+    <VerticalStack gap="gap-2" data-testid="lifetime-picker">
       <FieldSelect label={label} value={choice.kind} onChange={(v) => onChange({ ...choice, kind: v as LifetimeKind })} options={OPTIONS} disabled={busy} />
       <CustomLifetimeFields choice={choice} onChange={onChange} disabled={busy} size="md" />
       {choice.kind === 'once' && !quiet && <Notice variant="default" label="The command runs once, then the next identical request is refused (or held) again." />}
-    </LabelledStack>
+    </VerticalStack>
   );
 }

@@ -1,6 +1,5 @@
 import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS, choiceOfBatchOption, type LifetimeChoice } from '../lib/lifetimeChoice.js';
-import { Badge, DataTable, HorizontalStack, IconButton, type SortDir, type TableColumn, Notice, Text, Tooltip } from '@wadeck-app/dsl-ui';
-import { Glyph } from './forks/Glyph.js';
+import { Badge, DataTable, HorizontalStack, Icon, IconButton, Notice, type SortDir, type TableColumn, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { PatternText } from './forks/PatternText.js';
 import { TextRun } from './forks/TextRun.js';
@@ -64,8 +63,8 @@ function actionsColumn(begin: (action: EditAction['kind'], rows: AllowedEntryDat
     nowrap: true,
     render: (r) => (
       <HorizontalStack gap="gap-1" align="items-center">
-        <IconButton icon={<Glyph name="pencil" size="xs" />} aria-label={`Change lifetime of ${r.text}`} size="icon-xs" onClick={() => begin('lifetime', [r])} />
-        <IconButton icon={<Glyph name="trash" size="xs" />} aria-label={`Delete ${r.text}`} size="icon-xs" variant="danger-outline" onClick={() => begin('delete', [r])} />
+        <IconButton icon={<Icon name="pencil" size="xs" />} aria-label={`Change lifetime of ${r.text}`} size="icon-xs" onClick={() => begin('lifetime', [r])} />
+        <IconButton icon={<Icon name="trash" size="xs" />} aria-label={`Delete ${r.text}`} size="icon-xs" variant="danger-outline" onClick={() => begin('delete', [r])} />
       </HorizontalStack>
     ),
   };
@@ -105,13 +104,13 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
   const canEdit = machine.canEdit && machine.version !== null;
   const columns = useMemo(() => (canEdit ? [...COLUMNS, actionsColumn((a, r) => beginRef.current(a, r))] : COLUMNS), [canEdit]);
   return (
-    <LabelledStack as="section" gap="2" label={`Allowed on ${machine.name}`}>
+    <VerticalStack as="section" gap="gap-2" ariaLabel={`Allowed on ${machine.name}`}>
       <LabelledStack direction="row" wrap align="baseline" gapX="3">
         <Text size="sm" tone="muted" text={machine.sourceText} />
         {machine.version !== null ? <Text size="sm" tone="muted" text={`version ${machine.version}`} /> : null}
         {machine.signedText !== '' ? (
           <Tooltip content={machine.signedIso}>
-            <TextRun size="sm" tone="muted" text={machine.signedText} />
+            <Text size="sm" tone="muted" text={machine.signedText} />
           </Tooltip>
         ) : null}
       </LabelledStack>
@@ -190,6 +189,6 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
           }}
         />
       ) : null}
-    </LabelledStack>
+    </VerticalStack>
   );
 }

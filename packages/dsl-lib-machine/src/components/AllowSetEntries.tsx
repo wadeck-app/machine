@@ -1,5 +1,5 @@
 import React from 'react';
-import { Badge, Card, Checkbox, HorizontalStack, Text, VerticalStack, type BadgeVariant } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, Card, Checkbox, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { TextRun } from './forks/TextRun.js';
 import { PatternText } from './forks/PatternText.js';
@@ -30,7 +30,7 @@ export interface AllowSetEntriesProps {
 
 export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onToggle }: AllowSetEntriesProps) {
   return (
-    <LabelledStack as="ul" gap="1.5" label="Entries of the set">
+    <VerticalStack as="ul" gap="gap-1.5" ariaLabel="Entries of the set">
       {entries.map((e) => {
         const badge = STATUS_BADGE[e.status];
         return (
@@ -66,6 +66,6 @@ export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onT
           </LabelledStack>
         );
       })}
-    </LabelledStack>
+    </VerticalStack>
   );
 }

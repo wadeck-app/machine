@@ -21,7 +21,7 @@ export interface SignerAbsentNoticeProps {
 export function SignerAbsentNotice({ detection, extensionFolder, origin = window.location.origin, checking = false, onCheckAgain }: SignerAbsentNoticeProps) {
   const unknown = detection.state === 'unknown';
   return (
-    <LabelledStack direction="block" testId="signer-absent">
+    <VerticalStack gap="gap-0" data-testid="signer-absent">
       <VerticalStack gap="gap-2">
         <Notice
           variant="warning"
@@ -48,6 +48,6 @@ export function SignerAbsentNotice({ detection, extensionFolder, origin = window
           <Text tone="muted" size="sm" text="Without the extension, use the command line, which needs none: machine admin allow <machine> -- <command>." />
         </LabelledStack>
       </VerticalStack>
-    </LabelledStack>
+    </VerticalStack>
   );
 }

@@ -1,4 +1,4 @@
-import { Tabs, type SortDir, Notice } from '@wadeck-app/dsl-ui';
+import { Notice, type SortDir, Tabs, VerticalStack } from '@wadeck-app/dsl-ui';
 import { useMemo, useRef, useState } from 'react';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { EditOutcome } from '../lib/allowedEdit.js';
@@ -6,7 +6,6 @@ import { AllowedMachineBlock, matches } from './AllowedMachineBlock.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
 import { useSaferMode } from './useSaferMode.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 
 // A type alias (not an interface): DataTable wants rows assignable to Record<string, unknown>.
 export type AllowedEntryData = {
@@ -135,14 +134,14 @@ export function AllowedList({ data, sourceErrors, search = '', loading = false, 
   const active = shown.find((s) => s.machine.uuid === chosen)?.machine.uuid ?? (shown.find((s) => s.machine.entries.length > 0) ?? shown[0])?.machine.uuid;
 
   return (
-    <LabelledStack as="section" gap="3" label="Allowed commands">
+    <VerticalStack as="section" gap="gap-3" ariaLabel="Allowed commands">
       {failure !== undefined && <SourceFailureNotice source="allowed" error={failure} onRefresh={onRefresh === undefined ? undefined : () => onRefresh()} />}
       {data !== undefined && needle !== '' ? <Notice variant="default" label={`${shownEntries} of ${data.entryCount} entries shown`} /> : null}
 
       {outcome !== null ? (
-        <LabelledStack direction="block" role="group" label="Last change">
+        <VerticalStack gap="gap-0" role="group" ariaLabel="Last change">
           <Notice variant={outcome.tone} label={outcome.text} />
-        </LabelledStack>
+        </VerticalStack>
       ) : null}
 
       {data !== undefined ? (
@@ -185,6 +184,6 @@ export function AllowedList({ data, sourceErrors, search = '', loading = false, 
       ) : failure === undefined ? (
         <Notice variant="danger" label={NOT_READ} />
       ) : null}
-    </LabelledStack>
+    </VerticalStack>
   );
 }

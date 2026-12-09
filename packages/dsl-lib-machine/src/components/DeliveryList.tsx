@@ -104,7 +104,7 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
       {machines.length > 0 && (
         <LabelledStack as="ul" gap="2" textSm label="Machines told">
           {machines.map((m) => (
-            <LabelledStack as="li" key={m.uuid} gap="0.5">
+            <VerticalStack as="li" key={m.uuid} gap="gap-0.5">
               <HorizontalStack wrap align="items-center" gap="gap-2">
                 <Badge label={STATE_LABEL[m.state]} variant={STATE_VARIANT[m.state]} tone="subtle" size="sm" />
                 <Text mono text={m.name} />
@@ -115,7 +115,7 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
                   <Text inlineCode text={m.next} />
                 </TextRun>
               )}
-            </LabelledStack>
+            </VerticalStack>
           ))}
         </LabelledStack>
       )}

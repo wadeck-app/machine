@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ButtonAction, HeaderActions, HorizontalStack, Notice, Tooltip } from '@wadeck-app/dsl-ui';
+import { ButtonAction, HeaderActions, HorizontalStack, Notice, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder, formatCountdown, type KeepChoice } from '../lib/adminKeyHolder.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { KeyChipMenu } from './KeyChipMenu.js';
@@ -88,12 +88,12 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
     return <Notice variant="default" label="No passphrase needed: the admin key is unlocked in this page." />;
   }
   return (
-    <LabelledStack direction="block" testId="unlocked-key-bar">
+    <VerticalStack gap="gap-0" data-testid="unlocked-key-bar">
       <HorizontalStack gap="gap-2" align="items-center">
         <Notice variant="success" label={`Admin key unlocked, locks in ${formatCountdown(expiresAt - now)}`} />
         <ButtonAction label="Lock now" variant="secondary" size="sm" onClick={() => adminKeyHolder.lock()} />
       </HorizontalStack>
-    </LabelledStack>
+    </VerticalStack>
   );
 }
 

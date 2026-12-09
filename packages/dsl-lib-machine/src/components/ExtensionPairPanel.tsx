@@ -43,7 +43,7 @@ export function ExtensionPairPanel({ identity, origin = window.location.origin }
     );
   };
   return (
-    <LabelledStack direction="block" testId="signer-unpaired">
+    <VerticalStack gap="gap-0" data-testid="signer-unpaired">
       <VerticalStack gap="gap-2">
         <Notice variant="warning" label={`The Machine signer extension is installed but not paired with this page (${origin}). Nothing can be signed until you pair it.`} />
         <Collapsible title="How pairing works">
@@ -61,6 +61,6 @@ export function ExtensionPairPanel({ identity, origin = window.location.origin }
           {busy ? <Spinner size="sm" label="Waiting for the extension window..." /> : <ButtonAction label="Pair the extension" variant="primary" size="sm" disabled={identity === undefined} onClick={pair} />}
         </LabelledStack>
       </VerticalStack>
-    </LabelledStack>
+    </VerticalStack>
   );
 }

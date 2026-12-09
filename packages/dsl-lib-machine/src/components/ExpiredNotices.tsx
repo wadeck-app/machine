@@ -1,12 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { ButtonAction, Card, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Card, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice, type DismissTarget } from '../lib/dismissNotice.js';
 import { MachineName } from './MachineName.js';
 import { BlockTitle } from './forks/BlockTitle.js';
-import { CommandLine } from './forks/CommandLine.js';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { TextRun } from './forks/TextRun.js';
 
 /** Above this many rows the Clear expired button is offered. */
 export const CLEAR_ABOVE = 2;
@@ -70,15 +68,15 @@ export function ExpiredNotices({ rows, onRefresh }: ExpiredNoticesProps) {
 
   return (
     <VerticalStack gap="gap-2">
-      <LabelledStack direction="row" wrap align="baseline" justify="between" gap="2">
+      <HorizontalStack wrap align="items-baseline" justify="justify-between" gap="gap-2">
         <BlockTitle title="Expired (no end notice received)" />
         {visible.length > CLEAR_ABOVE && <ButtonAction label="Clear expired" variant="secondary" size="sm" disabled={busy} onClick={() => run({ expired: true }, visible.map(keyOf))} />}
-      </LabelledStack>
+      </HorizontalStack>
       <Notice variant="default" label="The deadline of these held requests has passed and the machine that held them never said how they ended: nobody waits for an answer any more. Dismiss removes them from this list only." />
       {error !== null && <Notice variant="danger" label={error} />}
-      <LabelledStack as="ul" gap="2">
+      <VerticalStack as="ul" gap="gap-2">
         {visible.map((r) => (
-          <LabelledStack as="li" direction="block" key={keyOf(r)} label={`Expired request ${r.command}`} testId="expired-row">
+          <VerticalStack gap="gap-0" as="li" key={keyOf(r)} ariaLabel={`Expired request ${r.command}`} data-testid="expired-row">
             <Card padding="sm">
               <VerticalStack gap="gap-1.5">
                 <LabelledStack direction="row" wrap align="baseline" justify="between" gapX="2">
@@ -89,18 +87,18 @@ export function ExpiredNotices({ rows, onRefresh }: ExpiredNoticesProps) {
                     <Text size="sm" tone="muted" text=" in " />
                     <Text mono text={r.shell} />
                   </Text>
-                  <TextRun size="sm" weight="medium" tone="muted" text="expired, no end notice received" />
+                  <Text size="sm" weight="medium" tone="muted" text="expired, no end notice received" />
                 </LabelledStack>
                 {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
-                <CommandLine>{r.command}</CommandLine>
+                <Text mono size="lg" weight="bold" wrap="anywhere" text={r.command} />
                 {r.commandTruncated === true && <Notice variant="default" label="Truncated: only the first part of the command was reported." />}
                 <Text size="xs" tone="muted" text={r.note} />
                 <ButtonAction label="Dismiss" variant="secondary" size="sm" disabled={busy} onClick={() => run({ machine: r.machine.uuid, id: r.id }, [keyOf(r)])} />
               </VerticalStack>
             </Card>
-          </LabelledStack>
+          </VerticalStack>
         ))}
-      </LabelledStack>
+      </VerticalStack>
     </VerticalStack>
   );
 }

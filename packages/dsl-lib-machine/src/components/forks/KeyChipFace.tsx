@@ -1,6 +1,5 @@
 import React from 'react';
-import { ChipButton } from '@wadeck-app/dsl-ui';
-import { Glyph } from './Glyph.js';
+import { ChipButton, Icon } from '@wadeck-app/dsl-ui';
 
 /**
  * @fork
@@ -33,7 +32,7 @@ export function KeyChipFace({ warning, label, time, timeChars, onClick, onRead }
   return (
     <span data-key-state={warning ? 'warning' : 'ok'} className="inline-flex items-center" onFocus={onRead} onPointerEnter={onRead}>
       <ChipButton active emphasis="strong" aria-label={label} onClick={onClick} className="inline-flex items-center gap-1.5 focus-visible:ring-2">
-        <Glyph name={warning ? 'triangle-alert' : 'unlock'} size="sm" />
+        <Icon name={warning ? 'triangle-alert' : 'unlock'} size="sm" />
         {/* ONE row, one baseline: the time has no font, size or line height of its own (it inherits the label's); tabular figures keep the digits at a fixed width. */}
         <span className="inline-flex items-baseline gap-1">
           <span>Unlocked</span>{' '}
@@ -41,7 +40,7 @@ export function KeyChipFace({ warning, label, time, timeChars, onClick, onRead }
             {time}
           </span>
         </span>
-        <Glyph name="chevron-down" size="xs" />
+        <Icon name="chevron-down" size="xs" />
       </ChipButton>
     </span>
   );

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Notice, Text } from '@wadeck-app/dsl-ui';
+import { Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AuditNote } from '../lib/adminFailure.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
@@ -19,8 +19,8 @@ export function AuditNoteLine({ note }: { note: AuditNote | null | undefined }) 
     );
   }
   return (
-    <LabelledStack direction="block" testId="audit-note">
+    <VerticalStack gap="gap-0" data-testid="audit-note">
       <Notice variant="warning" label={note.text} />
-    </LabelledStack>
+    </VerticalStack>
   );
 }

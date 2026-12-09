@@ -1,9 +1,8 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DomSlot, SlotPortal, useSlotElements } from './forks/DomSlot.js';
-import { Glyph } from './forks/Glyph.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { TextRun } from './forks/TextRun.js';
-import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Notice, SearchBar, Text, Tooltip, VerticalStack, useDataTableSelection, type TableColumn } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Icon, Notice, SearchBar, type TableColumn, Text, Tooltip, useDataTableSelection, VerticalStack } from '@wadeck-app/dsl-ui';
 import { askedCell, filterEntries, STATE_LABEL, typeBadge, typeText, type RequestEntry, type StateFilter } from '../lib/requestsTable.js';
 import { hiddenKey, hiddenTotal, isHiddenRequest } from '../lib/hiddenRequests.js';
 import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
@@ -517,9 +516,9 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       },
     },
     ColumnHelpers.actions<TableRow>([
-      { label: 'Allow', icon: <Glyph name="check" size="px14" />, variant: 'primary', action: 'allow', condition: 'showAllow', enabledWhen: 'allowable', disabledReason: 'Allow is not offered for this request: it ended, or this machine cannot sign for the machine that holds it' },
-      { label: 'Review', icon: <Glyph name="list-checks" size="px14" />, variant: 'primary', action: 'review', condition: 'showReview', enabledWhen: 'reviewable', disabledReason: 'Review is not offered for this set: it ended, or this machine cannot sign for the machine that holds it' },
-      { label: 'Deny', icon: <Glyph name="x" size="px14" />, variant: 'danger-outline', action: 'deny', condition: 'showDeny', enabledWhen: 'denyable', disabledReason: 'The request ended: nobody waits for an answer' },
+      { label: 'Allow', icon: <Icon name="check" size="sm" />, variant: 'primary', action: 'allow', condition: 'showAllow', enabledWhen: 'allowable', disabledReason: 'Allow is not offered for this request: it ended, or this machine cannot sign for the machine that holds it' },
+      { label: 'Review', icon: <Icon name="list-checks" size="sm" />, variant: 'primary', action: 'review', condition: 'showReview', enabledWhen: 'reviewable', disabledReason: 'Review is not offered for this set: it ended, or this machine cannot sign for the machine that holds it' },
+      { label: 'Deny', icon: <Icon name="x" size="sm" />, variant: 'danger-outline', action: 'deny', condition: 'showDeny', enabledWhen: 'denyable', disabledReason: 'The request ended: nobody waits for an answer' },
     ]),
   ];
 
@@ -589,7 +588,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       )}
 
       {answeredCards.length > 0 && (
-        <LabelledStack as="ul" gap="2" label="Answered just now">
+        <VerticalStack as="ul" gap="gap-2" ariaLabel="Answered just now">
           {answeredCards.map((r) => {
             const record = progress.entries[r.id]?.record;
             if (record === undefined) return null;
@@ -617,7 +616,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
               />
             );
           })}
-        </LabelledStack>
+        </VerticalStack>
       )}
 
       {/* The card of every set, mounted here once and shown in the expansion of its row (DomSlot): a folded row keeps its ticks and its progress. */}
@@ -626,7 +625,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
           r.src.kind === 'set'
             ? [
                 <SlotPortal el={slotOf(r.src.item.set.id)} id={r.src.item.set.id} key={r.src.item.set.id}>
-                  <LabelledStack as="ul" gap="2">
+                  <VerticalStack as="ul" gap="gap-2">
                     <AllowSetCard
                       set={r.src.item.set}
                       machineRef={r.src.item.machineRef}
@@ -649,7 +648,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
                         void onRefresh?.('requests');
                       }}
                     />
-                  </LabelledStack>
+                  </VerticalStack>
                 </SlotPortal>,
               ]
             : [],

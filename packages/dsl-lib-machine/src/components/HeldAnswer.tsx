@@ -85,7 +85,7 @@ export function HeldAnswer({ row, machine, canAllow, inline, saferMode = false, 
   return (
     <VerticalStack gap="gap-1">
       {/* The buttons say "Allow" and "Deny": the group tells which request they answer (the design-system button has no aria-label). */}
-      <LabelledStack direction="row" wrap align="center" gap="2" role="group" label={`Answer ${row.command}`}>
+      <HorizontalStack wrap align="items-center" gap="gap-2" role="group" ariaLabel={`Answer ${row.command}`}>
         {showSelect && <CompactLifetime choice={choice} onChange={onChoice} disabled={phase === 'confirm'} />}
         {canAllow ? (
           phase === 'confirm' ? (
@@ -107,7 +107,7 @@ export function HeldAnswer({ row, machine, canAllow, inline, saferMode = false, 
           </TextRun>
         )}
         {phase !== 'confirm' && <ButtonAction label="Deny" variant="danger-outline" size="sm" onClick={onDeny} />}
-      </LabelledStack>
+      </HorizontalStack>
       {showSelect && <CustomLifetimeFields choice={choice} onChange={onChoice} disabled={phase === 'confirm'} problem={problem} />}
       {phase === 'confirm' && (
         <LabelledStack direction="block" testId="flagged-line">

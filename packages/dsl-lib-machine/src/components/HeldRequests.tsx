@@ -1,7 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ButtonAction, Checkbox, Notice, Badge, Card, VerticalStack, Text } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, Card, Checkbox, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { BlockTitle } from './forks/BlockTitle.js';
-import { CommandLine } from './forks/CommandLine.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { PatternText } from './forks/PatternText.js';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
@@ -306,9 +305,9 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
                     <Badge label={leftText(left)} variant={left <= URGENT_SECONDS ? 'danger' : 'warning'} tone="subtle" />
                   </LabelledStack>
                   {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
-                  <CommandLine>
+                  <Text mono size="lg" weight="bold" wrap="anywhere" text="">
                     <PatternText text={r.command} mono={false} />
-                  </CommandLine>
+                  </Text>
                   <HeldStatusRow row={r} choiceFlags={rowCanAllow ? cardFlags(choiceOf(r), undefined) : []} open={detailsOpen.has(r.id)} panelId={`${panelBase}-${r.id}`} onToggle={() => toggleDetails(r.id)} />
                   <LabelledStack direction="block" id={`${panelBase}-${r.id}`}>
                     {detailsOpen.has(r.id) && <HeldDetails row={r} machine={target} words={wordsOf(choiceOf(r))} />}
@@ -342,21 +341,21 @@ export function HeldRequests({ rows = NO_ROWS, allow, reachability, onRefresh, a
     <VerticalStack gap="gap-4">
       {result !== null && <Notice variant="success" label={result} />}
       {waiting.length > 0 && (
-        <LabelledStack as="section" label="A caller is waiting now" gap="2">
+        <VerticalStack as="section" ariaLabel="A caller is waiting now" gap="gap-2">
           <BlockTitle title="A caller is waiting now" hint="Allow answers it at once." />
           {allow !== undefined && !canAllow && allow.note !== '' && <Notice variant="default" label={allow.note} />}
-          <LabelledStack as="ul" gap="2">
+          <VerticalStack as="ul" gap="gap-2">
             {waiting.map(renderCard)}
-          </LabelledStack>
-        </LabelledStack>
+          </VerticalStack>
+        </VerticalStack>
       )}
       {answeredCards.length > 0 && (
-        <LabelledStack as="section" label="Answered just now" gap="2">
+        <VerticalStack as="section" ariaLabel="Answered just now" gap="gap-2">
           <BlockTitle title="Answered just now" />
-          <LabelledStack as="ul" gap="2">
+          <VerticalStack as="ul" gap="gap-2">
             {answeredCards.map(renderCard)}
-          </LabelledStack>
-        </LabelledStack>
+          </VerticalStack>
+        </VerticalStack>
       )}
       {inline && batchItems.length > 0 && api.current !== null && (
         <BatchAllowBar

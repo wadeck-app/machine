@@ -120,7 +120,7 @@ describe('the list', () => {
     const item = itemOf('df -h');
     // The command text is inside the block that carries the font and the size (the text and its chips share them).
     const command = within(item).getByText('df -h').parentElement as HTMLElement;
-    expect(command.style.fontFamily).toContain('JetBrains Mono');
+    expect(command).toHaveClass('font-mono', 'font-bold', 'break-all');
     expect(command.className).toMatch(/text-lg/);
     // Machine names are in the machine font, and so is the shell.
     expect(within(item).getByText('thinkcentre')).toHaveClass('font-mono');

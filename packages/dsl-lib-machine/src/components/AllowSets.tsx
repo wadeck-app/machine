@@ -3,7 +3,6 @@ import { Notice, VerticalStack } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { AllowSetCard } from './AllowSetCard.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 import { BlockTitle } from './forks/BlockTitle.js';
 
 // The sets of commands that callers asked for in ONE request (allow-set-request.md, slice 3): one card per open set, on this machine and, from the admin machine, on the others. The
@@ -57,7 +56,7 @@ export function AllowSets({ items, errors = NO_ERRORS, saferMode = false, onRefr
         <Notice key={e} variant="warning" label={e} />
       ))}
       {shown.length > 0 && api.current !== null && (
-        <LabelledStack as="ul" gap="2">
+        <VerticalStack as="ul" gap="gap-2">
           {shown.map((item) => (
             <AllowSetCard
               key={item.set.id}
@@ -81,7 +80,7 @@ export function AllowSets({ items, errors = NO_ERRORS, saferMode = false, onRefr
               }}
             />
           ))}
-        </LabelledStack>
+        </VerticalStack>
       )}
     </VerticalStack>
   );

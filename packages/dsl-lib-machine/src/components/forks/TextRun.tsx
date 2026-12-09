@@ -3,7 +3,7 @@ import React from 'react';
 /**
  * @fork
  * @upstream TextRun
- * @lacks an inline run of text with a base size, a weight and a break rule (words, anywhere, never); Text has sizes inherit, xs and sm only, no weight, and truncates or does not break
+ * @lacks what Text (dsl-ui 487: size inherit to lg, weight, wrap words, anywhere and never) still does not carry: a run that keeps the colour of its parent (Text always sets a tone), a truncate that does not make a block, block display, a start margin, no-shrink and shrinkable, a focusable run and a test id; the call sites with an explicit tone, size or weight and no such need use Text
  * @considered Text, Badge, Tag
  */
 

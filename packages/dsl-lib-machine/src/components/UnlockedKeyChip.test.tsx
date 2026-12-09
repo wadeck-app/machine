@@ -130,8 +130,8 @@ describe('the menu', () => {
     expect(items[0]).toBeDisabled();
     expect(items[2]).toBeDisabled();
     expect(items[8]).toHaveAttribute('data-danger', 'true');
-    expect(items[4]!.querySelector('svg')).not.toHaveClass('invisible');
-    expect(items[5]!.querySelector('svg')).toHaveClass('invisible');
+    expect(items[4]!.querySelector('.invisible')).toBeNull();
+    expect(items[5]!.querySelector('.invisible svg')).not.toBeNull();
     // No label promises an immediate lock but Lock now.
     expect(items.filter((i) => /\bnow\b/i.test(i.textContent ?? '')).map((i) => i.textContent)).toEqual(['Lock now']);
   });
@@ -156,7 +156,7 @@ describe('the menu', () => {
     openMenu();
     const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
     expect(items.map((i) => i.textContent)).toEqual([`Unlocked until ${clockIn(5 * MIN)}`, 'Extend by 5 min', 'Keep unlocked for', '1 min', '5 min', '15 min', '30 min', '1 h', 'Lock now']);
-    for (const d of ['1 min', '5 min', '15 min', '30 min', '1 h']) expect(item(d).querySelector('svg')).toHaveClass('invisible');
+    for (const d of ['1 min', '5 min', '15 min', '30 min', '1 h']) expect(item(d).querySelector('.invisible svg')).not.toBeNull();
   });
 
   it('Extend by 5 min pushes the lock time once, closes the menu and says so', () => {

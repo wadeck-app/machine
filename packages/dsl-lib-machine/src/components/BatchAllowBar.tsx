@@ -4,7 +4,6 @@ import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core'
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { failedBatch, loadContexts, prepareBatch, readAdminKeyHint, signAndSubmitBatch, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
 import { groupSelection, inputGroups, selectionSummary } from '../lib/batchAllow.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 import { StickyBar } from './forks/StickyBar.js';
 import { TextRun } from './forks/TextRun.js';
 import { StdinBadge } from './StdinBadge.js';
@@ -107,10 +106,10 @@ export function BatchAllowBar<R>({ items, entryOf, api, onEvent, onDone, onClear
       {stdinGroups.length > 0 && (phase.kind === 'collapsed' || phase.kind === 'ready') && (
         <VerticalStack gap="gap-1">
           {stdinGroups.map((g) => (
-            <LabelledStack key={JSON.stringify(g.input)} direction="row" wrap align="center" gap="1.5" testId="stdin-group">
+            <HorizontalStack key={JSON.stringify(g.input)} wrap align="items-center" gap="gap-1.5" data-testid="stdin-group">
               <StdinBadge decl={g.input} />
               <Text size="xs" tone="muted" text={`${g.count} ${g.count === 1 ? 'request' : 'requests'}`} />
-            </LabelledStack>
+            </HorizontalStack>
           ))}
         </VerticalStack>
       )}

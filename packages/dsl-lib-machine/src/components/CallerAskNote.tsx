@@ -34,12 +34,12 @@ export function CallerAskNote({ ask, where, warning = true }: CallerAskNoteProps
   }
   return (
     <VerticalStack gap="gap-1">
-      <LabelledStack direction="block" testId="caller-ask">
+      <VerticalStack gap="gap-0" data-testid="caller-ask">
         <Notice
           variant="default"
           label={`Requested by the caller (not your decision): ${askSummary(ask)}. Allow starts from it and you can change it; nothing is applied until you sign.`}
         />
-      </LabelledStack>
+      </VerticalStack>
       {warning && risk !== undefined && (
         <LabelledStack direction="block" testId="caller-ask-warning" role="note">
           <Notice variant="warning" label={`Warning: ${risk} was asked by the caller, not decided by you. Check it before you sign.`} />

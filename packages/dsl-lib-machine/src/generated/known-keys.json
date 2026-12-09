@@ -23,7 +23,8 @@
       "RefreshButton",
       "SearchBar",
       "SourceFailureNotice",
-      "Text"
+      "Text",
+      "VerticalStack"
     ]
   },
   "AdminKeyChip": {
@@ -63,10 +64,10 @@
     ],
     "uses": [
       "AllowedMachineBlock",
-      "LabelledStack",
       "Notice",
       "SourceFailureNotice",
-      "Tabs"
+      "Tabs",
+      "VerticalStack"
     ]
   },
   "AllowRequestsTable": {
@@ -184,7 +185,6 @@
       "BlockTitle",
       "Card",
       "Checkbox",
-      "CommandLine",
       "DenyForm",
       "GenericScope",
       "HeldAnswer",
@@ -244,10 +244,12 @@
       "ButtonAction",
       "Checkbox",
       "ConfirmSignModal",
+      "HorizontalStack",
       "LabelledStack",
       "Notice",
       "OutcomeDialog",
-      "Text"
+      "Text",
+      "VerticalStack"
     ]
   },
   "PassphraseSigner": {

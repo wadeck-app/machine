@@ -14,7 +14,6 @@ import { LifetimePicker } from './LifetimePicker.js';
 import { StdinBadge } from './StdinBadge.js';
 import { untilPhrase, type AllowDialogEvent } from './AllowDialog.js';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { TextRun } from './forks/TextRun.js';
 
 // The confirmation of the Allow of SEVERAL requests (the bulk action of the unified table of the Requests page, and the Review of a set): ONE lifetime, ONE passphrase (or the key held in
 // the page), one policy per machine, every selected command of a machine in the same version. The sets of commands in the batch put their ticked entries in the same policy of their
@@ -250,7 +249,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
           {stdin.map((g) => (
             <LabelledStack key={JSON.stringify(g.input)} direction="row" wrap align="center" gap="1.5" textXs testId="stdin-group">
               <StdinBadge decl={g.input} />
-              <TextRun tone="muted" text={`${g.count} ${g.count === 1 ? 'request' : 'requests'}`} />
+              <Text tone="muted" text={`${g.count} ${g.count === 1 ? 'request' : 'requests'}`} />
             </LabelledStack>
           ))}
         </VerticalStack>

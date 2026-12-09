@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
-import { ButtonAction, Card, Collapsible, HorizontalStack, IconButton, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Card, Collapsible, HorizontalStack, Icon, IconButton, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
 import { summaryOf, type ProgressRecord } from '../lib/allowProgress.js';
 import type { AllowApi } from '../lib/allowFlow.js';
 import { AllowCardHeader } from './AllowCardVariants.js';
@@ -8,7 +8,6 @@ import { AuditNoteLine } from './AuditNoteLine.js';
 import { AllowProgressDetails } from './AllowProgressDetails.js';
 import { OfflineRetryPanel } from './OfflineRetryPanel.js';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { Glyph } from './forks/Glyph.js';
 
 /** After a success, the notes under the header (a delivery warning, the audit note) stay open this long after the end, then collapse. */
 export const COLLAPSE_AFTER_MS = 10_000;
@@ -73,8 +72,8 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
   const actions = (
     <HorizontalStack gap="gap-1" align="items-center">
       {summary.retryable && canRetry && <ButtonAction label="Allow again" variant="secondary" size="sm" onClick={onRetry} />}
-      <IconButton icon={<Glyph name={open ? 'chevron-up' : 'chevron-down'} size="px14" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={() => setOpen((v) => !v)} />
-      {summary.finished && <IconButton icon={<Glyph name="x" size="px14" />} aria-label="Dismiss" size="icon-xs" onClick={onDismiss} />}
+      <IconButton icon={<Icon name={open ? 'chevron-up' : 'chevron-down'} size="sm" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={() => setOpen((v) => !v)} />
+      {summary.finished && <IconButton icon={<Icon name="x" size="sm" />} aria-label="Dismiss" size="icon-xs" onClick={onDismiss} />}
     </HorizontalStack>
   );
 
