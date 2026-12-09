@@ -17,11 +17,11 @@ import type { RelayClient } from './relayClient.js';
 
 /** One document still to deliver. A list of notice recipients also carries the list itself (what `putNoticeDocument` records). */
 export type RetainedItem =
-  | { to: Recipient; kind: 'peer' | 'revocation' | 'self-registration' | 'aliases'; document: SignedDocument }
+  | { to: Recipient; kind: 'peer' | 'revocation' | 'self-registration' | 'aliases' | 'policy'; document: SignedDocument }
   | { to: Recipient; kind: 'notice-recipients'; document: SignedDocument; noticeList: SignedNoticeRecipients };
 
 export interface RetainedDelivery {
-  kind: 'approval' | 'revocation' | 'rename' | 'aliases' | 'notice-recipients';
+  kind: 'approval' | 'revocation' | 'rename' | 'aliases' | 'notice-recipients' | 'policy';
   subject: Recipient;
   /** Every machine the first run told, in the order of its answer. */
   told: Recipient[];
@@ -44,10 +44,30 @@ const keyOf = (configDir: string, uuid: string): string => `${configDir}\n${uuid
 export const retainedDelivery = (configDir: string, uuid: string): RetainedDelivery | undefined => store.get(keyOf(configDir, uuid));
 
 /** What a retained delivery is called in the report ("the rename stands: nothing was undone"). */
-const WHAT: Record<RetainedDelivery['kind'], string> = { approval: 'the approval', revocation: 'the revocation', rename: 'the rename', aliases: 'the network aliases', 'notice-recipients': 'the list of notice recipients' };
+const WHAT: Record<RetainedDelivery['kind'], string> = { approval: 'the approval', revocation: 'the revocation', rename: 'the rename', aliases: 'the network aliases', 'notice-recipients': 'the list of notice recipients', policy: 'the policy' };
 
 /** Forgets everything kept (tests). */
 export const clearRetainedDeliveries = (): void => store.clear();
+
+/**
+ * Keeps the signed policy document of an Allow made from the page for a machine that could not be reached and that no relay holds (#279): Retry delivery sends it when the machine is
+ * online. The document is already admin-signed and verified, nothing is signed here, so keeping it widens no right (hard rule 4); it lives in memory only, like every retained document.
+ * A newer policy for the same machine replaces the older one; documents already retained for that machine (an approval, ...) are kept and the policy is added to them.
+ */
+export function keepPolicyForRetry(configDir: string, target: Recipient, document: SignedDocument, machine: DeliveryMachine, retry: string): void {
+  const item: RetainedItem = { to: target, kind: 'policy', document };
+  const existing = retainedDelivery(configDir, target.uuid);
+  if (existing === undefined) {
+    keepForRetry(configDir, { kind: 'policy', subject: target, told: [target], retry, items: [item], persistent: [], removal: undefined, machines: [machine] });
+    return;
+  }
+  keepForRetry(configDir, {
+    ...existing,
+    items: [...existing.items.filter((i) => !(i.kind === 'policy' && i.to.uuid === target.uuid)), item],
+    told: existing.told.some((m) => m.uuid === target.uuid) ? existing.told : [...existing.told, target],
+    machines: [...existing.settled.filter((m) => m.uuid !== target.uuid), machine],
+  });
+}
 
 /**
  * Keeps what is still to deliver for `subject`, or forgets the older entry when nothing is left (everything delivered, or only failures a retry cannot fix).
@@ -86,7 +106,11 @@ export async function deliverItem(sender: DeliveryContext, report: DistributionR
   return { go, stored: report.failures.length === before && (report.offline?.length ?? 0) === offlineBefore, refused };
 }
 
-export type RetryDeliveryAnswer = ApproveDistributeAnswer;
+/**
+ * `stillOffline` (present only when not empty): the machines this retry could not reach either. Nothing was delivered to them, they stay waiting for the next retry; their entry in
+ * `machines` says "still offline" and `text.out` names them, so the page does not show the answer of a first run again.
+ */
+export type RetryDeliveryAnswer = ApproveDistributeAnswer extends infer A ? (A extends { ok: true } ? A & { stillOffline?: Recipient[] } : A) : never;
 const fail = (reason: string, message: string): RetryDeliveryAnswer => ({ ok: false, reason, message });
 
 const BAD_PAYLOAD = 'expected exactly {"uuid": "<uuid of the machine the approval, the revocation or the rename was about, or of the network aliases>"}, nothing else: reload the page and try again';
@@ -181,6 +205,12 @@ export async function retryDelivery(
     machines.push({ uuid: removal.uuid, name: removal.name, state: 'failed', code: 'not-stored', reason: 'not removed from the relay', next: `run \`${entry.retry}\`` });
   }
 
+  // A retry only runs after a first run: a machine that is offline now was offline then too.
+  const still = machines.filter((m) => m.state === 'offline');
+  const marked = machines.map((m): DeliveryMachine => (m.state === 'offline' ? { ...m, reason: 'still offline: signed and recorded here, not delivered yet' } : m));
+  const stillOffline = still.map((m) => ({ uuid: m.uuid, name: m.name }));
+  const out = stillOffline.length === 0 ? text.out : `[warn] still offline: ${stillOffline.map((m) => m.name).join(', ')}: nothing was delivered to ${stillOffline.length === 1 ? 'it' : 'them'} by this retry. Press Retry delivery or run \`${entry.retry}\` once ${stillOffline.length === 1 ? 'it is' : 'they are'} online\n${text.out}`;
+
   keepForRetry(configDir, { ...entry, items: remaining, removal, machines });
-  return { ok: true, subject: entry.subject, failed: text.failed, report, text: { out: text.out, err: text.err }, machines, retry: entry.retry };
+  return { ok: true, subject: entry.subject, failed: text.failed, report, text: { out, err: text.err }, machines: marked, retry: entry.retry, ...(stillOffline.length === 0 ? {} : { stillOffline }) };
 }

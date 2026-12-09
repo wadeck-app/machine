@@ -124,6 +124,14 @@ describe('POST /delivery-retry: send again what an approval or a revocation coul
     expect(out.body).toEqual(stillOffline);
   });
 
+  it('the still-offline marker of a second retry reaches the page as the daemon wrote it (#279)', async () => {
+    const marked = { ...DONE, stillOffline: [{ uuid: SUBJECT, name: 'laptop' }], machines: [{ uuid: SUBJECT, name: 'laptop', state: 'offline', code: 'unreachable', reason: 'still offline: signed and recorded here, not delivered yet', next: 'x' }] };
+    await startDaemon({ retryDelivery: marked });
+    const out = await call(RETRY, { headers: HEADER, body: { uuid: SUBJECT } });
+    expect(out.status).toBe(200);
+    expect(out.body).toEqual(marked);
+  });
+
   it('a refusal of the daemon keeps its reason and its message (cause and fix), with a status per reason', async () => {
     const cases: Array<[string, number]> = [['bad-payload', 400], ['nothing-retained', 409], ['no-admin-key', 409], ['no-admin-token', 409], ['not-initialized', 409], ['bad-document', 422]];
     for (const [reason, status] of cases) {

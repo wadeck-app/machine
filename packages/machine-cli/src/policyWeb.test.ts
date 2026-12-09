@@ -9,6 +9,7 @@ import { readMachine } from './identity.js';
 import { adminKeyText, allowContext, submitPolicy } from './policyWeb.js';
 import { policyRecordFile, readPolicyRecord } from './adminAllow.js';
 import { adminRelayAccess } from './distribute.js';
+import { keepForRetry, retainedDelivery, retryDelivery } from './deliveryRetry.js';
 import type { DirectDelivery } from './directDelivery.js';
 import { readNoticeSent } from './noticeRecipientsSent.js';
 import { noticeRecipientsFile, readNoticeRecipients } from './noticeRecipientsStore.js';
@@ -531,7 +532,7 @@ describe('the Allow button also sends the list of notice recipients (request-not
       const text = (answer as { deliveryText: { tone: string; text: string } }).deliveryText;
       expect(text.tone).toBe('warning');
       expect(text.text).toBe(
-        `Signed and recorded here (version 1), not delivered yet: laptop cannot be reached (connect timed out). It gets the policy when you run \`machine admin distribute --policy ${policyRecordFile(a, readMachine(b).uuid)}\` while it is online`,
+        `Signed and recorded here (version 1), not delivered yet: laptop cannot be reached (connect timed out). It gets the policy when you press Retry delivery, or run \`machine admin distribute --policy ${policyRecordFile(a, readMachine(b).uuid)}\`, while it is online`,
       );
       expect(readPolicyRecord(a, readMachine(b).uuid, adminPublicKey())?.body.version).toBe(1);
       expect(relay.requests.slice(mark).filter((q) => q.method === 'PUT')).toEqual([]);
@@ -547,6 +548,74 @@ describe('the Allow button also sends the list of notice recipients (request-not
       const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: refused });
       expect(answer).toMatchObject({ ok: false, reason: 'relay-error', recorded: true });
       expect((answer as { message: string }).message).toMatch(/signed and recorded \(version 1\).*stale base.*no relay to keep it/);
+    });
+
+    describe('an offline policy is retained for Retry delivery (#279)', () => {
+      const offlineAnswer = async () => {
+        await twoMachines();
+        rmSync(join(a, '_secrets_', 'relay-admin.json'));
+        const signed = await browserSigns('laptop', 'echo hello');
+        const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: unreachable([]) });
+        expect(answer).toMatchObject({ ok: true, delivery: 'offline' });
+        return signed;
+      };
+
+      it('the signed policy is kept as a retained delivery of kind policy, with the exact CLI command as the way out', async () => {
+        const signed = await offlineAnswer();
+        const kept = retainedDelivery(a, readMachine(b).uuid);
+        expect(kept).toMatchObject({ kind: 'policy', subject: { uuid: readMachine(b).uuid, name: 'laptop' }, retry: `machine admin distribute --policy ${policyRecordFile(a, readMachine(b).uuid)}` });
+        expect(kept?.items).toEqual([{ to: { uuid: readMachine(b).uuid, name: 'laptop' }, kind: 'policy', document: signed.document }]);
+      });
+
+      it('Retry delivery sends the very same document when the machine is online, then forgets it', async () => {
+        const signed = await offlineAnswer();
+        const sent: SignedDocument[] = [];
+        const retried = await retryDelivery(a, { uuid: readMachine(b).uuid }, now(), { direct: delivered(sent) });
+        expect(retried).toMatchObject({ ok: true, failed: false, machines: [{ name: 'laptop', state: 'delivered' }] });
+        expect(sent).toEqual([signed.document]);
+        expect(retainedDelivery(a, readMachine(b).uuid)).toBeUndefined();
+        expect(await retryDelivery(a, { uuid: readMachine(b).uuid }, now(), { direct: delivered([]) })).toMatchObject({ ok: false, reason: 'nothing-retained' });
+      });
+
+      it('a second retry that finds the machine still offline says so (stillOffline + "still offline" wording) and keeps the document', async () => {
+        await offlineAnswer();
+        const retried = await retryDelivery(a, { uuid: readMachine(b).uuid }, now(), { direct: unreachable([]) });
+        expect(retried).toMatchObject({ ok: true, stillOffline: [{ uuid: readMachine(b).uuid, name: 'laptop' }], machines: [{ name: 'laptop', state: 'offline' }] });
+        const machine = (retried as { machines: Array<{ reason: string; next: string }> }).machines[0];
+        expect(machine?.reason).toMatch(/still offline/);
+        expect(machine?.next).toMatch(/Retry delivery.*machine admin distribute --policy /);
+        expect((retried as { text: { out: string } }).text.out).toMatch(/still offline: laptop/);
+        expect(retainedDelivery(a, readMachine(b).uuid)?.items).toHaveLength(1);
+        // And it still delivers once the machine is back.
+        expect(await retryDelivery(a, { uuid: readMachine(b).uuid }, now(), { direct: delivered([]) })).toMatchObject({ ok: true, machines: [{ state: 'delivered' }] });
+      });
+
+      it('a second Allow replaces the retained policy (the newest one is what Retry delivery sends)', async () => {
+        await offlineAnswer();
+        const second = await browserSigns('laptop', 'echo again');
+        await submitPolicy(a, { policy: second.policy, document: second.document }, now(), { direct: unreachable([]) });
+        expect(retainedDelivery(a, readMachine(b).uuid)?.items.map((i) => i.document)).toEqual([second.document]);
+      });
+
+      it('an Allow of a machine that took it directly does not retain anything', async () => {
+        await twoMachines();
+        rmSync(join(a, '_secrets_', 'relay-admin.json'));
+        const signed = await browserSigns('laptop', 'echo hello');
+        await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: delivered([]) });
+        expect(retainedDelivery(a, readMachine(b).uuid)).toBeUndefined();
+      });
+
+      it('a retained approval of the same machine is not lost: the policy is added to it', async () => {
+        await twoMachines();
+        rmSync(join(a, '_secrets_', 'relay-admin.json'));
+        const uuid = readMachine(b).uuid;
+        const peerDocument = { body: { id: 'p1', kind: 'peer' } } as unknown as SignedDocument;
+        keepForRetry(a, { kind: 'approval', subject: { uuid, name: 'laptop' }, told: [{ uuid, name: 'laptop' }], retry: `machine admin distribute ${uuid}`, items: [{ to: { uuid, name: 'laptop' }, kind: 'peer', document: peerDocument }], persistent: [], removal: undefined, machines: [{ uuid, name: 'laptop', state: 'offline', code: 'unreachable', reason: 'x', next: 'y' }] });
+        const signed = await browserSigns('laptop', 'echo hello');
+        await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: unreachable([]) });
+        expect(retainedDelivery(a, uuid)?.kind).toBe('approval');
+        expect(retainedDelivery(a, uuid)?.items.map((i) => i.kind)).toEqual(['peer', 'policy']);
+      });
     });
 
     it('the list of notice recipients goes directly too, and the answer says which path', async () => {

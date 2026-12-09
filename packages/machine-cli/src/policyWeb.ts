@@ -21,7 +21,9 @@ import { adminKeyFile, readAdminPin } from './admin.js';
 import { policyRecordFile, readPolicyRecord, recordSignedPolicy } from './adminAllow.js';
 import { adminRelayError } from './adminRelay.js';
 import { describeAttempt, describeDirect, type DirectCode, type DirectDelivery } from './directDelivery.js';
-import { adminRelayAccess } from './distribute.js';
+import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
+import { keepPolicyForRetry } from './deliveryRetry.js';
+import { adminRelayAccess, emptyReport } from './distribute.js';
 import { exportMachineInfo, installPolicy, loadNetwork } from './network.js';
 import { recordNoticeSent } from './noticeRecipientsSent.js';
 import { installNoticeRecipients, readNoticeRecipients } from './noticeRecipientsStore.js';
@@ -343,6 +345,14 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
     // Not reached directly and no relay to keep the document: recorded, not delivered, never reported as stored.
     // A machine that could not be dialled is OFFLINE (relay-free.md section 10): the decision stands, it gets the policy later. One that answered and refused, or no direct attempt at all, is a failure.
     if (attempt !== undefined && !attempt.ok && (attempt.code === 'unreachable' || attempt.code === 'no-answer')) {
+      // Kept in memory for Retry delivery (#279): the document is the admin-signed one that was just verified, nothing is signed here.
+      const retry = `machine admin distribute --policy ${policyRecordFile(configDir, target.uuid)}`;
+      const report = emptyReport();
+      report.machines = 1;
+      report.offline = [{ toUuid: target.uuid, toName: target.name, kind: 'policy', cause: attempt.cause }];
+      const recipient = { uuid: target.uuid, name: target.name };
+      const [machine] = deliveryMachines(report, [recipient], retry);
+      keepPolicyForRetry(configDir, recipient, document as SignedDocument, machine as DeliveryMachine, retry);
       return {
         ok: true,
         target,
@@ -351,7 +361,7 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
         fallback: { code: attempt.code, cause: attempt.cause },
         deliveryText: {
           tone: 'warning',
-          text: `Signed and recorded here (version ${policy.body.version}), not delivered yet: ${target.name} cannot be reached (${attempt.cause}). It gets the policy when you run \`machine admin distribute --policy ${policyRecordFile(configDir, target.uuid)}\` while it is online`,
+          text: `Signed and recorded here (version ${policy.body.version}), not delivered yet: ${target.name} cannot be reached (${attempt.cause}). It gets the policy when you press Retry delivery, or run \`${retry}\`, while it is online`,
         },
       };
     }

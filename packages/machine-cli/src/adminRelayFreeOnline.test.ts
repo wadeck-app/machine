@@ -1,8 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { buildDocument, documentId, nextPolicyBody, signPolicy } from '@wadeck-app/machine-core';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { unlockAdminKey } from './admin.js';
 import { startMachineDaemon, type RunningDaemon } from './daemonEntry.js';
+import { retryDelivery, retainedDelivery } from './deliveryRetry.js';
+import { directDeliveryFor } from './directDelivery.js';
+import { readMachine } from './identity.js';
+import { allowContext, submitPolicy } from './policyWeb.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import type { InboxTimer } from './inboxLoop.js';
 import { relayAdminFile } from './relayStore.js';
@@ -85,5 +91,41 @@ describe('no admin relay token, the target is online', () => {
     expect(again.out).toMatch(/Delivered directly to laptop/);
     expect(relayWrites()).toEqual([]);
     expect((JSON.parse((await ok(b, ['status', '--json'])).out) as { policyVersion?: number }).policyVersion).toBe(1);
+  });
+  it('page Allow while the target is offline retains the policy; Retry delivery still-offline, then online, installs it (real daemon, no relay)', async () => {
+    daemon = await startMachineDaemon(b, { port: 0, version: 'e2e', peerPort: 0, peerHost: '127.0.0.1', advertise: [], inbox: { timer: idleTimer }, log: () => undefined });
+    const nowS = () => Math.floor(Date.now() / 1000);
+    // A new one per call, like the daemon (it reads the pinned address at its first delivery).
+    const direct = () => directDeliveryFor(a, { now: nowS });
+    const uuid = readMachine(b).uuid;
+    // The page: context, then the policy and its sealed inbox document signed with the admin key (same rules as the browser build).
+    const context = allowContext(a, { machine: 'laptop' }, nowS());
+    if (!context.ok) throw new Error(context.message);
+    const pair = await unlockAdminKey(a, async () => passphrase);
+    const edit = nextPolicyBody(context.current?.body, { target: uuid, adminKeyId: context.adminKeyId, now: nowS() }, { kind: 'allow', entry: { shell: SHELL as 'cmd', command: 'echo later' } });
+    if (!edit.changed) throw new Error(edit.reason);
+    const policy = signPolicy(edit.body, pair.privateKeyPkcs8);
+    const document = buildDocument(
+      { kind: 'policy', to: uuid, id: documentId(`v2:policy:${uuid}:${policy.body.version}:${policy.signature}`), issuedAt: policy.body.issuedAt, expiresAt: Math.min(policy.body.issuedAt + 30 * 86400, policy.body.notAfter), payload: policy as never, recipientIdentityPublicKey: context.target.identityPublicKey },
+      pair.privateKeyPkcs8,
+    );
+    // Nothing listens on the pinned address: offline.
+    await ok(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1']);
+    mark = relay.requests.length;
+    const first = await submitPolicy(a, { policy, document }, nowS(), { direct: direct() });
+    expect(first).toMatchObject({ ok: true, delivery: 'offline' });
+    expect(retainedDelivery(a, uuid)?.kind).toBe('policy');
+    // Retry while still offline: the marker, nothing delivered.
+    const still = await retryDelivery(a, { uuid }, nowS(), { direct: direct() });
+    expect(still).toMatchObject({ ok: true, stillOffline: [{ uuid, name: 'laptop' }] });
+    expect((JSON.parse((await ok(b, ['status', '--json'])).out) as { policyVersion?: number }).policyVersion).toBeUndefined();
+    // The machine is back: Retry delivery installs the very same policy.
+    await ok(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${daemon.peerPort}`]);
+    const done = await retryDelivery(a, { uuid }, nowS(), { direct: direct() });
+    expect(done).toMatchObject({ ok: true, failed: false, machines: [{ name: 'laptop', state: 'delivered' }] });
+    expect((done as { stillOffline?: unknown }).stillOffline).toBeUndefined();
+    expect((JSON.parse((await ok(b, ['status', '--json'])).out) as { policyVersion?: number }).policyVersion).toBe(1);
+    expect(retainedDelivery(a, uuid)).toBeUndefined();
+    expect(relayWrites()).toEqual([]);
   });
 });

@@ -167,6 +167,14 @@ export interface DistributeAnswer {
 }
 
 /**
+ * The answer of `POST /delivery-retry`: a `DistributeAnswer`, plus `stillOffline` (present only when not empty) naming the machines that this retry could not reach either: nothing was delivered to them,
+ * their entry in `machines` says "still offline" and the retained documents wait for the next retry (#279).
+ */
+export interface RetryDeliveryAnswerWire extends DistributeAnswer {
+  stillOffline?: Array<{ uuid: string; name: string }>;
+}
+
+/**
  * `POST /delivery-retry`: sends again the documents an approval or a revocation could not store, without a passphrase. `uuid` is the machine the approval or the
  * revocation was about (`DistributeAnswer.subject.uuid`). The answer is a `DistributeAnswer` (same shape, ALL the machines told: one delivered earlier stays delivered).
  * Refusals (`ErrorBody.kind` is the daemon reason; the message names cause and fix): 400 `bad-payload`, 409 `nothing-retained` (the daemon keeps the documents in memory
@@ -218,7 +226,7 @@ export interface RouteContracts {
   'POST /candidacies/:id/reject': { request: { id: string; name?: string }; answer: RejectAnswer };
   'POST /approve-distribute': { request: { body: DistributeRequest }; answer: DistributeAnswer };
   'POST /approval-codes': { request: { body: ApprovalCodeRequest }; answer: OkAnswer };
-  'POST /delivery-retry': { request: { body: RetryDeliveryRequest }; answer: DistributeAnswer };
+  'POST /delivery-retry': { request: { body: RetryDeliveryRequest }; answer: RetryDeliveryAnswerWire };
   'POST /admin-action-failed': { request: { body: AdminActionFailedRequest }; answer: OkAnswer };
 }
 
