@@ -383,6 +383,10 @@ Administration (enrollment through the relay, or by files):
   admin register <info.json> --out <bundle.json> [--days <n>] [--secret-from <bundle.json>]
                                      sign a machine's registration; the bundle holds a secret
   admin pin <admin.json>             trust the admin key of another machine
+  admin invite [--minutes <1..15>] [--no-wait] | admin invite --close
+                                     open the introduction window of this machine (daemon memory only, default 10 min): prints a key ONCE (stderr) and the
+                                     address; a new machine then runs \`machine join --via <host:port>\` and types the key; you run \`machine admin approve\`.
+                                     No relay is needed. The key creates no right; closes at the first decision, Ctrl-C, --close or the end of the time
   admin share-key --to <machine>[,<machine>...] [--resend]
                                      send the ENCRYPTED admin key to machines already enrolled (each confirmed by name, the passphrase
                                      typed once; there is no --all); the receiving machine keeps it pending until it accepts it
@@ -611,6 +615,8 @@ function parse(argv: string[]): Parsed {
     else if (a === '--hint') out.hint = valueOf('--hint');
     else if (a === '--to') out.to = valueOf('--to');
     else if (a === '--resend') out.resend = true;
+    else if (a === '--via') out.via = valueOf('--via');
+    else if (a === '--close') out.closeWindow = true;
     else if (a === '--peer') out.peer = valueOf('--peer');
     else if (a === '--why') out.why = valueOf('--why');
     else if (a === '--explain-pattern') out.explainPattern = valueOf('--explain-pattern');
@@ -754,6 +760,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     return fail('"--" is only used by `machine run`, `machine admin allow`, `machine policy allow`, `machine admin block` and `machine policy block` (it introduces the command line)', EXIT.usage);
   }
   const peerConnect = command === 'peer' && rest[0] === 'connect';
+  if (args.via !== undefined && command !== 'join') return fail('--via only applies to `machine join`: `machine join --via <host:port>` enrolls through a machine of the network (see `machine join --help`)', EXIT.usage);
+  if (args.closeWindow === true && !(command === 'admin' && rest[0] === 'invite')) return fail('--close only applies to `machine admin invite --close`: it closes the introduction window of this machine', EXIT.usage);
   if ((args.to !== undefined || args.resend) && !(command === 'admin' && rest[0] === 'share-key')) {
     return fail(`${args.to !== undefined ? '--to' : '--resend'} only applies to \`machine admin share-key\`: see \`machine admin share-key --help\``, EXIT.usage);
   }
@@ -852,10 +860,10 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     return fail('--per-peer and --per-machine only apply to `machine hold-limits` (how many requests this machine holds for the `run --wait` of its peers)', EXIT.usage);
   }
   // --no-wait belongs to join (its own wait for the admin) and to run (do not wait for the target's owner); setup and admin approve refuse it themselves.
-  if (args.noWait && !(command === 'join' || command === 'setup' || command === 'run' || (command === 'admin' && rest[0] === 'approve'))) {
+  if (args.noWait && !(command === 'join' || command === 'setup' || command === 'run' || (command === 'admin' && (rest[0] === 'approve' || rest[0] === 'invite')))) {
     return fail(command === 'run-defaults'
       ? '--no-wait is a flag of one `machine run`; to make every run fail at once use `machine run-defaults --on-refusal fail`'
-      : '--no-wait only applies to `machine run` (fail at once instead of waiting for the owner of the target), `machine join` and `machine admin approve`', EXIT.usage);
+      : '--no-wait only applies to `machine run` (fail at once instead of waiting for the owner of the target), `machine join` , `machine admin approve` and `machine admin invite`', EXIT.usage);
   }
   if (args.deny !== undefined && command !== 'requests') {
     return fail('--deny only applies to `machine requests` (`machine requests --deny <id> [--reason <text>]` refuses a request a peer holds; the id is shown by `machine requests`)', EXIT.usage);

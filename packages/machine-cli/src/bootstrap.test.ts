@@ -360,11 +360,11 @@ describe('one command per machine', () => {
       expect(existsSync(join(a, '_secrets_', 'identity.json'))).toBe(false);
     });
 
-    it('without a relay it says how to name it, before creating anything', async () => {
-      const r = await cli(a, ['setup'], forbidden('a prompt'), { ask: forbidden('a question') });
-      expect(r.code).toBe(2);
-      expect(r.err).toMatch(/machine setup needs the relay: `machine setup <host>`/);
-      expect(existsSync(join(a, '_secrets_'))).toBe(false);
+    it('without a relay it is the relay-free setup (relay-free.md section 5): it says so and what to run next', async () => {
+      const r = await cli(a, ['setup', '--generate'], forbidden('a prompt'), { ask: forbidden('a question') });
+      expect(r.code, r.err).toBe(0);
+      expect(r.out).toMatch(/NO relay \(relay-free\)/);
+      expect(r.out).toMatch(/machine admin invite/);
     });
   });
 

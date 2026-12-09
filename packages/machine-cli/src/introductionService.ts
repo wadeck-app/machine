@@ -1,0 +1,352 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import {
+  CANDIDACY_FRAME_MAX_BYTES,
+  IntroductionWindow,
+  introductionMinutes,
+  newIntroductionKey,
+  parseCandidacyFrame,
+  tryKeyId,
+  type AddressEntry,
+  type CandidacyFrame,
+  type Json,
+  type WindowCloseReason,
+} from '@wadeck-app/machine-core';
+import type { GuestAdmission, PeerSession } from '@wadeck-app/machine-transport';
+import { adminKeyFile, adminPinFile } from './admin.js';
+import { describeAddress } from './peerAddresses.js';
+
+// The introduction window of the daemon (relay-free.md section 3, decisions 145 to 149, hard rule 1 as amended): a human opens it over the local API, ONE unregistered key
+// that proves the introduction key speaks the `candidacy` frames, the approver's decision is forwarded to the waiting session. Memory only: a restart closes it. The window
+// grants no right: the approval it forwards is admin-signed and sealed to the candidate (hard rules 4 and 11). The key is returned by `open` once and held nowhere else.
+
+/** What the approval may weigh, as for the relay (relay-api.md "Decision"). */
+export const APPROVAL_MAX_BYTES = 16 * 1024;
+/** A guest receives at most the candidacy (4 KiB) and is answered with at most an approval and its envelope. */
+const GUEST_SEND_MAX_BYTES = 64 * 1024;
+/** A guest whose proof verified must send its candidacy within this time. */
+const DEFAULT_CANDIDACY_TIMEOUT_MS = 10_000;
+/** After a final answer the session is left this long to be read, then closed. */
+const LINGER_MS = 5_000;
+
+export type IntroductionRefusal = 'no-daemon' | 'no-admin-key' | 'not-enrolled' | 'already-open' | 'bad-minutes';
+export type IntroductionOpenAnswer =
+  | { ok: true; key: string; minutes: number; /** Epoch seconds. */ expiresAt: number; addresses: string[]; addressProblem?: string }
+  | { ok: false; reason: IntroductionRefusal; message: string };
+
+export interface CandidateInfo {
+  id: string;
+  name: string;
+  hostname: string;
+  address: string;
+  connected: boolean;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+export type IntroductionStatusAnswer = { ok: true; open: boolean; /** Epoch seconds. */ expiresAt?: number; closedBecause?: WindowCloseReason; failures?: number; candidate?: CandidateInfo };
+
+/** A candidacy in the shape of the relay entry, so that the approver reviews both the same way. */
+export interface IntroductionCandidacy {
+  id: string;
+  name: string;
+  hostname: string;
+  observedIp: string;
+  identityPublicKey: string;
+  random: string;
+  uuid: string;
+  policyMode?: string;
+  /** Epoch seconds. */
+  createdAt: number;
+  expiresAt: number;
+  status: 'pending';
+  source: 'introduction';
+}
+
+export type IntroductionDecision = { id: string; approval: unknown } | { id: string; reject: true } | { id: string };
+export type IntroductionDecideAnswer =
+  | { ok: true }
+  | { ok: false; reason: 'no-window' | 'unknown' | 'not-connected' | 'too-large' | 'already-decided' | 'bad-request'; message: string };
+
+export interface IntroductionDeps {
+  configDir: string;
+  /** Epoch milliseconds. */
+  nowMs: () => number;
+  /** One audit line (the one writer that holds the chain head). Never receives a key, a MAC or a passphrase. */
+  audit: (entry: Record<string, Json>) => void;
+  log: (line: string) => void;
+  /** Where peers reach this machine (the discovery of the daemon). */
+  addresses: () => { addresses: AddressEntry[]; problem?: string };
+  /** Tests only. */
+  candidacyTimeoutMs?: number;
+  random?: (n: number) => Buffer;
+}
+
+export interface IntroductionService {
+  open(request: { minutes?: number }): Promise<IntroductionOpenAnswer>;
+  close(): IntroductionStatusAnswer;
+  status(): IntroductionStatusAnswer;
+  candidacies(): IntroductionCandidacy[];
+  decide(decision: IntroductionDecision): IntroductionDecideAnswer;
+  /** The one callback of `listenForPeers` (hard rule 1, amended). */
+  onUnknownPeer(info: { peerPublicKey: string; remoteAddress: string }): GuestAdmission | { refused: string } | undefined;
+  /** The daemon stops: the window closes (audited) and the guest sessions end. */
+  stop(): void;
+}
+
+interface Candidate {
+  id: string;
+  frame: CandidacyFrame;
+  address: string;
+  createdAt: number;
+  status: 'pending' | 'approved' | 'rejected';
+  session: PeerSession | undefined;
+}
+
+const REASON_TEXT: Record<'closed' | 'address-blocked' | 'slot-taken', string> = {
+  closed: 'the window is closed',
+  'address-blocked': 'this address is blocked after 3 failed proofs',
+  'slot-taken': 'another machine holds the only slot of this window',
+};
+
+export function createIntroductionService(deps: IntroductionDeps): IntroductionService {
+  let window: IntroductionWindow | undefined;
+  let candidate: Candidate | undefined;
+  let closeAudited = true;
+  let timer: NodeJS.Timeout | undefined;
+  const sessions = new Set<PeerSession>();
+  const seconds = (ms: number) => Math.floor(ms / 1000);
+
+  const write = (entry: Record<string, Json>): void => {
+    try {
+      deps.audit(entry);
+    } catch (e) {
+      deps.log(`introduction: the audit line ${String(entry['event'])} could not be written: ${(e as Error).message}`);
+    }
+  };
+
+  /** Audits the end of the window once, whatever ended it (the clock included), and lets the guest sessions go after their last answer. */
+  function noticeClosed(): void {
+    if (window === undefined || closeAudited) return;
+    const reason = window.closedBecause();
+    if (reason === undefined) return;
+    closeAudited = true;
+    if (timer !== undefined) clearTimeout(timer);
+    write({ event: 'introduction-closed', reason });
+    for (const s of sessions) setTimeout(() => s.close(), reason === 'decided' ? LINGER_MS : 0).unref();
+  }
+
+  function schedule(minutes: number): void {
+    if (timer !== undefined) clearTimeout(timer);
+    // The lazy checks below cover every call; the timer makes the audit line and the end of the sessions happen on time even when nobody asks.
+    timer = setTimeout(() => noticeClosed(), minutes * 60_000 + 50);
+    timer.unref();
+  }
+
+  const infoOf = (c: Candidate): CandidateInfo => ({ id: c.id, name: c.frame.name, hostname: c.frame.hostname, address: c.address, connected: c.session !== undefined, status: c.status });
+
+  const status = (): IntroductionStatusAnswer => {
+    if (window === undefined) return { ok: true, open: false };
+    const s = window.status();
+    noticeClosed();
+    return { ok: true, open: s.open, expiresAt: seconds(s.expiresAtMs), ...(s.closedBecause !== undefined ? { closedBecause: s.closedBecause } : {}), failures: s.failures, ...(candidate !== undefined ? { candidate: infoOf(candidate) } : {}) };
+  };
+
+  function handleGuest(session: PeerSession, address: string): void {
+    sessions.add(session);
+    void (async () => {
+      const limit = deps.candidacyTimeoutMs ?? DEFAULT_CANDIDACY_TIMEOUT_MS;
+      let candidacyDone = false;
+      const dropTimer = setTimeout(() => {
+        if (!candidacyDone) session.close();
+      }, limit);
+      dropTimer.unref();
+      try {
+        for (;;) {
+          const message = await session.next();
+          if (!candidacyDone) {
+            if (typeof message !== 'object' || message === null || (message as { type?: unknown }).type !== 'candidacy') {
+              session.send({ type: 'refused', reason: 'unknown-message', message: 'this machine only understands a {"type":"candidacy"} message from a machine that is not yet part of the network' });
+              continue;
+            }
+            const parsed = parseCandidacyFrame(message, session.peerPublicKey);
+            if (!parsed.ok) {
+              write({ event: 'introduction-failed', address, reason: 'candidacy-refused' });
+              session.send({ type: 'candidacy-result', status: 'refused', message: parsed.message });
+              setTimeout(() => session.close(), LINGER_MS).unref();
+              return;
+            }
+            candidacyDone = true;
+            clearTimeout(dropTimer);
+            attach(session, address, parsed.frame);
+            continue;
+          }
+          session.send({ type: 'refused', reason: 'unknown-message', message: 'this machine only understands a candidacy from a machine that is not yet part of the network' });
+        }
+      } catch {
+        // The guest closed or broke the framing: nothing to answer.
+      } finally {
+        clearTimeout(dropTimer);
+        sessions.delete(session);
+        if (candidate?.session === session) candidate.session = undefined;
+      }
+    })();
+  }
+
+  // The same key reconnecting resumes its candidacy (same id) as long as it is the same one; another frame of the same key replaces it.
+  function attach(session: PeerSession, address: string, frame: CandidacyFrame): void {
+    const same = candidate !== undefined && candidate.frame.identityPublicKey === frame.identityPublicKey && candidate.frame.random === frame.random && candidate.frame.uuid === frame.uuid;
+    if (!same) {
+      candidate = { id: (deps.random ?? randomBytes)(16).toString('base64url'), frame, address, createdAt: seconds(deps.nowMs()), status: 'pending', session };
+      write({ event: 'introduction-accepted', keyId: tryKeyId(frame.identityPublicKey) ?? 'unknown', name: frame.name, hostname: frame.hostname, address });
+    } else {
+      (candidate as Candidate).session = session;
+      (candidate as Candidate).address = address;
+    }
+    const current = candidate as Candidate;
+    if (current.status === 'rejected') session.send({ type: 'candidacy-result', status: 'rejected' });
+    else session.send({ type: 'candidacy-result', status: 'pending' });
+  }
+
+  return {
+    async open(request) {
+      const minutes = introductionMinutes(request.minutes);
+      if (!minutes.ok) return { ok: false, reason: 'bad-minutes', message: minutes.message };
+      if (window !== undefined && window.isOpen()) {
+        return { ok: false, reason: 'already-open', message: 'an introduction window is already open on this machine: its key was shown once and is not kept anywhere. Close it with `machine admin invite --close`, then open a new one' };
+      }
+      noticeClosed();
+      if (!existsSync(adminPinFile(deps.configDir))) {
+        return { ok: false, reason: 'not-enrolled', message: 'this machine is not part of a network yet (no admin key is pinned): enroll it first (`machine join`, or `machine setup` for the first machine), then run `machine admin invite`' };
+      }
+      if (!existsSync(adminKeyFile(deps.configDir))) {
+        return {
+          ok: false,
+          reason: 'no-admin-key',
+          message: `this machine holds no encrypted admin key (${adminKeyFile(deps.configDir)} does not exist), so it could not sign the approval of the new machine: run \`machine admin invite\` on a machine that holds the admin key, or have one send it here first (\`machine admin share-key --to <this machine>\` there, then \`machine admin key accept\` here). Nothing was opened`,
+        };
+      }
+      const key = newIntroductionKey(deps.random);
+      window = new IntroductionWindow({ key, minutes: minutes.minutes, nowMs: deps.nowMs });
+      candidate = undefined;
+      closeAudited = false;
+      schedule(minutes.minutes);
+      write({ event: 'introduction-opened', minutes: minutes.minutes });
+      const found = deps.addresses();
+      return {
+        ok: true,
+        key,
+        minutes: minutes.minutes,
+        expiresAt: seconds(window.status().expiresAtMs),
+        addresses: found.addresses.map(describeAddress),
+        ...(found.problem !== undefined ? { addressProblem: found.problem } : {}),
+      };
+    },
+
+    close() {
+      window?.close('closed');
+      noticeClosed();
+      return status();
+    },
+
+    status,
+
+    candidacies() {
+      if (window === undefined || candidate === undefined || !window.isOpen()) {
+        noticeClosed();
+        return [];
+      }
+      if (candidate.status !== 'pending') return [];
+      const c = candidate;
+      return [
+        {
+          id: c.id,
+          name: c.frame.name,
+          hostname: c.frame.hostname,
+          observedIp: c.address,
+          identityPublicKey: c.frame.identityPublicKey,
+          random: c.frame.random,
+          uuid: c.frame.uuid,
+          ...(c.frame.policyMode !== undefined ? { policyMode: c.frame.policyMode } : {}),
+          createdAt: c.createdAt,
+          expiresAt: seconds(window.status().expiresAtMs),
+          status: 'pending' as const,
+          source: 'introduction' as const,
+        },
+      ];
+    },
+
+    decide(decision) {
+      if (window === undefined || !window.isOpen()) {
+        noticeClosed();
+        return { ok: false, reason: 'no-window', message: 'no introduction window is open on this machine (it was closed, ran out, or the daemon restarted): ask the new machine to knock again after `machine admin invite`' };
+      }
+      if (candidate === undefined || candidate.id !== decision.id) {
+        return { ok: false, reason: 'unknown', message: `no candidate of this window has the id "${String(decision.id).slice(0, 40)}": run \`machine admin approve\` to list what is waiting` };
+      }
+      if (candidate.status !== 'pending') return { ok: false, reason: 'already-decided', message: 'this candidate was already answered' };
+      const approve = 'approval' in decision && decision.approval !== undefined;
+      const reject = 'reject' in decision && decision.reject === true;
+      if (approve === reject) return { ok: false, reason: 'bad-request', message: 'a decision is either an approval or a rejection, nothing else' };
+      if (approve && Buffer.byteLength(JSON.stringify((decision as { approval: unknown }).approval), 'utf8') > APPROVAL_MAX_BYTES) {
+        return { ok: false, reason: 'too-large', message: `the approval is larger than ${APPROVAL_MAX_BYTES} bytes: nothing was sent` };
+      }
+      const session = candidate.session;
+      if (session === undefined) {
+        return {
+          ok: false,
+          reason: 'not-connected',
+          message: `"${candidate.frame.name}" is no longer connected (its connection ended): nothing was sent, the window stays open. Ask it to run \`machine join --via <address>\` again with the same key, then approve again`,
+        };
+      }
+      try {
+        session.send(approve ? { type: 'candidacy-result', status: 'approved', approval: (decision as { approval: unknown }).approval } : { type: 'candidacy-result', status: 'rejected' });
+      } catch (e) {
+        return { ok: false, reason: 'not-connected', message: `the answer could not be sent to "${candidate.frame.name}" (${(e as Error).message}): nothing was decided, the window stays open. Ask it to run \`machine join --via <address>\` again, then approve again` };
+      }
+      candidate.status = approve ? 'approved' : 'rejected';
+      window.close('decided');
+      noticeClosed();
+      return { ok: true };
+    },
+
+    onUnknownPeer(info) {
+      const w = window;
+      if (w === undefined || !w.isOpen()) {
+        noticeClosed();
+        // Byte for byte the closed listener: the transport refuses an unregistered key with its usual reason.
+        return undefined;
+      }
+      const admitted = w.admit(info.remoteAddress, info.peerPublicKey);
+      if (!admitted.ok) return { refused: `introduction window: ${REASON_TEXT[admitted.reason]} (${info.remoteAddress})` };
+      return {
+        pairSecret: w.pairSecret(),
+        maxFrameBytes: CANDIDACY_FRAME_MAX_BYTES,
+        maxSendBytes: GUEST_SEND_MAX_BYTES,
+        onProofFailed: (code, detail) => {
+          const counted = w.proofFailed(info.remoteAddress);
+          write({ event: 'introduction-failed', address: info.remoteAddress, reason: code });
+          deps.log(`introduction: no valid proof from ${info.remoteAddress} (${code}: ${detail})${counted.addressBlocked ? ': this address is blocked now' : ''}`);
+          if (counted.closed) {
+            deps.log('introduction: 20 failed proofs: the window is closed. Open a new one with `machine admin invite` when you want to enroll a machine');
+            noticeClosed();
+          }
+        },
+        onSession: (session) => {
+          const verified = w.proofVerified(info.remoteAddress, info.peerPublicKey);
+          if (!verified.ok) {
+            session.close();
+            return;
+          }
+          handleGuest(session, info.remoteAddress);
+        },
+      };
+    },
+
+    stop() {
+      window?.close('stopped');
+      noticeClosed();
+      for (const s of sessions) s.close();
+      if (timer !== undefined) clearTimeout(timer);
+    },
+  };
+}

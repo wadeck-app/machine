@@ -18,6 +18,8 @@ export interface PeerRelayInfo {
   online?: boolean;
   lastSeen?: number | null;
   problem?: string;
+  /** The addresses are the remembered ones because no relay is configured on this machine (relay-free.md section 4). */
+  noRelay?: true;
 }
 
 export interface ListWithRelay extends Omit<ListAnswer, 'peers'> {
@@ -35,13 +37,30 @@ const info = (p: PeerPresence): PeerRelayInfo => ({
   ...(p.problem !== undefined ? { problem: p.problem } : {}),
 });
 
+/** No relay configured: the addresses remembered from earlier verified records, no presence (it comes from the relay). Nothing remembered: the answer as it is. */
+function withRememberedOnly(configDir: string, answer: ListAnswer): ListWithRelay {
+  let remembered: ReturnType<typeof readPeerRecords>;
+  try {
+    remembered = readPeerRecords(configDir);
+  } catch (e) {
+    return { ...answer, relayWarning: `the remembered addresses are not shown: ${(e as Error).message}` };
+  }
+  return {
+    ...answer,
+    peers: answer.peers.map((p) => {
+      const known = remembered[p.uuid];
+      return known === undefined ? p : { ...p, relay: { source: 'last-known' as const, addresses: known.addresses, seq: known.seq, noRelay: true as const } };
+    }),
+  };
+}
+
 /** Adds the relay view to the answer of the daemon. Never throws: every problem becomes `relayWarning` or a `problem` on one peer. */
 export async function addRelayView(configDir: string, answer: ListAnswer, now: number, injected?: RelayClient, options: UseOptions = {}): Promise<ListWithRelay> {
   if (answer.peers.length === 0) return answer;
   let client: RelayClient;
   try {
     const config = readRelayConfig(configDir);
-    if (config === undefined) return answer;
+    if (config === undefined) return withRememberedOnly(configDir, answer);
     client = injected ?? createRelayClient({ baseUrl: config.relayUrl, token: config.token });
   } catch (e) {
     return { ...answer, relayWarning: `the relay information is not shown: ${(e as Error).message}` };
@@ -90,7 +109,7 @@ export function relayLines(relay: PeerRelayInfo | undefined, nowSeconds: number)
     const presence = relay.online === undefined ? 'presence unknown' : relay.online ? 'online' : `offline${typeof relay.lastSeen === 'number' ? `, last seen ${whenText(relay.lastSeen, nowSeconds)}` : ''}`;
     lines.push(`  relay: ${presence}, ${addresses}`);
   } else if (relay.source === 'last-known') {
-    lines.push(`  relay: last known addresses (not confirmed now): ${addresses}`);
+    lines.push(relay.noRelay === true ? `  remembered addresses (no relay is configured, presence unknown, not confirmed now): ${addresses}` : `  relay: last known addresses (not confirmed now): ${addresses}`);
   }
   if (relay.problem !== undefined) lines.push(`  relay: ${relay.problem}`);
   return lines;

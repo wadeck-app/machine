@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type net from 'node:net';
 import tls from 'node:tls';
 import type { ConnectFailureKind, SigningKeyPair } from '@wadeck-app/machine-core';
+import { INTRODUCTION_PROOF_TIMEOUT_MS } from '@wadeck-app/machine-core';
 import { mintCertificate, publicKeyOfCertificate } from './cert.js';
 
 // Peer channel: mutual TLS 1.3, each end pinned to an expected Ed25519 identity key (decision 47), then a proof that
@@ -159,9 +160,12 @@ class Session implements PeerSession {
     readonly peerPublicKey: string,
     readonly peerId: string,
     private readonly maxFrameBytes: number,
+    /** What this end may SEND per frame (default: the receive limit). A guest session receives 4 KiB and answers with an approval of up to 16 KiB. */
+    private readonly maxSendBytes: number = maxFrameBytes,
+    readAheadBytes: number = MAX_READ_AHEAD_BYTES,
   ) {
     // Authenticated: a whole frame plus one network read may be buffered.
-    this.stream.maxBuffered = maxFrameBytes + 4 + MAX_READ_AHEAD_BYTES;
+    this.stream.maxBuffered = maxFrameBytes + 4 + readAheadBytes;
     // While the read loop is parked on backpressure it cannot see the close itself; otherwise the stream reports it in order.
     socket.once('close', () => {
       if (this.onDrained) this.fail(new Error('connection closed'));
@@ -171,8 +175,8 @@ class Session implements PeerSession {
 
   send(message: unknown): void {
     const body = Buffer.from(JSON.stringify(message), 'utf8');
-    if (body.length > this.maxFrameBytes) {
-      throw new Error(`frame limit exceeded: ${body.length} bytes to send, limit is ${this.maxFrameBytes}`);
+    if (body.length > this.maxSendBytes) {
+      throw new Error(`frame limit exceeded: ${body.length} bytes to send, limit is ${this.maxSendBytes}`);
     }
     const header = Buffer.alloc(4);
     header.writeUInt32BE(body.length);
@@ -258,6 +262,30 @@ export interface ListenOptions {
   maxPending?: number;
   handshakeTimeoutMs?: number;
   maxFrameBytes?: number;
+  /**
+   * Hard rule 1, exception (relay-free.md 3.3): ONLY while a human-opened introduction window is open, the listener asks here about a client key that is not registered. Return
+   * `undefined` (window closed: the key is refused exactly as without this option), `{ refused }` (the window is open but refuses this knock: reported with that reason) or a
+   * `GuestAdmission`. Absent, or always undefined, the listener behaves byte for byte as before.
+   */
+  onUnknownPeer?: (info: { peerPublicKey: string; remoteAddress: string }) => GuestAdmission | { refused: string } | undefined;
+}
+
+export type GuestFailure = 'bad-proof' | 'late' | 'oversize' | 'closed-early';
+
+/** What the listener does with ONE unregistered key while a window is open: read exactly the 33-byte pair proof, answer only after it verified, then hand over a small session. */
+export interface GuestAdmission {
+  /** The secret derived from the introduction key: the pair proof runs with it unchanged. */
+  pairSecret: Buffer;
+  /** Largest frame the guest may send (the candidacy: 4 KiB). */
+  maxFrameBytes: number;
+  /** Largest frame this end may send to the guest (the sealed approval: 16 KiB and its envelope). */
+  maxSendBytes: number;
+  /** The proof must be the first and only thing within this time (default 3 s). */
+  proofTimeoutMs?: number;
+  /** The proof did not verify, came late, was longer than 33 bytes or never came: counted by the caller (per address, in total). Nothing was written to the stranger. `code` is stable (audit); `detail` is for a person. */
+  onProofFailed: (code: GuestFailure, detail: string) => void;
+  /** The proof verified and was answered: the guest session. */
+  onSession: (session: PeerSession) => void;
 }
 
 export interface PeerListener {
@@ -315,6 +343,38 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
 
   server.on('secureConnection', (socket) => {
     const key = keyOfSocket(socket);
+    // The guest path: the proof is read FIRST and the answer is written only after it verified (nothing is ever written to a stranger).
+    async function authenticateGuest(peerPublicKey: string, guest: GuestAdmission): Promise<void> {
+      const limitMs = guest.proofTimeoutMs ?? INTRODUCTION_PROOF_TIMEOUT_MS;
+      // Exactly the proof and nothing after it: one byte more drops the connection before it is read.
+      stream.maxBuffered = PROOF_BYTES;
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<never>((_, fail) => {
+        timer = setTimeout(() => {
+          stream.fail(new Error(`no proof within ${+(limitMs / 1000).toFixed(1)} s`));
+          fail(new Error(`no proof within ${+(limitMs / 1000).toFixed(1)} s`));
+        }, limitMs);
+      });
+      late.catch(() => undefined);
+      let theirs: Buffer;
+      try {
+        theirs = await Promise.race([stream.take(PROOF_BYTES), late]);
+      } catch (e) {
+        const why = (e as Error).message;
+        guest.onProofFailed(/sent more than/.test(why) ? 'oversize' : /no proof within/.test(why) ? 'late' : 'closed-early', why);
+        return reject(`introduction: no valid proof from the guest (${why})`);
+      } finally {
+        clearTimeout(timer);
+      }
+      const expected = proofFor(socket, guest.pairSecret, 'client');
+      if (!(theirs[0] === PROOF_VERSION && timingSafeEqual(theirs, expected))) {
+        guest.onProofFailed('bad-proof', 'the proof does not match the introduction key');
+        return reject('introduction: the guest failed the proof (wrong introduction key)');
+      }
+      socket.write(proofFor(socket, guest.pairSecret, 'server'));
+      pending.get(key)?.release();
+      guest.onSession(new Session(socket, stream, peerPublicKey, `guest:${peerPublicKey}`, guest.maxFrameBytes, guest.maxSendBytes, 4096));
+    }
     const stream = new ByteStream(socket, PRE_AUTH_MAX_BUFFERED);
     socket.on('error', () => undefined);
     const reject = (reason: string) => {
@@ -337,7 +397,12 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
         return reject(`unusable peer certificate: ${(e as Error).message}`);
       }
       const peer = options.resolvePeer(peerPublicKey);
-      if (!peer) return reject(`peer key ${peerPublicKey} is not registered on this machine`);
+      if (!peer) {
+        const guest = options.onUnknownPeer?.({ peerPublicKey, remoteAddress: socket.remoteAddress ?? 'unknown' });
+        if (guest === undefined) return reject(`peer key ${peerPublicKey} is not registered on this machine`);
+        if ('refused' in guest) return reject(guest.refused);
+        return await authenticateGuest(peerPublicKey, guest);
+      }
       try {
         assertPairSecret(peer.pairSecret);
         if (!(await exchangeProofs(socket, stream, peer.pairSecret, 'server'))) {
@@ -383,7 +448,34 @@ export interface ConnectOptions {
   maxFrameBytes?: number;
 }
 
+export interface GuestConnectOptions {
+  identity: SigningKeyPair;
+  host: string;
+  port: number;
+  /** `introductionPairSecret(key)` of the key the human typed. */
+  introductionSecret: Buffer;
+  handshakeTimeoutMs?: number;
+  maxFrameBytes?: number;
+}
+
+/**
+ * The new machine knocking at a machine of the network (relay-free.md 3.1): there is no registration to pin, so the key of the listener is NOT checked against anything; what proves
+ * that this is the machine that showed the key is its pair proof, computed with the introduction secret over THIS session. The caller shows the key it got (`peerPublicKey`) and,
+ * after the approval, compares the security code (T-05): the introduction key authenticates the channel, not the answer to "did I type the key into the right machine".
+ */
+export function connectAsGuest(options: GuestConnectOptions): Promise<PeerSession> {
+  return connect(
+    { identity: options.identity, host: options.host, port: options.port, pairSecret: options.introductionSecret, ...(options.handshakeTimeoutMs !== undefined ? { handshakeTimeoutMs: options.handshakeTimeoutMs } : {}), ...(options.maxFrameBytes !== undefined ? { maxFrameBytes: options.maxFrameBytes } : {}) },
+    undefined,
+  );
+}
+
 export function connectToPeer(options: ConnectOptions): Promise<PeerSession> {
+  return connect(options, options.expectedPeerPublicKey);
+}
+
+function connect(options: Omit<ConnectOptions, 'expectedPeerPublicKey'>, expectedPeerPublicKey: string | undefined): Promise<PeerSession> {
+  const guest = expectedPeerPublicKey === undefined;
   assertPairSecret(options.pairSecret);
   const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
   const maxFrameBytes = options.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES;
@@ -428,16 +520,26 @@ export function connectToPeer(options: ConnectOptions): Promise<PeerSession> {
         } catch (e) {
           return fail(`${where} presented an unusable certificate: ${(e as Error).message}`, 'bad-certificate');
         }
-        if (presented !== options.expectedPeerPublicKey) {
-          return fail(`${where} presented key ${presented} but the pinned registration says ${options.expectedPeerPublicKey}: refusing to talk to an unregistered machine`, 'pin-mismatch');
+        if (!guest && presented !== expectedPeerPublicKey) {
+          return fail(`${where} presented key ${presented} but the pinned registration says ${expectedPeerPublicKey}: refusing to talk to an unregistered machine`, 'pin-mismatch');
         }
         let ok: boolean;
         try {
           ok = await exchangeProofs(socket, stream, options.pairSecret, 'client');
         } catch (e) {
-          return fail(`${where} closed the connection during authentication (${(e as Error).message}): this machine is probably not registered there, was revoked there, or the pair secret differs; check the peer log`, 'auth-closed');
+          return fail(
+            guest
+              ? `${where} closed the connection before answering (${(e as Error).message}): the introduction key is wrong, its window is closed or has run out (it lasts 10 minutes by default), this address was blocked after 3 failures, or another machine already holds the slot. On the machine of the network run \`machine admin invite\` again and type the new key`
+              : `${where} closed the connection during authentication (${(e as Error).message}): this machine is probably not registered there, was revoked there, or the pair secret differs; check the peer log`,
+            'auth-closed',
+          );
         }
-        if (!ok) return fail(`${where} failed the pair secret proof: the pair secret differs, re-run the pairing from the admin console`, 'pair-proof');
+        if (!ok) {
+          return fail(
+            guest ? `${where} failed the introduction proof: it does not know the key you typed (another machine answered, or the key is wrong). Nothing was sent to it. Check the address and the key, or run \`machine admin invite\` again there` : `${where} failed the pair secret proof: the pair secret differs, re-run the pairing from the admin console`,
+            'pair-proof',
+          );
+        }
         if (settled) return;
         settled = true;
         clearTimeout(timer);

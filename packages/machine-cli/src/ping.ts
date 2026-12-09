@@ -262,7 +262,7 @@ export interface PeerPingReport {
   /** Always false: no command goes over a ping. */
   executed: false;
   peer: { name: string; uuid: string; registrationSerial?: number; adminKeyId?: string; registrationValidTo?: number };
-  target?: { source: 'override' | 'pinned' | 'relay'; addresses: string[]; refused: string[]; online?: boolean; lastSeen?: number | null; seq?: number; issuedAt?: number };
+  target?: { source: 'override' | 'pinned' | 'relay' | 'remembered'; addresses: string[]; refused: string[]; online?: boolean; lastSeen?: number | null; seq?: number; issuedAt?: number };
   rounds: PingRound[];
   /** Present when this ping woke the peer (`--wake` or a configured type). */
   wake?: WakeSummary;
@@ -317,6 +317,8 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
     deps.say(`[ok] address: --address ${list} (the relay was not asked)`);
   } else if (target.source === 'pinned') {
     deps.say(`[ok] address: pinned ${list} (connections.json, \`machine peer connect ${deps.name} --show\`; the relay was not asked)`);
+  } else if (target.source === 'remembered') {
+    deps.say(`[ok] address: remembered ${list} (record seq ${target.seq ?? '?'} of "${deps.name}" verified earlier; the relay was not used)`);
   } else {
     const published = target.issuedAt === undefined ? '' : `, published ${whenText(target.issuedAt, now)}`;
     const presence = target.online === undefined ? '' : `; the relay says ${target.online ? 'online' : 'offline'}${typeof target.lastSeen === 'number' ? `, last seen ${whenText(target.lastSeen, now)}` : ''}`;

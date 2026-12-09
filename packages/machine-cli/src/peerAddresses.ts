@@ -30,6 +30,9 @@ export interface RememberedRecord {
 /** A problem to tell the person: the message is complete (cause and way out). */
 export class PeerAddressError extends Error {}
 
+/** The relay could not give the record (unreachable, or no record published): an outage, which the remembered addresses may cover (relay-free.md section 4). A REFUSED record is a plain `PeerAddressError`: never covered. */
+export class RelayUnavailableError extends PeerAddressError {}
+
 /** No published address answered: `attempts` keeps each address with its own reason (the message already lists them all). */
 export class AllAddressesFailedError extends PeerAddressError {
   constructor(
@@ -163,11 +166,11 @@ export async function resolvePeerAddresses(configDir: string, peer: PeerRef, cli
   try {
     entry = await client.getMachine(peer.uuid);
   } catch (e) {
-    if (e instanceof RelayError) throw new PeerAddressError(`cannot get the address of "${peer.name}" from the relay: ${e.message}. ${BYPASS[0]?.toUpperCase()}${BYPASS.slice(1)}`);
+    if (e instanceof RelayError) throw new RelayUnavailableError(`cannot get the address of "${peer.name}" from the relay: ${e.message}. ${BYPASS[0]?.toUpperCase()}${BYPASS.slice(1)}`);
     throw e;
   }
   if (entry === undefined) {
-    throw new PeerAddressError(
+    throw new RelayUnavailableError(
       `the relay has no address record for "${peer.name}" (${peer.uuid}): no record published yet. The relay lists a machine only once its daemon has published its address record, which is normal for a machine approved a moment ago or whose daemon is not running. ${startDaemonHint(peer.name)}, wait a minute (its daemon log: \`machine cli logs\` there), or ${BYPASS}`,
     );
   }

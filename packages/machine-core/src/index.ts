@@ -654,3 +654,26 @@ export {
 } from './inputDeclaration.js';
 export { INPUT_DISPLAY_BYTES, INPUT_MAX_JSON_DEPTH, checkInputPayload, displayInput, inputDigest, declarationCoverProblem, declarationFlags, type DisplayedInput, type InputCheck, type InputRefusal } from './stdinInput.js';
 export { RUN_CODES, classifyRunFailure, failureDocument, malformedInputAdvice, refusalDocument, resultDocument, type ErrorDocument, type RefusalDocument, type RefusedAnswer, type ResultAnswer, type ResultDocument, type RunCode, type RunDocument } from './runOutcome.js';
+export {
+  CANDIDACY_FRAME_MAX_BYTES,
+  INTRODUCTION_DEFAULT_MINUTES,
+  INTRODUCTION_DOMAIN,
+  INTRODUCTION_FAILURES_PER_ADDRESS,
+  INTRODUCTION_FAILURES_TOTAL,
+  INTRODUCTION_MAX_MINUTES,
+  INTRODUCTION_PROOF_TIMEOUT_MS,
+  IntroductionWindow,
+  introductionMinutes,
+  introductionPairSecret,
+  newIntroductionKey,
+  parseCandidacyFrame,
+  parseIntroductionKey,
+  type AdmitRefusal,
+  type AdmitResult as IntroductionAdmitResult,
+  type CandidacyFrame,
+  type CandidacyFrameParse,
+  type IntroductionKeyParse,
+  type IntroductionStatus,
+  type MinutesResult,
+  type WindowCloseReason,
+} from './introduction.js';

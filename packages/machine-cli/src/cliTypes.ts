@@ -206,6 +206,10 @@ export interface Parsed {
   hint?: string;
   /** `machine admin share-key --to <machine>[,<machine>...]`: the machines that receive an encrypted copy of the admin key (every one named, there is no --all). */
   to?: string;
+  /** `machine join --via <host:port>`: enroll through a machine of the network instead of a relay (relay-free.md). */
+  via?: string;
+  /** `machine admin invite --close`: close the introduction window of this machine. */
+  closeWindow?: boolean;
   /** `machine admin share-key --resend`: send again to a machine that is already recorded as holding a copy. */
   resend: boolean;
   /** `machine admin allow <machine> --list` / `--remove`. */

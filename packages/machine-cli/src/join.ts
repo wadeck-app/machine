@@ -517,14 +517,36 @@ export async function runJoin(configDir: string, o: FlowOptions): Promise<FlowRe
   return { status: 'enrolled', posted, enrolled };
 }
 
-async function enroll(configDir: string, state: CandidacyState, info: MachineInfo, o: FlowOptions): Promise<Enrolled> {
+/** What the enrollment says when it stops: the relay flow can resume (`join --resume`), the introduction flow cannot (the window closes at the decision and the approval is not kept). */
+export interface EnrollWords {
+  /** After "ask the admin to approve again": how. */
+  again: string;
+  /** After "tell the admin": how to start over. */
+  fresh: string;
+  /** What happens to an approval that was not confirmed. */
+  keep: string;
+  /** No terminal to compare the code. */
+  noTerminal: (code: string, adminRef: string) => string;
+}
+
+const RELAY_WORDS = (configDir: string): EnrollWords => ({
+  again: 'run `machine join --resume`',
+  fresh: 'run `machine join --resume` to post a new candidacy',
+  keep: `The approval is kept in ${candidacyFile(configDir)}: run \`machine join --resume\` once you can answer`,
+  noTerminal: (code, adminRef) => `Compare it with the one on ${adminRef}, then run \`machine join --resume --yes-final-code "${code}"\` (keep the quotes)`,
+});
+
+export type EnrollOptions = Pick<FlowOptions, 'now' | 'step' | 'say' | 'yesFinalCode' | 'ask'> & { words?: EnrollWords };
+
+export async function enroll(configDir: string, state: CandidacyState, info: MachineInfo, o: EnrollOptions): Promise<Enrolled> {
+  const words = o.words ?? RELAY_WORDS(configDir);
   const now = Math.floor((o.now?.() ?? new Date()).getTime() / 1000);
   // A stored approval is only good for a short time after it was received (an old file without the date is as old as it gets).
   const tooOld = (at: number): string | undefined => {
     const received = state.approvalReceivedAt;
     if (received !== undefined && at - received <= APPROVAL_MAX_AGE_SECONDS) return undefined;
     const age = received === undefined ? 'its date of receipt is unknown' : `it was received ${Math.round((at - received) / 60)} min ago, the limit is ${APPROVAL_MAX_AGE_SECONDS / 60} min`;
-    return `the approval is too old (${age}): ask the admin to approve again: run \`machine join --resume\`. It was discarded and nothing was pinned or imported`;
+    return `the approval is too old (${age}): ask the admin to approve again: ${words.again}. It was discarded and nothing was pinned or imported`;
   };
   const stale = tooOld(now);
   if (stale !== undefined) {
@@ -539,7 +561,7 @@ async function enroll(configDir: string, state: CandidacyState, info: MachineInf
   } catch (e) {
     // An approval that does not verify is useless: dropped, so that --resume posts a fresh candidacy.
     deleteCandidacy(configDir);
-    throw new Error(`${(e as Error).message}. Nothing was pinned or imported. Do not trust this approval: tell the admin, then run \`machine join --resume\` to post a new candidacy`);
+    throw new Error(`${(e as Error).message}. Nothing was pinned or imported. Do not trust this approval: tell the admin, then ${words.fresh}`);
   }
 
   const code = finalCode(info.identityPublicKey, checked.admin.adminPublicKey, state.random);
@@ -554,7 +576,7 @@ async function enroll(configDir: string, state: CandidacyState, info: MachineInf
     o.say(`The admin key ${checked.admin.adminKeyId} is already pinned here (this machine created it or pinned it earlier): no security code to compare.\n\n`);
   } else {
     o.say(`The admin approved this machine. Security code of "${printable(info.name)}" (this machine) with admin key ${checked.admin.adminKeyId}. It must read exactly the same on ${adminRef}:\n\n  ${code}\n\n`);
-    const keep = `The approval is kept in ${candidacyFile(configDir)}: run \`machine join --resume\` once you can answer`;
+    const keep = words.keep;
     if (o.yesFinalCode !== undefined) {
       if (normalizeCode(o.yesFinalCode) !== normalizeCode(code)) {
         throw new Error(`--yes-final-code "${o.yesFinalCode}" does not match the security code ${code}: the admin key was NOT pinned. Either you mistyped it, or the admin key offered here is not the one of the admin (a swapped key): ask the admin to read the code again. ${keep}`);
@@ -566,7 +588,7 @@ async function enroll(configDir: string, state: CandidacyState, info: MachineInf
         answer = await o.ask(`${PIN_WHY}\nDoes ${adminRef} show exactly this security code? If yes, pin its admin key ${checked.admin.adminKeyId}? [y/N] `);
       } catch (e) {
         if (e instanceof PromptTimeoutError) throw e;
-        throw new Error(`no terminal to confirm the security code ${code}: the admin key was NOT pinned. Compare it with the one on ${adminRef}, then run \`machine join --resume --yes-final-code "${code}"\` (keep the quotes). ${keep}`);
+        throw new Error(`no terminal to confirm the security code ${code}: the admin key was NOT pinned. ${words.noTerminal(code, adminRef)}. ${keep}`);
       }
       if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error(`security code not confirmed: the admin key was NOT pinned. ${keep}`);
     }

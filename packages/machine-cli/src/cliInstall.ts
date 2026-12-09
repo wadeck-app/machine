@@ -13,7 +13,7 @@ const USAGE = 'machine install <id> [--dry-run | --check | --refresh | --remove]
 
 /** The flags of `install` used where they do not belong, or in a combination that means nothing. Undefined when the command line is fine. */
 export function installFlagProblem(command: string, rest: string[], args: Parsed): string | undefined {
-  if (args.minutes !== undefined) {
+  if (args.minutes !== undefined && !(command === 'admin' && rest[0] === 'invite')) {
     if (command !== 'install' || rest[0] !== 'idle-suspend') {
       return `--minutes only applies to \`machine install idle-suspend\` (the idle time before the box suspends, ${IDLE_MIN_MINUTES} to ${IDLE_MAX_MINUTES}): \`machine install idle-suspend --minutes 30\``;
     }

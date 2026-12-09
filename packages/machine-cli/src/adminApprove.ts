@@ -14,6 +14,7 @@ import { NotInitializedError } from './errors.js';
 import { exportMachineInfo, importPeer, installedRevocations, loadNetwork, registerMachine, trustedRegistrations, type MachineInfo, type PeerBundle } from './network.js';
 import { viaAdminToken } from './adminRelay.js';
 import { createRelayClient, normalizeRelayUrl, type RelayClient } from './relayClient.js';
+import { noRelayClient } from './noRelayClient.js';
 import { readRelayAdminConfig, readRelayConfig, relayAdminFile, writeRelayAdminConfig } from './relayStore.js';
 
 // Admin side of the enrollment by candidacy (decisions 35, 35a, 37): list what machines asked to join, recompute the
@@ -86,6 +87,8 @@ export interface CandidacyView {
   policyMode: PolicyMode | undefined;
   /** The relay sent a value that is neither admin nor local. */
   policyModeUnusable: boolean;
+  /** Where the candidacy came from: absent is the relay; `introduction`: the window of this machine's daemon (`machine admin invite`), `observedIp` is the address this machine saw. */
+  source?: 'introduction';
   /** Recomputed here from identityPublicKey and random, never taken from the relay. */
   code: string;
   /** Why this candidacy must not be approved (reject stays possible). */
@@ -168,7 +171,7 @@ function age(nowSeconds: number, createdAt: number): string {
 function formatList(views: CandidacyView[], nowSeconds: number, verbose: boolean, readOnly = false): string {
   const lines = [readOnly ? `${views.length} pending candidac${views.length === 1 ? 'y' : 'ies'} waiting for approval:` : `${views.length} pending candidacy(ies); approve one with \`machine admin approve <id>\` (a unique prefix of the id is enough):`];
   for (const v of views) {
-    lines.push('', `  ${printable(v.id)}  ${printable(v.name)}  host ${printable(v.hostname)}  from ${printable(v.observedIp)}  age ${age(nowSeconds, v.createdAt)}${v.policyMode !== undefined ? `  allow list ${v.policyMode}` : ''}${verbose ? `  candidacy code ${v.code}` : ''}`);
+    lines.push('', `  ${printable(v.id)}  ${printable(v.name)}  host ${printable(v.hostname)}  from ${printable(v.observedIp)}${v.source === 'introduction' ? ' (introduction window of this machine)' : ''}  age ${age(nowSeconds, v.createdAt)}${v.policyMode !== undefined ? `  allow list ${v.policyMode}` : ''}${verbose ? `  candidacy code ${v.code}` : ''}`);
     const binding = bindingWarning(v);
     if (binding !== undefined) lines.push(`    [warn] ${binding}: approving replaces that binding (the old token then no longer works for this machine)`);
     for (const b of v.blockers) lines.push(`    [warn] cannot be approved: ${b}`);
@@ -183,7 +186,7 @@ function formatDetail(v: CandidacyView, nowSeconds: number, verbose: boolean): s
     `Candidacy ${printable(v.id)}`,
     `  name       ${printable(v.name)}`,
     `  hostname   ${printable(v.hostname)} (declared by the machine, informative only)`,
-    `  seen from  ${printable(v.observedIp)} (seen by the relay, informative only)`,
+    `  seen from  ${printable(v.observedIp)} (${v.source === 'introduction' ? 'the address that knocked at the introduction window of this machine, informative only' : 'seen by the relay, informative only'})`,
     `  uuid       ${v.uuid ?? '(missing)'}`,
     ...(binding !== undefined ? [`  [warn] ${binding}: approving replaces that binding (the old token then no longer works for this machine)`] : []),
     ...(isReapproval(v) ? ['  binding    the uuid is already bound to the same token as this candidacy: a re-approval, nothing is rebound'] : []),
@@ -202,7 +205,17 @@ function formatDetail(v: CandidacyView, nowSeconds: number, verbose: boolean): s
 
 // ---- the approval ----
 
+/** The candidacy of the introduction window of this machine's daemon (relay-free.md 3.1): the approver reads it like a relay candidacy and answers it through the daemon. */
+export interface IntroductionSource {
+  /** `unavailable`: why the window cannot be asked (no daemon): said only when nothing else can be approved either. */
+  list(): Promise<{ candidacies: unknown[]; unavailable?: string }>;
+  /** Throws an Error whose message names the cause and the fix. */
+  decide(id: string, decision: { approval: unknown } | { reject: true }): Promise<void>;
+}
+
 export interface ApproveOptions {
+  /** The window of this machine's daemon, listed next to the relay candidacies. Absent: relay only. */
+  introduction?: IntroductionSource;
   /** Candidacy id or unique prefix. Absent: none or several are listed, exactly one is approved directly. */
   id?: string;
   /**
@@ -267,16 +280,39 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   }
   const pin = readAdminPin(configDir);
   const config = readRelayAdminConfig(configDir);
-  if (config === undefined) {
-    throw new Error(missingAdminTokenMessage(configDir, o.relayUrl ?? readRelayConfig(configDir)?.relayUrl));
+  const intro = o.introduction;
+  // Both sources are read (relay-free.md 3.1): the relay when this machine has its admin token, the introduction window when its daemon has one.
+  const introListed = intro === undefined ? undefined : await intro.list();
+  if (config === undefined && (intro === undefined || introListed?.unavailable !== undefined)) {
+    const base = missingAdminTokenMessage(configDir, o.relayUrl ?? readRelayConfig(configDir)?.relayUrl);
+    throw new Error(introListed?.unavailable !== undefined ? `${base}. Without a relay: run \`machine admin invite\` on this machine (${introListed.unavailable})` : base);
   }
-  if (o.relayUrl !== undefined && normalizeRelayUrl(o.relayUrl) !== config.relayUrl) {
+  if (config !== undefined && o.relayUrl !== undefined && normalizeRelayUrl(o.relayUrl) !== config.relayUrl) {
     throw new Error(`the saved admin token belongs to ${config.relayUrl}, not ${normalizeRelayUrl(o.relayUrl)}: drop --relay, or replace the token: ${adminLoginFix({ relay: '<url>', force: true })}`);
   }
-  const client = o.client ?? createRelayClient({ baseUrl: config.relayUrl, token: config.token });
+  const client: RelayClient | undefined = config === undefined ? undefined : (o.client ?? createRelayClient({ baseUrl: config.relayUrl, token: config.token }));
+  // What goes to the other machines: the relay inbox when there is a relay, else direct delivery only (a machine that cannot be reached is reported with its retry command).
+  const sendClient: RelayClient = client ?? noRelayClient();
 
-  const listed = await viaAdminToken(() => client.listCandidacies());
-  const views = listed.map((c) => reviewCandidacy(c, o.now()));
+  const views: CandidacyView[] = [];
+  if (client !== undefined) {
+    try {
+      const listed = await viaAdminToken(() => client.listCandidacies());
+      views.push(...listed.map((c) => reviewCandidacy(c, o.now())));
+    } catch (e) {
+      // A relay that cannot be asked must not hide the candidate that knocked on this machine.
+      if (introListed === undefined || introListed.candidacies.length === 0) throw e;
+      o.say(`[warn] the relay could not be asked (${(e as Error).message}): only the candidacy of the introduction window is listed\n`);
+    }
+  }
+  const decide = async (view: CandidacyView, decision: { decision: 'approve'; approval: unknown } | { decision: 'reject' }): Promise<void> => {
+    if (view.source === 'introduction') {
+      await (intro as IntroductionSource).decide(view.id, decision.decision === 'approve' ? { approval: decision.approval } : { reject: true });
+    } else {
+      await viaAdminToken(() => (client as RelayClient).decideCandidacy(view.id, decision));
+    }
+  };
+  for (const c of introListed?.candidacies ?? []) views.push({ ...reviewCandidacy(c, o.now()), source: 'introduction' });
 
   // Without an id: none or several are listed; exactly ONE goes straight to its details (no id to copy).
   let wanted = o.id ?? o.selfJoin?.id;
@@ -284,11 +320,11 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   let autoPicked = false;
   if (wanted === undefined) {
     if (o.listOnly === true) {
-      o.say(views.length === 0 ? 'no pending candidacy: nothing waits for approval. A new machine asks to join with `machine join <relay>` (its candidacy appears here at once)\n' : formatList(views, o.now(), o.verbose === true, true));
+      o.say(views.length === 0 ? `no pending candidacy: nothing waits for approval. A new machine asks to join with \`machine join <relay>\` (its candidacy appears here at once)${intro !== undefined ? '; without a relay, run `machine admin invite` here, then `machine join --via <host:port>` on the new machine' : ''}\n` : formatList(views, o.now(), o.verbose === true, true));
       return { kind: 'list', candidacies: views };
     }
     if (views.length === 0) {
-      o.say('no pending candidacy: on the new machine run `machine join <relay>` (its candidacy appears here at once), then run `machine admin approve` again\n');
+      o.say(`no pending candidacy: on the new machine run \`machine join <relay>\` (its candidacy appears here at once), then run \`machine admin approve\` again${intro !== undefined ? '. Without a relay: run `machine admin invite` here, then `machine join --via <host:port>` on the new machine' : ''}\n`);
       return { kind: 'list', candidacies: views };
     }
     if (views.length > 1) {
@@ -341,8 +377,8 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   }
 
   if (o.reject) {
-    await viaAdminToken(() => client.decideCandidacy(view.id, { decision: 'reject' }));
-    o.say(`[ok] candidacy ${printable(view.id)} rejected: the candidate is told on its next check\n`);
+    await decide(view, { decision: 'reject' });
+    o.say(`[ok] candidacy ${printable(view.id)} rejected: ${view.source === 'introduction' ? 'the candidate is told now' : 'the candidate is told on its next check'}\n`);
     return { kind: 'rejected', candidacy: view };
   }
 
@@ -440,7 +476,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   // verified), while the opposite order could leave an enrolled machine that this one does not know.
   if (adminSelfImported) importPeer(configDir, self, { now: o.now() });
   try {
-    await viaAdminToken(() => client.decideCandidacy(view.id, { decision: 'approve', approval }));
+    await decide(view, { decision: 'approve', approval });
   } catch (e) {
     throw new Error(`${(e as Error).message}. The candidate was NOT approved${adminSelfImported ? `; its registration was already added to the peers of this machine (harmless, the candidate cannot use it before it is enrolled)` : ''}. Run \`machine admin approve\` again to see whether the candidacy is still pending`);
   }
@@ -487,7 +523,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
       stepsOf?.begin('distribute');
       try {
         const unlocked = await unlockAdminKey(configDir, prompt);
-        report = await distributeAdminRenewal(configDir, self.registration, { client, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+        report = await distributeAdminRenewal(configDir, self.registration, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
         formatted = formatDistribution(report, 'the approval', retryRenewal);
       } catch (e) {
         formatted = {
@@ -508,7 +544,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
     stepsOf?.begin('distribute');
     try {
       const unlocked = await unlockAdminKey(configDir, prompt);
-      report = await distributeMachine(configDir, uuid, { client, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+      report = await distributeMachine(configDir, uuid, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
       formatted = formatDistribution(report, 'the approval', retry);
     } catch (e) {
       formatted = {

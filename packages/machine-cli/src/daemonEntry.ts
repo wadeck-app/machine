@@ -30,6 +30,7 @@ import { makeReachabilityProbe } from './reachabilityWiring.js';
 import type { ReachabilityProbe } from './reachabilityProbe.js';
 import { makeNoticeConnect, makeNoticeRecipients, makeNoticeStoreDeps } from './noticeWiring.js';
 import { makeAllowSetStore } from './allowSetsStore.js';
+import { createIntroductionService, type IntroductionService } from './introductionService.js';
 
 /** Default loopback port of the local API (orch 47900, queue 47910-47911); the kit walks up when it is taken. */
 export const DEFAULT_DAEMON_PORT = 47920;
@@ -105,6 +106,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let inbox: InboxLoop | undefined;
   let updateCheck: { stop: () => void } | undefined;
   let notifier: RequestNotifier | undefined;
+  // The introduction window (relay-free.md): created once the audit log is open, asked through a getter by the local API.
+  let introduction: IntroductionService | undefined;
   // The audit log is opened after the kit daemon (it evicts the previous one first): the report of a failed admin action waits for it, and says so when it is asked too early.
   let auditLog: FileAuditLog | undefined;
   // Can this machine reach each peer directly (decision 86): probes only while the page or the CLI asked recently.
@@ -123,6 +126,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       onShutdown: (reason) => {
         // Before the listener closes: the audit line says why the held requests are about to end (an update restart, a stop command, a signal).
         listener?.stopping(reason);
+        introduction?.stop();
         updateCheck?.stop();
         restartGate.stop();
         notifier?.close();
@@ -144,6 +148,10 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       // The admin machine was renamed from the page: this daemon speaks with the new name from now on (messages, notices).
       // After an AUTOMATIC update the restart waits for the held requests and the running commands (restartGate.ts).
       restart: { activity: () => ({ holds: holds.list().length, running: listener?.running() ?? 0 }), request: (version) => restartGate.request(version) },
+      introduction: () => {
+        if (introduction === undefined) throw new Error('the daemon is still starting: ask again in a moment');
+        return introduction;
+      },
       onSelfRenamed: (name) => {
         self.name = name;
       },
@@ -212,9 +220,23 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       },
     });
 
+    introduction = createIntroductionService({
+      configDir,
+      nowMs: () => Date.now(),
+      audit: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }),
+      log: (line) => log(line),
+      addresses: () =>
+        resolveAdvertised({
+          advertise: options.advertise ?? [],
+          port: listener?.port ?? options.peerPort ?? DEFAULT_PEER_PORT,
+          ...(options.peerHost !== undefined ? { peerHost: options.peerHost } : {}),
+          ...(options.interfaces ? { provider: options.interfaces } : {}),
+        }),
+    });
     listener = await startPeerListener(
       {
         self,
+        onUnknownPeer: (info) => introduction?.onUnknownPeer(info),
         directory: { lookup: (key) => network().directory.lookup(key) },
         policy: () => network().policy,
         policyMode: () => network().policyMode,

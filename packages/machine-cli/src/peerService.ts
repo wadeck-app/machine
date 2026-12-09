@@ -65,7 +65,7 @@ import {
   type SigningKeyPair,
 } from '@wadeck-app/machine-core';
 import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
-import { DEFAULT_MAX_FRAME_BYTES, listenForPeers, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
+import { DEFAULT_MAX_FRAME_BYTES, listenForPeers, type ListenOptions, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
 import type { PeerRecord } from './directory.js';
 import { safe, type ApplyResult } from './documentApply.js';
 import type { MachineIdentity } from './identity.js';
@@ -149,6 +149,8 @@ export interface AuditSink {
 
 export interface PeerServiceDeps {
   self: MachineIdentity;
+  /** The introduction window of the daemon (introductionService.ts): what the listener does with a client key that is not registered. Absent: such a key is refused, as always. */
+  onUnknownPeer?: ListenOptions['onUnknownPeer'];
   directory: { lookup(identityPublicKey: string): PeerRecord | undefined };
   /** The policy currently in force on this machine, if any. */
   policy: () => PolicyBody | undefined;
@@ -1468,6 +1470,8 @@ export async function startPeerListener(deps: PeerServiceDeps, where: { host: st
       service.serve(session).catch((e: unknown) => deps.onProblem?.(`peer session ended with an unexpected error: ${(e as Error).message}`));
     },
     onRejected: (reason) => deps.onConnectionRejected?.(reason),
+    // Hard rule 1, exception (relay-free.md 3.3): consulted ONLY for a key that is not registered; the callback itself answers "closed" unless a human opened a window.
+    ...(deps.onUnknownPeer !== undefined ? { onUnknownPeer: deps.onUnknownPeer } : {}),
     ...(deps.maxFrameBytes !== undefined ? { maxFrameBytes: deps.maxFrameBytes } : {}),
   });
   return { port: listener.port, close: () => listener.close(), revalidate: () => service.revalidate(), running: () => service.running(), stopping: (reason) => service.stopping(reason) };

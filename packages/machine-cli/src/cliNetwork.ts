@@ -23,6 +23,8 @@ import { runBlock } from './adminBlock.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { runRevoke, UnresolvedReferenceError } from './adminRevoke.js';
 import { runRename } from './adminRename.js';
+import { runAdminInvite } from './adminInvite.js';
+import { introductionSourceVia } from './introductionSource.js';
 import { runAdminKeyCommand, runAdminShareKey } from './cliAdminKey.js';
 import { runAliasAdmin } from './adminAlias.js';
 import { EXIT, editExit, parseIndex, type CommandContext } from './cliTypes.js';
@@ -188,6 +190,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       };
       try {
         const result = await runApprove(configDir, {
+          introduction: introductionSourceVia(configDir),
           listOnly: true,
           ...(args.relay !== undefined ? { relayUrl: args.relay } : {}),
           reject: false,
@@ -513,6 +516,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       if (first !== undefined && first.trim().length === 0) return fail('the candidacy id is empty', EXIT.usage);
       try {
         const result = await runApprove(configDir, {
+          introduction: introductionSourceVia(configDir),
           ...(first !== undefined ? { id: first.trim() } : {}),
           ...(args.relay !== undefined ? { relayUrl: args.relay } : {}),
           days,
@@ -609,6 +613,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return fail((e as Error).message);
       }
     }
+    if (sub === 'invite') return await runAdminInvite(ctx);
     if (sub === 'key') return await runAdminKeyCommand(ctx, { prompt, ask: askLine, now: epochSeconds });
     if (sub === 'share-key') return await runAdminShareKey(ctx, { prompt, ask: askLine, now: epochSeconds });
     return fail(unknownSubcommandMessage('admin', sub), EXIT.usage);

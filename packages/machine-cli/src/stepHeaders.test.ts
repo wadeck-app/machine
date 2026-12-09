@@ -136,7 +136,7 @@ describe('machine setup', () => {
   });
 
   it('a usage error prints no header', async () => {
-    const r = await cli(a, ['setup'], forbidden('a hidden prompt'), { timing: fakeTiming(), ask: forbidden('a question') });
+    const r = await cli(a, ['setup', '12345678'], forbidden('a hidden prompt'), { timing: fakeTiming(), ask: forbidden('a question') });
     expect(r.code).not.toBe(0);
     expect(r.out + r.err).not.toMatch(/Step \d|={25}/);
   });
