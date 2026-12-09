@@ -91,7 +91,7 @@ describe('a set of commands in the batch Allow of the table (real crypto)', () =
     render(<RequestsTable {...propsOf()} />);
     await userEvent.click(within(rowOf('uname -a')).getByRole('checkbox'));
     await userEvent.click(within(rowOf('task remote')).getAllByRole('checkbox')[0] as HTMLElement);
-    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Allow' }));
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Allow: Once' }));
     const dialog = await screen.findByRole('dialog');
     // The entries of the set are read in the dialog, each with its select box: the proposed ones ticked, the renewal not.
     const entries = await within(dialog).findAllByTestId('set-entry');
@@ -147,5 +147,35 @@ describe('a set of commands in the batch Allow of the table (real crypto)', () =
     expect(posts('/allow-sets/resolve')[0]?.body).toMatchObject({ id: '5e7a0001', deny: true, reason: 'not today' });
     expect(posts('/allow')).toHaveLength(0);
     await waitFor(() => expect(screen.queryByText('task remote')).toBeNull());
+  });
+});
+
+describe('the lifetime picked in the batch bar opens the confirmation (scenario policy, no signature)', () => {
+  const pick = async (...commands: string[]) => {
+    for (const command of commands) await userEvent.click(within(rowOf(command)).getByRole('checkbox'));
+  };
+
+  it('15 min: the dialog still shows the lifetime, set to 15 minutes, can be changed, and still has the signature button', async () => {
+    install();
+    render(<RequestsTable {...propsOf()} />);
+    await pick('uname -a');
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Allow: 15 min' }));
+    const dialog = await screen.findByRole('dialog');
+    const select = await within(dialog).findByLabelText('How long?', undefined, { timeout: 10_000 });
+    expect(select).toHaveValue('15m');
+    expect(within(dialog).getByRole('button', { name: 'Sign and allow' })).toBeInTheDocument();
+    await userEvent.selectOptions(select, 'permanent');
+    expect(select).toHaveValue('permanent');
+  });
+
+  it('1 week (under More...) is not a preset of the dialog: it opens as a custom duration of 7d', async () => {
+    install();
+    render(<RequestsTable {...propsOf()} />);
+    await pick('uname -a');
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Allow: more options' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '1 week' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByLabelText('How long?', undefined, { timeout: 10_000 })).toHaveValue('custom');
+    expect(within(dialog).getByLabelText('Duration')).toHaveValue('7d');
   });
 });

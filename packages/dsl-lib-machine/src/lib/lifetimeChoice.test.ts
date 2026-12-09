@@ -1,6 +1,6 @@
 import { parseLifetime as coreParseLifetime } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { LIFETIME_PRESETS, choiceFromLimits, lifetimeInput, lifetimeWords, type LifetimeChoice } from './lifetimeChoice.js';
+import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS, LIFETIME_PRESETS, choiceFromLimits, choiceOfBatchOption, lifetimeInput, lifetimeWords, type LifetimeChoice } from './lifetimeChoice.js';
 
 // The lifetime choices of the Allow dialog: the same pure parser as the CLI flags --times, --for, --until (machine-core lifetime.ts, copied byte for
 // byte into machine-webcrypto), so the entry the page signs is the entry the CLI would produce.
@@ -112,5 +112,39 @@ describe('choiceFromLimits: the default of a renewal is the limits the entry had
     for (const limits of [{ maxCalls: 1 }, { maxCalls: 7 }, { expiresAt: NOW - 5 }, undefined]) {
       expect(lifetimeInput(choiceFromLimits(limits)).ok).toBe(true);
     }
+  });
+});
+
+describe('the options of the batch bar: the same lifetimes as the dialog, picked before it opens', () => {
+  it('the buttons are Once, 15 min, 1 day, Permanent; "More..." holds 1 hour, 1 week, 30 days', () => {
+    expect(BATCH_LIFETIME_OPTIONS.map((o) => o.label)).toEqual(['Once', '15 min', '1 day', 'Permanent']);
+    expect(BATCH_LIFETIME_MORE_OPTIONS.map((o) => o.label)).toEqual(['1 hour', '1 week', '30 days']);
+  });
+
+  it('an id is used once across both lists', () => {
+    const ids = [...BATCH_LIFETIME_OPTIONS, ...BATCH_LIFETIME_MORE_OPTIONS].map((o) => o.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it.each([
+    ['once', { times: '1' }],
+    ['15m', { for: '15m' }],
+    ['1d', { for: '1d' }],
+    ['permanent', {}],
+    ['1h', { for: '1h' }],
+    ['7d', { for: '7d' }],
+    ['30d', { for: '30d' }],
+  ] as const)('the option %s is the lifetime of the dialog with the CLI flags %j (once = 1 call, durations = expiry, permanent = none)', (id, flags) => {
+    expect(lifetimeInput(choiceOfBatchOption(id))).toMatchObject({ ok: true, flags });
+  });
+
+  it('every listed option resolves', () => {
+    for (const o of [...BATCH_LIFETIME_OPTIONS, ...BATCH_LIFETIME_MORE_OPTIONS]) {
+      expect(lifetimeInput(choiceOfBatchOption(o.id)).ok).toBe(true);
+    }
+  });
+
+  it('an id the bar does not offer fails loudly, naming the ids that exist', () => {
+    expect(() => choiceOfBatchOption('2h')).toThrow(/"2h".*once, 15m, 1d, permanent, 1h, 7d, 30d/);
   });
 });

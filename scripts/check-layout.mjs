@@ -308,7 +308,9 @@ const checkBatch = (where, shots, name, width, failures) => {
     return;
   }
   checkedBatch++;
-  if (!m.buttons.some((b) => b.startsWith('Allow')) || !m.buttons.some((b) => b.startsWith('Deny'))) failures.push(`${where} (Batch): the bar has ${JSON.stringify(m.buttons)}, Allow and Deny are expected`);
+  // Allow is a group named "Allow" whose buttons say the lifetime (Once, 15 min, 1 day, Permanent, More...): the bar holds those and Deny.
+  const wantedButtons = ['Once', '15 min', '1 day', 'Permanent', 'More...', 'Deny'];
+  if (!wantedButtons.every((w) => m.buttons.includes(w))) failures.push(`${where} (Batch): the bar has ${JSON.stringify(m.buttons)}, expected ${JSON.stringify(wantedButtons)}`);
   if (!m.oneLine) failures.push(`${where} (Batch): the buttons of the bar are not on one line`);
   if (!m.sameHeight) failures.push(`${where} (Batch): the buttons of the bar are not of one height`);
   if (!m.inside) failures.push(`${where} (Batch): the bar leaves the viewport`);

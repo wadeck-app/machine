@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
+import { toggleMachines } from '../testMachineFilter.js';
 
 // The figure next to "Requests" in the side menu (the shell's entry indicator "machine/requests"): the requests waiting for the admin's answer on every machine the page
 // lists, as soon as the page knows them. The shell reads the local route only; the pulled lists of the other machines exist only in this page, so the page sets the figure.
@@ -110,7 +111,7 @@ describe('the figure of the Requests entry of the side menu', () => {
     await unlockHolder();
     render(<RequestsOverview {...props()} />);
     await waitFor(() => expect(indicator).toEqual({ count: 7 }));
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Machine' }), THINK);
+    await toggleMachines('thinkcentre');
     expect(screen.queryByRole('listitem', { name: 'Held request ls' })).toBeNull();
     expect(indicator).toEqual({ count: 7 });
   });

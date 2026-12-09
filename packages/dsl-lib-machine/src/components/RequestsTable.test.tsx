@@ -328,7 +328,7 @@ describe('the batch actions bar of the table (selection and Allow, Deny)', () =>
     await tick('uname -a');
     await tick('df -h');
     expect(within(batchBar()).getByText('2 selected')).toBeInTheDocument();
-    expect(within(batchBar()).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
+    expect(within(batchBar()).getByRole('group', { name: 'Allow' })).toBeInTheDocument();
     expect(within(batchBar()).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
   });
 
@@ -372,7 +372,7 @@ describe('the batch actions bar of the table (selection and Allow, Deny)', () =>
     render(<RequestsTable {...mixed()} />);
     await tick('uname -a');
     await tick('df -h');
-    await userEvent.click(within(batchBar()).getByRole('button', { name: 'Allow' }));
+    await userEvent.click(within(batchBar()).getByRole('button', { name: 'Allow: Once' }));
     expect(await screen.findByRole('dialog', { name: 'Allow 2 requests on midgard2?' })).toBeInTheDocument();
     await waitFor(() => expect(calls[0]?.url).toBe(`GET /api/modules/machine/allow/${SELF}`));
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -380,11 +380,20 @@ describe('the batch actions bar of the table (selection and Allow, Deny)', () =>
     expect(within(batchBar()).getByText('2 selected')).toBeInTheDocument();
   });
 
+  it('Allow is chosen with its lifetime in the bar: Once, 15 min, 1 day, Permanent as buttons, 1 hour, 1 week, 30 days under More...', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await tick('uname -a');
+    const group = within(batchBar()).getByRole('group', { name: 'Allow' });
+    expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['Once', '15 min', '1 day', 'Permanent', 'More...']);
+    await userEvent.click(within(group).getByRole('button', { name: 'Allow: more options' }));
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['1 hour', '1 week', '30 days']);
+  });
+
   it('Allow of a selection that holds a set applies to the set too (it is reviewed in the dialog)', async () => {
     render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], sets: [SET_ITEM] })} />);
     await tick('uname -a');
     await tick('task remote');
-    expect(within(batchBar()).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
+    expect(within(batchBar()).getByRole('group', { name: 'Allow' })).toBeInTheDocument();
   });
 });
 

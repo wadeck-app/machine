@@ -1,3 +1,4 @@
+import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS, choiceOfBatchOption, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { Badge, DataTable, IconButton, type SortDir, type TableColumn, Notice, Text } from '@wadeck-app/dsl-ui';
 import { PatternText } from './PatternText.js';
 import { Pencil, Trash2 } from 'lucide-react';
@@ -63,8 +64,9 @@ function actionsColumn(begin: (action: EditAction['kind'], rows: AllowedEntryDat
 }
 
 // Default variant (neutral) on purpose: the danger signals (widening, an empty list) are in the confirmation dialog. keepSelection: Cancel in that dialog must not lose the selection.
-const BATCH_ACTIONS: Array<{ label: string; action: string; keepSelection: boolean }> = [
-  { label: 'Change lifetime', action: 'lifetime', keepSelection: true },
+const BATCH_ACTIONS: Array<{ label: string; action: string; keepSelection: boolean; options?: Array<{ id: string; label: string }>; moreOptions?: Array<{ id: string; label: string }> }> = [
+  // The new lifetime is picked in the bar (the same options as the Allow of the Requests page); the dialog opens with it.
+  { label: 'Change lifetime', action: 'lifetime', keepSelection: true, options: [...BATCH_LIFETIME_OPTIONS], moreOptions: [...BATCH_LIFETIME_MORE_OPTIONS] },
   { label: 'Delete selected', action: 'delete', keepSelection: true },
 ];
 
@@ -89,7 +91,7 @@ export interface AllowedMachineBlockProps {
 /** The body of the tab of one machine: ONE short status line, its problem or empty state, and ONE table. Read-only; every command is text. */
 export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, onSortColChange, onSortDirChange, refreshing, api, saferMode, onEdited }: AllowedMachineBlockProps) {
   const total = machine.entries.length;
-  const [editing, setEditing] = useState<{ action: EditAction['kind']; rows: AllowedEntryData[] } | null>(null);
+  const [editing, setEditing] = useState<{ action: EditAction['kind']; rows: AllowedEntryData[]; choice?: LifetimeChoice } | null>(null);
   // The columns are a stable array (DataTable normalises them once per identity): the handler is reached through a ref.
   const beginRef = useRef((action: EditAction['kind'], chosen: AllowedEntryData[]) => setEditing({ action, rows: chosen }));
   const canEdit = machine.canEdit && machine.version !== null;
@@ -140,13 +142,13 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
               ? {
                   selectable: true,
                   batchActions: BATCH_ACTIONS,
-                  onBatchAction: (action: string, chosen: AllowedEntryData[]) => {
+                  onBatchAction: (action: string, chosen: AllowedEntryData[], info?: { skipped: AllowedEntryData[]; optionId?: string }) => {
                     // A selected row that left the list (or is hidden by the search) is not acted on: when none is left, say so instead of doing nothing.
                     if (chosen.length === 0) {
                       onEdited({ tone: 'warning', text: 'The selected entries are no longer shown (the list changed, or the search hides them): nothing was changed. Select them again.' });
                       return;
                     }
-                    setEditing({ action: action === 'delete' ? 'delete' : 'lifetime', rows: chosen });
+                    setEditing({ action: action === 'delete' ? 'delete' : 'lifetime', rows: chosen, ...(info?.optionId !== undefined ? { choice: choiceOfBatchOption(info.optionId) } : {}) });
                   },
                 }
               : {})}
@@ -158,7 +160,8 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
       ) : null}
       {editing !== null && editing.rows.length > 0 ? (
         <AllowedEditDialog
-          key={`${editing.action}:${editing.rows.map((r) => r.key).join('|')}`}
+          key={`${editing.action}:${editing.rows.map((r) => r.key).join('|')}:${editing.choice?.kind ?? ''}:${editing.choice?.customText ?? ''}`}
+          {...(editing.choice !== undefined ? { initialChoice: editing.choice } : {})}
           machine={machine}
           rows={editing.rows}
           action={editing.action}

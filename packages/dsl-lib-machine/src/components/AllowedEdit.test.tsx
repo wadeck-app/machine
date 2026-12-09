@@ -398,12 +398,27 @@ describe('batch editing with the shared table', () => {
     render(<Host />);
     await opened();
     await select(user, 'default|sh|echo a', 'default|sh|echo d');
-    await user.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Change lifetime' }));
+    await user.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Change lifetime: Once' }));
     const d = await screen.findByRole('dialog');
     await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'once');
     await user.click(await within(d).findByRole('button', { name: 'Sign and change lifetime' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posted().policy.body.defaults.map((e) => e.limits?.maxCalls)).toEqual([1, 2, undefined, 1]);
+  });
+
+  it('Change lifetime is chosen with its lifetime in the bar; the dialog opens with it (still shown and editable)', async () => {
+    const user = userEvent.setup();
+    await unlock();
+    render(<Host />);
+    await opened();
+    await select(user, 'default|sh|echo a');
+    const bar = screen.getByRole('toolbar', { name: 'Batch actions' });
+    expect(within(within(bar).getByRole('group', { name: 'Change lifetime' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Once', '15 min', '1 day', 'Permanent', 'More...']);
+    await user.click(within(bar).getByRole('button', { name: 'Change lifetime: 15 min' }));
+    const d = await screen.findByRole('dialog');
+    expect(await within(d).findByLabelText('How long is it allowed?')).toHaveValue('15m');
+    await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'permanent');
+    expect(within(d).getByLabelText('How long is it allowed?')).toHaveValue('permanent');
   });
 
   it('cancelling the confirmation keeps the selection, for both batch actions (keepSelection)', async () => {
@@ -412,7 +427,7 @@ describe('batch editing with the shared table', () => {
     render(<Host />);
     await opened();
     await select(user, 'default|sh|echo a', 'default|sh|echo c');
-    for (const name of ['Delete selected', 'Change lifetime']) {
+    for (const name of ['Delete selected', 'Change lifetime: Once']) {
       await user.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name }));
       const d = await screen.findByRole('dialog');
       // The footer is rendered after the dialog opens (CI run 46168977277 found the dialog without its Cancel button on a slow runner): wait for it.
@@ -434,7 +449,7 @@ describe('batch editing with the shared table', () => {
     expect(del.className).not.toMatch(/(^|\s)bg-(danger|warning|orange)/);
     expect(screen.getByRole('button', { name: 'Change lifetime of echo a' }).className).not.toMatch(/danger/);
     await select(user, 'default|sh|echo a');
-    for (const name of ['Delete selected', 'Change lifetime']) {
+    for (const name of ['Delete selected', 'Change lifetime: Once']) {
       const b = within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name });
       expect(b.className).not.toMatch(/(^|\s)bg-(danger|warning|orange|primary)(\s|$)|border-danger/);
     }

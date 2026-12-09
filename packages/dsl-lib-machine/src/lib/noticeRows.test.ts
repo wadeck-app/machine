@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeNotices, noticeNote, noticeNoteShort, type NoticeData } from './noticeRows.js';
+import { mergeExpired, mergeNotices, noticeNote, noticeNoteShort, type NoticeData } from './noticeRows.js';
 
 const SELF = '22222222-2222-4222-8222-222222222222';
 const LAPTOP = '33333333-3333-4333-8333-333333333333';
@@ -21,7 +21,7 @@ const notice = (over: Partial<NoticeData> = {}): NoticeData => ({
   ...over,
 });
 
-const merge = (notices: NoticeData[], over: Partial<Parameters<typeof mergeNotices>[0]> = {}) => mergeNotices({ notices, selfUuid: SELF, loadedMachines: new Set(), filter: 'all', allowAvailable: true, ...over });
+const merge = (notices: NoticeData[], over: Partial<Parameters<typeof mergeNotices>[0]> = {}) => mergeNotices({ notices, selfUuid: SELF, loadedMachines: new Set(), machines: [], allowAvailable: true, ...over });
 
 describe('noticeNote', () => {
   it('names the machine that reported and the time, in ONE line (the tooltip of the Reported badge): the info is from its notice, not read just now', () => {
@@ -108,9 +108,23 @@ describe('mergeNotices', () => {
 
   it('the machine filter keeps only the notices of that machine', () => {
     const list = [notice(), notice({ machine: THINK, machineName: 'thinkcentre', id: 'cccc3333-0000-4000-8000-000000000000' })];
-    expect(merge(list, { filter: THINK }).held.map((h) => h.machine?.name)).toEqual(['thinkcentre']);
-    expect(merge(list, { filter: SELF })).toEqual({ held: [], refused: [] });
+    expect(merge(list, { machines: [THINK] }).held.map((h) => h.machine?.name)).toEqual(['thinkcentre']);
+    expect(merge(list, { machines: [SELF] })).toEqual({ held: [], refused: [] });
     expect(merge(list).held).toHaveLength(2);
+  });
+
+  it('several machines chosen keep the notices of each of them; an empty choice keeps all of them', () => {
+    const list = [notice(), notice({ machine: THINK, machineName: 'thinkcentre', id: 'cccc3333-0000-4000-8000-000000000000' })];
+    expect(merge(list, { machines: [THINK, LAPTOP] }).held.map((h) => h.machine?.name).sort()).toEqual(['laptop', 'thinkcentre']);
+    expect(merge(list, { machines: [LAPTOP, SELF] }).held.map((h) => h.machine?.name)).toEqual(['laptop']);
+    expect(merge(list, { machines: [] }).held).toHaveLength(2);
+  });
+
+  it('the expired notices follow the same choice of machines', () => {
+    const list = [notice({ id: 'dddd4444-0000-4000-8000-000000000000' }), notice({ machine: THINK, machineName: 'thinkcentre', id: 'eeee5555-0000-4000-8000-000000000000' })];
+    expect(mergeExpired({ expired: list, machines: [] }).map((r) => r.machine.name)).toEqual(['laptop', 'thinkcentre']);
+    expect(mergeExpired({ expired: list, machines: [THINK] }).map((r) => r.machine.name)).toEqual(['thinkcentre']);
+    expect(mergeExpired({ expired: list, machines: [THINK, LAPTOP] }).map((r) => r.machine.name)).toEqual(['laptop', 'thinkcentre']);
   });
 
   it('a request id reported twice by the same machine appears once (the first, newest)', () => {

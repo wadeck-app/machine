@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoticeData } from '../lib/noticeRows.js';
 import { HeaderActionsHost } from '../testHeaderActions.js';
+import { closeMachineFilter, machineFilterButton, openMachineFilter, toggleMachines } from '../testMachineFilter.js';
 import { AdminKeyChip } from './AdminKeyChip.js';
 import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
 
@@ -197,12 +198,14 @@ describe('a failed source of the page', () => {
 });
 
 describe('this machine only (before anything is loaded)', () => {
-  it('shows its own held and refused requests, and the machine filter lists every trusted machine', () => {
+  it('shows its own held and refused requests, and the machine filter lists every trusted machine', async () => {
     render(<RequestsOverview {...props()} />);
     expect(screen.getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
     expect(screen.getByText('df -h')).toBeInTheDocument();
-    const select = screen.getByLabelText('Machine');
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['All machines', 'midgard2 (this machine)', 'thinkcentre', 'laptop']);
+    expect(machineFilterButton()).toHaveTextContent('All machines');
+    await openMachineFilter();
+    expect(within(screen.getByRole('dialog', { name: 'Machine' })).getAllByRole('checkbox').map((c) => c.closest('label')?.textContent)).toEqual(['midgard2 (this machine)', 'thinkcentre', 'laptop']);
+    await closeMachineFilter();
   });
 
   it('a machine that is not the admin one says where to go and offers no load button', () => {
@@ -248,15 +251,30 @@ describe('loading the other machines', () => {
   it('the machine filter narrows every section to one machine, and back to all', async () => {
     render(<RequestsOverview {...props()} />);
     await load();
-    const select = screen.getByLabelText('Machine');
-    await userEvent.selectOptions(select, THINK);
+    await toggleMachines('thinkcentre');
+    expect(machineFilterButton()).toHaveTextContent('thinkcentre');
     expect(screen.queryByRole('listitem', { name: 'Held request ls' })).toBeNull();
     expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
     expect(screen.queryByText('df -h')).toBeNull();
-    await userEvent.selectOptions(select, SELF);
+    await toggleMachines('thinkcentre', 'midgard2 (this machine)');
     expect(screen.getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
     expect(screen.queryByRole('listitem', { name: 'Held request hostname' })).toBeNull();
-    await userEvent.selectOptions(select, 'all');
+    await toggleMachines('midgard2 (this machine)');
+    expect(machineFilterButton()).toHaveTextContent('All machines');
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  }, 120_000);
+
+  it('several machines can be chosen at once: the sections of each of them stay, the others go; Clear brings every machine back', async () => {
+    render(<RequestsOverview {...props()} />);
+    await load();
+    await toggleMachines('thinkcentre', 'midgard2 (this machine)');
+    expect(machineFilterButton()).toHaveTextContent('midgard2 (this machine) +1');
+    expect(screen.getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
+    expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
+    await openMachineFilter();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await closeMachineFilter();
+    expect(machineFilterButton()).toHaveTextContent('All machines');
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
   }, 120_000);
 
@@ -383,9 +401,9 @@ describe('request notices (reported by other machines, no passphrase)', () => {
 
   it('the machine filter applies to notices', async () => {
     render(<RequestsOverview {...props({ notices: [notice()] })} />);
-    await userEvent.selectOptions(screen.getByLabelText('Machine'), THINK);
+    await toggleMachines('thinkcentre');
     expect(screen.queryByRole('listitem', { name: 'Held request uptime' })).toBeNull();
-    await userEvent.selectOptions(screen.getByLabelText('Machine'), LAPTOP);
+    await toggleMachines('thinkcentre', 'laptop');
     expect(screen.getByRole('listitem', { name: 'Held request uptime' })).toBeInTheDocument();
   });
 });
@@ -569,16 +587,16 @@ describe('history of this machine (#98)', () => {
     view();
     expect(screen.getByRole('heading', { name: 'History of this machine' })).toBeInTheDocument();
     expect(screen.getByText('ran uname')).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText('Machine'), SELF);
+    await toggleMachines('midgard2 (this machine)');
     expect(screen.getByText('ran uname')).toBeInTheDocument();
   });
 
   it('is hidden while a peer filter is active, and comes back with All machines', async () => {
     view();
-    await userEvent.selectOptions(screen.getByLabelText('Machine'), THINK);
+    await toggleMachines('thinkcentre');
     expect(screen.queryByRole('heading', { name: 'History of this machine' })).toBeNull();
     expect(screen.queryByText('ran uname')).toBeNull();
-    await userEvent.selectOptions(screen.getByLabelText('Machine'), 'all');
+    await toggleMachines('thinkcentre');
     expect(screen.getByText('ran uname')).toBeInTheDocument();
   });
 

@@ -1,6 +1,7 @@
+import { inMachines } from '../lib/machineFilter.js';
 import React, { useMemo, useRef, useState } from 'react';
 import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
-import { Badge, type BadgeVariant, ButtonAction, Collapsible, CompactSelect, DataTable, FieldSelect, Notice, Text, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, Collapsible, CompactMultiSelect, DataTable, Notice, Text, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
@@ -82,7 +83,6 @@ export interface RequestsOverviewProps {
   onRefresh?: (source?: string) => Promise<void>;
 }
 
-const ALL = 'all';
 const KIND_VARIANT: Record<string, BadgeVariant> = { run: 'info', refused: 'warning', session: 'default', document: 'default' };
 const HISTORY_COLUMNS: Array<TableColumn<HistoryTableRow>> = [
   { key: 'whenText', label: 'When', nowrap: true, render: (r) => r.whenText },
@@ -172,7 +172,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const historyRows = history ?? EMPTY_HISTORY;
   const shownHistory = useMemo(() => visibleRows(historyRows, cleared.before), [historyRows, cleared.before]);
   const hiddenHistory = hiddenCount(historyRows, cleared.before);
-  const [filter, setFilter] = useState(ALL);
+  const [chosen, setChosen] = useState<string[]>([]);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -187,7 +187,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const loaded = remoteState.loaded;
   // The countdown of this machine's own rows runs from the moment the page got them, whatever else is loaded or filtered meanwhile.
   const ownFetchedAt = useMemo(() => Date.now(), [held]);
-  const showSelf = filter === ALL || filter === self?.uuid;
+  const showSelf = inMachines(chosen, self?.uuid);
 
   const ownRows = useMemo<HeldRequestRow[]>(() => (showSelf ? held.map((r) => ({ ...r, fetchedAtMs: ownFetchedAt, ...(self !== undefined ? { targetName: self.name } : {}) })) : []), [held, showSelf, ownFetchedAt, self]);
   const remoteRows = useMemo<HeldRequestRow[]>(() => {
@@ -195,19 +195,19 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       return [];
     }
     return loaded.outcomes.flatMap((o) => {
-      if (!o.ok || (filter !== ALL && filter !== o.peer.uuid)) {
+      if (!o.ok || !inMachines(chosen, o.peer.uuid)) {
         return [];
       }
       return o.page.waiting.map((w) => ({ ...w, machine: o.page.machine, canAllow: o.page.allow.available, fetchedAtMs: loaded.at }));
     });
-  }, [loaded, filter]);
+  }, [loaded, chosen]);
   // The notices of a machine the page has loaded live are replaced by its live rows; a machine that did not answer keeps its notices.
   const loadedMachines = useMemo(() => new Set((loaded?.outcomes ?? []).flatMap((o) => (o.ok ? [o.peer.uuid] : []))), [loaded]);
   // The countdown of a notice runs from the moment the page got it.
   const noticesFetchedAt = useMemo(() => Date.now(), [notices]);
-  const noticeRows = useMemo(() => mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, filter, allowAvailable: allow?.available === true }), [notices, self?.uuid, loadedMachines, filter, allow?.available]);
+  const noticeRows = useMemo(() => mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, machines: chosen, allowAvailable: allow?.available === true }), [notices, self?.uuid, loadedMachines, chosen, allow?.available]);
   const noticeHeld = useMemo<HeldRequestRow[]>(() => noticeRows.held.map((r) => ({ ...r, fetchedAtMs: noticesFetchedAt })), [noticeRows, noticesFetchedAt]);
-  const expiredRows = useMemo(() => mergeExpired({ expired, filter }), [expired, filter]);
+  const expiredRows = useMemo(() => mergeExpired({ expired, machines: chosen }), [expired, chosen]);
   const rows = useMemo(() => [...ownRows, ...remoteRows, ...noticeHeld].sort((a, b) => a.secondsLeft - b.secondsLeft), [ownRows, remoteRows, noticeHeld]);
 
   // The sets of commands (allow-set-request.md): this machine's own come with the page, the others from the pull. Statuses and the starting selection are computed on the admin machine.
@@ -215,19 +215,19 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const setItems = useMemo<AllowSetItem[]>(() => {
     const own: AllowSetItem[] = showSelf ? sets.map((set) => ({ set, machineRef: 'self', canAllow: allow?.available === true, allowNote: allow?.note ?? '', fetchedAtMs: setsFetchedAt })) : [];
     const others = (loaded?.outcomes ?? []).flatMap((o) =>
-      o.ok && (filter === ALL || filter === o.peer.uuid) ? (o.page.sets ?? NO_SETS).map((set): AllowSetItem => ({ set, machineRef: o.peer.uuid, canAllow: o.page.allow.available, allowNote: o.page.allow.note, fetchedAtMs: loaded?.at ?? Date.now() })) : [],
+      o.ok && inMachines(chosen, o.peer.uuid) ? (o.page.sets ?? NO_SETS).map((set): AllowSetItem => ({ set, machineRef: o.peer.uuid, canAllow: o.page.allow.available, allowNote: o.page.allow.note, fetchedAtMs: loaded?.at ?? Date.now() })) : [],
     );
     return [...own, ...others];
-  }, [sets, showSelf, allow?.available, allow?.note, setsFetchedAt, loaded, filter]);
+  }, [sets, showSelf, allow?.available, allow?.note, setsFetchedAt, loaded, chosen]);
   const setErrors = useMemo(
-    () => [...(showSelf && setsError !== '' ? [setsError] : []), ...(loaded?.outcomes ?? []).flatMap((o) => (o.ok && (filter === ALL || filter === o.peer.uuid) && (o.page.setsError ?? '') !== '' ? [o.page.setsError as string] : []))],
-    [setsError, showSelf, loaded, filter],
+    () => [...(showSelf && setsError !== '' ? [setsError] : []), ...(loaded?.outcomes ?? []).flatMap((o) => (o.ok && inMachines(chosen, o.peer.uuid) && (o.page.setsError ?? '') !== '' ? [o.page.setsError as string] : []))],
+    [setsError, showSelf, loaded, chosen],
   );
 
   // The figure next to "Requests" in the side menu: what waits for the admin's answer (held and refused) on EVERY machine this page lists, whatever the machine filter. The shell reads
   // the local route only, so the pulled lists of the other machines reach the menu through this page. The lists a pull got stay listed when the key locks (the page says when they were
   // loaded), and the figure keeps matching what is listed. When the page goes away the indicator is cleared and the shell shows the count of the local route again.
-  const allNotices = useMemo(() => (filter === ALL ? noticeRows : mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, filter: ALL, allowAvailable: allow?.available === true })), [filter, noticeRows, notices, self?.uuid, loadedMachines, allow?.available]);
+  const allNotices = useMemo(() => (chosen.length === 0 ? noticeRows : mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, machines: [], allowAvailable: allow?.available === true })), [chosen, noticeRows, notices, self?.uuid, loadedMachines, allow?.available]);
   const waitingCount =
     held.length +
     pending.length +
@@ -238,14 +238,9 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   // A failed read of this machine's requests sets nothing (never an invented 0): the shell keeps its own count.
   useEntryIndicator('machine/requests', sourceErrors?.['requests'] !== undefined || self === undefined ? undefined : { count: waitingCount });
 
-  const options = [{ value: ALL, label: 'All machines' }, ...(self !== undefined ? [{ value: self.uuid, label: `${self.name} (this machine)` }] : []), ...peers.map((p) => ({ value: p.uuid, label: p.name }))];
-  const machineFilter = (
-    <div className="min-w-48">
-      <FieldSelect label="Machine" value={filter} onChange={setFilter} options={options} />
-    </div>
-  );
-  // In the row of the filters of the table of variant B, every control has the toolbar height (the select, the chips, the search).
-  const machineFilterB = <CompactSelect size="sm" ariaLabel="Machine" tooltip="Show the requests of one machine" value={filter} onChange={setFilter} options={options} />;
+  const options = [...(self !== undefined ? [{ value: self.uuid, label: `${self.name} (this machine)` }] : []), ...peers.map((p) => ({ value: p.uuid, label: p.name }))];
+  // One control for both variants: none chosen is every machine. In the row of the filters of the table of variant B it has the toolbar height (like the chips and the search).
+  const machineFilter = <CompactMultiSelect size="sm" ariaLabel="Machine" placeholder="All machines" value={chosen} onChange={setChosen} options={options} />;
 
   const start = async () => {
     setStartError(null);
@@ -277,7 +272,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   };
 
   const failures = loaded?.outcomes.filter((o): o is Extract<RemoteOutcome, { ok: false }> => !o.ok) ?? [];
-  const pages = (loaded?.outcomes ?? []).flatMap((o) => (o.ok && (filter === ALL || filter === o.peer.uuid) ? [o.page] : []));
+  const pages = (loaded?.outcomes ?? []).flatMap((o) => (o.ok && inMachines(chosen, o.peer.uuid) ? [o.page] : []));
   // The state of the direct channel of every other machine, from the Machines source (self has none: its requests carry no badge).
   const reachability = useMemo(
     () => Object.fromEntries(machines.filter((m) => m.self !== true && m.reachableState !== undefined && m.reachable !== undefined).map((m) => [m.uuid, { state: m.reachableState as string, text: m.reachable as string }])),
@@ -335,7 +330,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       {noticesError !== '' && (
         <Notice variant="danger" label={`Request notices from the other machines may be missing: ${noticesError}`} />
       )}
-      {failureGroups(failures.filter((f) => filter === ALL || filter === f.peer.uuid).map((f) => ({ name: f.peer.name, message: f.message }))).map((g) => (
+      {failureGroups(failures.filter((f) => inMachines(chosen, f.peer.uuid)).map((f) => ({ name: f.peer.name, message: f.message }))).map((g) => (
         <div key={g.line} className="flex flex-col gap-1">
           <Notice variant="warning" label={g.line} />
           {g.details !== undefined && (
@@ -364,7 +359,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
             refused={refusedGroups}
             sets={setItems}
             saferMode={saferMode.on}
-            machineFilter={machineFilterB}
+            machineFilter={machineFilter}
             reachability={reachability}
             emptyMessage={emptyMessage}
             {...(onRefresh !== undefined ? { onRefresh } : {})}
@@ -373,7 +368,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
         </>
       ) : (
         <>
-      <HeldRequests rows={rows} allow={allow} {...(setItems.length === 0 ? { emptyLabel: `No held request${filter === ALL ? '' : ' for this machine'}.` } : {})} reachability={reachability} allowStyle={allowStyle.style} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
+      <HeldRequests rows={rows} allow={allow} {...(setItems.length === 0 ? { emptyLabel: `No held request${chosen.length === 0 ? '' : ' for the chosen machines'}.` } : {})} reachability={reachability} allowStyle={allowStyle.style} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
       <AllowSets items={setItems} errors={setErrors} saferMode={saferMode.on} {...(onRefresh !== undefined ? { onRefresh } : {})} />
       <ExpiredNotices rows={expiredRows} {...(onRefresh !== undefined ? { onRefresh } : {})} />
 

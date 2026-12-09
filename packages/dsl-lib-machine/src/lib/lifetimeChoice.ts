@@ -130,3 +130,38 @@ export function choiceFromLimits(limits: { maxCalls?: number; expiresAt?: number
   }
   return { kind: 'permanent', customKind: 'duration', customText: '' };
 }
+
+/** The lifetimes offered as buttons of the batch bar (the Allow of several requests): picked there, the dialog opens with it. Ids are the keys of `BATCH_CHOICES`. */
+export const BATCH_LIFETIME_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'once', label: 'Once' },
+  { id: '15m', label: '15 min' },
+  { id: '1d', label: '1 day' },
+  { id: 'permanent', label: 'Permanent' },
+];
+
+/** The other lifetimes, in the "More..." menu of the bar. */
+export const BATCH_LIFETIME_MORE_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: '1h', label: '1 hour' },
+  { id: '7d', label: '1 week' },
+  { id: '30d', label: '30 days' },
+];
+
+// No second model: a preset of the dialog, or a custom duration the same parser checks (a week and a month are not presets of the dialog).
+const BATCH_CHOICES: Record<string, LifetimeChoice> = {
+  once: { kind: 'once', customKind: 'duration', customText: '' },
+  '15m': { kind: '15m', customKind: 'duration', customText: '' },
+  '1d': { kind: '1d', customKind: 'duration', customText: '' },
+  permanent: { kind: 'permanent', customKind: 'duration', customText: '' },
+  '1h': { kind: '1h', customKind: 'duration', customText: '' },
+  '7d': { kind: 'custom', customKind: 'duration', customText: '7d' },
+  '30d': { kind: 'custom', customKind: 'duration', customText: '30d' },
+};
+
+/** The choice the dialog starts from for the option picked in the batch bar. An unknown id is a bug of the caller: it fails loudly, never falls back to a default lifetime. */
+export function choiceOfBatchOption(id: string): LifetimeChoice {
+  const choice = BATCH_CHOICES[id];
+  if (choice === undefined) {
+    throw new Error(`The batch bar offered the lifetime "${id}", which the Allow dialog does not know. Known: ${Object.keys(BATCH_CHOICES).join(', ')}.`);
+  }
+  return { ...choice };
+}

@@ -1,4 +1,5 @@
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
+import { inMachines } from './machineFilter.js';
 import { declarationFlags } from './inputFlags.js';
 import type { PendingRequestRow } from '../components/AllowRequestsTable.js';
 import type { ExpiredRow } from '../components/ExpiredNotices.js';
@@ -75,12 +76,12 @@ const nextFor = (n: NoticeData): string => {
  * same request id or a request that is gone), those outside the machine filter, and a request id repeated by the same machine (the newest stays).
  * `notices` come newest first from the daemon.
  */
-export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | undefined; loadedMachines: ReadonlySet<string>; filter: string; allowAvailable: boolean }): MergedNotices {
+export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | undefined; loadedMachines: ReadonlySet<string>; machines: readonly string[]; allowAvailable: boolean }): MergedNotices {
   const held: HeldRequestRow[] = [];
   const sections = new Map<string, RefusedSection>();
   const seen = new Set<string>();
   for (const n of input.notices) {
-    if (n.machine === input.selfUuid || input.loadedMachines.has(n.machine) || (input.filter !== 'all' && input.filter !== n.machine)) {
+    if (n.machine === input.selfUuid || input.loadedMachines.has(n.machine) || !inMachines(input.machines, n.machine)) {
       continue;
     }
     const key = `${n.machine}\u0000${n.id}`;
@@ -144,11 +145,11 @@ export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | 
  * The expired notices to show (decision 100): held requests past their deadline with no end notice. Dropped: those outside the machine filter and a request id
  * repeated by the same machine. Not dropped when the machine was loaded live: the live view lists what is held now, an expired notice is a stale row to dismiss.
  */
-export function mergeExpired(input: { expired: NoticeData[]; filter: string }): ExpiredRow[] {
+export function mergeExpired(input: { expired: NoticeData[]; machines: readonly string[] }): ExpiredRow[] {
   const seen = new Set<string>();
   const rows: ExpiredRow[] = [];
   for (const n of input.expired) {
-    if (input.filter !== 'all' && input.filter !== n.machine) {
+    if (!inMachines(input.machines, n.machine)) {
       continue;
     }
     const key = `${n.machine}\u0000${n.id}`;

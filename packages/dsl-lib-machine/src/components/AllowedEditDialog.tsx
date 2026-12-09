@@ -19,6 +19,8 @@ export interface AllowedEditDialogProps {
   /** The selected rows: the exact entries that are listed, whatever the page shows now. */
   rows: AllowedEntryData[];
   action: EditAction['kind'];
+  /** The lifetime a change of lifetime opens with (picked in the batch bar). Absent: once. */
+  initialChoice?: LifetimeChoice;
   api: AllowApi;
   /** Safer mode of the Requests page (decision 98), read from the same browser storage. */
   saferMode: boolean;
@@ -34,9 +36,9 @@ const START_CHOICE: LifetimeChoice = { kind: 'once', customKind: 'duration', cus
 const refOf = (r: AllowedEntryData): EditRef => ({ shell: r.shell, text: r.text, index: r.index, peerUuid: r.peerUuid });
 const plural = (n: number): string => `${n} allowed command${n === 1 ? '' : 's'}`;
 
-export function AllowedEditDialog({ machine, rows, action, api, saferMode, onClose, onDone }: AllowedEditDialogProps) {
+export function AllowedEditDialog({ machine, rows, action, initialChoice, api, saferMode, onClose, onDone }: AllowedEditDialogProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
-  const [choice, setChoice] = useState<LifetimeChoice>(START_CHOICE);
+  const [choice, setChoice] = useState<LifetimeChoice>(initialChoice ?? START_CHOICE);
   const [preview, setPreview] = useState<{ prepared: EditPrepared } | { problem: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Whether the failure shown in `error` was recorded in the audit log (decision 125).

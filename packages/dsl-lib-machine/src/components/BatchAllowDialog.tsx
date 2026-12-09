@@ -38,6 +38,8 @@ export interface BatchAllowDialogProps {
   onSetsDone?: (outcomes: BatchSetOutcome[]) => void;
   /** The entry text each request is signed as (its generic template, or its command). Absent: the command of the request. */
   entryOf?: (row: BatchAllowItem['row']) => string;
+  /** The lifetime the dialog opens with (the option picked in the batch bar). Absent: the default of the selection. The owner can change it here. */
+  initialChoice?: LifetimeChoice;
   api: AllowApi;
   /** The progress of ONE request, as for a single Allow. */
   onEvent: (item: BatchAllowItem, event: AllowDialogEvent) => void;
@@ -56,7 +58,7 @@ type Phase =
 
 const NO_SETS: readonly AllowSetItem[] = [];
 
-export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, api, onEvent, onDone, onClose }: BatchAllowDialogProps) {
+export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, initialChoice, api, onEvent, onDone, onClose }: BatchAllowDialogProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [error, setError] = useState<string | null>(null);
   const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
@@ -74,7 +76,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, a
     ...(i.row.inputDecl !== undefined ? { input: i.row.inputDecl } : {}),
     ...(i.row.renewal !== undefined ? { renewal: { entry: i.row.renewal.entry, typed: i.row.renewal.typed, own: i.row.renewal.own, ...(i.row.renewal.own && i.row.peer !== undefined ? { peer: i.row.peer } : {}) } } : {}),
   }));
-  const [choice, setChoice] = useState<LifetimeChoice>(() => ({ kind: readOnlyDefaultKind([...items.map((i) => i.row), ...setRows]), customKind: 'duration', customText: '' }));
+  const [choice, setChoice] = useState<LifetimeChoice>(() => initialChoice ?? ({ kind: readOnlyDefaultKind([...items.map((i) => i.row), ...setRows]), customKind: 'duration', customText: '' }));
   const mounted = useRef(true);
 
   // Only the machines that have something to sign get a policy: a set whose entries were all unticked adds none.

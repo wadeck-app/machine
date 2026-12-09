@@ -11,6 +11,7 @@ import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import type { AllowSetItem } from './AllowSets.js';
 import { AllowSetCard } from './AllowSetCard.js';
 import { AllowDialog } from './AllowDialog.js';
+import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS, choiceOfBatchOption, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { BatchAllowDialog, type BatchAllowItem, type BatchSetOutcome } from './BatchAllowDialog.js';
 import { resolveSet } from '../lib/allowSetFlow.js';
 import { CommandCell } from './CommandCell.js';
@@ -135,7 +136,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<HeldRequestRow | null>(null);
   const [selectedRefused, setSelectedRefused] = useState<{ row: PendingRequestRow; group: RefusedGroup } | null>(null);
-  const [batch, setBatch] = useState<{ items: BatchAllowItem[]; sets: AllowSetItem[] } | null>(null);
+  const [batch, setBatch] = useState<{ items: BatchAllowItem[]; sets: AllowSetItem[]; choice?: LifetimeChoice } | null>(null);
   const [denying, setDenying] = useState<TableRow[] | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [allowedRefused, setAllowedRefused] = useState<ReadonlySet<string>>(new Set());
@@ -386,7 +387,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
     setDenying(list);
   };
 
-  const allowMany = (list: TableRow[]) => {
+  const allowMany = (list: TableRow[], optionId?: string) => {
     const items: BatchAllowItem[] = list.flatMap((r): BatchAllowItem[] => {
       if (r.src.kind === 'held') {
         return [{ row: r.src.row, machine: machineOf(r.src.row), machineRef: refOf(r.src.row) }];
@@ -398,7 +399,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       return [];
     });
     const sets = list.flatMap((r) => (r.src.kind === 'set' ? [r.src.item] : []));
-    if (items.length > 0 || sets.length > 0) setBatch({ items, sets });
+    if (items.length > 0 || sets.length > 0) setBatch({ items, sets, ...(optionId !== undefined ? { choice: choiceOfBatchOption(optionId) } : {}) });
   };
 
   // The sets of a batch Allow once their machines answered: the set leaves the table with one line, a mark that failed is a warning that says the policy IS signed (never silent).
@@ -424,8 +425,8 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
     }
   };
 
-  const onBatchAction = (action: string, list: TableRow[]) => {
-    if (action === 'allow') allowMany(list);
+  const onBatchAction = (action: string, list: TableRow[], info?: { skipped: TableRow[]; optionId?: string }) => {
+    if (action === 'allow') allowMany(list, info?.optionId);
     else if (action === 'deny') deny(list);
   };
 
@@ -562,7 +563,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         emptyMessage={emptyText}
         selectable
         batchActions={[
-          { label: 'Allow', action: 'allow', variant: 'primary', mode: 'some', keepSelection: true, appliesTo: 'allowable', disabledReason: 'None of the selected requests can be allowed here: a request that ended or refused cannot be answered' },
+          { label: 'Allow', action: 'allow', variant: 'primary', options: [...BATCH_LIFETIME_OPTIONS], moreOptions: [...BATCH_LIFETIME_MORE_OPTIONS], mode: 'some', keepSelection: true, appliesTo: 'allowable', disabledReason: 'None of the selected requests can be allowed here: a request that ended or refused cannot be answered' },
           { label: 'Deny', action: 'deny', variant: 'danger-outline', mode: 'some', keepSelection: true, appliesTo: 'denyable', disabledReason: 'None of the selected requests can be denied here' },
         ]}
         onBatchAction={onBatchAction}
@@ -697,7 +698,8 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       )}
       {batch !== null && api.current !== null && (
         <BatchAllowDialog
-          key={[...batch.items.map((i) => i.row.id), ...batch.sets.map((i) => i.set.id)].join('|')}
+          key={[...batch.items.map((i) => i.row.id), ...batch.sets.map((i) => i.set.id), batch.choice?.kind ?? '', batch.choice?.customText ?? ''].join('|')}
+          {...(batch.choice !== undefined ? { initialChoice: batch.choice } : {})}
           items={batch.items}
           sets={batch.sets}
           onSetsDone={onSetsDone}

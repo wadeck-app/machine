@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AbExperiments } from '@wadeck-app/dsl-ui';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
+import { toggleMachines } from '../testMachineFilter.js';
 
 // The A/B test `requests-layout` of the Requests page: A = two zones (the held requests as cards, the refused ones in a table per machine), B = ONE table for everything, the default.
 // The host of the shell (AbExperiments) owns the dock; without it (an isolated component) the page is the reference A.
@@ -143,7 +144,7 @@ describe('variant B on the page', () => {
 
   it('the machine filter keeps the rows of one machine', async () => {
     inShell(<RequestsOverview {...props()} />);
-    await userEvent.selectOptions(screen.getByLabelText('Machine'), THINK);
+    await toggleMachines('thinkcentre');
     expect(screen.queryByText('ls')).toBeNull();
     expect(screen.getByText('No request is waiting for approval')).toBeInTheDocument();
   });
