@@ -118,9 +118,7 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
       {machine.emptyText !== '' ? (
         <LabelledStack direction="block">
           <Text tone="muted" size="sm" text={`${machine.emptyText} Allow a first command with `} />
-          <TextRun wrap="all">
-            <Text mono size="sm" text={machine.fillCommand} />
-          </TextRun>
+          <Text mono size="sm" wrap="anywhere" text={machine.fillCommand} />
         </LabelledStack>
       ) : null}
       {machine.version !== null && total === 0 ? <Notice variant="default" label={`Nothing is allowed for ${machine.name}: this policy has no entry, so every command is refused.`} /> : null}
@@ -136,9 +134,7 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
                 {' Add from a terminal: '}
               </>
             )}
-            <TextRun wrap="all">
-              <Text mono size="sm" text={machine.fillCommand} />
-            </TextRun>
+            <Text mono size="sm" wrap="anywhere" text={machine.fillCommand} />
             {canEdit ? '.' : '. Open a row for the command that withdraws it.'}
           </TextRun>
           <DataTable<AllowedEntryData>

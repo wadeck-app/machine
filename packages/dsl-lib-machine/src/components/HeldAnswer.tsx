@@ -102,9 +102,7 @@ export function HeldAnswer({ row, machine, canAllow, inline, saferMode = false, 
             </Tooltip>
           )
         ) : (
-          <TextRun wrap="all">
-            <Text mono size="xs" text={row.nextCommand} />
-          </TextRun>
+          <Text mono size="xs" wrap="anywhere" text={row.nextCommand} />
         )}
         {phase !== 'confirm' && <ButtonAction label="Deny" variant="danger-outline" size="sm" onClick={onDeny} />}
       </HorizontalStack>

@@ -141,9 +141,7 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
               }
             />
             {/* `break-words`: the command breaks only when it is longer than the line (a long uuid), never because it could. */}
-            <TextRun block wrap="words">
-              <Text mono size="sm" text={retryCommand} />
-            </TextRun>
+            <Text mono size="sm" wrap="words" text={retryCommand} />
             {retryNote !== undefined && retryNote !== '' && (
               <TextRun block wrap="words" size="sm" tone="muted">
                 <Text inlineCode text={retryNote} />

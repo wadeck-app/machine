@@ -3,7 +3,7 @@ import React from 'react';
 /**
  * @fork
  * @upstream LabelledStack
- * @lacks what VerticalStack and HorizontalStack (dsl-ui 487: as div, ul, ol, li, section, nav; role; ariaLabel; id; data-*) still do not carry: a plain block element (no flex), the elements p, span, label and form, a ref, onSubmit and onKeyDown, the extra roles (note), a column or gap on one axis, and the typed looks below (text size, muted, no-shrink, grow, sr-only, live region, reveal on hover, fixed widths, hidden...); the call sites that need only what 487 has use the standard stacks
+ * @lacks what VerticalStack and HorizontalStack (dsl-ui 493: as div, ul, ol, li, section, nav; role; ariaLabel; id; data-*, so a test id is `data-testid`) still do not carry: a plain block element (no flex: most of the remaining uses), the elements p, span, label and form, a ref, onSubmit and onKeyDown, the extra roles (note), the cross-axis alignment of a column (align start), a column or gap on one axis, and the typed looks below (text size, muted, no-shrink, grow, sr-only, live region, reveal on hover, fixed widths, hidden...); every remaining call site needs one of them (checked one by one against 493), the ones that need only what 493 has use the standard stacks
  * @considered VerticalStack, HorizontalStack, Card, ListRow
  */
 

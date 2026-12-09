@@ -767,13 +767,14 @@ export const ChipButtonEntry: ComponentRegistryEntry = {
 		const onClick = coerceProp(resolveExpressionValue(node['onClick'], ctx), 'ChipButton.onClick', 'function', true) as import('@wadeck-app/dsl-ui/dist/components/controls/ChipButton.js').ChipButtonProps['onClick']
 		const shape = coerceProp(resolveExpressionValue(node['shape'], ctx), 'ChipButton.shape', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ChipButton.js').ChipButtonProps['shape']
 		const emphasis = coerceProp(resolveExpressionValue(node['emphasis'], ctx), 'ChipButton.emphasis', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ChipButton.js').ChipButtonProps['emphasis']
+		const icon = node['icon'] as unknown[] | undefined
 		const ariaPressed = coerceProp(resolveExpressionValue(node['aria-pressed'], ctx), 'ChipButton.aria-pressed', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ChipButton.js').ChipButtonProps['aria-pressed']
 		const ariaLabel = coerceProp(resolveExpressionValue(node['aria-label'], ctx), 'ChipButton.aria-label', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ChipButton.js').ChipButtonProps['aria-label']
 		const title = coerceProp(resolveExpressionValue(node['title'], ctx), 'ChipButton.title', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ChipButton.js').ChipButtonProps['title']
 		const disabled = coerceProp(resolveExpressionValue(node['disabled'], ctx), 'ChipButton.disabled', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ChipButton.js').ChipButtonProps['disabled']
 		const disabledReason = coerceProp(resolveExpressionValue(node['disabledReason'], ctx), 'ChipButton.disabledReason', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ChipButton.js').ChipButtonProps['disabledReason']
 		return (
-			<ChipButton active={active} color={color} onClick={onClick} shape={shape} emphasis={emphasis} aria-pressed={ariaPressed} aria-label={ariaLabel} title={title} disabled={disabled} disabledReason={disabledReason}>
+			<ChipButton active={active} color={color} onClick={onClick} shape={shape} emphasis={emphasis} icon={icon ? renderChildren(icon, registry, ctx) : null} aria-pressed={ariaPressed} aria-label={ariaLabel} title={title} disabled={disabled} disabledReason={disabledReason}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</ChipButton>
 		)
@@ -1356,8 +1357,9 @@ export const TextEntry: ComponentRegistryEntry = {
 		const truncate = coerceProp(resolveExpressionValue(node['truncate'], ctx), 'Text.truncate', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['truncate']
 		const maxWidth = coerceProp(resolveExpressionValue(node['maxWidth'], ctx), 'Text.maxWidth', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['maxWidth']
 		const live = coerceProp(resolveExpressionValue(node['live'], ctx), 'Text.live', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['live']
+		const data = coerceProp(resolveExpressionValue(node['data'], ctx), 'Text.data', 'object', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['data']
 		return (
-			<Text text={text} tone={tone} size={size} weight={weight} wrap={wrap} aria-describedby={ariaDescribedby} mono={mono} inlineCode={inlineCode} truncate={truncate} maxWidth={maxWidth} live={live}>
+			<Text text={text} tone={tone} size={size} weight={weight} wrap={wrap} aria-describedby={ariaDescribedby} mono={mono} inlineCode={inlineCode} truncate={truncate} maxWidth={maxWidth} live={live} data={data}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Text>
 		)
@@ -1706,9 +1708,10 @@ export const CardEntry: ComponentRegistryEntry = {
 		const ribbonClassName = coerceProp(resolveExpressionValue(node['ribbonClassName'], ctx), 'Card.ribbonClassName', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Card.js').CardProps['ribbonClassName']
 		const footer = node['footer'] as unknown[] | undefined
 		const onClick = coerceProp(resolveExpressionValue(node['onClick'], ctx), 'Card.onClick', 'function', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Card.js').CardProps['onClick']
+		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'Card.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Card.js').CardProps['ariaLabel']
 		const fill = coerceProp(resolveExpressionValue(node['fill'], ctx), 'Card.fill', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Card.js').CardProps['fill']
 		return (
-			<Card padding={padding} shadow={shadow} border={border} header={header ? renderChildren(header, registry, ctx) : null} ribbonLabel={ribbonLabel} ribbonIcon={ribbonIcon} ribbonVariant={ribbonVariant} ribbonTitle={ribbonTitle} ribbonClassName={ribbonClassName} footer={footer ? renderChildren(footer, registry, ctx) : null} onClick={onClick} fill={fill}>
+			<Card padding={padding} shadow={shadow} border={border} header={header ? renderChildren(header, registry, ctx) : null} ribbonLabel={ribbonLabel} ribbonIcon={ribbonIcon} ribbonVariant={ribbonVariant} ribbonTitle={ribbonTitle} ribbonClassName={ribbonClassName} footer={footer ? renderChildren(footer, registry, ctx) : null} onClick={onClick} ariaLabel={ariaLabel} fill={fill}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Card>
 		)
@@ -2030,9 +2033,10 @@ export const ButtonLinkEntry: ComponentRegistryEntry = {
 		const icon = node['icon'] as unknown[] | undefined
 		const variant = coerceProp(resolveExpressionValue(node['variant'], ctx), 'ButtonLink.variant', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/navigation/ButtonLink.js').ButtonLinkProps['variant']
 		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'ButtonLink.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/navigation/ButtonLink.js').ButtonLinkProps['size']
+		const underline = coerceProp(resolveExpressionValue(node['underline'], ctx), 'ButtonLink.underline', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/navigation/ButtonLink.js').ButtonLinkProps['underline']
 		const disabled = coerceProp(resolveExpressionValue(node['disabled'], ctx), 'ButtonLink.disabled', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/navigation/ButtonLink.js').ButtonLinkProps['disabled']
 		const disabledReason = coerceProp(resolveExpressionValue(node['disabledReason'], ctx), 'ButtonLink.disabledReason', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/navigation/ButtonLink.js').ButtonLinkProps['disabledReason']
-		return <ButtonLink to={to} label={label} icon={icon ? renderChildren(icon, registry, ctx) : null} variant={variant} size={size} disabled={disabled} disabledReason={disabledReason} />
+		return <ButtonLink to={to} label={label} icon={icon ? renderChildren(icon, registry, ctx) : null} variant={variant} size={size} underline={underline} disabled={disabled} disabledReason={disabledReason} />
 	},
 }
 
@@ -2718,7 +2722,7 @@ ButtonActionEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaCont
 CheckboxEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["indeterminate","label"] : [];
 CheckboxGroupEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","label","options","orientation"] : [];
 ChipButtonEntry.allowedChildren = {"items":["atomic"]};
-ChipButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["active","aria-label","aria-pressed","color","disabled","disabledReason","emphasis","items","onClick","shape","title"] : [];
+ChipButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["active","aria-label","aria-pressed","color","disabled","disabledReason","emphasis","icon","items","onClick","shape","title"] : [];
 ColorPickerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","label","options"] : [];
 CompactMultiSelectEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","bind","disabled","options","placeholder","resetUrlParams","size","urlParam"] : [];
 CompactSelectEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","bind","defaultValue","disabled","options","placeholder","resetUrlParams","size","storageKey","tooltip","urlParam"] : [];
@@ -2773,7 +2777,7 @@ SparklineViewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLab
 SpinnerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","size"] : [];
 TagEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["color","label","onRemove"] : [];
 TextEntry.allowedChildren = {"items":["inline-text"]};
-TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["aria-describedby","inlineCode","items","live","maxWidth","mono","size","text","tone","truncate","weight","wrap"] : [];
+TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["aria-describedby","data","inlineCode","items","live","maxWidth","mono","size","text","tone","truncate","weight","wrap"] : [];
 ThresholdValueEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["exceeded","format","label","limit","title","value"] : [];
 TimeBrushEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","domain","height","initialWindow","kind","marginRight","syncGroup","valueKey","xKey","yAxisWidth"] : [];
 TimeSeriesChartEntry.itemKeys = {"series":{"keys":["key","name","color","width","dots","pointColorKey","detailKey","gapDash","legend","kind","fromKey","decimals","showValue","axis"]},"bands":{"keys":["from","to","color","opacity","label"]},"rangeAreas":{"keys":["lowKey","highKey","name","color","opacity","legend"]},"legendItems":{"keys":["label","color"]}};
@@ -2816,7 +2820,7 @@ ActionBarEntry.allowedChildren = {"items":["action-bar-item"]};
 ActionBarEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
 ActionBarEntry.providesContext = ["ButtonContext"];
 CardEntry.allowedChildren = {"items":["atomic","composite","disposition"]};
-CardEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["border","fill","footer","header","items","onClick","padding","ribbonClassName","ribbonIcon","ribbonLabel","ribbonTitle","ribbonVariant","shadow"] : [];
+CardEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","border","fill","footer","header","items","onClick","padding","ribbonClassName","ribbonIcon","ribbonLabel","ribbonTitle","ribbonVariant","shadow"] : [];
 CardActionsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
 CardActionsEntry.providesContext = ["ButtonContext"];
 CollapsibleEntry.allowedChildren = {"header":["atomic","composite"],"items":["atomic","composite","disposition"]};
@@ -2846,7 +2850,7 @@ VerticalStackEntry.allowedChildren = {"items":["atomic","composite","disposition
 VerticalStackEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","as","fill","gap","id","items","role"] : [];
 BackLinkEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","to"] : [];
 BreadcrumbEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["currentPath","onNavigate"] : [];
-ButtonLinkEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["disabled","disabledReason","icon","label","size","to","variant"] : [];
+ButtonLinkEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["disabled","disabledReason","icon","label","size","to","underline","variant"] : [];
 LinkEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["external","href","label","variant"] : [];
 PageTabsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["activeTab","onChange","tabs","urlParam"] : [];
 RouterProviderEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];

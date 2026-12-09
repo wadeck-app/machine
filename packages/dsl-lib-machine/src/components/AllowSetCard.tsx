@@ -315,9 +315,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
           {!canAllow && (
             <VerticalStack gap="gap-1">
               {allowNote !== undefined && allowNote !== '' && <Notice variant="default" label={allowNote} />}
-              <TextRun wrap="all">
-                <Text mono size="xs" text={nextCommand} />
-              </TextRun>
+              <Text mono size="xs" wrap="anywhere" text={nextCommand} />
             </VerticalStack>
           )}
           {left > 0 && phase.kind !== 'denying' && phase.kind !== 'ready' && phase.kind !== 'signing' && (
