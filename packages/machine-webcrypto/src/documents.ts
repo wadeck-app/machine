@@ -365,7 +365,7 @@ export function documentSealContext(kind: string, to: string, id: string): strin
 }
 
 /** Shape of the body, payload excluded. Throws an Error naming the first problem. */
-function assertEnvelope(body: unknown): void {
+export function assertEnvelope(body: unknown): void {
   if (!isObject(body)) throw new Error('document: the body must be an object');
   assertKeys(body, ['v', 'kind', 'to', 'id', 'issuedAt', 'expiresAt', 'payload'], 'document');
   if (body.v !== 2) {

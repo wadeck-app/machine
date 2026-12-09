@@ -341,3 +341,23 @@ Options: T = today (key in the tab, decision 92); A = "Ask every time" default f
 Reading: A covers the only adversary that today's design leaves open and that the extension does not stop (agent with browser input) at a small cost, and costs UX for widening actions only. The extension adds isolation from other modules and survival across reloads, which A does not. Recommendation for the decision: ship A first (it is cheap and reversible), then decide the extension on the two things A cannot give: reload survival (the user's stated need) and isolation from other modules.
 
 Unverified (spike): `externally_connectable` ports; `sender.origin` for opaque origins; whether `windows.create` or `openPopup` needs a gesture; whether CDP or OS input can click inside an extension window; offscreen document lifetime; whether agent-browser uses its own profile; newer opt-in debugging of a default profile; whether app-core can serve a second origin.
+
+## 17. Resolved by recommendation, reversible (E2, 2026-12-09)
+
+Taken to build the pure schema, renderers and rules (`packages/machine-webcrypto/src/signer/`) without waiting for the owner. Each row is one data change to undo (`decide.ts` `DOMAIN_RULES`, `messages.ts`). The owner may overrule any of them.
+
+| Q | Choice | Where | Reverse |
+|---|---|---|---|
+| 1 | Click per signature for every domain. Passphrase typed per signature ("Ask every time") for what widens: `registration/v1`, `policy/v1` with at least one allow entry, `document/v2` of kind `policy`, `peer`, `self-registration`. Read-only or narrowing domains (`requests-list/v1`, `revocation/v1`, `aliases/v1`, `notice-recipients/v1`, `document/v2` of the other kinds, a policy that allows nothing) ride the unlock window | `DOMAIN_RULES`, `decide()` | Edit the table |
+| 6 | No click-free grant for the 15 s `requests-list` pull on the extension route (`timerPull: false`): the page route keeps its timer, the extension route refreshes on a user action, one click per peer | `DOMAIN_RULES` | Set `timerPull` and add the batch of Q12 |
+| 12 | "No automatic signing" holds for ALL domains, read-only included. No batch message in protocol v1: one `sign` message, one document, one summary | `MESSAGE_TYPES` | A `sign-batch` message is protocol v2 |
+| 18 | `setKeepUnlocked` from the page keeps or shortens the window freely and needs a click in the extension window to lengthen it; the `extend` message of section 5 does not exist (review M5). Switching `signOnlyWithExtension` off has no message: extension UI only, passphrase and click (E1) | `decideKeepChange()` | Edit the function |
+
+Other choices of the same step (all follow section 16, which wins over section 5):
+
+- `status` answers `unlocked` only, no `expiresAt` (M4); `keep` is the chosen window, not the deadline.
+- `sign` carries `label` (optional, 1 to 80 printable ASCII). It is returned apart as `pageLabel` and never enters the summary (M3).
+- No raw-sign: 7 body domains, closed enum; `pair-secret/v2` and `unlock-check/v1` are refused as unknown domains.
+- `document/v2` is signed sealed (`payload` is exactly `{ sealed }`): the summary shows kind, addressee, id, dates and says what is NOT shown (blind). Kind `admin-key-copy` is refused. Showing the inner content needs the E4 move of sealing into the extension (H4, H5).
+- A policy summary never claims a diff: no trusted previous version exists, so every allow entry is marked as granted (M8). A list over the budget (30 items per list, default) shows `+N more ... not shown`, and `decide()` sets `requireFullView` when a granted item is hidden.
+- The body of a `sign` message is refused above 64 KiB canonical, deeper than 16 levels, or with an unknown field anywhere: nothing signed is invisible to the validator, and every body field appears in the summary text (tested leaf by leaf).

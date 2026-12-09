@@ -80,3 +80,4 @@ export { buildNoticeRecipients, type BuildNoticeRecipientsInput, type BuiltNotic
 export { buildAliases, type AliasesBuildFailure, type BuildAliasesInput, type BuiltAliases } from './aliasesBuilder.js';
 export { INPUT_DEFAULT_MAX_BYTES, describeInput, type InputDeclaration } from './inputDeclaration.js';
 export { describePlaceholder, splitTypedText, type PlaceholderDescription, type TextSegment } from './placeholderText.js';
+export * from './signer/index.js';

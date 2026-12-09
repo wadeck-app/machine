@@ -1,0 +1,98 @@
+import type { SignerDomain } from './domains.js';
+
+// What the extension window shows for one signature, as data. Built ONLY from the canonical body (never from text the page supplied): see summary.ts.
+
+export interface SummaryPlaceholder {
+  kind: 'placeholder';
+  /** `<label:type>` as written in the template. */
+  text: string;
+  label: string;
+  /** What the placeholder accepts, in words (the same helper as the Allow dialog). */
+  accepts: string;
+  example: string;
+}
+export type SummarySegment = { kind: 'text'; text: string } | SummaryPlaceholder;
+
+export type LineKind = 'title' | 'field' | 'section' | 'entry' | 'detail' | 'note' | 'omitted' | 'not-shown';
+
+export interface SummaryLine {
+  kind: LineKind;
+  indent: number;
+  /** Plain ASCII; every value taken from the body is quoted and escaped. Without the [WIDENS] marker (see `widens`). */
+  text: string;
+  /** This line grants or extends a right: the UI must make it stand out. */
+  widens: boolean;
+  /** Entry lines of a typed command: the command cut into text and typed placeholders. */
+  segments?: SummarySegment[];
+}
+
+export interface Summary {
+  domain: SignerDomain;
+  lines: SummaryLine[];
+  /** The whole summary as text (every line, indented, the widening ones prefixed `[WIDENS] `): what the golden tests pin. */
+  text: string;
+  /** Something in the signed document grants or extends a right. */
+  widens: boolean;
+  /** How many items (commands) are granted: every allowed command counts, shown or not. */
+  widenCount: number;
+  /** Items not shown because of the budget (never silent: each has an `omitted` line). */
+  omitted: number;
+  /** Of `omitted`, how many grant a right. */
+  omittedWidening: number;
+  /** Part of what is signed cannot be shown (the sealed content of a document). */
+  blind: boolean;
+  /** Nothing is hidden: no omitted item and not blind. */
+  complete: boolean;
+  /** One entry per thing that is signed but not on screen, in words. */
+  notShown: string[];
+}
+
+export interface SummaryOptions {
+  /** Epoch seconds, from the extension (never from the page): decides "expired" wording only. */
+  now: number;
+  /** Items shown per list (commands per list, peer lists, ...). Default 30. `Infinity` shows everything. */
+  maxItemsPerSection?: number;
+}
+
+export const DEFAULT_MAX_ITEMS = 30;
+
+export const WIDENS_MARKER = '[WIDENS] ';
+
+/** JSON string with every non-ASCII character escaped: two different strings never look the same, and no value can break out of its quotes. */
+export function esc(value: string): string {
+  return JSON.stringify(value).replace(/[^\x20-\x7e]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+export const iso = (epochSeconds: number): string => new Date(epochSeconds * 1000).toISOString().replace('.000Z', 'Z');
+
+export const plural = (n: number, one: string, many: string = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** Collects the lines and the counters of one summary. */
+export class SummaryBuilder {
+  readonly lines: SummaryLine[] = [];
+  widenCount = 0;
+  omitted = 0;
+  omittedWidening = 0;
+  blind = false;
+  readonly notShown: string[] = [];
+
+  add(kind: LineKind, indent: number, text: string, widens = false, segments?: SummarySegment[]): void {
+    this.lines.push(segments === undefined ? { kind, indent, text, widens } : { kind, indent, text, widens, segments });
+  }
+
+  build(domain: SignerDomain, widens: boolean): Summary {
+    const text = this.lines.map(l => `${'  '.repeat(l.indent)}${l.widens ? WIDENS_MARKER : ''}${l.text}`).join('\n');
+    return {
+      domain,
+      lines: this.lines,
+      text,
+      widens,
+      widenCount: this.widenCount,
+      omitted: this.omitted,
+      omittedWidening: this.omittedWidening,
+      blind: this.blind,
+      complete: this.omitted === 0 && !this.blind,
+      notShown: this.notShown,
+    };
+  }
+}
