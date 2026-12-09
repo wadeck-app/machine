@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { initialProgress, reduceProgress, type ProgressRecord } from '../lib/allowProgress.js';
 import { RequestProgressCard } from './RequestProgressCard.js';
+import { hoverTip } from '../testTooltip.js';
 
 // A request that is only a progress display: ONE line (icon, command, machine, outcome, elapsed) and the thin stepper; the long wording is behind
 // Details. A success collapses into a slim row 10 s after it ends; a failure stays open with its one-line cause until it is dismissed.
@@ -171,19 +172,20 @@ const LONG = 'base64 -d | tar -xzf - -C /home/wadeck/sbx-capture-with-a-very-lon
 describe('the header of the card', () => {
   const releasedSigned = (): ProgressRecord => reduceProgress(released(), { type: 'signed', summary: SIGNED }, T0 + 4000);
 
-  it('has the command as primary (mono 14px, truncated, full text in a tooltip) and the machine and the lifetime as muted 12px text', () => {
+  it('has the command as primary (mono 14px, truncated, full text in a tooltip) and the machine and the lifetime as muted 12px text', async () => {
     render(<RequestProgressCard {...props(releasedSigned(), { row: { id: 'aaaa1111', command: LONG } })} />);
     const c = screen.getByRole('listitem');
     const command = within(c).getByText(LONG);
     expect(command).toHaveClass('font-mono', 'text-sm');
-    expect(command.closest('[title]')).toHaveAttribute('title', LONG);
-    expect(command.closest('[title]')).toHaveClass('truncate', 'min-w-0');
+    expect(await hoverTip(command)).toBe(LONG);
+    expect(command.closest('.truncate')).toHaveClass('truncate', 'min-w-0');
     const machine = within(c).getByText('thinkcentre');
     expect(machine).toHaveClass('font-mono', 'text-muted', 'text-xs');
     const lifetime = within(c).getByText('Signed: permanent');
     expect(lifetime).toHaveClass('text-muted', 'text-xs');
-    expect(lifetime.closest('[title]')).toHaveAttribute('title', SIGNED.full);
-    expect(c).not.toHaveTextContent(/until you remove it/);
+    expect(await hoverTip(lifetime)).toBe(SIGNED.full);
+    // The sentence is only in the tooltip (its sr-only copy, role=tooltip), never in the line itself.
+    expect(within(c).queryAllByText(/until you remove it/).filter((e) => e.closest('[role="tooltip"]') === null)).toEqual([]);
   });
 
   it('shows ONE status badge, once on the whole card, and the duration', () => {

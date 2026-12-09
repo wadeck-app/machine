@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AllowedList, type AllowedPageData } from './AllowedList.js';
+import { describedTip } from '../testTooltip.js';
 
 // The Allowed page: what every machine allows, read-only. One tab per machine, one DataTable per tab. The app-core shell is a stub on
 // globalThis; the module backend is a fake that records the URL.
@@ -156,7 +157,7 @@ describe('the table of a machine', () => {
     await ready();
     expect(screen.getByText('In force on this machine (mode admin)')).toBeInTheDocument();
     expect(screen.getByText('version 4')).toBeInTheDocument();
-    expect(screen.getByText('signed 10 min ago')).toHaveAttribute('title', '2026-11-22T10:00:00.000Z');
+    expect(describedTip(screen.getByText('signed 10 min ago'))).toBe('2026-11-22T10:00:00.000Z');
     await user.click(tab(/^laptop/));
     expect(await screen.findByText(/Signed here, may differ from what laptop has installed until it is delivered/)).toBeInTheDocument();
   });

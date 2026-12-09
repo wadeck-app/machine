@@ -7,6 +7,7 @@ import type { HeldRequestRow } from './HeldRequests.js';
 import type { PendingRequestRow } from './AllowRequestsTable.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { RequestsTable, type RequestsTableProps } from './RequestsTable.js';
+import { describedTip } from '../testTooltip.js';
 
 // Variant B of the A/B test `requests-layout`: ONE table for the held, the answered and the refused requests of every machine the page lists.
 // The app-core shell is a stub on globalThis; the module backend is a recording fake.
@@ -181,7 +182,7 @@ describe('one table for the whole page', () => {
     render(<RequestsTable {...mixed()} />);
     const cell = cellsOf('df -h')[CELL.asked] as HTMLElement;
     expect(cell).toHaveTextContent('5 min ago');
-    expect(cell.querySelector('[title]')?.getAttribute('title')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    expect(describedTip(within(cell).getByText('5 min ago'))).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   });
 
   it('a refused request of an older module backend (no time) is listed last with the text it gave', () => {

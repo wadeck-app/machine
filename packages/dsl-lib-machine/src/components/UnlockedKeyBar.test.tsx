@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UnlockedAdminKey } from '@wadeck-app/machine-webcrypto';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
@@ -176,8 +176,8 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
     expect(screen.getByTestId('unlocked-key-chip')).toHaveTextContent('Unlocked ~5 min');
     const tip = 'The admin key stays in this page only; it locks when the time runs out, on Lock, or on reload';
-    expect(screen.getByTestId('unlocked-key-chip').getAttribute('title')).toMatch(/^Locks in 5 min 0 s \(at \d{1,2}:\d{2}:\d{2}[^)]*\)\. /);
-    expect(screen.getByTestId('unlocked-key-chip').getAttribute('title')).toContain(tip);
+    expect(within(screen.getByTestId('unlocked-key-chip')).getByRole('tooltip').textContent).toMatch(/^Locks in 5 min 0 s \(at \d{1,2}:\d{2}:\d{2}[^)]*\)\. /);
+    expect(within(screen.getByTestId('unlocked-key-chip')).getByRole('tooltip').textContent).toContain(tip);
     advance(5 * MIN);
     expect(screen.queryByTestId('unlocked-key-chip')).toBeNull();
     const announced = screen.getByRole('status');

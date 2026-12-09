@@ -1,7 +1,7 @@
 import { inMachines } from '../lib/machineFilter.js';
 import React, { useMemo, useRef, useState } from 'react';
 import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
-import { Badge, type BadgeVariant, ButtonAction, Collapsible, CompactMultiSelect, DataTable, Notice, Text, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, Collapsible, CompactMultiSelect, DataTable, Notice, Text, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn, Tooltip } from '@wadeck-app/dsl-ui';
 import { readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
@@ -90,7 +90,7 @@ const HISTORY_COLUMNS: Array<TableColumn<HistoryTableRow>> = [
   // The kind is one of a fixed list: a badge (never bare text), the variant of the entry or of its kind, an unknown kind shown as it is.
   { key: 'kind', label: 'Kind', nowrap: true, render: (r) => <Badge label={r.kind} variant={r.kindTone ?? KIND_VARIANT[r.kind] ?? 'default'} tone="subtle" {...(r.kindTitle !== undefined ? { title: r.kindTitle } : {})} /> },
   // A sentence (what happened): it wraps between words, never inside one.
-  { key: 'text', label: 'What', wrap: 'words', render: (r) => (r.textTitle === undefined ? r.text : <span title={r.textTitle}>{r.text}</span>) },
+  { key: 'text', label: 'What', wrap: 'words', render: (r) => (r.textTitle === undefined ? r.text : <Tooltip content={r.textTitle}><span>{r.text}</span></Tooltip>) },
 ];
 const NO_HELD: HeldRequestRow[] = [];
 const NO_PENDING: PendingRequestRow[] = [];

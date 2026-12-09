@@ -6,7 +6,7 @@ import type { ProgressEvent } from '../lib/allowProgress.js';
 import { choiceFromAsk } from '../lib/callerAsk.js';
 import { dismissFailureMessage } from '../lib/dismissNotice.js';
 import { choiceFromLimits, lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeKind } from '../lib/lifetimeChoice.js';
-import { Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { PatternText } from './PatternText.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
@@ -223,7 +223,7 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
       titleContent={
         <span className="flex min-w-0 items-baseline gap-1.5">
           <span>Allow</span>{" "}
-          <span className="min-w-0 max-w-[22rem] truncate" title={row.command}><PatternText text={shown} /></span>{" "}
+          <Tooltip content={row.command} maxWidth="md" describe={false} className="min-w-0 max-w-[22rem]"><span className="min-w-0 truncate"><PatternText text={shown} /></span></Tooltip>{" "}
           <span className="whitespace-nowrap">on {machine.name}?</span>
         </span>
       }

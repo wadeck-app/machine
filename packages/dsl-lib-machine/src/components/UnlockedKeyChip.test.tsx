@@ -182,7 +182,7 @@ describe('the menu', () => {
   it('Escape closes the menu, changes nothing, and the focus returns to the trigger', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
-    trigger().focus();
+    act(() => trigger().focus());
     openMenu();
     expect(screen.getByRole('menu')).toBeInTheDocument();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
@@ -325,7 +325,7 @@ describe('the time of the chip: the accessible name holds the exact time when it
   it('the tooltip holds the real countdown, read again when the pointer enters', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
-    const tip = () => screen.getByTestId('unlocked-key-chip').getAttribute('title') ?? '';
+    const tip = () => within(screen.getByTestId('unlocked-key-chip')).getByRole('tooltip').textContent ?? '';
     expect(tip()).toMatch(/^Locks in 5 min 0 s \(at /);
     advance(7_000);
     act(() => void fireEvent.pointerEnter(trigger().parentElement!));
@@ -339,7 +339,7 @@ describe('the time of the chip: the accessible name holds the exact time when it
     advance(1_000);
     expect(timeBox()).toHaveTextContent('~60 min');
     act(() => void fireEvent.pointerEnter(trigger().parentElement!));
-    expect(screen.getByTestId('unlocked-key-chip').getAttribute('title')).toMatch(/^Locks in 59 min 59 s/);
+    expect(within(screen.getByTestId('unlocked-key-chip')).getByRole('tooltip').textContent).toMatch(/^Locks in 59 min 59 s/);
   });
 
   it('under a minute the name says seconds only', () => {

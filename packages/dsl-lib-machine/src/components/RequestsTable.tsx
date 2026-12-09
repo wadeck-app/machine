@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ListChecks, X } from 'lucide-react';
-import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Notice, SearchBar, Text, VerticalStack, useDataTableSelection, type TableColumn } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Notice, SearchBar, Text, Tooltip, VerticalStack, useDataTableSelection, type TableColumn } from '@wadeck-app/dsl-ui';
 import { askedCell, filterEntries, STATE_LABEL, typeBadge, typeText, type RequestEntry, type StateFilter } from '../lib/requestsTable.js';
 import { hiddenKey, hiddenTotal, isHiddenRequest } from '../lib/hiddenRequests.js';
 import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
@@ -517,7 +517,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
             <span className="block whitespace-nowrap">
               <Text text="->" tone="muted" /> <MachineName name={r.to} />
             </span>
-            {reach !== undefined && <span title={`Reachability: ${reach.text}`}><Badge label={reach.state === 'direct' ? 'direct' : reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'direct' ? 'success' : reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" /></span>}
+            {reach !== undefined && <Tooltip content={`Reachability: ${reach.text}`}><span><Badge label={reach.state === 'direct' ? 'direct' : reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'direct' ? 'success' : reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" /></span></Tooltip>}
           </div>
         );
       },
@@ -530,7 +530,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       sortable: true,
       render: (r) => {
         const cell = askedCell(r, now);
-        return <span title={cell.title}>{cell.text}</span>;
+        return <Tooltip content={cell.title}><span>{cell.text}</span></Tooltip>;
       },
     },
     ColumnHelpers.actions<TableRow>([

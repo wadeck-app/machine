@@ -1,5 +1,5 @@
 import React from 'react';
-import { Badge, type BadgeVariant, HorizontalStack, Text } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, HorizontalStack, Text, Tooltip } from '@wadeck-app/dsl-ui';
 import { PatternText } from './PatternText.js';
 import { elapsedText, signedHeadline, type ProgressRecord, type ProgressSummary, type StepState } from '../lib/allowProgress.js';
 import { MachineName } from './MachineName.js';
@@ -35,9 +35,11 @@ function Command({ command, summary, marker }: { command: string; summary: Progr
           <StepMarker state={ICON_STATE[summary.tone]} />
         </span>
       )}
-      <span title={command} className="min-w-0 truncate">
-        <PatternText size="sm" text={command} />
-      </span>
+      <Tooltip content={command} maxWidth="md" describe={false} className="min-w-0">
+        <span className="min-w-0 truncate">
+          <PatternText size="sm" text={command} />
+        </span>
+      </Tooltip>
     </HorizontalStack>
   );
 }
@@ -52,9 +54,11 @@ function MetaLine({ record }: { record: ProgressRecord }) {
       {signed !== undefined && (
         <>
           <Text tone="muted" size="xs" text="·" />
-          <span title={signed.full} className="min-w-0 truncate">
-            <Text tone="muted" size="xs" text={`Signed: ${signedHeadline(signed.short)}`} />
-          </span>
+          <Tooltip content={signed.full} maxWidth="md" className="min-w-0">
+            <span className="min-w-0 truncate">
+              <Text tone="muted" size="xs" text={`Signed: ${signedHeadline(signed.short)}`} />
+            </span>
+          </Tooltip>
         </>
       )}
     </HorizontalStack>

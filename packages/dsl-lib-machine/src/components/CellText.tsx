@@ -1,4 +1,5 @@
 import React from 'react';
+import { Tooltip } from '@wadeck-app/dsl-ui';
 
 // The text of a table cell that must never push the action of its row out of view (UX review 4): one line, cut at a fixed width with an ellipsis, the WHOLE text as the
 // tooltip (the row expansion repeats it, a tooltip is not reachable from the keyboard). The cell itself stays `nowrap`: the cap is on this element, so a name of 70
@@ -14,8 +15,8 @@ export interface CellTextProps {
 
 export function CellText({ text, width }: CellTextProps) {
   return (
-    <span className={`block truncate ${width}`} title={text === '' ? undefined : text}>
-      {text}
-    </span>
+    <Tooltip content={text === '' ? undefined : text} maxWidth="md" describe={false} className="min-w-0">
+      <span className={`block truncate ${width}`}>{text}</span>
+    </Tooltip>
   );
 }

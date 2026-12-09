@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ButtonAction, Notice, Text } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Notice, Text, Tooltip } from '@wadeck-app/dsl-ui';
 import type { WaitingRenewal } from '@wadeck-app/machine-core';
 import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import type { CallerAsk } from '../lib/callerAsk.js';
@@ -92,9 +92,12 @@ export function HeldAnswer({ row, machine, canAllow, inline, saferMode = false, 
               <ButtonAction label="Cancel" variant="secondary" size="sm" onClick={() => setPhase('idle')} />
             </>
           ) : (
-            <span title={saferMode && flags.length > 0 ? `Flagged: ${flags.join('; ')}. With the admin key unlocked, Allow asks for a second click before it signs.` : undefined}>
-              <ButtonAction label="Allow" variant="primary" size="sm" onClick={go} />
-            </span>
+            <Tooltip content={saferMode && flags.length > 0 ? `Flagged: ${flags.join('; ')}. With the admin key unlocked, Allow asks for a second click before it signs.` : undefined}>
+              {/* A span: the button does not take the aria-describedby of the tooltip. */}
+              <span>
+                <ButtonAction label="Allow" variant="primary" size="sm" onClick={go} />
+              </span>
+            </Tooltip>
           )
         ) : (
           <span className="break-all"><Text mono size="xs" text={row.nextCommand} /></span>

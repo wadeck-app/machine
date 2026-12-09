@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MachinesTable, type MachineTableRow } from './MachinesTable.js';
+import { hoverTip } from '../testTooltip.js';
 
 // The Machines page as a user drives it: the table with Revoke on each trusted peer, the dialog of the revocation (PIN, passphrase typed now, signed in the page), the
 // result. The app-core shell is a stub on globalThis (the contract of @wadeck-app/app-core-sdk/shell); the module backend is a recording fake.
@@ -325,7 +326,7 @@ describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6,
     const cell = within(row).getByText(LONG_NAME);
     expect(cell.className).toMatch(/ truncate |^truncate | truncate$/);
     expect(cell.className).toMatch(/max-w-/);
-    expect(cell).toHaveAttribute('title', LONG_NAME);
+    expect(await hoverTip(cell)).toBe(LONG_NAME);
     expect(within(row).getByRole('button', { name: `Revoke ${LONG_NAME}` }).closest('td')?.className).toMatch(/whitespace-nowrap/);
     await userEvent.click(within(row).getByRole('button', { name: /expand row/i }));
     expect(screen.getByText(new RegExp(`name: ${LONG_NAME}`))).toBeInTheDocument();
@@ -340,17 +341,16 @@ describe('long names and aliases never hide Revoke (UX review 4, a; UX review 6,
     expect(first.className).toMatch(/max-w-/);
     expect(within(row).getByText('+3')).toBeInTheDocument();
     expect(within(row).queryByText(new RegExp(LONG_ALIAS))).toBeNull();
-    const title = within(row).getByText('+3').closest('span[title]')?.getAttribute('title') ?? '';
-    expect(title).toContain(LONG_ALIASES);
+    expect(await hoverTip(within(row).getByText('+3'))).toContain(LONG_ALIASES);
     await userEvent.click(within(row).getByRole('button', { name: /expand row/i }));
     expect(screen.getByText(/second-floor-machine/)).toBeInTheDocument();
   });
 
 
-  it('an alias is plain: no mark, the tooltip is the text', () => {
+  it('an alias is plain: no mark, the tooltip is the text', async () => {
     render(<MachinesTable rows={[ROWS[0]!, { ...ROWS[1]!, aliasesText: 'box' }]} />);
     const plain = within(tableRow('laptop')).getByText('box');
-    expect(plain.closest('span[title]')).toHaveAttribute('title', 'box');
+    expect(await hoverTip(plain)).toBe('box');
     expect(screen.queryByText(/this machine only/)).toBeNull();
   });
   it('a first alias of 60 characters is cut too: the cell never takes more than its width', () => {

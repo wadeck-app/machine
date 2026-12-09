@@ -1,5 +1,5 @@
 import React from 'react';
-import { IconButton, Badge, InfoTip } from '@wadeck-app/dsl-ui';
+import { IconButton, Badge, InfoTip, Tooltip } from '@wadeck-app/dsl-ui';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { askRisk, choiceFromAsk } from '../lib/callerAsk.js';
 import { cardStatus, readOnlyVerdict } from '../lib/quickAllow.js';
@@ -48,7 +48,7 @@ export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle, compa
       )}
       {/* A notice of another machine: the word as a badge, what it means in its tooltip (no sentence on the line). */}
       {row.note !== undefined && <Badge label={row.noteShort ?? 'Reported'} variant="default" tone="subtle" title={row.note} />}
-      {status !== '' && <span data-testid="held-status" className={`min-w-0 text-muted ${compact ? 'break-words' : 'truncate'}`} title={status}>{status}</span>}
+      {status !== '' && <Tooltip content={status} maxWidth="md" describe={false} className="min-w-0"><span data-testid="held-status" className={`min-w-0 text-muted ${compact ? 'break-words' : 'truncate'}`}>{status}</span></Tooltip>}
       </div>
       <span className="ml-auto shrink-0">
         <IconButton icon={open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={onToggle} />

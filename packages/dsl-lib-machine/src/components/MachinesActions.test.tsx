@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ALIASES_SUBJECT_UUID } from '../lib/aliasesFlow.js';
 import { MachinesTable, type MachineTableRow } from './MachinesTable.js';
+import { hoverTip } from '../testTooltip.js';
 
 // Rename and Aliases from the Machines page, as a user drives them: the row actions, the dialog of each (PIN, the plan said before the passphrase, the passphrase typed now,
 // signed in the page), the result with Retry delivery. The app-core shell is a stub on globalThis; the module backend is a recording fake. Real crypto.
@@ -138,14 +139,14 @@ describe('the row actions', () => {
     expect(within(tableRow('laptop')).getByRole('button', { name: 'Rename laptop' }).closest('td')?.className).toMatch(/whitespace-nowrap/);
   });
 
-  it('with a name of 70 characters the actions are still in the row (the name is cut with its whole text as the tooltip)', () => {
+  it('with a name of 70 characters the actions are still in the row (the name is cut with its whole text as the tooltip)', async () => {
     const long = 'a-very-long-machine-name-'.repeat(3).slice(0, 70);
     render(<MachinesTable rows={[{ ...ROWS[1]!, name: long }]} />);
     const row = tableRow(long);
     for (const label of [`Rename ${long}`, `Aliases ${long}`, `Revoke ${long}`]) {
       expect(within(row).getByRole('button', { name: label })).toBeInTheDocument();
     }
-    expect(within(row).getByText(long)).toHaveAttribute('title', long);
+    expect(await hoverTip(within(row).getByText(long))).toBe(long);
   });
 });
 

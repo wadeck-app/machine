@@ -1,5 +1,5 @@
 import React from 'react';
-import { Switch, Notice } from '@wadeck-app/dsl-ui';
+import { Switch, Notice, Tooltip } from '@wadeck-app/dsl-ui';
 
 export interface SaferModeSwitchProps {
   value: boolean;
@@ -14,9 +14,12 @@ const TITLE = 'Off: Allow signs in one click for every lifetime. On: a permanent
 export function SaferModeSwitch({ value, onChange, problem }: SaferModeSwitchProps) {
   return (
     <div className="flex flex-col gap-1">
-      <span title={TITLE}>
-        <Switch label="Safer mode: confirm risky lifetimes" checked={value} onChange={onChange} size="sm" />
-      </span>
+      <Tooltip content={TITLE} maxWidth="md">
+        {/* A span: the Switch does not take the aria-describedby of the tooltip. */}
+        <span>
+          <Switch label="Safer mode: confirm risky lifetimes" checked={value} onChange={onChange} size="sm" />
+        </span>
+      </Tooltip>
       {problem !== undefined && problem !== '' && <Notice variant="danger" label={problem} />}
     </div>
   );

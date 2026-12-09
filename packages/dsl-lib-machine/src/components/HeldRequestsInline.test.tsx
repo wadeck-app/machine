@@ -7,6 +7,7 @@ import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { signingsSettled } from '../lib/allowFlow.js';
 import { HeldRequests, type HeldRequestRow } from './HeldRequests.js';
+import { describedTip } from '../testTooltip.js';
 
 // The INLINE Allow of the held requests (no modal): a form in the card, and a batch bar that signs ONE policy per machine in ONE unlock. The app-core
 // shell is a stub on globalThis; the module backend is a recording fake; the crypto is the real one (each unlock derives 600 000 PBKDF2 rounds).
@@ -520,7 +521,7 @@ describe('a FLAGGED lifetime signs in ONE click by default (user decision 2026-1
     render_([asked({ ask: askOf })]);
     const item = itemOf('orch deploy');
     expect(within(item).getByTestId('caller-ask-warning')).toHaveTextContent(badge);
-    expect(within(item).getByRole('button', { name: 'Allow' }).closest('[title]')).toBeNull();
+    expect(within(item).getByRole('button', { name: 'Allow' }).closest('[aria-describedby]')).toBeNull();
     await userEvent.click(allowBtn('orch deploy'));
     expect(within(item).queryByRole('button', { name: 'Confirm allow' })).toBeNull();
     await posted(1);
@@ -542,8 +543,8 @@ describe('a FLAGGED lifetime signs in ONE click by default (user decision 2026-1
     render_([asked({ ask: askOf })], undefined, true);
     const item = itemOf('orch deploy');
     expect(within(item).getByTestId('caller-ask-warning')).toHaveTextContent(badge);
-    // The design-system button has no title: the tooltip is on the wrapper of the button.
-    expect(within(item).getByRole('button', { name: 'Allow' }).closest('[title]')).toHaveAttribute('title', expect.stringMatching(/second click/));
+    // The design-system button does not take the description: the tooltip is on the wrapper of the button.
+    expect(describedTip(within(item).getByRole('button', { name: 'Allow' }))).toMatch(/second click/);
     await userEvent.click(allowBtn('orch deploy'));
     const confirm = await within(item).findByRole('button', { name: 'Confirm allow' });
     expect(posts()).toEqual([]);

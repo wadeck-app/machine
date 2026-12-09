@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityLog, type ActivityPageData } from './ActivityLog.js';
 import { MONO_STYLE } from '../lib/styleTokens.js';
+import { describedTip } from '../testTooltip.js';
 
 // The Activity page: the commands this machine sent and received, with filters, a period and server-side pages. The app-core shell is a stub on
 // globalThis; the module backend is a fake that records the URL of every request (the filters and the page are its query string).
@@ -91,7 +92,7 @@ describe('the timeline', () => {
     expect(sent.getByText('ran').className).toMatch(/bg-success-bg/);
     // A result longer than the badge allows (the reason of a refusal) shows its outcome; the reason is the text of the info tip.
     expect(within(rows[2] as HTMLElement).getByText('refused').className).toMatch(/bg-warning-bg/);
-    expect(sent.getByText('1 min ago')).toHaveAttribute('title', '2026-11-21T10:01:00.000Z');
+    expect(describedTip(sent.getByText('1 min ago'))).toBe('2026-11-21T10:01:00.000Z');
   });
 
   it('a command wraps at its spaces and never inside a word ("versi/on"): the column is `wrap: words` of the DataTable, the text is the cell itself (no wrapper)', async () => {
@@ -167,7 +168,7 @@ describe('the timeline', () => {
     const second = within(screen.getAllByRole('row')[2] as HTMLElement);
     expect(first.getByText('312 ms')).toBeInTheDocument();
     expect(first.getByText('wait 1 min 47 s')).toBeInTheDocument();
-    expect(second.getByText('~300 ms')).toHaveAttribute('title', expect.stringContaining('Estimated'));
+    expect(describedTip(second.getByText('~300 ms'))).toContain('Estimated');
     // Numbers never wrap (the nowrap column of the DataTable).
     expect(first.getByText('312 ms').closest('td')?.className).toMatch(/whitespace-nowrap/);
     expect(first.getByText('wait 1 min 47 s').closest('td')?.className).toMatch(/whitespace-nowrap/);

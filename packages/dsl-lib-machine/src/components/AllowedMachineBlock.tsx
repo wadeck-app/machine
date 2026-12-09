@@ -1,5 +1,5 @@
 import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS, choiceOfBatchOption, type LifetimeChoice } from '../lib/lifetimeChoice.js';
-import { Badge, DataTable, IconButton, type SortDir, type TableColumn, Notice, Text } from '@wadeck-app/dsl-ui';
+import { Badge, DataTable, IconButton, type SortDir, type TableColumn, Notice, Text, Tooltip } from '@wadeck-app/dsl-ui';
 import { PatternText } from './PatternText.js';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
@@ -101,7 +101,7 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
       <p className="flex flex-wrap items-baseline gap-x-3 text-sm text-muted">
         <span>{machine.sourceText}</span>
         {machine.version !== null ? <span>{`version ${machine.version}`}</span> : null}
-        {machine.signedText !== '' ? <span title={machine.signedIso}>{machine.signedText}</span> : null}
+        {machine.signedText !== '' ? <Tooltip content={machine.signedIso}><span>{machine.signedText}</span></Tooltip> : null}
       </p>
       {machine.problem !== '' ? <Notice variant="danger" label={machine.problem} /> : null}
       {machine.emptyText !== '' ? (

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Badge, type BadgeVariant, ButtonAction, DataTable, Markdown, type TableColumn } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, DataTable, Markdown, type TableColumn, Tooltip } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { aliasesSummary } from '../lib/aliasesSummary.js';
@@ -55,12 +55,14 @@ const EXPANSION = { $type: 'MachineDetails' };
 function AliasesCell({ text }: { text: string }) {
   const { first, more } = aliasesSummary(text);
   return (
-    <span className="flex flex-col" title={text === '' ? undefined : text}>
-      <span className="flex items-center gap-1">
-        <CellText text={first} width="max-w-24" />
-        {more > 0 && <span className="shrink-0 text-xs text-muted">{`+${more}`}</span>}
+    <Tooltip content={text === '' ? undefined : text} maxWidth="md" describe={false}>
+      <span className="flex flex-col">
+        <span className="flex items-center gap-1">
+          <CellText text={first} width="max-w-24" />
+          {more > 0 && <span className="shrink-0 text-xs text-muted">{`+${more}`}</span>}
+        </span>
       </span>
-    </span>
+    </Tooltip>
   );
 }
 
@@ -77,7 +79,7 @@ const COLUMNS_BASE: Array<TableColumn<MachineTableRow>> = [
     render: (r) => (
       <span className="flex items-center gap-1">
         <CellText text={r.name} width="max-w-32" />
-        {r.self && <span className="shrink-0 text-xs text-muted" title="this machine">(this)</span>}
+        {r.self && <Tooltip content="this machine"><span className="shrink-0 text-xs text-muted">(this)</span></Tooltip>}
       </span>
     ),
   },

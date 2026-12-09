@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Badge, type BadgeVariant, ButtonAction, CompactSelect, DataTable, HorizontalStack, InfoTip, Notice, RefreshButton, SearchBar, type TableColumn, Text } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, CompactSelect, DataTable, HorizontalStack, InfoTip, Notice, RefreshButton, SearchBar, type TableColumn, Text, Tooltip } from '@wadeck-app/dsl-ui';
 import { appFetcher } from '../lib/shellApi.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { MachineName } from './MachineName.js';
@@ -148,7 +148,7 @@ const EXIT_VARIANT: Record<ActivityRowData['exitTone'], BadgeVariant> = { ok: 's
 const MAX_BADGE_CHARS = 16;
 
 const COLUMNS:Array<TableColumn<ActivityRowData>> = [
-  { key: 'whenText', label: 'When', muted: true, nowrap: true, render: (r) => <span title={r.ts}>{r.whenText}</span> },
+  { key: 'whenText', label: 'When', muted: true, nowrap: true, render: (r) => <Tooltip content={r.ts}><span>{r.whenText}</span></Tooltip> },
   {
     key: 'fromText',
     label: 'From → To',
@@ -192,7 +192,7 @@ const COLUMNS:Array<TableColumn<ActivityRowData>> = [
     nowrap: true,
     render: (r) => (
       <>
-        <span title={r.ranTitle}>{r.ranText}</span>
+        <Tooltip content={r.ranTitle}><span>{r.ranText}</span></Tooltip>
         {/* The wait for approval: a muted second line, nothing when the request was not held. */}
         {r.waitedText !== '-' && r.waitedText !== '' ? (
           <div>

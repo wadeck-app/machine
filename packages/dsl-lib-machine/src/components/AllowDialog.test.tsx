@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { AllowRequestsTable, type PendingRequestRow } from './AllowRequestsTable.js';
+import { hoverTip } from '../testTooltip.js';
 
 // The confirmation of ONE Allow is small (decision 124): the command in the title, one muted line, ONE select, ONE sentence of consequence, the passphrase only when the key
 // is locked, Cancel and the primary button. Everything else is in ONE folded Details. A coloured box exists only for an error.
@@ -94,7 +95,7 @@ describe('the Allow confirmation is small', () => {
     expect(within(block).getByText(LONG).className).toContain('font-mono');
     const heading = within(dialog).getByRole('heading');
     expect(heading.textContent ?? '').not.toContain(LONG);
-    expect(heading.querySelector('[title]')).toHaveAttribute('title', LONG);
+    expect(await hoverTip(heading.querySelector('.truncate') as Element)).toBe(LONG);
   });
 
   it('a short command has no separate block: it is in the title only', async () => {

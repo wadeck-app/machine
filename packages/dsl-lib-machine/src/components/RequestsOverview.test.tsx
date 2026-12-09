@@ -7,6 +7,7 @@ import { HeaderActionsHost } from '../testHeaderActions.js';
 import { closeMachineFilter, machineFilterButton, openMachineFilter, toggleMachines } from '../testMachineFilter.js';
 import { AdminKeyChip } from './AdminKeyChip.js';
 import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
+import { describedTip } from '../testTooltip.js';
 
 // The Requests page for ALL trusted machines: this machine's own requests come from the page, the others are loaded by the admin machine with a request
 // signed in the browser. The app-core shell is a stub on globalThis; the module backend is a recording fake.
@@ -620,7 +621,7 @@ describe('history of this machine (#98)', () => {
 
   it('puts the tooltip of the row on the What cell', () => {
     render(<RequestsOverview {...props({ history: [{ at: 1000, whenText: 'now', peerText: 'laptop', kind: 'session', text: 'The daemon was stopped', textTitle: 'daemon-stopping (command)', unverified: false }] })} />);
-    expect(screen.getByText('The daemon was stopped')).toHaveAttribute('title', 'daemon-stopping (command)');
+    expect(describedTip(screen.getByText('The daemon was stopped'))).toBe('daemon-stopping (command)');
   });
 
   it('keeps the empty message when this machine has no entry', () => {

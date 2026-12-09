@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TimelineStep } from '@wadeck-app/dsl-ui';
 import { CandidaciesTable, type CandidacyTableRow } from './CandidaciesTable.js';
+import { hoverTip } from '../testTooltip.js';
 
 // The Candidacies page as a user drives it: the table with Approve and Reject on each pending row, the INLINE panel of the approval (never a dialog over the timeline), the timeline
 // that advances only on what the page proves. The app-core shell is a stub on globalThis (the contract of @wadeck-app/app-core-sdk/shell); the module backend is a recording fake.
@@ -326,7 +327,7 @@ describe('long texts never hide the actions (UX review 4, a)', () => {
     const text = within(row).getByText(LONG_NAME);
     expect(text.className).toMatch(/ truncate |^truncate | truncate$/);
     expect(text.className).toMatch(/max-w-/);
-    expect(text).toHaveAttribute('title', LONG_NAME);
+    expect(await hoverTip(text)).toBe(LONG_NAME);
     expect(within(row).getByRole('button', { name: `Approve ${LONG_NAME}` })).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: `Reject ${LONG_NAME}` }).closest('td')?.className).toMatch(/whitespace-nowrap/);
     await userEvent.click(screen.getByRole('button', { name: 'Expand row' }));

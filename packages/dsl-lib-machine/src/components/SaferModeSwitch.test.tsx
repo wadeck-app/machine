@@ -3,13 +3,14 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { SaferModeSwitch } from './SaferModeSwitch.js';
+import { describedTip } from '../testTooltip.js';
 
 describe('SaferModeSwitch', () => {
   it('is a switch named "Safer mode: confirm risky lifetimes" with a one-line tooltip, off by default', () => {
     render(<SaferModeSwitch value={false} onChange={() => undefined} />);
     const sw = screen.getByRole('switch', { name: 'Safer mode: confirm risky lifetimes' });
     expect(sw).toHaveAttribute('aria-checked', 'false');
-    expect(sw.closest('[title]')).toHaveAttribute('title', expect.stringMatching(/second click/));
+    expect(describedTip(sw)).toMatch(/second click/);
   });
 
   it('a click reports the opposite value', async () => {

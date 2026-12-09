@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ButtonAction, HeaderActions, HorizontalStack, Notice } from '@wadeck-app/dsl-ui';
+import { ButtonAction, HeaderActions, HorizontalStack, Notice, Tooltip } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder, formatCountdown, type KeepChoice } from '../lib/adminKeyHolder.js';
 import { KeyChipMenu } from './KeyChipMenu.js';
 import { KeyChipTrigger } from './KeyChipTriggers.js';
@@ -129,8 +129,18 @@ function KeyChip({ expiresAt, keep, drawn }: { expiresAt: number; keep: KeepChoi
   return (
     <HeaderActions>
       {/* Pushed to the end of the row of the shell, never squeezed by a long page subtitle. */}
-      <div data-testid="unlocked-key-chip" title={chipTip(expiresAt, now)} className="ml-auto shrink-0">
-        <KeyChipMenu keep={keep} expiresAt={expiresAt} trigger={<KeyChipTrigger expiresAt={expiresAt} now={now} onRead={read} />} />
+      <div data-testid="unlocked-key-chip" className="ml-auto shrink-0">
+        {/* The tooltip wraps the TRIGGER only: the menu is portaled but still a React child, so a focus inside it (the first item) would reopen the card over the menu.
+            The exact time left is read at each draw, and `read` draws again when the pointer or the focus enters the trigger, before the card opens. */}
+        <KeyChipMenu
+          keep={keep}
+          expiresAt={expiresAt}
+          trigger={
+            <Tooltip content={chipTip(expiresAt, now)} maxWidth="md" side="bottom" align="end">
+              <KeyChipTrigger expiresAt={expiresAt} now={now} onRead={read} />
+            </Tooltip>
+          }
+        />
       </div>
     </HeaderActions>
   );
