@@ -1,0 +1,598 @@
+import {
+  DEFAULT_KEEP,
+  KEEP_PRESETS,
+  MAX_CUSTOM_DURATIONS,
+  MAX_CUSTOM_MINUTES,
+  MIN_CUSTOM_MINUTES,
+  adminKeyHint,
+  createKeyHolder,
+  decide,
+  decideKeepChange,
+  keepChoices,
+  keepMs,
+  parseCustomMinutes,
+  parseKeep,
+  parsePageMessage,
+  prepareSign,
+  refusalReply,
+  signBody,
+  summarize,
+  verifyBody,
+  type HolderClock,
+  type KeepChoice,
+  type KeepOption,
+  type KeepSetting,
+  type PageMessage,
+  type SignDecision,
+  type SignReply,
+  type SignerDomain,
+  type SignPageMessage,
+  type StatusReply,
+  type Summary,
+  type UnlockedAdminKey,
+} from '@wadeck-app/machine-webcrypto';
+import { checkSender, isOriginPaired, type SenderLike } from './originGate.js';
+import { EMPTY_STATE, StoredStateError, parseStoredState, type StoredState } from './storedState.js';
+
+// The brain of the signer extension: every decision, with no chrome API in sight (the glue passes the clock, the storage, the unlock and the "open the
+// window" call). It lives in the offscreen document, next to the unlocked key (the service worker only routes), so a restart of the worker loses nothing.
+//
+// Rules it enforces (user rules of 2026-12-09, spec browser-signer-extension.md sections 16 and 17):
+//  - the passphrase comes ONLY from the popup (`unlock`, `approve`, `approvePair`, `setSignOnly`): no message of a page has a field for it, nothing here stores,
+//    logs or returns it;
+//  - EVERY signature waits for `approve` from the popup, on a summary built from the canonical body (prepareSign), and the click carries the digest of that body;
+//  - `status` never contains the expiry (review M4).
+
+/** The delay between the first display of a request and the moment Sign is accepted (review H3: a render that just changed cannot be clicked through). */
+export const ENABLE_DELAY_MS = 600;
+/** How long a request waits for a human, a little under the 120 s the page waits. */
+export const PENDING_TIMEOUT_MS = 110_000;
+/** At most this many windows opened for one origin per RATE_WINDOW_MS (review H2). */
+export const MAX_OPENS = 5;
+export const RATE_WINDOW_MS = 60_000;
+/** What "Extend" of the popup adds, as the key chip of the page. */
+export const EXTEND_MS = 5 * 60_000;
+const MAX_KEY_FILE_BYTES = 64 * 1024;
+
+export interface SignerStorage {
+  /** The raw stored value, `undefined` the first time. */
+  load(): Promise<unknown>;
+  save(state: StoredState): Promise<void>;
+}
+
+export interface SignerCoreDeps {
+  clock: HolderClock;
+  storage: SignerStorage;
+  /** `unlockAdminKey(file, passphrase, { extractable: false })` in production. Throws on a wrong passphrase or a damaged file. */
+  unlockKey: (keyFile: string, passphrase: string) => Promise<UnlockedAdminKey>;
+  /** Make the popup visible (open it, or raise a badge when the browser refuses): the core never opens anything itself. */
+  requestAttention: (reason: 'sign' | 'pair' | 'keep-change') => void;
+  extVersion: string;
+  newId: () => string;
+}
+
+export type CallResult = { ok: true; message?: string } | { ok: false; code: string; message: string };
+type Refusal = { ok: false; code: string; message: string };
+
+export interface SignPendingView {
+  kind: 'sign';
+  id: string;
+  origin: string;
+  /** The click must carry it (review H3). */
+  digest: string;
+  domain: SignerDomain;
+  summary: Summary;
+  decision: SignDecision;
+  pageLabel: string | null;
+  needsPassphrase: boolean;
+  /** Epoch ms from which Sign is accepted. */
+  enabledAt: number;
+}
+export interface PairPendingView {
+  kind: 'pair';
+  id: string;
+  origin: string;
+  adminKeyId: string;
+  adminPublicKey: string;
+  /** False when the extension already holds the key file (a second origin of the same key). */
+  needsKeyFile: boolean;
+  digest: string;
+  enabledAt: number;
+}
+export interface KeepChangePendingView {
+  kind: 'keep-change';
+  id: string;
+  origin: string;
+  from: KeepSetting;
+  to: KeepChoice;
+  digest: string;
+  enabledAt: number;
+}
+export type PendingView = SignPendingView | PairPendingView | KeepChangePendingView;
+
+export interface PopupView {
+  v: 1;
+  now: number;
+  paired: boolean;
+  keyId: string | null;
+  origins: string[];
+  /** The hint of the key file (decision 57), shown before the passphrase. From the stored copy only, never from a page. */
+  hint: string | null;
+  signOnlyWithExtension: boolean;
+  unlocked: boolean;
+  /** For the popup only: a page never receives it. */
+  expiresAt: number | null;
+  keep: KeepSetting;
+  options: KeepOption[];
+  customMinutes: number[];
+  limits: { minMinutes: number; maxMinutes: number; maxCount: number };
+  pending: PendingView | null;
+}
+
+interface Pending {
+  id: string;
+  origin: string;
+  resolve: (reply: unknown) => void;
+  timer: unknown;
+  shownAt: number | null;
+  approving: boolean;
+  data:
+    | { kind: 'sign'; message: SignPageMessage; digest: string; summary: Summary; decision: SignDecision; pageLabel: string | null }
+    | { kind: 'pair'; adminKeyId: string; adminPublicKey: string }
+    | { kind: 'keep-change'; to: KeepChoice };
+}
+
+const fail = (code: string, message: string): Refusal => ({ ok: false, code, message });
+
+/** What a page may know of the chosen window: the longest preset that is not longer (a page only knows the presets). */
+function pageKeep(keep: KeepSetting, custom: readonly number[]): KeepChoice {
+  const ms = keepMs(keep, custom);
+  if (ms === null) return 'ask';
+  let best: KeepChoice = '1';
+  for (const p of KEEP_PRESETS) {
+    if (p.ms !== null && p.ms <= ms) best = p.value;
+  }
+  return best;
+}
+
+export function createSignerCore(deps: SignerCoreDeps) {
+  const { clock } = deps;
+  let state: StoredState | null = null;
+  let loading: Promise<StoredState> | null = null;
+  let pending: Pending | null = null;
+  const opens = new Map<string, number[]>();
+
+  const holder = createKeyHolder<UnlockedAdminKey>({ clock, customMinutes: () => state?.customMinutes ?? [] });
+
+  async function ensureLoaded(): Promise<StoredState> {
+    if (state !== null) return state;
+    loading ??= deps.storage.load().then(raw => {
+      const parsed = parseStoredState(raw);
+      state = parsed;
+      holder.setKeep(parsed.keep);
+      return parsed;
+    });
+    try {
+      return await loading;
+    } catch (e) {
+      loading = null;
+      throw e;
+    }
+  }
+
+  async function persist(next: StoredState): Promise<void> {
+    await deps.storage.save(next);
+    state = next;
+  }
+
+  const internal = (e: unknown): Refusal => fail('internal', (e as Error).message);
+
+  function tooManyOpens(origin: string): boolean {
+    const now = clock.now();
+    const recent = (opens.get(origin) ?? []).filter(t => now - t < RATE_WINDOW_MS);
+    if (recent.length >= MAX_OPENS) {
+      opens.set(origin, recent);
+      return true;
+    }
+    recent.push(now);
+    opens.set(origin, recent);
+    return false;
+  }
+
+  /** Makes `data` the one request on screen and returns the promise the page waits on. */
+  function open(origin: string, data: Pending['data'], reason: 'sign' | 'pair' | 'keep-change'): Promise<unknown> {
+    return new Promise(resolve => {
+      const id = deps.newId();
+      const entry: Pending = {
+        id,
+        origin,
+        data,
+        shownAt: null,
+        approving: false,
+        resolve: reply => {
+          clock.clearTimeout(entry.timer);
+          if (pending === entry) pending = null;
+          resolve(reply);
+        },
+        timer: clock.setTimeout(() => {
+          entry.resolve(fail('declined', 'no one answered in the extension window within 2 minutes: nothing was signed. Ask again, then click Sign or Refuse in the extension window'));
+        }, PENDING_TIMEOUT_MS),
+      };
+      pending = entry;
+      deps.requestAttention(reason);
+    });
+  }
+
+  /** A refusal for a request that cannot be opened now (busy, too many windows), or null when it can. */
+  function cannotOpen(origin: string): Refusal | null {
+    if (pending !== null) return fail('busy', 'the extension is busy with another request: answer or close its window, then ask again');
+    if (tooManyOpens(origin)) return fail('busy', `too many requests from ${origin} in the last minute: wait a minute, then ask again (the extension limits how often a page can open its window)`);
+    return null;
+  }
+
+  function statusReply(st: StoredState, origin: string): StatusReply {
+    const mine = st.paired && isOriginPaired(origin, st.origins);
+    return {
+      v: 1,
+      paired: mine,
+      signOnlyWithExtension: mine && st.signOnlyWithExtension,
+      unlocked: mine && holder.current() !== null,
+      keep: pageKeep(st.keep, st.customMinutes),
+      keyId: mine ? st.keyId : null,
+      extVersion: deps.extVersion,
+    };
+  }
+
+  async function handleExternal(sender: SenderLike, raw: unknown): Promise<unknown> {
+    const gate = checkSender(sender);
+    if (!gate.ok) return { ok: false, code: gate.code, message: gate.message };
+    const origin = gate.origin;
+    const parsed = parsePageMessage(raw);
+    if (!parsed.ok) return refusalReply(parsed);
+    let st: StoredState;
+    try {
+      st = await ensureLoaded();
+    } catch (e) {
+      return internal(e);
+    }
+    try {
+      return await route(st, origin, parsed.message);
+    } catch (e) {
+      return internal(e);
+    }
+  }
+
+  async function route(st: StoredState, origin: string, message: PageMessage): Promise<unknown> {
+    if (message.type === 'status') return statusReply(st, origin);
+    if (message.type === 'pair') {
+      if (st.paired && st.keyId !== message.adminKeyId) {
+        return fail('wrong-key', `this extension is already paired with another admin key (${st.keyId ?? ''}) than the one the page proposes (${message.adminKeyId}): the signer serves one admin key`);
+      }
+      const busy = cannotOpen(origin);
+      if (busy !== null) return busy;
+      return open(origin, { kind: 'pair', adminKeyId: message.adminKeyId, adminPublicKey: message.adminPublicKey }, 'pair');
+    }
+    if (!st.paired || !isOriginPaired(origin, st.origins)) {
+      return fail('not-paired', `this extension is not paired with ${origin}: use "Pair the extension" on the page, then confirm in the extension window`);
+    }
+    switch (message.type) {
+      case 'lock':
+        holder.lock();
+        return { v: 1, ok: true };
+      case 'setKeepUnlocked': {
+        const change = decideKeepChange(pageKeep(st.keep, st.customMinutes), message.keep);
+        if (change.decision === 'free') {
+          holder.setKeep(message.keep);
+          await persist({ ...st, keep: message.keep });
+          return { v: 1, ok: true };
+        }
+        const busy = cannotOpen(origin);
+        if (busy !== null) return busy;
+        return open(origin, { kind: 'keep-change', to: message.keep }, 'keep-change');
+      }
+      case 'sign': {
+        if (message.adminKeyId !== st.keyId) {
+          return fail('wrong-key', `the page asks to sign with admin key ${message.adminKeyId}, this extension is paired with ${st.keyId ?? 'no key'}: the signer holds one admin key; use the page of the machine that owns it`);
+        }
+        const busy = cannotOpen(origin);
+        if (busy !== null) return busy;
+        const prepared = await prepareSign(message, { now: Math.floor(clock.now() / 1000) });
+        if (!prepared.ok) return refusalReply(prepared);
+        const { digest, summary, decision, pageLabel } = prepared.prepared;
+        return open(origin, { kind: 'sign', message, digest, summary, decision, pageLabel }, 'sign');
+      }
+    }
+  }
+
+  // ---- what the popup reads
+
+  async function view(): Promise<PopupView> {
+    const st = await ensureLoaded();
+    const snap = holder.snapshot();
+    let hint: string | null = null;
+    if (st.keyFile !== null) {
+      try {
+        hint = adminKeyHint(st.keyFile) ?? null;
+      } catch {
+        hint = null;
+      }
+    }
+    let pendingView: PendingView | null = null;
+    if (pending !== null) {
+      pending.shownAt ??= clock.now();
+      const enabledAt = pending.shownAt + ENABLE_DELAY_MS;
+      const d = pending.data;
+      if (d.kind === 'sign') {
+        const needsPassphrase = d.decision.passphrase === 'every-time' || holder.current() === null;
+        pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.digest, domain: d.summary.domain, summary: d.summary, decision: d.decision, pageLabel: d.pageLabel, needsPassphrase, enabledAt };
+      } else if (d.kind === 'pair') {
+        pendingView = { kind: 'pair', id: pending.id, origin: pending.origin, adminKeyId: d.adminKeyId, adminPublicKey: d.adminPublicKey, needsKeyFile: st.keyFile === null, digest: `pair:${d.adminKeyId}`, enabledAt };
+      } else {
+        pendingView = { kind: 'keep-change', id: pending.id, origin: pending.origin, from: st.keep, to: d.to, digest: `keep:${st.keep}>${d.to}`, enabledAt };
+      }
+    }
+    return {
+      v: 1,
+      now: clock.now(),
+      paired: st.paired,
+      keyId: st.keyId,
+      origins: [...st.origins],
+      hint,
+      signOnlyWithExtension: st.signOnlyWithExtension,
+      unlocked: snap.unlocked,
+      expiresAt: snap.expiresAt,
+      keep: st.keep,
+      options: keepChoices(st.customMinutes),
+      customMinutes: [...st.customMinutes],
+      limits: { minMinutes: MIN_CUSTOM_MINUTES, maxMinutes: MAX_CUSTOM_MINUTES, maxCount: MAX_CUSTOM_DURATIONS },
+      pending: pendingView,
+    };
+  }
+
+  // ---- what the popup does
+
+  /** Unlocks the stored key file with a passphrase typed in the popup. The returned key is checked against the pinned one. */
+  async function openKey(st: StoredState, keyFile: string, passphrase: string, expectedKeyId: string | null, expectedPublicKey: string | null): Promise<{ ok: true; key: UnlockedAdminKey } | Refusal> {
+    let key: UnlockedAdminKey;
+    try {
+      key = await deps.unlockKey(keyFile, passphrase);
+    } catch (e) {
+      return fail('wrong-passphrase', `${(e as Error).message}. Nothing was signed. Type the passphrase again${st.keyFile !== null ? ' (the hint of the key file is shown above the field)' : ''}`);
+    }
+    if ((expectedKeyId !== null && key.keyId !== expectedKeyId) || (expectedPublicKey !== null && key.publicKey !== expectedPublicKey)) {
+      key.lock();
+      return fail('wrong-key', `this key file is for admin key ${key.keyId}, not the pinned ${expectedKeyId ?? ''}: import the key file of this machine's admin key`);
+    }
+    return { ok: true, key };
+  }
+
+  async function unlock(passphrase: string): Promise<CallResult> {
+    try {
+      const st = await ensureLoaded();
+      if (!st.paired || st.keyFile === null) return fail('not-paired', 'nothing to unlock: pair the extension first (the page offers "Pair the extension")');
+      const since = holder.epoch();
+      const opened = await openKey(st, st.keyFile, passphrase, st.keyId, st.publicKey);
+      if (!opened.ok) return opened;
+      if (!holder.hold(opened.key, { since })) {
+        return fail('nothing-kept', 'the key was not kept: "Ask every time" keeps nothing. Choose a duration under "Keep unlocked for", then unlock again');
+      }
+      return { ok: true };
+    } catch (e) {
+      return internal(e);
+    }
+  }
+
+  async function lockNow(): Promise<CallResult> {
+    holder.lock();
+    return { ok: true };
+  }
+
+  async function extend(): Promise<CallResult> {
+    holder.extend(EXTEND_MS);
+    return { ok: true };
+  }
+
+  async function setKeep(choice: unknown): Promise<CallResult> {
+    try {
+      const st = await ensureLoaded();
+      const parsed = parseKeep(choice, st.customMinutes);
+      if (!parsed.ok) return fail('bad-duration', parsed.message);
+      holder.setKeep(parsed.keep);
+      await persist({ ...st, keep: parsed.keep });
+      return { ok: true };
+    } catch (e) {
+      return internal(e);
+    }
+  }
+
+  async function addCustomMinutes(text: string): Promise<CallResult> {
+    try {
+      const st = await ensureLoaded();
+      const parsed = parseCustomMinutes(text);
+      if (!parsed.ok) return fail('bad-duration', parsed.message);
+      if (st.customMinutes.includes(parsed.minutes)) return fail('bad-duration', `${parsed.minutes} minutes is already in your list`);
+      if (st.customMinutes.length >= MAX_CUSTOM_DURATIONS) return fail('bad-duration', `you can keep at most ${MAX_CUSTOM_DURATIONS} durations of your own: remove one first`);
+      await persist({ ...st, customMinutes: [...st.customMinutes, parsed.minutes].sort((a, b) => a - b) });
+      return { ok: true };
+    } catch (e) {
+      return internal(e);
+    }
+  }
+
+  async function removeCustomMinutes(minutes: number): Promise<CallResult> {
+    try {
+      const st = await ensureLoaded();
+      if (!st.customMinutes.includes(minutes)) return fail('bad-duration', `${String(minutes)} minutes is not one of your durations`);
+      const customMinutes = st.customMinutes.filter(m => m !== minutes);
+      if (st.keep === String(minutes)) {
+        // The duration in use goes away: the default replaces it, said out loud (the held key, if any, now follows the default).
+        holder.setKeep(DEFAULT_KEEP);
+        await persist({ ...st, customMinutes, keep: DEFAULT_KEEP });
+        return { ok: true, message: `${minutes} minutes was the duration in use: "Keep unlocked for" is back to ${keepChoices([]).find(o => o.value === DEFAULT_KEEP)?.label ?? DEFAULT_KEEP}` };
+      }
+      await persist({ ...st, customMinutes });
+      return { ok: true };
+    } catch (e) {
+      return internal(e);
+    }
+  }
+
+  /** On: no passphrase (the safer direction). Off: the passphrase, checked by opening the key file (open question 18). */
+  async function setSignOnly(value: boolean, passphrase?: string): Promise<CallResult> {
+    try {
+      const st = await ensureLoaded();
+      if (!st.paired || st.keyFile === null) return fail('not-paired', 'the extension is not paired: nothing to switch');
+      if (!value) {
+        if (passphrase === undefined || passphrase === '') return fail('passphrase-needed', 'type the passphrase to switch "sign only with this extension" off: pages will show their own passphrase field again');
+        const opened = await openKey(st, st.keyFile, passphrase, st.keyId, st.publicKey);
+        if (!opened.ok) return opened;
+        // Only proof of the passphrase: this key is not kept.
+        opened.key.lock();
+      }
+      await persist({ ...st, signOnlyWithExtension: value });
+      return { ok: true };
+    } catch (e) {
+      return internal(e);
+    }
+  }
+
+  function current(id: string): Pending | Refusal {
+    if (pending === null || pending.id !== id) return fail('no-such-request', 'this request is no longer on screen (answered, refused or timed out): ask again from the page');
+    return pending;
+  }
+
+  const isRefusal = (x: Pending | Refusal): x is Refusal => 'ok' in x;
+
+  function tooSoon(p: Pending): Refusal | null {
+    if (p.shownAt === null || clock.now() < p.shownAt + ENABLE_DELAY_MS) return fail('too-soon', 'the request was just displayed: read it, then click again');
+    return null;
+  }
+
+  async function refuse(id: string): Promise<CallResult> {
+    const p = current(id);
+    if (isRefusal(p)) return p;
+    p.resolve(fail('declined', 'refused in the extension window: nothing was signed'));
+    return { ok: true };
+  }
+
+  async function showFull(id: string): Promise<CallResult> {
+    const p = current(id);
+    if (isRefusal(p)) return p;
+    if (p.data.kind !== 'sign') return fail('bad-request', 'only a signature request has a list to show');
+    const summary = summarize(p.data.message.domain, p.data.message.body, { now: Math.floor(clock.now() / 1000), maxItemsPerSection: Number.POSITIVE_INFINITY });
+    p.data = { ...p.data, summary, decision: decide(summary) };
+    return { ok: true };
+  }
+
+  async function approve(args: { id: string; digest: string; passphrase?: string }): Promise<CallResult> {
+    const p = current(args.id);
+    if (isRefusal(p)) return p;
+    if (p.approving) return fail('busy', 'this request is being signed: wait for the result');
+    const d = p.data;
+    if (d.kind === 'pair') return fail('bad-request', 'a pairing is completed with the key file, the passphrase and the key id: use the pairing form');
+    const expected = d.kind === 'sign' ? d.digest : `keep:${(state ?? EMPTY_STATE).keep}>${d.to}`;
+    if (args.digest !== expected) return fail('digest-mismatch', 'the click does not match the request on screen (it changed): read it again and click again');
+    const soon = tooSoon(p);
+    if (soon !== null) return soon;
+    p.approving = true;
+    try {
+      const st = await ensureLoaded();
+      if (d.kind === 'keep-change') {
+        holder.setKeep(d.to);
+        await persist({ ...st, keep: d.to });
+        p.resolve({ v: 1, ok: true });
+        return { ok: true };
+      }
+      if (d.decision.requireFullView) return fail('show-full-list', 'part of what is granted is not shown: choose "Show the full list" before signing');
+      const needsPassphrase = d.decision.passphrase === 'every-time' || holder.current() === null;
+      let key: UnlockedAdminKey | null = null;
+      let fresh = false;
+      if (needsPassphrase) {
+        if (args.passphrase === undefined || args.passphrase === '') {
+          return fail('passphrase-needed', d.decision.passphrase === 'every-time' ? 'this signature widens rights: type the passphrase for it' : 'the key is locked: type the passphrase');
+        }
+        if (st.keyFile === null) return fail('not-paired', 'the extension is not paired');
+        const since = holder.epoch();
+        const opened = await openKey(st, st.keyFile, args.passphrase, st.keyId, st.publicKey);
+        if (!opened.ok) return opened;
+        if (holder.epoch() !== since) {
+          opened.key.lock();
+          return fail('locked-meanwhile', 'the key was locked while the passphrase was being checked: nothing was signed, click again');
+        }
+        key = opened.key;
+        fresh = true;
+      } else {
+        key = holder.current();
+        if (key === null) return fail('passphrase-needed', 'the key locked itself just now: type the passphrase');
+      }
+      let signed: Awaited<ReturnType<typeof signBody<Record<string, never>>>>;
+      try {
+        signed = await signBody(d.message.domain, d.message.body as Record<string, never>, key.privateKey);
+        if (st.publicKey === null || !(await verifyBody(d.message.domain, signed, st.publicKey))) throw new Error('the signature did not verify with the pinned admin key');
+      } catch (e) {
+        if (fresh) key.lock();
+        return fail('internal', `signing failed: ${(e as Error).message}. Nothing was signed`);
+      }
+      // The signature is made: now the key follows the timing (a fresh key is held for the chosen window, or dropped for "Ask every time").
+      if (fresh) holder.hold(key);
+      else holder.touch();
+      const reply: SignReply = { ok: true, signed: { body: signed.body as Record<string, never>, signature: signed.signature } };
+      p.resolve(reply);
+      return { ok: true };
+    } catch (e) {
+      return internal(e);
+    } finally {
+      p.approving = false;
+    }
+  }
+
+  async function approvePair(args: { id: string; keyFile?: string; passphrase: string; typedKeyId: string; enableSignOnly: boolean }): Promise<CallResult> {
+    const p = current(args.id);
+    if (isRefusal(p)) return p;
+    if (p.data.kind !== 'pair') return fail('bad-request', 'this request is not a pairing');
+    if (p.approving) return fail('busy', 'this pairing is being checked: wait for the result');
+    const soon = tooSoon(p);
+    if (soon !== null) return soon;
+    const proposal = p.data;
+    p.approving = true;
+    try {
+      const st = await ensureLoaded();
+      if (args.typedKeyId.trim().toLowerCase() !== proposal.adminKeyId) {
+        return fail('key-id-mismatch', `the key id you typed is not the one the page proposes (${proposal.adminKeyId}): compare it with \`machine status\` on this machine, type it again, and refuse the pairing if they differ`);
+      }
+      const keyFile = args.keyFile ?? st.keyFile;
+      if (keyFile === null) return fail('key-file-needed', 'import the admin key file (the encrypted file of this machine) to pair');
+      if (keyFile.length > MAX_KEY_FILE_BYTES) return fail('key-file-too-large', 'this file is too large to be an admin key file: choose the admin key file written by `machine admin init`');
+      const since = holder.epoch();
+      const opened = await openKey(st, keyFile, args.passphrase, proposal.adminKeyId, proposal.adminPublicKey);
+      if (!opened.ok) return opened;
+      const next: StoredState = {
+        ...st,
+        paired: true,
+        keyId: proposal.adminKeyId,
+        publicKey: proposal.adminPublicKey,
+        origins: st.origins.includes(p.origin) ? st.origins : [...st.origins, p.origin],
+        keyFile,
+        signOnlyWithExtension: st.signOnlyWithExtension || args.enableSignOnly,
+      };
+      try {
+        await persist(next);
+      } catch (e) {
+        opened.key.lock();
+        throw e;
+      }
+      holder.hold(opened.key, { since });
+      p.resolve({ v: 1, ok: true });
+      return { ok: true };
+    } catch (e) {
+      return internal(e);
+    } finally {
+      p.approving = false;
+    }
+  }
+
+  return { handleExternal, view, unlock, lockNow, extend, setKeep, addCustomMinutes, removeCustomMinutes, setSignOnly, approve, approvePair, refuse, showFull };
+}
+
+export type SignerCore = ReturnType<typeof createSignerCore>;
+export { StoredStateError };

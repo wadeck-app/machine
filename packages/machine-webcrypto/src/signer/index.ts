@@ -24,4 +24,22 @@ export {
 } from './messages.js';
 export { summarize, type LineKind, type Summary, type SummaryLine, type SummaryOptions, type SummaryPlaceholder, type SummarySegment } from './summary.js';
 export { DOMAIN_RULES, decide, decideKeepChange, type DomainRule, type KeepChangeDecision, type SignDecision } from './decide.js';
+export {
+  DEFAULT_KEEP,
+  KEEP_PRESETS,
+  MAX_CUSTOM_DURATIONS,
+  MAX_CUSTOM_MINUTES,
+  MIN_CUSTOM_MINUTES,
+  formatCountdown,
+  keepChoices,
+  keepMs,
+  longestKeepMs,
+  parseCustomMinutes,
+  parseKeep,
+  type CustomMinutesResult,
+  type KeepOption,
+  type KeepSetting,
+} from './keepTiming.js';
+export { createKeyHolder, type HeldKey, type HolderClock, type HolderSnapshot, type KeyHolder, type KeyHolderDeps } from './keyHolder.js';
+export { WARN_BELOW_MS, KEY_TIME_CHARS, formatKeyTime, isWarning, msUntilNextChange, spokenCountdown } from './keyChipTime.js';
 export { prepareSign, type PreparedSign } from './prepare.js';

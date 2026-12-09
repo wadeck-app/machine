@@ -3,6 +3,7 @@ import { canonicalize, type Json } from '../canonical.js';
 import { MAX_DOCUMENT_BYTES } from '../documents.js';
 import { BodyProblem, assertBodyForDomain } from './bodies.js';
 import { SIGNER_DOMAINS, isSignerDomain, type SignerDomain } from './domains.js';
+import { KEEP_PRESETS, type KeepChoice } from './keepTiming.js';
 
 // The strict, versioned messages a page sends to the signer extension (spec browser-signer-extension.md section 5, with the corrections of section 16).
 // Pure: the router of the extension calls `parsePageMessage` on whatever arrives and answers `refusalReply` when it says no. Nothing here trusts the
@@ -14,9 +15,9 @@ export const MAX_BODY_BYTES = MAX_DOCUMENT_BYTES;
 export const MAX_LABEL_LENGTH = 80;
 const MAX_DEPTH = 16;
 
-/** The choices of "Keep unlocked for" (same values as the key chip): minutes as text, or `ask` (keep nothing). */
-export const KEEP_CHOICES = ['1', '5', '15', '30', '60', 'ask'] as const;
-export type KeepChoice = (typeof KEEP_CHOICES)[number];
+/** The choices of "Keep unlocked for" a page may name (same values as the key chip): derived from the presets of keepTiming.ts, the one source. */
+export const KEEP_CHOICES: readonly KeepChoice[] = KEEP_PRESETS.map(p => p.value);
+export type { KeepChoice };
 
 export const MESSAGE_TYPES = ['status', 'pair', 'sign', 'lock', 'setKeepUnlocked'] as const;
 export type MessageType = (typeof MESSAGE_TYPES)[number];

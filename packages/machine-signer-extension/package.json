@@ -1,0 +1,23 @@
+{
+  "name": "@wadeck-app/machine-signer-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome MV3 extension that holds the admin signing key: the passphrase is typed only in its popup, every signature needs a click in the popup on a summary built from the canonical body. Pure logic in src (tested in node and jsdom), thin chrome glue in src/glue.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --bail=1",
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "@wadeck-app/machine-webcrypto": "*"
+  },
+  "devDependencies": {
+    "@wadeck-app/machine-core": "*",
+    "esbuild": "^0.27.7",
+    "jsdom": "*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

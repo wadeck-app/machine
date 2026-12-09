@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { CORE_TARGET } from './internalCalls.js';
+import { handleExternalAtWorker, handleInternalAtOffscreen } from './routers.js';
+import type { SignerCore } from './signerCore.js';
+
+const ID = 'abcdefghijklmnopabcdefghijklmnop';
+
+describe('the service worker: a stateless router for pages', () => {
+  it('makes sure the offscreen document exists, then forwards the sender the BROWSER described and the message untouched', async () => {
+    const order: string[] = [];
+    const forwarded: unknown[] = [];
+    const reply = await handleExternalAtWorker(
+      { origin: 'http://localhost:5173', frameId: 0, id: 'ignored-by-gate', url: 'http://localhost:5173/x', tab: { evil: 1 } } as never,
+      { v: 1, type: 'status', origin: 'http://evil' },
+      {
+        ensureOffscreen: async () => void order.push('ensure'),
+        forward: async call => {
+          order.push('forward');
+          forwarded.push(call);
+          return { ok: 'reply' };
+        },
+      },
+    );
+    expect(order).toEqual(['ensure', 'forward']);
+    expect(reply).toEqual({ ok: 'reply' });
+    expect(forwarded).toEqual([{ target: CORE_TARGET, op: 'external', sender: { id: 'ignored-by-gate', origin: 'http://localhost:5173', url: 'http://localhost:5173/x', frameId: 0 }, message: { v: 1, type: 'status', origin: 'http://evil' } }]);
+  });
+
+  it('says loudly that the signer is not reachable when the offscreen document cannot be made', async () => {
+    const reply = (await handleExternalAtWorker({ origin: 'http://localhost:5173', frameId: 0 }, { v: 1, type: 'status' }, {
+      ensureOffscreen: async () => {
+        throw new Error('Only a single offscreen document may be created');
+      },
+      forward: async () => ({}),
+    })) as { ok: boolean; code: string; message: string };
+    expect(reply).toMatchObject({ ok: false, code: 'internal' });
+    expect(reply.message).toMatch(/reload the extension/);
+    expect(reply.message).toMatch(/single offscreen/);
+  });
+
+  it('says the same when the document does not answer', async () => {
+    const reply = (await handleExternalAtWorker({ origin: 'http://localhost:5173', frameId: 0 }, { v: 1, type: 'status' }, {
+      ensureOffscreen: async () => {},
+      forward: async () => {
+        throw new Error('Could not establish connection');
+      },
+    })) as { ok: boolean; code: string };
+    expect(reply).toMatchObject({ ok: false, code: 'internal' });
+  });
+});
+
+describe('the offscreen document: who may call the core', () => {
+  const core = { lockNow: async () => ({ ok: true }) } as unknown as SignerCore;
+  const call = { target: CORE_TARGET, op: 'lockNow' };
+
+  it('answers pages of this extension', async () => {
+    const r = await handleInternalAtOffscreen(core, { id: ID, url: `chrome-extension://${ID}/popup.html` }, ID, call);
+    expect(r).toEqual({ handled: true, reply: { ok: true } });
+  });
+
+  it('ignores a message that is not for the core (another listener may answer it)', async () => {
+    expect(await handleInternalAtOffscreen(core, { id: ID, url: `chrome-extension://${ID}/popup.html` }, ID, { target: 'something-else' })).toEqual({ handled: false });
+  });
+
+  it('refuses a sender that is not a page of this extension, whatever it asks', async () => {
+    const r = await handleInternalAtOffscreen(core, { url: 'http://localhost:5173/' }, ID, call);
+    expect(r).toMatchObject({ handled: true, reply: { ok: false, code: 'origin-not-allowed' } });
+  });
+
+  it('refuses a malformed call of the extension itself, loudly', async () => {
+    const r = await handleInternalAtOffscreen(core, { id: ID, url: `chrome-extension://${ID}/popup.html` }, ID, { target: CORE_TARGET, op: 'nope' });
+    expect(r).toMatchObject({ handled: true, reply: { ok: false, code: 'bad-request' } });
+  });
+});
