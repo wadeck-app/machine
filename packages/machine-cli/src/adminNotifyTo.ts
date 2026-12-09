@@ -7,7 +7,6 @@ import {
   adminMachineIdentity,
   adminRelayAccess,
   formatDistribution,
-  noAdminRelayTokenMessage,
   putNoticeRecipients,
   requireAdminKeyFile,
   type DistributionReport,
@@ -130,10 +129,8 @@ export async function runNotifyTo(configDir: string, o: NotifyToOptions): Promis
   if (self === null) {
     throw new Error('this machine has no identity (run `machine init`): it cannot be a notice recipient or send the list');
   }
+  // No admin relay token: the list goes straight to the machines that can be dialled, the others are named as offline (relay-free.md section 10).
   const access = adminRelayAccess(configDir, o.client);
-  if (access === undefined) {
-    throw new Error(noAdminRelayTokenMessage(configDir));
-  }
   const network = loadNetwork(configDir, o.now());
   const aliases = networkAliasMap(configDir);
   const chosen = new Map<string, string>();
@@ -164,7 +161,7 @@ export async function runNotifyTo(configDir: string, o: NotifyToOptions): Promis
   await putNoticeRecipients(sender, report, signed, targets);
   const formatted = formatDistribution(report, 'the list of notice recipients', `machine admin notify-to ${o.references.join(' ')}`);
   const names = [...chosen.values()].map((n) => `"${n}"`).join(', ');
-  return { out: `${formatted.out}[ok] request notices now go to ${names || 'nobody'} (list serial ${signed.body.serial}); the other machines learn it when they read their inbox\n`, report, formatted, recipients: [...chosen.entries()].map(([uuid, name]) => ({ uuid, name })) };
+  return { out: `${formatted.out}[ok] request notices now go to ${names || 'nobody'} (list serial ${signed.body.serial})${access.relayFree ? '' : '; the other machines learn it when they read their inbox'}\n`, report, formatted, recipients: [...chosen.entries()].map(([uuid, name]) => ({ uuid, name })) };
 }
 
 export interface NoticeHoldersAnswer {

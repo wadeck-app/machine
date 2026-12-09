@@ -209,12 +209,12 @@ describe('machine admin rename: what is sent', () => {
     expect(registeredSerial(adminDir, uuidOf('laptop'))).toBe(serial);
   });
 
-  it('without an admin relay token the rename stands locally and the output says what to run', async () => {
+  it('without an admin relay token the rename stands, the machines that cannot be dialled are named offline with the retry, and the exit is 0 (relay-free.md section 10)', async () => {
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'), { force: true });
     const r = await rename(['laptop', 'mac-m2']);
-    expect(r.code).toBe(1);
-    expect(r.err + r.out).toMatch(/NOT distributed/);
-    expect(r.err + r.out).toContain('machine admin login');
+    expect(r.code, r.err).toBe(0);
+    expect(r.err + r.out).toMatch(/offline, not told yet/);
+    expect(r.err + r.out).not.toMatch(/NOT distributed/);
     expect(r.err + r.out).toContain('machine admin rename mac-m2 mac-m2');
     expect(adminNames()).toEqual(['mac-m2', 'server']);
   });

@@ -2,15 +2,13 @@ import type { BlockedEntryView, DenyEdit, DenyEntry, Shell } from '@wadeck-app/m
 import { blockedList, nextDenyBody, signPolicy } from '@wadeck-app/machine-core';
 import { unlockAdminKey, type Prompt } from './admin.js';
 import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
-import { missingAdminTokenMessage } from './adminApprove.js';
 import { blockLine, buildBlockEntry, overlapLines, sizeLines, typedBlockSummary } from './blockText.js';
-import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution } from './distribute.js';
+import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution, policyOfflineLine } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { writeFileAtomic } from './fsutil.js';
 import { clockText, relativeText } from './humanTime.js';
 import { installPolicy } from './network.js';
 import { PromptTimeoutError } from './prompt.js';
-import { readRelayConfig } from './relayStore.js';
 import type { RelayClient } from './relayClient.js';
 
 // `machine admin block` (deny-list.md, DL-14): the next policy of ONE machine with a block added or removed, shown as a difference with the overlap (DL-8) and the size (DL-13),
@@ -42,7 +40,7 @@ export interface BlockOptions {
 
 export type BlockResult =
   | { kind: 'unchanged'; reason: 'already-blocked' | 'not-blocked' | 'bad-index' | 'ambiguous' }
-  | { kind: 'signed'; uuid: string; name: string; version: number; blocked: BlockedEntryView[]; delivery: 'inbox' | 'direct' | 'installed' | 'file'; failed: boolean; out: string };
+  | { kind: 'signed'; uuid: string; name: string; version: number; blocked: BlockedEntryView[]; delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline'; failed: boolean; out: string };
 
 /** What `--remove` and a repeated block say when nothing changed: the cause and the fix. `where` is the machine as named in the sentence, `list` the command that shows the numbers. */
 export function unchangedBlockMessage(edit: Extract<DenyEdit, { changed: false }>, where: string, command: string | undefined, index: number | undefined, list: string, removeCommand: string): string {
@@ -81,11 +79,8 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
     return { kind: 'unchanged', reason: edit.reason };
   }
 
-  // Where it goes is known before anything is asked: a missing token is said first, with the exact command.
+  // No admin relay token: the policy goes straight to the target when it can be dialled, else it is signed, recorded and named as offline (relay-free.md section 10).
   const access = toSelf ? undefined : adminRelayAccess(configDir, o.client);
-  if (!toSelf && access === undefined && o.out === undefined) {
-    throw new Error(`${missingAdminTokenMessage(configDir, readRelayConfig(configDir)?.relayUrl)}; or pass --out <file> to write the signed policy and install it on "${target.name}" yourself with \`machine policy install <file>\`. Nothing was signed`);
-  }
 
   const { body } = edit;
   // Above the cap no document can be built: refused here, before the question and the passphrase.
@@ -128,12 +123,12 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   const signed = signPolicy(body, pair.privateKeyPkcs8);
   recordSignedPolicy(configDir, signed);
 
-  let delivery: 'inbox' | 'direct' | 'installed' | 'file' = 'file';
+  let delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline' = 'file';
   let failed = false;
   let out = '';
   if (o.out !== undefined) {
     writeFileAtomic(o.out, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
-    out += `[ok] signed policy written to ${o.out}${access === undefined && !toSelf ? `: install it on "${target.name}" with \`machine policy install ${o.out}\`, or send it later with \`machine admin distribute --policy ${o.out}\`` : ''}\n`;
+    out += `[ok] signed policy written to ${o.out}\n`;
   }
   if (toSelf) {
     installPolicy(configDir, signed, { now: o.now() });
@@ -148,7 +143,10 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
     out += formatted.out;
     const direct = (report.direct ?? []).some((d) => d.kind === 'policy');
     if (direct) delivery = 'direct';
+    const offlineLine = policyOfflineLine(report, body.version, target.name);
+    if (offlineLine !== undefined && !formatted.failed) delivery = 'offline';
     if (formatted.failed) out += formatted.err;
+    else if (offlineLine !== undefined) out += `${offlineLine.trimEnd()} The block is NOT in force there until then.\n`;
     else if (direct) out += `[ok] policy version ${body.version} is in force on "${target.name}" now.\n`;
     else out += `[ok] policy version ${body.version} is in the relay inbox of "${target.name}": its daemon installs it at its next inbox poll (within 60 s, or 5 s while it holds a request; the daemon must run there: \`machine startup enable\`). The block is NOT in force there until then.\n`;
   }

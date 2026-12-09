@@ -47,6 +47,11 @@ export function deliveryMachines(report: DistributionReport, recipients: Recipie
     if (failure !== undefined) {
       return { ...base, state: 'failed', code: 'not-stored', reason: 'documents not stored', ...(failure.message.trim() !== '' ? { cause: causeOf(failure.message) } : {}), next: `run \`${retry}\`` };
     }
+    // No relay (relay-free.md section 10): nothing holds the documents of a machine that could not be dialled, so it is NOT "waiting in the relay inbox": it does not have them yet.
+    const offline = (report.offline ?? []).find((o) => o.toUuid === to.uuid);
+    if (offline !== undefined) {
+      return { ...base, state: 'failed', code: 'unreachable', reason: 'offline, and no relay keeps the documents', ...(offline.cause.trim() !== '' ? { cause: causeOf(offline.cause) } : {}), next: `run \`${retry}\` when it is online` };
+    }
     const fallback = (report.fallbacks ?? []).find((f) => f.toUuid === to.uuid);
     if (fallback !== undefined) {
       return { ...base, state: 'inbox', ...inboxAfterDirect(fallback.code, to.name, retry), ...(CAUSE_CODES.has(fallback.code) && fallback.cause.trim() !== '' ? { cause: causeOf(fallback.cause) } : {}) };

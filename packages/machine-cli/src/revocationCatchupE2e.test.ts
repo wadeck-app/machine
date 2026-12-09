@@ -73,8 +73,8 @@ describe('revocation catch-up between peers', () => {
     const carol = await daemon(c);
     // Without a relay token the revocation reaches nobody: C still trusts D.
     const revoked = await cli(a, ['admin', 'revoke', 'dave'], pass, { ask: yes });
-    // No admin relay token in this world: revoked here, the others are not told (exit 1; the revocation stands).
-    expect(revoked.code, revoked.err).toBe(1);
+    // No admin relay token in this world and no known address of the others: revoked here, they are named offline (exit 0; the revocation stands).
+    expect(revoked.code, revoked.err).toBe(0);
     expect(revocationsOf(c)).toEqual([]);
     const before = await runHello(d, 'carol', carol);
     expect(before.code, before.err).toBe(0);
@@ -94,8 +94,8 @@ describe('revocation catch-up between peers', () => {
   it('works the other way round: C, behind, connects to A (daemon) and installs the revocation A holds', async () => {
     const desktop = await daemon(a);
     const revoked = await cli(a, ['admin', 'revoke', 'dave'], pass, { ask: yes });
-    // No admin relay token in this world: revoked here, the others are not told (exit 1; the revocation stands).
-    expect(revoked.code, revoked.err).toBe(1);
+    // No admin relay token in this world and no known address of the others: revoked here, they are named offline (exit 0; the revocation stands).
+    expect(revoked.code, revoked.err).toBe(0);
     expect(revocationsOf(c)).toEqual([]);
     // A has no policy for C: the request itself is refused, but the catch-up comes first.
     const r = await runHello(c, 'desktop', desktop);
@@ -106,8 +106,8 @@ describe('revocation catch-up between peers', () => {
   it('hands on every revocation of the admin, not only the last one signed', async () => {
     const carol = await daemon(c);
     const first = await cli(a, ['admin', 'revoke', 'dave'], pass, { ask: yes });
-    // No admin relay token in this world: revoked here, the others are not told (exit 1; the revocation stands).
-    expect(first.code, first.err).toBe(1);
+    // No admin relay token in this world and no known address of the others: revoked here, they are named offline (exit 0; the revocation stands).
+    expect(first.code, first.err).toBe(0);
     // A third machine revoked later: the list A holds must cover both.
     const e = join(root, 'e');
     await ok(e, ['init', '--name', 'erin']);
@@ -115,8 +115,8 @@ describe('revocation catch-up between peers', () => {
     await ok(a, ['admin', 'register', join(root, 'e-info.json'), '--out', join(root, 'for-a-e.json')], pass);
     await ok(a, ['peer', 'import', join(root, 'for-a-e.json')]);
     const second = await cli(a, ['admin', 'revoke', 'erin'], pass, { ask: yes });
-    // No admin relay token in this world: revoked here, the others are not told (exit 1; the revocation stands).
-    expect(second.code, second.err).toBe(1);
+    // No admin relay token in this world and no known address of the others: revoked here, they are named offline (exit 0; the revocation stands).
+    expect(second.code, second.err).toBe(0);
 
     const viaA = await runHello(a, 'carol', carol);
     expect(viaA.code, viaA.err).toBe(0);

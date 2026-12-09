@@ -96,14 +96,8 @@ export async function runRevoke(configDir: string, o: RevokeOptions): Promise<Re
   o.say(`[ok] "${peer.name}" revoked on this machine: it no longer appears in the peers and \`machine run\` refuses it\n`);
 
   // The revocation stands whatever happens next: distribution failures are reported, never undone.
+  // No admin relay token: the revocation goes straight to the machines that can be dialled, the others are named as offline (relay-free.md section 10).
   const access = adminRelayAccess(configDir, o.client);
-  if (access === undefined) {
-    o.say(
-      `[warn] the revocation was NOT distributed: this machine has no admin relay token, so the other peers keep trusting "${peer.name}" until they receive it. ` +
-        `Run \`machine admin login\` (confirm the request in the relay console), then \`${retryDistribution(peer.peerId)}\`\n`,
-    );
-    return { uuid: peer.peerId, name: peer.name, serial, distribution: undefined };
-  }
   let report: DistributionReport;
   let formatted: FormattedDistribution;
   try {

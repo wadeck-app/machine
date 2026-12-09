@@ -46,8 +46,8 @@ describe('machine status after a re-enrollment', () => {
     await register('dave', t0, join(root, 'first.json'));
     await ok(a, ['peer', 'import', join(root, 'first.json')]);
     const revoked = await cli(a, ['admin', 'revoke', 'dave'], pass, at(t0 + 60));
-    // No admin relay token in this world: revoked here, the others are not told, so exit 1 (the revocation stands).
-    expect(revoked.code, revoked.err).toBe(1);
+    // No admin relay token in this world: revoked here, the others that cannot be dialled are named offline (not a failure): exit 0.
+    expect(revoked.code, revoked.err).toBe(0);
     // Still revoked before the new registration.
     expect((await cli(a, ['status'], undefined, at(t0 + 120))).out).toMatch(/revoked machines \(1\), refused here/);
 

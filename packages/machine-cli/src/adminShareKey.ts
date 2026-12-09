@@ -19,7 +19,6 @@ import {
   adminRelayAccess,
   emptyReport,
   formatDistribution,
-  noAdminRelayTokenMessage,
   put,
   requireAdminKeyFile,
   type DistributionReport,
@@ -103,8 +102,8 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
       );
     }
   }
+  // No admin relay token: the copy goes straight to a machine that can be dialled; one that cannot is named as offline and NOT recorded as sent (relay-free.md section 10).
   const access = adminRelayAccess(configDir, o.client);
-  if (access === undefined) throw new Error(`${noAdminRelayTokenMessage(configDir)}. Nothing was signed or sent`);
 
   o.say(
     [
@@ -164,8 +163,8 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
       });
       if (!goOn) break;
     }
-    // Recorded only for a machine whose document was attempted and did not fail: the ones after an abort were never tried.
-    const failed = new Set(report.failures.map((f) => f.toUuid));
+    // Recorded only for a machine whose document was attempted and reached it (or the relay inbox): not after a failure, not for one that was offline (no relay: nothing holds the copy), and not for the ones after an abort.
+    const failed = new Set([...report.failures.map((f) => f.toUuid), ...(report.offline ?? []).map((x) => x.toUuid)]);
     const delivered = attempted.filter((t) => !failed.has(t.uuid));
     const sent: ShareKeyResult['sent'] = [];
     for (const target of delivered) {

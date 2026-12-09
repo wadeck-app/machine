@@ -37,14 +37,15 @@ Module today: Full / Partial / None. "Browser" = feasible at all; "B" means via 
 | 15 | `admin`, `admin approve` (list) | pending candidacies | Full (Candidacies page, binding warning, problems, no code by decision 55) | B | no | - | - |
 | 16 | `admin approve <id>` | review, y/N, passphrase, sign, post decision, distribute, security code | None | S + B: `PassphraseSigner` + `finalCode` + `buildDocument` exist; missing key-file route, decision post, document put, wiring | yes + passphrase | P2.1 | L; dep P2.0 |
 | 17 | `admin approve --reject` | refuse a candidacy (no passphrase) | None | B (admin token) | yes | P2.1 | S after P2.0 |
-| 18 | `admin revoke` | sign revocation, distribute | None | S + B (`signRevocation`) | yes + passphrase | P2.3 | M; dep P2.0 |
+| 18 | `admin revoke` | sign revocation, distribute (no admin relay token: directly to the online peers, the others named offline; relay-free.md section 10) | None | S + B (`signRevocation`) | yes + passphrase | P2.3 | M; dep P2.0 |
 | 19 | `admin allow` add / `--remove` | sign a policy with one command more or less | None | S + B (`signPolicy`, `commandTextProblem`); needs current record `policies/<uuid>.json` for the base version | yes + passphrase | P2.2 | L; dep P1.3, P2.0 |
 | 20 | `admin allow --list` | what is allowed on a machine | None | B | no | P1.3 | M |
-| 21 | `admin distribute` | resend approval / revocation / policy documents | None | S + B (pair secret needs an admin signature: key unlocked) | yes + passphrase | P2.4 | M; dep P2.0 |
-| 22 | `admin forget-relay-record` | delete a machine record on the relay (admin token, no passphrase) | None | B | yes | P3.1 | S |
+| 21 | `admin distribute` | resend approval / revocation / policy documents (works with no admin relay token: direct delivery, offline machines named; the page shows an offline machine as not delivered, there is no separate offline state in the page contract yet) | None | S + B (pair secret needs an admin signature: key unlocked) | yes + passphrase | P2.4 | M; dep P2.0 |
+| 22 | `admin forget-relay-record` | delete a machine record on the relay (admin token, no passphrase; relay-only: with no relay it says there is nothing to forget and names `admin revoke`) | None | B | yes | P3.1 | S |
 | 23 | `admin init` | create the admin key | None | No in practice: webcrypto only unlocks, no key creation; bootstrap | - | CLI only | - |
 | 24 | `admin login` | device login to get the relay admin token (writes `relay-admin.json`) | None | B (relay console confirmation is out of band) | yes | P3.2 | M |
-| 25 | `admin pin` / `register` / `sign-policy`, `peer info` / `import`, `policy install` | file mode (no relay) | None | Not meaningful (files on disk, no relay) | - | CLI only | - |
+| 25 | `admin pin` / `register`, `peer info` / `import`, `policy install` | file mode (no relay) | None | Not meaningful (files on disk, no relay) | - | CLI only | - |
+| 25b | `admin sign-policy <draft>` | sign a policy draft file and send it (direct when the target is online; with no admin relay token an offline target is named, exit 0) | None | Not meaningful (a draft file; the page signs through `/allow`) | - | CLI only | - |
 | 26 | `peer connect` (set / `--show` / `--remove`) | pinned addresses, Wake-on-LAN settings (`connections.json`) | None | B | yes (pinned address redirects commands) | P1.6 (show), P2.5 (set) | M; no daemon command exists |
 | 27 | `wake` | send magic packets, wait for the peer | None | B (UDP from the backend process, same host as the CLI) | yes | P2.5 | M; dep `wakeSender` export |
 | 28 | `peer forget-record` | reset the highest address record of a peer | None | B | yes (anti-rollback state) | P2.8 | S |

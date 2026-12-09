@@ -137,12 +137,16 @@ describe('machine admin share-key: before anything is asked', () => {
     await expect(runShareKey(dirOf('laptop'), t.o)).rejects.toThrow(/no admin key/);
   });
 
-  it('needs the admin relay token to deliver, and says how to get it, before the passphrase', async () => {
+  it('with no admin relay token it still signs (the passphrase is asked), names the machine that cannot be dialled as offline and does NOT record it as holding a copy', async () => {
     forgetApprovals();
     rmSync(relayAdminFile(adminDir), { force: true });
     const t = options();
-    await expect(runShareKey(adminDir, t.o)).rejects.toThrow(/admin login/);
-    expect(t.passphrases()).toBe(0);
+    const r = await runShareKey(adminDir, t.o);
+    expect(t.passphrases()).toBe(1);
+    expect(r.sent).toEqual([]);
+    expect(r.distribution.report.offline?.map((o) => o.toName)).toEqual(['laptop']);
+    expect(r.distribution.formatted.failed).toBe(false);
+    expect(readCopyLedger(adminDir)).toEqual([]);
   });
 });
 

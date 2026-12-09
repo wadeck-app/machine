@@ -21,7 +21,6 @@ import {
   type SignedRegistration,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
-import { missingAdminTokenMessage } from './adminApprove.js';
 import { retryRename } from './adminRename.js';
 import { networkAliasMap } from './aliasesStore.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
@@ -33,7 +32,6 @@ import { readMachine, readNameSerial, setMachineName, type MachineIdentity } fro
 import { importPeer, installedRevocations, loadNetwork, registeredSerial, resolveRevokedMachine, trustedRegistrations } from './network.js';
 import { installNoticeRecipients, readNoticeRecipients } from './noticeRecipientsStore.js';
 import type { RelayClient } from './relayClient.js';
-import { readRelayConfig } from './relayStore.js';
 
 // Rename from the page, daemon side (admin-ui.md, "Rename from the page"). The BROWSER holds the passphrase and signs (machine-webcrypto `buildRename`): the re-issued
 // registration of the machine (same uuid, same identity key, new name, serial + 1, same expiry; for THIS machine, decision 120: a new registration with no expiry (decision 130), which renews its trust on every peer) and the documents that carry it. This machine, the one that holds the
@@ -420,21 +418,8 @@ async function deliverRename(configDir: string, now: number, options: { client?:
     return { ok: true, subject: subjectOf, failed: text.failed, report, text: { out: text.out, err: text.err }, machines: machinesOut, retry };
   };
 
+  // No admin relay token: the documents go straight to the machines that can be dialled, the others are named as offline and kept for a retry (relay-free.md section 10).
   const access = adminRelayAccess(configDir, options.client);
-  if (access === undefined) {
-    report.aborted = true;
-    report.failures.push({
-      toUuid: self.uuid,
-      toName: 'this machine',
-      kind: 'machine',
-      id: undefined,
-      message: `the rename was NOT distributed: ${missingAdminTokenMessage(configDir, readRelayConfig(configDir)?.relayUrl)}`,
-    });
-    // Nothing was attempted: every document is kept, and the machines are told as not stored.
-    remaining.push(...items);
-    for (const want of told.values()) report.failures.push({ toUuid: want.uuid, toName: want.name, kind: 'machine', id: undefined, message: 'not told: no admin relay token' });
-    return finish();
-  }
 
   if (installNotices) {
     try {

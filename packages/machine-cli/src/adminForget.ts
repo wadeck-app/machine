@@ -30,7 +30,13 @@ export interface ForgetResult {
 
 export async function runForgetRelayRecord(configDir: string, o: ForgetOptions): Promise<ForgetResult> {
   const access = adminRelayAccess(configDir, o.client);
-  if (access === undefined) throw new Error(noAdminRelayTokenMessage(configDir));
+  // The one admin command that only edits the relay's own records: with no admin relay token there is nothing to forget, and saying so is the answer (relay-free.md section 10).
+  const relayUrl = access.relayUrl;
+  if (relayUrl === undefined) {
+    throw new Error(
+      `${noAdminRelayTokenMessage(configDir)}. This command only removes a machine from the RELAY (its address record, its owner binding and its inbox): with no relay there is nothing to forget. To stop trusting a machine use \`machine admin revoke <machine>\` (it works without a relay)`,
+    );
+  }
 
   // A machine this one trusts by name, alias or uuid; a machine revoked here by name, alias, uuid or uuid prefix (its registration is still stored,
   // so the name survives the revoke); or any full uuid (a machine removed some other way, whose record is still on the relay).
@@ -63,7 +69,7 @@ export async function runForgetRelayRecord(configDir: string, o: ForgetOptions):
 
   o.say(
     [
-      `Forgetting ${label} on the relay ${access.relayUrl}`,
+      `Forgetting ${label} on the relay ${relayUrl}`,
       '  removes its address record, the binding of its uuid to a relay token, and every document waiting in its inbox',
       '  the machine itself is not touched, but it is not registered on the relay any more: it must post a new candidacy and be approved again',
       '',

@@ -271,12 +271,12 @@ describe('machine admin alias: delivery', () => {
     expect(r.passphrases).toBe(0);
   });
 
-  it('without an admin relay token the list stands locally and the output says what to run', async () => {
+  it('without an admin relay token the list stands, the machines that cannot be dialled are named offline with the retry, and the exit is 0 (relay-free.md section 10)', async () => {
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'), { force: true });
     const r = await aliasAdmin(['set', 'box', 'server']);
-    expect(r.code).toBe(1);
-    expect(r.err + r.out).toMatch(/NOT distributed/);
-    expect(r.err + r.out).toContain('machine admin login');
+    expect(r.code, r.err).toBe(0);
+    expect(r.err + r.out).toMatch(/offline, not told yet/);
+    expect(r.err + r.out).not.toMatch(/NOT distributed/);
     expect(r.err + r.out).toContain('machine admin alias send');
     expect((await aliasAdmin(['list'])).out).toContain('box');
   });

@@ -11,7 +11,6 @@ import {
   distributePolicy,
   distributeRevocation,
   formatDistribution,
-  noAdminRelayTokenMessage,
   requireAdminKeyFile,
   type DistributionReport,
   type FormattedDistribution,
@@ -69,8 +68,8 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
       return { what: `machine ${self.uuid}`, report, formatted: { out, err: '', failed: false } };
     }
   }
+  // No admin relay token: the documents go straight to the machines that can be dialled, the others are named as offline (relay-free.md section 10).
   const access = adminRelayAccess(configDir, o.client);
-  if (access === undefined) throw new Error(noAdminRelayTokenMessage(configDir));
 
   if (o.policyFile !== undefined) {
     const signed = readSignedPolicy(o.policyFile);

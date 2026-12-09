@@ -261,15 +261,30 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     expect(newPuts()).toHaveLength(0);
   });
 
-  it('with no admin relay token on this machine: loud, actionable, nothing delivered', async () => {
-    // A second admin machine that never ran `machine admin login`.
+  it('with no admin relay token on this machine and an unreachable machine: not a refusal, the machine is OFFLINE with the exact retry, nothing goes to a relay, the documents are kept for the page retry', async () => {
+    // A second admin machine that never ran `machine admin login` (relay-free.md section 10).
     mkdirSync(dirOf('desk2'));
     await ok(dirOf('desk2'), ['init', '--name', 'desk2']);
     const second = makeAdmin(dirOf('desk2'));
     const secondRun = await pageApprovesServer(dirOf('desk2'), second.passphrase);
-    const answer = failure(await approveDistribute(dirOf('desk2'), secondRun.payload, nowSeconds()));
-    expect(answer.reason).toBe('no-admin-token');
-    expect(answer.message).toMatch(/admin login/);
+    const answer = await approveDistribute(dirOf('desk2'), secondRun.payload, nowSeconds(), { direct: async () => ({ ok: false, code: 'unreachable', cause: 'connect ECONNREFUSED', ms: 1 }) });
+    if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
+    expect(answer.failed).toBe(false);
+    expect(answer.text.out).toMatch(/offline, not told yet/);
+    expect(answer.machines.every((m) => m.state === 'failed' && m.code === 'unreachable')).toBe(true);
+    expect(newPuts()).toHaveLength(0);
+  });
+
+  it('with no admin relay token and NO peer channel at all: every document is a failure that names the cause and the command, never a silent success', async () => {
+    mkdirSync(dirOf('desk2'));
+    await ok(dirOf('desk2'), ['init', '--name', 'desk2']);
+    const second = makeAdmin(dirOf('desk2'));
+    const secondRun = await pageApprovesServer(dirOf('desk2'), second.passphrase);
+    const answer = await approveDistribute(dirOf('desk2'), secondRun.payload, nowSeconds());
+    if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
+    expect(answer.failed).toBe(true);
+    expect(answer.text.err).toMatch(/no relay is configured/);
+    expect(answer.text.err).toMatch(/machine admin distribute/);
     expect(newPuts()).toHaveLength(0);
   });
 });

@@ -6,8 +6,7 @@ import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin
 import { blockedSection } from './blockText.js';
 import { buildAllowEntry, entryLine, inputSummary, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { unsafeTypedWarnings } from './allowSafety.js';
-import { missingAdminTokenMessage } from './adminApprove.js';
-import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution } from './distribute.js';
+import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution, policyOfflineLine } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
 import { writeFileAtomic } from './fsutil.js';
@@ -16,7 +15,6 @@ import { clockText, relativeText } from './humanTime.js';
 import { PromptTimeoutError } from './prompt.js';
 import type { RelayClient } from './relayClient.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
-import { readRelayConfig } from './relayStore.js';
 import { networkAliasMap } from './aliasesStore.js';
 
 // `machine admin allow` (decision 54): the next policy of ONE machine, built from the current one, shown as a difference, confirmed,
@@ -82,7 +80,7 @@ export interface AllowOptions {
 export type AllowResult =
   | { kind: 'listed'; uuid: string; version: number; blocked?: BlockedEntryView[] }
   | { kind: 'unchanged'; reason: 'already-allowed' | 'not-allowed' | 'bad-index' | 'ambiguous' | 'nothing-expired' }
-  | { kind: 'signed'; uuid: string; name: string; version: number; delivery: 'inbox' | 'direct' | 'installed' | 'file'; failed: boolean; out: string };
+  | { kind: 'signed'; uuid: string; name: string; version: number; delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline'; failed: boolean; out: string };
 
 /**
  * The `machine run` that matches the entry just allowed (the shell is part of the exact entry, decision 71). `--shell` is left out only when it equals
@@ -202,11 +200,8 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     return { kind: 'unchanged', reason: edit.reason };
   }
 
-  // Where it goes is known before anything is asked: a missing token is said first, with the exact command.
+  // No admin relay token: the policy goes straight to the target when it can be dialled, else it is signed, recorded and named as offline (relay-free.md section 10).
   const access = toSelf ? undefined : adminRelayAccess(configDir, o.client);
-  if (!toSelf && access === undefined && o.out === undefined) {
-    throw new Error(`${missingAdminTokenMessage(configDir, readRelayConfig(configDir)?.relayUrl)}; or pass --out <file> to write the signed policy and install it on "${target.name}" yourself with \`machine policy install <file>\`. Nothing was signed`);
-  }
 
   const { body } = edit;
   o.say(
@@ -260,12 +255,12 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   const signed = signPolicy(body, pair.privateKeyPkcs8);
   recordSignedPolicy(configDir, signed);
 
-  let delivery: 'inbox' | 'direct' | 'installed' | 'file' = 'file';
+  let delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline' = 'file';
   let failed = false;
   let out = '';
   if (o.out !== undefined) {
     writeFileAtomic(o.out, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
-    out += `[ok] signed policy written to ${o.out}${access === undefined && !toSelf ? `: install it on "${target.name}" with \`machine policy install ${o.out}\`, or send it later with \`machine admin distribute --policy ${o.out}\`` : ''}\n`;
+    out += `[ok] signed policy written to ${o.out}\n`;
   }
   if (toSelf) {
     installPolicy(configDir, signed, { now: o.now() });
@@ -282,7 +277,10 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     const direct = (report.direct ?? []).some((d) => d.kind === 'policy');
     if (direct) delivery = 'direct';
     const then = o.mode === 'allow' ? ` Then: ${runHint(configDir, target.name, target.uuid, shell, hintCommand, o.say)}` : '';
+    const offlineLine = policyOfflineLine(report, body.version, target.name);
+    if (offlineLine !== undefined && !formatted.failed) delivery = 'offline';
     if (formatted.failed) out += formatted.err;
+    else if (offlineLine !== undefined) out += offlineLine;
     else if (direct) out += `[ok] policy version ${body.version} is in force on "${target.name}" now.${then}\n`;
     else out += `[ok] policy version ${body.version} is in the relay inbox of "${target.name}": its daemon installs it at its next inbox poll (within 60 s, or 5 s while it holds a request; the daemon must run there: \`machine startup enable\`).${then}\n`;
   }

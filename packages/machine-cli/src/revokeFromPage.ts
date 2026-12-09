@@ -19,7 +19,6 @@ import {
   type SignedRevocation,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
-import { missingAdminTokenMessage } from './adminApprove.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
 import type { DirectDelivery } from './directDelivery.js';
 import { deliverItem, keepForRetry, type RetainedItem } from './deliveryRetry.js';
@@ -29,7 +28,6 @@ import { readMachine, type MachineIdentity } from './identity.js';
 import { installedRevocations, installRevocation, loadNetwork, registeredSerial, revocationState, trustedRegistrations } from './network.js';
 import { installNoticeRecipients, readNoticeRecipients } from './noticeRecipientsStore.js';
 import type { RelayClient } from './relayClient.js';
-import { readRelayConfig } from './relayStore.js';
 
 // Revoke from the page, daemon side (admin-ui.md, "Revoke from the page"). The BROWSER holds the passphrase and signs (machine-webcrypto `buildRevocation`): the union
 // list and the documents for the peers that stay trusted. This machine, the one that holds the admin key file, only verifies, installs and delivers. It never receives
@@ -178,7 +176,6 @@ export async function revokeApply(
   const serial = registeredSerial(configDir, uuid);
   if (serial === undefined) return fail('not-trusted', `cannot find the registration of ${uuid} in the peer list of this machine: nothing was installed`);
   const retry = retryOf(uuid);
-  const retryText = `Nothing was delivered. The revocation stands: run \`${retry}\` to tell the other machines`;
 
   // The list: signed by the pinned key, and exactly one new entry on top of what is installed (this machine, up to the serial it holds), nothing removed.
   let list: SignedRevocation;
@@ -306,20 +303,8 @@ export async function revokeApply(
     return { ok: true, revoked: subjectOf, failed: text.failed, report, text: { out: text.out, err: text.err }, machines, retry };
   };
 
+  // No admin relay token: the documents go straight to the machines that can be dialled, the others are named as offline and kept for a retry (relay-free.md section 10).
   const access = adminRelayAccess(configDir, options.client);
-  if (access === undefined) {
-    report.aborted = true;
-    report.failures.push({
-      toUuid: self.uuid,
-      toName: 'this machine',
-      kind: 'machine',
-      id: undefined,
-      message: `the revocation was NOT distributed: ${missingAdminTokenMessage(configDir, readRelayConfig(configDir)?.relayUrl)}`,
-    });
-    // Nothing was attempted: every document is kept, and so is the removal of the revoked machine.
-    remaining.push(...items);
-    return finish(true);
-  }
 
   if (installNotices) {
     try {

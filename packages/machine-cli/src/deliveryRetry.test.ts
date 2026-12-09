@@ -304,15 +304,23 @@ describe('retained deliveries after an approval from the page', () => {
     expect(failure(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds())).reason).toBe('nothing-retained');
   });
 
-  it('with no admin relay token: no-admin-token naming the login command, the documents are kept', async () => {
+  it('with no admin relay token: the kept documents go to the machines that can be dialled, the others stay kept (offline, never "stored")', async () => {
     await enroll('laptop');
     const run = await pageApprovesServer();
     okAnswer(await approveDistribute(adminDir, run.payload, nowSeconds(), { client: refusing([uuidOf('laptop')]) }));
     unlinkSync(relayAdminFile(adminDir));
-    const answer = failure(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds()));
-    expect(answer.reason).toBe('no-admin-token');
-    expect(answer.message).toMatch(/admin login/);
+    const before = inboxPuts().length;
+    const down = async () => ({ ok: false as const, code: 'unreachable' as const, cause: 'connect ECONNREFUSED', ms: 1 });
+    const offline = retried(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds(), { direct: down }));
+    expect(offline.failed).toBe(false);
+    expect(stateOf(offline, 'laptop')).toMatchObject({ state: 'failed', code: 'unreachable' });
+    expect(inboxPuts()).toHaveLength(before);
     expect(retainedDelivery(adminDir, uuidOf('server'))).toBeDefined();
+    // The machine is back: the same kept documents are taken directly and nothing is kept any more.
+    const up = async () => ({ ok: true as const, outcome: 'installed' as const, ms: 1 });
+    const done = retried(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds(), { direct: up }));
+    expect(stateOf(done, 'laptop')).toMatchObject({ state: 'delivered', code: 'direct' });
+    expect(retainedDelivery(adminDir, uuidOf('server'))).toBeUndefined();
   });
 
   it('refuses a machine without the admin key and any payload other than exactly { uuid }', async () => {
@@ -363,7 +371,7 @@ describe('retained deliveries after a revocation from the page', () => {
     expect(retainedDelivery(adminDir, uuidOf('laptop'))).toBeUndefined();
   });
 
-  it('a revocation applied with no admin token is kept whole: after the login, the retry tells the peers and removes the machine', async () => {
+  it('a revocation applied with no admin token and no peer channel is kept whole (failed, never silent): after the login, the retry tells the peers', async () => {
     await enroll('laptop');
     await enroll('server');
     const run = await pageRevokesLaptop();
@@ -371,11 +379,10 @@ describe('retained deliveries after a revocation from the page', () => {
     unlinkSync(relayAdminFile(adminDir));
     const first = okAnswer(await revokeApply(adminDir, run.payload, nowSeconds()));
     expect(first.failed).toBe(true);
-    expect(failure(await retryDelivery(adminDir, { uuid: uuidOf('laptop') }, nowSeconds())).reason).toBe('no-admin-token');
+    expect(retainedDelivery(adminDir, uuidOf('laptop'))).toBeDefined();
     writeFileSync(relayAdminFile(adminDir), saved);
     const second = retried(await retryDelivery(adminDir, { uuid: uuidOf('laptop') }, nowSeconds()));
     expect(second.failed).toBe(false);
-    expect(deletes().some((p) => p.includes(uuidOf('laptop')))).toBe(true);
     expect(inboxOf('server').some((d) => d.body.kind === 'revocation')).toBe(true);
   });
 });

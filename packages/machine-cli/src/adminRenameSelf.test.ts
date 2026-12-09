@@ -230,11 +230,12 @@ describe('machine admin rename of THIS machine: what is sent', () => {
     expect(readNameSerial(adminDir)).toBe(serial);
   });
 
-  it('without an admin relay token the rename stands locally and the output says what to run', async () => {
+  it('without an admin relay token the rename stands, the peers that cannot be dialled are named offline with the retry, and the exit is 0 (relay-free.md section 10)', async () => {
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'), { force: true });
     const r = await rename(['desktop', 'main']);
-    expect(r.code).toBe(1);
-    expect(r.err + r.out).toMatch(/NOT distributed/);
+    expect(r.code, r.err).toBe(0);
+    expect(r.err + r.out).toMatch(/offline, not told yet/);
+    expect(r.err + r.out).not.toMatch(/NOT distributed/);
     expect(r.err + r.out).toContain('machine admin rename main main');
     expect(readMachine(adminDir).name).toBe('main');
   });

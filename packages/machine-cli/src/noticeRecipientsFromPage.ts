@@ -13,7 +13,6 @@ import {
   type SignedRegistration,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
-import { missingAdminTokenMessage } from './adminApprove.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
 import type { DirectDelivery } from './directDelivery.js';
 import { deliverItem, keepForRetry, type RetainedItem } from './deliveryRetry.js';
@@ -23,7 +22,6 @@ import { readMachine, type MachineIdentity } from './identity.js';
 import { loadNetwork, trustedRegistrations } from './network.js';
 import { installNoticeRecipients, readNoticeRecipients } from './noticeRecipientsStore.js';
 import type { RelayClient } from './relayClient.js';
-import { readRelayConfig } from './relayStore.js';
 
 // Notice recipients from the page, daemon side (request-notices.md, admin-ui.md). The BROWSER holds the passphrase and signs (machine-webcrypto `buildNoticeRecipients`):
 // the new list and one sealed `notice-recipients` document per trusted peer. This machine, the one that holds the admin key file, only verifies, installs and delivers,
@@ -232,21 +230,8 @@ export async function noticeRecipientsApply(
     return { ok: true, serial: signed.body.serial, recipients: chosen, changed: true, failed: text.failed, report, text: { out: text.out, err: text.err }, machines: machinesOut, retry };
   };
 
+  // No admin relay token: the documents go straight to the machines that can be dialled, the others are named as offline and kept for a retry (relay-free.md section 10).
   const access = adminRelayAccess(configDir, options.client);
-  if (access === undefined) {
-    report.aborted = true;
-    report.failures.push({
-      toUuid: self.uuid,
-      toName: 'this machine',
-      kind: 'machine',
-      id: undefined,
-      message: `the list of notice recipients was NOT distributed: ${missingAdminTokenMessage(configDir, readRelayConfig(configDir)?.relayUrl)}`,
-    });
-    // Nothing was attempted: every document is kept, and the machines are told as not stored.
-    remaining.push(...items);
-    for (const to of told) report.failures.push({ toUuid: to.uuid, toName: to.name, kind: 'machine', id: undefined, message: 'not told: no admin relay token' });
-    return finish();
-  }
 
   const sender: DeliveryContext = { client: access.client, adminUuid: self.uuid, now: () => now, configDir, ...(options.direct === undefined ? {} : { direct: options.direct }) };
   let go = true;

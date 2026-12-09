@@ -270,15 +270,16 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
     expect(answer.machines.find((m) => m.uuid === uuidOf('server'))?.state).toBe('inbox');
   });
 
-  it('with no admin relay token the revocation is installed HERE anyway (it restricts) and the answer says the others were not told, with the login command', async () => {
+  it('with no admin relay token the revocation is installed HERE (it restricts), the others that cannot be dialled are named offline with the retry (not a failure), and no relay removal is attempted', async () => {
     const run = await pageRevokes('laptop');
     unlinkSync(relayAdminFile(adminDir));
-    const answer = applied(await revokeApply(adminDir, run.payload, nowSeconds()));
-    expect(answer.failed).toBe(true);
-    expect(answer.text.err).toMatch(/admin login/);
-    expect(answer.text.err).toContain(`machine admin distribute ${uuidOf('laptop')}`);
+    const down = async () => ({ ok: false as const, code: 'unreachable' as const, cause: 'connect ECONNREFUSED', ms: 1 });
+    const answer = applied(await revokeApply(adminDir, run.payload, nowSeconds(), { direct: down }));
+    expect(answer.failed).toBe(false);
+    expect(answer.text.out).toMatch(/offline, not told yet/);
+    expect(answer.text.out).toContain(`machine admin distribute ${uuidOf('laptop')}`);
     expect(installedRevocations(adminDir)).toHaveLength(1);
-    expect(answer.machines.map((m) => m.state)).toEqual(['failed']);
+    expect(answer.machines.map((m) => [m.state, m.code])).toEqual([['failed', 'unreachable']]);
     expect(newPuts()).toHaveLength(0);
   });
 

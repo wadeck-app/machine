@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { isUuid, verifyDocumentEnvelope, type SignedDocument, type SignedNoticeRecipients } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
-import { missingAdminTokenMessage } from './adminApprove.js';
 import type { ApproveDistributeAnswer } from './approveDistribute.js';
 import type { DirectCode, DirectDelivery } from './directDelivery.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
@@ -9,7 +8,6 @@ import { adminRelayAccess, emptyReport, formatDistribution, put, putNoticeDocume
 import { NotInitializedError } from './errors.js';
 import { readMachine } from './identity.js';
 import type { RelayClient } from './relayClient.js';
-import { readRelayConfig } from './relayStore.js';
 
 // Retry delivery (admin-ui.md, "Result and progress UX"): after an approval, a revocation, a rename or a change of the network aliases made from the page, some documents may not have reached the relay. The page
 // signed them in the browser and the daemon already verified them, so the daemon can send them again WITHOUT a passphrase: nothing is signed here.
@@ -77,13 +75,14 @@ const REFUSAL_CODES = new Set<DirectCode>(['refused', 'peer-too-old', 'unexpecte
  */
 export async function deliverItem(sender: DeliveryContext, report: DistributionReport, item: RetainedItem): Promise<{ go: boolean; stored: boolean; refused: boolean }> {
   const before = report.failures.length;
+  const offlineBefore = report.offline?.length ?? 0;
   const fallbacksBefore = report.fallbacks?.length ?? 0;
   const go =
     item.kind === 'notice-recipients'
       ? await putNoticeDocument(sender, report, item.to, item.noticeList, () => item.document)
       : await put(sender, report, item.to, item.kind, () => item.document);
   const refused = (report.fallbacks ?? []).slice(fallbacksBefore).some((f) => REFUSAL_CODES.has(f.code));
-  return { go, stored: report.failures.length === before, refused };
+  return { go, stored: report.failures.length === before && (report.offline?.length ?? 0) === offlineBefore, refused };
 }
 
 export type RetryDeliveryAnswer = ApproveDistributeAnswer;
@@ -124,8 +123,8 @@ export async function retryDelivery(
     if (e instanceof NotInitializedError) return fail('not-initialized', `${e.message}. Nothing was delivered`);
     throw e;
   }
+  // No admin relay token: the kept documents go straight to the machines that can be dialled (relay-free.md section 10).
   const access = adminRelayAccess(configDir, options.client);
-  if (access === undefined) return fail('no-admin-token', `${missingAdminTokenMessage(configDir, readRelayConfig(configDir)?.relayUrl)}. Nothing was delivered; the documents are kept, retry once this is fixed (or run \`${entry.retry}\`)`);
 
   // The same checks as the first run, again: an expired document is refused here, never sent.
   const pin = readAdminPin(configDir);

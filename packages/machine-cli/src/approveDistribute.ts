@@ -13,7 +13,6 @@ import {
   type SignedRegistration,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
-import { missingAdminTokenMessage } from './adminApprove.js';
 import type { DirectDelivery } from './directDelivery.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
 import { deliverItem, keepForRetry, type RetainedItem } from './deliveryRetry.js';
@@ -24,7 +23,6 @@ import { trustedRegistrations } from './network.js';
 import { readAliasesList } from './aliasesStore.js';
 import { installNoticeRecipients, readNoticeRecipients } from './noticeRecipientsStore.js';
 import type { RelayClient } from './relayClient.js';
-import { readRelayConfig } from './relayStore.js';
 
 // Approve from the page, lot 5 (admin-ui.md): the other peers learn the new machine. The BROWSER signs the peer documents and the list of notice recipients with the
 // same unlocked key as the approval (machine-webcrypto `buildDistribution`); this machine, which holds the admin key file, only verifies and delivers them. It never
@@ -180,8 +178,8 @@ export async function approveDistribute(
     received.set(key, raw as SignedDocument);
   }
 
+  // No admin relay token: the documents go straight to the machines that can be dialled, the others are named as offline (relay-free.md section 10).
   const access = adminRelayAccess(configDir, options.client);
-  if (access === undefined) return fail('no-admin-token', `${missingAdminTokenMessage(configDir, readRelayConfig(configDir)?.relayUrl)}. ${retryText}`);
 
   if (installList) {
     try {

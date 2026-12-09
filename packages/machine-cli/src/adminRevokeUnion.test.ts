@@ -43,9 +43,9 @@ describe('machine admin revoke signs what is installed at signing time', () => {
       return passphrase;
     };
     const r = await cli(a, ['admin', 'revoke', 'laptop'], prompt, { ask: async () => 'y' });
-    // This test is about the local union; it has no admin relay token, so the others are not told: exit 1 (the revocation itself stands, below).
-    expect(r.code, r.err).toBe(1);
-    expect(r.out + r.err).toMatch(/NOT distributed/);
+    // This test is about the local union; it has no admin relay token and no other peer to tell: exit 0 (the revocation stands, below).
+    expect(r.code, r.err).toBe(0);
+    expect(r.out + r.err).not.toMatch(/NOT distributed/);
     const laptop = readMachine(b).uuid;
     const lists = revocationState(a).lists;
     expect(lists).toHaveLength(1);

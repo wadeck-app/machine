@@ -25,12 +25,13 @@ import { adminKeyFile, readAdminPin } from './admin.js';
 import { adminRelayError } from './adminRelay.js';
 import { describeAttempt, describeDirect, type DirectCode, type DirectDelivery } from './directDelivery.js';
 import { NotInitializedError } from './errors.js';
+import { isNoRelayClient, noRelayClient } from './noRelayClient.js';
 import { exportMachineInfo, loadNetwork, revocationState, signAndInstallRevocation, trustedRegistrations, untoldPeers } from './network.js';
 import { readAliasesList } from './aliasesStore.js';
 import { recordNoticeSent } from './noticeRecipientsSent.js';
 import { signNoticeRecipientsFor } from './noticeRecipientsStore.js';
 import { createRelayClient, RelayError, type RelayClient } from './relayClient.js';
-import { readRelayAdminConfig, relayAdminFile } from './relayStore.js';
+import { readRelayAdminConfig, readRelayConfig, relayAdminFile } from './relayStore.js';
 
 // Admin side of distribution.md: after an approval, a revocation or a policy, the admin PUTs signed documents into the inbox
 // of each machine concerned. Everything is derived from stored facts (registrations, serials, signatures), never from the
@@ -398,6 +399,14 @@ export async function distributeRevocation(configDir: string, revokedUuid: strin
  * or an unreachable relay aborts the rest. Shared by `machine admin revoke` and the revocation made from the page.
  */
 export async function removeRevokedFromRelay(client: RelayClient, report: DistributionReport, revokedUuid: string, revokedName: string): Promise<void> {
+  // No admin relay token: nothing can be removed now. With no relay at all there is nothing to remove; with a relay the record stays there until the token exists, and it is said.
+  if (isNoRelayClient(client)) {
+    const configDir = clientConfigDir.get(client);
+    if (configDir !== undefined && readRelayConfig(configDir) !== undefined) {
+      (report.warnings ??= []).push(`the relay may still hold the record of "${revokedName}" (address, owner binding, inbox): it is NOT removed, this machine has no admin relay token. After \`machine admin login\`, run \`machine admin distribute ${revokedUuid}\` (it removes it)`);
+    }
+    return;
+  }
   try {
     await client.deleteMachine(revokedUuid);
   } catch (raw) {
@@ -590,16 +599,29 @@ function recipientKeyOf(sender: Sender, uuid: string): string {
 
 export interface AdminRelayAccess {
   client: RelayClient;
-  relayUrl: string;
+  /** Absent when there is no admin token (`relayFree`). */
+  relayUrl: string | undefined;
+  /**
+   * No admin relay token on this machine (relay-free.md section 10): `client` refuses every call with `no_relay`, so a document goes to the peers that can be dialled and the others are named
+   * as offline with the command that sends them later. Every admin command still signs with the admin key and its passphrase; only the way the documents travel changes.
+   */
+  relayFree: boolean;
 }
 
-/** The admin token of this machine as a client, or undefined when `machine admin login` was never run. */
-export function adminRelayAccess(configDir: string, injected?: RelayClient): AdminRelayAccess | undefined {
+/**
+ * The relay access of the admin commands: the admin token of this machine as a client, or, when `machine admin login` was never run, a relay-free access (never undefined). An injected
+ * client is used only with a token: without one a double must never be called, like a real relay.
+ */
+export function adminRelayAccess(configDir: string, injected?: RelayClient): AdminRelayAccess {
   const config = readRelayAdminConfig(configDir);
-  if (config === undefined) return undefined;
+  if (config === undefined) {
+    const client = noRelayClient();
+    clientConfigDir.set(client, configDir);
+    return { client, relayUrl: undefined, relayFree: true };
+  }
   const client = injected ?? createRelayClient({ baseUrl: config.relayUrl, token: config.token });
   clientConfigDir.set(client, configDir);
-  return { client, relayUrl: config.relayUrl };
+  return { client, relayUrl: config.relayUrl, relayFree: false };
 }
 
 export const noAdminRelayTokenMessage = (configDir: string): string =>
@@ -675,6 +697,12 @@ export function formatDistribution(report: DistributionReport, what: string, ret
   return { out, err: `${warned}${lines.join('\n')}\n`, failed: true };
 }
 
+/** No relay and the target of a policy could not be dialled (`report.offline`): the policy is signed and recorded, and the warning of `formatDistribution` names the command to run when it is online. */
+export function policyOfflineLine(report: DistributionReport, version: number, name: string): string | undefined {
+  if (!(report.offline ?? []).some((o) => o.kind === 'policy')) return undefined;
+  return `[ok] policy version ${version} is signed and recorded here; "${name}" is offline, so it does not have it yet (the warning above gives the command to run when it is online)\n`;
+}
+
 /** No relay and a machine that could not be reached: one line per machine with what it misses and the command that finishes the job (never a failure: the decision stands). */
 function offlineLines(report: DistributionReport, what: string, retry: string): string {
   const byMachine = new Map<string, { name: string; kinds: string[]; cause: string }>();
@@ -686,7 +714,7 @@ function offlineLines(report: DistributionReport, what: string, retry: string): 
   if (byMachine.size === 0) return '';
   const names = [...byMachine.values()].map((m) => `${m.name} (${m.kinds.join(', ')})`).join(', ');
   const causes = [...byMachine.values()].map((m) => `${m.name}: ${m.cause}`).join('; ');
-  return `[warn] offline, not told yet: ${names}. No relay is configured and they could not be reached directly, so ${what} stands and every online machine has it, but these do not know it yet. When they are online, run \`${retry}\` from this machine to send what is missing (safe to run again; carriers are not built yet). Cause: ${causes}\n`;
+  return `[warn] offline, not told yet: ${names}. No relay inbox is available (no relay is configured, or this machine has no admin relay token: \`machine admin login\`) and they could not be reached directly, so ${what} stands and every online machine has it, but these do not know it yet. When they are online, run \`${retry}\` from this machine to send what is missing (safe to run again; carriers are not built yet). Cause: ${causes}\n`;
 }
 
 /** One line per machine for the documents that were delivered directly (success form) and for those that fell back to the inbox (warning form). */

@@ -45,10 +45,8 @@ export interface AliasAdminOutcome {
   serial?: number;
   /** A new list was signed. */
   signed: boolean;
-  /** Absent when nothing was sent (a list, a no-op, or no admin relay token). */
+  /** Absent when nothing was sent (a list or a no-op). */
   distribution: { report: DistributionReport; formatted: FormattedDistribution } | undefined;
-  /** The list stands but nobody was told: this machine has no admin relay token. */
-  notDistributed?: boolean;
 }
 
 const printable = (text: string): string => text.replace(/[^\x20-\x7e]/g, '?');
@@ -155,14 +153,8 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
 
   const entries = view(signed.body.entries, machines);
   const outcome = { out: '', entries, serial: signed.body.serial, signed: newlySigned };
+  // No admin relay token: the list goes straight to the machines that can be dialled, the others are named as offline (relay-free.md section 10).
   const access = adminRelayAccess(configDir, o.client);
-  if (access === undefined) {
-    o.say(
-      `[warn] the network aliases were NOT distributed: this machine has no admin relay token, so the other machines do not know them yet. ` +
-        `Run \`machine admin login\` (confirm the request in the relay console), then \`${RETRY_ALIASES}\`\n`,
-    );
-    return { ...outcome, distribution: undefined, notDistributed: true };
-  }
   let report: DistributionReport;
   try {
     report = await distributeAliases(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });

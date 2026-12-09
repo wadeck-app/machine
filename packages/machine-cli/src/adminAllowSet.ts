@@ -17,7 +17,6 @@ import {
 import { adminKeyFile, unlockAdminKey, type Prompt } from './admin.js';
 import { writeFileAtomic } from './fsutil.js';
 import { adminEditBase, recordSignedPolicy } from './adminAllow.js';
-import { missingAdminTokenMessage } from './adminApprove.js';
 import { entryLine, prunedLines, platformOfShell, buildAllowEntry, renewalLines } from './allowText.js';
 import { entryLines, setHeaderLines } from './allowSetBlock.js';
 import { resolveSetRemote } from './allowSetResolveSend.js';
@@ -25,14 +24,13 @@ import { askPeerForRequests, shiftedSets } from './cliRequestsRemote.js';
 import { resolveTrustedPeer } from './cliWake.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { makeCommands } from './commands.js';
-import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution } from './distribute.js';
+import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution, policyOfflineLine } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { clockText, relativeText } from './humanTime.js';
 import { readMachine } from './identity.js';
 import { installPolicy } from './network.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { PromptTimeoutError } from './prompt.js';
-import { readRelayConfig } from './relayStore.js';
 import { appVersion } from './version.js';
 import type { LocalSetsAnswer } from './allowSetLocal.js';
 
@@ -83,11 +81,8 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     if (toSelf && network.policyMode === 'local') {
       throw new Error('this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use `machine policy allow -- <command>` on this machine, or `machine policy delegate` to give the list back to the admin first. Nothing was signed');
     }
-    // Where the policy goes is known before anything is asked: a missing token is said first, with the exact command.
+    // No admin relay token: the policy goes straight to the target when it can be dialled, else it is signed, recorded and named as offline (relay-free.md section 10).
     const access = toSelf ? undefined : adminRelayAccess(configDir, undefined);
-    if (!toSelf && access === undefined && args.out === undefined) {
-      throw new Error(`${missingAdminTokenMessage(configDir, readRelayConfig(configDir)?.relayUrl)}; or pass --out <file> to write the signed policy and install it on "${target.name}" yourself with \`machine policy install <file>\`. Nothing was signed`);
-    }
 
     // ----- Read the set. The target keeps it; reading another machine's sets is a read-only request signed with the admin key (one passphrase, reused to sign below).
     let pair: Awaited<ReturnType<typeof unlockAdminKey>> | undefined;
@@ -191,12 +186,12 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     recordSignedPolicy(configDir, signed);
 
     // ----- Delivery, as `machine admin allow` does it.
-    let delivery: 'inbox' | 'direct' | 'installed' | 'file' = 'file';
+    let delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline' = 'file';
     let failed = false;
     let out = '';
     if (args.out !== undefined) {
       writeFileAtomic(args.out, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
-      out += `[ok] signed policy written to ${args.out}${access === undefined && !toSelf ? `: install it on "${target.name}" with \`machine policy install ${args.out}\`, or send it later with \`machine admin distribute --policy ${args.out}\`` : ''}\n`;
+      out += `[ok] signed policy written to ${args.out}\n`;
     }
     if (toSelf) {
       installPolicy(configDir, signed, { now: now() });
@@ -211,7 +206,10 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
       out += formatted.out;
       const direct = (report.direct ?? []).some((d) => d.kind === 'policy');
       if (direct) delivery = 'direct';
+      const offlineLine = policyOfflineLine(report, body.version, target.name);
+      if (offlineLine !== undefined && !formatted.failed) delivery = 'offline';
       if (formatted.failed) out += formatted.err;
+      else if (offlineLine !== undefined) out += offlineLine;
       else if (direct) out += `[ok] policy version ${body.version} is in force on "${target.name}" now.\n`;
       else out += `[ok] policy version ${body.version} is in the relay inbox of "${target.name}": its daemon installs it at its next inbox poll (within 60 s, or 5 s while it holds a request; the daemon must run there: \`machine startup enable\`).\n`;
     }

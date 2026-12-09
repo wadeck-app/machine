@@ -239,13 +239,14 @@ describe('aliasesApply: verify what the page signed, install it here, send it li
     expect(retainedDelivery(adminDir, NETWORK_ALIASES_SUBJECT_UUID)).toBeUndefined();
   });
 
-  it('with no admin relay token the list is installed HERE anyway and the answer says nobody was told, with the login command', async () => {
+  it('with no admin relay token the list is installed HERE, the machines that cannot be dialled are named offline with the retry (not a failure), and their documents are kept', async () => {
     const run = await pageChanges(setAlias('box', 'server'));
     unlinkSync(relayAdminFile(adminDir));
-    const answer = applied(await aliasesApply(adminDir, run.payload, nowSeconds()));
-    expect(answer.failed).toBe(true);
-    expect(answer.text.err).toMatch(/admin login/);
-    expect(answer.text.err).toContain(RETRY);
+    const down = async () => ({ ok: false as const, code: 'unreachable' as const, cause: 'connect ECONNREFUSED', ms: 1 });
+    const answer = applied(await aliasesApply(adminDir, run.payload, nowSeconds(), { direct: down }));
+    expect(answer.failed).toBe(false);
+    expect(answer.text.out).toMatch(/offline, not told yet/);
+    expect(answer.text.out).toContain(RETRY);
     expect(networkAliasMap(adminDir)).toEqual({ box: uuidOf('server') });
     expect(newPuts()).toHaveLength(0);
     expect(retainedDelivery(adminDir, NETWORK_ALIASES_SUBJECT_UUID)?.items).toHaveLength(2);

@@ -141,14 +141,8 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
     );
   }
 
+  // No admin relay token: the rename goes straight to the machines that can be dialled, the others are named as offline (relay-free.md section 10).
   const access = adminRelayAccess(configDir, o.client);
-  if (access === undefined) {
-    o.say(
-      `[warn] the rename was NOT distributed: this machine has no admin relay token, so "${printable(newName)}" and its peers do not know the new name yet. ` +
-        `Run \`machine admin login\` (confirm the request in the relay console), then \`${retryRename(newName)}\`\n`,
-    );
-    return { ...outcome(signed.body.serial, resent), distribution: undefined };
-  }
   let report: DistributionReport;
   try {
     report = await distributeRename(configDir, current.body.uuid, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
@@ -266,14 +260,8 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
     );
   }
 
+  // No admin relay token: the rename goes straight to the machines that can be dialled, the others are named as offline (relay-free.md section 10).
   const access = adminRelayAccess(configDir, o.client);
-  if (access === undefined) {
-    o.say(
-      `[warn] the rename was NOT distributed: this machine has no admin relay token, so its peers do not know the new name yet. ` +
-        `Run \`machine admin login\` (confirm the request in the relay console), then \`${retryRename(newName)}\`\n`,
-    );
-    return { ...outcome(signed.body.serial, resent), distribution: undefined };
-  }
   let report: DistributionReport;
   try {
     report = await distributeSelfRename(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: self.uuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });

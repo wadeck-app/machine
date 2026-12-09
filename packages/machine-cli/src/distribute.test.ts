@@ -185,14 +185,16 @@ describe('machine admin approve distributes the new machine to the existing peer
 });
 
 describe('machine admin distribute', () => {
-  it('needs the machine, a known one, and the admin relay token', async () => {
+  it('needs the machine, a known one; with no admin relay token it still signs and names the machines it could not reach (exit 0)', async () => {
     expect((await cli(adminDir, ['admin', 'distribute'])).code).toBe(2);
     const unknown = await cli(adminDir, ['admin', 'distribute', 'nobody'], pass);
     expect(unknown.code).toBe(3);
+    await enroll('laptop');
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'));
     const noToken = await cli(adminDir, ['admin', 'distribute', 'laptop'], pass);
-    expect(noToken.code).toBe(1);
-    expect(noToken.err).toMatch(/machine admin login/);
+    expect(noToken.code, noToken.err).toBe(0);
+    expect(noToken.out).toMatch(/offline, not told yet/);
+    expect(noToken.out).toContain(`machine admin distribute ${uuidOf('laptop')}`);
   });
 
   it('a wrong passphrase sends nothing', async () => {
@@ -370,17 +372,17 @@ describe('machine admin revoke distributes the revocation', () => {
     expect(relay.requests.some((q) => q.method === 'DELETE' && q.path === `/api/machines/${uuidOf('server')}`)).toBe(true);
   });
 
-  it('without an admin relay token: revoked locally, one clear line says the others were not told and how to do it', async () => {
+  it('without an admin relay token: revoked locally, the others that cannot be dialled are named offline with the retry, nothing goes to the relay, exit 0', async () => {
     await threeMachines();
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'));
     const mark = relay.requests.length;
     const r = await cli(adminDir, ['admin', 'revoke', 'server'], pass, { ask: yes });
-    // Revoked here, but the others still trust the machine: the requested action is not done, so exit 1 (like rename and alias).
-    expect(r.code, r.err).toBe(1);
+    // Revoked here (the action stands); the machines that were not reachable are named, which is not a failure.
+    expect(r.code, r.err).toBe(0);
     expect(loadNetwork(adminDir, nowSeconds()).revocations.map((e) => e.uuid)).toEqual([uuidOf('server')]);
     expect(relay.requests.length).toBe(mark);
-    expect(r.out + r.err).toMatch(/NOT distributed/);
-    expect(r.out + r.err).toContain('machine admin login');
+    expect(r.out + r.err).toMatch(/offline, not told yet: laptop/);
+    expect(r.out + r.err).not.toMatch(/NOT distributed/);
     expect(r.out + r.err).toContain(`machine admin distribute ${uuidOf('server')}`);
   });
 });
@@ -411,17 +413,17 @@ describe('policies signed by the admin', () => {
     expect(r.err + r.out).not.toMatch(/delivered/);
   });
 
-  it('without relay credentials: the file is written, exit 1, ONE line says the policy was not distributed and how to do it', async () => {
+  it('without relay credentials: the file is written, exit 0, ONE line names the offline target and the command that sends it later, nothing goes to the relay', async () => {
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'));
     const out = join(root, 'policy.json');
     const mark = relay.requests.length;
     const r = await cli(adminDir, ['admin', 'sign-policy', draft(), '--out', out], pass);
-    expect(r.code, r.err).toBe(1);
+    expect(r.code, r.err).toBe(0);
     expect(relay.requests.length).toBe(mark);
-    const lines = (r.err + r.out).split('\n').filter((l) => /not distributed/i.test(l));
+    const lines = (r.err + r.out).split('\n').filter((l) => /offline, not told yet/i.test(l));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('machine admin login');
-    expect(lines[0]).toContain('machine admin distribute --policy');
+    expect(lines[0]).toContain(`machine admin distribute --policy ${out}`);
   });
 
   it('`admin distribute --policy <file>` sends a policy that was signed earlier, and the same file again is idempotent (byte for byte)', async () => {
@@ -441,15 +443,15 @@ describe('policies signed by the admin', () => {
     expect(inboxOf('laptop')).toHaveLength(1);
   });
 
-  it('sign-policy without an admin relay token writes the signed file, says the policy was NOT distributed with the fixes, and exits 1', async () => {
+  it('sign-policy without an admin relay token writes the signed file, names the target offline with the retry, and exits 0', async () => {
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'));
     const out = join(root, 'offline-policy.json');
     const r = await cli(adminDir, ['admin', 'sign-policy', draft(), '--out', out], pass);
-    expect(r.code, r.err).toBe(1);
+    expect(r.code, r.err).toBe(0);
     expect(existsSync(out)).toBe(true);
-    expect(r.err).toMatch(/^\[fail\] policy NOT distributed/m);
-    expect(r.err).toContain('machine admin login');
-    expect(r.err).toContain('--no-distribute');
+    expect(r.err).toMatch(/offline, not told yet: laptop/);
+    expect(r.err).toContain(`machine admin distribute --policy ${out}`);
+    expect(r.err).not.toMatch(/\[fail\]/);
     expect(inboxOf('laptop')).toHaveLength(0);
   });
 

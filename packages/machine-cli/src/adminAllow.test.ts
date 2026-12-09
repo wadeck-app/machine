@@ -228,17 +228,15 @@ describe('machine admin allow <machine> <command>', () => {
     expect(policyDocs(readMachine(b).uuid)).toHaveLength(1);
   });
 
-  it('without the admin relay token it fails BEFORE asking anything, with the exact login command; --out writes the signed file instead', async () => {
+  it('without the admin relay token it signs as ever (question and passphrase), names the offline target with the exact retry and exits 0; --out also writes a file that installs by hand', async () => {
     await twoMachines();
     rmSync(join(a, '_secrets_', 'relay-admin.json'));
-    const r = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'x'], forbidden('a passphrase'), { ask: forbidden('a question') });
-    expect(r.code).toBe(1);
-    expect(r.err).toMatch(/machine admin login <code> --relay/);
-    expect(r.err).toMatch(/--out <file>/);
     const out = join(root, 'signed.json');
     const written = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--out', out, '--', 'echo', 'x'], async () => passphrase, { ask: yes });
     expect(written.code, written.err).toBe(0);
-    expect(written.out + written.err).toMatch(/machine policy install/);
+    expect(written.out).toMatch(/offline, not told yet: laptop/);
+    expect(written.err).not.toMatch(/machine admin login <code> --relay/);
+    expect(written.out + written.err).toContain(`machine admin distribute --policy ${out}`);
     expect((await cli(b, ['policy', 'install', out])).code).toBe(0);
   });
 

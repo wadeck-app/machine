@@ -25,7 +25,7 @@ describe('put without a relay', () => {
     expect(text.err).toBe('');
     expect(text.out).toMatch(/offline.*nas/);
     expect(text.out).toContain(`machine admin distribute ${nas.uuid}`);
-    expect(text.out).not.toMatch(/relay inbox/);
+    expect(text.out).not.toMatch(/in the relay inbox/);
   });
 
   it('a machine that answered and refused the document is a failure with its cause', async () => {

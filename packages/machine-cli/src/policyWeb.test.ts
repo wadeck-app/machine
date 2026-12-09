@@ -147,12 +147,11 @@ describe('allowContext: what the page needs before it asks the passphrase', () =
     expect(allowContext(a, { machine: readMachine(a).uuid }, now())).toMatchObject({ ok: true, target: { name: 'desktop', identityPublicKey: readMachine(a).identity.publicKey } });
   });
 
-  it('for a peer without the admin relay token: refused BEFORE any passphrase, with the login command', async () => {
+  it('for a peer without the admin relay token: the context is served (the policy goes directly, or is recorded and named offline), not refused', async () => {
     await twoMachines();
     rmSync(join(a, '_secrets_', 'relay-admin.json'));
     const context = allowContext(a, { machine: 'laptop' }, now());
-    expect(context).toMatchObject({ ok: false, reason: 'no-admin-token' });
-    expect((context as { message: string }).message).toMatch(/machine admin login <code> --relay/);
+    expect(context).toMatchObject({ ok: true, delivery: 'inbox' });
   });
 
   it('an unknown machine is named as such, with `machine list`', async () => {
@@ -509,6 +508,30 @@ describe('the Allow button also sends the list of notice recipients (request-not
       expect(answer).toMatchObject({ ok: true, delivery: 'inbox', fallback: { code: 'unreachable', cause: 'connect timed out' } });
       expect(answer).toMatchObject({ deliveryText: { tone: 'warning', text: 'laptop is not reachable directly: stored in the relay inbox, it installs it when it comes back (next poll within 60 s, or 5 s while it holds a request). Cause: connect timed out' } });
       expect(policyDocs(readMachine(b).uuid)[0]?.document).toEqual(sent[0]);
+    });
+
+    it('with no admin relay token: a target that takes it directly gets it, and nothing goes to a relay', async () => {
+      await twoMachines();
+      rmSync(join(a, '_secrets_', 'relay-admin.json'));
+      const mark = relay.requests.length;
+      const signed = await browserSigns('laptop', 'echo hello');
+      const sent: SignedDocument[] = [];
+      const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: delivered(sent) });
+      expect(answer).toMatchObject({ ok: true, delivery: 'direct', version: 1 });
+      expect(relay.requests.slice(mark).filter((q) => q.method === 'PUT')).toEqual([]);
+    });
+
+    it('with no admin relay token and a target that cannot be reached: recorded, NOT reported as stored, with the exact command to send it later', async () => {
+      await twoMachines();
+      rmSync(join(a, '_secrets_', 'relay-admin.json'));
+      const mark = relay.requests.length;
+      const signed = await browserSigns('laptop', 'echo hello');
+      const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: unreachable([]) });
+      expect(answer).toMatchObject({ ok: false, reason: 'relay-error', recorded: true });
+      const message = (answer as { message: string }).message;
+      expect(message).toMatch(/signed and recorded \(version 1\).*connect timed out.*no relay to keep it/);
+      expect(message).toMatch(/machine admin distribute --policy /);
+      expect(relay.requests.slice(mark).filter((q) => q.method === 'PUT')).toEqual([]);
     });
 
     it('the list of notice recipients goes directly too, and the answer says which path', async () => {

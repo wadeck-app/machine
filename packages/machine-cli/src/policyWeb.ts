@@ -20,7 +20,6 @@ import {
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { policyRecordFile, readPolicyRecord, recordSignedPolicy } from './adminAllow.js';
 import { adminRelayError } from './adminRelay.js';
-import { missingAdminTokenMessage } from './adminApprove.js';
 import { describeAttempt, describeDirect, type DirectCode, type DirectDelivery } from './directDelivery.js';
 import { adminRelayAccess } from './distribute.js';
 import { exportMachineInfo, installPolicy, loadNetwork } from './network.js';
@@ -28,7 +27,6 @@ import { recordNoticeSent } from './noticeRecipientsSent.js';
 import { installNoticeRecipients, readNoticeRecipients } from './noticeRecipientsStore.js';
 import { readPolicyMode, policyFiles } from './policyMode.js';
 import { RelayError, type RelayClient } from './relayClient.js';
-import { readRelayConfig } from './relayStore.js';
 import { networkAliasMap } from './aliasesStore.js';
 
 // The daemon side of the Allow button of the Requests page (decision 76, requests.md). The admin key and its passphrase live ONLY in the browser:
@@ -178,6 +176,12 @@ const notAdminHere = (configDir: string): Failure =>
  * A problem that no passphrase can fix (no admin key here, mode local, no admin relay token for another machine) is answered here, so nobody
  * types a passphrase for nothing.
  */
+/** The relay access of a remote target: set before any delivery (a policy for this machine never reaches a delivery). */
+function relayOf(access: ReturnType<typeof adminRelayAccess> | undefined): ReturnType<typeof adminRelayAccess> {
+  if (access === undefined) throw new Error('internal: no relay access for a remote delivery');
+  return access;
+}
+
 export function allowContext(configDir: string, payload: unknown, now: number): AllowContextOk | Failure {
   const reference = typeof payload === 'object' && payload !== null ? (payload as { machine?: unknown }).machine : undefined;
   if (typeof reference !== 'string' || reference.length === 0) return fail('bad-payload', 'expected {"machine": "<name, alias or uuid>"}');
@@ -189,9 +193,6 @@ export function allowContext(configDir: string, payload: unknown, now: number): 
   const mode = readMode(configDir);
   if (typeof mode !== 'string') return mode;
   if (toSelf && mode === 'local') return modeProblem(target);
-  if (!toSelf && adminRelayAccess(configDir) === undefined) {
-    return fail('no-admin-token', `${missingAdminTokenMessage(configDir, readRelayConfig(configDir)?.relayUrl)}. Nothing was signed`);
-  }
   const base = baseOf(configDir, target, toSelf, pin.adminPublicKey);
   if (!base.ok) return base;
   let noticeRecipients: AllowContextOk['noticeRecipients'];
@@ -287,11 +288,11 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
     return fail('stale-base', `the policy of "${target.name}" is at version ${currentVersion} (${base.source}), and this one was edited from version ${policy.body.baseVersion}: reload the page and allow it again. Nothing was stored or sent`);
   }
 
-  let access: ReturnType<typeof adminRelayAccess>;
+  // No admin relay token: the policy goes straight to the target when it can be dialled (relay-free.md section 10); otherwise it stays recorded and the answer says so.
+  let access: ReturnType<typeof adminRelayAccess> | undefined;
   let document: SignedDocument | undefined;
   if (!toSelf) {
     access = adminRelayAccess(configDir, options.client);
-    if (access === undefined) return fail('no-admin-token', `${missingAdminTokenMessage(configDir, readRelayConfig(configDir)?.relayUrl)}. Nothing was stored or sent`);
     const refusal = checkDocument(p.document, policy, pin.adminPublicKey, target.uuid, now);
     if (typeof refusal !== 'string') document = refusal;
     else return fail('bad-document', refusal);
@@ -332,16 +333,21 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
       deliveryText: { tone: 'success' as const, text: describeDirect(target.name, attempt.outcome, attempt.ms) },
       ...(attempt.outcome === 'already-installed' ? { alreadyThere: true as const } : {}),
     };
-    return list === undefined ? answer : { ...answer, ...(await deliverList(configDir, (access as NonNullable<typeof access>).client, target, list, pin.adminPublicKey, now, options.direct)) };
+    return list === undefined ? answer : { ...answer, ...(await deliverList(configDir, relayOf(access).client, target, list, pin.adminPublicKey, now, options.direct)) };
   }
   const fallback = {
     ...(attempt === undefined || attempt.ok ? {} : { fallback: { code: attempt.code, cause: attempt.cause } }),
     deliveryText: { tone: 'warning' as const, text: attempt === undefined || attempt.ok ? inboxText(target.name) : describeAttempt(target.name, attempt) },
   };
+  if (relayOf(access).relayFree) {
+    // Not reached directly and no relay to keep the document: recorded, not delivered, never reported as stored.
+    const why = attempt === undefined ? 'no direct delivery is available in this process' : attempt.ok ? 'it did not install it' : attempt.cause;
+    return { ...fail('relay-error', `the policy is signed and recorded (version ${policy.body.version}) but "${target.name}" could not be reached directly (${why}) and this machine has no relay to keep it for later. Run \`machine admin distribute --policy ${policyRecordFile(configDir, target.uuid)}\` when "${target.name}" is online; it is safe to run again`), recorded: true };
+  }
   try {
-    await (access as NonNullable<typeof access>).client.putInboxDocument(target.uuid, document as SignedDocument);
+    await relayOf(access).client.putInboxDocument(target.uuid, document as SignedDocument);
     const answer = { ok: true as const, target, version: policy.body.version, delivery: 'inbox' as const, ...fallback };
-    return list === undefined ? answer : { ...answer, ...(await deliverList(configDir, (access as NonNullable<typeof access>).client, target, list, pin.adminPublicKey, now, options.direct)) };
+    return list === undefined ? answer : { ...answer, ...(await deliverList(configDir, relayOf(access).client, target, list, pin.adminPublicKey, now, options.direct)) };
   } catch (raw) {
     if (raw instanceof RelayError && raw.code === 'id_conflict') return { ok: true, target, version: policy.body.version, delivery: 'inbox', alreadyThere: true, ...fallback };
     const message = (adminRelayError(raw) as Error).message;

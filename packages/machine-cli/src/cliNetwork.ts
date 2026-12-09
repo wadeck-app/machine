@@ -354,12 +354,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         io.stderr(`[info] policy NOT distributed (--no-distribute): the target machine does not know it yet. Send it with \`${how}\`, or install the file on the target with \`machine policy install\`\n`);
         return EXIT.ok;
       }
+      // No admin relay token: the policy goes straight to the target when it can be dialled, else it is named as offline with the command that sends it later (relay-free.md section 10).
       const access = adminRelayAccess(configDir);
-      if (access === undefined) {
-        io.stderr(`[fail] policy NOT distributed to the relay: this machine has no admin relay token. Run \`machine admin login\` (confirm the request in the relay console), then \`${how}\`; or install the file on the target with \`machine policy install\`; or sign it for a file only with --no-distribute\n`);
-        // The signed file stands, but the policy did not reach its target and nobody asked for the file alone.
-        return EXIT.failure;
-      }
       const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: epochSeconds, configDir, direct: directDeliveryFor(configDir) });
       const formatted = formatDistribution(report, 'the signed policy', args.out ? `machine admin distribute --policy ${args.out}` : 'machine admin distribute --policy <file>');
       if (formatted.out) io.stderr(formatted.out);
@@ -600,7 +596,6 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         const r = await runAliasAdmin(configDir, { ...options, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
         if (args.json) io.stdout(`${JSON.stringify({ serial: r.serial ?? null, aliases: r.entries, signed: r.signed, distribution: r.distribution?.report ?? null }, null, 2)}\n`);
         else io.stdout(r.out);
-        if (r.notDistributed) return EXIT.failure;
         if (r.distribution?.formatted.failed) {
           io.stderr(r.distribution.formatted.err);
           return EXIT.failure;
