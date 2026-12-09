@@ -108,7 +108,9 @@ describe('an entry that declares an input', () => {
     expect(w.runs[0]?.command).toBe(COMMAND);
     expect(w.audit.find((e) => e.event === 'accepted')).toMatchObject({ command: COMMAND, input: inputDigest(payload) });
     // R4: no content anywhere in the audit log
-    expect(JSON.stringify(w.audit)).not.toContain('caf');
+    // The marker is not made of hex digits only: 'caf' alone also matched a random request id (8ecaf3b5...) on the ubuntu CI of fa94d26.
+    expect(JSON.stringify(w.audit)).not.toContain('café');
+    expect(JSON.stringify(w.audit)).not.toContain('(ok)');
     expect(JSON.stringify(w.audit)).not.toContain('"op"');
   });
 
