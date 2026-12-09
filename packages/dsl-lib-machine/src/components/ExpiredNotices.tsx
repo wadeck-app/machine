@@ -93,7 +93,10 @@ export function ExpiredNotices({ rows, onRefresh }: ExpiredNoticesProps) {
                 <Text mono size="lg" weight="bold" wrap="anywhere" text={r.command} />
                 {r.commandTruncated === true && <Notice variant="default" label="Truncated: only the first part of the command was reported." />}
                 <Text size="xs" tone="muted" text={r.note} />
-                <ButtonAction label="Dismiss" variant="secondary" size="sm" disabled={busy} onClick={() => run({ machine: r.machine.uuid, id: r.id }, [keyOf(r)])} />
+                {/* In a row of its own: a button directly in the column stack would stretch over the whole card. */}
+                <HorizontalStack>
+                  <ButtonAction label="Dismiss" variant="secondary" size="sm" disabled={busy} onClick={() => run({ machine: r.machine.uuid, id: r.id }, [keyOf(r)])} />
+                </HorizontalStack>
               </VerticalStack>
             </Card>
           </VerticalStack>

@@ -62,7 +62,7 @@ describe('the table', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     expect(screen.getAllByRole('button', { name: /^Allow/ })).toHaveLength(2);
     expect(within(rowOf('df -h')).getByText('thinkcentre')).toBeInTheDocument();
-    expect(within(rowOf('df -h')).getByText('2 times')).toBeInTheDocument();
+    expect(within(rowOf('df -h')).getByText('2 times · 5 min ago', { exact: false })).toBeInTheDocument();
     expect(within(rowOf('ls')).getByRole('button', { name: 'Allow ls' })).toBeInTheDocument();
   });
 
@@ -77,8 +77,19 @@ describe('the table', () => {
     };
     const a = widths([short]);
     expect(widths([long])).toEqual(a);
-    // From, Shell, Times, First, Last and Action are sized; Command takes the rest.
-    expect(a.filter((w) => w !== undefined)).toHaveLength(6);
+    // From, Shell, Seen and Action are sized; Command takes the rest (#293: six sized columns left the Command 92 px at 1024).
+    expect(a.filter((w) => w !== undefined)).toHaveLength(4);
+  });
+
+  it('Times, First and Last are ONE Seen column: count and last time in the cell, the first time in its tooltip when it differs (#293)', () => {
+    render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
+    const headers = within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent?.trim());
+    expect(headers).toEqual(['From', 'Shell', 'Command', 'Seen', 'Action']);
+    const cells = Array.from(rowOf('df -h').querySelectorAll('td')).map((td) => td.textContent);
+    // The tooltip text is in the DOM next to the cell text.
+    expect(cells).toContain('2 times · 5 min agoFirst seen 3 h ago');
+    // Same first and last time (a reported notice, a single refusal): nothing to add, one time only.
+    expect(Array.from(rowOf('ls').querySelectorAll('td')).map((td) => td.textContent)).toContain('1 time · 1 min ago');
   });
 
   it('the Shell is a Badge (#258)', () => {

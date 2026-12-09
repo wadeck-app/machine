@@ -70,6 +70,8 @@ export interface RequestsState {
   gone: string[];
   /** What other machines reported (the notices of the page, same shape as the backend sends); none by default. */
   notices?: NoticeSeed[];
+  /** The held requests of other machines past their deadline with no end notice (the Expired section); none by default. */
+  expired?: NoticeSeed[];
   /** What the sets of commands went through (marks, denials, entries signed); starts empty. */
   setsState?: SetsState;
   /** The audit-log rows of this machine (newest first), `agoSeconds` before the start of the scenario; none by default. */
@@ -168,7 +170,7 @@ export function listRequests(state: RequestsState, nowMs: number): RequestsStep<
       pending,
       pendingTotal: own.pendingTotal ?? pending.length,
       notices: state.notices ?? [],
-      expired: [],
+      expired: (state.expired ?? []).map((n) => ({ ...n, secondsLeft: 0 })),
       noticesError: '',
       history: (state.history ?? []).map((h) => {
         const at = Math.floor(state.startedAtMs / 1000) - h.agoSeconds;

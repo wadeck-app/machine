@@ -16,5 +16,9 @@ export function requestsNoticesSeed(startedAtMs: number): RequestsState {
     { ...base, id: 'notice-held-01', command: 'systemctl restart nginx', state: 'held', secondsLeft: 1200 },
     { ...base, id: 'notice-refused-01', command: 'df -h /srv/data', state: 'refused', secondsLeft: null },
   ];
+  state.expired = [
+    { ...base, id: 'notice-expired-01', command: 'journalctl -u nginx --since yesterday', state: 'held', secondsLeft: 0, receivedAt: receivedAt - 3600 },
+    { ...base, id: 'notice-expired-02', command: 'tar --create --gzip --file /srv/backups/exports-2026-11-29.tar.gz --exclude="*.tmp" /srv/data/exports/2026 && sha256sum /srv/backups/exports-2026-11-29.tar.gz', state: 'held', secondsLeft: 0, receivedAt: receivedAt - 7200 },
+  ];
   return state;
 }

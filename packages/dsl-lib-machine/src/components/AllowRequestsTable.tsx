@@ -115,7 +115,7 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
   };
 
   const columns: Array<TableColumn<PendingRow>> = [
-    { key: 'peerText', label: 'From', nowrap: true, width: 40, render: (r) => <MachineName name={r.peerText} /> },
+    { key: 'peerText', label: 'From', nowrap: true, width: 36, render: (r) => <MachineName name={r.peerText} /> },
     // The shell is one of a fixed list (sh, bash, powershell, ...): a badge, like every column of that kind.
     { key: 'shell', label: 'Shell', nowrap: true, width: 20, render: (r) => <Badge label={r.shell} variant="default" tone="subtle" /> },
     {
@@ -145,9 +145,16 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
         </>
       ),
     },
-    { key: 'countText', label: 'Times', nowrap: true, width: 24, render: (r) => r.countText },
-    { key: 'firstSeenText', label: 'First', nowrap: true, width: 28, render: (r) => r.firstSeenText },
-    { key: 'lastSeenText', label: 'Last', nowrap: true, width: 28, render: (r) => r.lastSeenText },
+    // One column for Times, First and Last (#293): six sized columns left the Command 92 px at 1024. The count and the LAST time are in the cell, the first time is its tooltip
+    // when it differs from the last (a reported notice has the same time twice: said once).
+    {
+      key: 'countText',
+      label: 'Seen',
+      nowrap: true,
+      width: 44,
+      render: (r) => `${r.countText} · ${r.lastSeenText}`,
+      cellTitle: (r) => (r.firstSeenText === r.lastSeenText ? undefined : `First seen ${r.firstSeenText}`),
+    },
     {
       key: 'action',
       label: canAllow ? 'Action' : 'To allow it',

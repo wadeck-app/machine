@@ -20,6 +20,14 @@ describe('requests-notices seed', () => {
     }
   });
 
+  // The Expired section (held requests past their deadline, no end notice) has no other scenario: the look of its rows (long command, wrapping, Dismiss) needs one.
+  it('the list holds two expired notices of thinkcentre, one with a long command', () => {
+    const routes = requestsRoutes(requestsNoticesSeed(START), () => START);
+    const body = (routes[`GET ${P}/requests`] as (i: unknown) => { body: { expired: Array<Record<string, unknown>> } })({ params: {} }).body;
+    expect(body.expired).toHaveLength(2);
+    expect(body.expired.some((n) => String(n['command']).length > 80)).toBe(true);
+  });
+
   // The page replaces the notices of a machine by its live rows when that machine answers (the unsigned peek is pulled at once): a scenario meant to show the Reported rows must leave thinkcentre unanswering (#265).
   it('thinkcentre answers neither the peek nor the signed list, so that its reported rows stay on the page', () => {
     const routes = requestsRoutes(requestsNoticesSeed(START), () => START);
