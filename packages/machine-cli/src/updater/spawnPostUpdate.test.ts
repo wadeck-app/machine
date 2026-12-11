@@ -53,12 +53,13 @@ describe('spawnPostUpdate', () => {
     expect(r.output).toContain('from dist');
   });
 
+  // The child must print "started" before the timeout fires: a 1 s limit failed once in a full run (1480 ms) while other processes were busy, so the limit leaves room for a slow node start (cause not proven, the test passed alone).
   it('kills a post-update that does not finish in time and says so (exit code 1), instead of hanging the updater forever', async () => {
     const root = fakeInstall('console.log("started"); setTimeout(() => {}, 60000);');
-    const r = await spawnPostUpdate({ nodeExe: process.execPath, npmRoot: root, configDir: '/c', env: { ...process.env }, timeoutMs: 1000 });
+    const r = await spawnPostUpdate({ nodeExe: process.execPath, npmRoot: root, configDir: '/c', env: { ...process.env }, timeoutMs: 3000 });
     expect(r.code).toBe(1);
     expect(r.output).toContain('started');
-    expect(r.output).toMatch(/\[fail\] post-update did not finish within 1s.*machine cli post-update/s);
+    expect(r.output).toMatch(/\[fail\] post-update did not finish within 3s.*machine cli post-update/s);
   });
 
   it('logs that it started and that it is done, with the exit code', async () => {
