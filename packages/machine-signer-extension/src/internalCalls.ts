@@ -9,6 +9,8 @@ export const CORE_TARGET = 'machine-signer-core';
 /** Offscreen document to worker: storage (the document has no chrome.storage) and "show the popup". */
 export const STORAGE_TARGET = 'machine-signer-storage';
 export const ATTENTION_TARGET = 'machine-signer-attention';
+/** Popup to worker: "make sure the offscreen document exists" (it is gone after a browser restart, and only a page message created it before). */
+export const ENSURE_TARGET = 'machine-signer-ensure';
 
 export type InternalCall =
   | { op: 'view' }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CORE_TARGET } from './internalCalls.js';
-import { handleExternalAtWorker, handleInternalAtOffscreen } from './routers.js';
+import { callWithEnsure, handleExternalAtWorker, handleInternalAtOffscreen } from './routers.js';
 import type { SignerCore } from './signerCore.js';
 import { StoredStateError } from './storedState.js';
 
@@ -95,5 +95,28 @@ describe('the offscreen document: a failure of the core is an answer, never a cl
       },
     } as unknown as SignerCore;
     expect(await handleInternalAtOffscreen(core, sender, ID, { target: CORE_TARGET, op: 'view' })).toMatchObject({ handled: true, reply: { ok: false, code: 'internal', message: 'storage unavailable' } });
+  });
+});
+
+describe('callWithEnsure: the popup opened before any page asked', () => {
+  const none = () => new Error('Could not establish connection. Receiving end does not exist.');
+
+  it('creates the document once and repeats the call when nobody listens', async () => {
+    let up = false;
+    const reply = await callWithEnsure(async () => { if (!up) throw none(); return 'view'; }, async () => { up = true; });
+    expect(reply).toBe('view');
+  });
+
+  it('does not ensure when the call works, nor hide another failure', async () => {
+    let ensured = 0;
+    await expect(callWithEnsure(async () => 'ok', async () => void ensured++)).resolves.toBe('ok');
+    await expect(callWithEnsure(async () => { throw new Error('other'); }, async () => void ensured++)).rejects.toThrow('other');
+    expect(ensured).toBe(0);
+  });
+
+  it('gives the second failure as it is (no loop)', async () => {
+    let sends = 0;
+    await expect(callWithEnsure(async () => { sends++; throw none(); }, async () => {})).rejects.toThrow(/Receiving end/);
+    expect(sends).toBe(2);
   });
 });

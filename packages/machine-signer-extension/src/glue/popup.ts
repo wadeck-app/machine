@@ -1,4 +1,5 @@
-import { CORE_TARGET } from '../internalCalls.js';
+import { CORE_TARGET, ENSURE_TARGET } from '../internalCalls.js';
+import { callWithEnsure } from '../routers.js';
 import { createPopup, type PopupActions } from '../popupView.js';
 import type { CallResult, PopupView } from '../signerCore.js';
 import { chromeApi } from './chromeTypes.js';
@@ -8,8 +9,14 @@ import { chromeApi } from './chromeTypes.js';
 const api = chromeApi();
 
 async function call<T>(op: string, fields: Record<string, unknown> = {}): Promise<T> {
-  const reply = (await api.runtime.sendMessage({ target: CORE_TARGET, op, ...fields })) as T | undefined;
-  if (reply === undefined) throw new Error('the key holder did not answer: reload the extension from chrome://extensions');
+  const reply = (await callWithEnsure(
+    () => api.runtime.sendMessage({ target: CORE_TARGET, op, ...fields }),
+    async () => {
+      const answer = (await api.runtime.sendMessage({ target: ENSURE_TARGET })) as { ok?: boolean; message?: string } | undefined;
+      if (answer?.ok !== true) throw new Error(answer?.message ?? 'the extension worker did not answer');
+    },
+  )) as T | undefined;
+  if (reply === undefined) throw new Error('the key holder did not answer');
   return reply;
 }
 
@@ -42,7 +49,7 @@ async function refresh(): Promise<void> {
     }
     popup.update(reply as PopupView);
   } catch (e) {
-    popup.fail(`The key holder is not reachable (${(e as Error).message}). Reload the extension from chrome://extensions, then reopen this window.`);
+    popup.fail(`The key holder is not reachable (${(e as Error).message}). Reload the extension at chrome://extensions, then reopen this window.`);
   }
 }
 popup.onRefresh(refresh);

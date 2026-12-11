@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { EXTENSION_ID, EXTENSION_PUBLIC_KEY, extensionIdFromPublicKey } from '@wadeck-app/machine-webcrypto';
 import { buildManifest, originToMatchPattern } from './manifest.js';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('originToMatchPattern', () => {
   it('turns an exact web origin into a match pattern', () => {
@@ -50,6 +56,31 @@ describe('buildManifest', () => {
 
   it('deduplicates the origins', () => {
     expect(buildManifest({ origins: [...origins, ...origins], version: '0.1.0' }).externally_connectable.matches).toEqual(['http://localhost:5173/*']);
+  });
+});
+
+describe('icons and build', () => {
+  it('declares the four PNG sizes for the extension and the toolbar', () => {
+    const m = buildManifest({ origins: ['http://localhost:5173'], version: '0.1.0' }) as { icons: Record<string, string>; action: { default_icon: Record<string, string> } };
+    expect(Object.keys(m.icons)).toEqual(['16', '32', '48', '128']);
+    expect(m.action.default_icon).toEqual(m.icons);
+    for (const path of Object.values(m.icons)) expect(path).toMatch(/\.png$/);
+  });
+
+  it('the build copies every icon (real PNG files) next to the manifest and bakes the version into the offscreen bundle', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'signer-build-'));
+    try {
+      execFileSync(process.execPath, [join(root, 'scripts/build.mjs'), '--origin', 'http://localhost:5173', '--out', dir], { stdio: 'pipe' });
+      const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { icons: Record<string, string> };
+      for (const [size, path] of Object.entries(manifest.icons)) {
+        const png = readFileSync(join(dir, path));
+        expect(png.subarray(1, 4).toString()).toBe('PNG');
+        expect(png.readUInt32BE(16)).toBe(Number(size));
+      }
+      expect(readFileSync(join(dir, 'offscreen.js'), 'utf8')).not.toMatch(/getManifest/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

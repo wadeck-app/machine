@@ -15,7 +15,7 @@ export interface WorkerDeps {
 const unreachable = (e: unknown) => ({
   ok: false as const,
   code: 'internal' as const,
-  message: `the signer could not start its key holder (${(e as Error).message}). Nothing was signed. Fix: reload the extension from chrome://extensions, then ask again`,
+  message: `the key holder is not running (${(e as Error).message}). Nothing was signed. Fix: reload the extension at chrome://extensions, then ask again`,
 });
 
 /** Only the fields the BROWSER gave: nothing the page wrote about itself is a sender field (the message travels apart, untouched). */
@@ -34,6 +34,20 @@ export async function handleExternalAtWorker(sender: SenderLike, message: unknow
     return await deps.forward({ target: CORE_TARGET, op: 'external', sender: describeSender(sender), message });
   } catch (e) {
     return unreachable(e);
+  }
+}
+
+/**
+ * The popup's call: when nobody listens (the offscreen document does not exist yet: browser just started, or never asked by a page), asks the worker to create
+ * it and sends the same call once more. Any other failure, and a second failure, reach the caller as they are.
+ */
+export async function callWithEnsure<T>(send: () => Promise<T>, ensure: () => Promise<void>): Promise<T> {
+  try {
+    return await send();
+  } catch (e) {
+    if (!/Receiving end does not exist/i.test((e as Error).message)) throw e;
+    await ensure();
+    return send();
   }
 }
 

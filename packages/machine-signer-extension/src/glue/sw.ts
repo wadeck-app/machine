@@ -8,7 +8,7 @@ import { chromeApi } from './chromeTypes.js';
 
 const api = chromeApi();
 const STORAGE_KEY = 'machine-signer-state';
-import { ATTENTION_TARGET, STORAGE_TARGET } from '../internalCalls.js';
+import { ATTENTION_TARGET, ENSURE_TARGET, STORAGE_TARGET } from '../internalCalls.js';
 
 let creating: Promise<void> | null = null;
 async function ensureOffscreen(): Promise<void> {
@@ -35,14 +35,17 @@ api.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (typeof message !== 'object' || message === null) return;
   const m = message as { target?: unknown; op?: unknown; state?: unknown; reason?: unknown };
-  if (m.target !== STORAGE_TARGET && m.target !== ATTENTION_TARGET) return;
+  if (m.target !== STORAGE_TARGET && m.target !== ATTENTION_TARGET && m.target !== ENSURE_TARGET) return;
   if (!isOwnExtensionPage(sender, api.runtime.id)) {
     sendResponse({ ok: false, message: 'only the pages of this extension may use the worker' });
     return;
   }
   void (async () => {
     try {
-      if (m.target === STORAGE_TARGET && m.op === 'load') {
+      if (m.target === ENSURE_TARGET) {
+        await ensureOffscreen();
+        sendResponse({ ok: true });
+      } else if (m.target === STORAGE_TARGET && m.op === 'load') {
         const stored = await api.storage.local.get(STORAGE_KEY);
         sendResponse({ ok: true, value: stored[STORAGE_KEY] });
       } else if (m.target === STORAGE_TARGET && m.op === 'save') {

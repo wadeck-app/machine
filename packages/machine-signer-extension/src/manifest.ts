@@ -20,6 +20,9 @@ export function originToMatchPattern(origin: string): string {
   return `${origin}/*`;
 }
 
+/** PNG only (Chrome refuses SVG here), committed in icons/, copied into the build folder by scripts/build.mjs. */
+export const ICONS: Record<string, string> = { '16': 'icons/icon-16.png', '32': 'icons/icon-32.png', '48': 'icons/icon-48.png', '128': 'icons/icon-128.png' };
+
 export function buildManifest(input: ManifestInput) {
   if (input.origins.length === 0) {
     throw new Error('the extension needs at least one origin it may talk to: pass --origin http://localhost:<port> (the address of the machine admin page), once per page');
@@ -35,7 +38,8 @@ export function buildManifest(input: ManifestInput) {
     ...(input.key !== undefined ? { key: input.key } : {}),
     minimum_chrome_version: '116',
     background: { service_worker: 'sw.js', type: 'module' },
-    action: { default_popup: 'popup.html', default_title: 'Machine signer' },
+    icons: ICONS,
+    action: { default_popup: 'popup.html', default_title: 'Machine signer', default_icon: ICONS },
     permissions: ['offscreen', 'storage'],
     externally_connectable: { matches },
   };
