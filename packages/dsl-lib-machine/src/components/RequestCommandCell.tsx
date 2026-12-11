@@ -11,7 +11,6 @@ import type { PendingRequestRow } from './AllowRequestsTable.js';
 import type { HeldRequestRow } from './HeldRequests.js';
 import { RowDeliveryNotice } from './RowDeliveryNotice.js';
 import { StdinBadge } from './StdinBadge.js';
-import { TextRun } from './forks/TextRun.js';
 import type { RequestsTableController } from './useRequestsTable.js';
 
 // The Command cell of a row: the command, how many times it was asked, and under it what the row says of its Allow (progress, delivery, warnings) or why it is not offered.
@@ -23,9 +22,7 @@ const refusedBadges = (p: PendingRequestRow): React.ReactNode[] =>
     ...(p.renewal !== undefined ? [<Badge key="renewal" label="Renewal" variant="warning" tone="subtle" />] : []),
     ...(p.note !== undefined
       ? [
-          <TextRun key="reported" testId="notice-note">
-            <Badge label={p.noteShort ?? 'Reported'} variant="default" tone="subtle" title={p.note} />
-          </TextRun>,
+          <Badge key="reported" label={p.noteShort ?? 'Reported'} variant="default" tone="subtle" title={p.note} data={{ testid: 'notice-note' }} />,
         ]
       : []),
   ].slice(0, MAX_INLINE_BADGES);

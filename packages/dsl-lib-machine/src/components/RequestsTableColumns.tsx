@@ -5,7 +5,6 @@ import { leftText, refusedKey, type TableRow } from '../lib/requestsTableRows.js
 import { rowProgressOf, type RowProgress } from '../lib/rowProgress.js';
 import { MachineName } from './MachineName.js';
 import { RequestCommandCell } from './RequestCommandCell.js';
-import { TextRun } from './forks/TextRun.js';
 import type { RequestsTableController } from './useRequestsTable.js';
 
 const URGENT_SECONDS = 30;
@@ -50,7 +49,7 @@ function FromToCell({ r, reachability }: { r: TableRow; reachability: Reachabili
         <Text text="->" tone="muted" /> <MachineName name={r.to} />
       </Text>
       {/* Only a channel that is NOT direct is worth a badge (via relay, unknown): a direct one is the normal case and says nothing. */}
-      {reach !== undefined && reach.state !== 'direct' && <Tooltip content={`Reachability: ${reach.text}`}><TextRun><Badge label={reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" /></TextRun></Tooltip>}
+      {reach !== undefined && reach.state !== 'direct' && <Badge label={reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" title={`Reachability: ${reach.text}`} />}
     </VerticalStack>
   );
 }
