@@ -287,9 +287,8 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
   const panel = variant === 'panel';
   const body = (
         <VerticalStack gap="gap-1.5">
-          {panel ? (
-            <Text mono size="xs" tone="muted" text={`digest ${set.digest}`} />
-          ) : (
+          {/* The panel of a row of the table has no header: the digest and the facts of the set are in the open row above it. */}
+          {!panel && (
           <LabelledStack direction="row" wrap align="baseline" justify="between" gapX="2" testId="set-header">
             <LabelledStack direction="row" wrap align="baseline" gapX="2">
               <Text size="base" weight="semibold" wrap="words" text={set.name} />
@@ -308,7 +307,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
             <Badge label={leftText(left)} variant={urgent ? 'danger' : 'warning'} tone="subtle" />
           </LabelledStack>
           )}
-          <Text size="xs" tone="muted" text={`${set.entries.length} ${set.entries.length === 1 ? 'command' : 'commands'} asked for in one request${set.why !== undefined ? `; reason given: ${set.why}` : ''}. Nothing is allowed until you sign: the ticked entries are signed in one policy.`} />
+          {!panel && <Text size="xs" tone="muted" text={`${set.entries.length} ${set.entries.length === 1 ? 'command' : 'commands'} asked for in one request${set.why !== undefined ? `; reason given: ${set.why}` : ''}. Nothing is allowed until you sign: the ticked entries are signed in one policy.`} />}
           {set.statusNote !== undefined && <Notice variant="warning" label={set.statusNote} />}
           {set.lookNote !== '' && canAllow && <Notice variant="info" label={set.lookNote} />}
           <AllowSetEntries entries={set.entries} ticked={ticked} canAllow={canAllow && left > 0} frozen={frozen} onToggle={tick} />
@@ -335,7 +334,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
                       <>
                     <CompactSelect size="sm" ariaLabel="Lifetime of the entries" tooltip="Where the lifetime of each entry comes from" value={mode} options={MODE_OPTIONS} disabled={frozen} onChange={(v) => setMode(v as 'hints' | 'chosen')} />
                     {mode === 'chosen' && <CompactLifetime choice={choice} onChange={setChoice} disabled={frozen} />}
-                    <ButtonAction label={picked.length === 0 ? 'Allow' : `Allow ${picked.length} ${picked.length === 1 ? 'entry' : 'entries'}`} variant="primary" size="sm" disabled={frozen || picked.length === 0} onClick={() => go(false)} />
+                    <ButtonAction label={picked.length === 0 ? 'Allow' : `Allow ${picked.length}`} variant="primary" size="sm" disabled={frozen || picked.length === 0} onClick={() => go(false)} />
                       </>
                     )}
                     <ButtonAction label="Deny set" variant="danger-outline" size="sm" disabled={frozen} onClick={() => setPhase({ kind: 'denying' })} />

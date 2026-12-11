@@ -16,6 +16,8 @@ export interface StdinNotice {
   compactTip: string;
   /** One sentence on what it means, then the declaration in full and, when broad, why. */
   tip: string;
+  /** The declaration in full, one line (format, characters, maximum, broad), for the open row of the Requests table. */
+  detail: string;
   /** A stronger warning: any text or punctuation is accepted, or a large maximum. */
   broad: boolean;
 }
@@ -39,5 +41,5 @@ export function stdinNotice(decl: InputDeclaration): StdinNotice {
     `Declared: ${describeInput(decl)}.`,
     ...(broad ? [`Broad: ${reasons.join(' and ')}.`] : []),
   ].join(' ');
-  return { label: `Accepts stdin: ${decl.format}, up to ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, compactLabel: `stdin: ${decl.format} ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, compactTip: `Caller asked for ${decl.format} on stdin, up to ${sizeText(decl.maxBytes)}${broad ? ', broad' : ''}.`, tip, broad };
+  return { label: `Accepts stdin: ${decl.format}, up to ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, compactLabel: `stdin: ${decl.format} ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, detail: `${decl.format}, ${decl.chars.join('+')}, up to ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}; asked by the caller.`, compactTip: `Caller asked for ${decl.format} on stdin, up to ${sizeText(decl.maxBytes)}${broad ? ', broad' : ''}.`, tip, broad };
 }

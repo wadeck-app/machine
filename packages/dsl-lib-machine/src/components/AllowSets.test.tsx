@@ -11,6 +11,7 @@ import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { signingsSettled } from '../lib/allowFlow.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { AllowSets, type AllowSetItem } from './AllowSets.js';
+import { hoverTip, visibleText } from '../testTooltip.js';
 import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
 
 // The card of a set of commands (allow-set-request.md, slice 3), driven by the SCENARIOS of the module: the shell is a stub whose fetcher answers with the mock routes of the
@@ -71,7 +72,7 @@ const resolves = () => calls.filter((c) => c.url === `POST ${P}/allow-sets/resol
 const allowPosts = () => calls.filter((c) => c.url === `POST ${P}/allow`);
 
 describe('a set that waits on this machine (scenario requests-set-waiting)', () => {
-  it('is ONE card: name, tool, who asked, the 12 hex of the digest, the reason, the time left; every entry as it would be signed', () => {
+  it('is ONE card: name, tool, who asked, the 12 hex of the digest, the reason, the time left; every entry as it would be signed', async () => {
     install('requests-set-waiting');
     render(<RequestsOverview {...propsOf()} />);
     const c = card('task remote');
@@ -93,7 +94,9 @@ describe('a set that waits on this machine (scenario requests-set-waiting)', () 
     expect(entries[3]).toHaveTextContent('queue push remote.probe --stdin');
     expect(within(entries[3] as HTMLElement).getByTestId('stdin-badge')).toBeInTheDocument();
     expect(entries[4]).toHaveTextContent('Hint: permanent');
-    expect(entries[4]).toHaveTextContent('Asked by the caller, not decided by you: permanent (no limit)');
+    // The line under the entry is folded into the tooltip of its flagged hint badge (#320).
+    expect(visibleText(entries[4] as HTMLElement)).not.toContain('Asked by the caller, not decided by you');
+    expect(await hoverTip(within(entries[4] as HTMLElement).getByText('Hint: permanent'))).toBe('Asked by the caller, not decided by you: permanent (no limit)');
     expect(c).toHaveTextContent('Nothing is allowed until you sign');
   });
 
@@ -102,9 +105,9 @@ describe('a set that waits on this machine (scenario requests-set-waiting)', () 
     render(<RequestsOverview {...propsOf()} />);
     const c = card('task remote');
     expect(entryBoxes(c).map((b) => b.checked)).toEqual([true, true, true, true, true]);
-    expect(within(c).getByRole('button', { name: 'Allow 5 entries' })).toBeEnabled();
+    expect(within(c).getByRole('button', { name: 'Allow 5' })).toBeEnabled();
     await userEvent.click(within(c).getByRole('checkbox', { name: 'Select entry 3' }));
-    expect(within(c).getByRole('button', { name: 'Allow 4 entries' })).toBeEnabled();
+    expect(within(c).getByRole('button', { name: 'Allow 4' })).toBeEnabled();
     expect(c).toHaveTextContent('Not ticked: entry 3 will be marked declined once the policy is delivered (thinkcentre reads it declined).');
     for (const b of entryBoxes(c)) if (b.checked) await userEvent.click(b);
     expect(within(c).getByRole('button', { name: 'Allow' })).toBeDisabled();
@@ -138,7 +141,7 @@ describe('Allow with the key held in this page (one click)', () => {
     install('requests-set-waiting');
     await unlock();
     render(<RequestsOverview {...propsOf()} />);
-    await userEvent.click(within(card('task remote')).getByRole('button', { name: 'Allow 5 entries' }));
+    await userEvent.click(within(card('task remote')).getByRole('button', { name: 'Allow 5' }));
     expect(await screen.findByRole('listitem', { name: 'Set task remote' })).toBeInTheDocument();
     await waitFor(() => expect(allowPosts()).toHaveLength(1), { timeout: 20_000 });
     const { policy } = allowPosts()[0]?.body as { policy: { body: { version: number; defaults: Array<Record<string, unknown>> } } };
@@ -160,7 +163,7 @@ describe('Allow with the key held in this page (one click)', () => {
     render(<RequestsOverview {...propsOf()} />);
     const c = card('task remote');
     await userEvent.click(within(c).getByRole('checkbox', { name: 'Select entry 4' }));
-    await userEvent.click(within(c).getByRole('button', { name: 'Allow 4 entries' }));
+    await userEvent.click(within(c).getByRole('button', { name: 'Allow 4' }));
     await waitFor(() => expect(resolves()).toHaveLength(1), { timeout: 20_000 });
     const posted = allowPosts()[0]?.body as { policy: { body: { defaults: Array<Record<string, unknown>> } } };
     expect(posted.policy.body.defaults.map((d) => d['command'] ?? d['template'])).not.toContain('queue push remote.probe --stdin');
@@ -178,7 +181,7 @@ describe('Allow with the key held in this page (one click)', () => {
     const c = card('task remote');
     expect((within(c).getByRole('combobox', { name: 'Lifetime of the entries' }) as HTMLSelectElement).value).toBe('hints');
     await userEvent.selectOptions(within(c).getByRole('combobox', { name: 'Lifetime of the entries' }), 'chosen');
-    await userEvent.click(within(c).getByRole('button', { name: 'Allow 5 entries' }));
+    await userEvent.click(within(c).getByRole('button', { name: 'Allow 5' }));
     await waitFor(() => expect(allowPosts()).toHaveLength(1), { timeout: 20_000 });
     const posted = allowPosts()[0]?.body as { policy: { body: { defaults: Array<{ limits?: unknown }> } } };
     // The default of the owner is Once: one call each, whatever the caller asked.
@@ -191,7 +194,7 @@ describe('Allow with the key locked', () => {
     install('requests-set-waiting');
     render(<RequestsOverview {...propsOf()} />);
     const c = card('task remote');
-    await userEvent.click(within(c).getByRole('button', { name: 'Allow 5 entries' }));
+    await userEvent.click(within(c).getByRole('button', { name: 'Allow 5' }));
     const summary = await within(c).findByTestId('set-summary');
     expect(summary).toHaveTextContent('Policy for "midgard2": version 0 to 1. Adds 5.');
     expect(summary).toHaveTextContent('asked by the caller, not decided by you');
@@ -209,7 +212,7 @@ describe('Allow with the key locked', () => {
     install('requests-set-waiting');
     render(<RequestsOverview {...propsOf()} />);
     const c = card('task remote');
-    await userEvent.click(within(c).getByRole('button', { name: 'Allow 5 entries' }));
+    await userEvent.click(within(c).getByRole('button', { name: 'Allow 5' }));
     await userEvent.type(await within(c).findByLabelText('Admin passphrase'), 'not the passphrase');
     await userEvent.click(within(c).getByRole('button', { name: 'Sign and allow' }));
     expect(await within(c).findByText(/wrong passphrase/, undefined, { timeout: 20_000 })).toBeInTheDocument();
@@ -236,7 +239,7 @@ describe('a set partly to renew (scenario requests-set-partly-renew)', () => {
     expect(entries[4]).toHaveTextContent('Declined');
     expect(entries[5]).toHaveTextContent('Cannot be allowed');
     expect(entries[5]).toHaveTextContent('this text can never be allowed');
-    expect(within(c).getByRole('button', { name: 'Allow 1 entry' })).toBeEnabled();
+    expect(within(c).getByRole('button', { name: 'Allow 1' })).toBeEnabled();
     // The decided entries are not counted as "not ticked": only the pickable ones that were left alone.
     expect(c).toHaveTextContent('Not ticked: entries 2, 3 will be marked declined');
   }, 120_000);
@@ -247,7 +250,7 @@ describe('a set partly to renew (scenario requests-set-partly-renew)', () => {
     render(<RequestsOverview {...propsOf()} />);
     const c = await screen.findByRole('listitem', { name: 'Set of commands flow remote' });
     await userEvent.click(within(c).getByRole('checkbox', { name: 'Select entry 2' }));
-    await userEvent.click(within(c).getByRole('button', { name: 'Allow 2 entries' }));
+    await userEvent.click(within(c).getByRole('button', { name: 'Allow 2' }));
     await waitFor(() => expect(resolves()).toHaveLength(1), { timeout: 20_000 });
     const posted = allowPosts()[0]?.body as { policy: { body: { target: string; defaults: Array<Record<string, unknown>> } }; document?: unknown };
     expect(posted.policy.body.target).toBe('22222222-2222-4222-8222-222222222222');
@@ -308,7 +311,7 @@ describe('both sets of the scenario requests-set-resolved', () => {
     render(<RequestsOverview {...propsOf()} />);
     const c = card('task remote');
     await userEvent.click(within(c).getByRole('checkbox', { name: 'Select entry 3' }));
-    await userEvent.click(within(c).getByRole('button', { name: 'Allow 2 entries' }));
+    await userEvent.click(within(c).getByRole('button', { name: 'Allow 2' }));
     await waitFor(() => expect(resolves()).toHaveLength(1), { timeout: 20_000 });
     expect(resolves()[0]?.body).toEqual({ id: '5e7a0001', declined: [3] });
     const posted = allowPosts()[0]?.body as { policy: { body: { defaults: unknown[] } } };
@@ -323,7 +326,7 @@ describe('a set that ended meanwhile (scenario requests-set-error)', () => {
     render(<RequestsOverview {...propsOf()} />);
     const c = card('task remote');
     await userEvent.click(within(c).getByRole('checkbox', { name: 'Select entry 3' }));
-    await userEvent.click(within(c).getByRole('button', { name: 'Allow 2 entries' }));
+    await userEvent.click(within(c).getByRole('button', { name: 'Allow 2' }));
     const mark = await screen.findByRole('listitem', { name: 'Mark of set task remote' }, { timeout: 20_000 });
     expect(mark).toHaveTextContent('The policy is signed');
     expect(mark).toHaveTextContent('already ended: withdrawn by its caller');

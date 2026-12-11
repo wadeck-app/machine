@@ -1,5 +1,5 @@
 import React from 'react';
-import { Badge, type BadgeVariant, Card, Checkbox, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, Card, Checkbox, HorizontalStack, InfoTip, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { TextRun } from './forks/TextRun.js';
 import { PatternText } from './forks/PatternText.js';
@@ -53,13 +53,13 @@ export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onT
                   </LabelledStack>
                   <HorizontalStack wrap align="items-center" gap="gap-1.5">
                 {e.kind === 'typed' && <Badge label="Typed" variant="default" tone="subtle" />}
-                <Badge label={`Hint: ${e.hintText}`} variant={e.flag !== undefined ? 'warning' : 'default'} tone="subtle" />
+                {/* What the caller asked is flagged by this badge; the sentence that says it was not the owner's decision is its tooltip, not a line of its own. */}
+                <Badge label={`Hint: ${e.hintText}`} variant={e.flag !== undefined ? 'warning' : 'default'} tone="subtle" {...(e.flag !== undefined ? { title: `Asked by the caller, not decided by you: ${e.flag}` } : {})} />
                 {e.stdin !== undefined && <StdinBadge decl={e.stdin} />}
                 {badge !== undefined && <Badge label={badge.label} variant={badge.variant} tone="subtle" />}
+                {e.why !== undefined && <InfoTip label={`Why entry ${e.index}`} text={e.why} />}
                   </HorizontalStack>
                 </LabelledStack>
-            {e.why !== undefined && <Text size="xs" tone="muted" text={`Why: ${e.why}`} />}
-            {e.flag !== undefined && <Text size="xs" tone="muted" text={`Asked by the caller, not decided by you: ${e.flag}`} />}
             {e.note !== undefined && <Text size="xs" tone="muted" text={e.note} />}
               </VerticalStack>
             </Card>

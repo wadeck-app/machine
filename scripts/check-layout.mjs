@@ -43,6 +43,11 @@ const CASES = [
   { name: 'b-requests-refused-hide', scenario: 'requests-refused-hide', route: '/modules/machine/requests', layout: 'B', hide: true },
   { name: 'b-requests-set-waiting', scenario: 'requests-set-waiting', route: '/modules/machine/requests', layout: 'B', expandSet: true },
   { name: 'b-requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests', layout: 'B' },
+  // `expandRow` (#320): the standard chevron opens ANY row on its key/value lines (4 to 8), inside the viewport, no horizontal scroll. `chip`: the state chip pressed first (the table opens on Waiting now);
+  // `text`: the row to open holds this text (default: the first row).
+  { name: 'b-expand-single', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'B', expandRow: {} },
+  { name: 'b-expand-refused', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'B', expandRow: { chip: 'Refused' } },
+  { name: 'b-expand-reported', scenario: 'requests-notices', route: '/modules/machine/requests', layout: 'B', expandRow: { chip: 'All', text: 'Reported' } },
   // `afterAllow` (#316): after the table check, Allow of a refused row, then Allow of the open set (the banner, the answered row, its Installed card): the table must not scroll sideways and
   // its last column (Actions) must stay inside the container, in every state on the way.
   { name: 'b-requests-after-allow', scenario: 'requests-after-allow', route: '/modules/machine/requests', layout: 'B', afterAllow: true },
@@ -195,6 +200,7 @@ let checkedClear = 0;
 let checkedHide = 0;
 let checkedBatch = 0;
 let checkedSet = 0;
+let checkedExpand = 0;
 let checkedAfterAllow = 0;
 
 // Clear history, then Show cleared: the sentence, the count and the restored rows (the shot of the cleared state is `<name>-cleared-<width>.png`).
@@ -323,15 +329,15 @@ const checkBatch = (where, shots, name, width, failures) => {
 
 // Variant B, a set row: its chevron opens the entries (a select box per entry and the Allow / Deny of the set), no horizontal scroll.
 const OPEN_SET = `(() => {
-  const b = [...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === 'Show the entries of the set');
-  if (!b) return JSON.stringify({ error: 'no chevron "Show the entries of the set" on the page (is a set in the scenario?)' });
+  const b = [...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === 'Expand row' && x.closest('tr') && x.closest('tr').innerText.includes('Batch'));
+  if (!b) return JSON.stringify({ error: 'no chevron "Expand row" on a Batch row of the page (is a set in the scenario?)' });
   b.click();
   return JSON.stringify({ ok: true });
 })()`;
 const MEASURE_SET = `(() => JSON.stringify({
   entries: document.querySelectorAll('[data-testid="set-entry"]').length,
   boxes: document.querySelectorAll('[data-testid="set-entry"] input[type="checkbox"]').length,
-  hasAllow: [...document.querySelectorAll('button')].some((b) => /^Allow [0-9]+ entr/.test(b.innerText.trim())),
+  hasAllow: [...document.querySelectorAll('button')].some((b) => /^Allow [0-9]+$/.test(b.innerText.trim())),
   hasDeny: [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Deny set'),
   overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
 }))()`;
@@ -347,8 +353,46 @@ const checkSet = (where, shots, name, width, failures) => {
   checkedSet++;
   if (m.entries === 0) failures.push(`${where} (Set): the row opened with no entry`);
   if (m.boxes !== m.entries) failures.push(`${where} (Set): ${m.boxes} select boxes for ${m.entries} entries`);
-  if (!m.hasAllow || !m.hasDeny) failures.push(`${where} (Set): Allow N entries (${m.hasAllow}) and Deny set (${m.hasDeny}) are expected in the open row`);
+  if (!m.hasAllow || !m.hasDeny) failures.push(`${where} (Set): Allow N (${m.hasAllow}) and Deny set (${m.hasDeny}) are expected in the open row`);
   if (m.overflowX > 1) failures.push(`${where} (Set): the page scrolls horizontally (${m.overflowX}px)`);
+};
+
+// Variant B (#320): a row opened by the standard chevron shows its key/value lines (4 to 8) and the page still fits.
+const checkExpandRow = (where, shots, name, width, failures, spec) => {
+  if (spec.chip !== undefined) {
+    const chip = parse(ab(['eval', '--stdin'], pressButton(spec.chip)));
+    if (chip.error) {
+      failures.push(`${where} (Expand row): ${chip.error}`);
+      return;
+    }
+    ab(['wait', '400']);
+  }
+  const open = parse(ab(['eval', '--stdin'], `(() => {
+    const row = [...document.querySelectorAll('table tbody tr')].find((tr) => tr.children.length > 4 && tr.querySelector('button[aria-label="Expand row"]') && tr.innerText.includes(${JSON.stringify(spec.text ?? '')}));
+    if (!row) return JSON.stringify({ error: 'no row with a chevron and the text ' + ${JSON.stringify(spec.text ?? '')} });
+    row.querySelector('button[aria-label="Expand row"]').click();
+    return JSON.stringify({ ok: true });
+  })()`));
+  if (open.error) {
+    failures.push(`${where} (Expand row): ${open.error}`);
+    return;
+  }
+  ab(['wait', '500']);
+  const m = parse(ab(['eval', '--stdin'], `(() => {
+    const dl = document.querySelector('dl[aria-label^="Details of "]');
+    if (!dl) return JSON.stringify({ error: 'the chevron opened no key/value list' });
+    return JSON.stringify({ lines: dl.querySelectorAll('dt').length, inside: dl.getBoundingClientRect().right <= document.documentElement.clientWidth, overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth });
+  })()`));
+  if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-open-${width}.png`)]);
+  if (m.error) {
+    failures.push(`${where} (Expand row): ${m.error}`);
+    return;
+  }
+  checkedExpand++;
+  if (m.lines < 3 || m.lines > 8) failures.push(`${where} (Expand row): ${m.lines} lines, 4 to 8 expected`);
+  if (!m.inside) failures.push(`${where} (Expand row): the list leaves the viewport`);
+  if (m.overflowX > 1) failures.push(`${where} (Expand row): the page scrolls horizontally (${m.overflowX}px)`);
+  fitProblems(where, 'open row', failures);
 };
 
 // Variant B after an Allow (#316). The scenario key is a fixture published in the hint of the scenario.
@@ -442,11 +486,11 @@ const checkAfterAllow = (where, shots, name, width, failures) => {
   fitProblems(where, 'with the banner', failures);
   if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-banner-${width}.png`)]);
   // 2. The 18 commands: open the row of the set, Allow its entries (the key is still unlocked: one click; if the form shows, the passphrase is typed again).
-  let problem = step(CLICK_IN_ROW('todo factory box setup', 'Show the entries of the set'), 'opening the set row');
+  let problem = step(CLICK_IN_ROW('todo factory box setup', 'Expand row'), 'opening the set row');
   if (problem === undefined) {
     ab(['wait', '600']);
     fitProblems(where, 'with the open set', failures);
-    problem = step(CLICK_BUTTON('^Allow 18 entr'), 'Allow of the 18 entries');
+    problem = step(CLICK_BUTTON('^Allow 18$'), 'Allow of the 18 entries');
   }
   if (problem !== undefined) {
     failures.push(`${where} (After Allow): ${problem}`);
@@ -532,6 +576,7 @@ const main = () => {
         }
         if (c.hide) checkHide(where, shots, c.name, width, failures);
         if (c.batch) checkBatch(where, shots, c.name, width, failures);
+        if (c.expandRow) checkExpandRow(where, shots, c.name, width, failures, c.expandRow);
         if (c.expandSet) checkSet(where, shots, c.name, width, failures);
         if (c.afterAllow) checkAfterAllow(where, shots, c.name, width, failures);
         if (c.custom) checkCustom(where, shots, c.name, width, failures);
@@ -566,7 +611,7 @@ const main = () => {
     for (const f of failures) console.error(`  - ${f}`);
     return 1;
   }
-  console.log(`check-layout OK: ${checkedCells} cells and ${checkedCustom} Custom lifetime forms and ${checkedClear} Clear history cycles and ${checkedPassphrase} passphrase rows and ${checkedHide} Hide cycles and ${checkedBatch} batch bars and ${checkedSet} open sets and ${checkedAfterAllow} states after an Allow measured at ${WIDTHS.join(' and ')} px`);
+  console.log(`check-layout OK: ${checkedCells} cells and ${checkedCustom} Custom lifetime forms and ${checkedClear} Clear history cycles and ${checkedPassphrase} passphrase rows and ${checkedHide} Hide cycles and ${checkedBatch} batch bars and ${checkedSet} open sets and ${checkedExpand} open rows and ${checkedAfterAllow} states after an Allow measured at ${WIDTHS.join(' and ')} px`);
   return 0;
 };
 

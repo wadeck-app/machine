@@ -106,13 +106,14 @@ afterEach(() => {
 
 const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
 // The command (or the name of the set): what the rows are told apart by.
-const commandOf = (row: HTMLElement) => within(row).getByTestId('command-text').textContent ?? '';
+// An open row adds a row of details with no command: it has no name.
+const commandOf = (row: HTMLElement) => within(row).queryByTestId('command-text')?.textContent ?? '';
 const commandsInOrder = () => bodyRows().map(commandOf);
 const rowOf = (command: string) => bodyRows().find((r) => commandOf(r).startsWith(command)) as HTMLElement;
-// The chevron column and the Type column exist only when a set is in the table: without them a placeholder keeps the indexes below.
+// The chevron column is there for every row (the open row of the details); the Type column exists only when a set is in the table: without it a placeholder keeps the indexes below.
 const cellsOf = (command: string) => {
   const cells = within(rowOf(command)).getAllByRole('cell');
-  const hasChevron = screen.queryByRole('button', { name: /the entries of the set/ }) !== null;
+  const hasChevron = true;
   const hasType = screen.queryByRole('columnheader', { name: 'Type' }) !== null;
   let next = 1;
   return [cells[0] as HTMLElement, hasChevron ? (cells[next++] as HTMLElement) : document.createElement('td'), hasType ? (cells[next++] as HTMLElement) : document.createElement('td'), ...cells.slice(next)];
@@ -128,7 +129,7 @@ describe('one table for the whole page', () => {
     render(<RequestsTable {...mixed()} />);
     expect(screen.getAllByRole('table')).toHaveLength(1);
     const heads = within(screen.getByRole('table')).getAllByRole('columnheader').map((h) => h.textContent?.trim());
-    expect(heads).toEqual(['', 'State', 'From -> To', 'Command', 'Asked', 'Actions']);
+    expect(heads).toEqual(['', '', 'State', 'From -> To', 'Command', 'Asked', 'Actions']);
     expect(within(rowOf('uname -a')).getByRole('checkbox')).toBeInTheDocument();
   });
 
@@ -516,7 +517,7 @@ describe('a set of commands is a row of the same table', () => {
 
   it('the open row adds NOTHING to the intrinsic width of the table (#316): what it shows (the entries, the Installed card with its cut texts) sits in a container that takes the width of the cell and asks for none', async () => {
     render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
-    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Show the entries of the set' }));
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
     const entry = (await screen.findAllByTestId('set-entry'))[0] as HTMLElement;
     const cell = entry.closest('td') as HTMLElement;
     const contained = [...cell.querySelectorAll('div')].find((d) => d.contains(entry) && d.classList.contains('w-0') && d.classList.contains('min-w-full'));
@@ -526,11 +527,11 @@ describe('a set of commands is a row of the same table', () => {
   it('opens with its chevron to its entries, each with a select box, and the Allow and Deny of the set', async () => {
     render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
     expect(screen.queryByText('systemctl status nginx')).toBeNull();
-    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Show the entries of the set' }));
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
     const entries = await screen.findAllByTestId('set-entry');
     expect(entries).toHaveLength(2);
     expect(within(entries[0] as HTMLElement).getByRole('checkbox', { name: 'Select entry 1' })).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Allow 2 entries' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Allow 2' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Deny set' })).toBeEnabled();
     // The stdin rule of an entry is read in the open row too.
     expect(within(entries[1] as HTMLElement).getByTestId('stdin-badge')).toBeInTheDocument();
@@ -538,10 +539,10 @@ describe('a set of commands is a row of the same table', () => {
 
   it('folding the row keeps the ticks of its entries', async () => {
     render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
-    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Show the entries of the set' }));
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Select entry 2' }));
-    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Hide the entries of the set' }));
-    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Show the entries of the set' }));
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Collapse row' }));
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
     expect(await screen.findByRole('checkbox', { name: 'Select entry 2' })).not.toBeChecked();
   });
 
@@ -647,8 +648,8 @@ describe('word budget of a row (#318)', () => {
     expect(within(cell).queryByTestId('caller-ask-warning')).toBeNull();
     expect(within(cell).queryByTestId('read-only-chip')).toBeNull();
     expect(within(cell).queryByText('Reported')).toBeNull();
-    // What the badges leave out stays readable in the grey status line, never silently gone.
-    expect(within(cell).getByTestId('held-status')).toHaveTextContent('Caller asked');
+    // What the badges leave out is in the open row (not a grey line under the command), never silently gone.
+    expect(within(cell).queryByTestId('held-status')).toBeNull();
     expect(badgeTexts(cell).length).toBeLessThanOrEqual(2);
   });
 
@@ -665,9 +666,104 @@ describe('word budget of a row (#318)', () => {
     expect(wordCount(visibleText(cellsOf('uname -a')[CELL.asked] as HTMLElement))).toBeLessThanOrEqual(3);
   });
 
-  it('the consent text of an Allow stays one click away: the Details of a row still says "Widens rights ... byte for byte"', async () => {
+  it('the consent text of an Allow stays ONE click away: the open row of a request says "Widens rights ... byte for byte"', async () => {
     render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)] })} />);
-    await userEvent.click(within(rowOf('uname -a')).getByRole('button', { name: 'Details' }));
-    expect(within(rowOf('uname -a')).getByTestId('held-widening')).toHaveTextContent(/Widens rights: every trusted peer may run this on midgard2, byte for byte/);
+    expect(screen.queryByText(/Widens rights/)).toBeNull();
+    await userEvent.click(within(rowOf('uname -a')).getByRole('button', { name: 'Expand row' }));
+    expect(within(detailsOf('uname -a')).getByText(/Widens rights: every trusted peer may run this on midgard2, byte for byte/)).toBeInTheDocument();
+  });
+
+});
+
+// The standard row expansion of dsl-ui (the row chevron) for EVERY row, in place of the Details chevron inside the command cell (task #320).
+const detailsOf = (command: string) => screen.getByLabelText(`Details of ${command}`);
+const open = async (command: string) => userEvent.click(within(rowOf(command)).getByRole('button', { name: 'Expand row' }));
+const lineOf = (command: string, label: string) => {
+  const dt = within(detailsOf(command)).getByText(label, { selector: 'dt' });
+  return (dt.nextElementSibling as HTMLElement).textContent ?? '';
+};
+
+describe('the open row (#320)', () => {
+  const DECL = { format: 'json' as const, maxBytes: 65536, chars: ['letters' as const] };
+  const REPORT = { note: 'Reported by thinkcentre at 21:03, not read just now.', noteShort: 'Reported' };
+
+  it('every row has the standard chevron, and the command cell has no Details button of its own', () => {
+    render(<RequestsTable {...props({ ...mixed(), sets: [SET_ITEM] })} />);
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
+    for (const command of ['uname -a', 'journalctl -n 50', 'df -h', 'free -m', 'task remote']) {
+      expect(within(rowOf(command)).getByRole('button', { name: 'Expand row' })).toHaveAttribute('aria-expanded', 'false');
+    }
+  });
+
+  it('a waiting request opens on 4 to 8 lines: shell, the exact time, times, and what Allow means', async () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'make deploy', 20)] })} />);
+    await open('make deploy');
+    const labels = Array.from(detailsOf('make deploy').querySelectorAll('dt')).map((d) => d.textContent);
+    expect(labels).toEqual(['Shell', 'Asked at', 'Times asked', 'Allow means']);
+    expect(lineOf('make deploy', 'Asked at')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  });
+
+  it('a refused request opens the same way (it had no details before), with how many times it was refused', async () => {
+    render(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('make clean', 300, { countText: '3 times' })] }] })} />);
+    await open('make clean');
+    expect(lineOf('make clean', 'Times asked')).toBe('3 times');
+    expect(lineOf('make clean', 'Allow means')).toMatch(/^Widens rights: every trusted peer may run this on midgard2, byte for byte/);
+  });
+
+  it('a reported request says who reported it, in the open row', async () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'make deploy', 20, REPORT)] })} />);
+    await open('make deploy');
+    expect(lineOf('make deploy', 'Report')).toBe('Reported by thinkcentre at 21:03, not read just now.');
+  });
+
+  it('keeps what the short tooltips lost: the stdin declaration in full, the caller ask, the read-only rule, the full reachability text', async () => {
+    const peer = { uuid: THINK, name: 'thinkcentre' };
+    render(<RequestsTable {...props({ held: [held('h1', 'hostname', 5, { machine: peer, inputDecl: DECL, ask: { for: 'permanent' } })], reachability: { [THINK]: { state: 'direct', text: 'direct now (12 ms, checked 8 s ago)' } } })} />);
+    await open('hostname');
+    expect(lineOf('hostname', 'Stdin')).toBe('json, letters, up to 64 KiB (broad); asked by the caller.');
+    expect(lineOf('hostname', 'Caller asks')).toMatch(/permanent/);
+    expect(lineOf('hostname', 'Read-only')).toMatch(/^hostname: /);
+    expect(lineOf('hostname', 'Reachability')).toBe('direct now (12 ms, checked 8 s ago)');
+  });
+
+  it('no line of an open row is over 15 words', async () => {
+    const peer = { uuid: THINK, name: 'thinkcentre' };
+    render(<RequestsTable {...props({ held: [held('h1', 'hostname', 5, { machine: peer, inputDecl: DECL, ask: { times: 5, for: '1 day' } })], reachability: { [THINK]: { state: 'not-direct', text: 'not direct now (relay only, checked 8 s ago)' } } })} />);
+    await open('hostname');
+    const dds = Array.from(detailsOf('hostname').querySelectorAll('dd'));
+    expect(dds.length).toBeGreaterThanOrEqual(4);
+    expect(dds.length).toBeLessThanOrEqual(8);
+    for (const dd of dds) expect(wordCount(dd.textContent ?? '')).toBeLessThanOrEqual(15);
+  });
+
+  it('one row is open at a time, and Collapse row closes it', async () => {
+    render(<RequestsTable {...props(mixed())} />);
+    await open('uname -a');
+    expect(screen.getAllByLabelText(/^Details of /)).toHaveLength(1);
+    await userEvent.click(within(rowOf('uname -a')).getByRole('button', { name: 'Collapse row' }));
+    expect(screen.queryByLabelText(/^Details of /)).toBeNull();
+  });
+
+  it('a set opens on its facts (commands, time, reason, digest) above its entries', async () => {
+    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
+    await open('task remote');
+    expect(lineOf('task remote', 'Commands')).toBe('2, from task 2026.12.1');
+    expect(lineOf('task remote', 'Digest')).toBe('abcdef012345');
+    expect(lineOf('task remote', 'Allow means')).toMatch(/^Widens rights/);
+    expect(await screen.findAllByTestId('set-entry')).toHaveLength(2);
+  });
+
+  it('the entries of a set are a box, the command and the hint: no "Asked by the caller" line, no digest or header sentence in the panel', async () => {
+    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
+    await open('task remote');
+    const entries = await screen.findAllByTestId('set-entry');
+    expect(entries[0]).toHaveTextContent('systemctl status nginx');
+    expect(entries[0]).toHaveTextContent('Hint: no hint');
+    const panel = screen.getByTestId('set-card');
+    expect(panel).not.toHaveTextContent(/Asked by the caller, not decided by you/);
+    expect(panel).not.toHaveTextContent(/digest/);
+    expect(panel).not.toHaveTextContent(/asked for in one request/);
+    expect(screen.getByRole('button', { name: 'Allow 2' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Deny set' })).toBeEnabled();
   });
 });

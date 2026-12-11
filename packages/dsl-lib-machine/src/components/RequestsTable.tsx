@@ -1,8 +1,9 @@
-import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DomSlot, SlotPortal, useSlotElements } from './forks/DomSlot.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { TextRun } from './forks/TextRun.js';
-import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Icon, Notice, SearchBar, type TableColumn, Text, Tooltip, useDataTableSelection, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Icon, KeyValueList, Notice, SearchBar, type TableColumn, Text, Tooltip, useDataTableSelection, VerticalStack } from '@wadeck-app/dsl-ui';
+import { expansionItems, type ExpansionFacts } from '../lib/requestExpansion.js';
 import { askedCell, filterEntries, MAX_INLINE_BADGES, STATE_LABEL, timesCaption, typeBadge, typeText, type RequestEntry, type StateFilter } from '../lib/requestsTable.js';
 import { hiddenKey, hiddenTotal, isHiddenRequest } from '../lib/hiddenRequests.js';
 import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
@@ -18,7 +19,6 @@ import { BatchAllowDialog, type BatchAllowItem, type BatchSetOutcome } from './B
 import { resolveSet } from '../lib/allowSetFlow.js';
 import { CommandCell } from './CommandCell.js';
 import { DenyForm, NO_REASON_TEXT } from './DenyForm.js';
-import { HeldDetails } from './HeldDetails.js';
 import { HeldStatusRow } from './HeldStatusRow.js';
 import type { HeldRequestRow } from './HeldRequests.js';
 import { MachineName } from './MachineName.js';
@@ -74,7 +74,7 @@ const STATE_OPTIONS = [
   { value: 'waiting', label: 'Waiting now' },
   { value: 'refused', label: 'Refused' },
 ];
-// DataTable shows the chevron of a row (and opens `renderNode`) only when `expansion` is set: the node is not read, the panel is the set's own.
+// DataTable shows the chevron of a row (and opens `renderNode`) only when `expansion` is set: the node is not read, the open row is built by `renderNode`, for every row.
 const EXPANSION = { $type: 'SetEntries' } as const;
 
 type Src =
@@ -137,10 +137,8 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
   const [dismissError, setDismissError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<Readonly<Record<string, string>>>({});
   const [infos, setInfos] = useState<Readonly<Record<string, { text: string; more?: { title: string; lines: string[] } }>>>({});
-  const [detailsOpen, setDetailsOpen] = useState<ReadonlySet<string>>(new Set());
   const [setsAnswered, setSetsAnswered] = useState<ReadonlySet<string>>(new Set());
   const [setsActive, setSetsActive] = useState<Readonly<Record<string, AllowSetItem>>>({});
-  const panelBase = useId();
   const clearSelection = useRef<(() => void) | null>(null);
   const slotOf = useSlotElements();
 
@@ -415,12 +413,32 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
     else if (action === 'deny') deny(list);
   };
 
-  const toggleDetails = (id: string) =>
-    setDetailsOpen((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  // The facts the open row of a request or of a set says (task #320): one KeyValueList of the standard table expansion, for every row.
+  const factsOf = (r: TableRow): ExpansionFacts => {
+    const src = r.src;
+    const base = { askedAtMs: r.askedAtMs, askedFallback: r.askedFallback, timesText: r.timesText };
+    if (src.kind === 'set') {
+      const s = src.item.set;
+      return { ...base, kind: 'set', ...(src.item.canAllow ? { signFor: s.machine.name } : {}), set: { count: s.entries.length, ...(s.tool !== undefined ? { tool: s.tool } : {}), ...(s.why !== undefined ? { why: s.why } : {}), digest: s.digest, stdinCount: s.entries.filter((e) => e.stdin !== undefined).length } };
+    }
+    const p = src.row;
+    const machine = src.kind === 'held' ? src.target : r.canAllow ? src.group.allow.machine : undefined;
+    const machineUuid = src.kind === 'held' ? src.row.machine?.uuid : src.group.machine.uuid;
+    const reach = machineUuid !== undefined ? reachability?.[machineUuid] : undefined;
+    return {
+      ...base,
+      kind: 'single',
+      shell: p.shell,
+      command: p.command,
+      ...(reach !== undefined ? { reachability: reach.text } : {}),
+      ...(p.inputDecl !== undefined ? { inputDecl: p.inputDecl } : {}),
+      ...(p.renewal !== undefined ? { renewal: { note: p.renewal.note } } : {}),
+      ...(src.kind === 'held' && src.row.ask !== undefined ? { ask: src.row.ask } : {}),
+      ...(p.note !== undefined ? { note: p.note } : {}),
+      ...(p.commandTruncated === true ? { commandTruncated: true } : {}),
+      ...(machine !== undefined && !(src.kind === 'held' && src.answered) ? { signFor: machine.name } : {}),
+    };
+  };
 
   const commandCell = (r: TableRow): React.ReactNode => (
     <>
@@ -454,10 +472,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         <CommandCell text={h.command}>
           {src.answered ? null : (
             <>
-              <HeldStatusRow compact row={h} choiceFlags={[]} open={detailsOpen.has(h.id)} panelId={`${panelBase}-${h.id}`} onToggle={() => toggleDetails(h.id)} />
-              <LabelledStack direction="block" id={`${panelBase}-${h.id}`}>
-                {detailsOpen.has(h.id) && <HeldDetails row={h} machine={src.target} words="for the lifetime you choose when you allow it" />}
-              </LabelledStack>
+              <HeldStatusRow compact row={h} choiceFlags={[]} />
               {!r.canAllow && <Text mono size="xs" tone="muted" text={h.nextCommand} />}
             </>
           )}
@@ -572,18 +587,19 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         onAction={onAction}
         sortCol="asked"
         sortDir="desc"
-        // The chevron column exists only when a set is in the table: it would cost every other row 32 px of its command.
-        {...(rows.some((r) => r.isSet) ? { expansion: EXPANSION, expansionCondition: 'isSet' } : {})}
-        expandLabel="Show the entries of the set"
-        collapseLabel="Hide the entries of the set"
+        // The standard chevron of every row (single, refused, reported, set): its open row is the facts of the row, the entries of a set below them.
+        expansion={EXPANSION}
         renderNode={(_node, ctx) => {
           const row = ctx['row'] as TableRow;
-          return row.src.kind === 'set' ? (
+          return (
             // The open row asks for no width: its texts that do not break (a long command, a set name) or that are cut with an ellipsis would otherwise widen the whole table beyond its container.
             <LabelledStack direction="block" contained>
-              <DomSlot el={slotOf(row.src.item.set.id)} />
+              <VerticalStack gap="gap-2">
+                <KeyValueList ariaLabel={`Details of ${row.command}`} items={expansionItems(factsOf(row), now)} />
+                {row.src.kind === 'set' && <DomSlot el={slotOf(row.src.item.set.id)} />}
+              </VerticalStack>
             </LabelledStack>
-          ) : null;
+          );
         }}
         filtersTop={
           <LabelledStack direction="row" wrap align="center" gapX="4" gapY="2" inset>

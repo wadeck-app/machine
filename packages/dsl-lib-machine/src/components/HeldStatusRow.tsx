@@ -15,14 +15,15 @@ export interface HeldStatusRowProps {
   row: HeldRequestRow;
   /** What is flagged by the lifetime chosen in the select (the ask of the caller has its own badge). */
   choiceFlags: string[];
-  open: boolean;
-  panelId: string;
-  onToggle: () => void;
+  /** The Details chevron of a card (layout A). Absent: no chevron (the open row of the table says the rest). */
+  open?: boolean;
+  panelId?: string;
+  onToggle?: () => void;
   /** In a table cell (the unified table of the Requests page): the badges wrap instead of running out of the cell, and the read-only badge keeps its short name (the tooltip says the rest). */
   compact?: boolean;
 }
 
-export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle, compact = false }: HeldStatusRowProps) {
+export function HeldStatusRow({ row, choiceFlags, open = false, panelId, onToggle, compact = false }: HeldStatusRowProps) {
   const readOnly = readOnlyVerdict(row);
   // The chip says Permanent only when nothing else decides the starting lifetime (the caller's ask for a lifetime, a renewal).
   const startedHere = readOnly.readOnly && row.renewal === undefined && (row.ask === undefined || choiceFromAsk(row.ask) === undefined);
@@ -81,11 +82,14 @@ export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle, compa
     <LabelledStack direction="row" gap="1.5" shrinkable textXs align={compact ? 'start' : 'center'}>
       <LabelledStack direction="row" gap="1.5" grow align="center" wrap={compact}>
       {badges.slice(0, compact ? MAX_INLINE_BADGES : badges.length)}
-      {status !== '' && <Tooltip content={status} maxWidth="md" describe={false} shrinkable><TextRun testId="held-status" shrinkable tone="muted" wrap={compact ? 'words' : 'truncate'} text={status} /></Tooltip>}
+      {/* In a table cell the status line is a line of the open row (a long grey sentence under every command was the wall of text of #317). */}
+      {status !== '' && !compact && <Tooltip content={status} maxWidth="md" describe={false} shrinkable><TextRun testId="held-status" shrinkable tone="muted" wrap={compact ? 'words' : 'truncate'} text={status} /></Tooltip>}
       </LabelledStack>
-      <LabelledStack direction="block" pushEnd noShrink>
-        <IconButton icon={<Icon name={open ? 'chevron-up' : 'chevron-down'} size="sm" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={onToggle} />
-      </LabelledStack>
+      {onToggle !== undefined && (
+        <LabelledStack direction="block" pushEnd noShrink>
+          <IconButton icon={<Icon name={open ? 'chevron-up' : 'chevron-down'} size="sm" />} aria-label="Details" aria-expanded={open} {...(panelId !== undefined ? { 'aria-controls': panelId } : {})} size="icon-xs" onClick={onToggle} />
+        </LabelledStack>
+      )}
     </LabelledStack>
   );
 }
