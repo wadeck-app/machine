@@ -62,13 +62,9 @@ export function NoticeRecipientsPanel({ rows = [], text = '', onRefresh }: Notic
 
   if (phase.kind === 'rest' || phase.kind === 'loading') {
     return (
-      <HorizontalStack align="items-center" justify="justify-between" gap="gap-3" data-testid="notice-recipients">
-        <LabelledStack direction="block" grow>
-          <Text text={phase.kind === 'loading' ? 'Reading the list of notice recipients...' : line} {...(phase.kind === 'loading' ? { tone: 'muted' as const } : {})} />
-        </LabelledStack>
-        <LabelledStack direction="block" noShrink>
-          <ButtonAction label="Change recipients" variant="neutral" size="xs" disabled={phase.kind === 'loading'} onClick={flow.open} />
-        </LabelledStack>
+      <HorizontalStack align="items-center" justify="justify-between" gap="gap-3" data-testid="notice-recipients" itemSizes={['flex', 'auto']}>
+        <Text text={phase.kind === 'loading' ? 'Reading the list of notice recipients...' : line} {...(phase.kind === 'loading' ? { tone: 'muted' as const } : {})} />
+        <ButtonAction label="Change recipients" variant="neutral" size="xs" disabled={phase.kind === 'loading'} onClick={flow.open} />
       </HorizontalStack>
     );
   }

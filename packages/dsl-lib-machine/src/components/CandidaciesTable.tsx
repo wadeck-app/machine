@@ -181,13 +181,13 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
   const steps = timeline === undefined || rows.length === 0 ? undefined : overlayApproval(timeline, progress);
   return (
     <FocusRoot ref={root} testId="candidacies-root">
-    <HorizontalStack gap="gap-4" align="items-start">
+    <HorizontalStack gap="gap-4" align="items-start" itemSizes={steps !== undefined && steps.length > 0 ? [undefined, 'flex'] : ['flex']}>
       {steps !== undefined && steps.length > 0 && (
         <LabelledStack direction="block" width="rail">
           <VerticalTimeline steps={steps} ariaLabel="Approval steps" statusLabels={TIMELINE_STATUS_LABELS} />
         </LabelledStack>
       )}
-      <LabelledStack grow gap="2">
+      <VerticalStack gap="gap-2">
         {problem !== null && <CommandNotice variant="danger" label={problem} />}
         {refusal !== null && <CommandNotice variant="danger" label={refusal} />}
         {failure !== undefined && <SourceFailureNotice source="candidacies" error={failure} onRefresh={onRefresh} />}
@@ -235,7 +235,7 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
             ))}
           </VerticalStack>
         )}
-      </LabelledStack>
+      </VerticalStack>
     </HorizontalStack>
     </FocusRoot>
   );

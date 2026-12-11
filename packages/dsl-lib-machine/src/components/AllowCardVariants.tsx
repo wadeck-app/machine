@@ -1,5 +1,5 @@
 import React from 'react';
-import { Badge, type BadgeVariant, HorizontalStack, Text, Tooltip } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, HorizontalStack, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { PatternText } from './PatternText.js';
 import { TextRun } from './forks/TextRun.js';
@@ -89,25 +89,19 @@ function Buttons({ actions, slim }: { actions: React.ReactNode; slim: boolean })
 export function AllowCardHeader({ command, record, summary, now, slim, actions }: AllowCardHeaderParts) {
   return (
     <>
-      <HorizontalStack gap="gap-3" align="items-center" justify="justify-between">
-        <LabelledStack direction="block" grow>
-          <HorizontalStack gap="gap-2" align="items-center">
-            <StatusBadge summary={summary} />
-            <LabelledStack direction="block" shrinkable>
-              <Command command={command} />
-            </LabelledStack>
-          </HorizontalStack>
-        </LabelledStack>
-        <LabelledStack direction="block" noShrink>
-          <HorizontalStack gap="gap-2" align="items-center">
-            <Duration record={record} now={now} slim={slim} />
-            <Buttons actions={actions} slim={slim} />
-          </HorizontalStack>
-        </LabelledStack>
+      <HorizontalStack gap="gap-3" align="items-center" justify="justify-between" itemSizes={['flex', 'auto']}>
+        <HorizontalStack gap="gap-2" align="items-center" itemSizes={[undefined, 'shrink']}>
+          <StatusBadge summary={summary} />
+          <Command command={command} />
+        </HorizontalStack>
+        <HorizontalStack gap="gap-2" align="items-center">
+          <Duration record={record} now={now} slim={slim} />
+          <Buttons actions={actions} slim={slim} />
+        </HorizontalStack>
       </HorizontalStack>
-      <LabelledStack direction="block">
+      <VerticalStack gap="gap-0">
         <MetaLine record={record} />
-      </LabelledStack>
+      </VerticalStack>
     </>
   );
 }

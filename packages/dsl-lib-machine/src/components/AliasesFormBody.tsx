@@ -30,13 +30,9 @@ export function AliasesFormBody({ machineName, entries, field, alias, typed, pre
       ) : (
         <LabelledStack as="ul" label={`Aliases of ${machineName}`} gap="2" textSm>
           {entries.map((e) => (
-            <HorizontalStack as="li" key={e.alias} align="items-center" justify="justify-between" gap="gap-3">
-              <LabelledStack as="span" direction="block" grow>
-                <Text mono text={e.alias} />
-              </LabelledStack>
-              <LabelledStack as="span" direction="block" noShrink>
-                <ButtonAction label="Remove" ariaLabel={`Remove alias ${e.alias}`} variant="danger-outline" size="xs" onClick={() => onRemove(e.alias)} />
-              </LabelledStack>
+            <HorizontalStack as="li" key={e.alias} align="items-center" justify="justify-between" gap="gap-3" itemSizes={['flex', 'auto']}>
+              <Text mono text={e.alias} />
+              <ButtonAction label="Remove" ariaLabel={`Remove alias ${e.alias}`} variant="danger-outline" size="xs" onClick={() => onRemove(e.alias)} />
             </HorizontalStack>
           ))}
         </LabelledStack>

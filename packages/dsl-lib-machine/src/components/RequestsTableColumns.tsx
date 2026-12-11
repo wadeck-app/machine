@@ -1,11 +1,10 @@
 import React from 'react';
-import { Badge, ColumnHelpers, Icon, Text, Tooltip, type TableColumn } from '@wadeck-app/dsl-ui';
+import { Badge, ColumnHelpers, Icon, Text, Tooltip, VerticalStack, type TableColumn } from '@wadeck-app/dsl-ui';
 import { askedCell, STATE_LABEL, typeBadge } from '../lib/requestsTable.js';
 import { leftText, refusedKey, type TableRow } from '../lib/requestsTableRows.js';
 import { rowProgressOf, type RowProgress } from '../lib/rowProgress.js';
 import { MachineName } from './MachineName.js';
 import { RequestCommandCell } from './RequestCommandCell.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 import { TextRun } from './forks/TextRun.js';
 import type { RequestsTableController } from './useRequestsTable.js';
 
@@ -32,17 +31,17 @@ function StateCell({ r, c }: { r: TableRow; c: RequestsTableController }) {
   const left = r.src.kind === 'held' || r.src.kind === 'set' ? r.src.left : undefined;
   const variant = r.state === 'refused' ? 'default' : r.state === 'answered' ? 'info' : r.expired ? 'danger' : left !== undefined && left <= URGENT_SECONDS ? 'danger' : 'warning';
   return (
-    <LabelledStack align="start" gap="0.5">
+    <VerticalStack gap="gap-0.5" align="items-start">
       <Badge label={r.expired ? 'Expired' : STATE_LABEL[r.state]} variant={variant} tone="subtle" title={r.state === 'refused' && !r.expired ? REFUSED_HINT : undefined} />
       {r.state === 'waiting' && left !== undefined && !r.expired && <Text size="xs" tone="muted" text={leftText(left)} />}
-    </LabelledStack>
+    </VerticalStack>
   );
 }
 
 function FromToCell({ r, reachability }: { r: TableRow; reachability: Reachability }) {
   const reach = r.src.kind === 'held' && r.src.row.machine !== undefined ? reachability?.[r.src.row.machine.uuid] : undefined;
   return (
-    <LabelledStack align="start" gap="0.5">
+    <VerticalStack gap="gap-0.5" align="items-start">
       {/* Two lines: who asked, then toward whom. The column stays narrow so the command keeps its room at 1024 px. */}
       <TextRun block wrap="never">
         <MachineName name={r.from} />
@@ -52,7 +51,7 @@ function FromToCell({ r, reachability }: { r: TableRow; reachability: Reachabili
       </TextRun>
       {/* Only a channel that is NOT direct is worth a badge (via relay, unknown): a direct one is the normal case and says nothing. */}
       {reach !== undefined && reach.state !== 'direct' && <Tooltip content={`Reachability: ${reach.text}`}><TextRun><Badge label={reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" /></TextRun></Tooltip>}
-    </LabelledStack>
+    </VerticalStack>
   );
 }
 

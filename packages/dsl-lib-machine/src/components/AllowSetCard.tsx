@@ -10,7 +10,6 @@ import { AllowSetProgress } from './AllowSetProgress.js';
 import { AllowSetReady } from './AllowSetReady.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { DenyForm } from './DenyForm.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 import { useAllowSetCard } from './useAllowSetCard.js';
 
 // The card of ONE set of commands that a caller asked for in one request (allow-set-request.md, slice 3). The owner reads every entry exactly as it would be signed, ticks the ones it
@@ -150,8 +149,8 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
     </VerticalStack>
   );
   return (
-    <LabelledStack as="li" direction="block" label={`Set of commands ${set.name}`} testId="set-card">
+    <VerticalStack as="li" gap="gap-0" ariaLabel={`Set of commands ${set.name}`} data-testid="set-card">
       {panel ? body : <Card padding="sm">{body}</Card>}
-    </LabelledStack>
+    </VerticalStack>
   );
 }

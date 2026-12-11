@@ -63,7 +63,7 @@ export function HeldCard(p: HeldCardProps) {
   const { row: r, left, canAllow } = p;
   const to = r.machine?.name ?? r.targetName;
   return (
-    <LabelledStack as="li" direction="block" label={`Held request ${r.command}`} {...(r.note !== undefined ? { testId: 'notice-row' } : {})}>
+    <VerticalStack as="li" gap="gap-0" ariaLabel={`Held request ${r.command}`} {...(r.note !== undefined ? { 'data-testid': 'notice-row' } : {})}>
       <Card padding="sm">
         <VerticalStack gap="gap-1.5">
           <LabelledStack direction="row" wrap align="baseline" justify="between" gapX="2" testId="held-header">
@@ -100,9 +100,9 @@ export function HeldCard(p: HeldCardProps) {
             <PatternText text={r.command} mono={false} />
           </Text>
           <HeldStatusRow row={r} choiceFlags={canAllow ? cardFlags(p.choice, undefined) : []} open={p.detailsOpen} panelId={p.panelId} onToggle={p.onToggleDetails} />
-          <LabelledStack direction="block" id={p.panelId}>
+          <VerticalStack gap="gap-0" id={p.panelId}>
             {p.detailsOpen && <HeldDetails row={r} machine={p.target} words={choiceWords(p.choice)} />}
-          </LabelledStack>
+          </VerticalStack>
           {left > 0 && !p.denying && canAllow && <GenericScope row={r} scope={p.scope} onChange={p.onScope} />}
           {left > 0 && !p.denying && (
             <HeldAnswer
@@ -124,6 +124,6 @@ export function HeldCard(p: HeldCardProps) {
           {left > 0 && p.denying && <DenyForm id={r.id} {...(r.machine !== undefined ? { machine: r.machine.uuid } : {})} api={p.api} onCancel={p.onCancelDeny} onDenied={p.onDenied} />}
         </VerticalStack>
       </Card>
-    </LabelledStack>
+    </VerticalStack>
   );
 }

@@ -78,7 +78,7 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
   );
 
   return (
-    <LabelledStack as="li" direction="block" label={label ?? `Held request ${row.command}`}>
+    <VerticalStack as="li" gap="gap-0" ariaLabel={label ?? `Held request ${row.command}`}>
       {/* `group`: the duration and the buttons of a succeeded card appear when the pointer or the focus is anywhere in the card. */}
       <LabelledStack direction="block" group>
         <Card padding="sm">
@@ -103,19 +103,19 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
             {info !== undefined && <Notice variant="info" label={info} />}
             {info !== undefined && infoMore !== undefined && (
               <Collapsible title={infoMore.title}>
-                <LabelledStack as="ul" direction="block">
+                <VerticalStack as="ul" gap="gap-0">
                   {infoMore.lines.map((line, i) => (
                     <LabelledStack as="li" direction="block" key={i} textXs>
                       {line}
                     </LabelledStack>
                   ))}
-                </LabelledStack>
+                </VerticalStack>
               </Collapsible>
             )}
-            <LabelledStack direction="block" id={panelId}>{open && <AllowProgressDetails record={record} fixSaid={panelShown} />}</LabelledStack>
+            <VerticalStack gap="gap-0" id={panelId}>{open && <AllowProgressDetails record={record} fixSaid={panelShown} />}</VerticalStack>
           </VerticalStack>
         </Card>
       </LabelledStack>
-    </LabelledStack>
+    </VerticalStack>
   );
 }

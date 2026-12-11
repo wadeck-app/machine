@@ -34,7 +34,7 @@ export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onT
       {entries.map((e) => {
         const badge = STATUS_BADGE[e.status];
         return (
-          <LabelledStack as="li" direction="block" key={e.index} label={`Entry ${e.index}`} testId="set-entry" status={e.status}>
+          <VerticalStack as="li" gap="gap-0" ariaLabel={`Entry ${e.index}`} data-testid="set-entry" data-status={e.status} key={e.index}>
             <Card padding="sm">
               <VerticalStack gap="gap-1">
                 <LabelledStack direction="row" wrap align="center" gapX="2" gapY="1">
@@ -63,7 +63,7 @@ export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onT
             {e.note !== undefined && <Text size="xs" tone="muted" text={e.note} />}
               </VerticalStack>
             </Card>
-          </LabelledStack>
+          </VerticalStack>
         );
       })}
     </VerticalStack>
