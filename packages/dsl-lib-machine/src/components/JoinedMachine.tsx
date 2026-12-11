@@ -39,7 +39,7 @@ export function JoinedMachine({ candidate, address, row, rowProblem, deciding, b
           </VerticalStack>
         )}
         {candidate.status === 'pending' && !candidate.connected && (
-          <Text size="sm" text={`Its connection ended, nothing was decided. Ask it to run ${address === undefined ? '`machine join --via <address>`' : `\`${joinCommand(address)}\``} again with the same PIN.`} />
+          <CommandNotice variant="default" label={`Its connection ended, nothing was decided. Ask it to run ${address === undefined ? '`machine join --via <address>`' : `\`${joinCommand(address)}\``} again with the same PIN.`} />
         )}
         {candidate.status === 'approved' && <Text size="sm" text="Approved: it finishes on the new machine once its security code is confirmed there." />}
         {candidate.status === 'rejected' && <Text size="sm" text="Rejected: it has to start again with a new window." />}

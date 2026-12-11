@@ -228,6 +228,8 @@ describe('AddMachinePanel: the machine that joined', () => {
     const joined = await screen.findByRole('region', { name: 'mac-m2 joined' });
     expect(within(joined).getByText(/connection ended/i)).toBeInTheDocument();
     expect(within(joined).getByText(/same PIN/i)).toBeInTheDocument();
+    expect(joined.textContent).not.toContain('`');
+    expect(within(joined).getByText('machine join --via <address>')).toBeVisible();
   });
 
   it('a status read that fails says so with the cause and keeps the PIN of the window this page just opened (the window is not known to be closed)', async () => {
