@@ -1,5 +1,5 @@
 import React from 'react';
-import { devWarn } from './devWarn.js';
+import { reportAuthoringMistake } from '@wadeck-app/dsl-ui';
 
 /**
  * @fork
@@ -16,7 +16,7 @@ import { devWarn } from './devWarn.js';
  */
 export function EmptyNote({ testId, children }: { testId?: string; children?: React.ReactNode }) {
   if (children === undefined || children === null || children === false || children === '') {
-    devWarn('[EmptyNote] children is empty: pass the text that says the list is empty and names the next step. An empty bordered block is drawn.');
+    reportAuthoringMistake('[EmptyNote] children is empty: pass the text that says the list is empty and names the next step. An empty bordered block is drawn.');
   }
   return (
     <div {...(testId !== undefined ? { 'data-testid': testId } : {})} className="rounded border border-border px-4 py-10 text-center text-sm text-content">

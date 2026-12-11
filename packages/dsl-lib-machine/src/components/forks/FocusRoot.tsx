@@ -1,5 +1,5 @@
 import React from 'react';
-import { devWarn } from './devWarn.js';
+import { reportAuthoringMistake } from '@wadeck-app/dsl-ui';
 
 /**
  * @fork
@@ -30,7 +30,7 @@ export interface FocusRootProps {
 export function FocusRoot({ as = 'div', label, testId, ref, children }: FocusRootProps) {
   let Tag: 'div' | 'section' = as;
   if (as !== 'div' && as !== 'section') {
-    devWarn(`[FocusRoot] as expects "div" or "section" but received ${JSON.stringify(as)}: a "div" is drawn.`);
+    reportAuthoringMistake(`[FocusRoot] as expects "div" or "section" but received ${JSON.stringify(as)}: a "div" is drawn.`);
     Tag = 'div';
   }
   return (

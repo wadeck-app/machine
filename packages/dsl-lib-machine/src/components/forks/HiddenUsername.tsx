@@ -1,5 +1,5 @@
 import React from 'react';
-import { devWarn } from './devWarn.js';
+import { reportAuthoringMistake } from '@wadeck-app/dsl-ui';
 
 /**
  * @fork
@@ -23,7 +23,7 @@ export interface HiddenUsernameProps {
  */
 export function HiddenUsername({ username, name = 'username' }: HiddenUsernameProps) {
   if (typeof username !== 'string' || username === '') {
-    devWarn('[HiddenUsername] username is required: pass the fixed login the password manager pairs with the password field. Nothing is drawn.');
+    reportAuthoringMistake('[HiddenUsername] username is required: pass the fixed login the password manager pairs with the password field. Nothing is drawn.');
     return null;
   }
   return (

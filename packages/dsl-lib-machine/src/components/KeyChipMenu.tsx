@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { ContextMenu, Icon } from '@wadeck-app/dsl-ui';
 import type { ContextMenuItem } from '@wadeck-app/dsl-ui';
-import { InvisibleIcon } from './forks/InvisibleIcon.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { adminKeyHolder, KEEP_CHOICES, type KeepChoice } from '../lib/adminKeyHolder.js';
 
@@ -29,7 +28,7 @@ export function KeyChipMenu({ keep, trigger }: KeyChipMenuProps) {
     adminKeyHolder.setKeep(choice);
     setMessage(`Locks ${labelOf(choice)} after your last signature.`);
   };
-  const mark = (on: boolean) => (on ? <Icon name="check" size="md" /> : <InvisibleIcon name="check" size="md" />);
+  const mark = (on: boolean) => <Icon name="check" size="md" invisible={!on} />;
   const noop = () => undefined;
   const items: ContextMenuItem[] = [
     { label: 'Keep unlocked for', onClick: noop, disabled: true },

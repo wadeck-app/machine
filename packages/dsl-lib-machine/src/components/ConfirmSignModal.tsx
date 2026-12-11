@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { ButtonAction, Collapsible, Dialog, FieldReadOnly, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { PassphraseRow } from './PassphraseRow.js';
@@ -108,8 +108,17 @@ const FORM_ID = 'confirm-sign-form';
 export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, errorNote = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel, extensionSigning = false, extensionFolder, extensionIdentity }: ConfirmSignModalProps) {
   const passphrase = useRef<FieldSecretHandle>(null);
   // The height of the form, kept while busy: the form is replaced by ONE status line, and a shorter dialog would move the footer buttons.
-  const body = useRef<HTMLElement>(null);
+  const body = useRef<HTMLElement | null>(null);
   const formHeight = useRef(0);
+  const busyNow = useRef(busy);
+  busyNow.current = busy;
+  // The dialog is a portal that mounts after this component's own layout effect: the first measure is taken when the body attaches, the effect below keeps it current.
+  const attachBody = useCallback((el: HTMLElement | null) => {
+    body.current = el;
+    if (el !== null && !busyNow.current) {
+      formHeight.current = el.offsetHeight;
+    }
+  }, []);
   useLayoutEffect(() => {
     if (!busy && body.current !== null) {
       formHeight.current = body.current.offsetHeight;
@@ -200,7 +209,7 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
     }
   }, [shown, busy]);
   const content = (
-    <LabelledStack ref={body} direction="block" testId="sign-body" {...(busy && formHeight.current > 0 ? { minHeightPx: formHeight.current } : {})}>
+    <LabelledStack ref={attachBody} direction="block" testId="sign-body" {...(busy && formHeight.current > 0 ? { minHeightPx: formHeight.current } : {})}>
     <VerticalStack gap="gap-3">
       {/* While busy the form is replaced by ONE status line. The fields stay MOUNTED (plain `hidden`, not unmounted): the caller took the passphrase already, and the focus effect above refocuses the field after an error. */}
       {busy && (

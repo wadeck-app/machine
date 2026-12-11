@@ -8,7 +8,13 @@ export async function hoverTip(element: Element): Promise<string> {
   await user.hover(element);
   const card = await screen.findByTestId('tooltip-card');
   const text = card.textContent ?? '';
-  await user.unhover(element);
+  // A Radix dialog sets pointer-events none on the body while open: `unhover` moves the pointer to the body and the check refuses it, so the pointer leaves to the dialog itself.
+  const dialog = element.closest('[role="dialog"]');
+  if (dialog !== null) {
+    await user.pointer({ target: dialog });
+  } else {
+    await user.unhover(element);
+  }
   return text;
 }
 

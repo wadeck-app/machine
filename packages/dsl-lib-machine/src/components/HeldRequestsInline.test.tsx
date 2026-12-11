@@ -82,7 +82,7 @@ afterEach(async () => {
   window.sessionStorage.clear();
 });
 
-const itemOf = (command: string) => screen.getByRole('listitem', { name: `Held request ${command}` });
+const itemOf = (command: string) => screen.getByRole('listitem', { name: `Held request ${command}`, hidden: true });
 const allowBtn = (command: string) => within(itemOf(command)).getByRole('button', { name: 'Allow' });
 const posts = () => calls.filter((c) => c.url === 'POST /api/modules/machine/allow').map((c) => (c.body as { policy: SignedPolicy; document?: unknown }));
 const keyReads = () => calls.filter((c) => c.url === 'GET /api/modules/machine/admin-key').length;

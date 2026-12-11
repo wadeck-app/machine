@@ -6,7 +6,6 @@ import { askRisk, choiceFromAsk } from '../lib/callerAsk.js';
 import { cardStatus, readOnlyVerdict } from '../lib/quickAllow.js';
 import type { HeldRequestRow } from './HeldRequests.js';
 import { StdinBadge } from './StdinBadge.js';
-import { ShrinkableTooltip } from './forks/ShrinkableTooltip.js';
 
 // The ONE status line of a held card (what is not the command): badges that flag what must be seen before the click, one short grey line, the Details toggle.
 // Every fact and every long sentence lives in HeldDetails.
@@ -60,7 +59,7 @@ export function HeldStatusRow({ row, choiceFlags, open, panelId, onToggle, compa
       )}
       {/* A notice of another machine: the word as a badge, what it means in its tooltip (no sentence on the line). */}
       {row.note !== undefined && <Badge label={row.noteShort ?? 'Reported'} variant="default" tone="subtle" title={row.note} />}
-      {status !== '' && <ShrinkableTooltip content={status} maxWidth="md" describe={false}><TextRun testId="held-status" shrinkable tone="muted" wrap={compact ? 'words' : 'truncate'} text={status} /></ShrinkableTooltip>}
+      {status !== '' && <Tooltip content={status} maxWidth="md" describe={false} shrinkable><TextRun testId="held-status" shrinkable tone="muted" wrap={compact ? 'words' : 'truncate'} text={status} /></Tooltip>}
       </LabelledStack>
       <LabelledStack direction="block" pushEnd noShrink>
         <IconButton icon={<Icon name={open ? 'chevron-up' : 'chevron-down'} size="sm" />} aria-label="Details" aria-expanded={open} aria-controls={panelId} size="icon-xs" onClick={onToggle} />

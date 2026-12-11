@@ -1,8 +1,7 @@
 import React from 'react';
-import { Badge, type BadgeVariant, HorizontalStack, Text } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, HorizontalStack, Text, Tooltip } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { PatternText } from './forks/PatternText.js';
-import { ShrinkableTooltip } from './forks/ShrinkableTooltip.js';
 import { TextRun } from './forks/TextRun.js';
 import { elapsedText, signedHeadline, type ProgressRecord, type ProgressSummary } from '../lib/allowProgress.js';
 import { MachineName } from './MachineName.js';
@@ -30,11 +29,11 @@ export interface AllowCardHeaderParts {
 function Command({ command }: { command: string }) {
   return (
     <HorizontalStack gap="gap-2" align="items-center">
-      <ShrinkableTooltip content={command} maxWidth="md" describe={false}>
+      <Tooltip content={command} maxWidth="md" describe={false} shrinkable>
         <TextRun wrap="truncate">
           <PatternText size="sm" text={command} />
         </TextRun>
-      </ShrinkableTooltip>
+      </Tooltip>
     </HorizontalStack>
   );
 }
@@ -48,11 +47,11 @@ function MetaLine({ record }: { record: ProgressRecord }) {
       <MachineName name={record.machineName} muted size="xs" />
       {signed !== undefined && (
         <>
-          <ShrinkableTooltip content={signed.full} maxWidth="md">
+          <Tooltip content={signed.full} maxWidth="md" shrinkable>
             <TextRun wrap="truncate">
               <Text tone="muted" size="xs" text={`Signed: ${signedHeadline(signed.short)}`} />
             </TextRun>
-          </ShrinkableTooltip>
+          </Tooltip>
         </>
       )}
     </HorizontalStack>

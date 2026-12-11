@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { devWarn } from './devWarn.js';
+import { reportAuthoringMistake } from '@wadeck-app/dsl-ui';
 
 /**
  * @fork
@@ -22,7 +22,7 @@ export function DomSlot({ el }: { el: HTMLElement }) {
   const host = useRef<HTMLDivElement>(null);
   const valid = el instanceof Node;
   if (!valid) {
-    devWarn('[DomSlot] el expects a DOM element (the one useSlotElements gives) but received something else: nothing is shown in the slot.');
+    reportAuthoringMistake('[DomSlot] el expects a DOM element (the one useSlotElements gives) but received something else: nothing is shown in the slot.');
   }
   useLayoutEffect(() => {
     const h = host.current;
@@ -55,7 +55,7 @@ export function useSlotElements(): (id: string) => HTMLElement {
 /** Draws its children inside the element of a slot (shown elsewhere by a DomSlot), keyed by the id of the slot. */
 export function SlotPortal({ el, id, children }: { el: HTMLElement; id: string; children: React.ReactNode }) {
   if (!(el instanceof Node)) {
-    devWarn('[SlotPortal] el expects a DOM element (the one useSlotElements gives) but received something else: nothing is drawn.');
+    reportAuthoringMistake('[SlotPortal] el expects a DOM element (the one useSlotElements gives) but received something else: nothing is drawn.');
     return null;
   }
   return createPortal(children, el, id);

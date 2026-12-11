@@ -6,7 +6,7 @@ import type { ProgressEvent } from '../lib/allowProgress.js';
 import { choiceFromAsk } from '../lib/callerAsk.js';
 import { dismissFailureMessage } from '../lib/dismissNotice.js';
 import { choiceFromLimits, lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeKind } from '../lib/lifetimeChoice.js';
-import { Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { PatternText } from './forks/PatternText.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
@@ -17,7 +17,6 @@ import { StdinBadge } from './StdinBadge.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import { entryTextOf, genericOf, type AllowScope } from '../lib/genericAllow.js';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { ShrinkableTooltip } from './forks/ShrinkableTooltip.js';
 import { TextRun } from './forks/TextRun.js';
 import { CommandBox } from './forks/CommandBox.js';
 
@@ -231,11 +230,11 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
       titleContent={
         <LabelledStack as="span" direction="row" align="baseline" gap="1.5" shrinkable>
           <TextRun text="Allow" />{' '}
-          <ShrinkableTooltip content={row.command} maxWidth="md" describe={false} capped>
+          <Tooltip content={row.command} maxWidth="md" describe={false} shrinkable capped>
             <TextRun wrap="truncate">
               <PatternText text={shown} />
             </TextRun>
-          </ShrinkableTooltip>{' '}
+          </Tooltip>{' '}
           <TextRun wrap="never" text={`on ${machine.name}?`} />
         </LabelledStack>
       }
