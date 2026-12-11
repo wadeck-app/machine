@@ -43,14 +43,14 @@ describe('introduction window through the daemon', () => {
   it('closed by default: the peer port refuses the stranger as an unregistered key', async () => {
     const d = await start();
     expect(await api('introductionStatus')).toMatchObject({ ok: true, open: false });
-    await expect(connectAsGuest({ identity: stranger, host: '127.0.0.1', port: d.peerPort, introductionSecret: introductionPairSecret('ABCD-EFGH-JKMN-PQRS') })).rejects.toThrow(/closed the connection/);
+    await expect(connectAsGuest({ identity: stranger, host: '127.0.0.1', port: d.peerPort, introductionSecret: introductionPairSecret('4821') })).rejects.toThrow(/closed the connection/);
   });
 
-  it('open, knock, list, approve: the candidate gets the approval, the audit log has the four lines and no key', async () => {
+  it('open, knock, list, approve: the candidate gets the approval, the audit log has the four lines and no PIN', async () => {
     const d = await start();
     const opened = await api('introductionOpen', { minutes: 5 });
     expect(opened).toMatchObject({ ok: true, minutes: 5 });
-    const session = await connectAsGuest({ identity: stranger, host: '127.0.0.1', port: d.peerPort, introductionSecret: introductionPairSecret(opened.key) });
+    const session = await connectAsGuest({ identity: stranger, host: '127.0.0.1', port: d.peerPort, introductionSecret: introductionPairSecret(opened.pin) });
     session.send({ type: 'candidacy', name: 'newbox', hostname: 'newbox.lan', identityPublicKey: stranger.publicKey, random: newCandidacyRandom(), uuid: '3f2b8c1e-7a4d-4e6f-9b0a-1c2d3e4f5a6b' });
     expect(await session.next()).toMatchObject({ status: 'pending' });
     const listed = await api('introductionCandidacies');
@@ -60,16 +60,17 @@ describe('introduction window through the daemon', () => {
     session.close();
     const log = readFileSync(join(a, 'audit.log'), 'utf8');
     for (const event of ['introduction-opened', 'introduction-accepted', 'introduction-closed']) expect(log).toContain(event);
-    expect(log).not.toContain(opened.key);
-    expect(log).not.toContain(opened.key.replace(/-/g, ''));
+    expect(opened).not.toHaveProperty('key');
+    expect(opened.pin).toMatch(/^[0-9]{4}$/);
+    expect(log).not.toMatch(new RegExp(`(?<![0-9A-Za-z.\\-])${opened.pin}(?![0-9A-Za-z.\\-])`));
   });
 
-  it('a restart closes the window (memory only): the same key is refused afterwards', async () => {
+  it('a restart closes the window (memory only): the same PIN is refused afterwards', async () => {
     let d = await start();
     const opened = await api('introductionOpen', {});
     await d.stop();
     d = await start();
     expect(await api('introductionStatus')).toMatchObject({ ok: true, open: false });
-    await expect(connectAsGuest({ identity: stranger, host: '127.0.0.1', port: d.peerPort, introductionSecret: introductionPairSecret(opened.key) })).rejects.toThrow();
+    await expect(connectAsGuest({ identity: stranger, host: '127.0.0.1', port: d.peerPort, introductionSecret: introductionPairSecret(opened.pin) })).rejects.toThrow();
   });
 });

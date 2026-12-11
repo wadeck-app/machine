@@ -1,13 +1,13 @@
 # Relay-free operation: any trusted machine plays the relay
 
-**Status:** R-A and R-B BUILT 2026-12-09, and every admin command that sends a document works with no admin relay token (section 10, last bullets) (delivery, presence and page routes: section 10) (core `introduction.ts`, transport `onUnknownPeer`/`connectAsGuest`, daemon `introductionService.ts`, CLI `admin invite`, `join --via`, `admin approve` source, `setup` with no relay; tested on loopback, never run on two real machines or a real relay). Deviations from this text are listed in section 10. Earlier: SPEC ONLY. Rewritten 2026-12-06 after the user's challenge: "what the relay does, could any machine in the network not do it?". Answer: yes, except for ONE thing (section 2). The previous design (two dial directions R and W, binary frames, courier, announcer, LAN discovery) is superseded; its decisions are marked in `_index.md`, not renumbered.
+**Status:** 2026-12-11: the introduction secret is a 4-digit PIN, not an 80-bit key (decision 179, section 3.5, T-86 rewritten); every "key" of the introduction below that still says 80 bits, 4 groups or 20 failures is the superseded design. R-A and R-B BUILT 2026-12-09, and every admin command that sends a document works with no admin relay token (section 10, last bullets) (delivery, presence and page routes: section 10) (core `introduction.ts`, transport `onUnknownPeer`/`connectAsGuest`, daemon `introductionService.ts`, CLI `admin invite`, `join --via`, `admin approve` source, `setup` with no relay; tested on loopback, never run on two real machines or a real relay). Deviations from this text are listed in section 10. Earlier: SPEC ONLY. Rewritten 2026-12-06 after the user's challenge: "what the relay does, could any machine in the network not do it?". Answer: yes, except for ONE thing (section 2). The previous design (two dial directions R and W, binary frames, courier, announcer, LAN discovery) is superseded; its decisions are marked in `_index.md`, not renumbered.
 Decisions 144 to 149 and 152 (revised), 150 and 151 (superseded); threat rows T-85, T-86, T-89, T-92 (revised), T-87, T-88, T-90, T-91 (superseded). Builds on: peer-fallback.md Part 1 (carriers, #199, adopted), relay-api.md, threat-model.md hard rules 1, 4, 5, 6, 8, 11.
 
 ## 1. The relay's roles and who can play them
 
 | # | Role of the relay (source) | Can a trusted peer play it? | Stranger needed |
 |---|---|---|---|
-| 1 | Token gate: pairing code or device login confirmed by a human in the relay console, scope `machine`, 5 starts per 10 min per address (relay-api.md "Pairing claim", "Device login") | Yes, replaced by one single-use introduction key shown on the trusted machine and typed on the new one | YES |
+| 1 | Token gate: pairing code or device login confirmed by a human in the relay console, scope `machine`, 5 starts per 10 min per address (relay-api.md "Pairing claim", "Device login") | Yes, replaced by one single-use introduction PIN (4 digits) shown on the trusted machine and typed on the new one | YES |
 | 2 | Candidacy store: `POST`/`GET` candidacy, 15 min in memory, 4 pending per token, 32 total, `observedIp` (relay-api.md "Candidacy") | Yes: the daemon keeps it in memory; the admin CLI reads it over the local API | YES (the poster is not yet trusted) |
 | 3 | Decision and approval mailbox: `PUT .../decision`, sealed approval at most 16 KiB, kept 5 min | Yes: the same session returns it | YES (same session) |
 | 4 | Ownership binding of a uuid to a token, `too_many_machines` | Not needed: a registration is admin-signed (hard rule 4); this is relay access control | no |
@@ -27,9 +27,9 @@ The address of the trusted machine is typed once on the new machine, like the re
 
 ### 3.1 Flow
 
-1. Trusted machine T (holds the encrypted `admin.key.json`; every enrolled machine does, decision 176, `admin-key-distribution.md`): `machine admin invite [--minutes n]` opens the window and prints the introduction key (80 random bits, 4 groups of 4 Crockford base32 characters) and its addresses.
-2. New machine N: `machine join --via <host:port>`. The key is read from a hidden prompt (never a flag or an environment variable).
-3. Channel: TLS 1.3 as today. The daemon of T, finding an unregistered client key during an open window, treats it as the GUEST: pair secret = `HKDF-SHA256(introduction key, "machine/introduction/v1")` (32 bytes), then the existing pair proof (`exchangeProofs`, `proofFor`, `channel.ts`, HMAC over the TLS exporter) runs unchanged on both sides. T reads the 33-byte client proof FIRST and answers only after it verified (a guest variant of the order today, so nothing is written to a stranger). N thereby also knows it reached the machine that shows the key.
+1. Trusted machine T (holds the encrypted `admin.key.json`; every enrolled machine does, decision 176, `admin-key-distribution.md`): `machine admin invite [--minutes n]` opens the window and prints the introduction PIN (4 decimal digits from a CSPRNG, uniform, leading zeros kept; valid 15 minutes at most, decision 179) and its addresses.
+2. New machine N: `machine join --via <host:port>`. The PIN is read from a hidden prompt (never a flag or an environment variable) and validated as 4 digits before anything is sent.
+3. Channel: TLS 1.3 as today. The daemon of T, finding an unregistered client key during an open window, treats it as the GUEST: pair secret = `HKDF-SHA256(PIN, "machine/introduction/v2")` (32 bytes), then the existing pair proof (`exchangeProofs`, `proofFor`, `channel.ts`, HMAC over the TLS exporter) runs unchanged on both sides. T reads the 33-byte client proof FIRST and answers only after it verified (a guest variant of the order today, so nothing is written to a stranger). N thereby also knows it reached the machine that shows the key.
 4. N sends one `candidacy` frame (4 KiB: `name`, `hostname`, `identityPublicKey` equal to the TLS key, `random`, `uuid`; validated by `reviewCandidacy` as the relay's POST). T answers with `candidacy-result` frames pushed on the same session: `pending`, then `approved { approval }` (at most 16 KiB) or `rejected`. Reconnecting with the same key resumes.
 5. `machine admin approve` on T lists the introduction next to relay candidacies (source "introduction from <address>"), shows the same security code, asks the passphrase, signs and seals the approval exactly as today (`sealApproval`, decision 78) and hands it to the daemon over the local API; the daemon forwards it to the waiting session.
 6. N verifies (`checkApproval`), shows the security code, the human compares it with T's and confirms (decision 50 unchanged), N pins the admin key (`applyApproval`). The window closes at the first decision.
@@ -40,7 +40,7 @@ The address of the trusted machine is typed once on the new machine, like the re
 | `GET` candidacy | `candidacy-result` pushed on the session |
 | `GET` candidacies (admin) | local API list; `observedIp` = remote address of the session (`PeerSession` exposes none today) |
 | `PUT` decision | local API decision, the daemon forwards the sealed approval |
-| token, pairing, device login | the introduction key |
+| token, pairing, device login | the introduction PIN |
 
 A guest session accepts nothing but `candidacy`; every other frame is the existing fixed `unknown-message`. Old builds refuse the key path loudly.
 
@@ -48,12 +48,12 @@ A guest session accepts nothing but `candidacy`; every other frame is the existi
 
 | Measure | Value |
 |---|---|
-| Window | Opened only by a human on T (`admin invite` over the local API token, hard rule 2 intact); memory only, so a daemon restart closes it; default 10 minutes, maximum 15; closed at the first decision, `Ctrl-C`, timeout or failure cap |
+| Window | Opened only by a human on T (`admin invite` over the local API token, hard rule 2 intact); memory only, so a daemon restart closes it; default and maximum 15 minutes (`--minutes` only shortens it); closed at the first decision, `Ctrl-C`, timeout or the 3rd wrong proof |
 | Pre-handshake bound | Unknown key: read exactly 33 bytes (`PROOF_BYTES`) within 3 s, no JSON, no allocation proportional to input; one byte more or a late proof destroys the connection; nothing written before the proof verified |
 | One slot | One candidate key per window; it holds the slot only after its proof verified (an unauthenticated flood cannot occupy it); the same key may reconnect |
-| Failure caps | 3 failed proofs per source address block that address; 20 in total close the window and audit it |
+| Failure cap | the 3rd failed proof in total (any address; a late, oversized or early-closed proof counts too) closes the window for good and audits it; the host log says so without the PIN; the guest only sees the connection close (nothing is written to a stranger) and its error names the fix: open a new window with `machine admin invite`. The per-address block of the first design is gone (3 per address equals 3 in total) |
 | Closed | The unknown-key branch is byte-identical to today (`channel.ts:339-340`: reject with the logged reason); tested |
-| Audit, hard rule 8 | `introduction-opened`, `introduction-failed` (source address, reason code), `introduction-accepted` (key id, name, hostname, address), `introduction-closed`; never a key, a MAC or a passphrase |
+| Audit, hard rule 8 | `introduction-opened`, `introduction-failed` (source address, reason code), `introduction-accepted` (key id, name, hostname, address), `introduction-closed`; never a PIN, a MAC or a passphrase |
 
 Not kept from the earlier design: a second dial direction, new binary frames, a courier, an announcer, LAN discovery, observed-IP hints (Part 1 owns the hints), per-direction listeners.
 
@@ -63,9 +63,17 @@ Current text: "The peer listener answers nothing before a valid first handshake 
 
 Amendment, appended to rule 1: "Exception (decision 145): only while a human-opened introduction window is open (memory only, at most 15 minutes), the listener also accepts ONE client key that is not registered, reads exactly one 33-byte proof frame from it, answers only after that proof verified against the single-use introduction key, and then speaks only the `candidacy` frames to it. Closed, the listener behaves byte for byte as before."
 
-Reversible: the whole mode is one optional callback `onUnknownPeer` in `listenForPeers`; removing it restores the current rule. Rules 4, 5, 6, 8, 11 unchanged: the key authenticates a channel and creates no right; registration, pair secrets and policy still need the admin signature; the approval stays sealed to the candidate. The amendment needs the owner's explicit confirmation before it ships (hard rule 10); the spec change is made only when that is given.
+Reversible: the whole mode is one optional callback `onUnknownPeer` in `listenForPeers`; removing it restores the current rule. Rules 4, 5, 6, 8, 11 unchanged: the key authenticates a channel and creates no right; registration, pair secrets and policy still need the admin signature; the approval stays sealed to the candidate. Confirmed by the owner 2026-12-11 (hard rule 10); applied in threat-model.md.
 
-Why a MAC and no PAKE: a MITM that terminates TLS gets a proof over ITS OWN session and can guess the key offline, 2^80 work (decision 45 margin). A short PIN would need a PAKE, refused if hand-built (decision 47).
+Why a MAC and no PAKE: the proof is HMAC over the TLS exporter keyed by the PIN-derived secret, no new crypto (decision 47). A MITM that terminates TLS gets a proof over ITS OWN session and can test all 10,000 PINs offline from that one proof. A PAKE would stop it; the owner accepted the residual on 2026-12-11 instead of a hand-built or new-dependency PAKE (decision 179, T-86).
+
+### 3.5 The PIN (decision 179, owner 2026-12-11)
+
+- Format: 4 decimal digits, rejection-sampled from 16-bit CSPRNG draws (no modulo bias), leading zeros kept; `machine admin invite` shows it once on stderr; `--json` and the audit carry none.
+- Life: 15 minutes at most (the default; `--minutes` only shortens), single use (one slot, closes at the first decision), void after 3 wrong proofs.
+- Typed at a hidden prompt on the new machine (`join --via`); a malformed text (not 4 digits) is refused before any connection, without repeating it.
+- Order unchanged: PIN, then the candidate with its security code, then the admin signature on `machine admin approve`. The PIN creates no right.
+- Mitigations of the residual (T-86): 3 failures, 15 minutes, single use, the security code compared on the new machine, the admin signature after.
 
 ### 3.4 Who signs, the security code
 
@@ -85,8 +93,8 @@ Why a MAC and no PAKE: a MITM that terminates TLS gets a proof over ITS OWN sess
 | Before (relay) | After (relay-free, the relay path stays) |
 |---|---|
 | `machine setup relay.example.com` (relay mandatory) | `machine setup` (no relay: identity, admin key, first machine) |
-| New machine: `machine join relay.example.com`, login confirmed in the relay console | `machine join --via 192.168.1.20:47921`, then the key typed at the prompt |
-| Admin: `machine admin login` once, then `machine admin approve` | Trusted machine: `machine admin invite` (prints address and key), then `machine admin approve` |
+| New machine: `machine join relay.example.com`, login confirmed in the relay console | `machine join --via 192.168.1.20:47921`, then the 4-digit PIN typed at the prompt |
+| Admin: `machine admin login` once, then `machine admin approve` | Trusted machine: `machine admin invite` (prints address and PIN), then `machine admin approve` |
 | Candidacy lives on the relay 15 min | Candidacy lives in the daemon of T during the window |
 | Security code compared on N | Same |
 | `machine run` fails without relay or with relay down | Remembered address, one `[warn]` |
@@ -104,12 +112,12 @@ Active rows in threat-model.md: T-85 (stranger entry), T-86 (key guessing), T-89
 | Release | Content |
 |---|---|
 | R-A | Remembered-address fallback, relay optional for `run`/`ping`/`list`, T-20 (a) wording fixed to what the code does |
-| R-B | Core: key, derivation, candidacy frames, caps (pure). Daemon: window, `onUnknownPeer`, candidacy store, local API. CLI: `admin invite`, `join --via`, `approve` source; `setup` and `join` without a relay. Needs the owner's confirmation of 3.3 |
+| R-B | Core: PIN, derivation, candidacy frames, caps (pure). Daemon: window, `onUnknownPeer`, candidacy store, local API. CLI: `admin invite`, `join --via`, `approve` source; `setup` and `join` without a relay. Rule 1 amendment of 3.3 confirmed by the owner 2026-12-11 |
 | Part 1 (#199) | Carriers and address hints; not a prerequisite for R-A or R-B |
 
-TDD (P-7), minimum: (1) core: derivation vectors; wrong key, other session, replayed proof refused; (2) transport: closed window byte-identical to today; open window: 33-byte bound, 3 s, one slot, same key reconnects, other key refused, per-address block, total close; nothing written before the proof; (3) MITM relaying the proof fails; (4) CLI end to end with a relay double that throws on any call: invite, join, approve, code equal, pin; hostile T swaps the admin key (code differs, nothing pinned); (5) no key in any log, error or audit line (grep test); (6) T without admin key stops before opening; (7) `peerConnect` with no relay, with a failing relay, with neither; (8) `npm run test:relay` unchanged.
+TDD (P-7), minimum: (1) core: PIN format (4 digits, uniform, leading zeros), derivation vectors; wrong PIN, other session, replayed proof refused; (2) transport: closed window byte-identical to today; open window: 33-byte bound, 3 s, one slot, same key reconnects, other key refused, 3rd wrong proof closes and the right PIN is then refused, expiry, single use; nothing written before the proof; (3) MITM relaying the proof fails; (4) CLI end to end with a relay double that throws on any call: invite, join, approve, code equal, pin; hostile T swaps the admin key (code differs, nothing pinned); (5) no PIN in any log, error, audit line or JSON answer (word-boundary grep test: 4 digits occur by chance in a port or a date); (6) T without admin key stops before opening; (7) `peerConnect` with no relay, with a failing relay, with neither; (8) `npm run test:relay` unchanged.
 
-Parity (app-module-parity.md): P1.12 read-only window state and the source "introduction" in the Candidacies table; P2.10 open and close the window from the page (key shown once). `join` and `setup` stay CLI only.
+Parity (app-module-parity.md): P1.12 read-only window state and the source "introduction" in the Candidacies table; P2.10 open and close the window from the page (PIN shown once). `join` and `setup` stay CLI only.
 
 ## 8. UNVERIFIED (read before building)
 
@@ -124,15 +132,15 @@ Parity (app-module-parity.md): P1.12 read-only window state and the source "intr
 |---|---|---|---|
 | OQ-1 | DECIDED 2026-12-06 by the user (decision 176): option B, every machine holds the encrypted admin key and may introduce. Was: which machines may run `machine admin invite`: only those that hold the admin key today (the machine that ran `init`/`setup`), or every machine, which requires copying the encrypted admin key to each joined machine at enrollment (decision 23 says every machine, the code and README.md:419 say only the admin machine) | A copy of the encrypted admin key cannot be taken back, and each copy is one more target for offline passphrase guessing (AR-7) | A: keep it as coded; the new machine dials the admin machine (or any machine that already holds the key). B: copy the key at enrollment (sealed in the approval) so every machine can introduce; "any machine" then holds fully |
 
-The amendment of hard rule 1 (3.3) is reversible and is not an open question: it is a confirmation the owner gives before R-B ships.
+The amendment of hard rule 1 (3.3) is reversible and is not an open question: confirmed by the owner 2026-12-11.
 
 ## 10. Built 2026-12-09: deviations and limits
 
 - R-A: `resolvePeerTarget` falls back to the last verified record of `peer-records.json` when no relay is configured or the relay is unreachable or has no record (one `[warn]`, source `remembered`); a record the relay gave and that does not verify is refused, never replaced by the memory. `machine list` with no relay shows the remembered addresses ("presence unknown"). T-20 (a) reworded in threat-model.md.
-- Hard rule 1 amendment (3.3) applied in threat-model.md on the owner's instruction of 2026-12-09.
+- Hard rule 1 amendment (3.3) applied in threat-model.md on the owner's instruction of 2026-12-09; confirmed by the owner 2026-12-11.
 - Every enrolled machine that holds the encrypted admin key can run `admin invite` and `approve` (tested with a machine that never ran `init`: decisions 176, 177). A machine without the file stops before opening, naming the fix.
-- The key is printed on STDERR (never stdout, a log or a file), like a generated passphrase; `--json` carries no key. `admin invite` stays in the foreground until the window ends (`--no-wait` returns, `--close` closes).
-- `join --via` takes an address only (`host:port`): a new machine knows no peer name. No `--resume`: the window closes at the decision and keeps nothing; a join that is not confirmed starts over with a new key. After a join the typed address is pinned in `connections.json` for the introducer.
+- The PIN is printed on STDERR (never stdout, a log or a file), like a generated passphrase; `--json` carries no PIN. Built 2026-12-11 (decision 179): the daemon answer field is `pin` (was `key`), HKDF domain `machine/introduction/v2`, default 15 minutes, 3 failures in total, `--minutes` above 15 refused. `admin invite` stays in the foreground until the window ends (`--no-wait` returns, `--close` closes).
+- `join --via` takes an address only (`host:port`): a new machine knows no peer name. No `--resume`: the window closes at the decision and keeps nothing; a join that is not confirmed starts over with a new PIN. After a join the typed address is pinned in `connections.json` for the introducer.
 - A decision is refused (`not-connected`, window kept open) when the candidate's session is gone; the same key reconnecting resumes the same candidacy.
 - Audit lines: `introduction-opened`, `introduction-failed` (address, reason code: bad-proof, late, oversize, closed-early, candidacy-refused), `introduction-accepted`, `introduction-closed`.
 - `setup` with no relay named, stored or logged in creates identity and admin key only (admin allow list by default), says it is relay-free and what to run next. The first machine does not register itself (its own registration is created when it approves another machine).
@@ -140,7 +148,7 @@ The amendment of hard rule 1 (3.3) is reversible and is not an open question: it
 - Delivery after `admin approve` from an introduction (built 2026-12-09): the documents of the NEW machine (peer documents, notice recipients, aliases) ride the introduction session as `introduction-document` frames (the daemon waits for `introduction-document-ack`, 5 s each, then `introduction-end`); the new machine keeps them in memory and applies them with the shared applier only AFTER the code was confirmed and the admin key pinned (it says so: "installed (kinds)"). The approved session outlives the 5 s linger (60 s, or until `finish`). The report says "Handed over to <name> on its introduction connection". The other peers get direct delivery (`deliver-document` with ack). Policies are not part of an approval (as with a relay).
 - Exit code with no relay: a machine that cannot be dialled is OFFLINE, not a failure: `admin approve` exits 0, names each offline machine with the kinds it misses and the cause, and gives `machine admin distribute <uuid>` to run when it is online. A machine that answered and refused a document is still a failure (exit 1). Never applies when a relay is configured.
 - Presence (role 6): `machine list` with no relay (or a relay that said nothing) shows `presence: online|offline (dialled, ..., checked N s ago)` from the reachability probe of the daemon (4 s limit, 4 at a time, refreshed every 30 s while asked). The age is the age of the probe, so a machine that just stopped can still read online for up to 30 s. No history: "last seen" is the last direct contact the daemon recorded. Relay presence stays preferred.
-- Page parity: BACKEND ONLY. `POST /introduction` (sensitive + module header, key in the answer once), `POST /introduction/close`, `GET /introduction` (no key). The page entry (P2.10, P1.12) is NOT built: it needs a component that holds a one-time secret and a Close button, a change of dsl-lib-machine (another change set in progress), so `parityMap` says "BACKEND ONLY".
+- Page parity: BACKEND ONLY. `POST /introduction` (sensitive + module header, `pin` in the answer once), `POST /introduction/close`, `GET /introduction` (no key). The page entry (P2.10, P1.12) is NOT built: it needs a component that holds a one-time secret and a Close button, a change of dsl-lib-machine (another change set in progress), so `parityMap` says "BACKEND ONLY".
 - NOT BUILT / limits: carriers (an offline peer learns only through `admin distribute`) and address hints (a machine added this way does not know the OTHER peers' addresses until `peer connect` or a record). The earlier limit "every other admin command stops with no admin relay token" is LIFTED (next bullets).
 - Every admin command with no admin relay token (built 2026-12-09, owner rule "every machine does everything, relay or not"): `adminRelayAccess` never returns undefined. Without `relay-admin.json` it returns a relay-free access (`relayFree: true`, no URL) whose client is `noRelayClient` (an injected test double is ignored there). The signing rules are untouched: same admin key, same passphrase prompts, same y/N questions, same hard rule 4. Only the travel of the documents changes: `put` tries `deliver-document` with an acknowledged installation (decision 86); a machine that cannot be dialled (`unreachable`, `no-answer`) is OFFLINE, named once with its document kinds and the exact retry; a machine that answered and refused (`refused`, `peer-too-old`, `unexpected-answer`), one this machine does not trust (`unknown-peer`), or a run with no peer channel at all, is a FAILURE with its cause. Exit 0 when the signed action stands and every online machine has it; non-zero only on a failure of the action itself or a refusal. With a relay and its admin token nothing changes (direct first, relay inbox as the fallback). The offline line reads "No relay inbox is available (no relay is configured, or this machine has no admin relay token: `machine admin login`)", because a relay may exist without the token.
 - Commands covered (CLI): `admin allow`, `allow-set`, `block`, `sign-policy`, `distribute <machine>` and `distribute --policy`, `revoke`, `rename` (another machine and this one), `alias set|rm|send`, `notify-to`, `share-key`; page routes sharing the code: approve (distribution), revoke, rename (both), aliases, notice recipients, delivery retry, allow (see the limits below). `admin forget-relay-record` is the one command that only edits the relay's records: with no relay it stops, says there is nothing to forget and names `machine admin revoke`. `--out <file>` still writes the file, and the delivery is now also attempted (the retry names that file).

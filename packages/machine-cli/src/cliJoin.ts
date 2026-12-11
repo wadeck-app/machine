@@ -78,7 +78,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     if (o.setup) return fail('`machine setup` has no --via: the first machine of a network creates it (`machine setup`); every other machine joins with `machine join --via <host:port>` (or `machine join <relay>`)', EXIT.usage);
     if (rest[0] !== undefined || args.relay !== undefined) return fail('--via replaces the relay: give either `machine join <relay>` or `machine join --via <host:port>`, not both', EXIT.usage);
     if (args.resume) return fail('--via has no --resume: the introduction window of the other machine closes at the first decision and keeps nothing; run `machine admin invite` there again, then `machine join --via <host:port>`', EXIT.usage);
-    if (args.noWait) return fail('--via needs the wait: the introduction key opens a connection that must stay up until the approver answers (a no-wait join would leave nothing to resume)', EXIT.usage);
+    if (args.noWait) return fail('--via needs the wait: the introduction PIN opens a connection that must stay up until the approver answers (a no-wait join would leave nothing to resume)', EXIT.usage);
     if (args.yesFinalCode !== undefined) return fail('--yes-final-code does not apply to `machine join --via`: the security code appears only after the approver answered, and is compared at the prompt of this very run', EXIT.usage);
     viaAddress = parseAddress(args.via);
     if (viaAddress === undefined) return fail(`invalid --via "${args.via}": expected <host>:<port>, for example 192.168.1.20:47921 or [fe80::1]:47921 (the address \`machine admin invite\` prints)`, EXIT.usage);

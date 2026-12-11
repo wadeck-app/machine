@@ -8,8 +8,8 @@ import type { IntroductionOpenAnswer, IntroductionStatusAnswer } from './introdu
 import { appVersion } from './version.js';
 
 // `machine admin invite [--minutes n] [--no-wait] | --close` (relay-free.md 3.1, 3.2): a human on a machine of the network opens the introduction window of its daemon,
-// the key is printed ONCE on the terminal channel (stderr, like a generated passphrase: a redirected stdout never holds it), the command stays until the window ends
-// (Ctrl-C closes it). The command signs nothing and creates no right: `machine admin approve` does, with the admin passphrase.
+// the PIN (4 digits) is printed ONCE on the terminal channel (stderr, like a generated passphrase: a redirected stdout never holds it), the command stays until the window ends
+// (Ctrl-C closes it). The PIN is void after 3 wrong proofs, at the first decision and at the end of the window (15 minutes at most). The command signs nothing and creates no right: `machine admin approve` does, with the admin passphrase.
 
 type Refusal = { ok: false; reason: string; message: string };
 
@@ -33,7 +33,7 @@ const describeEnd = (status: Extract<IntroductionStatusAnswer, { ok: true }>, mi
     case 'timeout':
       return { text: `[warn] the window ran out after ${minutes} minutes with no decision: nothing was enrolled. Run \`machine admin invite\` again when the new machine is ready\n`, code: EXIT.failure };
     case 'failure-cap':
-      return { text: '[error] the window was closed after 20 failed proofs (a wrong key typed, or something knocking from the network): see the audit log (`machine log`, introduction-failed). Run `machine admin invite` again for a new key\n', code: EXIT.failure };
+      return { text: '[error] the window was closed after 3 wrong proofs (a wrong PIN typed three times, or something on the network guessing): the PIN is void. See the audit log (`machine log`, introduction-failed). Run `machine admin invite` again for a new window and a new PIN\n', code: EXIT.failure };
     default:
       return { text: '[warn] the window ended because the daemon stopped: nothing was enrolled. Start the daemon and run `machine admin invite` again\n', code: EXIT.failure };
   }
@@ -63,8 +63,8 @@ export async function runAdminInvite(ctx: CommandContext): Promise<number> {
 
   const now = Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
   const first = opened.addresses[0];
-  // The key goes to stderr only (never stdout, never a log, never a file): it is the one thing that lets a stranger knock.
-  io.stderr(`\nIntroduction key (shown once, valid ${opened.minutes} minutes, for ONE new machine; type it on the new machine when it asks):\n\n  ${opened.key}\n\n`);
+  // The PIN goes to stderr only (never stdout, never a log, never a file): it is the one thing that lets a stranger knock.
+  io.stderr(`\nIntroduction PIN (shown once; valid ${opened.minutes} minutes at most, for ONE new machine, void after 3 wrong tries; type it on the new machine when it asks):\n\n  ${opened.pin}\n\n`);
   emit(
     { open: true, minutes: opened.minutes, expiresAt: opened.expiresAt, addresses: opened.addresses, ...(opened.addressProblem !== undefined ? { addressProblem: opened.addressProblem } : {}) },
     `[ok] introduction window open for ${opened.minutes} minutes (until ${clockText(opened.expiresAt, now)}); it closes at the first decision, at the end of the time, or with \`machine admin invite --close\`\n` +

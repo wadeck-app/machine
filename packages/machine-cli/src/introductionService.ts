@@ -2,9 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
   CANDIDACY_FRAME_MAX_BYTES,
+  INTRODUCTION_FAILURES_TOTAL,
   IntroductionWindow,
   introductionMinutes,
-  newIntroductionKey,
+  newIntroductionPin,
   parseCandidacyFrame,
   tryKeyId,
   type AddressEntry,
@@ -17,8 +18,8 @@ import { adminKeyFile, adminPinFile } from './admin.js';
 import { describeAddress } from './peerAddresses.js';
 
 // The introduction window of the daemon (relay-free.md section 3, decisions 145 to 149, hard rule 1 as amended): a human opens it over the local API, ONE unregistered key
-// that proves the introduction key speaks the `candidacy` frames, the approver's decision is forwarded to the waiting session. Memory only: a restart closes it. The window
-// grants no right: the approval it forwards is admin-signed and sealed to the candidate (hard rules 4 and 11). The key is returned by `open` once and held nowhere else.
+// that proves the introduction PIN speaks the `candidacy` frames, the approver's decision is forwarded to the waiting session. Memory only: a restart closes it. The window
+// grants no right: the approval it forwards is admin-signed and sealed to the candidate (hard rules 4 and 11). The PIN (4 digits) is returned by `open` once and held nowhere else.
 
 /** What the approval may weigh, as for the relay (relay-api.md "Decision"). */
 export const APPROVAL_MAX_BYTES = 16 * 1024;
@@ -36,7 +37,7 @@ const DEFAULT_DELIVER_TIMEOUT_MS = 5_000;
 
 export type IntroductionRefusal = 'no-daemon' | 'no-admin-key' | 'not-enrolled' | 'already-open' | 'bad-minutes';
 export type IntroductionOpenAnswer =
-  | { ok: true; key: string; minutes: number; /** Epoch seconds. */ expiresAt: number; addresses: string[]; addressProblem?: string }
+  | { ok: true; pin: string; minutes: number; /** Epoch seconds. */ expiresAt: number; addresses: string[]; addressProblem?: string }
   | { ok: false; reason: IntroductionRefusal; message: string };
 
 export interface CandidateInfo {
@@ -89,6 +90,8 @@ export interface IntroductionDeps {
   candidacyTimeoutMs?: number;
   deliverTimeoutMs?: number;
   random?: (n: number) => Buffer;
+  /** Tests only: the source of the PIN draw (2 bytes at a time). */
+  pinRandom?: (n: number) => Buffer;
 }
 
 export interface IntroductionService {
@@ -118,9 +121,8 @@ interface Candidate {
   waiting: Map<string, () => void>;
 }
 
-const REASON_TEXT: Record<'closed' | 'address-blocked' | 'slot-taken', string> = {
+const REASON_TEXT: Record<'closed' | 'slot-taken', string> = {
   closed: 'the window is closed',
-  'address-blocked': 'this address is blocked after 3 failed proofs',
   'slot-taken': 'another machine holds the only slot of this window',
 };
 
@@ -233,7 +235,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       const minutes = introductionMinutes(request.minutes);
       if (!minutes.ok) return { ok: false, reason: 'bad-minutes', message: minutes.message };
       if (window !== undefined && window.isOpen()) {
-        return { ok: false, reason: 'already-open', message: 'an introduction window is already open on this machine: its key was shown once and is not kept anywhere. Close it with `machine admin invite --close`, then open a new one' };
+        return { ok: false, reason: 'already-open', message: 'an introduction window is already open on this machine: its PIN was shown once and is not kept anywhere. Close it with `machine admin invite --close`, then open a new one' };
       }
       noticeClosed();
       if (!existsSync(adminPinFile(deps.configDir))) {
@@ -246,8 +248,8 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
           message: `this machine holds no encrypted admin key (${adminKeyFile(deps.configDir)} does not exist), so it could not sign the approval of the new machine: run \`machine admin invite\` on a machine that holds the admin key, or have one send it here first (\`machine admin share-key --to <this machine>\` there, then \`machine admin key accept\` here). Nothing was opened`,
         };
       }
-      const key = newIntroductionKey(deps.random);
-      window = new IntroductionWindow({ key, minutes: minutes.minutes, nowMs: deps.nowMs });
+      const pin = newIntroductionPin(deps.pinRandom);
+      window = new IntroductionWindow({ pin, minutes: minutes.minutes, nowMs: deps.nowMs });
       candidate = undefined;
       closeAudited = false;
       schedule(minutes.minutes);
@@ -255,7 +257,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       const found = deps.addresses();
       return {
         ok: true,
-        key,
+        pin,
         minutes: minutes.minutes,
         expiresAt: seconds(window.status().expiresAtMs),
         addresses: found.addresses.map(describeAddress),
@@ -316,7 +318,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         return {
           ok: false,
           reason: 'not-connected',
-          message: `"${candidate.frame.name}" is no longer connected (its connection ended): nothing was sent, the window stays open. Ask it to run \`machine join --via <address>\` again with the same key, then approve again`,
+          message: `"${candidate.frame.name}" is no longer connected (its connection ended): nothing was sent, the window stays open. Ask it to run \`machine join --via <address>\` again with the same PIN, then approve again`,
         };
       }
       try {
@@ -387,11 +389,11 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         maxFrameBytes: CANDIDACY_FRAME_MAX_BYTES,
         maxSendBytes: GUEST_SEND_MAX_BYTES,
         onProofFailed: (code, detail) => {
-          const counted = w.proofFailed(info.remoteAddress);
+          const counted = w.proofFailed();
           write({ event: 'introduction-failed', address: info.remoteAddress, reason: code });
-          deps.log(`introduction: no valid proof from ${info.remoteAddress} (${code}: ${detail})${counted.addressBlocked ? ': this address is blocked now' : ''}`);
+          deps.log(`introduction: no valid proof from ${info.remoteAddress} (${code}: ${detail}), ${counted.total} of ${INTRODUCTION_FAILURES_TOTAL} allowed`);
           if (counted.closed) {
-            deps.log('introduction: 20 failed proofs: the window is closed. Open a new one with `machine admin invite` when you want to enroll a machine');
+            deps.log(`introduction: ${INTRODUCTION_FAILURES_TOTAL} wrong proofs: the window is closed and its PIN is void (a PIN has only 4 digits). If it was not you who typed them, something on the network is guessing. Open a new window with \`machine admin invite\` when you want to enroll a machine`);
             noticeClosed();
           }
         },

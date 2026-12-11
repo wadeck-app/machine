@@ -182,9 +182,14 @@ describe('open window', () => {
     expect(h.rejections.join('\n')).toMatch(/introduction/);
   });
 
-  it('the client names the likely cause when the listener closes on its proof (window closed, wrong key, blocked address)', async () => {
+  it('the client names the likely causes when the listener closes on its proof (wrong PIN, window closed or expired, 3 wrong PINs) and the fix, without a key word of the old flow', async () => {
     const h = await start();
-    await expect(guest(h, randomBytes(32))).rejects.toThrow(/introduction key|window/);
+    const error = await guest(h, randomBytes(32)).then(() => new Error('connected'), (e: Error) => e);
+    expect(error.message).toMatch(/PIN is wrong/);
+    expect(error.message).toMatch(/3 wrong PINs/);
+    expect(error.message).toMatch(/15 minutes/);
+    expect(error.message).toMatch(/machine admin invite/);
+    expect(error.message).not.toMatch(/introduction key|10 minutes/);
   });
 
   it('a proof replayed on another session is refused (it is bound to the TLS exporter)', async () => {

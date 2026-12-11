@@ -2,70 +2,100 @@ import { describe, expect, it } from 'vitest';
 import { generateSigningKeyPair, newCandidacyRandom } from './index.js';
 import {
   INTRODUCTION_DEFAULT_MINUTES,
-  INTRODUCTION_FAILURES_PER_ADDRESS,
   INTRODUCTION_FAILURES_TOTAL,
   INTRODUCTION_MAX_MINUTES,
   IntroductionWindow,
   introductionMinutes,
   introductionPairSecret,
-  newIntroductionKey,
+  newIntroductionPin,
   parseCandidacyFrame,
-  parseIntroductionKey,
+  parseIntroductionPin,
 } from './introduction.js';
 
-const KEY = 'ABCD-EFGH-JKMN-PQRS';
+const PIN = '0427';
 const publicKey = (): string => generateSigningKeyPair().publicKey;
 const frame = (key: string, extra: Record<string, unknown> = {}) => ({ type: 'candidacy', name: 'laptop', hostname: 'laptop.lan', identityPublicKey: key, random: newCandidacyRandom(), uuid: '3f2b8c1e-7a4d-4e6f-9b0a-1c2d3e4f5a6b', ...extra });
 
-describe('introduction key (relay-free.md 3.1, T-86)', () => {
-  it('is 4 groups of 4 Crockford base32 characters (80 bits) and never repeats', () => {
-    const keys = new Set(Array.from({ length: 50 }, () => newIntroductionKey()));
-    expect(keys.size).toBe(50);
-    for (const key of keys) expect(key).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/);
+describe('introduction PIN (relay-free.md 3.1, T-86)', () => {
+  // A scripted CSPRNG: the 2 bytes of each draw, in order.
+  const scripted = (...draws: number[]) => {
+    const queue = [...draws];
+    return (n: number): Buffer => {
+      if (n !== 2) throw new Error(`expected a 2-byte draw, got ${n}`);
+      const v = queue.shift();
+      if (v === undefined) throw new Error('the scripted random ran out');
+      return Buffer.from([v >> 8, v & 255]);
+    };
+  };
+
+  it('is exactly 4 decimal digits, leading zeros kept', () => {
+    expect(newIntroductionPin(scripted(0))).toBe('0000');
+    expect(newIntroductionPin(scripted(7))).toBe('0007');
+    expect(newIntroductionPin(scripted(420))).toBe('0420');
+    expect(newIntroductionPin(scripted(9999))).toBe('9999');
+    for (let i = 0; i < 200; i++) expect(newIntroductionPin()).toMatch(/^\d{4}$/);
   });
 
-  it('parses what a human types: case, spaces, dashes, the Crockford look-alikes (O is 0, I and L are 1)', () => {
-    expect(parseIntroductionKey('abcd efgh jkmn pqrs')).toEqual({ ok: true, key: KEY });
-    expect(parseIntroductionKey('ABCDEFGHJKMNPQRS')).toEqual({ ok: true, key: KEY });
-    expect(parseIntroductionKey(' 0o1i-1l00-0000-0000 ')).toEqual({ ok: true, key: '0011-1100-0000-0000' });
+  it('is uniform: a draw of the biased tail (60000 to 65535) is thrown away, not folded onto 0000 to 5535', () => {
+    expect(newIntroductionPin(scripted(59_999))).toBe('9999');
+    expect(newIntroductionPin(scripted(60_000, 65_535, 1234))).toBe('1234');
   });
 
-  it('refuses a wrong length, a forbidden character, an empty text, each with the fix', () => {
-    for (const bad of ['', 'ABCD-EFGH', 'ABCD-EFGH-JKMN-PQRS-TVWX', 'ABCD-EFGH-JKMN-PQR!', 'ABCD-EFGH-JKMN-PQRU']) {
-      const r = parseIntroductionKey(bad);
-      expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.message).toMatch(/machine admin invite/);
+  it('fails loudly when the random source only ever gives biased draws', () => {
+    expect(() => newIntroductionPin(() => Buffer.from([0xff, 0xff]))).toThrow(/random/);
+  });
+
+  it('uses every digit about equally often (each of the 4 positions, 4000 PINs)', () => {
+    const counts = Array.from({ length: 4 }, () => new Array<number>(10).fill(0));
+    for (let i = 0; i < 4000; i++) {
+      const pin = newIntroductionPin();
+      for (let p = 0; p < 4; p++) counts[p]![Number(pin[p])]! += 1;
     }
+    // expected 400 per digit and position (standard deviation 19): 5 deviations of room
+    for (const position of counts) for (const n of position) expect(n).toBeGreaterThan(300);
+    for (const position of counts) for (const n of position) expect(n).toBeLessThan(500);
   });
 
-  it('the message of a refusal never contains what was typed (it may be a near miss of the key)', () => {
-    const r = parseIntroductionKey('ABCD-EFGH-JKMN-PQR!');
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).not.toMatch(/ABCD|PQR/);
+  it('parses what a human types: 4 digits, surrounding spaces ignored, leading zeros kept', () => {
+    expect(parseIntroductionPin('0427')).toEqual({ ok: true, pin: '0427' });
+    expect(parseIntroductionPin('  9031\n')).toEqual({ ok: true, pin: '9031' });
+  });
+
+  it('refuses a wrong length, a non-digit, an empty text, each with the fix, never repeating what was typed', () => {
+    for (const bad of ['', '123', '12345', '12a4', '12 34', '1-234', '\u0661\u0662\u0663\u0664']) {
+      const r = parseIntroductionPin(bad);
+      expect(r.ok, bad).toBe(false);
+      if (!r.ok) {
+        expect(r.message).toMatch(/4 digits/);
+        expect(r.message).toMatch(/machine admin invite/);
+        if (bad.length > 0) expect(r.message).not.toContain(bad.trim());
+      }
+    }
   });
 });
 
-describe('pair secret derivation (domain machine/introduction/v1)', () => {
-  it('is 32 bytes, deterministic, the same for every spelling of the key, and different for another key', () => {
-    const a = introductionPairSecret(KEY);
+describe('pair secret derivation (domain machine/introduction/v2)', () => {
+  it('is 32 bytes, deterministic, the same for every spelling of the PIN, and different for another PIN', () => {
+    const a = introductionPairSecret(PIN);
     expect(a).toHaveLength(32);
-    expect(introductionPairSecret('abcdefghjkmnpqrs').equals(a)).toBe(true);
-    expect(introductionPairSecret('ABCD-EFGH-JKMN-PQRT').equals(a)).toBe(false);
+    expect(introductionPairSecret(' 0427 ').equals(a)).toBe(true);
+    expect(introductionPairSecret('0428').equals(a)).toBe(false);
+    expect(introductionPairSecret('4270').equals(a)).toBe(false);
   });
 
   it('has a fixed vector (a change of the derivation is a protocol break: this test must be changed on purpose)', () => {
-    expect(introductionPairSecret(KEY).toString('hex')).toBe('ffc3697a8772e5c24ea9c5cdb91882611c50f335f80b083cdfc3e3173d04ae11');
+    expect(introductionPairSecret(PIN).toString('hex')).toBe('a8d060d13fcc1676c401a0793e73b8f1d662b2e777542f5899c4c940463dd533');
   });
 
-  it('refuses a malformed key with an error, never derives from garbage', () => {
-    expect(() => introductionPairSecret('nope')).toThrow(/introduction key/);
+  it('refuses a malformed PIN with an error, never derives from garbage', () => {
+    expect(() => introductionPairSecret('nope')).toThrow(/PIN/);
   });
 });
 
 describe('minutes of the window', () => {
-  it('defaults to 10, accepts 1 to 15, refuses the rest with the bounds', () => {
+  it('defaults to 15 (the longest), accepts 1 to 15 (--minutes only shortens it), refuses the rest with the bounds', () => {
     expect(introductionMinutes(undefined)).toEqual({ ok: true, minutes: INTRODUCTION_DEFAULT_MINUTES });
-    expect(INTRODUCTION_DEFAULT_MINUTES).toBe(10);
+    expect(INTRODUCTION_DEFAULT_MINUTES).toBe(15);
     expect(INTRODUCTION_MAX_MINUTES).toBe(15);
     expect(introductionMinutes(15)).toEqual({ ok: true, minutes: 15 });
     for (const bad of [0, 16, -1, 1.5, Number.NaN]) {
@@ -112,9 +142,9 @@ describe('candidacy frame (4 KiB, same checks as the relay POST)', () => {
 });
 
 describe('IntroductionWindow: caps, slot, expiry (T-85)', () => {
-  const make = (minutes = 10) => {
+  const make = (minutes = 15) => {
     let t = 1_000_000;
-    const w = new IntroductionWindow({ key: KEY, minutes, nowMs: () => t });
+    const w = new IntroductionWindow({ pin: PIN, minutes, nowMs: () => t });
     return { w, advance: (ms: number) => (t += ms) };
   };
 
@@ -150,24 +180,40 @@ describe('IntroductionWindow: caps, slot, expiry (T-85)', () => {
     expect(w.proofVerified('10.0.0.2', 'real')).toEqual({ ok: true });
   });
 
-  it('3 failed proofs from one address block that address (and only it)', () => {
+  it('3 wrong proofs in total close the window, whatever the addresses, and say so', () => {
+    expect(INTRODUCTION_FAILURES_TOTAL).toBe(3);
     const { w } = make();
-    for (let i = 0; i < INTRODUCTION_FAILURES_PER_ADDRESS; i++) {
-      expect(w.admit('10.0.0.9', 'k').ok).toBe(true);
-      w.proofFailed('10.0.0.9');
-    }
-    expect(w.admit('10.0.0.9', 'k')).toMatchObject({ ok: false, reason: 'address-blocked' });
-    expect(w.admit('10.0.0.10', 'k').ok).toBe(true);
+    expect(w.proofFailed()).toMatchObject({ total: 1, closed: false });
+    expect(w.proofFailed()).toMatchObject({ total: 2, closed: false });
+    expect(w.isOpen()).toBe(true);
+    expect(w.proofFailed()).toMatchObject({ total: 3, closed: true });
+    expect(w.isOpen()).toBe(false);
+    expect(w.closedBecause()).toBe('failure-cap');
+  });
+
+  it('after the 3rd wrong proof even the RIGHT PIN is refused (admitted, verified, slot): the window is closed', () => {
+    const { w } = make();
+    for (let i = 0; i < 3; i++) w.proofFailed();
+    expect(w.admit('10.0.9.9', 'real')).toMatchObject({ ok: false, reason: 'closed' });
+    expect(w.proofVerified('10.0.9.9', 'real')).toMatchObject({ ok: false, reason: 'closed' });
+    expect(w.status()).toMatchObject({ open: false, closedBecause: 'failure-cap', failures: 3 });
+  });
+
+  it('2 wrong proofs then the right one: still open, the guest holds the slot', () => {
+    const { w } = make();
+    w.proofFailed();
+    w.proofFailed();
+    expect(w.proofVerified('10.0.0.3', 'real')).toEqual({ ok: true });
     expect(w.isOpen()).toBe(true);
   });
 
-  it('20 failures in total close the window and say so', () => {
+  it('single use: after a first guest verified, a second guest with the right PIN is refused', () => {
     const { w } = make();
-    let last;
-    for (let i = 0; i < INTRODUCTION_FAILURES_TOTAL; i++) last = w.proofFailed(`10.0.${Math.floor(i / 2)}.1`);
-    expect(last).toMatchObject({ closed: true });
-    expect(w.isOpen()).toBe(false);
-    expect(w.closedBecause()).toBe('failure-cap');
+    expect(w.proofVerified('10.0.0.2', 'first')).toEqual({ ok: true });
+    expect(w.admit('10.0.0.3', 'second')).toMatchObject({ ok: false, reason: 'slot-taken' });
+    expect(w.proofVerified('10.0.0.3', 'second')).toMatchObject({ ok: false, reason: 'slot-taken' });
+    w.close('decided');
+    expect(w.proofVerified('10.0.0.3', 'second')).toMatchObject({ ok: false, reason: 'closed' });
   });
 
   it('a decision closes the window; closing twice keeps the first reason', () => {
@@ -177,10 +223,11 @@ describe('IntroductionWindow: caps, slot, expiry (T-85)', () => {
     expect(w.closedBecause()).toBe('decided');
   });
 
-  it('never exposes the key in a refusal or a status (no accidental leak)', () => {
+  it('never exposes the PIN in a refusal or a status (no accidental leak)', () => {
     const { w } = make();
-    expect(JSON.stringify(w.status())).not.toMatch(/ABCD|EFGH/);
+    expect(JSON.stringify(w.status())).not.toContain(PIN);
     w.close('closed');
-    expect(JSON.stringify(w.admit('1.1.1.1', 'k'))).not.toMatch(/ABCD|EFGH/);
+    expect(JSON.stringify(w.admit('1.1.1.1', 'k'))).not.toContain(PIN);
+    expect(JSON.stringify(w.proofFailed())).not.toContain(PIN);
   });
 });

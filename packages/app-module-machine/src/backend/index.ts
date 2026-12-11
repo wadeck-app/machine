@@ -671,7 +671,7 @@ export default function register(ctx: ModuleContextLike): void {
     }
   });
 
-  // `machine admin invite` from the page (relay-free.md section 10): the daemon owns the window (memory only). Open and close make the machine act: sensitive plus the module header. The key is in the answer of
+  // `machine admin invite` from the page (relay-free.md section 10): the daemon owns the window (memory only). Open and close make the machine act: sensitive plus the module header. The PIN (field `pin`, 4 digits) is in the answer of
   // the opening ONLY, shown once; the status never carries it. Only the number of minutes reaches the daemon.
   ctx.registerRoute('POST', '/introduction', (req, reply) => {
     const refusal = checkModuleHeader(req);

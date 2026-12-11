@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { hostname as osHostname } from 'node:os';
-import { introductionPairSecret, newCandidacyRandom, parseIntroductionKey, type AddressEntry } from '@wadeck-app/machine-core';
+import { introductionPairSecret, newCandidacyRandom, parseIntroductionPin, type AddressEntry } from '@wadeck-app/machine-core';
 import { connectAsGuest, ConnectError, type PeerSession } from '@wadeck-app/machine-transport';
 import { adminPinFile, type Prompt } from './admin.js';
 import type { AllowListMode } from './allowListStep.js';
@@ -12,7 +12,7 @@ import { exportMachineInfo } from './network.js';
 import { describeAddress } from './peerAddresses.js';
 import type { CandidacyState } from './relayStore.js';
 
-// `machine join --via <host:port>` (relay-free.md 3.1): the new machine knocks at a machine of the network instead of a relay. The introduction key is read at a HIDDEN prompt (never a
+// `machine join --via <host:port>` (relay-free.md 3.1): the new machine knocks at a machine of the network instead of a relay. The introduction PIN (4 digits) is read at a HIDDEN prompt (never a
 // flag, never an environment variable); it authenticates the channel (the pair proof with the key-derived secret) and nothing else: the approval is admin-signed and sealed to this
 // machine, the human compares the security code on THIS machine (T-05), and only then is the admin key pinned (`enroll`, the very code of the relay flow).
 
@@ -28,7 +28,7 @@ const VIA_WORDS = (address: string): EnrollWords => {
 
 export interface JoinViaOptions {
   address: AddressEntry;
-  /** Hidden prompt: the introduction key is typed here. */
+  /** Hidden prompt: the introduction PIN is typed here. */
   prompt: Prompt;
   ask: (label: string) => Promise<string>;
   say: (text: string) => void;
@@ -60,16 +60,16 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
   const info = exportMachineInfo(configDir);
   const mode = o.chooseAllowList !== undefined ? await o.chooseAllowList() : undefined;
 
-  // The key is typed LAST, just before the knock: the window is short.
-  const typed = await o.prompt(`Introduction key shown by \`machine admin invite\` on the machine at ${where} (hidden, 16 characters): `);
-  const parsed = parseIntroductionKey(typed);
+  // The PIN is typed LAST, just before the knock: the window is short, and 3 wrong tries close it.
+  const typed = await o.prompt(`PIN shown by \`machine admin invite\` on the machine at ${where} (hidden, 4 digits): `);
+  const parsed = parseIntroductionPin(typed);
   if (!parsed.ok) throw new Error(parsed.message);
 
   o.step?.('candidacy');
   o.say(`Knocking at ${where}...\n`);
   let session: PeerSession;
   try {
-    session = await connectAsGuest({ identity: me.identity, host: o.address.host, port: o.address.port, introductionSecret: introductionPairSecret(parsed.key) });
+    session = await connectAsGuest({ identity: me.identity, host: o.address.host, port: o.address.port, introductionSecret: introductionPairSecret(parsed.pin) });
   } catch (e) {
     // Role 9 of relay-free.md (rendezvous): without a relay the other machine must be reachable from here. Said when the failure is a network one, never silent.
     if (e instanceof ConnectError && (e.kind === 'timeout' || e.kind === 'unreachable' || e.kind === 'refused' || e.kind === 'unresolved')) {
@@ -82,7 +82,7 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
     const random = newCandidacyRandom();
     const frame = { type: 'candidacy', name: info.name, hostname: sanitizeHostname((o.hostname ?? osHostname)()), identityPublicKey: info.identityPublicKey, random, uuid: info.uuid.toLowerCase(), ...(mode !== undefined ? { policyMode: mode } : {}) };
     session.send(frame);
-    o.say(`[ok] connected to ${where}: it knows the introduction key, so it is the machine that showed it\n`);
+    o.say(`[ok] connected to ${where}: it knows the PIN, so it is the machine that showed it\n`);
     const approval = await waitForApproval(session, o, where);
     ended = true;
     // The approver may hand over documents on this same session while the human compares the code (peers, notice recipients, aliases): kept in memory, applied only after the admin key is pinned.
@@ -165,7 +165,7 @@ async function applyCollected(configDir: string, me: ReturnType<typeof readMachi
 }
 
 async function waitForApproval(session: PeerSession, o: JoinViaOptions, where: string): Promise<unknown> {
-  const restart = `ask for a new key (\`machine admin invite\` on the machine of the network) and run \`machine join --via ${where}\` again`;
+  const restart = `ask for a new PIN (\`machine admin invite\` on the machine of the network) and run \`machine join --via ${where}\` again`;
   let limit: NodeJS.Timeout | undefined;
   const expired = new Promise<never>((_, reject) => {
     limit = setTimeout(() => reject(new Error(`no decision after ${Math.round(o.timeoutMs / 1000)} s: nothing was enrolled. The window of the other machine lasts at most 15 minutes: ${restart}`)), o.timeoutMs);
@@ -183,7 +183,7 @@ async function waitForApproval(session: PeerSession, o: JoinViaOptions, where: s
         message = await Promise.race([session.next(), expired, interrupted]);
       } catch (e) {
         if ((e as Error).message === 'connection closed') {
-          throw new Error(`the connection to ${where} ended before the answer: its introduction window was closed, ran out (10 minutes by default), the machine stopped, or the network dropped. Nothing was enrolled: ${restart}`);
+          throw new Error(`the connection to ${where} ended before the answer: its introduction window was closed, ran out (15 minutes at most), or 3 wrong PINs were typed, the machine stopped, or the network dropped. Nothing was enrolled: ${restart}`);
         }
         throw e;
       }

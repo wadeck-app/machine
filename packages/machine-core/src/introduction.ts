@@ -2,69 +2,56 @@ import { hkdfSync, randomBytes } from 'node:crypto';
 import { reviewCandidacy } from './candidacyReview.js';
 import { POLICY_MODES, type PolicyMode } from './policy.js';
 
-// Relay-free enrollment (relay-free.md section 3, decisions 145 to 149): pure parts, no I/O. The introduction key, the secret derived from it, the
+// Relay-free enrollment (relay-free.md section 3, decisions 145 to 149): pure parts, no I/O. The introduction PIN, the secret derived from it, the
 // candidacy frame a stranger may send, and the window with its caps. The transport and the daemon call these; nothing here knows a socket or a file.
 
-/** HKDF `info` of the guest pair secret. A change breaks every window open on another version: the vector test says so. */
-export const INTRODUCTION_DOMAIN = 'machine/introduction/v1';
-export const INTRODUCTION_DEFAULT_MINUTES = 10;
+/** HKDF `info` of the guest pair secret. A change breaks every window open on another version: the vector test says so. v2: the secret is a 4-digit PIN (v1 was an 80-bit key). */
+export const INTRODUCTION_DOMAIN = 'machine/introduction/v2';
+export const INTRODUCTION_DEFAULT_MINUTES = 15;
 export const INTRODUCTION_MAX_MINUTES = 15;
 /** A guest sends nothing but the 33-byte proof within this time, or the connection is destroyed. */
 export const INTRODUCTION_PROOF_TIMEOUT_MS = 3000;
-export const INTRODUCTION_FAILURES_PER_ADDRESS = 3;
-export const INTRODUCTION_FAILURES_TOTAL = 20;
+/** Wrong proofs the window survives: the 3rd closes it (a PIN has 4 digits, so 3 guesses are all a stranger gets). */
+export const INTRODUCTION_FAILURES_TOTAL = 3;
 /** The `candidacy` frame, and any frame of a guest session, is at most this long (the relay POST is smaller). */
 export const CANDIDACY_FRAME_MAX_BYTES = 4096;
 
-const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-const KEY_CHARS = 16;
-const HOW_TO_GET_ONE = 'run `machine admin invite` on a machine that already belongs to the network: it prints a new key (80 bits, 4 groups of 4 characters)';
+const PIN_DIGITS = 4;
+/** The largest multiple of 10000 that fits 16 bits: a draw from there up is thrown away, so every PIN has exactly the same chance (no modulo bias). */
+const PIN_DRAW_LIMIT = 60_000;
+const PIN_MAX_DRAWS = 256;
+const HOW_TO_GET_ONE = 'run `machine admin invite` on a machine that already belongs to the network: it shows a new PIN (4 digits)';
 
-/** 80 random bits as 4 groups of 4 Crockford base32 characters, `XXXX-XXXX-XXXX-XXXX`. */
-export function newIntroductionKey(random: (n: number) => Buffer = randomBytes): string {
-  const bytes = random(10);
-  let bits = 0n;
-  for (const byte of bytes) bits = (bits << 8n) | BigInt(byte);
-  let out = '';
-  for (let i = KEY_CHARS - 1; i >= 0; i--) out += ALPHABET[Number((bits >> BigInt(i * 5)) & 31n)];
-  return [0, 4, 8, 12].map((i) => out.slice(i, i + 4)).join('-');
+/** 4 decimal digits from a CSPRNG, uniform over 0000 to 9999, leading zeros kept (rejection sampling on 16-bit draws). */
+export function newIntroductionPin(random: (n: number) => Buffer = randomBytes): string {
+  for (let i = 0; i < PIN_MAX_DRAWS; i++) {
+    const draw = random(2);
+    if (draw.length !== 2) throw new Error(`the random source gave ${draw.length} bytes instead of 2: no PIN was made`);
+    const value = draw.readUInt16BE(0);
+    if (value < PIN_DRAW_LIMIT) return String(value % 10_000).padStart(PIN_DIGITS, '0');
+  }
+  throw new Error(`the random source gave ${PIN_MAX_DRAWS} unusable draws in a row: it is not random, no PIN was made`);
 }
 
-export type IntroductionKeyParse = { ok: true; key: string } | { ok: false; message: string };
+export type IntroductionPinParse = { ok: true; pin: string } | { ok: false; message: string };
 
 /**
- * What a human typed, as the canonical key. Case, spaces and dashes are ignored; Crockford look-alikes are read as the character they stand for (O as 0, I and L as 1).
- * The refusal never repeats the text: it may be a near miss of a real key.
+ * What a human typed, as the canonical PIN: exactly 4 ASCII digits, surrounding white space ignored.
+ * The refusal never repeats the text: it may be a near miss of a real PIN.
  */
-export function parseIntroductionKey(text: string): IntroductionKeyParse {
-  const chars = text.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-  if (chars.length !== KEY_CHARS) {
-    return { ok: false, message: `the introduction key has 16 characters (4 groups of 4); ${chars.length === 0 ? 'nothing was typed' : `${chars.length} were typed`}. Type it again exactly as the other machine shows it, or ${HOW_TO_GET_ONE}` };
+export function parseIntroductionPin(text: string): IntroductionPinParse {
+  const typed = text.trim();
+  if (!/^[0-9]{4}$/.test(typed)) {
+    return { ok: false, message: `the PIN has exactly 4 digits and nothing else; ${typed.length === 0 ? 'nothing was typed' : 'what was typed is not that'}. Type it again exactly as the other machine shows it, or ${HOW_TO_GET_ONE}` };
   }
-  for (const c of chars) {
-    if (!ALPHABET.includes(c)) {
-      return { ok: false, message: `the introduction key contains a character that is not allowed (letters and digits only, without U). Type it again exactly as the other machine shows it, or ${HOW_TO_GET_ONE}` };
-    }
-  }
-  return { ok: true, key: [0, 4, 8, 12].map((i) => chars.slice(i, i + 4)).join('-') };
+  return { ok: true, pin: typed };
 }
 
-function keyBytes(key: string): Buffer {
-  const parsed = parseIntroductionKey(key);
-  if (!parsed.ok) throw new Error(`not an introduction key: ${parsed.message}`);
-  let bits = 0n;
-  for (const c of parsed.key.replace(/-/g, '')) bits = (bits << 5n) | BigInt(ALPHABET.indexOf(c));
-  const out = Buffer.alloc(10);
-  for (let i = 9; i >= 0; i--) {
-    out[i] = Number(bits & 0xffn);
-    bits >>= 8n;
-  }
-  return out;
-}
-
-/** The pair secret of the guest channel: `HKDF-SHA256(key, "machine/introduction/v1")`, 32 bytes. The existing pair proof (HMAC over the TLS exporter) runs with it unchanged. */
-export function introductionPairSecret(key: string): Buffer {
-  return Buffer.from(hkdfSync('sha256', keyBytes(key), Buffer.alloc(0), INTRODUCTION_DOMAIN, 32));
+/** The pair secret of the guest channel: `HKDF-SHA256(PIN, "machine/introduction/v2")`, 32 bytes. The existing pair proof (HMAC over the TLS exporter) runs with it unchanged. */
+export function introductionPairSecret(pin: string): Buffer {
+  const parsed = parseIntroductionPin(pin);
+  if (!parsed.ok) throw new Error(`not an introduction PIN: ${parsed.message}`);
+  return Buffer.from(hkdfSync('sha256', Buffer.from(parsed.pin, 'ascii'), Buffer.alloc(0), INTRODUCTION_DOMAIN, 32));
 }
 
 export type MinutesResult = { ok: true; minutes: number } | { ok: false; message: string };
@@ -72,7 +59,7 @@ export type MinutesResult = { ok: true; minutes: number } | { ok: false; message
 export function introductionMinutes(requested: number | undefined): MinutesResult {
   if (requested === undefined) return { ok: true, minutes: INTRODUCTION_DEFAULT_MINUTES };
   if (!Number.isInteger(requested) || requested < 1 || requested > INTRODUCTION_MAX_MINUTES) {
-    return { ok: false, message: `--minutes must be a whole number from 1 to ${INTRODUCTION_MAX_MINUTES} (default ${INTRODUCTION_DEFAULT_MINUTES}), got ${Number.isNaN(requested) ? 'something that is not a number' : requested}: the window stays open that long for a stranger to knock, keep it short` };
+    return { ok: false, message: `--minutes must be a whole number from 1 to ${INTRODUCTION_MAX_MINUTES} (default ${INTRODUCTION_DEFAULT_MINUTES}, the longest a PIN lives; --minutes can only shorten it), got ${Number.isNaN(requested) ? 'something that is not a number' : requested}: the window stays open that long for a stranger to knock, keep it short` };
   }
   return { ok: true, minutes: requested };
 }
@@ -139,13 +126,13 @@ export function parseCandidacyFrame(raw: unknown, tlsPublicKey: string): Candida
 // ---- the window ----
 
 export type WindowCloseReason = 'decided' | 'closed' | 'timeout' | 'failure-cap' | 'stopped';
-export type AdmitRefusal = 'closed' | 'address-blocked' | 'slot-taken';
+export type AdmitRefusal = 'closed' | 'slot-taken';
 
 export type AdmitResult = { ok: true } | { ok: false; reason: AdmitRefusal };
 
 export interface IntroductionStatus {
   open: boolean;
-  /** Epoch milliseconds of the end; the key is never part of a status. */
+  /** Epoch milliseconds of the end; the PIN is never part of a status. */
   expiresAtMs: number;
   /** Why the window is not open any more. */
   closedBecause?: WindowCloseReason;
@@ -154,7 +141,7 @@ export interface IntroductionStatus {
 
 /**
  * The window a human opens on a machine of the network (relay-free.md 3.2), memory only. It owns the secret, the clock, the failure caps and the single slot.
- * It decides nothing about the network: the key it guards creates no right (hard rule 4), it only authenticates a channel.
+ * It decides nothing about the network: the PIN it guards creates no right (hard rule 4), it only authenticates a channel.
  */
 export class IntroductionWindow {
   private readonly secret: Buffer;
@@ -162,10 +149,9 @@ export class IntroductionWindow {
   private reason: WindowCloseReason | undefined;
   private slotKey: string | undefined;
   private total = 0;
-  private readonly perAddress = new Map<string, number>();
 
-  constructor(private readonly options: { key: string; minutes: number; nowMs: () => number }) {
-    this.secret = introductionPairSecret(options.key);
+  constructor(private readonly options: { pin: string; minutes: number; nowMs: () => number }) {
+    this.secret = introductionPairSecret(options.pin);
     this.expiresAtMs = options.nowMs() + options.minutes * 60_000;
   }
 
@@ -198,20 +184,17 @@ export class IntroductionWindow {
   admit(address: string, clientKey: string): AdmitResult {
     this.expire();
     if (this.reason !== undefined) return { ok: false, reason: 'closed' };
-    if ((this.perAddress.get(address) ?? 0) >= INTRODUCTION_FAILURES_PER_ADDRESS) return { ok: false, reason: 'address-blocked' };
     if (this.slotKey !== undefined && this.slotKey !== clientKey) return { ok: false, reason: 'slot-taken' };
     return { ok: true };
   }
 
-  /** The proof did not verify (wrong key, late, too long): counted per address and in total; the 20th closes the window. */
-  proofFailed(address: string): { total: number; addressBlocked: boolean; closed: boolean } {
+  /** The proof did not verify (wrong PIN, late, too long): counted in total; the 3rd closes the window. */
+  proofFailed(): { total: number; closed: boolean } {
     this.expire();
     this.total += 1;
-    const forAddress = (this.perAddress.get(address) ?? 0) + 1;
-    this.perAddress.set(address, forAddress);
     const closed = this.total >= INTRODUCTION_FAILURES_TOTAL && this.reason === undefined;
     if (closed) this.reason = 'failure-cap';
-    return { total: this.total, addressBlocked: forAddress >= INTRODUCTION_FAILURES_PER_ADDRESS, closed };
+    return { total: this.total, closed };
   }
 
   /** The proof verified: this key holds the slot (the same key may come back, another one is refused until the window closes). */

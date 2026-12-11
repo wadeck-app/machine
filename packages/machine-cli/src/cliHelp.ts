@@ -54,14 +54,14 @@ const GROUPS: GroupHelp[] = [
       {
         name: 'invite',
         usage: 'invite [--minutes <1..15>] [--no-wait] | invite --close',
-        text: 'open the introduction window of this machine, so that a NEW machine can join through it with no relay: prints a key (shown once) and the address; the approval is `machine admin approve`',
+        text: 'open the introduction window of this machine, so that a NEW machine can join through it with no relay: prints a 4-digit PIN (shown once) and the address; the approval is `machine admin approve`',
         options: [
-          '--minutes <n>   how long the window stays open, 1 to 15 (default 10); it also closes at the first decision, with Ctrl-C, with --close, after 20 failed proofs, or when the daemon stops (a restart closes it: memory only)',
+          '--minutes <n>   how long the window stays open, 1 to 15 (default 15, the longest a PIN lives: it can only be shortened); it also closes at the first decision, with Ctrl-C, with --close, after 3 wrong proofs, or when the daemon stops (a restart closes it: memory only)',
           '--no-wait   open it and return (the window stays open; `--close` closes it); without it the command stays until the window ends and tells when the new machine knocked',
           '--close   close the window of this machine',
-          'the key   80 random bits, 4 groups of 4 characters, printed on stderr only (never stdout, a log or a file); it is typed on the new machine at a hidden prompt, never as an option',
+          'the PIN   4 random digits (leading zeros kept), single use, printed on stderr only (never stdout, a log or a file); it is typed on the new machine at a hidden prompt, never as an option or an environment variable. 3 wrong PINs void it',
           'needs   the daemon running here (the window is in its memory) and the encrypted admin key on this machine (otherwise it stops before opening: run it on a machine that holds the key, or `machine admin share-key` one here)',
-          'the key creates no right   it only lets ONE stranger knock and ask: nothing is enrolled before `machine admin approve` (admin passphrase) and the security code compared on the new machine',
+          'the PIN creates no right   it only lets ONE stranger knock and ask: nothing is enrolled before `machine admin approve` (admin passphrase) and the security code compared on the new machine',
         ],
         examples: ['machine admin invite', 'machine admin invite --minutes 5 --no-wait', 'machine admin invite --close'],
       },

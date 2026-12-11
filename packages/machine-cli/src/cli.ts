@@ -385,9 +385,9 @@ Administration (enrollment through the relay, or by files):
                                      sign a machine's registration; the bundle holds a secret
   admin pin <admin.json>             trust the admin key of another machine
   admin invite [--minutes <1..15>] [--no-wait] | admin invite --close
-                                     open the introduction window of this machine (daemon memory only, default 10 min): prints a key ONCE (stderr) and the
-                                     address; a new machine then runs \`machine join --via <host:port>\` and types the key; you run \`machine admin approve\`.
-                                     No relay is needed. The key creates no right; closes at the first decision, Ctrl-C, --close or the end of the time
+                                     open the introduction window of this machine (daemon memory only, default and maximum 15 min): prints a 4-digit PIN ONCE (stderr) and the
+                                     address; a new machine then runs \`machine join --via <host:port>\` and types the PIN; you run \`machine admin approve\`.
+                                     No relay is needed. The PIN creates no right; the window closes at the first decision, after 3 wrong PINs, Ctrl-C, --close or the end of the time
   admin share-key --to <machine>[,<machine>...] [--resend]
                                      send the ENCRYPTED admin key to machines already enrolled (each confirmed by name, the passphrase
                                      typed once; there is no --all); the receiving machine keeps it pending until it accepts it

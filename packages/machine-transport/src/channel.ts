@@ -274,7 +274,7 @@ export type GuestFailure = 'bad-proof' | 'late' | 'oversize' | 'closed-early';
 
 /** What the listener does with ONE unregistered key while a window is open: read exactly the 33-byte pair proof, answer only after it verified, then hand over a small session. */
 export interface GuestAdmission {
-  /** The secret derived from the introduction key: the pair proof runs with it unchanged. */
+  /** The secret derived from the introduction PIN: the pair proof runs with it unchanged. */
   pairSecret: Buffer;
   /** Largest frame the guest may send (the candidacy: 4 KiB). */
   maxFrameBytes: number;
@@ -368,8 +368,8 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
       }
       const expected = proofFor(socket, guest.pairSecret, 'client');
       if (!(theirs[0] === PROOF_VERSION && timingSafeEqual(theirs, expected))) {
-        guest.onProofFailed('bad-proof', 'the proof does not match the introduction key');
-        return reject('introduction: the guest failed the proof (wrong introduction key)');
+        guest.onProofFailed('bad-proof', 'the proof does not match the introduction PIN');
+        return reject('introduction: the guest failed the proof (wrong PIN)');
       }
       socket.write(proofFor(socket, guest.pairSecret, 'server'));
       pending.get(key)?.release();
@@ -461,7 +461,7 @@ export interface GuestConnectOptions {
 /**
  * The new machine knocking at a machine of the network (relay-free.md 3.1): there is no registration to pin, so the key of the listener is NOT checked against anything; what proves
  * that this is the machine that showed the key is its pair proof, computed with the introduction secret over THIS session. The caller shows the key it got (`peerPublicKey`) and,
- * after the approval, compares the security code (T-05): the introduction key authenticates the channel, not the answer to "did I type the key into the right machine".
+ * after the approval, compares the security code (T-05): the introduction PIN authenticates the channel, not the answer to "did I type the key into the right machine".
  */
 export function connectAsGuest(options: GuestConnectOptions): Promise<PeerSession> {
   return connect(
@@ -529,14 +529,14 @@ function connect(options: Omit<ConnectOptions, 'expectedPeerPublicKey'>, expecte
         } catch (e) {
           return fail(
             guest
-              ? `${where} closed the connection before answering (${(e as Error).message}): the introduction key is wrong, its window is closed or has run out (it lasts 10 minutes by default), this address was blocked after 3 failures, or another machine already holds the slot. On the machine of the network run \`machine admin invite\` again and type the new key`
+              ? `${where} closed the connection before answering (${(e as Error).message}): the PIN is wrong (the window closes after 3 wrong PINs, and the other machine never says which), its window was closed or has run out (a PIN lives 15 minutes at most), or another machine already holds the only slot. Do not retry this PIN: on the machine of the network run \`machine admin invite\` to open a new window and type the new PIN`
               : `${where} closed the connection during authentication (${(e as Error).message}): this machine is probably not registered there, was revoked there, or the pair secret differs; check the peer log`,
             'auth-closed',
           );
         }
         if (!ok) {
           return fail(
-            guest ? `${where} failed the introduction proof: it does not know the key you typed (another machine answered, or the key is wrong). Nothing was sent to it. Check the address and the key, or run \`machine admin invite\` again there` : `${where} failed the pair secret proof: the pair secret differs, re-run the pairing from the admin console`,
+            guest ? `${where} failed the introduction proof: it does not know the PIN you typed (another machine answered, or the PIN is wrong). Nothing was sent to it. Check the address and the PIN, or run \`machine admin invite\` again there for a new window and a new PIN` : `${where} failed the pair secret proof: the pair secret differs, re-run the pairing from the admin console`,
             'pair-proof',
           );
         }

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import register from './index.js';
 import { makeTempDir, removeTempDir } from './tempDir.testUtil.js';
 
-// `machine admin invite` from the page (relay-free.md section 10): the routes only carry the daemon commands introductionOpen / introductionStatus / introductionClose. The key is in the
+// `machine admin invite` from the page (relay-free.md section 10): the routes only carry the daemon commands introductionOpen / introductionStatus / introductionClose. The PIN (4 digits) is in the
 // answer of the opening ONLY (shown once, never kept by the module); opening and closing make the machine act: sensitive (the app-core PIN) plus the module header.
 
 const DAEMON_TOKEN = 'daemon-health-token-value';
@@ -70,7 +70,7 @@ async function withDaemon(answers: Record<string, unknown>): Promise<Array<{ com
   return seen;
 }
 
-const OPENED = { ok: true, key: 'ABCD-EFGH-JKMN-PQRS', minutes: 10, expiresAt: 1_800_000_600, addresses: ['192.168.1.20:47921'] };
+const OPENED = { ok: true, pin: '0427', minutes: 15, expiresAt: 1_800_000_900, addresses: ['192.168.1.20:47921'] };
 
 describe('POST /introduction (open)', () => {
   it('is sensitive and needs the module header; without it the daemon is not asked', async () => {
@@ -82,11 +82,20 @@ describe('POST /introduction (open)', () => {
     expect(seen).toEqual([]);
   });
 
-  it('forwards only the number of minutes and answers the key once with its expiry and addresses', async () => {
+  it('forwards only the number of minutes and answers the PIN once with its expiry and addresses (field `pin`, no `key`)', async () => {
     const seen = await withDaemon({ introductionOpen: OPENED });
     const out = await call('POST /introduction', { headers: HEADER, body: { minutes: 5, relay: 'https://evil.example' } });
     expect(out).toEqual({ status: 200, body: OPENED });
+    expect(out.body.pin).toMatch(/^\d{4}$/);
+    expect(out.body).not.toHaveProperty('key');
     expect(seen).toEqual([{ command: 'introductionOpen', body: { minutes: 5 } }]);
+  });
+
+  it('the PIN is not kept by the module: a second open answers what the daemon says then, and the status route never shows the first PIN', async () => {
+    await withDaemon({ introductionOpen: OPENED, introductionStatus: { ok: true, open: true, expiresAt: 1_800_000_900, failures: 1 } });
+    await call('POST /introduction', { headers: HEADER });
+    const status = await call('GET /introduction');
+    expect(JSON.stringify(status.body)).not.toContain(OPENED.pin);
   });
 
   it('a body that is not a number of minutes is refused before the daemon is asked, with the rule', async () => {
@@ -112,13 +121,14 @@ describe('POST /introduction (open)', () => {
 });
 
 describe('GET /introduction (status) and POST /introduction/close', () => {
-  it('the status is a plain read and never carries a key', async () => {
+  it('the status is a plain read and never carries a PIN', async () => {
     expect(routes().get('GET /introduction')?.options).toBeUndefined();
     const seen = await withDaemon({ introductionStatus: { ok: true, open: true, expiresAt: 1_800_000_600, failures: 0 } });
     const out = await call('GET /introduction');
     expect(out).toEqual({ status: 200, body: { ok: true, open: true, expiresAt: 1_800_000_600, failures: 0 } });
     expect(seen).toEqual([{ command: 'introductionStatus', body: undefined }]);
-    expect(JSON.stringify(out.body)).not.toMatch(/ABCD/);
+    expect(JSON.stringify(out.body)).not.toContain(OPENED.pin);
+    expect(out.body).not.toHaveProperty('pin');
   });
 
   it('closing is sensitive, needs the header and asks introductionClose', async () => {
