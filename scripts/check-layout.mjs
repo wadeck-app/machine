@@ -51,6 +51,10 @@ const CASES = [
   // `afterAllow` (#316): after the table check, Allow of a refused row, then Allow of the open set (the banner, the answered row, its Installed card): the table must not scroll sideways and
   // its last column (Actions) must stay inside the container, in every state on the way.
   { name: 'b-requests-after-allow', scenario: 'requests-after-allow', route: '/modules/machine/requests', layout: 'B', afterAllow: true },
+  // Peer failure alerts (#319: one plain line + Retry) and the history folds (#321: Expired, Recent activity) in variant B.
+  { name: 'b-requests-peer-unreachable', scenario: 'requests-peer-unreachable', route: '/modules/machine/requests', layout: 'B' },
+  { name: 'b-requests-peer-too-old', scenario: 'requests-peer-too-old', route: '/modules/machine/requests', layout: 'B' },
+  { name: 'b-requests-history', scenario: 'requests-history', route: '/modules/machine/requests', layout: 'B' },
   { name: 'b-requests-long-command', scenario: 'requests-long-command', route: '/modules/machine/requests', layout: 'B' },
   { name: 'candidacies-several-pending', scenario: 'several-pending', route: '/modules/machine/candidacies' },
   { name: 'machines-two-trusted-peers', scenario: 'two-trusted-peers', route: '/modules/machine/' },

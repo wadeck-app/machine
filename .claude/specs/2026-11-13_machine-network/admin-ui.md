@@ -241,7 +241,7 @@ Feasible and built. The daemon runs the same console login as `machine admin log
 
 ### Scenarios
 
-`relay-error-503` is the not-configured state with a working login (the mock admin confirms after 8 s, then the list loads: `commons/adminLoginMock.ts`); `relay-unreachable-502` shows case 3; `internal-error-500` (new) shows case 1. GAP (not built): Requests, Allowed and Activity have no scenarios, so their layouts (tables, long texts, states) cannot be shown without a real daemon; the failure notice is covered by unit tests only.
+`relay-error-503` is the not-configured state with a working login (the mock admin confirms after 8 s, then the list loads: `commons/adminLoginMock.ts`); `relay-unreachable-502` shows case 3; `internal-error-500` (new) shows case 1. Requests has scenarios (`requests-*`, see the Pages table) checked by `check:layout`. GAP (not built): Allowed has none (it shows the real daemon data with `--with-real`).
 
 ### Not verifiable without a real browser and relay
 
@@ -330,7 +330,33 @@ User complaint: the Allow dialog of a plain `ls` held five boxed fields, three g
 - Not reported: form pre-checks before any signing (empty passphrase, invalid lifetime), batch `unchanged` outcomes, retry failure notes (recorded, not displayed).
 - Checked: `adminFailure.test.ts`, the flow tests, and the scenario `requests-bad-placeholder` in a real browser (screenshots in `.claude/scratch/auditfail-ux/`).
 
+## Requests page, variant B (2026-12-11, plan `.claude/plans/2026-12-11_requests-page-simplification.md`)
+
+A/B test `requests-layout`: B (ONE table) is the default, A (cards, a table per machine) stays switchable until the user decides. Everything below is B; A keeps its old wording.
+
+Built:
+- Chrome: title with a 12-word InfoTip, no intro paragraph, no steady "Updated" line (the time is in the Refresh tooltip), Safer mode tooltip 12 words, empty text "Nothing is waiting.".
+- State filter: the table opens on **Waiting now**; refused requests are history behind the **Refused** chip (the caller must ask properly and wait), `All` shows both (`initialState`, default waiting). The empty text says how many refused rows sit behind the chip.
+- Allow acts at once from the row icon, no dialog. The lifetime is the **Allow for** select in the table header (the options of the batch bar, default Once), kept in this browser (`machine:requests:allowLifetime`, never silent when the storage fails). In Safer mode a flagged lifetime (permanent, 30 days, the caller's ask) needs a second click, "Confirm allow", while the key is unlocked. Locked key: the compact passphrase form (or the extension Sign button).
+- Rows: at most 2 inline badges (read-only, stdin, renewal, Caller asks, Reported); "x2" only when repeated; reachability badge only when not direct; tooltips at most 12 words; the Type badge of a Batch (set) row is primary. A third badge is not drawn when 3 apply (the caller ask is in the expansion).
+- Every row opens with the standard dsl-ui DataTable expansion holding a KeyValueList (shell, asked at, times, reachability, read-only, stdin, renewal, caller ask, report, "Widens rights ... byte for byte"). Set rows: checkbox, command, hint badge, Why InfoTip, "Allow N" / "Deny set".
+- Failures: ONE plain line with Retry ("mac-m2 is unreachable: its requests are not shown."); addresses, ports, flags and commands only in a Details fold (`DetailedNotice`, `peerFailureWording`); the same cause merges the machine names. Wait line: "Reading a and b...", only while loading or slow.
+- Expired and Recent activity are closed folds, shown only when non-empty: "Expired (N)" with one 10-word tip and a Dismiss per row; "Recent activity (N)" with the 5 newest rows, no Kind column (it stays on Activity), the link "All in Activity", sentences cut to 10 words (full text in the tooltip). Clear history and Show cleared (below) work on this fold.
+- One-line **Signer extension** state on Requests, Candidacies, Allowed and Machines: label, badge (Checking, Not installed, Not answering, Installed not paired, Paired), the "Sign with the extension" switch, folded "Install the extension" steps.
+
+Not built:
+- WP6: results as a toast or in the row State; the Allow progress card, the green banner and the offline card are still used (the progress card section above applies).
+- WP5: the lifetime InfoTip that carries the "Widens rights" consent text; it is only in the row expansion.
+- WP9: deleting layout A (the user's call).
+- "last seen 5 h ago" on an unreachable peer (no data source on the page); the compact status line (renewal, caller ask, truncation) is only in the open row; a worst-case open row can reach 9-10 lines.
+- The history sentences cut to 10 words read awkwardly (`explainHistory` also feeds the CLI, not changed).
+- Not seen in a real browser: the open Expired state, the Paired badge and the extension in a real Chrome (jsdom only); `--with-real`.
+
+Checked: `npm run check:layout` (variant B cases at 1280 and 1024 px: expandRow, after-allow, long command, `requests-peer-unreachable`, `requests-peer-too-old`, `requests-history`). `requests-history` measures the page and the main table only: the Recent activity fold is closed, its rows are not measured.
+
 ## Clear history on the Requests page (D-clear-history, 2026-12-06)
+
+Layout A: the button is next to the title of "History of this machine". Layout B: inside the "Recent activity" fold, Show cleared beside it.
 
 - `Clear history` (next to the title of "History of this machine") is a VIEW filter, never a deletion: the audit log is hash-chained and its archives are never deleted; the Activity page and `machine log` are untouched.
 - It stores a marker in the browser `localStorage` (`machine:requests:historyClearedBefore:<machine uuid>`, epoch seconds of the newest row shown, not a secret). Rows at or before it are hidden; newer rows show. Rows carry `at` (epoch seconds) from the route for this.

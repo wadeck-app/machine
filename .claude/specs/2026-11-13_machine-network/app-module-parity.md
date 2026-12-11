@@ -100,7 +100,7 @@ Each package: tests through the real app-core harness (`backend.realServer.integ
 | P1.1 Status page | status incl. daemon state, policy mode + version, revocations, peersBehind, problems | S | real server: `/status` answers; agent-browser: page shows each block and a 503 explains "daemon not running" with the fix |
 | P1.2 Machines | presence, addresses, revocation version seen, policy mode of self | M | fake relay presence online/offline; agent-browser: columns match `machine list` for the same config dir |
 | P1.3 Policy per machine | allow list, version, mode (self from the daemon, peers from `policies/<uuid>.json` on the admin machine) | M | route with a signed record and with a tampered one (shows the problem); page lists entries |
-| P1.4 Requests | the other agent's work | - | follows its own acceptance |
+| P1.4 Requests | one table (variant B) opening on Waiting now, Allow at once with the "Allow for" lifetime, row expansion, folds for Expired and Recent activity; see admin-ui.md "Requests page, variant B" (built and not built) | - | `npm run check:layout` (1280 and 1024 px), jsdom |
 | P1.5 Audit | history + hash-chain verification result, paging | M | broken chain shows a loud failure with the line; large log paged |
 | P1.6 Wake / connect view + wake-info | `peer connect --show`, wake-info checklist | S | page equals CLI `--show` output |
 | P1.7 Startup status | job exists, command, up to date | M | stopped/absent/up-to-date cases |
