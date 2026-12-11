@@ -141,6 +141,7 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
       notes={notes}
       warning={editWarning(rows.length, action, name, words)}
       confirmLabel={action === 'delete' ? 'Sign and delete' : 'Sign and change lifetime'}
+      confirmVariant={action === 'delete' ? 'danger' : 'primary'}
       busy={busy}
       error={error}
       errorNote={error === null ? null : auditNote}

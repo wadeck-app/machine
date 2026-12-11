@@ -207,6 +207,14 @@ describe('delete one row', () => {
     expect(posts()).toEqual([]);
   });
 
+  it('the confirm button of a delete is drawn as a danger action', async () => {
+    const user = userEvent.setup();
+    render(<Host />);
+    await opened();
+    await user.click(screen.getByRole('button', { name: 'Delete echo c' }));
+    expect(await screen.findByRole('button', { name: 'Sign and delete' })).toHaveAttribute('data-dsl-button', 'danger');
+  });
+
   it('with the admin key unlocked ONE click signs a `remove` of exactly that entry: version 5 edited from 4, the other lists untouched, only signed documents posted', async () => {
     const user = userEvent.setup();
     await unlock();
