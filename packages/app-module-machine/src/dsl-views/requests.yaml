@@ -33,6 +33,8 @@ sections:
         text: Commands that peers asked to run, on this machine and, from the admin machine, on the others. Allow signs the new policy here, in your browser, with the admin passphrase.
         tone: muted
         size: sm
+  # Where the signer extension stands (badge, switch, install steps): the permanent place that says how to install it.
+  - $type: machine:ExtensionStatus
   - $type: Card
     $if: $sources.requests.chainText
     padding: sm

@@ -32,6 +32,8 @@ sections:
         text: Machines that asked to join the network, for you to approve or reject.
         tone: muted
         size: sm
+  # Where the signer extension stands (badge, switch, install steps): the permanent place that says how to install it.
+  - $type: machine:ExtensionStatus
   # Add a machine WITHOUT the relay (decision 179): the acceptance window of this machine, its 4-digit PIN (shown once, held by the component only, never a source) and the machine
   # that joined. Opening it grants no right and asks no passphrase (the routes are sensitive: the app-core PIN); the admin signature comes after, on the machine that joined.
   - $type: machine:AddMachine

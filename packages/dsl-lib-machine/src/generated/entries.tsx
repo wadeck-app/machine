@@ -136,6 +136,7 @@ import { AdminKeyChip } from '../components/AdminKeyChip.js'
 import { AllowRequestsTable } from '../components/AllowRequestsTable.js'
 import { AllowedList } from '../components/AllowedList.js'
 import { CandidaciesTable } from '../components/CandidaciesTable.js'
+import { ExtensionStatus } from '../components/ExtensionStatus.js'
 import { FinalCodeDisplay } from '../components/FinalCodeDisplay.js'
 import { HeldRequests } from '../components/HeldRequests.js'
 import { MachinesTable } from '../components/MachinesTable.js'
@@ -2515,6 +2516,12 @@ export const CandidaciesTableEntry: ComponentRegistryEntry = {
 	},
 }
 
+export const ExtensionStatusEntry: ComponentRegistryEntry = {
+	name: 'ExtensionStatus', category: 'atomic', tags: ["signer","extension","install","status","pair"],
+	nodeSchema: null as never,
+	render: () => <ExtensionStatus />,
+}
+
 export const FinalCodeDisplayEntry: ComponentRegistryEntry = {
 	name: 'FinalCodeDisplay', category: 'atomic', tags: ["verification","code","enrollment"],
 	nodeSchema: null as never,
@@ -2730,6 +2737,7 @@ export const allEntries: ComponentRegistryEntry[] = [
 	AllowRequestsTableEntry,
 	AllowedListEntry,
 	CandidaciesTableEntry,
+	ExtensionStatusEntry,
 	FinalCodeDisplayEntry,
 	HeldRequestsEntry,
 	MachinesTableEntry,
@@ -2919,6 +2927,7 @@ AdminKeyChipEntry.knownKeys = [];
 AllowRequestsTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","onRefresh","rows"] : [];
 AllowedListEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","loading","onRefresh","refreshing","search","sourceErrors"] : [];
 CandidaciesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["approvals","approvalsProblem","emptyMessage","onAction","onRefresh","rows","sourceErrors","timeline"] : [];
+ExtensionStatusEntry.knownKeys = [];
 FinalCodeDisplayEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["adminPublicKey","candidatePublicKey","onConfirm","random"] : [];
 HeldRequestsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","allowStyle","emptyLabel","onRefresh","reachability","rows","saferMode"] : [];
 MachinesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["emptyMessage","onRefresh","rows","sourceErrors"] : [];

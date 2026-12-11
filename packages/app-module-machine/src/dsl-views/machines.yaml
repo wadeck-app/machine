@@ -19,6 +19,8 @@ sections:
         text: This machine and the peers it trusts; Revoke, Rename and Aliases sign here, with the admin passphrase.
         tone: muted
         size: sm
+  # Where the signer extension stands (badge, switch, install steps): the permanent place that says how to install it.
+  - $type: machine:ExtensionStatus
   # The route answers `note` when this machine is not enrolled yet, and `presenceNote` for what the list cannot show.
   - $type: Card
     $if: $sources.machines.note

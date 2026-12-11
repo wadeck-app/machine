@@ -156,6 +156,26 @@
       "VerticalTimeline"
     ]
   },
+  "ExtensionStatus": {
+    "knownKeys": [],
+    "category": "atomic",
+    "tags": [
+      "signer",
+      "extension",
+      "install",
+      "status",
+      "pair"
+    ],
+    "uses": [
+      "Badge",
+      "HorizontalStack",
+      "InstallSteps",
+      "LabelledStack",
+      "Switch",
+      "Text",
+      "VerticalStack"
+    ]
+  },
   "FinalCodeDisplay": {
     "knownKeys": [
       "adminPublicKey",

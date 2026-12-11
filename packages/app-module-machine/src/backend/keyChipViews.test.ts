@@ -37,6 +37,15 @@ describe.each(PAGES)('the sentence of the %s page', (page) => {
   });
 });
 
+// The pages that sign say where the signer extension stands, once (badge, switch, install steps): the permanent answer to "how do I install it".
+describe.each(['machines', 'candidacies', 'requests', 'allowed'] as const)('the %s page', (page) => {
+  it('writes machine:ExtensionStatus once, after the chip', () => {
+    const yaml = read(page);
+    expect(yaml.match(/\$type: machine:ExtensionStatus/g)).toHaveLength(1);
+    expect(yaml.indexOf('machine:ExtensionStatus')).toBeGreaterThan(yaml.indexOf('machine:AdminKeyChip'));
+  });
+});
+
 describe('the components do not draw a second chip', () => {
   const lib = (file: string): string => readFileSync(fileURLToPath(new URL(`../../../dsl-lib-machine/src/components/${file}`, import.meta.url)), 'utf8');
   it.each(['AllowedList.tsx', 'RequestsOverview.tsx'])('%s has no chip of its own', (file) => {

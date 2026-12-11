@@ -1,6 +1,6 @@
 import React from 'react';
-import { ButtonAction, Collapsible, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { installSteps } from '../lib/signer/guide.js';
+import { ButtonAction, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { InstallSteps } from './InstallSteps.js';
 import type { Detection } from '../lib/signer/port.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
@@ -32,15 +32,7 @@ export function SignerAbsentNotice({ detection, extensionFolder, origin = window
             <Text tone="muted" size="sm" text={`Why: ${detection.reason}.`} />
           </LabelledStack>
         )}
-        <Collapsible title="Install the extension">
-          <VerticalStack gap="gap-1">
-            {installSteps(origin, extensionFolder).map((step) => (
-              <LabelledStack as="p" direction="block" key={step}>
-                <Text size="sm" text={step} />
-              </LabelledStack>
-            ))}
-          </VerticalStack>
-        </Collapsible>
+        <InstallSteps origin={origin} extensionFolder={extensionFolder} />
         <LabelledStack direction="block">
           <ButtonAction label="Check again" variant="secondary" size="sm" disabled={checking} onClick={onCheckAgain} />
         </LabelledStack>
