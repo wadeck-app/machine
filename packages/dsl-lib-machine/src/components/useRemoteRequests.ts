@@ -9,6 +9,8 @@ import { useAdminKey } from './useAdminKey.js';
 export const PULL_EVERY_MS = 15_000;
 /** A pull that starts within this time after another one (the unlock pulled with the passphrase, then the holder changed) is not repeated. */
 const SETTLE_MS = 5_000;
+/** A pull still running after this long is told as slow on the page, naming the peers awaited. */
+export const SLOW_AFTER_MS = 5_000;
 
 export interface RemoteLoaded {
   at: number;
@@ -20,6 +22,10 @@ export interface RemoteRequests {
   pulling: boolean;
   /** The running pull was asked for by the person (Unlock, Refresh), not by the timer: the page then says it is waiting for the peers. */
   asked: boolean;
+  /** The uuids of the peers that already answered (or failed) in the running pull. */
+  answered: string[];
+  /** The running pull lasts longer than SLOW_AFTER_MS. */
+  slow: boolean;
   /** A failure of the whole pull (not one of a peer): shown by the page. Null when the last pull went through. */
   error: string | null;
   /** The key held in this page is unlocked now. */
@@ -45,6 +51,9 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
   const [loaded, setLoaded] = useState<RemoteLoaded | null>(null);
   const [pulling, setPulling] = useState(false);
   const [asked, setAsked] = useState(false);
+  const [answered, setAnswered] = useState<string[]>([]);
+  const [slow, setSlow] = useState(false);
+  const slowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const lastStart = useRef(0);
@@ -59,6 +68,9 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     mounted.current = true;
     return () => {
       mounted.current = false;
+      if (slowTimer.current !== null) {
+        clearTimeout(slowTimer.current);
+      }
     };
   }, []);
 
@@ -73,13 +85,28 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     if (mounted.current) {
       setPulling(true);
       setAsked(!automatic);
+      setAnswered([]);
+      setSlow(false);
+      slowTimer.current = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
     }
+    const onPeerDone = (peer: { uuid: string }): void => {
+      if (mounted.current) {
+        setAnswered((a) => [...a, peer.uuid]);
+      }
+    };
+    const stopSlow = (): void => {
+      if (slowTimer.current !== null) {
+        clearTimeout(slowTimer.current);
+      }
+      slowTimer.current = null;
+    };
     // The key held in this page signs; a locked key (and no passphrase given) peeks.
     const signed = passphrase !== null || viaExtension || adminKeyHolder.current() !== null;
     lastSigned.current = signed;
-    const pulled = signed ? fetchRemoteRequests(api, { selfUuid, peers, passphrase, now: Math.floor(Date.now() / 1000), automatic, ...(onSigned !== undefined ? { onSigned } : {}) }) : peekRemoteRequests(api, { peers });
+    const pulled = signed ? fetchRemoteRequests(api, { selfUuid, peers, passphrase, now: Math.floor(Date.now() / 1000), automatic, onPeerDone, ...(onSigned !== undefined ? { onSigned } : {}) }) : peekRemoteRequests(api, { peers, onPeerDone });
     return pulled.then(
       (outcomes) => {
+        stopSlow();
         inFlight.current = false;
         if (mounted.current) {
           setLoaded({ at: Date.now(), outcomes });
@@ -88,6 +115,7 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
         }
       },
       (e: unknown) => {
+        stopSlow();
         inFlight.current = false;
         if (mounted.current) {
           setPulling(false);
@@ -156,5 +184,5 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     [pull],
   );
 
-  return { loaded, pulling, asked, error, unlocked, refresh, unlockAndPull };
+  return { loaded, pulling, asked, answered, slow, error, unlocked, refresh, unlockAndPull };
 }

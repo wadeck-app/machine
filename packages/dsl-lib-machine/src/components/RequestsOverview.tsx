@@ -6,6 +6,7 @@ import { readAdminIdentity, readAdminKeyHint, shellAllowApi, type AllowApi } fro
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
+import { remoteWaitLine } from '../lib/remoteWaitLine.js';
 import { elevateForRemote, type RemoteOutcome } from '../lib/remoteRequestsFlow.js';
 import { PULL_EVERY_MS, useRemoteRequests } from './useRemoteRequests.js';
 import { RequestsTable, type RefusedGroup } from './RequestsTable.js';
@@ -279,7 +280,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
     [machines],
   );
   // The one muted line about the other machines: when they were read. Locked or not, the page pulls by itself (D-requests-peek): there is never an unlock line.
-  const remoteLine = loaded === null || (remoteState.pulling && remoteState.asked) ? 'Asking the other machines...' : `Updated ${clock(loaded.at)}, every ${PULL_EVERY_MS / 1000} s`;
+  const remoteLine = remoteWaitLine({ peers, answered: remoteState.answered, loadedAt: loaded === null ? null : clock(loaded.at), pulling: remoteState.pulling, asked: remoteState.asked, slow: remoteState.slow, failed: remoteState.error !== null, every: PULL_EVERY_MS / 1000 });
 
   // The failed sources of the page, each told by what it is. Where the requests were never read, nothing below is shown: empty lists would read as "nothing is waiting".
   const refresh = onRefresh === undefined ? undefined : () => onRefresh();
@@ -324,7 +325,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
           </LabelledStack>
         )}
       </HorizontalStack>
-      {remote?.available === true && peers.length > 0 && <Text size="sm" tone="muted" text={remoteLine} />}
+      {remote?.available === true && peers.length > 0 && remoteLine !== null && <Text size="sm" tone="muted" text={remoteLine} live />}
       </VerticalStack>
       {remote !== undefined && !remote.available && remote.note !== '' && <Notice variant="default" label={remote.note} />}
       {remote?.available === true && peers.length === 0 && <Notice variant="default" label="This machine trusts no other machine yet: there is nothing to load (see the Machines page)." />}

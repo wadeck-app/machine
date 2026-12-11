@@ -167,7 +167,39 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     expect(screen.queryByText(/Unlock to see requests of other machines/)).toBeNull();
   }, 120_000);
 
-  it('the passphrase dialog closes once the key is unlocked and signed: a peer that answers slowly is waited for on the page ("Asking the other machines..."), not in the dialog', async () => {
+  it('the first read says what it reads and from whom, drops the peers as they answer, and names the one still awaited when it is slow', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let release: (v: unknown) => void = () => undefined;
+    const slow = new Promise((resolve) => { release = resolve; });
+    peekAnswer = (machine) => (machine === LAPTOP ? (slow as never) : remoteAnswerOf(THINK));
+    render(<RequestsOverview {...props()} />);
+    // Both are asked: the line names both, with what is read.
+    expect(screen.getByText('Reading the requests held on thinkcentre and laptop...')).toBeInTheDocument();
+    // thinkcentre answered, laptop did not: only laptop is awaited.
+    await vi.waitFor(() => expect(screen.getByText('Reading the requests held on laptop...')).toBeInTheDocument());
+    await act(async () => {
+      vi.advanceTimersByTime(6_000);
+    });
+    expect(screen.getByText('Still waiting for laptop (slow or unreachable).')).toBeInTheDocument();
+    expect(screen.queryByText(/Asking the other machines/)).toBeNull();
+    release(pageOf(LAPTOP, 'laptop', []));
+    await vi.waitFor(() => expect(screen.getByText(/^Updated \d\d:\d\d:\d\d, every 15 s$/)).toBeInTheDocument());
+    expect(screen.queryByText(/Still waiting/)).toBeNull();
+  });
+
+  it('beyond 3 other machines the line counts them instead of naming them', async () => {
+    const many = ['p1', 'p2', 'p3', 'p4'].map((n, i) => ({ uuid: `0000000${i}-0000-4000-8000-000000000000`, name: n }));
+    peekAnswer = () => new Promise(() => undefined) as never;
+    render(<RequestsOverview {...props({ machines: [{ uuid: SELF, name: 'midgard2', self: true }, ...many] })} />);
+    expect(screen.getByText('Reading the requests held on 4 other machines...')).toBeInTheDocument();
+  });
+
+  it('a machine alone has no wait line about the others', async () => {
+    render(<RequestsOverview {...props({ machines: [{ uuid: SELF, name: 'midgard2', self: true }] })} />);
+    expect(screen.queryByText(/Reading the requests|Still waiting|Updated \d/)).toBeNull();
+  });
+
+  it('the passphrase dialog closes once the key is unlocked and signed: a peer that answers slowly is waited for on the page (what is read, from whom, the previous result dated), not in the dialog', async () => {
     peekAnswer = (machine) => (machine === LAPTOP ? new Error('laptop does not list you as a recipient of its request notices: unlock the admin key to list them with a signed request') : remoteAnswerOf(THINK));
     render(<RequestsOverview {...props()} />);
     await screen.findByText(/Requests of laptop are not shown/);
@@ -182,10 +214,11 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     expect(posts().length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
-    expect(screen.getByText('Asking the other machines...')).toBeInTheDocument();
+    // A refresh: the previous result stays dated, the reading hint follows.
+    expect(screen.getByText(/^Updated \d\d:\d\d:\d\d\. Reading the requests held on thinkcentre and laptop\.\.\.$/)).toBeInTheDocument();
     release(pageOf(THINK, 'thinkcentre', []));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
-    expect(screen.queryByText('Asking the other machines...')).toBeNull();
+    expect(screen.queryByText(/Reading the requests/)).toBeNull();
   }, 120_000);
 
   it('a peer too old to know the frame is told as "update <machine>", not as an empty list', async () => {
