@@ -49,6 +49,15 @@ describe('the warning box of the signing dialog', () => {
   });
 });
 
+describe('the confirm button of the signing dialog', () => {
+  it('is the primary one by default and the danger one when the action destroys something (UX review 6, 5)', () => {
+    const { rerender } = render(<ConfirmSignModal {...base} />);
+    expect(screen.getByRole('button', { name: 'Sign and allow' })).toHaveAttribute('data-dsl-button', 'primary');
+    rerender(<ConfirmSignModal {...base} confirmVariant="danger" />);
+    expect(screen.getByRole('button', { name: 'Sign and allow' })).toHaveAttribute('data-dsl-button', 'danger');
+  });
+});
+
 describe('the held admin key in the signing dialog (decision 92)', () => {
   const key = () => {
     let locked = false;

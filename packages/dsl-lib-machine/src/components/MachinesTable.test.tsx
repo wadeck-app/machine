@@ -167,6 +167,8 @@ describe('Revoke', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Revoke laptop' }));
     const confirm = await screen.findByRole('button', { name: 'Sign and revoke' });
     expect(confirm).toBeEnabled();
+    // A revocation destroys something: the danger button, never the primary one (UX review 6, 5).
+    expect(confirm).toHaveAttribute('data-dsl-button', 'danger');
   });
 
   it('opens the confirmation of that row (PIN first, module header on every call): one help sentence, the passphrase field from the first render with the key hint as help text, no Details; Cancel signs nothing', async () => {

@@ -15,6 +15,12 @@ describe('RejectCandidacyConfirm', () => {
     expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
   });
 
+  it('Reject is the danger button (it refuses a machine), Cancel is not', () => {
+    render(<RejectCandidacyConfirm name="thinkcentre" onConfirm={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Reject' })).toHaveAttribute('data-dsl-button', 'danger');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute('data-dsl-button', 'secondary');
+  });
+
   it('the region has the focus when it appears (Enter without thinking never rejects: nothing is pressed), and both buttons call back', async () => {
     const onConfirm = vi.fn();
     const onCancel = vi.fn();

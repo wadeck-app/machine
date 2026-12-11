@@ -159,6 +159,9 @@ describe('the actions are offered only where this machine can sign', () => {
     await opened();
     expect(screen.getByRole('button', { name: 'Delete echo a' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change lifetime of echo a' })).toBeInTheDocument();
+    // The row delete is a red outline, never solid; the lifetime change is not a danger.
+    expect(screen.getByRole('button', { name: 'Delete echo a' })).toHaveAttribute('data-dsl-button', 'danger-outline');
+    expect(screen.getByRole('button', { name: 'Change lifetime of echo a' })).not.toHaveAttribute('data-dsl-button', 'danger-outline');
     expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(1);
   });
 
@@ -373,6 +376,8 @@ describe('batch editing with the shared table', () => {
     await select(user, 'default|sh|echo a', 'default|sh|echo c', `${PEER}|sh|peer one`);
     const bar = await screen.findByRole('toolbar', { name: 'Batch actions' });
     await waitFor(() => expect(bar).toHaveTextContent('3 selected'));
+    // Not a danger button on purpose (the bar's default variant is secondary): the danger signals are in the confirmation dialog.
+    expect(within(bar).getByRole('button', { name: 'Delete selected' })).toHaveAttribute('data-dsl-button', 'secondary');
     await user.click(await within(bar).findByRole('button', { name: 'Delete selected' }));
     const d = await screen.findByRole('dialog');
     // The content of the dialog is rendered after the dialog itself opens (same cause as the Cancel button, commit 5ef505a): wait for what the person sees, never read it at once.
