@@ -62,7 +62,8 @@ describe('the table', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     expect(screen.getAllByRole('button', { name: /^Allow/ })).toHaveLength(2);
     expect(within(rowOf('df -h')).getByText('thinkcentre')).toBeInTheDocument();
-    expect(within(rowOf('df -h')).getByText('2 times · 5 min ago', { exact: false })).toBeInTheDocument();
+    expect(within(rowOf('df -h')).getByText('2 times')).toBeInTheDocument();
+    expect(within(rowOf('df -h')).getByText('5 min ago')).toBeInTheDocument();
     expect(within(rowOf('ls')).getByRole('button', { name: 'Allow ls' })).toBeInTheDocument();
   });
 
@@ -87,9 +88,11 @@ describe('the table', () => {
     expect(headers).toEqual(['From', 'Shell', 'Command', 'Seen', 'Action']);
     const cells = Array.from(rowOf('df -h').querySelectorAll('td')).map((td) => td.textContent);
     // The first time is the second line of the cell (see the #296 test).
-    expect(cells).toContain('2 times · 5 min agoFirst seen 3 h ago');
+    expect(cells).toContain('2 times5 min agoFirst seen 3 h ago');
+    // No separator character: the layout (a HorizontalStack gap) separates the count from the last time.
+    expect(cells.join('')).not.toContain('·');
     // Same first and last time (a reported notice, a single refusal): nothing to add, one time only.
-    expect(Array.from(rowOf('ls').querySelectorAll('td')).map((td) => td.textContent)).toContain('1 time · 1 min ago');
+    expect(Array.from(rowOf('ls').querySelectorAll('td')).map((td) => td.textContent)).toContain('1 time1 min ago');
   });
 
   it('the first time is a second, muted line of the Seen cell (reachable without a pointer), not a tooltip (#296)', () => {
@@ -99,9 +102,21 @@ describe('the table', () => {
     expect(first.closest('[title]')).toBeNull();
     expect(first.className).toContain('text-xs');
     expect(first.className).toMatch(/muted|gray|slate|zinc/);
-    expect(within(rowOf('df -h')).getByText('2 times · 5 min ago')).not.toBe(first);
+    expect(within(rowOf('df -h')).getByText('5 min ago')).not.toBe(first);
+    // The last time is muted, the count is not.
+    expect(within(rowOf('df -h')).getByText('5 min ago').className).toMatch(/muted|gray|slate|zinc/);
+    expect(within(rowOf('df -h')).getByText('2 times').className).not.toMatch(/muted/);
     // Same first and last time: no second line at all.
     expect(within(rowOf('ls')).queryByText(/First seen/)).toBeNull();
+  });
+
+  it('a reported notice reads "reported" then its time, in two pieces and without a separator character (#299)', () => {
+    const reported: PendingRequestRow = { ...(ROWS[1] as PendingRequestRow), command: 'hostname', countText: 'reported', firstSeenText: '10:18', lastSeenText: '10:18' };
+    render(<AllowRequestsTable rows={[reported]} allow={ALLOW} />);
+    const row = rowOf('hostname');
+    expect(within(row).getByText('reported')).toBeInTheDocument();
+    expect(within(row).getByText('10:18')).toBeInTheDocument();
+    expect(row.textContent).not.toContain('·');
   });
 
   it('the Shell is a Badge (#258)', () => {

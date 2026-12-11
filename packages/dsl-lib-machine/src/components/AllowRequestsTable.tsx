@@ -154,7 +154,11 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
       width: 44,
       render: (r) => (
         <VerticalStack gap="gap-0">
-          <Text text={`${r.countText} · ${r.lastSeenText}`} />
+          {/* Two pieces, no separator character (the layout separates them): the count, then the last time muted. */}
+          <HorizontalStack gap="gap-1" wrap>
+            <Text text={r.countText} />
+            <Text tone="muted" text={r.lastSeenText} />
+          </HorizontalStack>
           {r.firstSeenText !== r.lastSeenText && <Text tone="muted" size="xs" text={`First seen ${r.firstSeenText}`} />}
         </VerticalStack>
       ),

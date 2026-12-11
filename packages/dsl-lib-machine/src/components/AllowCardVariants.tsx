@@ -48,7 +48,6 @@ function MetaLine({ record }: { record: ProgressRecord }) {
       <MachineName name={record.machineName} muted size="xs" />
       {signed !== undefined && (
         <>
-          <Text tone="muted" size="xs" text="·" />
           <ShrinkableTooltip content={signed.full} maxWidth="md">
             <TextRun wrap="truncate">
               <Text tone="muted" size="xs" text={`Signed: ${signedHeadline(signed.short)}`} />
