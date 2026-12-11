@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AllowResult } from './allowFlow.js';
-import { deliverySummary } from './deliverySummary.js';
+import { deliverySummary, offlineDetails, offlineLine } from './deliverySummary.js';
+import { isTechnical } from './loadFailure.js';
 
 // The delivery of a policy after Allow, in ONE short line per fact (the cause in a smaller line, the long wording only for a details disclosure).
 
@@ -70,5 +71,28 @@ describe('deliverySummary', () => {
     ['unexpected-answer', 'Stored on the relay (direct delivery failed)'],
   ])('the code %s is worded short', (code, text) => {
     expect(deliverySummary(inbox({ code, cause: 'some cause' }, 'x. Cause: some cause')).text).toBe(text);
+  });
+});
+
+// The row of the Requests page (variant B, #334): ONE plain line, the technical detail only in the Details fold.
+describe('offlineLine and offlineDetails (the row of an offline Allow)', () => {
+  const text = 'Signed and recorded here (version 3), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin distribute --policy f` while it is online';
+  const offline: AllowResult = { ok: true, target, version: 3, delivery: 'offline', fallback: { code: 'unreachable', cause: 'connect ETIMEDOUT 10.0.0.5:7000' }, deliveryText: { tone: 'warning', text } };
+
+  it('the line names the machine and says signed, not delivered: no address, port, flag or command', () => {
+    expect(offlineLine(offline)).toBe('thinkcentre is offline: signed, not delivered');
+    expect(isTechnical(offlineLine(offline))).toBe(false);
+    expect(offlineLine(offline, true)).toBe('thinkcentre is still offline: signed, not delivered');
+  });
+
+  it('the details keep the cause (ETIMEDOUT, address), the explanation with the exact fix, the policy version and `machine allowed <name>`', () => {
+    const lines = offlineDetails(offline);
+    expect(lines).toContain('Cause: connect ETIMEDOUT 10.0.0.5:7000');
+    expect(lines).toContain(text);
+    expect(lines).toContain('Policy version 3. `machine allowed thinkcentre` lists it.');
+  });
+
+  it('without a structured cause there is no Cause line', () => {
+    expect(offlineDetails({ ...offline, fallback: undefined }).some((l) => l.startsWith('Cause:'))).toBe(false);
   });
 });

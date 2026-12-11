@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DomSlot, SlotPortal, useSlotElements } from './forks/DomSlot.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { TextRun } from './forks/TextRun.js';
-import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Icon, KeyValueList, Notice, SearchBar, type TableColumn, Text, Tooltip, useDataTableSelection, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Icon, KeyValueList, Notice, SearchBar, type TableColumn, Text, ToastContext, Tooltip, useDataTableSelection, VerticalStack } from '@wadeck-app/dsl-ui';
 import { expansionItems, type ExpansionFacts } from '../lib/requestExpansion.js';
 import { askedCell, filterEntries, MAX_INLINE_BADGES, STATE_LABEL, timesCaption, typeBadge, typeText, type RequestEntry, type StateFilter } from '../lib/requestsTable.js';
 import { hiddenKey, hiddenTotal, isHiddenRequest } from '../lib/hiddenRequests.js';
@@ -23,7 +23,9 @@ import { HeldStatusRow } from './HeldStatusRow.js';
 import type { HeldRequestRow } from './HeldRequests.js';
 import { MachineName } from './MachineName.js';
 import type { PendingRequestRow } from './AllowRequestsTable.js';
-import { RequestProgressCard } from './RequestProgressCard.js';
+import { DetailedNotice } from './DetailedNotice.js';
+import { RowDeliveryNotice } from './RowDeliveryNotice.js';
+import { rowProgressOf, toastText, type RowProgress } from '../lib/rowProgress.js';
 import { StdinBadge } from './StdinBadge.js';
 import { useAllowProgress } from './useAllowProgress.js';
 import { useHiddenRequests } from './useHiddenRequests.js';
@@ -133,6 +135,11 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
   const [denying, setDenying] = useState<TableRow[] | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [allowedRefused, setAllowedRefused] = useState<ReadonlySet<string>>(new Set());
+  // A refused request that was allowed but whose policy could not be delivered (the machine is offline): its row stays, with the line and Retry delivery. By the key of the row.
+  const [undelivered, setUndelivered] = useState<Readonly<Record<string, AllowResult>>>({});
+  const toast = useContext(ToastContext);
+  // The Allows whose success was already told (a record that ends is announced once).
+  const announced = useRef(new Set<string>());
   const [result, setResult] = useState<{ tone: 'success' | 'warning' | 'danger'; text: string } | null>(null);
   const [dismissError, setDismissError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<Readonly<Record<string, string>>>({});
@@ -159,6 +166,18 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
 
   const orphans = Object.values(progress.entries).filter((e) => !held.some((r) => r.id === e.row.id)).map((e) => e.row);
   const heldShown = [...held.filter((r) => !answered.has(r.id)), ...orphans];
+
+  // The end of an Allow of a held request, told once: a toast of at most 8 words, and the row leaves. What the toast cannot carry (the notice recipients were not sent, expired entries
+  // removed from the policy) keeps the row as "Allowed" with that line and Dismiss: it is never lost with the row.
+  useEffect(() => {
+    for (const [id, entry] of Object.entries(progress.entries)) {
+      if (announced.current.has(id) || rowProgressOf(entry.record, progress.now).kind !== 'done') continue;
+      announced.current.add(id);
+      say(toastText(entry.row.command, entry.record.machineName));
+      if (warnings[id] === undefined && infos[id] === undefined) leaveRow(id);
+    }
+    // `say` and `leaveRow` only read the latest state through setters.
+  }, [progress.entries]);
 
   const rows = useMemo<TableRow[]>(() => {
     const out: TableRow[] = [];
@@ -202,12 +221,13 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         const key = refusedKey(group.machine.uuid, r);
         if (allowedRefused.has(key) || isHiddenRequest(hiddenStore.hidden, key, r.lastSeenAt)) continue;
         const rowCanAllow = r.canAllow ?? group.allow.available;
+        const kept = undelivered[key] !== undefined;
         out.push({
           ...common,
           key,
           rowId: key,
           kind: 'single',
-          state: 'refused',
+          state: kept ? 'answered' : 'refused',
           from: r.peerText,
           to: group.machine.name,
           shell: r.shell,
@@ -217,10 +237,10 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
           askedFallback: r.lastSeenText,
           canAllow: rowCanAllow,
           asked: r.lastSeenAt === undefined ? 0 : r.lastSeenAt * 1000,
-          stateRank: 2,
+          stateRank: kept ? 1 : 2,
           typeLabel: typeText({ kind: 'single' }),
-          showAllow: true,
-          showDeny: true,
+          showAllow: !kept,
+          showDeny: !kept,
           allowable: rowCanAllow,
           denyable: true,
           src: { kind: 'refused', row: r, group },
@@ -265,13 +285,20 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
     }
     return out;
     // `now` is read through `elapsedSince`: the countdowns follow the clock.
-  }, [heldShown.map((r) => r.id).join('|'), held, refused, sets, progress.entries, allow, hiddenStore.hidden, allowedRefused, setsAnswered, setsActive, now, fetchedAt]);
+  }, [heldShown.map((r) => r.id).join('|'), held, refused, sets, progress.entries, allow, hiddenStore.hidden, allowedRefused, undelivered, setsAnswered, setsActive, now, fetchedAt]);
 
   const shown = useMemo(() => filterEntries(rows, { state: stateFilter, query }), [rows, stateFilter, query]);
   const hiddenCount = hiddenTotal(
     hiddenStore.hidden,
     refused.flatMap((g) => g.rows.map((r) => ({ key: refusedKey(g.machine.uuid, r), lastSeenAt: r.lastSeenAt }))).filter((r) => !allowedRefused.has(r.key)),
   );
+
+  // The row of an Allow that ended leaves the table (the request is no longer held, or was answered): its progress is dropped.
+  const leaveRow = (id: string) => {
+    progress.dismiss(id);
+    setAnswered((prev) => new Set(prev).add(id));
+    setSelected(null);
+  };
 
   const leave = (row: HeldRequestRow) => {
     setAnswered((prev) => new Set(prev).add(row.id));
@@ -290,17 +317,34 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
     void onRefresh?.('requests');
   };
 
-  const refusedAllowed = (key: string, text: string, tone: 'success' | 'warning') => {
+  // The result of an Allow, said once: a toast of the host (success leaves by itself); without a toast host the same words are a line above the table, never silent.
+  const say = (text: string, tone: 'success' | 'info' = 'success') => {
+    if (toast === null) setResult({ tone: 'success', text });
+    else toast[tone](text);
+  };
+
+  const refusedAllowed = (key: string, text: string, tone: 'success' | 'info', extra: { warning: string; info: string }) => {
     setAllowedRefused((prev) => new Set(prev).add(key));
     setSelectedRefused(null);
-    setResult({ tone, text });
+    say(text, tone);
+    // What the toast cannot carry and the person must read (the notice recipients were not sent, expired entries removed): one line, as before.
+    if (extra.warning !== '' || extra.info !== '') setResult({ tone: extra.warning !== '' ? 'warning' : 'success', text: [extra.warning, extra.info].filter((t) => t !== '').join(' ') });
     void onRefresh?.('requests');
   };
 
   const doneRefused = (row: PendingRequestRow, group: RefusedGroup, answer: AllowResult, entry: string) => {
-    // Which path the policy took, in the words of the CLI: delivered directly or installed here (success colour), or the relay inbox with the cause (warning colour).
-    const path = deliveryNotice(answer);
-    refusedAllowed(refusedKey(group.machine.uuid, row), `Allowed ${row.shell} ${JSON.stringify(entry)}: policy version ${answer.version}. ${path.text}. \`machine allowed ${answer.target.name}\` lists it.${prunedText(answer) === '' ? '' : ` ${prunedText(answer)}`}${noticeRecipientsText(answer)}`, path.tone);
+    const key = refusedKey(group.machine.uuid, row);
+    // Signed but the machine cannot be reached: the row stays with its line, Retry delivery and Details (the policy is recorded here, nothing was lost).
+    if (answer.delivery === 'offline') {
+      setUndelivered((prev) => ({ ...prev, [key]: answer }));
+      setSelectedRefused(null);
+      void onRefresh?.('requests');
+      return;
+    }
+    const said = toastText(entry, answer.target.name);
+    const extra = { warning: noticeRecipientsText(answer).replace(/^ \[warn\] /, ''), info: prunedText(answer) };
+    // Stored in the relay inbox: allowed, installed at the next poll of the machine (the cause is in the audit log and on the Activity page).
+    refusedAllowed(key, deliveryNotice(answer).tone === 'warning' ? `${said}, stored on the relay` : said, deliveryNotice(answer).tone === 'warning' ? 'info' : 'success', extra);
   };
 
   const hide = (list: TableRow[]) => {
@@ -460,6 +504,38 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
           ]
         : []),
     ].slice(0, MAX_INLINE_BADGES);
+  // What the row says of its Allow. The word is in the State cell (progressOf); under the command (progressNotice): the line of a failure or of a policy not delivered, with its buttons and
+  // Details, and the warnings an Allow that succeeded left (the notice recipients, expired entries removed) with Dismiss.
+  const progressOf = (r: TableRow): RowProgress | undefined => {
+    if (r.src.kind === 'refused') {
+      const result = undelivered[refusedKey(r.src.group.machine.uuid, r.src.row)];
+      return result === undefined ? undefined : rowProgressOf({ machineName: result.target.name, held: false, startedAt: 0, signed: true, timedOut: false, result, finishedAt: 0 }, 0);
+    }
+    const entry = r.src.kind === 'held' ? progress.entries[r.src.row.id] : undefined;
+    return entry === undefined ? undefined : rowProgressOf(entry.record, progress.now);
+  };
+  const progressNotice = (h: HeldRequestRow): React.ReactNode => {
+    const entry = progress.entries[h.id];
+    if (entry === undefined) return null;
+    const rp = rowProgressOf(entry.record, progress.now);
+    const rowCanAllow = h.canAllow ?? allow?.available === true;
+    // A request that ended left the daemon's list (the rows of the page may not have caught up yet); one whose signature or delivery failed is still held: its row comes back.
+    const dismiss = { label: 'Dismiss', onClick: () => (entry.record.failed === undefined ? leaveRow(h.id) : progress.dismiss(h.id)) };
+    if (rp.kind === 'not-delivered' && entry.record.result !== undefined && api.current !== null) {
+      return <RowDeliveryNotice api={api.current} result={entry.record.result} onDelivered={() => progress.delivered(h.id)} onDismiss={dismiss.onClick} />;
+    }
+    if (rp.kind === 'failed') {
+      return <DetailedNotice variant="danger" label={rp.line ?? rp.label} details={rp.details.join('\n')} {...(rp.retryable && rowCanAllow ? { action: { label: 'Allow again', onClick: () => setSelected(h) } } : {})} secondaryAction={dismiss} />;
+    }
+    if (rp.kind === 'done') {
+      const warning = warnings[h.id];
+      const info = infos[h.id];
+      if (warning === undefined && info === undefined) return null;
+      const details = [...(warning !== undefined && info !== undefined ? [info.text] : []), ...(info?.more?.lines ?? [])];
+      return <DetailedNotice variant={warning !== undefined ? 'warning' : 'info'} label={warning ?? (info as { text: string }).text} {...(details.length > 0 ? { details: details.join('\n') } : {})} secondaryAction={dismiss} />;
+    }
+    return null;
+  };
   const commandBody = (r: TableRow): React.ReactNode => {
     const src = r.src;
     if (src.kind === 'set') {
@@ -470,7 +546,9 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       const h = src.row;
       return (
         <CommandCell text={h.command}>
-          {src.answered ? null : (
+          {src.answered ? (
+            progressNotice(h)
+          ) : (
             <>
               <HeldStatusRow compact row={h} choiceFlags={[]} />
               {!r.canAllow && <Text mono size="xs" tone="muted" text={h.nextCommand} />}
@@ -480,9 +558,23 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       );
     }
     const p = src.row;
+    const keptKey = refusedKey(src.group.machine.uuid, p);
+    const kept = undelivered[keptKey];
     return (
       <CommandCell text={p.command}>
-        {refusedBadges(p)}
+        {kept !== undefined && api.current !== null && (
+          <RowDeliveryNotice
+            api={api.current}
+            result={kept}
+            onDelivered={() => {
+              say(toastText(entryTextOf(p, 'generic'), src.group.machine.name));
+              setAllowedRefused((prev) => new Set(prev).add(keptKey));
+              void onRefresh?.('requests');
+            }}
+            onDismiss={() => setAllowedRefused((prev) => new Set(prev).add(keptKey))}
+          />
+        )}
+        {kept === undefined && refusedBadges(p)}
         {p.commandTruncated === true && <Text tone="muted" size="xs" text="Truncated: only the first part of the command was reported." />}
         {!r.canAllow && <Text mono size="xs" tone="muted" text={p.nextCommand} />}
       </CommandCell>
@@ -505,6 +597,9 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       nowrap: true,
       sortable: true,
       render: (r) => {
+        // An Allow in progress or ended on this row: its word replaces the state ("Signing", "Not delivered", "Not signed"), nothing else.
+        const rp = progressOf(r);
+        if (rp !== undefined) return <Badge label={rp.label} variant={rp.variant} tone="subtle" />;
         const left = r.src.kind === 'held' || r.src.kind === 'set' ? r.src.left : undefined;
         const variant = r.state === 'refused' ? 'default' : r.state === 'answered' ? 'info' : r.expired ? 'danger' : left !== undefined && left <= URGENT_SECONDS ? 'danger' : 'warning';
         return (
@@ -554,7 +649,6 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
     ]),
   ];
 
-  const answeredCards = heldShown.filter((r) => progress.entries[r.id]?.record !== undefined);
   const refusedKeys = new Set(refused.flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r))));
   const emptyText =
     rows.length === 0 && hiddenCount > 0
@@ -627,38 +721,6 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
             />
           </VerticalStack>
         </Card>
-      )}
-
-      {answeredCards.length > 0 && (
-        <VerticalStack as="ul" gap="gap-2" ariaLabel="Answered just now">
-          {answeredCards.map((r) => {
-            const record = progress.entries[r.id]?.record;
-            if (record === undefined) return null;
-            const warning = warnings[r.id];
-            const info = infos[r.id];
-            const rowCanAllow = r.canAllow ?? allow?.available === true;
-            return (
-              <RequestProgressCard
-                key={r.id}
-                row={r}
-                record={record}
-                now={progress.now}
-                canRetry={rowCanAllow}
-                {...(api.current !== null ? { api: api.current } : {})}
-                onDelivered={() => progress.delivered(r.id)}
-                {...(warning !== undefined ? { warning } : {})}
-                {...(info !== undefined ? { info: info.text } : {})}
-                {...(info?.more !== undefined ? { infoMore: info.more } : {})}
-                onRetry={() => setSelected(r)}
-                onDismiss={() => {
-                  progress.dismiss(r.id);
-                  // A request that ended left the daemon's list (the rows of the page may not have caught up yet); one whose signature or delivery failed is still held: its row comes back.
-                  if (record.failed === undefined) setAnswered((prev) => new Set(prev).add(r.id));
-                }}
-              />
-            );
-          })}
-        </VerticalStack>
       )}
 
       {/* The card of every set, mounted here once and shown in the expansion of its row (DomSlot): a folded row keeps its ticks and its progress. */}
@@ -752,7 +814,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
             const key = item.row.id.slice(REFUSED_ID.length);
             if (refusedKeys.has(key)) {
               setAllowedRefused((prev) => new Set(prev).add(key));
-              setResult({ tone: 'success', text: `Allowed ${item.row.command} on ${item.machine.name}: policy version ${answer.version}.` });
+              say(toastText(item.row.command, item.machine.name));
             }
           }}
           onClose={() => setBatch(null)}

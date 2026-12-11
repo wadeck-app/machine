@@ -367,12 +367,12 @@ const requests: RequestsScenario[] = [
   {
     id: 'requests-allow-offline',
     label: 'Requests: Allow to an offline machine, Retry delivery',
-    hint: `Allow a request of thinkcentre: the policy is signed and recorded here but thinkcentre cannot be reached: the card says Not delivered yet and offers Retry delivery. The first two retries find it still offline (the list says so, the button stays), the third delivers it and ends the card. ${SIGN}`,
+    hint: `Allow a request of thinkcentre: the policy is signed and recorded here but thinkcentre cannot be reached: its row says Not delivered with one line "thinkcentre is offline: signed, not delivered", Retry delivery and a Details fold. The first two retries find it still offline (the line says so, the button stays), the third delivers it: a toast and the row leaves. ${SIGN}`,
   },
   {
     id: 'requests-allow-offline-restarted',
     label: 'Requests: Allow offline, the daemon restarted',
-    hint: `Allow a request of thinkcentre (offline): Retry delivery answers that the daemon restarted and holds nothing to send again, and shows the terminal command to copy. ${SIGN}`,
+    hint: `Allow a request of thinkcentre (offline): Retry delivery answers that the daemon restarted and holds nothing to send again: the line says so, the terminal command is in Details and the button becomes Copy command. ${SIGN}`,
   },
   {
     id: 'requests-peer-too-old',

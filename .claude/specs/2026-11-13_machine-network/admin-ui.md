@@ -345,7 +345,7 @@ Built:
 - One-line **Signer extension** state on Requests, Candidacies, Allowed and Machines: label, badge (Checking, Not installed, Not answering, Installed not paired, Paired), the "Sign with the extension" switch, folded "Install the extension" steps.
 
 Not built:
-- WP6: results as a toast or in the row State; the Allow progress card, the green banner and the offline card are still used (the progress card section above applies).
+- WP6 is built in variant B (2026-12-11): a successful Allow is a host toast of at most 8 words and the row leaves; progress is a Badge in the row State cell; an offline or failed delivery keeps the row with State "Not delivered" (or "Not signed", "Not released", "Not confirmed"), one plain line, Retry delivery, Dismiss and a Details fold (cause, policy version, `machine allowed <name>`). Layout A still uses the progress card, the banner and the offline card (the progress card section above applies to it). Not built: set rows keep their own result lines, Deny banners unchanged, a failed Allow of a refused row still shows the old red line above the table, a batch Allow gives one toast per row.
 - WP5: the lifetime InfoTip that carries the "Widens rights" consent text; it is only in the row expansion.
 - WP9: deleting layout A (the user's call).
 - "last seen 5 h ago" on an unreachable peer (no data source on the page); the compact status line (renewal, caller ask, truncation) is only in the open row; a worst-case open row can reach 9-10 lines.

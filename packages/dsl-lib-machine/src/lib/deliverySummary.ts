@@ -53,3 +53,18 @@ export function deliverySummary(result: AllowResult): DeliverySummary {
   // The cause is shown on its own line: the long sentence does not say it a second time.
   return { tone: 'warning', text: `Stored on the relay (${reason})`, cause, explanation: notice.text.replace(/\s*Cause: .*$/s, '') };
 }
+
+/** The ONE plain line of an Allow whose target is offline (the row of the Requests page): no address, port, flag or command; those are in {@link offlineDetails}. */
+export function offlineLine(result: AllowResult, still = false): string {
+  return `${result.target.name} is ${still ? 'still ' : ''}offline: signed, not delivered`;
+}
+
+/** What the Details fold of an offline Allow holds, one line each: the cause, the long sentence with the fix, the policy version and the command that lists it. */
+export function offlineDetails(result: AllowResult): string[] {
+  const cause = result.fallback?.cause;
+  return [
+    ...(cause !== undefined && cause !== '' ? [`Cause: ${cause}`] : []),
+    deliveryNotice(result).text,
+    `Policy version ${result.version}. \`machine allowed ${result.target.name}\` lists it.`,
+  ];
+}

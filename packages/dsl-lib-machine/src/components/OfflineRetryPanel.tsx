@@ -1,9 +1,9 @@
-import React, { useRef, useState } from 'react';
+import React from 'react';
 import { Badge, ButtonAction, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import { outcomeOf } from '../lib/deliveryOutcome.js';
-import { retryOfflineAllow, type OfflineRetryOutcome } from '../lib/offlineRetry.js';
 import { OutcomeView } from './OutcomeDialog.js';
+import { useOfflineRetry } from './useOfflineRetry.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
 // "Retry delivery" of a policy Allow whose target was offline (#279): the daemon retained the signed policy in memory. ONE notice says the fact and the fix (what is wrong,
@@ -19,49 +19,9 @@ export interface OfflineRetryPanelProps {
   onClose: () => void;
 }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 export function OfflineRetryPanel({ api, result, onDelivered, onClose }: OfflineRetryPanelProps) {
-  const [last, setLast] = useState<OfflineRetryOutcome | undefined>(undefined);
-  const [running, setRunning] = useState(false);
-  const [problem, setProblem] = useState<string | undefined>(undefined);
-  const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | undefined>(undefined);
-  // A second click while the first retry runs must not send twice (the button is disabled, this covers the render before it).
-  const busy = useRef(false);
+  const { last, running, problem, copyNote, retry, copy } = useOfflineRetry(api, result, () => onDelivered());
   const name = result.target.name;
-
-  const retry = (): void => {
-    if (busy.current) {
-      return;
-    }
-    busy.current = true;
-    setRunning(true);
-    setProblem(undefined);
-    retryOfflineAllow(api, result)
-      .then((outcome) => {
-        setLast(outcome);
-        if (outcome.kind === 'delivered') {
-          onDelivered();
-        }
-      })
-      .catch((e: unknown) => setProblem(errorText(e)))
-      .finally(() => {
-        busy.current = false;
-        setRunning(false);
-      });
-  };
-
-  const copy = async (command: string): Promise<void> => {
-    try {
-      if (navigator.clipboard === undefined) {
-        throw new Error('this browser gives the page no clipboard');
-      }
-      await navigator.clipboard.writeText(command);
-      setCopyNote({ ok: true, text: 'Command copied.' });
-    } catch (e) {
-      setCopyNote({ ok: false, text: `Could not copy (${errorText(e)}): select the command and copy it by hand.` });
-    }
-  };
 
   const frame = (content: React.ReactNode, actions: React.ReactNode) => (
     <VerticalStack gap="gap-2">

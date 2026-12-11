@@ -9,17 +9,20 @@ export interface DetailedNoticeProps {
   /** Everything technical, folded in "Details" (addresses, ports, timeouts, commands, the whole message). One line per `\n`. Without it there is no fold. */
   details?: string;
   /** The action as a button when the page can act (Retry); the fix that needs a terminal is in the details. */
-  action?: { label: string; onClick: () => void; disabled?: boolean };
+  action?: { label: string; onClick: () => void; disabled?: boolean; loading?: boolean };
+  /** A second, quieter button next to the action (Dismiss). */
+  secondaryAction?: { label: string; onClick: () => void };
 }
 
 /** A warning of the Requests page: one line, an optional button, the technical detail folded in Details and nowhere else. */
-export function DetailedNotice({ variant, label, details, action }: DetailedNoticeProps) {
+export function DetailedNotice({ variant, label, details, action, secondaryAction }: DetailedNoticeProps) {
   return (
     <VerticalStack gap="gap-1">
       <Notice variant={variant} label={label} />
-      {action !== undefined && (
+      {(action !== undefined || secondaryAction !== undefined) && (
         <HorizontalStack gap="gap-2" align="items-center">
-          <ButtonAction label={action.label} variant="secondary" size="xs" disabled={action.disabled === true} onClick={action.onClick} />
+          {action !== undefined && <ButtonAction label={action.label} variant="secondary" size="xs" disabled={action.disabled === true} loading={action.loading === true} onClick={action.onClick} />}
+          {secondaryAction !== undefined && <ButtonAction label={secondaryAction.label} variant="ghost" size="xs" onClick={secondaryAction.onClick} />}
         </HorizontalStack>
       )}
       {details !== undefined && (

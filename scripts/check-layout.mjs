@@ -51,6 +51,9 @@ const CASES = [
   // `afterAllow` (#316): after the table check, Allow of a refused row, then Allow of the open set (the banner, the answered row, its Installed card): the table must not scroll sideways and
   // its last column (Actions) must stay inside the container, in every state on the way.
   { name: 'b-requests-after-allow', scenario: 'requests-after-allow', route: '/modules/machine/requests', layout: 'B', afterAllow: true },
+  // `rowAllow` (#334): Allow of ONE held row; the row must say `expect` (State word and plain line in its own cells), no card under the table, the table fits. Offline: signed, not delivered. Not released: the target denies it after the Allow (mock, 6 s).
+  { name: 'b-requests-allow-offline', scenario: 'requests-allow-offline', route: '/modules/machine/requests', layout: 'B', rowAllow: { row: 'journalctl -n 50', expect: 'thinkcentre is offline: signed, not delivered', shot: 'offline' } },
+  { name: 'b-requests-allow-not-released', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'B', rowAllow: { row: 'systemctl status nginx', expect: 'Not released: denied', shot: 'not-released' } },
   // Peer failure alerts (#319: one plain line + Retry) and the history folds (#321: Expired, Recent activity) in variant B.
   { name: 'b-requests-peer-unreachable', scenario: 'requests-peer-unreachable', route: '/modules/machine/requests', layout: 'B' },
   { name: 'b-requests-peer-too-old', scenario: 'requests-peer-too-old', route: '/modules/machine/requests', layout: 'B' },
@@ -466,7 +469,7 @@ const fitProblems = (where, label, failures) => {
 
 const checkAfterAllow = (where, shots, name, width, failures) => {
   fitProblems(where, 'before any Allow', failures);
-  // 1. Allow of a refused row: the compact passphrase form opens below the table, the key signs, the green banner says it.
+  // 1. Allow of a refused row: the compact passphrase form opens below the table, the key signs, the toast of the host says it (#334: no banner).
   const steps = [
     [CLICK_IN_ROW('machine --version', 'Allow'), 'Allow of the refused row'],
     [TYPE_PASSPHRASE, 'typing the passphrase'],
@@ -481,14 +484,14 @@ const checkAfterAllow = (where, shots, name, width, failures) => {
     }
     ab(['wait', '400']);
   }
-  const banner = poll(HAS_TEXT('[role="status"]', '^Allowed sh'), 'the green banner "Allowed sh ..."');
+  const banner = poll(HAS_TEXT('[role="status"]', '^Allowed machine --version on'), 'the toast "Allowed machine --version on <machine>"');
   if (banner !== undefined) {
     failures.push(`${where} (After Allow): ${banner}`);
     return;
   }
   ab(['wait', '500']);
-  fitProblems(where, 'with the banner', failures);
-  if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-banner-${width}.png`)]);
+  fitProblems(where, 'with the toast', failures);
+  if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-toast-${width}.png`)]);
   // 2. The 18 commands: open the row of the set, Allow its entries (the key is still unlocked: one click; if the form shows, the passphrase is typed again).
   let problem = step(CLICK_IN_ROW('todo factory box setup', 'Expand row'), 'opening the set row');
   if (problem === undefined) {
@@ -516,6 +519,24 @@ const checkAfterAllow = (where, shots, name, width, failures) => {
   ab(['wait', '800']);
   fitProblems(where, 'with the Installed card open', failures);
   if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-installed-${width}.png`)]);
+  checkedAfterAllow++;
+};
+
+// #334: Allow of ONE held row (the key signs, the passphrase is typed when the form asks for it), then the row must say `expect` in its own cells (State word, plain line) and the table must still fit.
+const checkRowAllow = (where, shots, name, width, failures, c) => {
+  let problem = step(CLICK_IN_ROW(c.row, 'Allow'), `Allow of the row "${c.row}"`);
+  if (problem === undefined) {
+    ab(['wait', '600']);
+    if (parse(ab(['eval', '--stdin'], HAS_PASSPHRASE_FIELD)).ok) problem = step(TYPE_PASSPHRASE, 'typing the passphrase') ?? step(CLICK_BUTTON('^Sign and allow$'), 'Sign and allow');
+  }
+  problem ??= poll(HAS_TEXT('table tbody tr', c.expect), `the row to say "${c.expect}"`, 40_000);
+  if (problem !== undefined) {
+    failures.push(`${where} (Row Allow ${c.shot}): ${problem}`);
+    return;
+  }
+  ab(['wait', '500']);
+  fitProblems(where, c.shot, failures);
+  if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-${c.shot}-${width}.png`)]);
   checkedAfterAllow++;
 };
 
@@ -583,6 +604,7 @@ const main = () => {
         if (c.expandRow) checkExpandRow(where, shots, c.name, width, failures, c.expandRow);
         if (c.expandSet) checkSet(where, shots, c.name, width, failures);
         if (c.afterAllow) checkAfterAllow(where, shots, c.name, width, failures);
+        if (c.rowAllow) checkRowAllow(where, shots, c.name, width, failures, c.rowAllow);
         if (c.custom) checkCustom(where, shots, c.name, width, failures);
         if (c.passphrase) checkPassphrase(where, shots, c.name, width, failures);
         if (data.tables.length === 0) failures.push(`${where}: no table on the page`);
