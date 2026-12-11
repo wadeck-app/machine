@@ -25,6 +25,8 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     restoreMocks: true,
+    // At most 4 test workers: the machine is the user's working desktop (user order 2026-12-11, relayed by claude-owner).
+    maxWorkers: 4,
     setupFiles: ['./src/test-setup.ts'],
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
     // Timeouts guard against a test that HANGS (PBKDF2 unlock), never a performance limit.
