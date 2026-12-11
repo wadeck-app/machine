@@ -145,15 +145,19 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
         </>
       ),
     },
-    // One column for Times, First and Last (#293): six sized columns left the Command 92 px at 1024. The count and the LAST time are in the cell, the first time is its tooltip
-    // when it differs from the last (a reported notice has the same time twice: said once).
+    // One column for Times, First and Last (#293): six sized columns left the Command 92 px at 1024. The count and the LAST time are the first line of the cell, the first time is a second muted line
+    // (#296: a tooltip is not keyboard reachable) when it differs from the last (a reported notice has the same time twice: said once).
     {
       key: 'countText',
       label: 'Seen',
       nowrap: true,
       width: 44,
-      render: (r) => `${r.countText} · ${r.lastSeenText}`,
-      cellTitle: (r) => (r.firstSeenText === r.lastSeenText ? undefined : `First seen ${r.firstSeenText}`),
+      render: (r) => (
+        <VerticalStack gap="gap-0">
+          <Text text={`${r.countText} · ${r.lastSeenText}`} />
+          {r.firstSeenText !== r.lastSeenText && <Text tone="muted" size="xs" text={`First seen ${r.firstSeenText}`} />}
+        </VerticalStack>
+      ),
     },
     {
       key: 'action',
