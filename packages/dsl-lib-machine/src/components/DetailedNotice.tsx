@@ -1,5 +1,4 @@
 import React from 'react';
-import { TextRun } from './forks/TextRun.js';
 import { ButtonAction, Collapsible, HorizontalStack, Notice, Text, VerticalStack, type BadgeVariant } from '@wadeck-app/dsl-ui';
 
 export interface DetailedNoticeProps {
@@ -29,9 +28,9 @@ export function DetailedNotice({ variant, label, details, action, secondaryActio
         <Collapsible title="Details">
           <VerticalStack gap="gap-1">
             {details.split('\n').map((line, i) => (
-              <TextRun key={i} block wrap="words">
+              <Text key={i} block tone="inherit" wrap="words" text="">
                 <Text mono size="xs" text={line} />
-              </TextRun>
+              </Text>
             ))}
           </VerticalStack>
         </Collapsible>

@@ -5,7 +5,6 @@ import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFai
 import { failedBatch, loadContexts, prepareBatch, readAdminKeyHint, signAndSubmitBatch, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
 import { groupSelection, inputGroups, selectionSummary } from '../lib/batchAllow.js';
 import { StickyBar } from './forks/StickyBar.js';
-import { TextRun } from './forks/TextRun.js';
 import { StdinBadge } from './StdinBadge.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import { untilPhrase, type AllowDialogEvent } from './AllowDialog.js';
@@ -131,7 +130,7 @@ export function BatchAllowBar<R>({ items, entryOf, api, onEvent, onDone, onClear
       )}
       {phase.kind === 'ready' && (
         <>
-          <TextRun block size="sm" weight="semibold" text={selectionSummary(groups, true)} />
+          <Text block size="sm" weight="semibold" text={selectionSummary(groups, true)} />
           <InlineAllowForm
             label={selectionSummary(groups)}
             hint={phase.hint}

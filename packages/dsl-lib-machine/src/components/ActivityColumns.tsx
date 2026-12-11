@@ -1,7 +1,6 @@
 import React from 'react';
 import { Badge, type BadgeVariant, HorizontalStack, InfoTip, type TableColumn, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { TextRun } from './forks/TextRun.js';
 import type { ActivityRowData } from '../lib/activityQuery.js';
 import { MachineName } from './MachineName.js';
 
@@ -12,7 +11,7 @@ const EXIT_VARIANT: Record<ActivityRowData['exitTone'], BadgeVariant> = { ok: 's
 const MAX_BADGE_CHARS = 16;
 
 export const COLUMNS: Array<TableColumn<ActivityRowData>> = [
-  { key: 'whenText', label: 'When', muted: true, nowrap: true, render: (r) => <Tooltip content={r.ts}><TextRun text={r.whenText} /></Tooltip> },
+  { key: 'whenText', label: 'When', muted: true, nowrap: true, render: (r) => <Tooltip content={r.ts}><Text tone="inherit" text={r.whenText} /></Tooltip> },
   {
     key: 'fromText',
     label: 'From → To',
@@ -56,7 +55,7 @@ export const COLUMNS: Array<TableColumn<ActivityRowData>> = [
     nowrap: true,
     render: (r) => (
       <>
-        <Tooltip content={r.ranTitle}><TextRun text={r.ranText} /></Tooltip>
+        <Tooltip content={r.ranTitle}><Text tone="inherit" text={r.ranText} /></Tooltip>
         {/* The wait for approval: a muted second line, nothing when the request was not held. */}
         {r.waitedText !== '-' && r.waitedText !== '' ? (
           <LabelledStack direction="block">

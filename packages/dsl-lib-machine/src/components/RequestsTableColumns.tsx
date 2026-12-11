@@ -43,12 +43,12 @@ function FromToCell({ r, reachability }: { r: TableRow; reachability: Reachabili
   return (
     <VerticalStack gap="gap-0.5" align="items-start">
       {/* Two lines: who asked, then toward whom. The column stays narrow so the command keeps its room at 1024 px. */}
-      <TextRun block wrap="never">
+      <Text block tone="inherit" wrap="never" text="">
         <MachineName name={r.from} />
-      </TextRun>{' '}
-      <TextRun block wrap="never">
+      </Text>{' '}
+      <Text block tone="inherit" wrap="never" text="">
         <Text text="->" tone="muted" /> <MachineName name={r.to} />
-      </TextRun>
+      </Text>
       {/* Only a channel that is NOT direct is worth a badge (via relay, unknown): a direct one is the normal case and says nothing. */}
       {reach !== undefined && reach.state !== 'direct' && <Tooltip content={`Reachability: ${reach.text}`}><TextRun><Badge label={reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" /></TextRun></Tooltip>}
     </VerticalStack>
@@ -77,7 +77,7 @@ export function requestsTableColumns(c: RequestsTableController, reachability: R
       sortable: true,
       render: (r) => {
         const cell = askedCell(r, c.now);
-        return <Tooltip content={cell.title}><TextRun text={cell.text} /></Tooltip>;
+        return <Tooltip content={cell.title}><Text tone="inherit" text={cell.text} /></Tooltip>;
       },
     },
     ColumnHelpers.actions<TableRow>([

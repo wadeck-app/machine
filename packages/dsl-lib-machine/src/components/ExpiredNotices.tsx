@@ -4,7 +4,6 @@ import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice, type DismissTarget } from '../lib/dismissNotice.js';
 import { MachineName } from './MachineName.js';
 import { BlockTitle } from './forks/BlockTitle.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 
 /** Above this many rows the Clear expired button is offered. */
 export const CLEAR_ABOVE = 2;
@@ -111,7 +110,7 @@ export function ExpiredNotices({ rows, onRefresh, collapsed = false }: ExpiredNo
           <VerticalStack gap="gap-0" as="li" key={keyOf(r)} ariaLabel={`Expired request ${r.command}`} data-testid="expired-row">
             <Card padding="sm">
               <VerticalStack gap="gap-1.5">
-                <LabelledStack direction="row" wrap align="baseline" justify="between" gapX="2">
+                <HorizontalStack wrap align="items-baseline" justify="justify-between" gap="gap-0" gapX="gap-2">
                   <Text size="sm" tone="muted" text="From ">
                     <MachineName name={r.peerText} />
                     <Text size="sm" tone="muted" text=" on " />
@@ -120,7 +119,7 @@ export function ExpiredNotices({ rows, onRefresh, collapsed = false }: ExpiredNo
                     <Text mono text={r.shell} />
                   </Text>
                   <Text size="sm" weight="medium" tone="muted" text="expired, no end notice received" />
-                </LabelledStack>
+                </HorizontalStack>
                 {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
                 <Text mono size="lg" weight="bold" wrap="anywhere" text={r.command} />
                 {r.commandTruncated === true && <Notice variant="default" label="Truncated: only the first part of the command was reported." />}

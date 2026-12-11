@@ -41,9 +41,9 @@ export function CallerAskNote({ ask, where, warning = true }: CallerAskNoteProps
         />
       </VerticalStack>
       {warning && risk !== undefined && (
-        <LabelledStack direction="block" testId="caller-ask-warning" role="note">
+        <VerticalStack gap="gap-0" role="note" data-testid="caller-ask-warning">
           <Notice variant="warning" label={`Warning: ${risk} was asked by the caller, not decided by you. Check it before you sign.`} />
-        </LabelledStack>
+        </VerticalStack>
       )}
     </VerticalStack>
   );

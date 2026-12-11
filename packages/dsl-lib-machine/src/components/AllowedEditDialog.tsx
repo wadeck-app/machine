@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Checkbox, Notice } from '@wadeck-app/dsl-ui';
+import { Checkbox, Notice, VerticalStack, Text } from '@wadeck-app/dsl-ui';
 import type { AllowApi } from '../lib/allowFlow.js';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { editNotDelivered, editOutcome, failedEdit, prepareEdit, RECORDED_BUT_NOT_DELIVERED, signAndSubmitEdit, type EditAction, type EditOutcome, type EditRef } from '../lib/allowedEdit.js';
@@ -12,7 +12,6 @@ import { LifetimePicker } from './LifetimePicker.js';
 import { useAdminKey } from './useAdminKey.js';
 import { useAllowedEditPreview } from './useAllowedEditPreview.js';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { TextRun } from './forks/TextRun.js';
 
 // The confirmation of a delete or a change of lifetime on the Allowed page (decision 112): the machine, the shell(s), the EXACT command(s) and what happens,
 // then the admin passphrase (or one click when the key is unlocked in this page, decision 92). The next policy is computed here from the verified base
@@ -155,13 +154,13 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
         <>
           <LifetimePicker choice={choice} onChange={(c) => { setChoice(c); setAcknowledged(false); setError(null); }} busy={busy} />
           {prepared !== undefined && prepared.widening && (
-            <LabelledStack direction="block" role="note"><Notice variant="warning" label="Widens rights: at least one command is allowed for longer, for more calls, or for ever than before." /></LabelledStack>
+            <VerticalStack gap="gap-0" role="note"><Notice variant="warning" label="Widens rights: at least one command is allowed for longer, for more calls, or for ever than before." /></VerticalStack>
           )}
           {preview !== null && 'problem' in preview && <Notice variant="danger" label={preview.problem} />}
           {needsAck && (
             <LabelledStack as="label" direction="row" align="start" gap="2" textSm>
               <Checkbox aria-label={`I understand this lifetime is flagged: ${flags.join('; ')}`} checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
-              <TextRun text={`I understand: ${flags.join('; ')}.`} />
+              <Text tone="inherit" text={`I understand: ${flags.join('; ')}.`} />
             </LabelledStack>
           )}
         </>

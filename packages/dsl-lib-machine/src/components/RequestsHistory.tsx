@@ -1,9 +1,7 @@
 import React, { useMemo } from 'react';
-import { Badge, type BadgeVariant, ButtonAction, ButtonLink, Collapsible, DataTable, HorizontalStack, Notice, Tooltip, VerticalStack, type TableColumn } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, ButtonLink, Collapsible, DataTable, HorizontalStack, Notice, Tooltip, VerticalStack, type TableColumn, Text } from '@wadeck-app/dsl-ui';
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
 import { BlockTitle } from './forks/BlockTitle.js';
-import { LabelledStack } from './forks/LabelledStack.js';
-import { TextRun } from './forks/TextRun.js';
 import { useClearedHistory } from './useClearedHistory.js';
 import type { RequestsLayout } from './useRequestsLayout.js';
 
@@ -33,7 +31,7 @@ const HISTORY_COLUMNS: Array<TableColumn<HistoryTableRow>> = [
   // The kind is one of a fixed list: a badge (never bare text), the variant of the entry or of its kind, an unknown kind shown as it is.
   { key: 'kind', label: 'Kind', nowrap: true, render: (r) => <Badge label={r.kind} variant={r.kindTone ?? KIND_VARIANT[r.kind] ?? 'default'} tone="subtle" {...(r.kindTitle !== undefined ? { title: r.kindTitle } : {})} /> },
   // A sentence (what happened): it wraps between words, never inside one.
-  { key: 'text', label: 'What', wrap: 'words', render: (r) => (r.textTitle === undefined ? r.text : <Tooltip content={r.textTitle}><TextRun text={r.text} /></Tooltip>) },
+  { key: 'text', label: 'What', wrap: 'words', render: (r) => (r.textTitle === undefined ? r.text : <Tooltip content={r.textTitle}><Text tone="inherit" text={r.text} /></Tooltip>) },
 ];
 // Layout B: no Kind column (it stays on the Activity page, with its Badge and tooltip).
 const HISTORY_COLUMNS_B = HISTORY_COLUMNS.filter((c) => c.key !== 'kind');
@@ -77,11 +75,11 @@ function HistoryFold({ rows, hidden, self, cleared }: HistoryViewProps) {
 function HistoryTable({ rows, hidden, self, cleared }: HistoryViewProps) {
   return (
     <VerticalStack gap="gap-2">
-      <LabelledStack direction="row" wrap align="center" gapX="3" gapY="1">
+      <HorizontalStack wrap align="items-center" gapX="gap-3" gapY="gap-1">
         <BlockTitle title="History of this machine" />
         {self !== undefined && rows.length > 0 && <ButtonAction label="Clear history" variant="secondary" size="sm" onClick={() => cleared.set((rows[0] as HistoryRow).at)} />}
         {hidden > 0 && <ButtonAction label={`Show cleared (${hidden})`} variant="ghost" size="sm" onClick={() => cleared.set(null)} />}
-      </LabelledStack>
+      </HorizontalStack>
       {cleared.problem !== undefined && <Notice variant="warning" label={`History view: ${cleared.problem}`} />}
       <DataTable<HistoryTableRow>
         rows={rows.map((h, i) => ({ ...h, rowId: String(i) }))}

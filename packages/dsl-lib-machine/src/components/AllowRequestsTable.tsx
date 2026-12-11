@@ -206,7 +206,7 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
           rows={visible.map((r) => ({ ...r, rowId: rowKey(r) }))}
           columns={columns}
           rowKey="rowId"
-          {...(visible.some(rowCanAllow) ? { filtersTop: <LabelledStack direction="row" wrap align="center" gapX="4" gapY="2" inset><AllowLifetimeSelect value={lifetime.id} onChange={lifetime.choose} /></LabelledStack> } : {})}
+          {...(visible.some(rowCanAllow) ? { filtersTop: <HorizontalStack wrap align="items-center" gapX="gap-4" gapY="gap-2" paddingX="md" paddingY="sm"><AllowLifetimeSelect value={lifetime.id} onChange={lifetime.choose} /></HorizontalStack> } : {})}
         />
       )}
       {selected !== null && allow !== undefined && api.current !== null && (

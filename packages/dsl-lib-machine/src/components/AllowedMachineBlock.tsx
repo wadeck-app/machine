@@ -23,9 +23,9 @@ const COLUMNS: Array<TableColumn<AllowedEntryData>> = [
     sortable: true,
     render: (r) => (
       <>
-        <TextRun wrap="all">
+        <Text tone="inherit" wrap="anywhere" text="">
           <PatternText size="sm" text={r.text} />
-        </TextRun>
+        </Text>
         {r.typed ? (
           <TextRun marginStart>
             <Badge label="typed" variant="default" tone="subtle" title="A typed entry: each placeholder in it accepts only a value of its declared type" />
@@ -105,7 +105,7 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
   const columns = useMemo(() => (canEdit ? [...COLUMNS, actionsColumn((a, r) => beginRef.current(a, r))] : COLUMNS), [canEdit]);
   return (
     <VerticalStack as="section" gap="gap-2" ariaLabel={`Allowed on ${machine.name}`}>
-      <LabelledStack direction="row" wrap align="baseline" gapX="3">
+      <HorizontalStack wrap align="items-baseline" gap="gap-0" gapX="gap-3">
         <Text size="sm" tone="muted" text={machine.sourceText} />
         {machine.version !== null ? <Text size="sm" tone="muted" text={`version ${machine.version}`} /> : null}
         {machine.signedText !== '' ? (
@@ -113,7 +113,7 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
             <Text size="sm" tone="muted" text={machine.signedText} />
           </Tooltip>
         ) : null}
-      </LabelledStack>
+      </HorizontalStack>
       {machine.problem !== '' ? <Notice variant="danger" label={machine.problem} /> : null}
       {machine.emptyText !== '' ? (
         <LabelledStack direction="block">
@@ -124,7 +124,7 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
       {machine.version !== null && total === 0 ? <Notice variant="default" label={`Nothing is allowed for ${machine.name}: this policy has no entry, so every command is refused.`} /> : null}
       {total > 0 ? (
         <>
-          <TextRun block size="sm" tone="muted">
+          <Text block size="sm" tone="muted" text="">
             {canEdit ? (
               'Delete or change the lifetime of a row with its buttons, or select several rows. Add from a terminal: '
             ) : (
@@ -136,7 +136,7 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
             )}
             <Text mono size="sm" wrap="anywhere" text={machine.fillCommand} />
             {canEdit ? '.' : '. Open a row for the command that withdraws it.'}
-          </TextRun>
+          </Text>
           <DataTable<AllowedEntryData>
             id={`allowed-${machine.uuid}`}
             rows={rows}

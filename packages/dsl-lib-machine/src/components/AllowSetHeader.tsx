@@ -1,8 +1,7 @@
 import React from 'react';
-import { Badge, Text } from '@wadeck-app/dsl-ui';
+import { Badge, Text, HorizontalStack } from '@wadeck-app/dsl-ui';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { setLeftText } from '../lib/allowSetText.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 import { MachineName } from './MachineName.js';
 
 /** Under this many seconds the countdown turns red. */
@@ -19,8 +18,8 @@ export interface AllowSetHeaderProps {
 /** The header of the card of a set: its name, who asked whom, the digest of the manifest and the time left. */
 export function AllowSetHeader({ set, other, left }: AllowSetHeaderProps) {
   return (
-    <LabelledStack direction="row" wrap align="baseline" justify="between" gapX="2" testId="set-header">
-      <LabelledStack direction="row" wrap align="baseline" gapX="2">
+    <HorizontalStack wrap align="items-baseline" justify="justify-between" gap="gap-0" gapX="gap-2" data-testid="set-header">
+      <HorizontalStack wrap align="items-baseline" gap="gap-0" gapX="gap-2">
         <Text size="base" weight="semibold" wrap="words" text={set.name} />
         {set.tool !== undefined && <Text size="sm" tone="muted" text={set.tool} />}
         <Text size="sm" tone="muted" text="from ">
@@ -33,8 +32,8 @@ export function AllowSetHeader({ set, other, left }: AllowSetHeaderProps) {
           )}
         </Text>
         <Text mono size="xs" tone="muted" text={`digest ${set.digest}`} />
-      </LabelledStack>
+      </HorizontalStack>
       <Badge label={setLeftText(left)} variant={left <= URGENT_SECONDS ? 'danger' : 'warning'} tone="subtle" />
-    </LabelledStack>
+    </HorizontalStack>
   );
 }

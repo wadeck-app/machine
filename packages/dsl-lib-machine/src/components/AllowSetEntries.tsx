@@ -1,7 +1,6 @@
 import React from 'react';
 import { Badge, type BadgeVariant, Card, Checkbox, HorizontalStack, InfoTip, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { TextRun } from './forks/TextRun.js';
 import { PatternText } from './PatternText.js';
 import type { AllowSetEntry } from '../lib/allowSetFlow.js';
 import { StdinBadge } from './StdinBadge.js';
@@ -37,7 +36,7 @@ export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onT
           <VerticalStack as="li" gap="gap-0" ariaLabel={`Entry ${e.index}`} data-testid="set-entry" data-status={e.status} key={e.index}>
             <Card padding="sm">
               <VerticalStack gap="gap-1">
-                <LabelledStack direction="row" wrap align="center" gapX="2" gapY="1">
+                <HorizontalStack wrap align="items-center" gapX="gap-2" gapY="gap-1">
                   {canAllow && (
                     // The icon Checkbox is a 20 px box with no text baseline: centred on the line of the text next to it.
                     <LabelledStack inlineCentered direction="block">
@@ -47,9 +46,9 @@ export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onT
               <Text size="xs" tone="muted" text={`${e.index}.`} />
               <Text mono size="xs" text={e.shell} />
                   <LabelledStack direction="block" growBasis>
-                    <TextRun wrap="all">
+                    <Text tone="inherit" wrap="anywhere" text="">
                       <PatternText size="sm" text={e.text} />
-                    </TextRun>
+                    </Text>
                   </LabelledStack>
                   <HorizontalStack wrap align="items-center" gap="gap-1.5">
                 {e.kind === 'typed' && <Badge label="Typed" variant="default" tone="subtle" />}
@@ -59,7 +58,7 @@ export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onT
                 {badge !== undefined && <Badge label={badge.label} variant={badge.variant} tone="subtle" />}
                 {e.why !== undefined && <InfoTip label={`Why entry ${e.index}`} text={e.why} />}
                   </HorizontalStack>
-                </LabelledStack>
+                </HorizontalStack>
             {e.note !== undefined && <Text size="xs" tone="muted" text={e.note} />}
               </VerticalStack>
             </Card>

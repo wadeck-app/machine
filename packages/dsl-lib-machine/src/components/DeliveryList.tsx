@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Badge, ButtonAction, CodeBlock, Collapsible, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { TextRun } from './forks/TextRun.js';
 import type { DeliveryMachine, DeliveryState } from '../lib/approvalResult.js';
 
 // What a dialog shows of a delivery of documents (admin-ui.md, "Result and progress UX"): one short line per machine (state, one reason, one next action), "Retry delivery"
@@ -111,9 +110,9 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
                 {addsToBadge(m.reason, STATE_LABEL[m.state]) && <Text tone="muted" text={m.reason} />}
               </HorizontalStack>
               {shownNext(m.next, said ?? retryCommand) && (
-                <TextRun wrap="words">
+                <Text tone="inherit" wrap="words" text="">
                   <Text inlineCode text={m.next} />
-                </TextRun>
+                </Text>
               )}
             </VerticalStack>
           ))}
@@ -143,9 +142,9 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
             {/* `break-words`: the command breaks only when it is longer than the line (a long uuid), never because it could. */}
             <Text mono size="sm" wrap="words" text={retryCommand} />
             {retryNote !== undefined && retryNote !== '' && (
-              <TextRun block wrap="words" size="sm" tone="muted">
+              <Text block wrap="words" size="sm" tone="muted" text="">
                 <Text inlineCode text={retryNote} />
-              </TextRun>
+              </Text>
             )}
             <HorizontalStack gap="gap-2" align="items-center" wrap>
               <ButtonAction label="Copy command" variant="neutral" size="xs" onClick={() => void copy(retryCommand)} />

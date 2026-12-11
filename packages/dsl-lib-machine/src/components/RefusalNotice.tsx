@@ -3,7 +3,6 @@ import { Collapsible, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { foldRefusal } from '../lib/commandText.js';
 import { CommandNotice } from './CommandNotice.js';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { TextRun } from './forks/TextRun.js';
 
 /**
  * A refusal of the daemon, as a danger alert: the cause in the box, the fix (the sentences with a command, in monospace) under it, and the rest (what was and was not done) folded in
@@ -25,9 +24,9 @@ export function RefusalNotice({ message }: { message: string }) {
       <Collapsible title="Details">
         <VerticalStack gap="gap-1">
           {folded.rest.map((line, i) => (
-            <TextRun key={i} block wrap="words">
+            <Text key={i} block tone="inherit" wrap="words" text="">
               <Text mono size="xs" text={line} />
-            </TextRun>
+            </Text>
           ))}
         </VerticalStack>
       </Collapsible>

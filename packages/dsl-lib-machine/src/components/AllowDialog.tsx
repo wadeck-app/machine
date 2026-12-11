@@ -140,13 +140,13 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
       title={`Allow ${shown} on ${machine.name}?`}
       titleContent={
         <LabelledStack as="span" direction="row" align="baseline" gap="1.5" shrinkable>
-          <TextRun text="Allow" />{' '}
+          <Text tone="inherit" text="Allow" />{' '}
           <Tooltip content={row.command} maxWidth="md" describe={false} shrinkable capped>
             <TextRun wrap="truncate">
               <PatternText text={shown} />
             </TextRun>
           </Tooltip>{' '}
-          <TextRun wrap="never" text={`on ${machine.name}?`} />
+          <Text tone="inherit" wrap="never" text={`on ${machine.name}?`} />
         </LabelledStack>
       }
       summary={`Asked by ${row.peerText} (${row.countText}), shell ${row.shell}.`}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Badge, Card, Checkbox, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Badge, Card, Checkbox, Text, VerticalStack, HorizontalStack } from '@wadeck-app/dsl-ui';
 import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import { agoText } from '../lib/agoText.js';
 import { entryTextOf, type AllowScope } from '../lib/genericAllow.js';
@@ -66,8 +66,8 @@ export function HeldCard(p: HeldCardProps) {
     <VerticalStack as="li" gap="gap-0" ariaLabel={`Held request ${r.command}`} {...(r.note !== undefined ? { 'data-testid': 'notice-row' } : {})}>
       <Card padding="sm">
         <VerticalStack gap="gap-1.5">
-          <LabelledStack direction="row" wrap align="baseline" justify="between" gapX="2" testId="held-header">
-            <LabelledStack direction="row" wrap align="baseline" gapX="2">
+          <HorizontalStack wrap align="items-baseline" justify="justify-between" gap="gap-0" gapX="gap-2" data-testid="held-header">
+            <HorizontalStack wrap align="items-baseline" gap="gap-0" gapX="gap-2">
               {p.inline && canAllow && left > 0 && (
                 // The icon Checkbox (dsl-ui 458) is a 20 px box with no text baseline: centred on the line of the text next to it, not aligned on a baseline.
                 <LabelledStack inlineCentered direction="block">
@@ -92,9 +92,9 @@ export function HeldCard(p: HeldCardProps) {
                   <Badge label={`Reachability: ${p.reach.text}`} variant={p.reach.state === 'direct' ? 'success' : p.reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" />
                 </LabelledStack>
               )}
-            </LabelledStack>
+            </HorizontalStack>
             <Badge label={heldLeftText(left)} variant={left <= HELD_URGENT_SECONDS ? 'danger' : 'warning'} tone="subtle" />
-          </LabelledStack>
+          </HorizontalStack>
           {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
           <Text mono size="lg" weight="bold" wrap="anywhere" text="">
             <PatternText text={r.command} mono={false} />
