@@ -245,10 +245,10 @@ const checkPassphrase = (where, shots, name, width, failures) => {
 
 // Variant B, Deny of a refused row: the row goes, Show hidden (1) shows, pressing it brings the row back (nothing is sent).
 const REFUSED_ROW_DENY = `(() => {
-  const row = [...document.querySelectorAll('table tbody tr')].find((tr) => tr.children.length > 4 && tr.innerText.includes('Refused earlier'));
-  if (!row) return JSON.stringify({ error: 'no Refused earlier row on the page' });
+  const row = [...document.querySelectorAll('table tbody tr')].find((tr) => tr.children.length > 4 && tr.innerText.includes('Refused'));
+  if (!row) return JSON.stringify({ error: 'no Refused row on the page' });
   const b = [...row.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === 'Deny');
-  if (!b) return JSON.stringify({ error: 'no Deny button on the first Refused earlier row' });
+  if (!b) return JSON.stringify({ error: 'no Deny button on the first Refused row' });
   b.click();
   return JSON.stringify({ ok: true });
 })()`;
@@ -524,6 +524,12 @@ const main = () => {
         if (typeof data === 'string') data = JSON.parse(data);
         if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${c.name.replace(/[^a-z0-9-]+/gi, '_')}-${width}.png`)]);
         if (c.clearHistory) checkClear(where, shots, c.name, width, failures);
+        // The table opens on the Waiting now chip (#330): the refused rows are behind All.
+        if (c.hide || c.afterAllow) {
+          const chip = parse(ab(['eval', '--stdin'], pressButton('All')));
+          if (chip.error) failures.push(`${where}: ${chip.error}`);
+          ab(['wait', '400']);
+        }
         if (c.hide) checkHide(where, shots, c.name, width, failures);
         if (c.batch) checkBatch(where, shots, c.name, width, failures);
         if (c.expandSet) checkSet(where, shots, c.name, width, failures);
