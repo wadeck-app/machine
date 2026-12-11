@@ -1173,8 +1173,9 @@ export const KeyValueListEntry: ComponentRegistryEntry = {
 	name: 'KeyValueList', category: 'atomic', tags: ["list","key-value","details"],
 	nodeSchema: null as never,
 	propSchema: process.env.NODE_ENV !== 'production' ? (nodeSchemas0 as Record<string, unknown>)['KeyValueListNodeSchema'] as ComponentRegistryEntry['propSchema'] : undefined,
-	render: ({ node, ctx }: RegistryRenderProps) => {
-		const items = coerceProp(resolveExpressionValue(node['items'], ctx), 'KeyValueList.items', 'array', true) as import('@wadeck-app/dsl-ui/dist/components/display/KeyValueList.js').KeyValueListProps['items']
+	render: ({ node, registry, ctx }: RegistryRenderProps) => {
+		const itemsRaw = coerceProp(resolveExpressionValue(node['items'], ctx), 'KeyValueList.items', 'array', true)
+		const items = (Array.isArray(itemsRaw) ? itemsRaw.map((entry: unknown) => { if (entry === null || typeof entry !== 'object') return entry; const e = entry as Record<string, unknown>; return { ...e, node: Array.isArray(e['node']) ? renderChildren(e['node'] as unknown[], registry, ctx) : e['node'] } }) : itemsRaw) as import('@wadeck-app/dsl-ui/dist/components/display/KeyValueList.js').KeyValueListProps['items']
 		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'KeyValueList.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/KeyValueList.js').KeyValueListProps['ariaLabel']
 		return <KeyValueList items={items} ariaLabel={ariaLabel} />
 	},
@@ -1296,6 +1297,7 @@ export const ProgressEntry: ComponentRegistryEntry = {
 	render: ({ node, ctx }: RegistryRenderProps) => {
 		const value = coerceProp(resolveExpressionValue(node['value'], ctx), 'Progress.value', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['value']
 		const max = coerceProp(resolveExpressionValue(node['max'], ctx), 'Progress.max', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['max']
+		const from = coerceProp(resolveExpressionValue(node['from'], ctx), 'Progress.from', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['from']
 		const variant = coerceProp(resolveExpressionValue(node['variant'], ctx), 'Progress.variant', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['variant']
 		const segments = coerceProp(resolveExpressionValue(node['segments'], ctx), 'Progress.segments', 'array', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['segments']
 		const label = coerceProp(resolveExpressionValue(node['label'], ctx), 'Progress.label', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['label']
@@ -1303,7 +1305,7 @@ export const ProgressEntry: ComponentRegistryEntry = {
 		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'Progress.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['size']
 		const layout = coerceProp(resolveExpressionValue(node['layout'], ctx), 'Progress.layout', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['layout']
 		const valueLabel = coerceProp(resolveExpressionValue(node['valueLabel'], ctx), 'Progress.valueLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['valueLabel']
-		return <Progress value={value} max={max} variant={variant} segments={segments} label={label} showValue={showValue} size={size} layout={layout} valueLabel={valueLabel} />
+		return <Progress value={value} max={max} from={from} variant={variant} segments={segments} label={label} showValue={showValue} size={size} layout={layout} valueLabel={valueLabel} />
 	},
 }
 
@@ -1389,9 +1391,10 @@ export const TextEntry: ComponentRegistryEntry = {
 		const tabular = coerceProp(resolveExpressionValue(node['tabular'], ctx), 'Text.tabular', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['tabular']
 		const reserve = coerceProp(resolveExpressionValue(node['reserve'], ctx), 'Text.reserve', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['reserve']
 		const focusable = coerceProp(resolveExpressionValue(node['focusable'], ctx), 'Text.focusable', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['focusable']
+		const block = coerceProp(resolveExpressionValue(node['block'], ctx), 'Text.block', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['block']
 		const data = coerceProp(resolveExpressionValue(node['data'], ctx), 'Text.data', 'object', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['data']
 		return (
-			<Text text={text} tone={tone} size={size} weight={weight} wrap={wrap} aria-describedby={ariaDescribedby} mono={mono} italic={italic} inlineCode={inlineCode} truncate={truncate} maxWidth={maxWidth} live={live} tabular={tabular} reserve={reserve} focusable={focusable} data={data}>
+			<Text text={text} tone={tone} size={size} weight={weight} wrap={wrap} aria-describedby={ariaDescribedby} mono={mono} italic={italic} inlineCode={inlineCode} truncate={truncate} maxWidth={maxWidth} live={live} tabular={tabular} reserve={reserve} focusable={focusable} block={block} data={data}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Text>
 		)
@@ -1816,6 +1819,9 @@ export const HorizontalStackEntry: ComponentRegistryEntry = {
 	render: ({ node, registry, ctx }: RegistryRenderProps) => {
 		const items = node['items'] as unknown[] | undefined
 		const gap = coerceProp(resolveExpressionValue(node['gap'], ctx), 'HorizontalStack.gap', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['gap']
+		const breakWords = coerceProp(resolveExpressionValue(node['breakWords'], ctx), 'HorizontalStack.breakWords', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['breakWords']
+		const gapX = coerceProp(resolveExpressionValue(node['gapX'], ctx), 'HorizontalStack.gapX', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['gapX']
+		const gapY = coerceProp(resolveExpressionValue(node['gapY'], ctx), 'HorizontalStack.gapY', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['gapY']
 		const align = coerceProp(resolveExpressionValue(node['align'], ctx), 'HorizontalStack.align', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['align']
 		const justify = coerceProp(resolveExpressionValue(node['justify'], ctx), 'HorizontalStack.justify', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['justify']
 		const fill = coerceProp(resolveExpressionValue(node['fill'], ctx), 'HorizontalStack.fill', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['fill']
@@ -1825,9 +1831,13 @@ export const HorizontalStackEntry: ComponentRegistryEntry = {
 		const role = (resolveExpressionValue(node['role'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['role']
 		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'HorizontalStack.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['ariaLabel']
 		const id = coerceProp(resolveExpressionValue(node['id'], ctx), 'HorizontalStack.id', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['id']
+		const padding = (resolveExpressionValue(node['padding'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['padding']
+		const paddingX = (resolveExpressionValue(node['paddingX'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['paddingX']
+		const paddingY = (resolveExpressionValue(node['paddingY'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['paddingY']
+		const elementRef = (resolveExpressionValue(node['elementRef'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['elementRef']
 		const itemSizes = coerceProp(resolveExpressionValue(node['itemSizes'], ctx), 'HorizontalStack.itemSizes', 'array', false) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['itemSizes']
 		return (
-			<HorizontalStack gap={gap} align={align} justify={justify} fill={fill} wrap={wrap} columns={columns} as={as} role={role} ariaLabel={ariaLabel} id={id} itemSizes={itemSizes}>
+			<HorizontalStack gap={gap} breakWords={breakWords} gapX={gapX} gapY={gapY} align={align} justify={justify} fill={fill} wrap={wrap} columns={columns} as={as} role={role} ariaLabel={ariaLabel} id={id} padding={padding} paddingX={paddingX} paddingY={paddingY} elementRef={elementRef} itemSizes={itemSizes}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</HorizontalStack>
 		)
@@ -2025,6 +2035,9 @@ export const VerticalStackEntry: ComponentRegistryEntry = {
 	render: ({ node, registry, ctx }: RegistryRenderProps) => {
 		const items = node['items'] as unknown[] | undefined
 		const gap = coerceProp(resolveExpressionValue(node['gap'], ctx), 'VerticalStack.gap', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['gap']
+		const breakWords = coerceProp(resolveExpressionValue(node['breakWords'], ctx), 'VerticalStack.breakWords', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['breakWords']
+		const gapX = coerceProp(resolveExpressionValue(node['gapX'], ctx), 'VerticalStack.gapX', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['gapX']
+		const gapY = coerceProp(resolveExpressionValue(node['gapY'], ctx), 'VerticalStack.gapY', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['gapY']
 		const align = coerceProp(resolveExpressionValue(node['align'], ctx), 'VerticalStack.align', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['align']
 		const divided = coerceProp(resolveExpressionValue(node['divided'], ctx), 'VerticalStack.divided', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['divided']
 		const indent = coerceProp(resolveExpressionValue(node['indent'], ctx), 'VerticalStack.indent', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['indent']
@@ -2033,8 +2046,12 @@ export const VerticalStackEntry: ComponentRegistryEntry = {
 		const role = (resolveExpressionValue(node['role'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['role']
 		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'VerticalStack.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['ariaLabel']
 		const id = coerceProp(resolveExpressionValue(node['id'], ctx), 'VerticalStack.id', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['id']
+		const padding = (resolveExpressionValue(node['padding'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['padding']
+		const paddingX = (resolveExpressionValue(node['paddingX'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['paddingX']
+		const paddingY = (resolveExpressionValue(node['paddingY'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['paddingY']
+		const elementRef = (resolveExpressionValue(node['elementRef'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['elementRef']
 		return (
-			<VerticalStack gap={gap} align={align} divided={divided} indent={indent} fill={fill} as={as} role={role} ariaLabel={ariaLabel} id={id}>
+			<VerticalStack gap={gap} breakWords={breakWords} gapX={gapX} gapY={gapY} align={align} divided={divided} indent={indent} fill={fill} as={as} role={role} ariaLabel={ariaLabel} id={id} padding={padding} paddingX={paddingX} paddingY={paddingY} elementRef={elementRef}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</VerticalStack>
 		)
@@ -2213,8 +2230,12 @@ export const DialogEntry: ComponentRegistryEntry = {
 		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'Dialog.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Dialog.js').DialogProps['size']
 		const dismissible = coerceProp(resolveExpressionValue(node['dismissible'], ctx), 'Dialog.dismissible', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Dialog.js').DialogProps['dismissible']
 		const descriptionId = coerceProp(resolveExpressionValue(node['descriptionId'], ctx), 'Dialog.descriptionId', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Dialog.js').DialogProps['descriptionId']
+		const dirty = coerceProp(resolveExpressionValue(node['dirty'], ctx), 'Dialog.dirty', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Dialog.js').DialogProps['dirty']
+		const discardPrompt = coerceProp(resolveExpressionValue(node['discardPrompt'], ctx), 'Dialog.discardPrompt', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Dialog.js').DialogProps['discardPrompt']
+		const keepEditingLabel = coerceProp(resolveExpressionValue(node['keepEditingLabel'], ctx), 'Dialog.keepEditingLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Dialog.js').DialogProps['keepEditingLabel']
+		const discardLabel = coerceProp(resolveExpressionValue(node['discardLabel'], ctx), 'Dialog.discardLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Dialog.js').DialogProps['discardLabel']
 		return (
-			<Dialog title={title} titleContent={titleContent ? renderChildren(titleContent, registry, ctx) : null} trigger={trigger ? renderChildren(trigger, registry, ctx) : null} open={open} onOpenChange={onOpenChange} actions={actions ? renderChildren(actions, registry, ctx) : null} size={size} dismissible={dismissible} descriptionId={descriptionId}>
+			<Dialog title={title} titleContent={titleContent ? renderChildren(titleContent, registry, ctx) : null} trigger={trigger ? renderChildren(trigger, registry, ctx) : null} open={open} onOpenChange={onOpenChange} actions={actions ? renderChildren(actions, registry, ctx) : null} size={size} dismissible={dismissible} descriptionId={descriptionId} dirty={dirty} discardPrompt={discardPrompt} keepEditingLabel={keepEditingLabel} discardLabel={discardLabel}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Dialog>
 		)
@@ -2837,14 +2858,14 @@ NoticeListEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel"
 PageHeaderEntry.allowedChildren = {"headerActions":["button","action"]};
 PageHeaderEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["headerActions","icon","placement","size","subtitle","title"] : [];
 PageHeaderEntry.requiresContextWhen = [{"context":"HeaderActionsContext","prop":"placement","value":"trail"}];
-ProgressEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","layout","max","segments","showValue","size","value","valueLabel","variant"] : [];
+ProgressEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["from","label","layout","max","segments","showValue","size","value","valueLabel","variant"] : [];
 RelativeDateEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["date","format","live","tooltip"] : [];
 SkeletonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["count","decorative","height","variant","width"] : [];
 SparklineViewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","points"] : [];
 SpinnerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","size"] : [];
 TagEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["color","label","onRemove"] : [];
 TextEntry.allowedChildren = {"items":["inline-text"]};
-TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["aria-describedby","data","focusable","inlineCode","italic","items","live","maxWidth","mono","reserve","size","tabular","text","tone","truncate","weight","wrap"] : [];
+TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["aria-describedby","block","data","focusable","inlineCode","italic","items","live","maxWidth","mono","reserve","size","tabular","text","tone","truncate","weight","wrap"] : [];
 ThresholdValueEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["exceeded","format","label","limit","title","value"] : [];
 TimeBrushEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","domain","height","initialWindow","kind","marginRight","syncGroup","valueKey","xKey","yAxisWidth"] : [];
 TimeSeriesChartEntry.itemKeys = {"series":{"keys":["key","name","color","width","dots","pointColorKey","detailKey","gapDash","legend","kind","fromKey","decimals","showValue","axis"]},"bands":{"keys":["from","to","color","opacity","label"]},"rangeAreas":{"keys":["lowKey","highKey","name","color","opacity","legend"]},"legendItems":{"keys":["label","color"]}};
@@ -2896,7 +2917,7 @@ DialogFooterEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] 
 DialogFooterEntry.providesContext = ["ButtonContext"];
 DividerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","orientation"] : [];
 HorizontalStackEntry.allowedChildren = {"items":["atomic","composite","disposition"]};
-HorizontalStackEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","ariaLabel","as","columns","fill","gap","id","itemSizes","items","justify","role","wrap"] : [];
+HorizontalStackEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","ariaLabel","as","breakWords","columns","elementRef","fill","gap","gapX","gapY","id","itemSizes","items","justify","padding","paddingX","paddingY","role","wrap"] : [];
 NavBarEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
 NavBarEntry.providesContext = ["ButtonContext"];
 PageContentEntry.allowedChildren = {"sections":["atomic","composite","disposition"]};
@@ -2914,7 +2935,7 @@ TableRowActionsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items
 TableRowActionsEntry.providesContext = ["ButtonContext"];
 ThemeScopeEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items","surface","theme","tokens"] : [];
 VerticalStackEntry.allowedChildren = {"items":["atomic","composite","disposition"]};
-VerticalStackEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","ariaLabel","as","divided","fill","gap","id","indent","items","role"] : [];
+VerticalStackEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","ariaLabel","as","breakWords","divided","elementRef","fill","gap","gapX","gapY","id","indent","items","padding","paddingX","paddingY","role"] : [];
 BackLinkEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","to"] : [];
 BreadcrumbEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["currentPath","onNavigate"] : [];
 ButtonLinkEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["disabled","disabledReason","icon","label","size","to","underline","variant"] : [];
@@ -2929,7 +2950,7 @@ ConfirmDialogEntry.allowedChildren = {"message":["content"]};
 ConfirmDialogEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["busy","confirmLabel","confirmVariant","error","initialFocus","message","onCancel","onConfirm","onOpenChange","open","title"] : [];
 ContextMenuEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","items","onOpenChange","open","side","trigger"] : [];
 DialogEntry.allowedChildren = {"titleContent":["atomic","composite"],"trigger":["button"],"items":["atomic","composite","disposition"],"actions":["action-bar-item"]};
-DialogEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["actions","descriptionId","dismissible","items","onOpenChange","open","size","title","titleContent","trigger"] : [];
+DialogEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["actions","descriptionId","dirty","discardLabel","discardPrompt","dismissible","items","keepEditingLabel","onOpenChange","open","size","title","titleContent","trigger"] : [];
 DialogEntry.providesContext = ["DialogCloseContext"];
 DialogButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["action","actionPending","body","closesDialog","disabled","disabledReason","label","onAction","params","variant"] : [];
 DialogButtonEntry.requiresContext = ["DialogCloseContext"];
