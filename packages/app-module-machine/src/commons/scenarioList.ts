@@ -362,7 +362,7 @@ const requests: RequestsScenario[] = [
   {
     id: 'requests-peer-unreachable',
     label: 'Requests: a peer unreachable',
-    hint: `mac-m2 cannot be reached: one line with the cause and the fix, thinkcentre and this machine are still listed (no unlock needed). No relay is configured: an Allow addressed to mac-m2 (Allowed page, a batch) is signed and recorded here and answers OFFLINE (a warning that names mac-m2 and the "machine admin distribute --policy" command), never a delivery. ${SIGN}`,
+    hint: `mac-m2 cannot be reached: one line "mac-m2 is unreachable: its requests are not shown." with Retry, the addresses and the fix in its Details; thinkcentre and this machine are still listed (no unlock needed). No relay is configured: an Allow addressed to mac-m2 (Allowed page, a batch) is signed and recorded here and answers OFFLINE (a warning that names mac-m2 and the "machine admin distribute --policy" command), never a delivery. ${SIGN}`,
   },
   {
     id: 'requests-allow-offline',
@@ -377,7 +377,7 @@ const requests: RequestsScenario[] = [
   {
     id: 'requests-peer-too-old',
     label: 'Requests: a peer too old',
-    hint: `mac-m2 does not know the requests-peek frame: one line "update mac-m2" with the fix, instead of an empty list (no unlock needed). ${SIGN}`,
+    hint: `mac-m2 does not know the requests-peek frame: one line "mac-m2 needs an update: its requests are not shown." with the command in its Details, instead of an empty list (no unlock needed). ${SIGN}`,
   },
   {
     id: 'requests-truncated',

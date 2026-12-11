@@ -52,6 +52,10 @@ export const SOURCE_SUBJECTS: Record<string, string> = {
 /** The longest fix kept in the headline when the message holds no command. */
 const SHORT_FIX = 160;
 
+/** What never belongs to a headline: a command, a flag, an address with its port, a URL, a path. It goes to the Details. */
+const TECHNICAL = /`|--[a-z]|\b\d{1,3}(?:\.\d{1,3}){3}\b|:\d{2,5}\b|https?:\/\/|\/[\w.-]+\/|[A-Za-z]:\\/;
+export const isTechnical = (s: string): boolean => TECHNICAL.test(s);
+
 const capitalise = (s: string): string => (s === '' ? s : s[0]!.toUpperCase() + s.slice(1));
 const endWithStop = (s: string): string => `${s.replace(/\.+$/, '')}.`;
 
@@ -84,6 +88,14 @@ function commandOf(after: string): string | undefined {
 
 const NOT_CONFIGURED = /holds no admin relay token/;
 // What the page cannot fix by itself: a damaged or refused token file, a relay URL that is not accepted, a machine without identity.
+// What the headline of a to-configure case says: one short sentence, never the path, the URL or the command (they are in the Details). The first match wins.
+const SETUP_HEADLINES: Array<[RegExp, string]> = [
+  [/the relay URL in |refusing to talk to the relay/, 'the relay URL in the admin token file is not accepted.'],
+  [/relay-admin\.json/, 'the admin relay token file is damaged.'],
+  [/the relay refused the admin token/, 'the relay refused the admin token.'],
+  [/is a plain machine token/, 'the saved relay token has too few rights.'],
+  [/has no identity yet/, 'this machine has no identity yet.'],
+];
 const SETUP_BY_HAND = /relay-admin\.json|the relay URL in |refusing to talk to the relay|the relay refused the admin token|is a plain machine token|has no identity yet/;
 const DAEMON_OLD = /older than this module|probably an older version/;
 const DAEMON_DOWN = /the machine daemon (is not running|does not answer)|health_token|daemon\.port\.json|the daemon refused the token/;
@@ -114,7 +126,7 @@ export function loadFailureView(subject: string, error: SourceError, source?: st
     return { ...base, ...withCommand, kind: 'not-configured', tone: 'info', canLogin: true, headline: `To see ${subject}, this machine needs an admin relay token. It has none yet.` };
   }
   if (SETUP_BY_HAND.test(message)) {
-    return { ...base, ...withCommand, kind: 'setup-manual', tone: 'info', headline: `Setup needed: ${cleanCause}` };
+    return { ...base, ...withCommand, kind: 'setup-manual', tone: 'info', headline: `Setup needed: ${SETUP_HEADLINES.find(([re]) => re.test(message))?.[1] ?? 'see the Details.'}` };
   }
   if (DAEMON_OLD.test(message)) {
     return { ...base, ...withCommand, kind: 'daemon-old', tone: 'warning', headline: `The machine daemon is older than this module, so ${subject} cannot be loaded.` };
@@ -123,15 +135,18 @@ export function loadFailureView(subject: string, error: SourceError, source?: st
     return { ...base, ...withCommand, kind: 'daemon-down', tone: 'warning', headline: `Could not reach the machine daemon, so ${subject} cannot be loaded.` };
   }
   if (RELAY.test(message)) {
-    // The relay answered badly or not at all: the cause, and its short fix when the message gives one (never a command).
-    const fix = remainder !== '' && remainder.length <= SHORT_FIX && commandOf(remainder) === undefined ? ` ${endWithStop(capitalise(remainder))}` : '';
-    return { ...base, kind: 'relay', tone: 'danger', headline: `Could not load ${subject}: ${cleanCause}${fix}` };
+    // The relay answered badly or not at all: said in one sentence (its URL, status and fix are in the Details).
+    return { ...base, kind: 'relay', tone: 'danger', headline: `Could not load ${subject}: the relay did not answer as expected.` };
   }
   const daemonFailed = error.status === 502 && /^the daemon /.test(message);
   if ((error.status !== undefined && INTERNAL_STATUS.has(error.status)) || daemonFailed) {
     return { ...base, kind: 'internal', tone: 'danger', headline: `Internal error: ${subject} could not be loaded because of a bug in this page or in the module (HTTP ${error.status}).` };
   }
   // Nothing recognised (no status: the page could not reach the app): said as it is, never presented as a bug.
-  const fix = remainder !== '' && remainder.length <= SHORT_FIX ? ` ${endWithStop(capitalise(remainder))}` : '';
-  return { ...base, ...withCommand, kind: 'unexpected', tone: 'danger', headline: `Could not load ${subject}: ${cleanCause}${fix}` };
+  // The cause and its fix stay in the sentence only when they hold nothing technical; otherwise the sentence is short and the whole message is in the Details.
+  // A command in the fix is left out of the sentence ("update app-core (`x`) and reload" reads "Update app-core and reload"): it is the Copy command button and the Details.
+  const plainRemainder = remainder.replace(/\s*\([^()`]*`[^`]*`[^()]*\)/g, '');
+  const fix = plainRemainder !== '' && plainRemainder.length <= SHORT_FIX && !isTechnical(plainRemainder) ? ` ${endWithStop(capitalise(plainRemainder))}` : '';
+  const shownCause = isTechnical(cause) ? '' : `: ${cleanCause}`;
+  return { ...base, ...withCommand, kind: 'unexpected', tone: 'danger', headline: shownCause === '' ? `Could not load ${subject}. See the Details.` : `Could not load ${subject}${shownCause}${fix}` };
 }

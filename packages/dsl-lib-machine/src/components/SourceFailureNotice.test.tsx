@@ -129,7 +129,8 @@ describe('case 1, internal error', () => {
 describe('case 3, external: the relay does not answer', () => {
   it('the cause and Retry; nothing about a command, no Copy details, no login', () => {
     render(<SourceFailureNotice source="candidacies" error={{ message: RELAY_502, status: 502 }} onRefresh={async () => undefined} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the candidacies: the relay is unreachable at https://relay.example.net. Check the network and that the relay runs.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the candidacies: the relay did not answer as expected.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('relay.example.net');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Copy|Log in/ })).toBeNull();
     expect(document.body.textContent).not.toMatch(/`|machine admin|Run /);
@@ -280,7 +281,7 @@ describe('case 2 where the page cannot act (damaged token file, machine without 
   it('one sentence, a Copy command button, the command folded in Details, no login button', async () => {
     const user = setup();
     render(<SourceFailureNotice source="candidacies" error={error} onRefresh={async () => undefined} />);
-    expect(screen.getByText('Setup needed: /home/u/.config/machine/_secrets_/relay-admin.json is corrupt or invalid.')).toBeInTheDocument();
+    expect(screen.getByText('Setup needed: the admin relay token file is damaged.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Log in/ })).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Copy command' }));

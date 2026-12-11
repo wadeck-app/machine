@@ -396,9 +396,9 @@ describe('errors', () => {
   it('tells the person to update app-core when the shell offers no fetcher (never a silent plain fetch)', async () => {
     Reflect.deleteProperty(globalThis, '__APP_CORE_SHELL__');
     render(<ActivityLog />);
-    // The sentence that holds the command sits under the box (CommandNotice), so it is read in the page, not in the alert.
-    await screen.findByRole('alert');
-    expect(document.body).toHaveTextContent(/Update app-core \(app-core-cli update\) and reload the page/);
+    // The sentence says what to do; the command is the Copy command button and the Details.
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Update app-core and reload the page/);
+    expect(screen.getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
   });
 
   it('an internal error of the route (HTTP 500) says so and offers Copy details with the route and the status', async () => {

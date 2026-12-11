@@ -1,3 +1,5 @@
+import { joinNames } from './peerFailureWording.js';
+
 export interface RemoteWaitInput {
   /** The other machines the pull asks. */
   peers: Array<{ uuid: string; name: string }>;
@@ -17,15 +19,7 @@ export interface RemoteWaitInput {
 /** Up to this many machines are named; beyond, they are counted. */
 const MAX_NAMED = 3;
 
-function who(names: string[], count: (n: number) => string): string {
-  if (names.length > MAX_NAMED) {
-    return count(names.length);
-  }
-  if (names.length === 1) {
-    return names[0] as string;
-  }
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
+const who = (names: string[]): string => joinNames(names, MAX_NAMED);
 
 /**
  * The one muted line about the other machines, only while something is pending: what is being read and from which of them, or which one is still awaited when it is slow.
@@ -44,7 +38,6 @@ export function remoteWaitLine(input: RemoteWaitInput): string | null {
   if (awaited.length === 0) {
     return null;
   }
-  return input.slow && input.pulling
-    ? `Still waiting for ${who(awaited, (n) => `${n} machines`)} (slow or unreachable).`
-    : `Reading the requests held on ${who(awaited, (n) => `${n} other machines`)}...`;
+  // The same names and verbs as the failure lines (peerFailureWording.ts): the page speaks with one voice.
+  return input.slow && input.pulling ? `${who(awaited)} ${awaited.length === 1 ? 'is' : 'are'} slow to answer.` : `Reading ${who(awaited)}...`;
 }

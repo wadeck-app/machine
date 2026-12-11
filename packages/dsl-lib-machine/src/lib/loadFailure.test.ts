@@ -36,10 +36,10 @@ describe('case 2, not configured: no admin relay token', () => {
 
 describe('case 2 where the page cannot act: the token file is damaged, the token is refused, the machine has no identity', () => {
   it.each([
-    ['a damaged token file', 503, '/home/u/.config/machine/_secrets_/relay-admin.json is corrupt or invalid (not valid JSON): delete it and run `machine admin login --force` and confirm the request in the relay console', 'machine admin login --force', 'Setup needed: /home/u/.config/machine/_secrets_/relay-admin.json is corrupt or invalid.'],
+    ['a damaged token file', 503, '/home/u/.config/machine/_secrets_/relay-admin.json is corrupt or invalid (not valid JSON): delete it and run `machine admin login --force` and confirm the request in the relay console', 'machine admin login --force', 'Setup needed: the admin relay token file is damaged.'],
     ['a refused token', 401, 'the relay refused the admin token (invalid or revoked): run `machine admin login --force` and confirm the request in the relay console', 'machine admin login --force', 'Setup needed: the relay refused the admin token.'],
-    ['a plain machine token', 403, 'the token saved by `machine admin login` is a plain machine token, so it cannot list candidacies (x). Run `machine admin login --force` and confirm', 'machine admin login --force', 'Setup needed: the token saved by `machine admin login` is a plain machine token, so it cannot list candidacies.'],
-    ['a relay URL that is not accepted', 503, 'the relay URL in /x/relay-admin.json must use https (plain http is only accepted for the literals 127.0.0.1 and [::1]): the token is not sent; run `machine admin login --force`', 'machine admin login --force', 'Setup needed: the relay URL in /x/relay-admin.json must use https.'],
+    ['a plain machine token', 403, 'the token saved by `machine admin login` is a plain machine token, so it cannot list candidacies (x). Run `machine admin login --force` and confirm', 'machine admin login --force', 'Setup needed: the saved relay token has too few rights.'],
+    ['a relay URL that is not accepted', 503, 'the relay URL in /x/relay-admin.json must use https (plain http is only accepted for the literals 127.0.0.1 and [::1]): the token is not sent; run `machine admin login --force`', 'machine admin login --force', 'Setup needed: the relay URL in the admin token file is not accepted.'],
     ['a machine without identity', 409, 'this machine has no identity yet: run `machine setup <relay>` (the first machine of a network) or `machine join <relay>` (any other machine), which create it', 'machine setup <relay>', 'Setup needed: this machine has no identity yet.'],
   ])('%s: a neutral to-configure state, one sentence, the command to copy (no login button: the page cannot replace or create it)', (_name, status, message, command, headline) => {
     const view = loadFailureView(SUBJECT, { message, status });
@@ -57,7 +57,8 @@ describe('case 3, external: the relay does not answer', () => {
     expect(view.kind).toBe('relay');
     expect(view.tone).toBe('danger');
     expect(view.canLogin).toBe(false);
-    expect(view.headline).toBe('Could not load the candidacies: the relay is unreachable at https://relay.example.net. Check the network and that the relay runs.');
+    expect(view.headline).toBe('Could not load the candidacies: the relay did not answer as expected.');
+    expect(view.details).toContain('https://relay.example.net');
     expect(view.command).toBeUndefined();
     expect(view.headline).not.toMatch(/`|Run /);
   });
@@ -136,8 +137,23 @@ describe('case 1, internal error: a bug of the module or of this page', () => {
   it('a fix that holds a command is kept in the sentence of an unrecognised failure, and the command can be copied', () => {
     const view = loadFailureView('the activity', { message: 'the app-core shell does not provide appFetcher(): update app-core (`app-core-cli update`) and reload the page' });
     expect(view.kind).toBe('unexpected');
-    expect(view.headline).toBe('Could not load the activity: the app-core shell does not provide appFetcher(). Update app-core (`app-core-cli update`) and reload the page.');
+    // The command is not in the headline: it is the "Copy command" button and the Details.
+    expect(view.headline).toBe('Could not load the activity: the app-core shell does not provide appFetcher(). Update app-core and reload the page.');
     expect(view.command).toBe('app-core-cli update');
+    expect(view.details).toContain('app-core-cli update');
+  });
+
+  it.each([
+    ['an address', 'the daemon refused: cannot connect to 192.0.2.10:7411 (no answer)'],
+    ['a url', 'the relay is unreachable at https://relay.example.net (fetch failed): check it'],
+    ['a flag', 'the token file is bad: run `machine admin login --force`'],
+    ['a path', 'cannot read /home/u/.config/machine/x.json: denied'],
+  ])('no headline of any kind holds %s: it stays in the details', (_name, message) => {
+    for (const status of [undefined, 400, 500, 502, 503]) {
+      const view = loadFailureView(SUBJECT, status === undefined ? { message } : { message, status });
+      expect(view.headline).not.toMatch(/`|--\w|\d+\.\d+\.\d+\.\d+|:\d{2,5}\b|https?:\/\/|\/home\//);
+      expect(view.details).toContain(message);
+    }
   });
 
   it('no status at all (the page could not reach the app): unexpected, with Copy details, never presented as a bug of the module', () => {

@@ -1,12 +1,14 @@
 import { inMachines } from '../lib/machineFilter.js';
 import React, { useMemo, useRef, useState } from 'react';
 import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
-import { Badge, type BadgeVariant, ButtonAction, Collapsible, CompactMultiSelect, DataTable, HorizontalStack, Notice, Text, VerticalStack, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn, Tooltip } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, CompactMultiSelect, DataTable, HorizontalStack, Notice, Text, VerticalStack, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn, Tooltip } from '@wadeck-app/dsl-ui';
 import { readAdminIdentity, readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
 import { remoteWaitLine } from '../lib/remoteWaitLine.js';
+import { noteWarning, peerFailureGroups } from '../lib/peerFailureWording.js';
+import { DetailedNotice } from './DetailedNotice.js';
 import { elevateForRemote, type RemoteOutcome } from '../lib/remoteRequestsFlow.js';
 import { useRemoteRequests } from './useRemoteRequests.js';
 import { RequestsTable, type RefusedGroup } from './RequestsTable.js';
@@ -104,35 +106,11 @@ const NO_NOTICES: NoticeData[] = [];
 const NO_SETS: AllowSet[] = [];
 const NO_MACHINES: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string }> = [];
 
-/** One line per cause for the peers that did not answer: whose requests are missing, then the cause and the fix as the daemon words them (its own "cannot reach <name>: " prefix is dropped: the line already says whose requests). */
-const HTTP_ANSWER = /^(?:GET|POST|PUT|PATCH|DELETE) \S+ answered (\d{3})\b/;
-
 /** The heading of a table of commands refused earlier, with its one muted line: no caller waits on these, so Allow only changes the list for the next call. */
 function RefusedTitle({ children }: { children: React.ReactNode }) {
   return (
     <BlockTitle title={children} hint="Allow only adds the command to the list for next time." />
   );
-}
-
-/** The headline of one failure; `details` is the whole message when the headline is a short form of it (an HTTP answer of the module backend: route and body are not for the line). */
-function failureCause(name: string, message: string): { headline: string; details?: string } {
-  const http = HTTP_ANSWER.exec(message);
-  if (http !== null) return { headline: `the module backend answered ${http[1]}: retry in a few seconds`, details: message };
-  // A machine too old to know `requests-peek` (D-requests-peek): the short line is what to do, the whole message (with the signed alternative) is in Details.
-  if (message.includes('does not know the requests-peek message')) return { headline: `update ${name} (\`machine cli update\` on it), it cannot list its requests without the admin key yet`, details: message };
-  return { headline: message.replace(`cannot reach ${name}: `, '') };
-}
-
-/** The failed machines, identical causes merged: one line per cause naming every machine, the whole message once in `details`. */
-export function failureGroups(failures: Array<{ name: string; message: string }>): Array<{ names: string[]; line: string; details?: string }> {
-  const groups = new Map<string, { names: string[]; details?: string }>();
-  for (const f of failures) {
-    const cause = failureCause(f.name, f.message);
-    const group = groups.get(cause.headline) ?? { names: [], ...(cause.details !== undefined ? { details: cause.details } : {}) };
-    group.names.push(f.name);
-    groups.set(cause.headline, group);
-  }
-  return [...groups].map(([headline, g]) => ({ names: g.names, line: `Requests of ${g.names.join(', ')} are not shown: ${headline}`, ...(g.details !== undefined ? { details: g.details } : {}) }));
 }
 
 const clock = (ms: number): string => new Date(ms).toTimeString().slice(0, 8);
@@ -225,6 +203,14 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const setErrors = useMemo(
     () => [...(showSelf && setsError !== '' ? [setsError] : []), ...(loaded?.outcomes ?? []).flatMap((o) => (o.ok && inMachines(chosen, o.peer.uuid) && (o.page.setsError ?? '') !== '' ? [o.page.setsError as string] : []))],
     [setsError, showSelf, loaded, chosen],
+  );
+  // The same problems, each told by the machine it comes from (variant B): one line, the message in Details.
+  const setWarnings = useMemo(
+    () => [
+      ...(showSelf && setsError !== '' && self !== undefined ? [{ machine: self.name, text: setsError }] : []),
+      ...(loaded?.outcomes ?? []).flatMap((o) => (o.ok && inMachines(chosen, o.peer.uuid) && (o.page.setsError ?? '') !== '' ? [{ machine: o.page.machine.name, text: o.page.setsError as string }] : [])),
+    ],
+    [setsError, showSelf, self, loaded, chosen],
   );
 
   // The figure next to "Requests" in the side menu: what waits for the admin's answer (held and refused) on EVERY machine this page lists, whatever the machine filter. The shell reads
@@ -340,31 +326,26 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       {remote?.available === true && peers.length === 0 && <Notice variant="default" label="This machine trusts no other machine yet: there is nothing to load (see the Machines page)." />}
       {startError !== null && <Notice variant="danger" label={startError} />}
       {remoteState.error !== null && <Notice variant="danger" label={remoteState.error} />}
-      {noticesError !== '' && (
-        <Notice variant="danger" label={`Request notices from the other machines may be missing: ${noticesError}`} />
-      )}
-      {failureGroups(failures.filter((f) => inMachines(chosen, f.peer.uuid)).map((f) => ({ name: f.peer.name, message: f.message }))).map((g) => (
-        <VerticalStack key={g.line} gap="gap-1">
-          <Notice variant="warning" label={g.line} />
-          {g.details !== undefined && (
-            <Collapsible title="Details">
-              <TextRun block wrap="words">
-                <Text mono size="xs" text={g.details} />
-              </TextRun>
-            </Collapsible>
-          )}
-        </VerticalStack>
+      {noticesError !== '' && <DetailedNotice variant="danger" label="Notices from the other machines may be missing." details={noticesError} />}
+      {/* One line per cause, the names merged; Retry reads the machines again (the ones that ask for the key have the Unlock button above); the whole message is in Details. */}
+      {peerFailureGroups(failures.filter((f) => inMachines(chosen, f.peer.uuid)).map((f) => ({ name: f.peer.name, message: f.message }))).map((g) => (
+        <DetailedNotice key={g.line} variant="warning" label={g.line} details={g.details} {...(g.action === 'retry' ? { action: { label: 'Retry', onClick: remoteState.refresh, disabled: remoteState.pulling } } : {})} />
       ))}
 
       {layout === 'B' ? (
         <>
-          {setErrors.map((e) => (
-            <Notice key={e} variant="warning" label={e} />
+          {setWarnings.map((w) => (
+            <DetailedNotice key={`${w.machine}${w.text}`} variant="warning" label={`Sets of commands on ${w.machine} are not shown.`} details={w.text} />
           ))}
-          {/* What a machine reports about its own list (a broken audit log, a cut list) is said above the table: 100 rows would hide it. */}
-          {pages.flatMap((page) => [...(!page.chainOk ? [page.chainText] : []), ...page.notes.map((n) => `${page.machine.name}: ${n}`)]).map((line) => (
-            <Notice key={line} variant="default" label={line} />
-          ))}
+          {/* What a machine reports about its own list (a broken audit log, a cut list) is said above the table: 100 rows would hide it. One line each, the whole text in Details. */}
+          {pages
+            .flatMap((page) => [
+              ...(!page.chainOk ? [{ variant: 'warning' as const, line: `${page.machine.name}: its audit log is broken.`, details: page.chainText }] : []),
+              ...page.notes.map((n) => ({ variant: 'default' as const, ...noteWarning(page.machine.name, n) })),
+            ])
+            .map((w) => (
+              <DetailedNotice key={w.line} variant={w.variant} label={w.line} {...(w.details !== undefined ? { details: w.details } : {})} />
+            ))}
           <RequestsTable
             selfUuid={self?.uuid}
             held={rows}

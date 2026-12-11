@@ -283,7 +283,9 @@ describe('loading the other machines', () => {
     remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop: no address known; run `machine peer connect laptop --address <host:port>`') : thinkPage);
     render(<RequestsOverview {...props()} />);
     await load();
-    expect(screen.getByText(/Requests of laptop are not shown: no address known.*peer connect/)).toBeInTheDocument();
+    expect(screen.getByText('laptop is unreachable: its requests are not shown.')).toBeInTheDocument();
+    // The command that fixes it is in the Details, not in the line.
+    expect(screen.queryByText(/peer connect/)).toBeNull();
     expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
   }, 120_000);
 
@@ -370,10 +372,15 @@ describe('request notices (reported by other machines, no passphrase)', () => {
     expect(within(heading).getByText('laptop')).toHaveClass('font-mono');
   });
 
-  it('a damaged store is a visible warning with the message', () => {
-    render(<RequestsOverview {...props({ noticesError: 'notices.json is damaged: delete it' })} />);
-    expect(screen.getByRole('alert')).toHaveTextContent(/notices.*notices.json is damaged: delete it/i);
+  it('a damaged store is a visible warning: one line, the message in its Details', async () => {
+    render(<RequestsOverview {...props({ noticesError: 'notices.json is damaged: delete /home/u/.config/machine/notices.json' })} />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Notices from the other machines may be missing.');
+    expect(alert).not.toHaveTextContent(/notices\.json|\/home/);
+    await userEvent.click(within(alert.closest('div.flex-col.gap-1') as HTMLElement).getByRole('button', { name: /Details/ }));
+    expect(screen.getByText('notices.json is damaged: delete /home/u/.config/machine/notices.json')).toBeInTheDocument();
   });
+
 
   it('no notice and no error: nothing is added', () => {
     render(<RequestsOverview {...props({ notices: [], noticesError: '' })} />);

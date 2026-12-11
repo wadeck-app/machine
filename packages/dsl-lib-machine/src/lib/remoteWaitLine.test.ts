@@ -10,33 +10,33 @@ describe('remoteWaitLine: what the page says about the requests of the other mac
   });
 
   it('first load: names what is read and on which machines (1, 2, 3 peers)', () => {
-    expect(remoteWaitLine(base({ peers: [peer('a')] }))).toBe('Reading the requests held on a...');
-    expect(remoteWaitLine(base())).toBe('Reading the requests held on thinkcentre and mac-m2...');
-    expect(remoteWaitLine(base({ peers: [peer('a'), peer('b'), peer('c')] }))).toBe('Reading the requests held on a, b and c...');
+    expect(remoteWaitLine(base({ peers: [peer('a')] }))).toBe('Reading a...');
+    expect(remoteWaitLine(base())).toBe('Reading thinkcentre and mac-m2...');
+    expect(remoteWaitLine(base({ peers: [peer('a'), peer('b'), peer('c')] }))).toBe('Reading a, b and c...');
   });
 
   it('first load: a count beyond 3 peers', () => {
-    expect(remoteWaitLine(base({ peers: ['a', 'b', 'c', 'd', 'e'].map(peer) }))).toBe('Reading the requests held on 5 other machines...');
+    expect(remoteWaitLine(base({ peers: ['a', 'b', 'c', 'd', 'e'].map(peer) }))).toBe('Reading 5 machines...');
   });
 
   it('first load: the peers that answered are no longer named, and the count follows', () => {
-    expect(remoteWaitLine(base({ answered: ['uuid-thinkcentre'] }))).toBe('Reading the requests held on mac-m2...');
-    expect(remoteWaitLine(base({ peers: ['a', 'b', 'c', 'd', 'e'].map(peer), answered: ['uuid-a', 'uuid-b'] }))).toBe('Reading the requests held on c, d and e...');
+    expect(remoteWaitLine(base({ answered: ['uuid-thinkcentre'] }))).toBe('Reading mac-m2...');
+    expect(remoteWaitLine(base({ peers: ['a', 'b', 'c', 'd', 'e'].map(peer), answered: ['uuid-a', 'uuid-b'] }))).toBe('Reading c, d and e...');
   });
 
   it('a slow read names the peers still awaited, with the cause to expect', () => {
-    expect(remoteWaitLine(base({ slow: true, answered: ['uuid-mac-m2'] }))).toBe('Still waiting for thinkcentre (slow or unreachable).');
-    expect(remoteWaitLine(base({ slow: true }))).toBe('Still waiting for thinkcentre and mac-m2 (slow or unreachable).');
-    expect(remoteWaitLine(base({ peers: ['a', 'b', 'c', 'd', 'e'].map(peer), slow: true }))).toBe('Still waiting for 5 machines (slow or unreachable).');
+    expect(remoteWaitLine(base({ slow: true, answered: ['uuid-mac-m2'] }))).toBe('thinkcentre is slow to answer.');
+    expect(remoteWaitLine(base({ slow: true }))).toBe('thinkcentre and mac-m2 are slow to answer.');
+    expect(remoteWaitLine(base({ peers: ['a', 'b', 'c', 'd', 'e'].map(peer), slow: true }))).toBe('5 machines are slow to answer.');
   });
 
   it('refresh: no dated prefix any more (the time is the tooltip of the Refresh button), only the reading hint', () => {
-    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: true }))).toBe('Reading the requests held on thinkcentre and mac-m2...');
-    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: true, slow: true, answered: ['uuid-mac-m2'] }))).toBe('Still waiting for thinkcentre (slow or unreachable).');
+    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: true }))).toBe('Reading thinkcentre and mac-m2...');
+    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: true, slow: true, answered: ['uuid-mac-m2'] }))).toBe('thinkcentre is slow to answer.');
   });
 
   it('a slow background pull with a previous result says who is awaited (the line stays only while loading or slow)', () => {
-    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: false, slow: true }))).toBe('Still waiting for thinkcentre and mac-m2 (slow or unreachable).');
+    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: false, slow: true }))).toBe('thinkcentre and mac-m2 are slow to answer.');
   });
 
   it('a fast background pull with a previous result says nothing', () => {

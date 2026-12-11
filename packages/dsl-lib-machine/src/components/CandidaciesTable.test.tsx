@@ -404,7 +404,7 @@ describe('the status column and the empty and failed states (UX review)', () => 
     const onRefresh = vi.fn(async () => undefined);
     render(<CandidaciesTable rows={[]} timeline={TIMELINE} sourceErrors={{ candidacies: { message, status: 502 } }} onAction={vi.fn()} onRefresh={onRefresh} />);
     const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('Could not load the candidacies: the relay is unreachable at https://r.example. Check the network and that the relay runs.');
+    expect(alert).toHaveTextContent('Could not load the candidacies: the relay did not answer as expected.');
     expect(screen.queryByTestId('empty-candidacies')).toBeNull();
     expect(screen.queryByText('No pending candidacy')).toBeNull();
     expect(screen.queryByText('Candidacy received')).toBeNull();

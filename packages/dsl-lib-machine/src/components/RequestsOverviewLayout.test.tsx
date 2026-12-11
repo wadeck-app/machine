@@ -122,6 +122,15 @@ describe('variant B on the page', () => {
     expect(screen.getByText('Batch')).toBeInTheDocument();
   });
 
+  it('a sets problem is one line naming the machine; the cause and the fix are in its Details', async () => {
+    const message = 'The daemon is older than this page and does not know allow sets: update it with `machine cli update` and restart it.';
+    inShell(<RequestsOverview {...props({ setsError: message })} />);
+    const line = screen.getByText('Sets of commands on midgard2 are not shown.');
+    expect(screen.queryByText(/machine cli update/)).toBeNull();
+    await userEvent.click(within(line.closest('div.flex-col.gap-1') as HTMLElement).getByRole('button', { name: /Details/ }));
+    expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
   it('does not offer the choice of the style of the Allow (every Allow is the confirmation), but keeps Safer mode', () => {
     inShell(<RequestsOverview {...props()} />);
     expect(screen.queryByRole('radiogroup', { name: /Allow/ })).toBeNull();
