@@ -484,7 +484,8 @@ describe('batch editing with the shared table', () => {
     await user.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Delete selected' }));
     const d = await screen.findByRole('dialog');
     expect(within(d).getByRole('heading')).toHaveTextContent('Delete 1 allowed command on desktop?');
-    expect(within(d).getByText('Command').nextSibling).toHaveTextContent('echo a');
+    // The dialog opens before its body is loaded ("Checking the current policy..."): wait for the content, as the failure of the Ubuntu CI of 672eb7e showed.
+    expect((await within(d).findByText('Command')).nextSibling).toHaveTextContent('echo a');
     expect(d).not.toHaveTextContent('echo c');
   });
 });

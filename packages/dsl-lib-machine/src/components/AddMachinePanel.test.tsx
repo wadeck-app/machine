@@ -176,6 +176,10 @@ describe('AddMachinePanel: the PIN is not kept', () => {
     vi.spyOn(Date, 'now').mockReturnValue((NOW + 901) * 1000);
     expect(await screen.findByText(/The window expired/, undefined, { timeout: 4000 })).toBeInTheDocument();
     expect(view.container.textContent).not.toContain('0427');
+    // The daemon keeps answering "open" (a read already on its way, another clock): the page stays closed, it never shows an open window past its expiry.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.getByText(/The window expired/)).toBeInTheDocument();
+    expect(screen.queryByText(/A window is open/)).toBeNull();
   });
 
   it('is never written to localStorage, sessionStorage or the address bar', async () => {

@@ -84,10 +84,12 @@ export function AddMachinePanel({ api, pollMs = DEFAULT_POLL_MS }: AddMachinePan
   const [decision, setDecision] = useState<{ kind: 'approved' | 'rejected'; text: string } | undefined>(undefined);
 
   const status = view.status;
-  const open = status?.open === true;
+  const reportedOpen = status?.open === true;
   // The expiry time of the window, from the opening (if this page holds it) or from the daemon.
-  const expiresAt = open ? (view.opened?.expiresAt ?? status?.expiresAt) : undefined;
+  const expiresAt = reportedOpen ? (view.opened?.expiresAt ?? status?.expiresAt) : undefined;
   const expired = expiresAt !== undefined && now >= expiresAt;
+  // Past its expiry time the window is closed for this page, even if a read that was already on its way still says open (the clock of the daemon may differ).
+  const open = reportedOpen && !expired;
 
   // A status of the daemon: when it says closed the PIN is dropped, whatever the page thought.
   const take = (next: IntroductionStatus): void => {
