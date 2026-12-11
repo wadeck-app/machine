@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
-import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
-import { failedBatch, loadContexts, prepareBatch, readAdminKeyHint, signAndSubmitBatch, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
-import { defaultTicks, entryAsBatchRow, markDeclined, selectionOf as setSelection, type MarkOutcome } from '../lib/allowSetFlow.js';
+import type { AuditNote } from '../lib/adminFailure.js';
+import type { AllowApi, AllowContext, AllowResult } from '../lib/allowFlow.js';
+import { defaultTicks, entryAsBatchRow, selectionOf as setSelection } from '../lib/allowSetFlow.js';
 import { groupSelection, inputGroups, type BatchRow } from '../lib/batchAllow.js';
+import { singleRowsOf, type BatchAllowItem, type BatchSetOutcome } from '../lib/batchAllowModel.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import { AllowSetEntries } from './AllowSetEntries.js';
@@ -14,22 +14,16 @@ import { LifetimePicker } from './LifetimePicker.js';
 import { StdinBadge } from './StdinBadge.js';
 import { untilPhrase, type AllowDialogEvent } from './AllowDialog.js';
 import { LabelledStack } from './forks/LabelledStack.js';
+import { submitBatchAllow } from './submitBatchAllow.js';
+import { useBatchAllowPhase } from './useBatchAllowPhase.js';
+
+export type { BatchAllowItem, BatchSetOutcome } from '../lib/batchAllowModel.js';
 
 // The confirmation of the Allow of SEVERAL requests (the bulk action of the unified table of the Requests page, and the Review of a set): ONE lifetime, ONE passphrase (or the key held in
 // the page), one policy per machine, every selected command of a machine in the same version. The sets of commands in the batch put their ticked entries in the same policy of their
 // machine; the entries that were not ticked are marked declined once it is delivered (the same marking as the card of a set). Opening it reads the policy of each machine and refuses
 // HERE what a policy cannot hold, before the passphrase is asked. After the signature the dialog goes away: each request shows its own progress, so one machine failing never hides another's.
 
-/** One request to allow, with the machine it is signed for and how the progress hook names that machine. */
-export interface BatchAllowItem {
-  row: { id: string; shell: string; command: string; peer?: string; renewal?: WaitingRenewal; inputDecl?: InputDeclaration };
-  machine: { uuid: string; name: string };
-  /** `self` for this machine, else the uuid: what the hold polling asks the daemon about. */
-  machineRef: string;
-}
-
-/** What became of one set of the batch: its entries were signed in the policy of its machine (and the entries not ticked marked declined), or the machine refused. */
-export type BatchSetOutcome = { item: AllowSetItem; status: 'posted'; picked: number; result: AllowResult; mark: MarkOutcome } | { item: AllowSetItem; status: 'failed'; message: string };
 
 export interface BatchAllowDialogProps {
   items: BatchAllowItem[];
@@ -50,17 +44,9 @@ export interface BatchAllowDialogProps {
   onClose: () => void;
 }
 
-type Phase =
-  | { kind: 'loading' }
-  | { kind: 'info'; message: string }
-  | { kind: 'failed'; message: string; auditNote?: AuditNote }
-  | { kind: 'ready'; contexts: ReadonlyMap<string, AllowContext>; hint: string | undefined }
-  | { kind: 'signing'; contexts: ReadonlyMap<string, AllowContext>; hint: string | undefined };
-
 const NO_SETS: readonly AllowSetItem[] = [];
 
 export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, initialChoice, api, onEvent, onDone, onClose }: BatchAllowDialogProps) {
-  const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [error, setError] = useState<string | null>(null);
   const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
   // The entries of every set that are ticked: the ones the page proposes (new ones), changed by the owner below.
@@ -68,17 +54,8 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
   const tickedOf = (i: AllowSetItem): ReadonlySet<number> => ticks[i.set.id] ?? new Set<number>();
   const setPicks = (i: AllowSetItem) => setSelection(i.set.entries, tickedOf(i));
   const setRows: BatchRow[] = sets.flatMap((i) => setPicks(i).picked.map((e) => entryAsBatchRow(i.set, e)));
-  const singleRows: BatchRow[] = items.map((i) => ({
-    id: i.row.id,
-    machine: i.machine,
-    shell: i.row.shell,
-    command: entryOf?.(i.row) ?? i.row.command,
-    ...(entryOf !== undefined && entryOf(i.row) !== i.row.command ? { typed: true } : {}),
-    ...(i.row.inputDecl !== undefined ? { input: i.row.inputDecl } : {}),
-    ...(i.row.renewal !== undefined ? { renewal: { entry: i.row.renewal.entry, typed: i.row.renewal.typed, own: i.row.renewal.own, ...(i.row.renewal.own && i.row.peer !== undefined ? { peer: i.row.peer } : {}) } } : {}),
-  }));
+  const singleRows: BatchRow[] = singleRowsOf(items, entryOf);
   const [choice, setChoice] = useState<LifetimeChoice>(() => initialChoice ?? ({ kind: readOnlyDefaultKind([...items.map((i) => i.row), ...setRows]), customKind: 'duration', customText: '' }));
-  const mounted = useRef(true);
 
   // Only the machines that have something to sign get a policy: a set whose entries were all unticked adds none.
   const groups = groupSelection([...singleRows, ...setRows]);
@@ -87,43 +64,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
   const machines = [...new Map([...items.map((i) => i.machine), ...sets.map((i) => i.set.machine)].map((m) => [m.uuid, m])).values()];
   const machineNames = machines.map((m) => m.name).join(', ');
   const count = items.length + sets.length;
-
-  useEffect(() => {
-    mounted.current = true;
-    (async () => {
-      let contexts: ReadonlyMap<string, AllowContext> | undefined;
-      try {
-        const read = await loadContexts(api, machines.map((m) => m.uuid));
-        contexts = new Map(machines.map((m, i) => [m.uuid, read[i] as AllowContext]));
-        // Everything the policies can refuse is refused now, before the passphrase: nothing is signed for any machine when one refuses.
-        if (groups.length > 0) {
-          const prepared = await prepareBatch(entriesOf(contexts), {}, Math.floor(Date.now() / 1000));
-          if (!mounted.current) {
-            return;
-          }
-          if (prepared.every((p) => !p.changed)) {
-            setPhase({ kind: 'info', message: `The selected commands are already allowed on ${prepared.map((p) => `"${p.machine.name}"`).join(', ')}: nothing to sign.` });
-            return;
-          }
-        }
-        // The hint of the key is stored in clear: on screen before the passphrase is typed (a damaged key file stops here, with its fix).
-        const hint = await readAdminKeyHint(api);
-        if (mounted.current) {
-          setPhase({ kind: 'ready', contexts, hint });
-        }
-      } catch (e) {
-        // A command the policy cannot hold, a base the pinned key did not sign: refused here, before any daemon route. ONE audit line (decision 125), and the dialog says so.
-        const note = await reportAdminFailure(api, contexts !== undefined && groups.length > 0 ? failedBatch(entriesOf(contexts)) : { action: 'allow' as const }, e, 'derive');
-        if (mounted.current) {
-          setPhase({ kind: 'failed', message: (e as Error).message, ...(note !== undefined ? { auditNote: note } : {}) });
-        }
-      }
-    })();
-    return () => {
-      mounted.current = false;
-    };
-    // The selection is fixed for the life of the dialog (the parent keys it by the selection); the ticks of the sets are read when the owner confirms.
-  }, []);
+  const { phase, setPhase, mounted } = useBatchAllowPhase({ api, machines, groupCount: groups.length, entriesOf });
 
   const resolution = lifetimeInput(choice);
   const nowSeconds = Math.floor(Date.now() / 1000);
@@ -149,65 +90,29 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
       return;
     }
     // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.
-    let passphrase = take();
+    const passphrase = take();
     setError(null);
     setPhase({ kind: 'signing', contexts, hint });
-    let signed = false;
-    // The ticks are those of this moment: the owner may have changed them since the dialog opened.
-    const picks = sets.map((i) => ({ item: i, ...setPicks(i) }));
-    signAndSubmitBatch(api, entriesOf(contexts), resolution.flags, passphrase, Math.floor(Date.now() / 1000), () => {
-      signed = true;
-      // Every policy is signed and the key locked: each request starts its own progress, and the dialog goes.
-      for (const item of items) {
-        onEvent(item, { type: 'start' });
-        onEvent(item, { type: 'signed' });
-      }
-      onClose();
-    }).then(
-      async (outcomes) => {
-        passphrase = '';
-        const setOutcomes: BatchSetOutcome[] = [];
-        for (const outcome of outcomes) {
-          for (const item of items.filter((i) => i.machine.uuid === outcome.machine.uuid)) {
-            // The requests of a machine share its outcome (one policy, one delivery); one whose entry was already allowed was not signed: it says so.
-            if (outcome.status === 'posted') {
-              onEvent(item, { type: 'result', result: outcome.result });
-              onDone(item, outcome.result);
-            } else {
-              onEvent(item, { type: 'failed', message: outcome.message, ...(outcome.status === 'failed' && outcome.auditNote !== undefined ? { auditNote: outcome.auditNote } : {}) });
-            }
-          }
-          for (const pick of picks.filter((p) => p.item.set.machine.uuid === outcome.machine.uuid)) {
-            if (outcome.status === 'posted') {
-              // The policy IS delivered: the entries that were not ticked are marked declined, and a mark that fails is an outcome the owner reads, never silent.
-              const mark = await markDeclined(api, { id: pick.item.set.id, machineRef: pick.item.machineRef, declined: pick.toDecline });
-              setOutcomes.push({ item: pick.item, status: 'posted', picked: pick.picked.length, result: outcome.result, mark });
-            } else {
-              setOutcomes.push({ item: pick.item, status: 'failed', message: outcome.message });
-            }
-          }
-        }
-        if (setOutcomes.length > 0) onSetsDone?.(setOutcomes);
+    submitBatchAllow({
+      api,
+      entries: entriesOf(contexts),
+      flags: resolution.flags,
+      passphrase,
+      items,
+      sets,
+      // The ticks are those of this moment: the owner may have changed them since the dialog opened.
+      picks: sets.map((i) => ({ item: i, ...setPicks(i) })),
+      mounted,
+      onEvent,
+      onDone,
+      onSetsDone,
+      onClose,
+      onRefused: (message, note) => {
+        setError(message);
+        setAuditNote(note);
+        setPhase({ kind: 'ready', contexts, hint });
       },
-      (e: unknown) => {
-        passphrase = '';
-        const message = (e as Error).message;
-        if (signed) {
-          // Cannot happen after the signature (every post is caught per machine); never silent if it does.
-          const note = auditNoteOf(e);
-          for (const item of items) {
-            onEvent(item, { type: 'failed', message, ...(note !== undefined ? { auditNote: note } : {}) });
-          }
-          onSetsDone?.(sets.map((item) => ({ item, status: 'failed' as const, message })));
-          return;
-        }
-        if (mounted.current) {
-          setError(message);
-          setAuditNote(auditNoteOf(e) ?? null);
-          setPhase({ kind: 'ready', contexts, hint });
-        }
-      },
-    );
+    });
   };
 
   const stdin = inputGroups(groups.flatMap((g) => g.rows));

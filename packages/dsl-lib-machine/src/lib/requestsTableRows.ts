@@ -1,0 +1,190 @@
+import type { AllowSetItem } from '../components/AllowSets.js';
+import type { PendingRequestRow } from '../components/AllowRequestsTable.js';
+import type { HeldRequestRow } from '../components/HeldRequests.js';
+import type { ProgressRecord } from './allowProgress.js';
+import { hiddenKey, isHiddenRequest, type HiddenMap } from './hiddenRequests.js';
+import { typeText, type RequestEntry } from './requestsTable.js';
+
+// The rows of the unified table of the Requests page (variant B) and what is computed from them without a screen: the row model, its keys and the rows of every source (held, refused, sets).
+
+export type Capability = { available: boolean; machine: { uuid: string; name: string }; note: string };
+
+/** The requests refused on ONE machine (nobody waits): the machine, whether Allow is offered for it, and the rows. */
+export interface RefusedGroup {
+  machine: { uuid: string; name: string };
+  allow: Capability;
+  rows: PendingRequestRow[];
+}
+
+export type Src =
+  | { kind: 'held'; row: HeldRequestRow; target: { uuid: string; name: string } | undefined; left: number; answered: boolean }
+  | { kind: 'refused'; row: PendingRequestRow; group: RefusedGroup }
+  | { kind: 'set'; item: AllowSetItem; left: number; answered: boolean };
+
+export type TableRow = RequestEntry & {
+  rowId: string;
+  /** Sort keys: what a click on State and on Asked orders by. */
+  asked: number;
+  stateRank: number;
+  typeLabel: string;
+  expired: boolean;
+  /** Fields the actions column reads (`condition`, `enabledWhen`). */
+  showAllow: boolean;
+  showReview: boolean;
+  showDeny: boolean;
+  allowable: boolean;
+  /** A set only: the entries can be reviewed and ticked (Review). */
+  reviewable?: boolean;
+  denyable: boolean;
+  isSet: boolean;
+  src: Src;
+};
+
+export const REFUSED_ID = 'refused\u0000';
+
+export const refusedKey = (machineUuid: string, r: PendingRequestRow): string => hiddenKey({ machine: machineUuid, peer: r.peer, shell: r.shell, command: r.command });
+
+/** The machine a held row is on: its own, else the one of this page. */
+export const machineOfRow = (r: HeldRequestRow, allow: Capability | undefined): { uuid: string; name: string } => r.machine ?? (allow as Capability).machine;
+
+/** The machine reference of a held row for the batch dialog: 'self' for the rows of this machine. */
+export const refOfRow = (r: HeldRequestRow): string => r.machine?.uuid ?? 'self';
+
+// Short on purpose (a narrow column): whole minutes while there are many, seconds only in the last minute.
+export const leftText = (seconds: number): string => (seconds <= 0 ? 'expired' : seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min left` : seconds >= 60 ? `${Math.floor(seconds / 60)} min left` : `${seconds} s left`);
+
+const COMMON = { stateRank: 0, expired: false, showAllow: false, showReview: false, showDeny: false, allowable: false, denyable: false, isSet: false };
+
+export interface RowsInput {
+  /** The held rows to show (the answered ones that left are already removed). */
+  held: HeldRequestRow[];
+  refused: RefusedGroup[];
+  sets: readonly AllowSetItem[];
+  allow: Capability | undefined;
+  /** The Allow records by held request id: a request with one is "answered". */
+  records: Readonly<Record<string, { record: ProgressRecord | undefined } | undefined>>;
+  hidden: HiddenMap;
+  allowedRefused: ReadonlySet<string>;
+  undelivered: Readonly<Record<string, unknown>>;
+  setsAnswered: ReadonlySet<string>;
+  setsActive: Readonly<Record<string, AllowSetItem>>;
+  /** When the held rows arrived: the countdown of a row without its own start. */
+  fetchedAt: number;
+  elapsedSince: (from: number) => number;
+}
+
+function heldRows(i: RowsInput): TableRow[] {
+  return i.held.map((r): TableRow => {
+    const at = r.fetchedAtMs ?? i.fetchedAt;
+    const left = Math.max(0, r.secondsLeft - i.elapsedSince(at));
+    const isAnswered = i.records[r.id]?.record !== undefined;
+    const rowCanAllow = r.canAllow ?? i.allow?.available === true;
+    const target = rowCanAllow ? r.machine ?? i.allow?.machine : undefined;
+    const askedAtMs = r.askedSecondsAgo !== undefined ? at - r.askedSecondsAgo * 1000 : r.reportedAt !== undefined ? r.reportedAt * 1000 : undefined;
+    const id = `held\u0000${refOfRow(r)}\u0000${r.id}`;
+    return {
+      ...COMMON,
+      key: id,
+      rowId: id,
+      kind: 'single',
+      state: isAnswered ? 'answered' : 'waiting',
+      from: r.peerText,
+      to: r.machine?.name ?? r.targetName ?? i.allow?.machine.name ?? '',
+      shell: r.shell,
+      command: r.command,
+      timesText: '1 time',
+      askedAtMs,
+      askedFallback: r.askedText,
+      canAllow: rowCanAllow,
+      asked: askedAtMs ?? 0,
+      stateRank: isAnswered ? 1 : 0,
+      typeLabel: typeText({ kind: 'single' }),
+      expired: !isAnswered && left <= 0,
+      showAllow: !isAnswered,
+      showDeny: !isAnswered,
+      allowable: !isAnswered && rowCanAllow && left > 0,
+      denyable: !isAnswered && left > 0,
+      isSet: false,
+      src: { kind: 'held', row: r, target, left, answered: isAnswered },
+    };
+  });
+}
+
+function refusedRows(i: RowsInput): TableRow[] {
+  const out: TableRow[] = [];
+  for (const group of i.refused) {
+    for (const r of group.rows) {
+      const key = refusedKey(group.machine.uuid, r);
+      if (i.allowedRefused.has(key) || isHiddenRequest(i.hidden, key, r.lastSeenAt)) continue;
+      const rowCanAllow = r.canAllow ?? group.allow.available;
+      const kept = i.undelivered[key] !== undefined;
+      out.push({
+        ...COMMON,
+        key,
+        rowId: key,
+        kind: 'single',
+        state: kept ? 'answered' : 'refused',
+        from: r.peerText,
+        to: group.machine.name,
+        shell: r.shell,
+        command: r.command,
+        timesText: r.countText,
+        askedAtMs: r.lastSeenAt === undefined ? undefined : r.lastSeenAt * 1000,
+        askedFallback: r.lastSeenText,
+        canAllow: rowCanAllow,
+        asked: r.lastSeenAt === undefined ? 0 : r.lastSeenAt * 1000,
+        stateRank: kept ? 1 : 2,
+        typeLabel: typeText({ kind: 'single' }),
+        showAllow: !kept,
+        showDeny: !kept,
+        allowable: rowCanAllow,
+        denyable: true,
+        src: { kind: 'refused', row: r, group },
+      });
+    }
+  }
+  return out;
+}
+
+function setRows(i: RowsInput): TableRow[] {
+  const liveSets = i.sets.filter((s) => !i.setsAnswered.has(s.set.id));
+  const keptSets = Object.values(i.setsActive).filter((a) => !i.setsAnswered.has(a.set.id) && !liveSets.some((s) => s.set.id === a.set.id));
+  return [...liveSets, ...keptSets].map((item): TableRow => {
+    const left = Math.max(0, item.set.secondsLeft - i.elapsedSince(item.fetchedAtMs));
+    const isAnswered = i.setsActive[item.set.id] !== undefined;
+    const askedAtMs = item.set.askedSecondsAgo === undefined ? undefined : item.fetchedAtMs - item.set.askedSecondsAgo * 1000;
+    const id = `set\u0000${item.machineRef}\u0000${item.set.id}`;
+    return {
+      ...COMMON,
+      key: id,
+      rowId: id,
+      kind: 'set',
+      state: isAnswered ? 'answered' : 'waiting',
+      from: item.set.peerText,
+      to: item.set.machine.name,
+      shell: '',
+      command: item.set.name,
+      commandCount: item.set.entries.length,
+      searchText: [item.set.name, item.set.tool ?? '', ...item.set.entries.map((e) => e.text)].join('\n'),
+      timesText: '1 time',
+      askedAtMs,
+      askedFallback: '',
+      canAllow: item.canAllow,
+      asked: askedAtMs ?? 0,
+      stateRank: isAnswered ? 1 : 0,
+      typeLabel: typeText({ kind: 'set', commandCount: item.set.entries.length }),
+      expired: !isAnswered && left <= 0,
+      isSet: true,
+      showReview: !isAnswered,
+      showDeny: !isAnswered,
+      // Review opens the entries of the set to tick; the bulk Allow signs a set only when the page proposes at least one entry to sign.
+      reviewable: !isAnswered && item.canAllow && left > 0 && item.set.entries.some((e) => e.pickable),
+      allowable: !isAnswered && item.canAllow && left > 0 && item.set.entries.some((e) => e.selected),
+      denyable: !isAnswered && left > 0,
+      src: { kind: 'set', item, left, answered: isAnswered },
+    };
+  });
+}
+
+/** Every row of the table: the held requests, then the refused ones, then the sets. */
+export const buildRows = (i: RowsInput): TableRow[] => [...heldRows(i), ...refusedRows(i), ...setRows(i)];

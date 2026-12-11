@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { describeInput } from '@wadeck-app/machine-webcrypto';
-import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
-import { allowRenewalOf, failedAllow, loadContext, prepareAllow, readAdminKeyHint, renewalSummary, signAndSubmitAllow, type AllowApi, type AllowContext, type AllowPrepared, type AllowResult } from '../lib/allowFlow.js';
+import React, { useMemo, useState } from 'react';
+import { auditNoteOf, type AuditNote } from '../lib/adminFailure.js';
+import { allowRenewalOf, renewalSummary, signAndSubmitAllow, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import type { ProgressEvent } from '../lib/allowProgress.js';
+import { allowDetailNotes } from '../lib/allowDetailNotes.js';
+import { consequenceText, renewalConsequenceText, untilPhrase } from '../lib/allowDialogText.js';
 import { choiceFromAsk } from '../lib/callerAsk.js';
-import { dismissFailureMessage } from '../lib/dismissNotice.js';
 import { choiceFromLimits, lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeKind } from '../lib/lifetimeChoice.js';
 import { Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { PatternText } from './PatternText.js';
@@ -14,18 +14,13 @@ import type { PendingRequestRow } from './AllowRequestsTable.js';
 import { CallerAskNote } from './CallerAskNote.js';
 import { GenericScope } from './GenericScope.js';
 import { StdinBadge } from './StdinBadge.js';
-import { signerRoute } from '../lib/signer/signerRoute.js';
 import { entryTextOf, genericOf, type AllowScope } from '../lib/genericAllow.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { TextRun } from './forks/TextRun.js';
 import { CommandBox } from './forks/CommandBox.js';
+import { useAllowPhase } from './useAllowPhase.js';
 
-type Phase =
-  | { kind: 'loading' }
-  | { kind: 'ready'; context: AllowContext; prepared: AllowPrepared; hint: string | undefined }
-  | { kind: 'info'; message: string }
-  | { kind: 'failed'; message: string; auditNote?: AuditNote }
-  | { kind: 'signing'; context: AllowContext; prepared: AllowPrepared; hint: string | undefined };
+export { untilPhrase };
 
 /** What the dialog tells the owner of the progress (decision 86): `start` when the passphrase is taken, then the events of the signature and of the answer, `failed` when it did not go through. */
 export type AllowDialogEvent = ProgressEvent | { type: 'start' };
@@ -56,27 +51,6 @@ export interface AllowDialogProps {
   extensionFolder?: string;
 }
 
-/** The end of the sentence of the dialog, from the words of the lifetime (`lifetimeWords`): until you remove it, once, N times, until a time. */
-export function untilPhrase(words: string): string {
-  if (words === 'permanent, until you remove it') {
-    return 'until you remove it';
-  }
-  if (words === 'allowed once') {
-    return 'once (the next matching call, from any peer, uses it up)';
-  }
-  const times = /^allowed (\d+) times$/.exec(words);
-  return times !== null ? `${times[1]} times` : words;
-}
-
-/** The ONE sentence of consequence: what the entry lets EVERY trusted peer do (not only the asker), byte for byte, and until when. */
-function consequenceText(machineName: string, words: string, generic: boolean): string {
-  return `Every trusted peer may then run ${generic ? 'any command of this form' : 'exactly this command'} on ${machineName} ${untilPhrase(words)}.`;
-}
-
-/** The same sentence for a RENEWAL: the entry that exists is replaced (its counter starts again). */
-function renewalConsequenceText(machineName: string, entry: string, words: string): string {
-  return `This renews the entry ${JSON.stringify(entry)} on ${machineName} (its counter starts again): every trusted peer may run exactly this command ${untilPhrase(words)}.`;
-}
 
 /** Longer than this, the title carries a cut copy and the whole command is shown once in a bounded block. */
 const TITLE_COMMAND_MAX = 40;
@@ -87,64 +61,14 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
   const [scope, setScope] = useState<AllowScope>(initialScope);
   const row = useMemo(() => ({ ...asked, command: entryTextOf(asked, scope) }), [asked, scope]);
   const generic = scope === 'generic' && genericOf(asked) !== undefined;
-  const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
+  const renewal = allowRenewalOf(row);
+  const { phase, setPhase, mounted } = useAllowPhase({ api, machine, row, generic, renewal, onAlreadyAllowed });
   const [error, setError] = useState<string | null>(null);
   // Whether the failure shown in `error` was recorded in the audit log (decision 125).
   const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
-  const renewal = allowRenewalOf(row);
   // A renewal starts from the limits the entry had (the owner can change them before signing); any other request from the default of its list.
   // What the CALLER asked for wins as the starting point (the owner edits it before signing); it is never applied by itself.
   const [choice, setChoice] = useState<LifetimeChoice>((row.ask !== undefined ? choiceFromAsk(row.ask) : undefined) ?? (row.renewal !== undefined ? choiceFromLimits({ ...(row.renewal.maxCalls !== undefined ? { maxCalls: row.renewal.maxCalls } : {}), ...(row.renewal.expiresAt !== undefined ? { expiresAt: row.renewal.expiresAt } : {}) }) : { kind: defaultLifetime, customKind: 'duration', customText: '' }));
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    (async () => {
-      try {
-        const context = await loadContext(api, machine.uuid);
-        const prepared = await prepareAllow(context, { shell: row.shell, command: row.command, ...(generic ? { typed: true } : {}), ...(renewal !== undefined ? { renewal } : {}), ...(row.inputDecl !== undefined ? { input: row.inputDecl } : {}) }, Math.floor(Date.now() / 1000));
-        if (!mounted.current) {
-          return;
-        }
-        // A permanent entry already there: nothing to sign. An entry with limits is not "already allowed": the choice below renews it (checked again when signing).
-        if (!prepared.changed) {
-          const base = `${row.shell} ${JSON.stringify(row.command)} is already allowed on "${machine.name}": nothing to sign.`;
-          if (onAlreadyAllowed === undefined) {
-            setPhase({ kind: 'info', message: `${base} The list below catches up at its next refresh.` });
-            return;
-          }
-          // The owner removes what is obsolete now (a request notice never ends by itself): the row goes at once, and a failure is said with the way out.
-          try {
-            await onAlreadyAllowed();
-            if (mounted.current) {
-              setPhase({ kind: 'info', message: `${base} Its request notice was removed from the list.` });
-            }
-          } catch (e) {
-            if (mounted.current) {
-              setPhase({ kind: 'failed', message: `${base} Its request notice could not be removed: ${dismissFailureMessage(e)}. Use Dismiss on its row.` });
-            }
-          }
-          return;
-        }
-        // The hint of the key is stored in clear: read it now, so it is on screen before the passphrase is typed (a damaged key file stops here, with its fix).
-        // With the extension signing, the page never reads the key file: its hint is shown in the extension window.
-        const hint = signerRoute.enabled() ? undefined : await readAdminKeyHint(api);
-        if (!mounted.current) {
-          return;
-        }
-        setPhase({ kind: 'ready', context, prepared, hint });
-      } catch (e) {
-        // The refusal happens here, before any daemon route (the command text, the base, the context): it leaves ONE audit line (decision 125), and the dialog says so.
-        const note = await reportAdminFailure(api, failedAllow({ target: machine }, row), e, 'derive');
-        if (mounted.current) {
-          setPhase({ kind: 'failed', message: (e as Error).message, ...(note !== undefined ? { auditNote: note } : {}) });
-        }
-      }
-    })();
-    return () => {
-      mounted.current = false;
-    };
-  }, [api, machine.uuid, machine.name, row.shell, row.command, generic, row.renewal, row.peer]);
 
   const resolution = useMemo(() => lifetimeInput(choice), [choice]);
   const nowSeconds = Math.floor(Date.now() / 1000);
@@ -206,20 +130,7 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
   const before = prepared.renewed[0]?.before.limits ?? (row.renewal === undefined ? undefined : { ...(row.renewal.maxCalls !== undefined ? { maxCalls: row.renewal.maxCalls } : {}), ...(row.renewal.expiresAt !== undefined ? { expiresAt: row.renewal.expiresAt } : {}) });
   const renewalLine = renewal !== undefined && resolution.ok ? renewalSummary(renewal.entry, before, resolution.limits(nowSeconds), nowSeconds) : undefined;
   // Everything that is not the question of the dialog: ONE folded Details (decision 124).
-  const notes: string[] = [
-    `Machine: ${machine.name}`,
-    `Shell: ${row.shell}`,
-    ...(renewalLine !== undefined ? [renewalLine] : []),
-    // The entry accepts a payload on stdin because the caller declared it: said before the passphrase, the owner decides.
-    ...(row.inputDecl !== undefined ? [`The entry accepts a payload on stdin, as the caller declared it: ${describeInput(row.inputDecl)}.`] : []),
-    `Policy version ${prepared.fromVersion} -> ${prepared.toVersion}. Every trusted peer may then run ${prepared.defaultCount} command${prepared.defaultCount === 1 ? '' : 's'} on ${machine.name}.`,
-    ...(prepared.peersWithOwnList.length > 0 ? [`Not affected (their own list): ${prepared.peersWithOwnList.join(', ')}.`] : []),
-    context.delivery === 'install' ? `Signed here, then installed on ${machine.name} (this machine).` : `Signed here, then sent to ${machine.name} directly, or stored in its relay inbox when it is not reachable.`,
-    ...(context.delivery === 'inbox' && context.noticeRecipients !== undefined
-      ? [`The list of machines that receive request notices (information only, no right) goes with it${context.noticeRecipients.current === null ? ': none exists yet, a new one naming this machine is signed' : ' (the one already signed on this machine)'}.`]
-      : []),
-    ...(choice.kind !== 'permanent' && choice.kind !== 'once' && choice.kind !== 'custom' ? ['A duration counts from the moment you sign.'] : []),
-  ];
+  const notes = allowDetailNotes({ machineName: machine.name, shell: row.shell, inputDecl: row.inputDecl, renewalLine, prepared, context, choice });
   const oneLine = row.command.replace(/\s+/g, ' ').trim();
   const cut = oneLine.length > TITLE_COMMAND_MAX || row.command.includes('\n');
   const shown = cut ? `${oneLine.slice(0, TITLE_COMMAND_MAX)}...` : oneLine;

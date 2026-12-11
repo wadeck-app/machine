@@ -1,0 +1,143 @@
+import { useEffect } from 'react';
+import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
+import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
+import { choiceOfBatchOption } from '../lib/lifetimeChoice.js';
+import { rowProgressOf, toastText } from '../lib/rowProgress.js';
+import { refusedKey, type Capability, type RefusedGroup, type TableRow } from '../lib/requestsTableRows.js';
+import { batchItemsOf, setsDoneResult } from '../lib/requestsTableText.js';
+import type { BatchSetOutcome } from './BatchAllowDialog.js';
+import type { HeldRequestRow } from './HeldRequests.js';
+import type { PendingRequestRow } from './AllowRequestsTable.js';
+import type { AllowProgressState } from './useAllowProgress.js';
+import type { HiddenRequests } from './useHiddenRequests.js';
+import { useRequestsDeny } from './useRequestsDeny.js';
+import type { RequestsTableState } from './useRequestsTableState.js';
+
+export interface ActionsInput {
+  api: AllowApi;
+  state: RequestsTableState;
+  progress: AllowProgressState<HeldRequestRow>;
+  hiddenStore: HiddenRequests;
+  allow: Capability | undefined;
+  onRefresh: ((source?: string) => Promise<void>) | undefined;
+}
+
+// A warning about the list of notice recipients, without its "[warn]" tag (the line is a warning already).
+const warningOf = (answer: AllowResult): string => noticeRecipientsText(answer).replace(/^ \[warn\] /, '');
+const without = <T,>(record: Readonly<Record<string, T>>, id: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([key]) => key !== id));
+
+/** What the person's clicks and the ends of the Allows do to the table: the rows that leave, the lines that say it, the dialogs that open. */
+export function useRequestsTableActions({ api, state: s, progress, hiddenStore, allow, onRefresh }: ActionsInput) {
+  const refresh = () => void onRefresh?.('requests');
+
+  // The result of an Allow, said once: a toast of the host (success leaves by itself); without a toast host the same words are a line above the table, never silent.
+  const say = (text: string, tone: 'success' | 'info' = 'success') => {
+    if (s.toast === null) s.setResult({ tone: 'success', text });
+    else s.toast[tone](text);
+  };
+
+  // The row of an Allow that ended leaves the table (the request is no longer held, or was answered): its progress is dropped.
+  const leaveRow = (id: string) => {
+    progress.dismiss(id);
+    s.setAnswered((prev) => new Set(prev).add(id));
+    s.setSelected(null);
+  };
+
+  // The end of an Allow of a held request, told once: a toast of at most 8 words, and the row leaves. What the toast cannot carry (the notice recipients were not sent, expired entries
+  // removed from the policy) keeps the row as "Allowed" with that line and Dismiss: it is never lost with the row.
+  useEffect(() => {
+    for (const [id, entry] of Object.entries(progress.entries)) {
+      if (s.announced.current.has(id) || rowProgressOf(entry.record, progress.now).kind !== 'done') continue;
+      s.announced.current.add(id);
+      say(toastText(entry.row.command, entry.record.machineName));
+      if (s.warnings[id] === undefined && s.infos[id] === undefined) leaveRow(id);
+    }
+    // `say` and `leaveRow` only read the latest state through setters.
+  }, [progress.entries]);
+
+  const allowed = (row: HeldRequestRow, answer: AllowResult) => {
+    const warning = warningOf(answer);
+    s.setWarnings((prev) => ({ ...without(prev, row.id), ...(warning === '' ? {} : { [row.id]: warning }) }));
+    // The expired entries the page dropped from the policy are information (nothing to do): their own neutral line, never in the warning.
+    const info = prunedText(answer);
+    const more = prunedMore(answer);
+    s.setInfos((prev) => ({ ...without(prev, row.id), ...(info === '' ? {} : { [row.id]: { text: info, ...(more !== undefined ? { more: more as { title: string; lines: string[] } } : {}) } }) }));
+    // The page's own data catches up; the progress card stays until the person dismisses it after the end.
+    refresh();
+  };
+
+  const refusedAllowed = (key: string, text: string, tone: 'success' | 'info', extra: { warning: string; info: string }) => {
+    s.setAllowedRefused((prev) => new Set(prev).add(key));
+    s.setSelectedRefused(null);
+    say(text, tone);
+    // What the toast cannot carry and the person must read (the notice recipients were not sent, expired entries removed): one line, as before.
+    if (extra.warning !== '' || extra.info !== '') s.setResult({ tone: extra.warning !== '' ? 'warning' : 'success', text: [extra.warning, extra.info].filter((t) => t !== '').join(' ') });
+    refresh();
+  };
+
+  const doneRefused = (row: PendingRequestRow, group: RefusedGroup, answer: AllowResult, entry: string) => {
+    const key = refusedKey(group.machine.uuid, row);
+    // Signed but the machine cannot be reached: the row stays with its line, Retry delivery and Details (the policy is recorded here, nothing was lost).
+    if (answer.delivery === 'offline') {
+      s.setUndelivered((prev) => ({ ...prev, [key]: answer }));
+      s.setSelectedRefused(null);
+      refresh();
+      return;
+    }
+    const said = toastText(entry, answer.target.name);
+    const stored = deliveryNotice(answer).tone === 'warning';
+    // Stored in the relay inbox: allowed, installed at the next poll of the machine (the cause is in the audit log and on the Activity page).
+    refusedAllowed(key, stored ? `${said}, stored on the relay` : said, stored ? 'info' : 'success', { warning: warningOf(answer), info: prunedText(answer) });
+  };
+
+  // Dismiss of a notice row (decision 100): local, no passphrase and no PIN; the row leaves notices.json of this machine, never an audit line.
+  const alreadyAllowed = async (row: PendingRequestRow, group: RefusedGroup): Promise<void> => {
+    if (row.notice !== undefined) {
+      try {
+        await dismissNotice(api, row.notice);
+      } catch (e) {
+        s.setDismissError(dismissFailureMessage(e));
+        throw e;
+      }
+      s.setAllowedRefused((prev) => new Set(prev).add(refusedKey(group.machine.uuid, row)));
+    }
+    refresh();
+  };
+
+  const allowMany = (list: TableRow[], optionId?: string) => {
+    const items = batchItemsOf(list, allow);
+    const sets = list.flatMap((r) => (r.src.kind === 'set' ? [r.src.item] : []));
+    if (items.length > 0 || sets.length > 0) s.setBatch({ items, sets, ...(optionId !== undefined ? { choice: choiceOfBatchOption(optionId) } : {}) });
+  };
+
+  const clearedFromBatch = () => s.clearSelection.current?.();
+
+  // The sets of a batch Allow once their machines answered: the set leaves the table with one line, a mark that failed is a warning that says the policy IS signed (never silent).
+  const onSetsDone = (outcomes: BatchSetOutcome[]) => {
+    clearedFromBatch();
+    s.setSetsAnswered((prev) => new Set([...prev, ...outcomes.map((o) => o.item.set.id)]));
+    s.setResult(setsDoneResult(outcomes));
+    refresh();
+  };
+
+  const denyActions = useRequestsDeny({ api, state: s, hiddenStore, onRefresh });
+
+  const onAction = (action: string, row: TableRow) => {
+    const src = row.src;
+    if (action === 'allow') {
+      if (src.kind === 'held') s.setSelected(src.row);
+      else if (src.kind === 'refused') s.setSelectedRefused({ row: src.row, group: src.group });
+    } else if (action === 'review') {
+      if (src.kind === 'set') s.setBatch({ items: [], sets: [src.item] });
+    } else if (action === 'deny') {
+      denyActions.deny([row]);
+    }
+  };
+
+  const onBatchAction = (action: string, list: TableRow[], info?: { skipped: TableRow[]; optionId?: string }) => {
+    if (action === 'allow') allowMany(list, info?.optionId);
+    else if (action === 'deny') denyActions.deny(list);
+  };
+
+  return { say, refresh, leaveRow, allowed, doneRefused, alreadyAllowed, clearedFromBatch, onSetsDone, onAction, onBatchAction, ...denyActions };
+}

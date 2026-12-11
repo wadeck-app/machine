@@ -1,9 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { Badge, type BadgeVariant, ButtonAction, Collapsible, DataTable, HorizontalStack, Markdown, Notice, Text, VerticalStack, VerticalTimeline, type TableColumn, type TimelineStep } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, Collapsible, DataTable, HorizontalStack, Markdown, Notice, Text, VerticalStack, VerticalTimeline, type TableColumn, type TimelineStep } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { overlayApproval, type ApprovalProgress } from '../lib/approvalTimeline.js';
 import type { ApproveRow } from '../lib/approveFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
+import { expansionText, statusVariant } from '../lib/candidacyDisplay.js';
 import { statusHeadlineOf } from '../lib/problemHeadline.js';
 import { ApproveCandidacyPanel } from './ApproveCandidacyPanel.js';
 import { CommandNotice } from './CommandNotice.js';
@@ -64,12 +65,6 @@ export const NO_CANDIDACY = 'No pending candidacy. Run `machine join` on the new
 // Four columns that fit at 1024 px, whatever the text (UX review 4): the name is one line cut at a fixed width (the whole name is its tooltip and the first line of the row
 // expansion), the age and the buttons never wrap, the status is the column that gives way: a short headline that WRAPS at its spaces and never inside a word, so the buttons
 // stay in view next to the timeline. The hostname and the address are in the row expansion, and the rest of a long status (the problems of the candidacy) too.
-function statusVariant(r: { statusText: string; problems: readonly string[] }): BadgeVariant {
-  if (r.problems.length > 0) return 'danger';
-  if (r.statusText.startsWith('Approved')) return 'success';
-  if (r.statusText.startsWith('Relay status')) return 'default';
-  return 'warning';
-}
 const COLUMNS_BASE: Array<TableColumn<CandidacyTableRow>> = [
   { key: 'name', label: 'Name', nowrap: true, render: (r) => <Text text={r.name} truncate maxWidth="3xs" /> },
   { key: 'ageText', label: 'Age', nowrap: true, render: (r) => r.ageText },
@@ -81,23 +76,6 @@ const COLUMNS_BASE: Array<TableColumn<CandidacyTableRow>> = [
 const TIMELINE_STATUS_LABELS = { unrecorded: 'Not recorded by this page' };
 // The same rule as the details of the row expansion: never empty, markdown of the module.
 const EXPANSION = { $type: 'CandidacyDetails' };
-
-// Why an expired candidacy has no Reject: the relay drops a candidacy when it expires and answers 404 to a decision on it (poc-node lib/machines/store.js, getCandidacy), so
-// there is nothing to reject; the candidate posts a new one.
-const NOTHING_TO_REJECT = '- Nothing to reject: the relay drops an expired candidacy and refuses a decision on it. The candidate runs `machine join --resume` to post a new one.';
-
-// The row expansion: the whole name (the cell cuts it), the status sentence when the cell shows only its headline, then the details of the module.
-function expansionText(row: CandidacyTableRow): string {
-  // The details of the module start with the name already: it is added only when they do not carry it (never twice).
-  const lines = /^- name: /m.test(row.bindingText) ? [] : [`- name: ${row.name}`];
-  if (statusHeadlineOf(row) !== row.statusText) {
-    lines.push(`- status: ${row.statusText}`);
-  }
-  if (!row.canDecide && row.problems.some((p) => /is expired/.test(p))) {
-    lines.push(NOTHING_TO_REJECT);
-  }
-  return `${lines.join('\n')}\n${row.bindingText}`;
-}
 
 /**
  * The Candidacies page: the timeline of the approval and the table of the candidacies, with Approve and Reject on each pending row. Approve signs IN THE BROWSER

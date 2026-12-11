@@ -1,0 +1,118 @@
+import { useMemo } from 'react';
+import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
+import type { AllowApi } from '../lib/allowFlow.js';
+import type { AllowSet } from '../lib/allowSetFlow.js';
+import type { SourceError } from '../lib/loadFailure.js';
+import { inMachines } from '../lib/machineFilter.js';
+import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
+import type { RemoteOutcome } from '../lib/remoteRequestsFlow.js';
+import type { Capability, RefusedGroup } from '../lib/requestsTableRows.js';
+import type { PendingRequestRow } from './AllowRequestsTable.js';
+import type { AllowSetItem } from './AllowSets.js';
+import type { HeldRequestRow } from './HeldRequests.js';
+import { useRemoteRequests } from './useRemoteRequests.js';
+
+const NO_SETS: AllowSet[] = [];
+
+export interface OverviewDataInput {
+  api: AllowApi;
+  self: { uuid: string; name: string } | undefined;
+  machines: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string }>;
+  held: HeldRequestRow[];
+  pending: PendingRequestRow[];
+  allow: Capability | undefined;
+  remoteAvailable: boolean;
+  notices: NoticeData[];
+  expired: NoticeData[];
+  sets: AllowSet[];
+  setsError: string;
+  sourceErrors: Record<string, SourceError> | undefined;
+  /** The machine filter: the uuids chosen, none is every machine. */
+  chosen: string[];
+}
+
+/**
+ * The lists of the page, from what this machine says (the page's sources) and what the other machines said (pulled live while the admin key is unlocked, or reported as notices):
+ * the held rows, the sets, the refused groups, the notices, the reachability of the peers, and the figure next to "Requests" in the side menu.
+ */
+export function useOverviewData({ api, self, machines, held, pending, allow, remoteAvailable, notices, expired, sets, setsError, sourceErrors, chosen }: OverviewDataInput) {
+  const peers = useMemo(() => machines.filter((m) => m.self !== true && m.uuid !== self?.uuid).map((m) => ({ uuid: m.uuid, name: m.name })), [machines, self?.uuid]);
+  // The requests of the other machines: pulled by the page itself while the admin key is unlocked (no button to press), see useRemoteRequests.
+  const remoteState = useRemoteRequests({ api, selfUuid: self?.uuid, peers, enabled: remoteAvailable });
+  const loaded = remoteState.loaded;
+  // The countdown of this machine's own rows runs from the moment the page got them, whatever else is loaded or filtered meanwhile.
+  const ownFetchedAt = useMemo(() => Date.now(), [held]);
+  const showSelf = inMachines(chosen, self?.uuid);
+
+  const ownRows = useMemo<HeldRequestRow[]>(() => (showSelf ? held.map((r) => ({ ...r, fetchedAtMs: ownFetchedAt, ...(self !== undefined ? { targetName: self.name } : {}) })) : []), [held, showSelf, ownFetchedAt, self]);
+  const remoteRows = useMemo<HeldRequestRow[]>(() => {
+    if (loaded === null) {
+      return [];
+    }
+    return loaded.outcomes.flatMap((o) => {
+      if (!o.ok || !inMachines(chosen, o.peer.uuid)) {
+        return [];
+      }
+      return o.page.waiting.map((w) => ({ ...w, machine: o.page.machine, canAllow: o.page.allow.available, fetchedAtMs: loaded.at }));
+    });
+  }, [loaded, chosen]);
+  // The notices of a machine the page has loaded live are replaced by its live rows; a machine that did not answer keeps its notices.
+  const loadedMachines = useMemo(() => new Set((loaded?.outcomes ?? []).flatMap((o) => (o.ok ? [o.peer.uuid] : []))), [loaded]);
+  // The countdown of a notice runs from the moment the page got it.
+  const noticesFetchedAt = useMemo(() => Date.now(), [notices]);
+  const noticeRows = useMemo(() => mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, machines: chosen, allowAvailable: allow?.available === true }), [notices, self?.uuid, loadedMachines, chosen, allow?.available]);
+  const noticeHeld = useMemo<HeldRequestRow[]>(() => noticeRows.held.map((r) => ({ ...r, fetchedAtMs: noticesFetchedAt })), [noticeRows, noticesFetchedAt]);
+  const expiredRows = useMemo(() => mergeExpired({ expired, machines: chosen }), [expired, chosen]);
+  const rows = useMemo(() => [...ownRows, ...remoteRows, ...noticeHeld].sort((a, b) => a.secondsLeft - b.secondsLeft), [ownRows, remoteRows, noticeHeld]);
+
+  // The sets of commands (allow-set-request.md): this machine's own come with the page, the others from the pull. Statuses and the starting selection are computed on the admin machine.
+  const setsFetchedAt = useMemo(() => Date.now(), [sets]);
+  const setItems = useMemo<AllowSetItem[]>(() => {
+    const own: AllowSetItem[] = showSelf ? sets.map((set) => ({ set, machineRef: 'self', canAllow: allow?.available === true, allowNote: allow?.note ?? '', fetchedAtMs: setsFetchedAt })) : [];
+    const others = (loaded?.outcomes ?? []).flatMap((o) =>
+      o.ok && inMachines(chosen, o.peer.uuid) ? (o.page.sets ?? NO_SETS).map((set): AllowSetItem => ({ set, machineRef: o.peer.uuid, canAllow: o.page.allow.available, allowNote: o.page.allow.note, fetchedAtMs: loaded?.at ?? Date.now() })) : [],
+    );
+    return [...own, ...others];
+  }, [sets, showSelf, allow?.available, allow?.note, setsFetchedAt, loaded, chosen]);
+  const setErrors = useMemo(
+    () => [...(showSelf && setsError !== '' ? [setsError] : []), ...(loaded?.outcomes ?? []).flatMap((o) => (o.ok && inMachines(chosen, o.peer.uuid) && (o.page.setsError ?? '') !== '' ? [o.page.setsError as string] : []))],
+    [setsError, showSelf, loaded, chosen],
+  );
+  // The same problems, each told by the machine it comes from (variant B): one line, the message in Details.
+  const setWarnings = useMemo(
+    () => [
+      ...(showSelf && setsError !== '' && self !== undefined ? [{ machine: self.name, text: setsError }] : []),
+      ...(loaded?.outcomes ?? []).flatMap((o) => (o.ok && inMachines(chosen, o.peer.uuid) && (o.page.setsError ?? '') !== '' ? [{ machine: o.page.machine.name, text: o.page.setsError as string }] : [])),
+    ],
+    [setsError, showSelf, self, loaded, chosen],
+  );
+
+  // The figure next to "Requests" in the side menu: what waits for the admin's answer (held and refused) on EVERY machine this page lists, whatever the machine filter. The shell reads
+  // the local route only, so the pulled lists of the other machines reach the menu through this page. The lists a pull got stay listed when the key locks (the page says when they were
+  // loaded), and the figure keeps matching what is listed. When the page goes away the indicator is cleared and the shell shows the count of the local route again.
+  const allNotices = useMemo(() => (chosen.length === 0 ? noticeRows : mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, machines: [], allowAvailable: allow?.available === true })), [chosen, noticeRows, notices, self?.uuid, loadedMachines, allow?.available]);
+  const waitingCount =
+    held.length +
+    pending.length +
+    sets.length +
+    (loaded?.outcomes ?? []).reduce((n, o) => (o.ok ? n + o.page.waiting.length + o.page.pending.length + (o.page.sets ?? NO_SETS).length : n), 0) +
+    allNotices.held.length +
+    allNotices.refused.reduce((n, s) => n + s.rows.length, 0);
+  // A failed read of this machine's requests sets nothing (never an invented 0): the shell keeps its own count.
+  useEntryIndicator('machine/requests', sourceErrors?.['requests'] !== undefined || self === undefined ? undefined : { count: waitingCount });
+
+  const failures = loaded?.outcomes.filter((o): o is Extract<RemoteOutcome, { ok: false }> => !o.ok) ?? [];
+  const pages = (loaded?.outcomes ?? []).flatMap((o) => (o.ok && inMachines(chosen, o.peer.uuid) ? [o.page] : []));
+  // The state of the direct channel of every other machine, from the Machines source (self has none: its requests carry no badge).
+  const reachability = useMemo(
+    () => Object.fromEntries(machines.filter((m) => m.self !== true && m.reachableState !== undefined && m.reachable !== undefined).map((m) => [m.uuid, { state: m.reachableState as string, text: m.reachable as string }])),
+    [machines],
+  );
+  // Variant B: every machine's refused requests as groups of ONE table (this machine's own, the pulled ones, the reported ones).
+  const refusedGroups: RefusedGroup[] = [
+    ...(showSelf && self !== undefined ? [{ machine: self, allow: allow ?? { available: false, machine: self, note: '' }, rows: pending }] : []),
+    ...pages.map((page) => ({ machine: page.machine, allow: page.allow, rows: page.pending })),
+    ...noticeRows.refused.map((section) => ({ machine: section.machine, allow: { available: allow?.available === true, machine: section.machine, note: '' }, rows: section.rows })),
+  ];
+  return { peers, remoteState, loaded, showSelf, rows, noticeRows, expiredRows, setItems, setErrors, setWarnings, failures, pages, reachability, refusedGroups };
+}
