@@ -330,7 +330,7 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
                 ) : (
                   <>
                     {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
-                    <HiddenUsername />
+                    <HiddenUsername username="machine-admin" name="machine-admin-username" />
                     {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read by take() and cleared at once. */}
                     <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" disabled={busy} />
                   </>

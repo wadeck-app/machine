@@ -141,6 +141,10 @@ import { MachinesTable } from '../components/MachinesTable.js'
 import { NoticeRecipientsPanel } from '../components/NoticeRecipientsPanel.js'
 import { PassphraseSigner } from '../components/PassphraseSigner.js'
 import { RequestsOverview } from '../components/RequestsOverview.js'
+import { FocusRoot } from '../components/forks/FocusRoot.js'
+import { HiddenUsername } from '../components/forks/HiddenUsername.js'
+import { InvisibleIcon } from '../components/forks/InvisibleIcon.js'
+import { ShrinkableTooltip } from '../components/forks/ShrinkableTooltip.js'
 import * as nodeSchemas0 from '@wadeck-app/dsl-ui/dist/schemas/generated-node-schemas.js'
 declare const process: { env: { NODE_ENV?: string } }
 
@@ -2579,6 +2583,55 @@ export const RequestsOverviewEntry: ComponentRegistryEntry = {
 		return <RequestsOverview self={self} machines={machines} held={held} pending={pending} allow={allow} remote={remote} notices={notices} noticesError={noticesError} expired={expired} sets={sets} setsError={setsError} emptyMessage={emptyMessage} history={history} sourceErrors={sourceErrors} onRefresh={onRefresh} />
 	},
 }
+
+export const FocusRootEntry: ComponentRegistryEntry = {
+	name: 'FocusRoot', category: 'disposition', tags: ["focus","region","landmark"],
+	nodeSchema: null as never,
+	render: ({ node, registry, ctx }: RegistryRenderProps) => {
+		const items = node['items'] as unknown[] | undefined
+		const as = coerceProp(resolveExpressionValue(node['as'], ctx), 'FocusRoot.as', 'primitive', false) as import('../components/forks/FocusRoot.js').FocusRootProps['as']
+		const label = coerceProp(resolveExpressionValue(node['label'], ctx), 'FocusRoot.label', 'string', false) as import('../components/forks/FocusRoot.js').FocusRootProps['label']
+		const testId = coerceProp(resolveExpressionValue(node['testId'], ctx), 'FocusRoot.testId', 'string', false) as import('../components/forks/FocusRoot.js').FocusRootProps['testId']
+		return (
+			<FocusRoot as={as} label={label} testId={testId}>
+				{items ? renderChildren(items, registry, ctx) : null}
+			</FocusRoot>
+		)
+	},
+}
+
+export const HiddenUsernameEntry: ComponentRegistryEntry = {
+	name: 'HiddenUsername', category: 'atomic', tags: ["password","manager","username","login"],
+	nodeSchema: null as never,
+	render: ({ node, ctx }: RegistryRenderProps) => {
+		const username = coerceProp(resolveExpressionValue(node['username'], ctx), 'HiddenUsername.username', 'string', true) as import('../components/forks/HiddenUsername.js').HiddenUsernameProps['username']
+		const name = coerceProp(resolveExpressionValue(node['name'], ctx), 'HiddenUsername.name', 'string', false) as import('../components/forks/HiddenUsername.js').HiddenUsernameProps['name']
+		return <HiddenUsername username={username} name={name} />
+	},
+}
+
+export const InvisibleIconEntry: ComponentRegistryEntry = {
+	name: 'InvisibleIcon', category: 'atomic', tags: ["icon","placeholder","spacer","alignment"],
+	nodeSchema: null as never,
+	render: ({ node, ctx }: RegistryRenderProps) => {
+		const name = coerceProp(resolveExpressionValue(node['name'], ctx), 'InvisibleIcon.name', 'string', true) as import('../components/forks/InvisibleIcon.js').InvisibleIconProps['name']
+		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'InvisibleIcon.size', 'primitive', false) as import('../components/forks/InvisibleIcon.js').InvisibleIconProps['size']
+		return <InvisibleIcon name={name} size={size} />
+	},
+}
+
+export const ShrinkableTooltipEntry: ComponentRegistryEntry = {
+	name: 'ShrinkableTooltip', category: 'disposition', tags: ["tooltip","truncate","ellipsis","shrink"],
+	nodeSchema: null as never,
+	render: ({ node, ctx }: RegistryRenderProps) => {
+		const content = coerceProp(resolveExpressionValue(node['content'], ctx), 'ShrinkableTooltip.content', 'string', true) as import('../components/forks/ShrinkableTooltip.js').ShrinkableTooltipProps['content']
+		const maxWidth = coerceProp(resolveExpressionValue(node['maxWidth'], ctx), 'ShrinkableTooltip.maxWidth', 'primitive', false) as import('../components/forks/ShrinkableTooltip.js').ShrinkableTooltipProps['maxWidth']
+		const capped = coerceProp(resolveExpressionValue(node['capped'], ctx), 'ShrinkableTooltip.capped', 'primitive', false) as import('../components/forks/ShrinkableTooltip.js').ShrinkableTooltipProps['capped']
+		const describe = coerceProp(resolveExpressionValue(node['describe'], ctx), 'ShrinkableTooltip.describe', 'primitive', false) as import('../components/forks/ShrinkableTooltip.js').ShrinkableTooltipProps['describe']
+		const children = (resolveExpressionValue(node['children'], ctx)) as import('../components/forks/ShrinkableTooltip.js').ShrinkableTooltipProps['children']
+		return <ShrinkableTooltip content={content} maxWidth={maxWidth} capped={capped} describe={describe} children={children} />
+	},
+}
 // ─── All entries ──────────────────────────────────────────────────────────────
 
 export const allEntries: ComponentRegistryEntry[] = [
@@ -2714,6 +2767,10 @@ export const allEntries: ComponentRegistryEntry[] = [
 	NoticeRecipientsPanelEntry,
 	PassphraseSignerEntry,
 	RequestsOverviewEntry,
+	FocusRootEntry,
+	HiddenUsernameEntry,
+	InvisibleIconEntry,
+	ShrinkableTooltipEntry,
 ]
 
 // ─── Auto-detected metadata (allowedChildren, providesContext, requiresContext) ─
@@ -2902,3 +2959,7 @@ MachinesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["emptyMe
 NoticeRecipientsPanelEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["onRefresh","rows","text"] : [];
 PassphraseSignerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["keyFileUrl","onSigned","onUnlocked","registration","unlockSeconds"] : [];
 RequestsOverviewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","expired","held","history","machines","notices","noticesError","onRefresh","pending","remote","self","sets","setsError","sourceErrors"] : [];
+FocusRootEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["as","items","label","testId"] : [];
+HiddenUsernameEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["name","username"] : [];
+InvisibleIconEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["name","size"] : [];
+ShrinkableTooltipEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["capped","children","content","describe","maxWidth"] : [];

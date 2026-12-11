@@ -152,7 +152,7 @@ export function PassphraseSigner({ keyFileUrl, registration, unlockSeconds, onSi
           }}
         >
           {/* The browser saves a password under site + username: a fixed username makes this a login of its own, apart from the app-core PIN. */}
-          <HiddenUsername />
+          <HiddenUsername username="machine-admin" name="machine-admin-username" />
           {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read at submit and cleared at once. */}
           <PassphraseRow passphrase={passphraseInput} hint={hint} busy={busy} />
           <LabelledStack direction="block">

@@ -1,6 +1,6 @@
 import React from 'react';
 import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ShrinkableTooltip } from './ShrinkableTooltip.js';
 import { TextRun } from './TextRun.js';
 
@@ -38,5 +38,25 @@ describe('ShrinkableTooltip', () => {
       </ShrinkableTooltip>,
     );
     expect(bare.container.querySelector('[aria-describedby]')).toBeNull();
+  });
+});
+
+describe('ShrinkableTooltip with odd input', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('an empty content draws the child alone, without a tooltip, and warns once', () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container } = render(
+      <ShrinkableTooltip content="">
+        <TextRun wrap="truncate" text="cut" />
+      </ShrinkableTooltip>,
+    );
+    expect(container.textContent).toBe('cut');
+    expect(container.querySelector('[aria-describedby]')).toBeNull();
+    expect(container.firstElementChild?.className ?? '').not.toContain('inline-flex');
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(String(log.mock.calls[0]?.[0])).toMatch(/\[ShrinkableTooltip\].*content/);
   });
 });

@@ -1,4 +1,5 @@
 import React from 'react';
+import { devWarn } from './devWarn.js';
 
 /**
  * @fork
@@ -7,20 +8,33 @@ import React from 'react';
  * @considered Card, VerticalStack, HorizontalStack, Section
  */
 
-// The focus goes to the region itself (a page that opens a panel under a table, a page that gets the focus back after a dialog): its name is read, nothing is
+// The focus goes to the region itself (a region that opens a panel, a page that gets the focus back after a dialog): its name is read, nothing is
 // outlined. The element is a plain block: what it holds lays itself out. The classes are fixed, never passed in.
 
 export interface FocusRootProps {
-  /** `section` for a named region of the page (the label is then the name read when it takes the focus). */
+  /** `section` for a named region of the page (the label is then the name read when it takes the focus). Any other value is reported and a `div` is drawn. */
   as?: 'div' | 'section';
   /** The accessible name (aria-label). */
   label?: string;
   testId?: string;
+  /** The element, to call `focus()` on it. */
+  ref?: React.Ref<HTMLElement>;
   children?: React.ReactNode;
 }
 
-export const FocusRoot = React.forwardRef<HTMLElement, FocusRootProps>(function FocusRoot({ as = 'div', label, testId, children }, ref) {
-  const Tag = as;
+/**
+ * A block that is not in the tab order but can be given the focus by a script, with no focus ring. Not interactive: it is a landing point, never a control.
+ *
+ * @dsl-view-candidate status: incubating (used by one project only; no story or docs page yet; not proposed)
+ * @registryCategory disposition
+ * @registryTags focus region landmark
+ */
+export function FocusRoot({ as = 'div', label, testId, ref, children }: FocusRootProps) {
+  let Tag: 'div' | 'section' = as;
+  if (as !== 'div' && as !== 'section') {
+    devWarn(`[FocusRoot] as expects "div" or "section" but received ${JSON.stringify(as)}: a "div" is drawn.`);
+    Tag = 'div';
+  }
   return (
     <Tag
       ref={ref as React.Ref<never>}
@@ -32,4 +46,4 @@ export const FocusRoot = React.forwardRef<HTMLElement, FocusRootProps>(function 
       {children}
     </Tag>
   );
-});
+}

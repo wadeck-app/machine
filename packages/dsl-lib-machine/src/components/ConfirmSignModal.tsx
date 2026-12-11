@@ -256,7 +256,7 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
               {needsPassphrase && !unlocked && !viaSetting && (
                 <>
                   {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
-                  <HiddenUsername />
+                  <HiddenUsername username="machine-admin" name="machine-admin-username" />
                   <PassphraseRow passphrase={passphrase} hint={hint} busy={busy} showKeep={!askEveryTime && !compact} />
                 </>
               )}

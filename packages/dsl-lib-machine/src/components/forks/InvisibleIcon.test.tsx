@@ -16,4 +16,15 @@ describe('InvisibleIcon', () => {
     expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(container.querySelector('[tabindex]')).toBeNull();
   });
+
+  it('the size defaults to the one of Icon (sm)', () => {
+    const { container } = render(<InvisibleIcon name="check" />);
+    expect(container.querySelector('svg')?.getAttribute('class')).toContain('h-3.5 w-3.5');
+  });
+
+  it('an unknown name does not crash: it draws no icon, the wrapper stays hidden', () => {
+    const { container } = render(<InvisibleIcon name="no-such-icon" size="sm" />);
+    expect(container.querySelector('svg')).toBeNull();
+    expect(container.querySelector('.invisible')).not.toBeNull();
+  });
 });

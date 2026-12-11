@@ -131,7 +131,7 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
       {!viaExtension && !unlocked && (
         <>
           {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
-          <HiddenUsername />
+          <HiddenUsername username="machine-admin" name="machine-admin-username" />
           {/* With the lifetime select on screen, the unlock time is a setting, not a question: it sits in Details. */}
           <PassphraseRow passphrase={passphrase} hint={hint} busy={busy} showKeep={fixedChoice !== undefined} />
           {fixedChoice === undefined && (
