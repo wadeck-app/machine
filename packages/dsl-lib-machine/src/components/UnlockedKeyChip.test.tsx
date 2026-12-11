@@ -119,19 +119,18 @@ const item = (name: string) => screen.getByRole('menuitem', { name });
 const live = () => screen.getAllByRole('status').map((s) => s.textContent);
 
 describe('the menu', () => {
-  it('lists "Unlocked until", Extend, "Keep unlocked for" and its durations with a check on the current one, then Lock now in danger tone (no Ask every time)', () => {
+  it('lists "Keep unlocked for" and its durations with a check on the current one, then Lock now in danger tone (no Ask every time)', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     openMenu();
     const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual([`Unlocked until ${clockIn(5 * MIN)}`, 'Extend by 5 min', 'Keep unlocked for', '1 min', '5 min', '15 min', '30 min', '1 h', 'Lock now']);
+    expect(items.map((i) => i.textContent)).toEqual(['Keep unlocked for', '1 min', '5 min', '15 min', '30 min', '1 h', 'Lock now']);
     expect(items.some((i) => /ask every time/i.test(i.textContent ?? ''))).toBe(false);
-    // The two information rows are not actions.
+    // The header row is not an action.
     expect(items[0]).toBeDisabled();
-    expect(items[2]).toBeDisabled();
-    expect(items[8]).toHaveAttribute('data-danger', 'true');
-    expect(items[4]!.querySelector('.invisible')).toBeNull();
-    expect(items[5]!.querySelector('.invisible svg')).not.toBeNull();
+    expect(items[6]).toHaveAttribute('data-danger', 'true');
+    expect(items[2]!.querySelector('.invisible')).toBeNull();
+    expect(items[3]!.querySelector('.invisible svg')).not.toBeNull();
     // No label promises an immediate lock but Lock now.
     expect(items.filter((i) => /\bnow\b/i.test(i.textContent ?? '')).map((i) => i.textContent)).toEqual(['Lock now']);
   });
@@ -155,20 +154,10 @@ describe('the menu', () => {
     adminKeyHolder.setKeep('ask');
     openMenu();
     const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual([`Unlocked until ${clockIn(5 * MIN)}`, 'Extend by 5 min', 'Keep unlocked for', '1 min', '5 min', '15 min', '30 min', '1 h', 'Lock now']);
+    expect(items.map((i) => i.textContent)).toEqual(['Keep unlocked for', '1 min', '5 min', '15 min', '30 min', '1 h', 'Lock now']);
     for (const d of ['1 min', '5 min', '15 min', '30 min', '1 h']) expect(item(d).querySelector('.invisible svg')).not.toBeNull();
   });
 
-  it('Extend by 5 min pushes the lock time once, closes the menu and says so', () => {
-    render(<Shell><AdminKeyChip /></Shell>);
-    unlock();
-    openMenu();
-    fireEvent.click(item('Extend by 5 min'));
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(adminKeyHolder.snapshot().expiresAt).toBe(Date.now() + 10 * MIN);
-    expect(adminKeyHolder.keepChoice()).toBe('5');
-    expect(live().join('|')).toContain(`Extended by 5 min: locks at ${clockIn(10 * MIN)} unless you sign.`);
-  });
 
   it('Lock now is the only immediate lock, one click', () => {
     render(<Shell><AdminKeyChip /></Shell>);
@@ -427,7 +416,7 @@ describe('the menu items give feedback on hover and keyboard focus', () => {
     unlock();
     openMenu();
     const items = within(screen.getByRole('menu')).getAllByRole('menuitem').filter((i) => !(i as HTMLButtonElement).disabled);
-    expect(items).toHaveLength(7);
+    expect(items).toHaveLength(6);
     for (const i of items.slice(0, -1)) {
       expect(i.className).toContain('hover:bg-muted-bg');
       expect(i.className).toContain('focus:bg-muted-bg');
@@ -440,9 +429,9 @@ describe('the menu items give feedback on hover and keyboard focus', () => {
     render(<Shell><AdminKeyChip /></Shell>);
     unlock();
     openMenu();
-    expect(document.activeElement).toBe(item('Extend by 5 min'));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(item('1 min'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item('5 min'));
   });
 });
 

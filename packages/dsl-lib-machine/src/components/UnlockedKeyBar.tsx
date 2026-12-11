@@ -135,7 +135,6 @@ function KeyChip({ expiresAt, keep, drawn }: { expiresAt: number; keep: KeepChoi
             The exact time left is read at each draw, and `read` draws again when the pointer or the focus enters the trigger, before the card opens. */}
         <KeyChipMenu
           keep={keep}
-          expiresAt={expiresAt}
           trigger={
             <Tooltip content={chipTip(expiresAt, now)} maxWidth="md" side="bottom" align="end">
               <KeyChipTrigger expiresAt={expiresAt} now={now} onRead={read} />
