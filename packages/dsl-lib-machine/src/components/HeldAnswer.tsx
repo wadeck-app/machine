@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { ButtonAction, HorizontalStack, Notice, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { TextRun } from './forks/TextRun.js';
 import type { WaitingRenewal } from '@wadeck-app/machine-core';
 import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import type { CallerAsk } from '../lib/callerAsk.js';
@@ -95,10 +94,7 @@ export function HeldAnswer({ row, machine, canAllow, inline, saferMode = false, 
             </>
           ) : (
             <Tooltip content={saferMode && flags.length > 0 ? `Flagged: ${flags.join('; ')}. With the admin key unlocked, Allow asks for a second click before it signs.` : undefined}>
-              {/* A span: the button does not take the aria-describedby of the tooltip. */}
-              <TextRun>
-                <ButtonAction label="Allow" variant="primary" size="sm" onClick={go} />
-              </TextRun>
+              <ButtonAction label="Allow" variant="primary" size="sm" onClick={go} />
             </Tooltip>
           )
         ) : (

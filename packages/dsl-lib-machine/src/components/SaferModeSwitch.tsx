@@ -1,6 +1,5 @@
 import React from 'react';
 import { Switch, Notice, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
-import { TextRun } from './forks/TextRun.js';
 
 export interface SaferModeSwitchProps {
   value: boolean;
@@ -17,10 +16,7 @@ export function SaferModeSwitch({ value, onChange, problem }: SaferModeSwitchPro
   return (
     <VerticalStack gap="gap-1">
       <Tooltip content={TITLE} maxWidth="md">
-        {/* A span: the Switch does not take the aria-describedby of the tooltip. */}
-        <TextRun>
-          <Switch label="Safer mode: confirm risky lifetimes" checked={value} onChange={onChange} size="sm" />
-        </TextRun>
+        <Switch label="Safer mode: confirm risky lifetimes" checked={value} onChange={onChange} size="sm" />
       </Tooltip>
       {problem !== undefined && problem !== '' && <Notice variant="danger" label={problem} />}
     </VerticalStack>

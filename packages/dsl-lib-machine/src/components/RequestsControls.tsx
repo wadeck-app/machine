@@ -2,7 +2,6 @@ import React from 'react';
 import { ButtonAction, HorizontalStack, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { AllowStyleSwitch } from './AllowStyleSwitch.js';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { TextRun } from './forks/TextRun.js';
 import { SaferModeSwitch } from './SaferModeSwitch.js';
 import type { RequestsLayout } from './useRequestsLayout.js';
 import type { RemoteLoaded, RemoteRequests } from './useRemoteRequests.js';
@@ -38,12 +37,10 @@ export function RequestsControls({ layout, machineFilter, remoteAvailable, peerC
       <HorizontalStack wrap align="items-end" gap="gap-3">
         {/* Variant B draws the machine filter in the row of the filters of its table. */}
         {layout === 'A' && machineFilter}
-        {/* The time of the last read is here, not in a line of its own. A span: the button does not take the aria-describedby of the tooltip. */}
+        {/* The time of the last read is here, not in a line of its own. */}
         {reads && (
           <Tooltip content={loaded === null ? 'Not read yet' : `Updated ${clock(loaded.at)}`}>
-            <TextRun>
-              <ButtonAction label="Refresh" variant="secondary" disabled={remoteState.pulling} onClick={remoteState.refresh} />
-            </TextRun>
+            <ButtonAction label="Refresh" variant="secondary" disabled={remoteState.pulling} onClick={remoteState.refresh} />
           </Tooltip>
         )}
         {/* Locked and a machine refused the peek (not a recipient, too old): signing the list with the admin key is the way to read it. */}
