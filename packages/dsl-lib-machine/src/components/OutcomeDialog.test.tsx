@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { variantOf } from '../lib/variants.testUtil.js';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { DeliveryMachine } from '../lib/approvalResult.js';
@@ -69,6 +70,7 @@ describe('a machine that needs attention', () => {
   it('a refusal: ONE warning Notice, one plain line "<machine> refused the documents (<cause>)", never "waiting"', () => {
     show({ machines: [m({}), refused({ cause: 'the registration expired' })] }, { onRetry: vi.fn(async () => undefined) });
     expect(coloured()).toHaveLength(1);
+    expect(variantOf(coloured()[0] as HTMLElement)).toBe('warning');
     const item = within(screen.getByRole('list', { name: 'Machines that need attention' })).getByRole('listitem');
     expect(item).toHaveTextContent('desktop refused the documents (the registration expired).');
     expect(item).toHaveTextContent('Retry delivery');
@@ -87,7 +89,7 @@ describe('a machine that needs attention', () => {
   it('nothing delivered: ONE danger Notice, still one coloured element', () => {
     show({ status: 'partial', machines: [failedMachine, { ...failedMachine, uuid: 'g', name: 'pi' }] });
     expect(coloured()).toHaveLength(1);
-    expect(within(screen.getByRole('dialog')).getByRole('alert')).toBeInTheDocument();
+    expect(variantOf(within(screen.getByRole('dialog')).getByRole('alert'))).toBe('danger');
   });
 
   it('without a page retry the fix is the terminal command in monospace, with no backticks, once, and Copy command in the footer', async () => {
@@ -114,6 +116,7 @@ describe('a machine that needs attention', () => {
   it('the daemon could not be asked: one danger Notice and ONE line', () => {
     show({ status: 'failed', machines: [] }, { onRetry: vi.fn(async () => undefined) });
     expect(coloured()).toHaveLength(1);
+    expect(variantOf(coloured()[0] as HTMLElement)).toBe('danger');
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
   });
 });

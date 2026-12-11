@@ -1,6 +1,7 @@
 import React from 'react';
 import { generateSigningKeyPair, encryptAdminKey, keyId, type SignedPolicy } from '@wadeck-app/machine-core';
 import { render, screen, within } from '@testing-library/react';
+import { variantOf } from '../lib/variants.testUtil.js';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signingsSettled } from '../lib/allowFlow.js';
@@ -59,6 +60,8 @@ describe('a recognised read-only request starts from Permanent (inline style, th
     const chip = chipOf('hostname');
     expect(chip).not.toBeNull();
     expect(chip).toHaveTextContent('read-only (recognised): permanent by default');
+    // Neutral, not a warning.
+    expect(variantOf(chip?.firstElementChild as Element)).toBe('default');
     expect(within(itemOf('hostname')).getByRole('button', { name: /About: read-only/ })).toHaveAccessibleDescription(/hostname: prints the host name/);
     expect(posts).toEqual([]);
   });

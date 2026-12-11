@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { variantOf } from '../lib/variants.testUtil.js';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hiddenRequestsKey } from '../lib/hiddenRequests.js';
@@ -176,6 +177,7 @@ describe('one table for the whole page', () => {
     const cell = cellsOf('uname -a')[CELL.type] as HTMLElement;
     const badge = within(cell).getByText('Single');
     expect(await hoverTip(badge)).toBe('One command');
+    expect(variantOf(badge)).toBe('default');
     expect(cell.querySelector('svg')).toBeNull();
   });
 
@@ -485,6 +487,7 @@ describe('a set of commands is a row of the same table', () => {
     render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
     const cells = cellsOf('task remote');
     expect(await hoverTip(within(cells[CELL.type] as HTMLElement).getByText('Batch'))).toBe('A set of commands sent with machine batch-allow');
+    expect(variantOf(within(cells[CELL.type] as HTMLElement).getByText('Batch'))).toBe('primary');
     expect(cells[CELL.state]).toHaveTextContent('Waiting now');
     expect(cells[CELL.who]).toHaveTextContent('laptop -> midgard2');
     expect(cells[CELL.command]).toHaveTextContent('2 commands, task 2026.12.1');

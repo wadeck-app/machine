@@ -1,6 +1,7 @@
 import React from 'react';
 import { generateSigningKeyPair, encryptAdminKey, keyId, type SignedPolicy } from '@wadeck-app/machine-core';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { variantOf } from '../lib/variants.testUtil.js';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signingsSettled } from '../lib/allowFlow.js';
@@ -594,6 +595,8 @@ describe('the progress after Allow (decision 86)', () => {
     await allowLs();
     await closeDone();
     const line = await within(itemOf('ls')).findByText('Also removed 2 expired entries from the policy.', undefined, { timeout: 20_000 });
+    expect(variantOf(line)).not.toBe('warning');
+    expect(variantOf(line)).not.toBe('danger');
     expect(itemOf('ls')).not.toHaveTextContent('Nothing to do');
     const toggle = within(itemOf('ls')).getByRole('button', { name: /Show the 2 removed entries/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -611,6 +614,8 @@ describe('the progress after Allow (decision 86)', () => {
     const info = within(itemOf('ls')).getByText(/Also removed 1 expired entry/);
     expect(warn.closest('[role="status"]')).not.toBe(info.closest('[role="status"]'));
     expect(warn).not.toHaveTextContent(/Also removed/);
+    expect(variantOf(warn)).toBe('warning');
+    expect(variantOf(info)).not.toBe('warning');
   }, 120_000);
 
   it('the card keeps the progress when the dialog is closed, polls the daemon, and shows the release only when the end is reported', async () => {
@@ -718,6 +723,7 @@ describe('a held request that waits for the RENEWAL of an exhausted or expired e
     render(<HeldRequests rows={[RENEW_ROW]} allow={ALLOW} />);
     const item = itemOf('orch stop');
     expect(within(item).getByTestId('renewal-badge')).toHaveTextContent('Renewal');
+    expect(variantOf(within(item).getByTestId('renewal-badge').firstElementChild as Element)).toBe('warning');
     expect(within(item).getByTestId('held-status')).toHaveTextContent('Renewal: entry used 3 of 3 call(s)');
     expect(within(item).queryByTestId('renewal-note')).toBeNull();
     await userEvent.click(within(item).getByRole('button', { name: 'Details' }));
@@ -784,6 +790,7 @@ describe('what the caller asked for (decision 96)', () => {
     const warning = within(itemOf('orch deploy')).getByTestId('caller-ask-warning');
     expect(warning).toHaveTextContent(text);
     expect(warning).toHaveTextContent('Caller asks');
+    expect(variantOf(warning.firstElementChild as Element)).toBe('warning');
     expect((warning.textContent ?? '').length).toBeLessThan(60);
   });
 

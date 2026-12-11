@@ -1,6 +1,7 @@
 import React from 'react';
 import { generateSigningKeyPair, encryptAdminKey, keyId, type SignedPolicy } from '@wadeck-app/machine-core';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { variantOf } from '../lib/variants.testUtil.js';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
@@ -484,6 +485,7 @@ describe('ONE-CLICK Allow, admin key unlocked (inline style)', () => {
     render_([asked({ id: 'rn000001', command: 'orch stop', renewal })]);
     const item = itemOf('orch stop');
     expect(within(item).getByTestId('renewal-badge')).toHaveTextContent('Renewal');
+    expect(variantOf(within(item).getByTestId('renewal-badge').firstElementChild as Element)).toBe('warning');
     expect(within(item).getByLabelText('Lifetime')).toHaveValue('custom');
     await userEvent.click(allowBtn('orch stop'));
     await posted(1);

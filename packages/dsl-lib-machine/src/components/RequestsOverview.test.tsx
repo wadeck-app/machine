@@ -1,5 +1,6 @@
 import { encryptAdminKey, generateSigningKeyPair, verifyRequestsList } from '@wadeck-app/machine-core';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { variantOf } from '../lib/variants.testUtil.js';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoticeData } from '../lib/noticeRows.js';
@@ -614,7 +615,10 @@ describe('history of this machine (#98)', () => {
     const session = within(table).getByText('session');
     const refused = within(table).getByText('refused');
     const run = within(table).getByText('run');
-    for (const badge of [session, refused]) expect(badge).toBeInTheDocument();
+    expect(variantOf(session)).toBe('default');
+    expect(variantOf(refused)).toBe('warning');
+    expect(variantOf(run)).toBe('success');
+    expect(variantOf(run)).not.toBe(variantOf(refused));
     expect(await hoverTip(run)).toBe('A command that ran here');
   });
 

@@ -8,6 +8,7 @@ import {
   type RegistrationBody,
 } from '@wadeck-app/machine-core';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { variantOf } from '../lib/variants.testUtil.js';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { TimelineStep } from '@wadeck-app/dsl-ui';
@@ -102,8 +103,9 @@ describe('the table', () => {
   it('the Status is a Badge (warning while pending, danger when it cannot be approved, success once approved), the whole status text is its tooltip (#258)', async () => {
     render(<CandidaciesTable rows={[rowOf('c1', A), rowOf('c2', B, { canApprove: false, problems: ['the candidacy is expired'], statusText: 'Cannot be approved: the candidacy is expired' })]} />);
     const pending = screen.getByText('Pending');
-    expect(pending).toBeInTheDocument();
+    expect(variantOf(pending)).toBe('warning');
     const refused = screen.getByText('Cannot be approved: expired');
+    expect(variantOf(refused)).toBe('danger');
     expect(await hoverTip(refused)).toBe('Cannot be approved: the candidacy is expired');
   });
 

@@ -1027,7 +1027,8 @@ export const BadgeEntry: ComponentRegistryEntry = {
 		const onRemove = coerceProp(resolveExpressionValue(node['onRemove'], ctx), 'Badge.onRemove', 'function', false) as import('@wadeck-app/dsl-ui/dist/components/display/Badge.js').BadgeProps['onRemove']
 		const removeLabel = coerceProp(resolveExpressionValue(node['removeLabel'], ctx), 'Badge.removeLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Badge.js').BadgeProps['removeLabel']
 		const title = coerceProp(resolveExpressionValue(node['title'], ctx), 'Badge.title', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Badge.js').BadgeProps['title']
-		return <Badge label={label} variant={variant} hue={hue} icon={icon} ariaLabel={ariaLabel} data={data} tone={tone} size={size} href={href} external={external} onRemove={onRemove} removeLabel={removeLabel} title={title} />
+		const focusable = coerceProp(resolveExpressionValue(node['focusable'], ctx), 'Badge.focusable', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Badge.js').BadgeProps['focusable']
+		return <Badge label={label} variant={variant} hue={hue} icon={icon} ariaLabel={ariaLabel} data={data} tone={tone} size={size} href={href} external={external} onRemove={onRemove} removeLabel={removeLabel} title={title} focusable={focusable} />
 	},
 }
 
@@ -1077,8 +1078,9 @@ export const CodeBlockEntry: ComponentRegistryEntry = {
 		const copyable = coerceProp(resolveExpressionValue(node['copyable'], ctx), 'CodeBlock.copyable', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/CodeBlock.js').CodeBlockProps['copyable']
 		const maxHeight = coerceProp(resolveExpressionValue(node['maxHeight'], ctx), 'CodeBlock.maxHeight', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/CodeBlock.js').CodeBlockProps['maxHeight']
 		const maxChars = coerceProp(resolveExpressionValue(node['maxChars'], ctx), 'CodeBlock.maxChars', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/CodeBlock.js').CodeBlockProps['maxChars']
+		const maxLines = coerceProp(resolveExpressionValue(node['maxLines'], ctx), 'CodeBlock.maxLines', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/CodeBlock.js').CodeBlockProps['maxLines']
 		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'CodeBlock.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/CodeBlock.js').CodeBlockProps['ariaLabel']
-		return <CodeBlock text={text} wrap={wrap} copyable={copyable} maxHeight={maxHeight} maxChars={maxChars} ariaLabel={ariaLabel} />
+		return <CodeBlock text={text} wrap={wrap} copyable={copyable} maxHeight={maxHeight} maxChars={maxChars} maxLines={maxLines} ariaLabel={ariaLabel} />
 	},
 }
 
@@ -1284,15 +1286,16 @@ export const ProgressEntry: ComponentRegistryEntry = {
 	nodeSchema: null as never,
 	propSchema: process.env.NODE_ENV !== 'production' ? (nodeSchemas0 as Record<string, unknown>)['ProgressNodeSchema'] as ComponentRegistryEntry['propSchema'] : undefined,
 	render: ({ node, ctx }: RegistryRenderProps) => {
-		const value = coerceProp(resolveExpressionValue(node['value'], ctx), 'Progress.value', 'primitive', true) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['value']
+		const value = coerceProp(resolveExpressionValue(node['value'], ctx), 'Progress.value', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['value']
 		const max = coerceProp(resolveExpressionValue(node['max'], ctx), 'Progress.max', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['max']
 		const variant = coerceProp(resolveExpressionValue(node['variant'], ctx), 'Progress.variant', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['variant']
+		const segments = coerceProp(resolveExpressionValue(node['segments'], ctx), 'Progress.segments', 'array', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['segments']
 		const label = coerceProp(resolveExpressionValue(node['label'], ctx), 'Progress.label', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['label']
 		const showValue = coerceProp(resolveExpressionValue(node['showValue'], ctx), 'Progress.showValue', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['showValue']
 		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'Progress.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['size']
 		const layout = coerceProp(resolveExpressionValue(node['layout'], ctx), 'Progress.layout', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['layout']
 		const valueLabel = coerceProp(resolveExpressionValue(node['valueLabel'], ctx), 'Progress.valueLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Progress.js').ProgressProps['valueLabel']
-		return <Progress value={value} max={max} variant={variant} label={label} showValue={showValue} size={size} layout={layout} valueLabel={valueLabel} />
+		return <Progress value={value} max={max} variant={variant} segments={segments} label={label} showValue={showValue} size={size} layout={layout} valueLabel={valueLabel} />
 	},
 }
 
@@ -1763,8 +1766,9 @@ export const CollapsibleEntry: ComponentRegistryEntry = {
 		const defaultOpen = coerceProp(resolveExpressionValue(node['defaultOpen'], ctx), 'Collapsible.defaultOpen', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Collapsible.js').CollapsibleProps['defaultOpen']
 		const open = coerceProp(resolveExpressionValue(node['open'], ctx), 'Collapsible.open', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Collapsible.js').CollapsibleProps['open']
 		const onOpenChange = coerceProp(resolveExpressionValue(node['onOpenChange'], ctx), 'Collapsible.onOpenChange', 'function', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Collapsible.js').CollapsibleProps['onOpenChange']
+		const expandable = coerceProp(resolveExpressionValue(node['expandable'], ctx), 'Collapsible.expandable', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Collapsible.js').CollapsibleProps['expandable']
 		return (
-			<Collapsible title={title} header={header ? renderChildren(header, registry, ctx) : null} defaultOpen={defaultOpen} open={open} onOpenChange={onOpenChange}>
+			<Collapsible title={title} header={header ? renderChildren(header, registry, ctx) : null} defaultOpen={defaultOpen} open={open} onOpenChange={onOpenChange} expandable={expandable}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Collapsible>
 		)
@@ -2798,11 +2802,11 @@ AbTestEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["id","initial",
 AbTestEntry.providesContext = ["AbParentContext"];
 AbTestEntry.requiresContext = ["AbParentContext","AbExperimentsContext"];
 AvatarEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["alt","fallback","size","src"] : [];
-BadgeEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","data","external","href","hue","icon","label","onRemove","removeLabel","size","title","tone","variant"] : [];
+BadgeEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","data","external","focusable","href","hue","icon","label","onRemove","removeLabel","size","title","tone","variant"] : [];
 BannerEntry.allowedChildren = {"items":["atomic","composite"],"action":["button"]};
 BannerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["action","items","variant"] : [];
 ChartEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","fill","height","series","showLegend","variant","xAxisKey","xAxisType","xFormat","yFormat","yUnit"] : [];
-CodeBlockEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","copyable","maxChars","maxHeight","text","wrap"] : [];
+CodeBlockEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","copyable","maxChars","maxHeight","maxLines","text","wrap"] : [];
 DateTextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["dateStyle","part","relative","value"] : [];
 FetchSpinnerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["loading"] : [];
 FigureRowEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
@@ -2819,7 +2823,7 @@ NoticeListEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel"
 PageHeaderEntry.allowedChildren = {"headerActions":["button","action"]};
 PageHeaderEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["headerActions","icon","placement","size","subtitle","title"] : [];
 PageHeaderEntry.requiresContextWhen = [{"context":"HeaderActionsContext","prop":"placement","value":"trail"}];
-ProgressEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","layout","max","showValue","size","value","valueLabel","variant"] : [];
+ProgressEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","layout","max","segments","showValue","size","value","valueLabel","variant"] : [];
 RelativeDateEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["date","format","live","tooltip"] : [];
 SkeletonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["count","decorative","height","variant","width"] : [];
 SparklineViewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","points"] : [];
@@ -2873,7 +2877,7 @@ CardEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","bord
 CardActionsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
 CardActionsEntry.providesContext = ["ButtonContext"];
 CollapsibleEntry.allowedChildren = {"header":["atomic","composite"],"items":["atomic","composite","disposition"]};
-CollapsibleEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["defaultOpen","header","items","onOpenChange","open","title"] : [];
+CollapsibleEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["defaultOpen","expandable","header","items","onOpenChange","open","title"] : [];
 DialogFooterEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
 DialogFooterEntry.providesContext = ["ButtonContext"];
 DividerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","orientation"] : [];

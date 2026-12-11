@@ -7,7 +7,6 @@ import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 import { useAdminKey } from './useAdminKey.js';
 import { useSignerRoute } from './useSignerRoute.js';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { HiddenUsername } from './forks/HiddenUsername.js';
 
 // Where the secrets live (decision D25): the passphrase only in the input element, read at submit and cleared at once; the
 // unlocked key only in the module-level holder (adminKeyHolder, decision 92), as a NON-EXTRACTABLE CryptoKey, shared with the Allow flows. Neither goes
@@ -151,8 +150,6 @@ export function PassphraseSigner({ keyFileUrl, registration, unlockSeconds, onSi
             void unlock();
           }}
         >
-          {/* The browser saves a password under site + username: a fixed username makes this a login of its own, apart from the app-core PIN. */}
-          <HiddenUsername username="machine-admin" name="machine-admin-username" />
           {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read at submit and cleared at once. */}
           <PassphraseRow passphrase={passphraseInput} hint={hint} busy={busy} />
           <LabelledStack direction="block">

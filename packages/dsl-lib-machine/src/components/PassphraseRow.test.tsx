@@ -12,6 +12,14 @@ const modalProps = { title: 'Allow?', details: [{ label: 'Machine', value: 'desk
 /** The grid row, and what is shared by every surface. */
 function expectAlignedRow(row: HTMLElement) {
   const field = screen.getByLabelText('Admin passphrase');
+  // dsl-ui FieldSecret draws the hidden read-only username twin the password manager pairs with the passphrase: one fixed login for the admin passphrase.
+  const twin = document.querySelector('input[autocomplete="username"]');
+  expect(twin).not.toBeNull();
+  expect((twin as HTMLInputElement).value).toBe('machine-admin');
+  expect((twin as HTMLInputElement).readOnly).toBe(true);
+  expect(twin?.getAttribute('aria-hidden')).toBe('true');
+  expect(twin?.getAttribute('tabindex')).toBe('-1');
+  expect((twin as HTMLInputElement).compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const select = screen.getByLabelText('Keep unlocked for') as HTMLSelectElement;
   // Two direct cells of the row: the field block and the select block.
   expect(row.children).toHaveLength(2);

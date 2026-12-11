@@ -313,7 +313,6 @@
     ],
     "uses": [
       "ButtonAction",
-      "HiddenUsername",
       "LabelledStack",
       "Notice",
       "PassphraseRow",

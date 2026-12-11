@@ -1,5 +1,6 @@
 import { applyPolicy, encryptAdminKey, generateSigningKeyPair, keyId, signPolicy as coreSignPolicy, type SignedPolicy } from '@wadeck-app/machine-core';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { variantOf } from '../lib/variants.testUtil.js';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
@@ -277,6 +278,8 @@ describe('signing in the page', () => {
     expect(Object.keys(body).sort()).toEqual(['document', 'policy']);
     const status = await screen.findByRole('status');
     expect(status).toHaveTextContent(/desktop is not reachable directly: stored in the relay inbox.*Cause: connect timed out/);
+    // The relay inbox is a warning.
+    expect(variantOf(status)).toBe('warning');
     // Nothing promises "within about a minute" any more.
     expect(status).not.toHaveTextContent(/within about a minute/);
   }, 120_000);
@@ -291,6 +294,7 @@ describe('signing in the page', () => {
     await signed();
     const status = await screen.findByRole('status');
     expect(status).toHaveTextContent('Delivered directly to desktop (installed, 0.4 s)');
+    expect(variantOf(status)).toBe('success');
   }, 120_000);
 });
 

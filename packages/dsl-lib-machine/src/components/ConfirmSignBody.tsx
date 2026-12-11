@@ -5,7 +5,6 @@ import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 import { ExtensionSignRow } from './ExtensionSignRow.js';
 import type { IdentitySource } from './ExtensionPairPanel.js';
-import { HiddenUsername } from './forks/HiddenUsername.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
 // The body of the signing dialog (ConfirmSignModal): what is about to happen, then the form that signs (passphrase, extension row or unlocked bar) and the alert of the last failure.
@@ -112,8 +111,6 @@ export function ConfirmSignBody(p: ConfirmSignBodyProps) {
               {viaSetting && <ExtensionSignRow supported={p.extensionSigning} extensionFolder={p.extensionFolder} identity={p.extensionIdentity} />}
               {needsPassphrase && !unlocked && !viaSetting && (
                 <>
-                  {/* Same fixed username as the unlock form: the browser offers ONE saved login for the admin passphrase, never the app-core PIN. */}
-                  <HiddenUsername username="machine-admin" name="machine-admin-username" />
                   <PassphraseRow passphrase={p.passphrase} hint={p.hint} busy={busy} showKeep={!askEveryTime && !compact} />
                 </>
               )}

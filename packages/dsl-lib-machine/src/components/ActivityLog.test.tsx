@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityLog, type ActivityPageData } from './ActivityLog.js';
 import { MONO_STYLE } from '../lib/styleTokens.js';
 import { describedTip, hoverTip } from '../testTooltip.js';
+import { variantOf } from '../lib/variants.testUtil.js';
 
 // The Activity page: the commands this machine sent and received, with filters, a period and server-side pages. The app-core shell is a stub on
 // globalThis; the module backend is a fake that records the URL of every request (the filters and the page are its query string).
@@ -89,9 +90,9 @@ describe('the timeline', () => {
     expect(within(rows[2] as HTMLElement).getByText('received')).toBeInTheDocument();
     expect(sent.getByText('desktop')).toBeInTheDocument();
     expect(sent.getByText('laptop')).toBeInTheDocument();
-    expect(sent.getByText('ran')).toBeInTheDocument();
+    expect(variantOf(sent.getByText('ran'))).toBe('success');
     // A result longer than the badge allows (the reason of a refusal) shows its outcome; the reason is the text of the info tip.
-    expect(within(rows[2] as HTMLElement).getByText('refused')).toBeInTheDocument();
+    expect(variantOf(within(rows[2] as HTMLElement).getByText('refused'))).toBe('warning');
     expect(describedTip(sent.getByText('1 min ago'))).toBe('2026-11-21T10:01:00.000Z');
   });
 
@@ -114,10 +115,11 @@ describe('the timeline', () => {
     render(<ActivityLog />);
     await screen.findByText('echo 1');
     const cell = (n: number, text: string): HTMLElement => within(screen.getAllByRole('row')[n] as HTMLElement).getByText(text, { selector: '[data-exit] span' });
-    expect(cell(1, '0')).toBeInTheDocument();
-    expect(cell(3, 'timed out')).toBeInTheDocument();
-    expect(cell(4, 'killed')).toBeInTheDocument();
-    expect(cell(5, '-')).toBeInTheDocument();
+    expect(variantOf(cell(1, '0'))).toBe('success');
+    expect(variantOf(cell(2, '127'))).toBe('danger');
+    expect(variantOf(cell(3, 'timed out'))).toBe('danger');
+    expect(variantOf(cell(4, 'killed'))).toBe('danger');
+    expect(variantOf(cell(5, '-'))).toBe('default');
     expect(await hoverTip(cell(2, '127'))).toBe('Exit code 127: the command failed');
     // The code is a Badge of the design system inside the cell of its column.
     expect(cell(1, '0').closest('[data-exit]')?.closest('td')).not.toBeNull();

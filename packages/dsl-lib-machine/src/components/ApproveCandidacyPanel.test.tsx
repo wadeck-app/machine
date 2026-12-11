@@ -187,6 +187,17 @@ describe('ApproveCandidacyPanel: before the passphrase', () => {
     expect(colouredBoxes()).toHaveLength(2);
   });
 
+  it('the passphrase has its fixed hidden username twin for the password manager', async () => {
+    setup(stubApi());
+    const field = await screen.findByLabelText('Admin passphrase');
+    const twin = document.querySelector('input[autocomplete="username"]') as HTMLInputElement;
+    expect(twin).not.toBeNull();
+    expect(twin.value).toBe('machine-admin');
+    expect(twin.readOnly).toBe(true);
+    expect(twin.getAttribute('aria-hidden')).toBe('true');
+    expect(twin.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('a candidate that chose its own allow list: the notice is above the passphrase field, and Sign and approve stays available', async () => {
     setup(stubApi(), { row: row({ policyMode: 'local' }) });
     const field = await screen.findByLabelText('Admin passphrase');

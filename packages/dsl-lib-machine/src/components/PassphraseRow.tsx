@@ -25,7 +25,7 @@ export function PassphraseRow({ passphrase, hint, busy = false, showKeep = true 
   return (
     <HorizontalStack data-testid="passphrase-row" align="items-start" gap="gap-3" columns={showKeep ? KEEP_COLUMNS : FIELD_ONLY_COLUMNS}>
       {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read by the owner and cleared at once. */}
-      <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" disabled={busy} />
+      <FieldSecret ref={passphrase} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" username="machine-admin" disabled={busy} />
       {showKeep && <KeepUnlockedSelect busy={busy} />}
     </HorizontalStack>
   );

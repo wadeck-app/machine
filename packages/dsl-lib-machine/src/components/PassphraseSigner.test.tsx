@@ -63,7 +63,8 @@ describe('PassphraseSigner', () => {
     expect(user.value).toBe('machine-admin');
     expect(user.readOnly).toBe(true);
     expect(user.form).toBe(field.form);
-    expect(user.name).toBe('machine-admin-username');
+    // The name is fixed by FieldSecret (dsl-ui 508).
+    expect(user.name).toBe('username');
   });
 
   it('starts locked: asks for the passphrase and offers no signing', () => {

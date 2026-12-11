@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { variantOf } from '../lib/variants.testUtil.js';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AllowApi } from '../lib/allowFlow.js';
@@ -137,6 +138,7 @@ describe('what the card tells next to the line', () => {
   it('a warning of the owner (the notice recipients were not sent) is one line under the stepper', () => {
     render(<RequestProgressCard {...props(stored(), { warning: 'the list of notice recipients was NOT sent' })} />);
     expect(within(card()).getByText('the list of notice recipients was NOT sent').closest('[role="status"]')).not.toBeNull();
+    expect(variantOf(within(card()).getByText('the list of notice recipients was NOT sent'))).toBe('warning');
   });
 
   it('uses theme tokens only', () => {
@@ -222,12 +224,12 @@ describe('the header of the card', () => {
 
   it('keeps a running step prominent (primary chip) and a failed step prominent (danger chip and its cause)', () => {
     const { unmount } = render(<RequestProgressCard {...props(stored())} />);
-    expect(within(within(card()).getByTestId('allow-progress')).getByText('Installed')).toBeInTheDocument();
+    expect(variantOf(within(within(card()).getByTestId('allow-progress')).getByText('Installed'))).toBe('primary');
     unmount();
     render(<RequestProgressCard {...props(denied(), { now: T0 + 4000 })} />);
-    expect(within(within(card()).getByTestId('allow-progress')).getByText('Released')).toBeInTheDocument();
+    expect(variantOf(within(within(card()).getByTestId('allow-progress')).getByText('Released'))).toBe('danger');
     expect(within(card()).getByRole('alert')).toHaveTextContent('denied: nothing ran');
-    expect(within(card()).getByTestId('allow-status').querySelector('[class*="danger"]')).not.toBeNull();
+    expect(within(card()).getByTestId('allow-status').querySelector('[data-variant="danger"]')).not.toBeNull();
   });
 });
 
@@ -246,7 +248,7 @@ describe('a policy signed and recorded for a machine that is OFFLINE (no relay k
     render(<RequestProgressCard {...props(offline(), { now: T0 + 4000 })} />);
     const c = card();
     expect(within(c).getByTestId('allow-status')).toHaveTextContent('Not delivered yet');
-    expect(within(c).getByTestId('allow-status').querySelector('[class*="warning"]')).not.toBeNull();
+    expect(within(c).getByTestId('allow-status').querySelector('[data-variant="warning"]')).not.toBeNull();
     expect(within(c).queryByText('Installed', { selector: '[data-testid="allow-status"] *' })).toBeNull();
     expect(c).toHaveTextContent('Not delivered yet (thinkcentre is offline) connect timed out');
     expect(within(c).queryByRole('button', { name: 'Allow again' })).toBeNull();
