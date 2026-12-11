@@ -27,6 +27,23 @@
       "VerticalStack"
     ]
   },
+  "AddMachine": {
+    "knownKeys": [],
+    "category": "composite",
+    "tags": [
+      "add",
+      "machine",
+      "introduction",
+      "pin",
+      "acceptance",
+      "window",
+      "enroll",
+      "candidacies"
+    ],
+    "uses": [
+      "AddMachinePanel"
+    ]
+  },
   "AdminKeyChip": {
     "knownKeys": [],
     "category": "atomic",

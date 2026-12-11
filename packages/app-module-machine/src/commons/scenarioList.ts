@@ -1,6 +1,7 @@
 import { MODULE_PREFIX, type MockRoutes } from './mockRoutes.js';
 import { activitySeveralSeed } from './activitySeveralSeed.js';
 import { candidaciesRoutes } from './candidaciesMock.js';
+import { introductionRoutes, type IntroductionSeedName } from './candidaciesIntroductionMock.js';
 import type { CandidaciesState } from './candidaciesState.js';
 import { machinesRoutes } from './machinesMock.js';
 import { requestsRoutes } from './machinesRequestsMock.js';
@@ -160,6 +161,42 @@ const candidacies: CandidaciesScenario[] = [
     label: 'Candidate did not say (older build or relay)',
     hint: `mac-m2 posted a candidacy without the allow list type: the row says "allow list: not declared", the approval panel adds no warning. ${SIGN}`,
     seed: candidateAllowListUndeclared as CandidaciesState,
+  },
+];
+
+interface IntroductionScenario {
+  id: IntroductionSeedName;
+  label: string;
+  hint: string;
+}
+
+// "Add a machine" (decision 179): the acceptance window of this machine, on the Candidacies page, above an empty table of relay candidacies. No passphrase is involved (the window grants
+// no right; the app-core PIN of a dev scenario is not asked). The PIN of a scenario is always 0427.
+const introductions: IntroductionScenario[] = [
+  {
+    id: 'introduction-open',
+    label: 'Add a machine: open a window',
+    hint: 'Press "Open acceptance window": the PIN (0427) shows once with the time left and the command to type on the new machine, per address. Close window removes the PIN; it expires by itself after 15 minutes. Reload the page: the window is read again, with no PIN.',
+  },
+  {
+    id: 'introduction-candidate-waiting',
+    label: 'Add a machine: a machine joins',
+    hint: 'Press "Open acceptance window": 8 seconds later mac-m2 dials in with the right PIN and its card appears under the PIN, telling to compare the security code with the new machine (approving it from the page is not built yet: the card names the terminal command).',
+  },
+  {
+    id: 'introduction-open-after-reload',
+    label: 'Add a machine: window open after a reload',
+    hint: 'A window opened earlier is still open (10 minutes left) and mac-m2 is connected: no PIN is shown again. "Open a new window" closes it and opens another one, with a new PIN.',
+  },
+  {
+    id: 'introduction-failure-cap',
+    label: 'Add a machine: closed after 3 wrong PINs',
+    hint: 'The window closed after 3 wrong PINs: the page says so and what to do. "Open a new window" starts a fresh one.',
+  },
+  {
+    id: 'introduction-expired',
+    label: 'Add a machine: window expired',
+    hint: 'The window ran out of time (15 minutes): the page says so, "Open a new window" starts a fresh one.',
   },
 ];
 
@@ -434,7 +471,18 @@ const ALL_SCENARIOS: readonly ScenarioDef[] = [
     hint: s.hint,
     pages: ['/candidacies'],
     // A fresh state at every call: picking the scenario again, or Reset, starts again from the seed.
-    create: () => ({ routes: candidaciesRoutes(s.seed, () => Date.now() / 1000, s.writeDelayMs === undefined ? {} : { writeDelayMs: s.writeDelayMs }) }),
+    // The page also holds "Add a machine": every scenario answers its three routes (a window never opened) so that it reads a state instead of a 404.
+    create: () => ({
+      routes: { ...candidaciesRoutes(s.seed, () => Date.now() / 1000, s.writeDelayMs === undefined ? {} : { writeDelayMs: s.writeDelayMs }), ...introductionRoutes('introduction-open', () => Date.now() / 1000) },
+    }),
+  })),
+  ...introductions.map((s) => ({
+    id: s.id,
+    label: s.label,
+    hint: s.hint,
+    pages: ['/candidacies'],
+    // The relay part of the page is the empty one (nothing pending): what is shown here is the window above it.
+    create: () => ({ routes: { ...candidaciesRoutes(empty as CandidaciesState, () => Date.now() / 1000), ...introductionRoutes(s.id, () => Date.now() / 1000) } }),
   })),
   ...requests.map((s) => ({
     id: s.id,

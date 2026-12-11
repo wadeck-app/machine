@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { compileRoutes, defineScenarios, matchScenarioRoute, type ScenarioDefinition } from '@wadeck-app/app-core-sdk/scenarios';
 import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import { describe, expect, it } from 'vitest';
+import { INTRODUCTION_SEED_NAMES } from '../../commons/candidaciesIntroductionMock.js';
 import { REQUESTS_SEED_NAMES } from '../../commons/machinesRequestsSeeds.js';
 import { REQUESTS_SETS_SEED_NAMES } from '../../commons/machinesRequestsSetsSeed.js';
 import { MACHINES_SEED_NAMES } from '../../commons/machinesSeeds.js';
@@ -35,6 +36,8 @@ const CANDIDACY_SEEDS = [
   'candidate-allow-list-admin',
   'candidate-allow-list-local',
   'candidate-allow-list-undeclared',
+  // "Add a machine" (the acceptance window), listed after the relay candidacies of the page.
+  ...INTRODUCTION_SEED_NAMES,
 ];
 
 const CANDIDACY_ROUTES = [
@@ -49,6 +52,9 @@ const CANDIDACY_ROUTES = [
   'GET /api/modules/machine/admin-login',
   'POST /api/modules/machine/admin-login',
   'POST /api/modules/machine/admin-login/cancel',
+  'GET /api/modules/machine/introduction',
+  'POST /api/modules/machine/introduction',
+  'POST /api/modules/machine/introduction/close',
 ];
 const MACHINES_ROUTES = [
   'GET /api/modules/machine/machines',
