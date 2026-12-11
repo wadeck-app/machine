@@ -244,10 +244,35 @@ describe('Add a machine: Approve', () => {
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
     await userEvent.click(screen.getByRole('button', { name: 'Sign and approve' }));
     expect(await screen.findByText(/no longer connected/, {}, { timeout: 20_000 })).toBeInTheDocument();
+    // The explanation (nothing was approved, what was added) is folded in Details; the cause and the fix are visible.
+    await userEvent.click(screen.getByRole('button', { name: /Details/ }));
     expect(screen.getByText(/NOT approved/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Security code')).toBeNull();
     expect(screen.getByRole('button', { name: 'Sign and approve' })).toBeEnabled();
     expect(screen.queryByText(/mac-m2 was approved/)).toBeNull();
+  }, 60_000);
+
+  it('a long refusal shows its cause and its fix, the rest is behind Details; no backtick is shown', async () => {
+    const refused = new Error(
+      '"mac-m2" is no longer connected (its connection ended): nothing was sent, the window stays open. Ask it to run `machine join --via <address>` again with the same PIN, then approve again. The candidate was NOT approved; its registration was already added to the peers of this machine (harmless). Reload the page to see the state of the window.',
+    );
+    const api = stubApi({ post: { [`/introduction/candidates/${ID}/approve`]: refused } });
+    mount(api);
+    await userEvent.click(await within(await joined()).findByRole('button', { name: 'Approve' }));
+    await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and approve' }));
+    const alert = await screen.findByRole('alert', {}, { timeout: 20_000 });
+    expect(alert).toHaveTextContent('no longer connected');
+    expect(alert).not.toHaveTextContent('Show more');
+    // The fix stays visible, in monospace, with the command.
+    expect(screen.getByText('machine join --via <address>')).toBeVisible();
+    expect(screen.getByText(/Ask it to run/)).toBeVisible();
+    // The rest is folded.
+    const details = screen.getByRole('button', { name: /Details/ });
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(details);
+    expect(screen.getByText(/The candidate was NOT approved/)).toBeVisible();
+    expect(document.body.textContent).not.toContain('`');
   }, 60_000);
 
   it('while the approval runs the window cannot be opened again (it would drop the machine whose documents are being sent)', async () => {

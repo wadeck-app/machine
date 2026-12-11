@@ -6,6 +6,7 @@ import { hintHelpText } from '../lib/passphraseHint.js';
 import { ApproveFrame } from './ApproveFrame.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { ExtensionSignRow } from './ExtensionSignRow.js';
+import { RefusalNotice } from './RefusalNotice.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
 /** The form the footer button belongs to (HTML `form` attribute). */
@@ -76,7 +77,7 @@ export function ApproveCandidacyForm({ row, title, context, checked, hint, busy,
                   // FieldSecret is uncontrolled: the passphrase lives in its input only, read by take() and cleared at once.
                   <FieldSecret ref={passphraseRef} id="machine-admin-passphrase" label="Admin passphrase" {...hintHelpText(hint)} name="machine-admin-passphrase" autoComplete="current-password" username="machine-admin" disabled={busy} />
                 )}
-                {shown !== null && <Notice variant="danger" label={shownMessage(shown)} />}
+                {shown !== null && <RefusalNotice message={shownMessage(shown)} />}
                 {shown !== null && localError === null && <AuditNoteLine note={auditNote} />}
               </VerticalStack>
             </LabelledStack>

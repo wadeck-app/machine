@@ -70,3 +70,12 @@ describe('machines view: the presence note', () => {
     expect(block).toContain('size: sm');
   });
 });
+
+describe('machines view: where a machine is added', () => {
+  it('a muted line under the page sentence says the acceptance window is on the Candidacies page, in 12 words at most', () => {
+    const line = /text: (To add a machine[^\n]*)\n\s+tone: muted\n\s+size: sm/.exec(yaml)?.[1] ?? '';
+    expect(line).toMatch(/acceptance window/);
+    expect(line).toMatch(/Candidacies/);
+    expect(line.replace(/\.$/, '').split(/\s+/).length).toBeLessThanOrEqual(12);
+  });
+});

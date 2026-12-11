@@ -39,3 +39,24 @@ export function splitCommandText(text: string): SplitCommandText {
   }
   return { prose: prose.join(' '), withCommands };
 }
+
+/** A long refusal cut in three: the cause (first sentence), the fix (the sentences with a command) and the rest (everything else, to fold). */
+export interface FoldedRefusal {
+  cause: string;
+  fix: string[];
+  rest: string[];
+}
+
+/**
+ * Cuts a refusal so that only the explanation is folded. `undefined` (show the text whole) when nothing can be folded safely: the cause itself holds a command, no sentence holds a
+ * command (a fix without a command cannot be told from an explanation, so it is never hidden) or there is nothing but the cause and the fix.
+ */
+export function foldRefusal(text: string): FoldedRefusal | undefined {
+  const [cause, ...others] = sentences(text).map((s) => s.trim());
+  if (cause === undefined || hasCommand(cause)) {
+    return undefined;
+  }
+  const fix = others.filter(hasCommand);
+  const rest = others.filter((s) => !hasCommand(s));
+  return fix.length === 0 || rest.length === 0 ? undefined : { cause, fix, rest };
+}

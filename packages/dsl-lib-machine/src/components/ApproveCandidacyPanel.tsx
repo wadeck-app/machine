@@ -1,5 +1,5 @@
 import React from 'react';
-import { ButtonAction, Notice, Spinner, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Spinner, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AllowApi } from '../lib/allowFlow.js';
 import type { ApprovalProgress } from '../lib/approvalTimeline.js';
 import type { ApproveRow } from '../lib/approveFlow.js';
@@ -7,6 +7,7 @@ import { ApproveCandidacyDone } from './ApproveCandidacyDone.js';
 import { ApproveCandidacyForm } from './ApproveCandidacyForm.js';
 import { ApproveFrame } from './ApproveFrame.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
+import { RefusalNotice } from './RefusalNotice.js';
 import { useApproveCandidacy } from './useApproveCandidacy.js';
 
 // The approval of ONE candidacy, INLINE on the Candidacies page (admin-ui.md, "Approve from the page"): what `machine admin approve <id>` does, with the admin passphrase and the
@@ -49,7 +50,7 @@ export function ApproveCandidacyPanel({ row, api, onClose, onProgress, onRunning
     return (
       <ApproveFrame ref={flow.frame} row={row} title={title} footer={<ButtonAction label="Close" variant="secondary" onClick={onClose} />}>
         <VerticalStack gap="gap-2">
-          <Notice variant="danger" label={phase.message} />
+          <RefusalNotice message={phase.message} />
           <AuditNoteLine note={phase.auditNote ?? null} />
         </VerticalStack>
       </ApproveFrame>
