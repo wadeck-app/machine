@@ -26,8 +26,6 @@ export interface FocusRootProps {
  * A block that is not in the tab order but can be given the focus by a script, with no focus ring. Not interactive: it is a landing point, never a control.
  *
  * @dsl-view-candidate status: incubating (used by one project only; no story or docs page yet; not proposed)
- * @registryCategory disposition
- * @registryTags focus region landmark
  */
 export function FocusRoot({ as = 'div', label, testId, ref, children }: FocusRootProps) {
   let Tag: 'div' | 'section' = as;

@@ -20,8 +20,6 @@ export interface HiddenUsernameProps {
  * it is read-only, out of the tab order, hidden from assistive technology and drawn nowhere (sr-only).
  *
  * @dsl-view-candidate status: incubating (used by one project only; no story or docs page yet; not proposed)
- * @registryCategory atomic
- * @registryTags password manager username login
  */
 export function HiddenUsername({ username, name = 'username' }: HiddenUsernameProps) {
   if (typeof username !== 'string' || username === '') {

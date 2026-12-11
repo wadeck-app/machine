@@ -17,8 +17,6 @@ import { devWarn } from './devWarn.js';
  * Shows a DOM element created elsewhere inside itself, and gives it back when it goes away. Code-only: `el` is a DOM node, a view cannot write it.
  *
  * @dsl-view-candidate status: incubating (used by one project only; no story or docs page yet; not proposed; useSlotElements and SlotPortal are its two companions)
- * @registryCategory disposition
- * @registryTags portal host dom element keep mounted
  */
 export function DomSlot({ el }: { el: HTMLElement }) {
   const host = useRef<HTMLDivElement>(null);

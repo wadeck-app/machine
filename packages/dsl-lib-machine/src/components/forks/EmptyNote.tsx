@@ -13,8 +13,6 @@ import { devWarn } from './devWarn.js';
  * The classes are theme tokens, fixed, never passed in.
  *
  * @dsl-view-candidate status: incubating (used by one project only; no story or docs page yet; not proposed)
- * @registryCategory disposition
- * @registryTags empty state note placeholder
  */
 export function EmptyNote({ testId, children }: { testId?: string; children?: React.ReactNode }) {
   if (children === undefined || children === null || children === false || children === '') {

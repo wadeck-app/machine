@@ -159,23 +159,6 @@
       "VerticalStack"
     ]
   },
-  "FocusRoot": {
-    "knownKeys": [
-      "as",
-      "items",
-      "label",
-      "testId"
-    ],
-    "category": "disposition",
-    "tags": [
-      "focus",
-      "region",
-      "landmark"
-    ],
-    "uses": [
-      "Tag"
-    ]
-  },
   "HeldRequests": {
     "knownKeys": [
       "allow",
@@ -214,35 +197,6 @@
       "RequestProgressCard",
       "Text",
       "VerticalStack"
-    ]
-  },
-  "HiddenUsername": {
-    "knownKeys": [
-      "name",
-      "username"
-    ],
-    "category": "atomic",
-    "tags": [
-      "password",
-      "manager",
-      "username",
-      "login"
-    ]
-  },
-  "InvisibleIcon": {
-    "knownKeys": [
-      "name",
-      "size"
-    ],
-    "category": "atomic",
-    "tags": [
-      "icon",
-      "placeholder",
-      "spacer",
-      "alignment"
-    ],
-    "uses": [
-      "Icon"
     ]
   },
   "MachinesTable": {
@@ -372,25 +326,6 @@
       "Text",
       "TextRun",
       "VerticalStack"
-    ]
-  },
-  "ShrinkableTooltip": {
-    "knownKeys": [
-      "capped",
-      "children",
-      "content",
-      "describe",
-      "maxWidth"
-    ],
-    "category": "disposition",
-    "tags": [
-      "tooltip",
-      "truncate",
-      "ellipsis",
-      "shrink"
-    ],
-    "uses": [
-      "Tooltip"
     ]
   }
 }

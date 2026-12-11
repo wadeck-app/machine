@@ -27,8 +27,6 @@ export interface ShrinkableTooltipProps {
  * Tooltip around a truncated child: the anchor can shrink so the ellipsis shows, and the full text is in the card (keyboard focus opens it, as in Tooltip).
  *
  * @dsl-view-candidate status: incubating (used by one project only; no story or docs page yet; not proposed; the better upstream shape may be a `shrinkable` prop of Tooltip rather than a new component)
- * @registryCategory disposition
- * @registryTags tooltip truncate ellipsis shrink
  */
 export function ShrinkableTooltip({ content, maxWidth = 'md', capped = false, describe = true, children }: ShrinkableTooltipProps) {
   if (typeof content !== 'string' || content === '') {
