@@ -15,8 +15,8 @@ export interface TextRunProps {
   size?: 'xs' | 'sm' | 'base';
   weight?: 'medium' | 'semibold';
   tone?: 'default' | 'muted';
-  /** `words` breaks a long word at the edge, `all` breaks anywhere (a path or a hash), `never` keeps one line, `truncate` cuts it with an ellipsis. */
-  wrap?: 'words' | 'all' | 'never' | 'truncate';
+  /** `words` breaks a long word at the edge (the min-content of the run stays the whole word: a table column cannot go under it), `anywhere` breaks at the spaces first and a long word only when there is no other room (overflow-wrap anywhere: the min-content is one character, for a command in a table cell),`all` breaks anywhere (a path or a hash), `never` keeps one line, `truncate` cuts it with an ellipsis. */
+  wrap?: 'words' | 'anywhere' | 'all' | 'never' | 'truncate';
   /** Can shrink under its content (min-w-0). */
   shrinkable?: boolean;
   /** Does not shrink in a row (shrink-0): a count next to a truncated text. */
@@ -37,7 +37,7 @@ export interface TextRunProps {
 // @formatter:off
 const SIZE: Record<NonNullable<TextRunProps['size']>, string> = { xs: 'text-xs', sm: 'text-sm', base: 'text-base' };
 const WEIGHT: Record<NonNullable<TextRunProps['weight']>, string> = { medium: 'font-medium', semibold: 'font-semibold' };
-const WRAP: Record<NonNullable<TextRunProps['wrap']>, string> = { words: 'break-words', all: 'break-all', never: 'whitespace-nowrap', truncate: 'min-w-0 truncate' };
+const WRAP: Record<NonNullable<TextRunProps['wrap']>, string> = { words: 'break-words', anywhere: '[overflow-wrap:anywhere]', all: 'break-all', never: 'whitespace-nowrap', truncate: 'min-w-0 truncate' };
 // @formatter:on
 
 export function TextRun({ text, size, weight, tone, wrap, block = false, marginStart = false, shrinkable = false, noShrink = false, focusable = false, testId, children, ...aria }: TextRunProps) {

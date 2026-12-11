@@ -22,6 +22,11 @@ describe('TextRun', () => {
     expect(container.querySelector('b')?.textContent).toBe('x');
   });
 
+  it('can break a long word at any point only when it has no other room (overflow-wrap anywhere: the min-content of the run is one character)', () => {
+    const { container } = render(<TextRun wrap="anywhere" text="XDG_RUNTIME_DIR=/run/user/1000" />);
+    expect((container.firstElementChild as HTMLElement).className).toBe('[overflow-wrap:anywhere]');
+  });
+
   it('is text only: a text with markup characters is never interpreted', () => {
     const { container } = render(<TextRun text="<i>no</i>" />);
     expect(container.querySelector('i')).toBeNull();

@@ -20,7 +20,8 @@ export function CommandCell({ text, set, children }: CommandCellProps) {
   return (
     <LabelledStack gap="1" shrinkable testId="command-cell">
       {set === undefined ? (
-        <TextRun testId="command-text">
+        // anywhere: a word with no space (an env assignment, a path) must not set the width of the column (#316).
+        <TextRun testId="command-text" wrap="anywhere">
           <PatternText text={text} />
         </TextRun>
       ) : (
