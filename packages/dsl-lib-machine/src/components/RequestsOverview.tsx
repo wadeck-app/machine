@@ -1,7 +1,7 @@
 import { inMachines } from '../lib/machineFilter.js';
 import React, { useMemo, useRef, useState } from 'react';
 import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
-import { Badge, type BadgeVariant, ButtonAction, CompactMultiSelect, DataTable, HorizontalStack, Notice, Text, VerticalStack, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn, Tooltip } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, ButtonAction, ButtonLink, Collapsible, CompactMultiSelect, DataTable, HorizontalStack, Notice, Text, VerticalStack, useAbExperiments, useAbTest, useRegisterAbTests, type TableColumn, Tooltip } from '@wadeck-app/dsl-ui';
 import { readAdminIdentity, readAdminKeyHint, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
@@ -98,6 +98,11 @@ const HISTORY_COLUMNS: Array<TableColumn<HistoryTableRow>> = [
   // A sentence (what happened): it wraps between words, never inside one.
   { key: 'text', label: 'What', wrap: 'words', render: (r) => (r.textTitle === undefined ? r.text : <Tooltip content={r.textTitle}><TextRun text={r.text} /></Tooltip>) },
 ];
+// Layout B: no Kind column (it stays on the Activity page, with its Badge and tooltip).
+const HISTORY_COLUMNS_B = HISTORY_COLUMNS.filter((c) => c.key !== 'kind');
+/** Rows of the "Recent activity" fold of layout B; the whole log is on the Activity page. */
+const HISTORY_B_ROWS = 5;
+const ACTIVITY_ROUTE = '/modules/machine/activity';
 /** The empty text of the tables of layout A (the table of layout B has its own, shorter). */
 const A_EMPTY = 'No request is waiting for approval';
 const NO_HELD: HeldRequestRow[] = [];
@@ -358,7 +363,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
             {...(emptyMessage !== undefined ? { emptyMessage } : {})}
             {...(onRefresh !== undefined ? { onRefresh } : {})}
           />
-          <ExpiredNotices rows={expiredRows} {...(onRefresh !== undefined ? { onRefresh } : {})} />
+          <ExpiredNotices collapsed rows={expiredRows} {...(onRefresh !== undefined ? { onRefresh } : {})} />
         </>
       ) : (
         <>
@@ -395,7 +400,29 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       )}
 
       {/* The audit log is the one of THIS machine: under a peer filter it would read as that peer's history, so it is not shown (the Machine filter says which machine the page is about). */}
-      {showSelf && history !== undefined && (
+      {showSelf && history !== undefined && layout === 'B' && (
+        <>
+          {/* Layout B: the same audit log behind a closed fold, the 5 newest rows without the Kind column (it stays on the Activity page), only when there is something to show. */}
+          {cleared.problem !== undefined && <Notice variant="warning" label={`History view: ${cleared.problem}`} />}
+          {shownHistory.length > 0 && (
+            <Collapsible title={`Recent activity (${shownHistory.length})`}>
+              <VerticalStack gap="gap-2">
+                <HorizontalStack wrap align="items-center" justify="justify-between" gap="gap-2">
+                  <ButtonLink to={ACTIVITY_ROUTE} label="All in Activity" variant="link" />
+                  {self !== undefined && <ButtonAction label="Clear history" variant="secondary" size="sm" onClick={() => cleared.set((shownHistory[0] as HistoryRow).at)} />}
+                </HorizontalStack>
+                <DataTable<HistoryTableRow> rows={shownHistory.slice(0, HISTORY_B_ROWS).map((h, i) => ({ ...h, rowId: String(i) }))} columns={HISTORY_COLUMNS_B} rowKey="rowId" emptyMessage="No entry in the audit log" />
+              </VerticalStack>
+            </Collapsible>
+          )}
+          {hiddenHistory > 0 && (
+            <HorizontalStack>
+              <ButtonAction label={`Show cleared (${hiddenHistory})`} variant="ghost" size="sm" onClick={() => cleared.set(null)} />
+            </HorizontalStack>
+          )}
+        </>
+      )}
+      {showSelf && history !== undefined && layout === 'A' && (
         <VerticalStack gap="gap-2">
           <LabelledStack direction="row" wrap align="center" gapX="3" gapY="1">
             <BlockTitle title="History of this machine" />

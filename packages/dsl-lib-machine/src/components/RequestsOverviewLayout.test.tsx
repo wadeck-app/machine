@@ -162,3 +162,52 @@ describe('variant B on the page', () => {
     expect(screen.getByText('Nothing is waiting.')).toBeInTheDocument();
   });
 });
+
+// #321 WP8: variant B keeps Expired and the history behind two closed Collapsibles, only when they hold something.
+describe('variant B: Expired and Recent activity collapsed (#321)', () => {
+  const hist = (n: number) => Array.from({ length: n }, (_, i) => ({ at: 5000 - i, whenText: `${i + 1} min ago`, peerText: 'laptop', kind: 'run', text: `ran cmd-${i}`, unverified: false }));
+  const expiredNotice = { id: 'eeee0001-0000-4000-8000-000000000000', machine: THINK, machineName: 'thinkcentre', peerText: 'midgard2', peer: SELF, shell: 'sh', command: 'echo 1', commandTruncated: false, state: 'held' as const, secondsLeft: 0, receivedAt: Math.floor(NOW / 1000) };
+
+  it('Recent activity (N) is closed by default and draws no table until it is opened', async () => {
+    inShell(<RequestsOverview {...props({ history: hist(8) })} />);
+    const toggle = screen.getByRole('button', { name: /Recent activity \(8\)/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('ran cmd-0')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'History of this machine' })).toBeNull();
+    await userEvent.click(toggle);
+    expect(screen.getByText('ran cmd-0')).toBeInTheDocument();
+  });
+
+  it('opened: the 5 newest rows, no Kind column, and a link to the Activity page', async () => {
+    inShell(<RequestsOverview {...props({ history: hist(8) })} />);
+    await userEvent.click(screen.getByRole('button', { name: /Recent activity \(8\)/ }));
+    expect(screen.getByText('ran cmd-4')).toBeInTheDocument();
+    expect(screen.queryByText('ran cmd-5')).toBeNull();
+    const tables = screen.getAllByRole('table');
+    const history = tables[tables.length - 1] as HTMLElement;
+    expect(within(history).queryByRole('columnheader', { name: 'Kind' })).toBeNull();
+    expect(within(history).getByRole('columnheader', { name: 'What' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All in Activity' })).toHaveAttribute('href', '/modules/machine/activity');
+  });
+
+  it('has no Recent activity without entry (and keeps Show cleared reachable after a Clear history)', async () => {
+    const { unmount } = inShell(<RequestsOverview {...props({ history: [] })} />);
+    expect(screen.queryByRole('button', { name: /Recent activity/ })).toBeNull();
+    unmount();
+    inShell(<RequestsOverview {...props({ history: hist(2) })} />);
+    await userEvent.click(screen.getByRole('button', { name: /Recent activity \(2\)/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear history' }));
+    expect(screen.queryByRole('button', { name: /Recent activity/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Show cleared (2)' }));
+    expect(screen.getByRole('button', { name: /Recent activity \(2\)/ })).toBeInTheDocument();
+  });
+
+  it('Expired (N) is closed by default and absent without notice', async () => {
+    const { unmount } = inShell(<RequestsOverview {...props({ held: [], expired: [] })} />);
+    expect(screen.queryByRole('button', { name: /Expired/ })).toBeNull();
+    unmount();
+    inShell(<RequestsOverview {...props({ held: [], expired: [expiredNotice] })} />);
+    expect(screen.getByRole('button', { name: /Expired \(1\)/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('expired-row')).toBeNull();
+  });
+});

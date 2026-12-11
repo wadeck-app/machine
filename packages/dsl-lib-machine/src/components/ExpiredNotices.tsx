@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ButtonAction, Card, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Card, Collapsible, HorizontalStack, InfoTip, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice, type DismissTarget } from '../lib/dismissNotice.js';
 import { MachineName } from './MachineName.js';
@@ -28,6 +28,8 @@ export interface ExpiredNoticesProps {
    * @ctxDefault $refresh
    */
   onRefresh?: (source?: string) => Promise<void>;
+  /** Layout B: a closed "Expired (N)" fold, a row = from/to, command, Dismiss, one short tip instead of the explainer and the sentences of each card. */
+  collapsed?: boolean;
 }
 
 const keyOf = (r: ExpiredRow): string => `${r.machine.uuid}\u0000${r.id}`;
@@ -37,7 +39,7 @@ const keyOf = (r: ExpiredRow): string => `${r.machine.uuid}\u0000${r.id}`;
  * lost frame). They are NOT live: no Allow, no Deny (a caller no longer waits), only Dismiss, which removes the notice from this machine's notices.json (never an audit
  * line). Dismiss is a local action on a display row: no passphrase and no PIN. Clear expired removes all of them at once.
  */
-export function ExpiredNotices({ rows, onRefresh }: ExpiredNoticesProps) {
+export function ExpiredNotices({ rows, onRefresh, collapsed = false }: ExpiredNoticesProps) {
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +67,36 @@ export function ExpiredNotices({ rows, onRefresh }: ExpiredNoticesProps) {
       },
     );
   };
+
+  if (collapsed) {
+    return (
+      <Collapsible title={`Expired (${visible.length})`}>
+        <VerticalStack gap="gap-2">
+          <HorizontalStack wrap align="items-center" justify="justify-between" gap="gap-2">
+            <InfoTip label="About expired requests" text="Nobody waits for these any more. Dismiss only hides them." />
+            {visible.length > CLEAR_ABOVE && <ButtonAction label="Clear expired" variant="secondary" size="sm" disabled={busy} onClick={() => run({ expired: true }, visible.map(keyOf))} />}
+          </HorizontalStack>
+          {error !== null && <Notice variant="danger" label={error} />}
+          <VerticalStack as="ul" gap="gap-1">
+            {visible.map((r) => (
+              <VerticalStack gap="gap-0" as="li" key={keyOf(r)} ariaLabel={`Expired request ${r.command}`} data-testid="expired-row">
+                <HorizontalStack wrap align="items-center" justify="justify-between" gap="gap-2">
+                  {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
+                  <Text mono weight="bold" wrap="anywhere" text={r.command} />
+                  <Text size="sm" tone="muted" text="">
+                    <MachineName name={r.peerText} />
+                    <Text size="sm" tone="muted" text=" to " />
+                    <MachineName name={r.machine.name} />
+                  </Text>
+                  <ButtonAction label="Dismiss" icon="x" iconOnly ariaLabel={`Dismiss ${r.command}`} variant="secondary" size="sm" disabled={busy} onClick={() => run({ machine: r.machine.uuid, id: r.id }, [keyOf(r)])} />
+                </HorizontalStack>
+              </VerticalStack>
+            ))}
+          </VerticalStack>
+        </VerticalStack>
+      </Collapsible>
+    );
+  }
 
   return (
     <VerticalStack gap="gap-2">

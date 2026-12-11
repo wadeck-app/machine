@@ -1,6 +1,7 @@
 import { assertInputDeclaration, allowCommand, clockSkewProblem, explainHistory, parseCallerAsk, parseWaitingRenewal, type InputDeclaration, type HistoryEntry, type PendingGroup, type ReadRequestsListAnswer, type RequestsSummary, type CallerAsk, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
 import { NO_SETS, type LoadedSets, type SetRow } from './allowSets.js';
 import { ageText } from './candidacies.js';
+import { historyTextTitle, shortHistorySentence } from '../commons/historySentence.js';
 
 // The Requests page (decision 73): what the peers asked THIS machine to run and what became of it. The data is the answer of the daemon
 // command `requests` (the same reader as `machine requests`, machine-core summarizeRequests, over this machine's audit.log); this file only
@@ -207,8 +208,11 @@ function waitingRow(w: WaitingRequest, machine: { name: string; policyMode: 'adm
 }
 
 function historyRow(h: HistoryEntry, now: number): HistoryRow {
+  // The page says it in at most 10 words; the whole sentence is the first line of the tooltip of the cell.
   const explained = explainHistory(h);
-  return { at: h.at, whenText: ago(h.at, now), peerText: h.peerName ?? (h.peer === undefined ? '-' : h.peer.slice(0, 8)), kind: h.kind, text: explained.text, unverified: !h.verified, kindTitle: explained.kindTitle, kindTone: explained.tone, textTitle: explained.title };
+  const text = shortHistorySentence(explained.text);
+  const textTitle = historyTextTitle(explained.text, text, explained.title);
+  return { at: h.at, whenText: ago(h.at, now), peerText: h.peerName ?? (h.peer === undefined ? '-' : h.peer.slice(0, 8)), kind: h.kind, text, unverified: !h.verified, kindTitle: explained.kindTitle, kindTone: explained.tone, ...(textTitle !== undefined ? { textTitle } : {}) };
 }
 
 function isAnswer(answer: unknown): answer is RequestsAnswerLike {

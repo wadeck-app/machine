@@ -1,11 +1,17 @@
 import { requestsSeed } from './machinesRequestsSeeds.js';
 import type { HistorySeedRow, RequestsState } from './machinesRequestsState.js';
+import { historyTextTitle, shortHistorySentence } from './historySentence.js';
 
 // The scenario `requests-history`: the `requests-two-peers` state plus the history of this machine after several approvals (the table "History of this machine"), to see
 // Clear history, the cleared state and Show cleared. Made-up data only. BROWSER-SAFE.
 
 type Extra = Pick<HistorySeedRow, 'kindTitle' | 'kindTone' | 'textTitle'>;
-const row = (agoSeconds: number, peerText: string, kind: string, text: string, extra: Extra = {}): HistorySeedRow => ({ agoSeconds, peerText, kind, text, ...extra });
+// The page says at most 10 words; the whole sentence goes first in the tooltip (the backend does the same, historySentence.ts).
+const row = (agoSeconds: number, peerText: string, kind: string, full: string, extra: Extra = {}): HistorySeedRow => {
+  const text = shortHistorySentence(full);
+  const textTitle = historyTextTitle(full, text, extra.textTitle);
+  return { agoSeconds, peerText, kind, text, ...extra, ...(textTitle !== undefined ? { textTitle } : {}) };
+};
 
 // The wording, tone and tooltips of the real page (explainHistory of machine-core, no import here: browser-safe). requestsHistoryMock.test.ts checks the three rows that
 // carry them against the real function, so the scenario cannot drift from the page.

@@ -25,28 +25,39 @@ afterEach(() => {
 const draw = () => render(<ExtensionStatus />);
 
 describe('ExtensionStatus', () => {
-  it('route OFF, extension absent: Not installed, the reason in one line, the steps behind Install the extension', async () => {
+  // #332: ONE compact line (label, state, switch, a small Install disclosure); the reason is inside the fold, not a line of its own.
+  it('route OFF, extension absent: Not installed on one line with an Install disclosure that holds the reason and the steps', async () => {
     signerRoute.setPort(absentPort());
     draw();
     const status = await screen.findByTestId('extension-status');
     await waitFor(() => expect(status).toHaveTextContent('Not installed'));
-    expect(status).toHaveTextContent('This browser has no extension with the expected id.');
+    const install = screen.getByRole('button', { name: 'Install' });
+    expect(install).toHaveAttribute('aria-expanded', 'false');
+    // Same row as the badge and the switch.
+    const row = install.parentElement as HTMLElement;
+    expect(row).toContainElement(screen.getByText('Not installed'));
+    expect(row).toContainElement(screen.getByRole('switch', { name: /Sign with the extension/ }));
+    // Nothing else is drawn until the fold is opened: no muted reason line, no steps.
+    expect(status).not.toHaveTextContent('This browser has no extension with the expected id');
     expect(screen.queryByText(/chrome:\/\/extensions/)).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: /Install the extension/ }));
+    await userEvent.click(install);
+    expect(install).toHaveAttribute('aria-expanded', 'true');
+    expect(status).toHaveTextContent('This browser has no extension with the expected id.');
     expect(screen.getByText(/chrome:\/\/extensions/)).toBeInTheDocument();
   });
 
-  it('says why when the detection fails for another reason than absence', async () => {
+  it('says why when the detection fails for another reason than absence, inside the Install fold', async () => {
     signerRoute.setPort(absentPort('chrome-error'));
     draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Install' }));
     expect(await screen.findByText(/Chrome said: boom/)).toBeInTheDocument();
   });
 
-  it('extension present and paired: Paired, no install steps', async () => {
+  it('extension present and paired: Paired, no Install fold', async () => {
     signerRoute.setPort(await createFakeExtensionPort());
     draw();
     await waitFor(() => expect(screen.getByTestId('extension-status')).toHaveTextContent('Paired'));
-    expect(screen.queryByRole('button', { name: /Install the extension/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
   });
 
   it('the switch turns the extension route on and off (the one setting of the signing dialogs)', async () => {

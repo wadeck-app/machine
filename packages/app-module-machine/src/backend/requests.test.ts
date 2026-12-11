@@ -56,7 +56,7 @@ describe('requestsPage (the Requests page, local machine)', () => {
     const page = requestsPage(daemonAnswer(audit), NOW);
     const text = page.history.map((h) => `${h.kind}: ${h.text}`);
     expect(text).toContain('run: sh "uptime" -> exit 0 in 1.5 s');
-    expect(text).toContain('refused: Refused: the command is not on the allowed list: sh "df -h"');
+    expect(text).toContain('refused: Refused: the command is not on ... sh "df -h"');
     expect(text).toContain('session: The connection with thinkcentre was closed after 21 refused messages');
     // Newest first: the most recent entry opens the list.
     expect(page.history[0]?.whenText).toBe('10 s ago');
@@ -77,7 +77,7 @@ describe('requestsPage (the Requests page, local machine)', () => {
     );
     const [refused, ended, stopping] = page.history;
     expect(refused).toMatchObject({ kind: 'refused', kindTone: 'warning', textTitle: expect.stringContaining('unknown-message') });
-    expect(refused?.text).toBe('Refused: thinkcentre sent a message this version does not know: update the machines (machine cli update)');
+    expect(refused?.text).toBe('Refused: thinkcentre sent a message this ... (machine cli update)');
     expect(refused?.kindTitle).toMatch(/refused/i);
     expect(ended).toMatchObject({ text: 'thinkcentre told us a request ended: it was allowed', kindTone: 'success', textTitle: expect.stringContaining('request-notice-end') });
     expect(stopping).toMatchObject({ kindTone: 'warning', textTitle: expect.stringContaining('daemon-stopping') });
@@ -420,5 +420,28 @@ describe('requestsPage: what the caller asked for (decision 96)', () => {
     const row = remoteRequestsPage(answer as never, NOW).waiting[0];
     expect(row?.ask).toEqual(ask);
     expect(row?.nextCommand).toBe('machine admin allow laptop --shell sh --times 3 -- "orch deploy"');
+  });
+});
+
+// #321 WP8: the sentences of the history on the Requests page are at most 10 words; the whole sentence moves to the tooltip.
+describe('history sentences of the Requests page (#321)', () => {
+  const words = (s: string): number => s.trim().split(/\s+/).length;
+
+  it('every sentence has at most 10 words, and a cut one is whole in the tooltip', () => {
+    const page = requestsPage(
+      daemonAnswer(
+        lines([
+          { ts: iso(-20), event: 'daemon-stopping', reason: 'command', holds: 1, running: 0 },
+          { ts: iso(-10), event: 'request-notice-end', source: PEER, id: 'n1', outcome: 'allowed' },
+          { ts: iso(-5), event: 'refused', source: PEER, reason: 'unknown-message' },
+        ]),
+      ),
+      NOW,
+    );
+    for (const h of page.history) expect(words(h.text)).toBeLessThanOrEqual(10);
+    const refused = page.history[0];
+    expect(refused?.text).toContain(' ... ');
+    expect(refused?.textTitle).toContain('update the machines (machine cli update)');
+    expect(refused?.textTitle).toContain('unknown-message');
   });
 });
