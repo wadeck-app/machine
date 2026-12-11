@@ -9,7 +9,8 @@ export interface SaferModeSwitchProps {
   problem?: string | undefined;
 }
 
-const TITLE = 'Off: Allow signs in one click for every lifetime. On: a permanent, 50 calls or more, or over 7 days lifetime needs a second click (Confirm allow).';
+// 12 words at most (word budget of the page).
+const TITLE = 'On: permanent, 50+ calls or over 7 days needs a second click.';
 
 /** The switch `Safer mode: confirm risky lifetimes` of the Requests page (off by default): the dsl-ui Switch (role=switch), not a checkbox. */
 export function SaferModeSwitch({ value, onChange, problem }: SaferModeSwitchProps) {

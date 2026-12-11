@@ -65,3 +65,6 @@ export function makeEveryTextLookCut(): () => void {
     }
   };
 }
+
+// The words of a text, for the word budgets of the Requests page (a tooltip is 12 words at most).
+export const wordCount = (text: string): number => text.trim().split(/\s+/).filter((w) => w !== '').length;

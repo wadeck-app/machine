@@ -7,7 +7,7 @@ import type { HeldRequestRow } from './HeldRequests.js';
 import type { PendingRequestRow } from './AllowRequestsTable.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { RequestsTable, type RequestsTableProps } from './RequestsTable.js';
-import { describedTip, hoverTip } from '../testTooltip.js';
+import { describedTip, hoverTip, visibleText, wordCount } from '../testTooltip.js';
 
 // Variant B of the A/B test `requests-layout`: ONE table for the held, the answered and the refused requests of every machine the page lists.
 // The app-core shell is a stub on globalThis; the module backend is a recording fake.
@@ -164,10 +164,10 @@ describe('one table for the whole page', () => {
     expect(await hoverTip(badge)).toBe('Tried to run, not in the allowed list. Nobody waits. Allow adds it for next time.');
   });
 
-  it('the number of times is a muted suffix of the command (no column of its own: the command needs the room)', () => {
+  it('the number of times is a muted "x2" after the command only when more than once (no column of its own, no "1 time" on every row)', () => {
     render(<RequestsTable {...mixed()} />);
-    expect(cellsOf('df -h')[CELL.command]).toHaveTextContent('2 times');
-    expect(cellsOf('uname -a')[CELL.command]).toHaveTextContent('1 time');
+    expect(cellsOf('df -h')[CELL.command]).toHaveTextContent(/^df -hx2$/);
+    expect(cellsOf('uname -a')[CELL.command]).not.toHaveTextContent(/time/);
   });
 
   it('the type is a Badge with a word (an icon was not understood), the full sentence is its tooltip', async () => {
@@ -563,8 +563,8 @@ describe('a long list (a peer answers its 100 newest refused groups of 130, #265
 
 describe('the empty states', () => {
   it('says nothing waits and nothing was refused when the page has no request, the filters stay', () => {
-    render(<RequestsTable {...props({ emptyMessage: 'No request is waiting for approval' })} />);
-    expect(screen.getByText('No request is waiting for approval')).toBeInTheDocument();
+    render(<RequestsTable {...props()} />);
+    expect(screen.getByText('Nothing is waiting.')).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'Search commands' })).toBeInTheDocument();
   });
 
@@ -574,5 +574,100 @@ describe('the empty states', () => {
     expect(screen.getByText('Every refused request is hidden (1): Show hidden brings them back')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Show hidden (1)' }));
     expect(screen.getByText('df -h')).toBeInTheDocument();
+  });
+});
+
+// The word budget of the page (task #318): what a row says in each cell, and the tooltips of its badges (12 words at most).
+describe('word budget of a row (#318)', () => {
+  const DECL = { format: 'json' as const, maxBytes: 65536, chars: ['letters' as const] };
+  const RENEWAL = { reason: 'exhausted', entry: 'orch stop', typed: false, own: false, maxCalls: 3, used: 3, note: 'entry used 3 of 3 call(s)' } as never;
+  const REPORT = { note: 'Reported by thinkcentre at 21:03, not read just now.', noteShort: 'Reported' };
+  const badgeTexts = (cell: HTMLElement) => Array.from(cell.querySelectorAll('[class*="rounded"]')).map((b) => (b.textContent ?? '').trim()).filter((t) => t !== '');
+
+  it('State: the label and the countdown, 5 words at most, nothing else', () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)] })} />);
+    expect(wordCount(visibleText(cellsOf('uname -a')[CELL.state] as HTMLElement))).toBeLessThanOrEqual(5);
+  });
+
+  it('From -> To: the two names, 3 words, and no reachability badge when the channel is direct', () => {
+    const peer = { uuid: THINK, name: 'thinkcentre' };
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20, { machine: peer })], reachability: { [THINK]: { state: 'direct', text: 'direct now (12 ms, checked 8 s ago)' } } })} />);
+    const cell = cellsOf('uname -a')[CELL.who] as HTMLElement;
+    expect(wordCount(visibleText(cell))).toBe(3);
+    expect(cell).not.toHaveTextContent('direct');
+  });
+
+  it('From -> To: a channel that is not direct gets its badge (via relay, unknown) with a tooltip of 12 words at most', async () => {
+    const peer = { uuid: THINK, name: 'thinkcentre' };
+    const { rerender } = render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20, { machine: peer })], reachability: { [THINK]: { state: 'not-direct', text: 'not direct now (relay only, checked 8 s ago)' } } })} />);
+    const badge = within(cellsOf('uname -a')[CELL.who] as HTMLElement).getByText('via relay');
+    expect(wordCount(await hoverTip(badge))).toBeLessThanOrEqual(12);
+    rerender(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20, { machine: peer })], reachability: { [THINK]: { state: 'unknown', text: 'unknown' } } })} />);
+    expect(within(cellsOf('uname -a')[CELL.who] as HTMLElement).getByText('unknown')).toBeInTheDocument();
+  });
+
+  it('Command: a plain request is the command alone, no "1 time", no status line', () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'make deploy', 20)] })} />);
+    expect(visibleText(cellsOf('make deploy')[CELL.command] as HTMLElement)).toBe('make deploy');
+  });
+
+  it('Command: a reported notice shows the Reported badge and no muted "reported" word under it', async () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20, REPORT)], refused: [{ ...OWN, rows: [refused('df -h', 300, { ...REPORT, countText: 'reported' })] }] })} />);
+    for (const command of ['uname -a', 'df -h']) {
+      const cell = cellsOf(command)[CELL.command] as HTMLElement;
+      expect(within(cell).getAllByText('Reported')).toHaveLength(1);
+      expect(visibleText(cell).replace('Reported', '')).not.toMatch(/reported/i);
+    }
+    expect(wordCount(await hoverTip(within(cellsOf('uname -a')[CELL.command] as HTMLElement).getByText('Reported')))).toBeLessThanOrEqual(12);
+    expect(wordCount(await hoverTip(within(cellsOf('df -h')[CELL.command] as HTMLElement).getByText('Reported')))).toBeLessThanOrEqual(12);
+  });
+
+  it('Command: the stdin tooltip is 12 words at most, in a held row and in a refused row', async () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'queue push', 5, { inputDecl: DECL })], refused: [{ ...OWN, rows: [refused('queue pull', 60, { inputDecl: DECL })] }] })} />);
+    for (const command of ['queue push', 'queue pull']) {
+      const tip = await hoverTip(within(rowOf(command)).getByRole('button', { name: 'About: stdin' }));
+      expect(wordCount(tip)).toBeLessThanOrEqual(12);
+      expect(tip).toMatch(/json/);
+    }
+  });
+
+  it('Command: the read-only tooltip is 12 words at most', async () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'hostname', 5)] })} />);
+    const tip = await hoverTip(within(rowOf('hostname')).getByRole('button', { name: 'About: read-only (recognised)' }));
+    expect(wordCount(tip)).toBeLessThanOrEqual(12);
+    expect(tip).toBe('Recognised read-only command: it changes nothing on the machine.');
+  });
+
+  it('Command: a held row with five reasons to show a badge draws 2 inline badges at most, the flagged ones first', () => {
+    const row = held('h1', 'hostname', 5, { inputDecl: DECL, renewal: RENEWAL, ask: { for: 'permanent' }, ...REPORT });
+    render(<RequestsTable {...props({ held: [row] })} />);
+    const cell = cellsOf('hostname')[CELL.command] as HTMLElement;
+    expect(within(cell).getByTestId('stdin-badge')).toBeInTheDocument();
+    expect(within(cell).getByTestId('renewal-badge')).toBeInTheDocument();
+    expect(within(cell).queryByTestId('caller-ask-warning')).toBeNull();
+    expect(within(cell).queryByTestId('read-only-chip')).toBeNull();
+    expect(within(cell).queryByText('Reported')).toBeNull();
+    // What the badges leave out stays readable in the grey status line, never silently gone.
+    expect(within(cell).getByTestId('held-status')).toHaveTextContent('Caller asked');
+    expect(badgeTexts(cell).length).toBeLessThanOrEqual(2);
+  });
+
+  it('Command: a refused row with stdin, renewal and Reported draws 2 inline badges at most', () => {
+    render(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('queue pull', 60, { inputDecl: DECL, renewal: RENEWAL, ...REPORT })] }] })} />);
+    const cell = cellsOf('queue pull')[CELL.command] as HTMLElement;
+    expect(within(cell).getByTestId('stdin-badge')).toBeInTheDocument();
+    expect(within(cell).getByText('Renewal')).toBeInTheDocument();
+    expect(within(cell).queryByText('Reported')).toBeNull();
+  });
+
+  it('Asked: the age only, 3 words at most', () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)] })} />);
+    expect(wordCount(visibleText(cellsOf('uname -a')[CELL.asked] as HTMLElement))).toBeLessThanOrEqual(3);
+  });
+
+  it('the consent text of an Allow stays one click away: the Details of a row still says "Widens rights ... byte for byte"', async () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)] })} />);
+    await userEvent.click(within(rowOf('uname -a')).getByRole('button', { name: 'Details' }));
+    expect(within(rowOf('uname -a')).getByTestId('held-widening')).toHaveTextContent(/Widens rights: every trusted peer may run this on midgard2, byte for byte/);
   });
 });

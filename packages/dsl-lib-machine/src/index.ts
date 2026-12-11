@@ -1,6 +1,6 @@
 import { createRegistry } from '@wadeck-app/dsl-renderer';
 import type { ComponentRegistryEntry } from '@wadeck-app/dsl-renderer';
-import { ActivityLogEntry, AddMachineEntry, AdminKeyChipEntry, ExtensionStatusEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, NoticeRecipientsPanelEntry, PassphraseSignerEntry, RequestsOverviewEntry } from './generated/entries.js';
+import { ActivityLogEntry, AddMachineEntry, AdminKeyChipEntry, ExtensionStatusEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, NoticeRecipientsPanelEntry, PageInfoTipEntry, PassphraseSignerEntry, RequestsOverviewEntry } from './generated/entries.js';
 
 export { ActivityLog } from './components/ActivityLog.js'; // run-log
 export type { ActivityLogProps, ActivityPageData, ActivityRowData } from './components/ActivityLog.js'; // run-log
@@ -8,6 +8,7 @@ export { AddMachine, AddMachinePanel } from './components/AddMachinePanel.js';
 export type { AddMachinePanelProps } from './components/AddMachinePanel.js';
 export { AdminKeyChip } from './components/AdminKeyChip.js';
 export { ExtensionStatus } from './components/ExtensionStatus.js';
+export { PageInfoTip } from './components/PageInfoTip.js';
 export { AllowedList } from './components/AllowedList.js';
 export type { AllowedListProps, AllowedPageData } from './components/AllowedList.js';
 export { AllowRequestsTable } from './components/AllowRequestsTable.js';
@@ -36,5 +37,5 @@ export type { RequestsOverviewProps } from './components/RequestsOverview.js';
  * (`machine:CandidaciesTable`).
  */
 export function createMachineLibEntries(): ComponentRegistryEntry[] {
-  return Object.values(createRegistry([ActivityLogEntry, AddMachineEntry, AdminKeyChipEntry, ExtensionStatusEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, NoticeRecipientsPanelEntry, PassphraseSignerEntry, RequestsOverviewEntry]));
+  return Object.values(createRegistry([ActivityLogEntry, AddMachineEntry, AdminKeyChipEntry, ExtensionStatusEntry, AllowedListEntry, AllowRequestsTableEntry, CandidaciesTableEntry, FinalCodeDisplayEntry, HeldRequestsEntry, MachinesTableEntry, NoticeRecipientsPanelEntry, PageInfoTipEntry, PassphraseSignerEntry, RequestsOverviewEntry]));
 }

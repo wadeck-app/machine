@@ -344,7 +344,7 @@ export function requestsPage(answer: unknown, nowSeconds: number, sets: LoadedSe
     chainText: chain.ok
       ? ''
       : `The audit log is broken at line ${chain.line}: ${chain.message}. The ${chain.trustedEntries} entries before it are verified; ${chain.unverifiedEntries} after it are shown as unverified and never listed as pending${chain.unreadableLines > 0 ? `; ${chain.unreadableLines} line(s) cannot be read at all` : ''}. Keep a copy of the file for the investigation, then move it away to start a new log (the daemon refuses to start on a broken log).`,
-    emptyMessage: answer.logPresent ? 'No request is waiting for approval' : 'No audit log yet: no request ever reached this machine',
+    emptyMessage: answer.logPresent ? 'Nothing is waiting.' : 'No audit log yet: no request ever reached this machine',
     remoteNote: remote.note,
     notes,
   };

@@ -47,7 +47,7 @@ const clock = (seconds: number): string => new Date(seconds * 1000).toTimeString
 
 /** What the Reported badge means, in ONE line (its tooltip, and the note of the Details of a card): where the information comes from and that it was not read just now. */
 export function noticeNote(machineName: string, receivedAtSeconds: number): string {
-  return `Reported by ${machineName} at ${clock(receivedAtSeconds)}, from its notice: not read from it just now.`;
+  return `Reported by ${machineName} at ${clock(receivedAtSeconds)}, not read just now.`;
 }
 
 /**

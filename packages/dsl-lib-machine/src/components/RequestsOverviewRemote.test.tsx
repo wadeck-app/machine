@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
+import { describedTip } from '../testTooltip.js';
 
 // The requests of ALL the trusted machines in ONE list (decision 74, revised): pulled by the admin page itself, signed in the browser with the unlocked key,
 // right after the unlock and every 15 s while the page is visible and the key is unlocked. No "load" button, no passphrase prompt from the timer.
@@ -87,6 +88,9 @@ async function unlockHolder(): Promise<void> {
   adminKeyHolder.hold(await unlockAdminKey(keyFile, PASSPHRASE, { extractable: false }));
 }
 
+// What a user SEES matching a pattern: not the sr-only copy a dsl-ui tooltip keeps in the page (the time of the last read is the tooltip of Refresh).
+const visibleMatches = (re: RegExp): string[] => screen.queryAllByText(re).filter((e) => e.closest('[role="tooltip"]') === null).map((e) => e.textContent ?? '');
+
 describe('key locked (requests-peek: no admin key, no passphrase)', () => {
   it('lists the other machines at once with the unsigned peek, shows NO unlock line, asks nothing and keeps this machine\'s requests', async () => {
     render(<RequestsOverview {...props()} />);
@@ -104,7 +108,9 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     ]);
     expect(posts()).toEqual([]);
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
-    expect(screen.getByText(/^Updated \d\d:\d\d:\d\d, every 15 s$/)).toBeInTheDocument();
+    // The steady state has no line: the time of the last read is the tooltip of the Refresh button.
+    expect(visibleMatches(/Updated|Reading the requests|Still waiting/)).toEqual([]);
+    expect(describedTip(screen.getByRole('button', { name: 'Refresh' }))).toMatch(/^Updated \d\d:\d\d:\d\d$/);
   });
 
   it('pulls again every 15 s with the peek while the key stays locked, and a request gone on the peer is gone at the next pull', async () => {
@@ -183,8 +189,8 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     expect(screen.getByText('Still waiting for laptop (slow or unreachable).')).toBeInTheDocument();
     expect(screen.queryByText(/Asking the other machines/)).toBeNull();
     release(pageOf(LAPTOP, 'laptop', []));
-    await vi.waitFor(() => expect(screen.getByText(/^Updated \d\d:\d\d:\d\d, every 15 s$/)).toBeInTheDocument());
-    expect(screen.queryByText(/Still waiting/)).toBeNull();
+    await vi.waitFor(() => expect(describedTip(screen.getByRole('button', { name: 'Refresh' }))).toMatch(/^Updated \d\d:\d\d:\d\d$/));
+    expect(visibleMatches(/Still waiting|Updated/)).toEqual([]);
   });
 
   it('beyond 3 other machines the line counts them instead of naming them', async () => {
@@ -197,6 +203,8 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
   it('a machine alone has no wait line about the others', async () => {
     render(<RequestsOverview {...props({ machines: [{ uuid: SELF, name: 'midgard2', self: true }] })} />);
     expect(screen.queryByText(/Reading the requests|Still waiting|Updated \d/)).toBeNull();
+    // No other machine: no Refresh button, so no time to tell.
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
 
   it('the passphrase dialog closes once the key is unlocked and signed: a peer that answers slowly is waited for on the page (what is read, from whom, the previous result dated), not in the dialog', async () => {
@@ -214,8 +222,8 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     expect(posts().length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
-    // A refresh: the previous result stays dated, the reading hint follows.
-    expect(screen.getByText(/^Updated \d\d:\d\d:\d\d\. Reading the requests held on thinkcentre and laptop\.\.\.$/)).toBeInTheDocument();
+    // A refresh: the reading hint only (the previous result is dated in the tooltip of Refresh).
+    expect(screen.getByText('Reading the requests held on thinkcentre and laptop...')).toBeInTheDocument();
     release(pageOf(THINK, 'thinkcentre', []));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
     expect(screen.queryByText(/Reading the requests/)).toBeNull();

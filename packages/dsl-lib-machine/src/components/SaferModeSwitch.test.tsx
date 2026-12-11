@@ -13,6 +13,15 @@ describe('SaferModeSwitch', () => {
     expect(describedTip(sw)).toMatch(/second click/);
   });
 
+  it('the tooltip is 12 words at most and still names the three risky lifetimes', () => {
+    render(<SaferModeSwitch value={false} onChange={() => undefined} />);
+    const tip = describedTip(screen.getByRole('switch'));
+    expect(tip.split(/\s+/).length).toBeLessThanOrEqual(12);
+    expect(tip).toMatch(/permanent/);
+    expect(tip).toMatch(/50\+ calls/);
+    expect(tip).toMatch(/7 days/);
+  });
+
   it('a click reports the opposite value', async () => {
     const onChange = vi.fn();
     render(<SaferModeSwitch value={false} onChange={onChange} />);

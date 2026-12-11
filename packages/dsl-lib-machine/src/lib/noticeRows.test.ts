@@ -25,7 +25,9 @@ const merge = (notices: NoticeData[], over: Partial<Parameters<typeof mergeNotic
 
 describe('noticeNote', () => {
   it('names the machine that reported and the time, in ONE line (the tooltip of the Reported badge): the info is from its notice, not read just now', () => {
-    expect(noticeNote('laptop', RECEIVED)).toBe('Reported by laptop at 14:02, from its notice: not read from it just now.');
+    expect(noticeNote('laptop', RECEIVED)).toBe('Reported by laptop at 14:02, not read just now.');
+    // 12 words at most for a machine name of 3 words.
+    expect(noticeNote('my old laptop', RECEIVED).split(' ').length).toBeLessThanOrEqual(12);
   });
 });
 
@@ -64,7 +66,7 @@ describe('mergeNotices', () => {
       secondsLeft: 300,
       machine: { uuid: LAPTOP, name: 'laptop' },
       canAllow: true,
-      note: 'Reported by laptop at 14:02, from its notice: not read from it just now.',
+      note: 'Reported by laptop at 14:02, not read just now.',
     });
     // The Deny button is offered like for any row; the machine to tell is the one that holds it (decision 85).
     expect(held[0]).not.toHaveProperty('denyText');

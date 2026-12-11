@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { remoteWaitLine, type RemoteWaitInput } from './remoteWaitLine.js';
 
 const peer = (name: string) => ({ uuid: `uuid-${name}`, name });
-const base = (over: Partial<RemoteWaitInput> = {}): RemoteWaitInput => ({ peers: [peer('thinkcentre'), peer('mac-m2')], answered: [], loadedAt: null, pulling: true, asked: false, slow: false, failed: false, every: 15, ...over });
+const base = (over: Partial<RemoteWaitInput> = {}): RemoteWaitInput => ({ peers: [peer('thinkcentre'), peer('mac-m2')], answered: [], loadedAt: null, pulling: true, asked: false, slow: false, failed: false, ...over });
 
 describe('remoteWaitLine: what the page says about the requests of the other machines', () => {
   it('says nothing about others when this machine has no peer', () => {
@@ -30,17 +30,25 @@ describe('remoteWaitLine: what the page says about the requests of the other mac
     expect(remoteWaitLine(base({ peers: ['a', 'b', 'c', 'd', 'e'].map(peer), slow: true }))).toBe('Still waiting for 5 machines (slow or unreachable).');
   });
 
-  it('refresh: the previous result stays dated, then the reading hint (asked by the person)', () => {
-    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: true }))).toBe('Updated 12:00:00. Reading the requests held on thinkcentre and mac-m2...');
-    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: true, slow: true, answered: ['uuid-mac-m2'] }))).toBe('Updated 12:00:00. Still waiting for thinkcentre (slow or unreachable).');
+  it('refresh: no dated prefix any more (the time is the tooltip of the Refresh button), only the reading hint', () => {
+    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: true }))).toBe('Reading the requests held on thinkcentre and mac-m2...');
+    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: true, slow: true, answered: ['uuid-mac-m2'] }))).toBe('Still waiting for thinkcentre (slow or unreachable).');
   });
 
-  it('a background pull with a previous result changes nothing on the line', () => {
-    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: false, slow: true }))).toBe('Updated 12:00:00, every 15 s');
+  it('a slow background pull with a previous result says who is awaited (the line stays only while loading or slow)', () => {
+    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: false, slow: true }))).toBe('Still waiting for thinkcentre and mac-m2 (slow or unreachable).');
   });
 
-  it('at rest: when the requests were read', () => {
-    expect(remoteWaitLine(base({ loadedAt: '12:00:00', pulling: false }))).toBe('Updated 12:00:00, every 15 s');
+  it('a fast background pull with a previous result says nothing', () => {
+    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: false, slow: false }))).toBeNull();
+  });
+
+  it('at rest: nothing (no "Updated HH:MM:SS, every 15 s" line in the steady state)', () => {
+    expect(remoteWaitLine(base({ loadedAt: '12:00:00', pulling: false }))).toBeNull();
+  });
+
+  it('every peer answered while the result is being stored: nothing left to wait for', () => {
+    expect(remoteWaitLine(base({ loadedAt: '12:00:00', asked: true, answered: ['uuid-thinkcentre', 'uuid-mac-m2'] }))).toBeNull();
   });
 
   it('no result yet, no pull running and the pull failed: no "Reading" that never ends (the failure is told elsewhere)', () => {

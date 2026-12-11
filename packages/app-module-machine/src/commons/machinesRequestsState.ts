@@ -180,7 +180,7 @@ export function listRequests(state: RequestsState, nowMs: number): RequestsStep<
       logPresent: true,
       chainOk: true,
       chainText: '',
-      emptyMessage: 'No request is waiting for approval',
+      emptyMessage: 'Nothing is waiting.',
       remoteNote: '',
       notes: [],
     }),

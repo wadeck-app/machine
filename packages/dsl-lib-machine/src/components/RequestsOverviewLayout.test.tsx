@@ -150,6 +150,6 @@ describe('variant B on the page', () => {
     inShell(<RequestsOverview {...props()} />);
     await toggleMachines('thinkcentre');
     expect(screen.queryByText('ls')).toBeNull();
-    expect(screen.getByText('No request is waiting for approval')).toBeInTheDocument();
+    expect(screen.getByText('Nothing is waiting.')).toBeInTheDocument();
   });
 });

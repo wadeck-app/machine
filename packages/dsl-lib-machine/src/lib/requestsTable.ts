@@ -68,3 +68,12 @@ export function selectionOf<E extends Pick<RequestEntry, 'key' | 'state' | 'kind
   const refused = entries.filter((e) => ticked.has(e.key) && e.kind === 'single' && e.state === 'refused');
   return { waiting, refused, count: waiting.length + refused.length };
 }
+
+/** The most badges a row shows inline under its command: the others are in the Details of the row (word budget of the page). */
+export const MAX_INLINE_BADGES = 2;
+
+/** The muted suffix after the command: "x2" when the request was seen more than once, nothing for one time or for a reported notice (no caption that says the same on every row). */
+export function timesCaption(timesText: string): string {
+  const m = /^(\d+) times?$/.exec(timesText);
+  return m !== null && Number(m[1]) > 1 ? `x${m[1]}` : '';
+}

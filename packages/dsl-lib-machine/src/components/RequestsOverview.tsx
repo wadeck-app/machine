@@ -8,7 +8,7 @@ import type { AllowSet } from '../lib/allowSetFlow.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
 import { remoteWaitLine } from '../lib/remoteWaitLine.js';
 import { elevateForRemote, type RemoteOutcome } from '../lib/remoteRequestsFlow.js';
-import { PULL_EVERY_MS, useRemoteRequests } from './useRemoteRequests.js';
+import { useRemoteRequests } from './useRemoteRequests.js';
 import { RequestsTable, type RefusedGroup } from './RequestsTable.js';
 import { AllowSets, type AllowSetItem } from './AllowSets.js';
 import { AllowStyleSwitch } from './AllowStyleSwitch.js';
@@ -96,6 +96,8 @@ const HISTORY_COLUMNS: Array<TableColumn<HistoryTableRow>> = [
   // A sentence (what happened): it wraps between words, never inside one.
   { key: 'text', label: 'What', wrap: 'words', render: (r) => (r.textTitle === undefined ? r.text : <Tooltip content={r.textTitle}><TextRun text={r.text} /></Tooltip>) },
 ];
+/** The empty text of the tables of layout A (the table of layout B has its own, shorter). */
+const A_EMPTY = 'No request is waiting for approval';
 const NO_HELD: HeldRequestRow[] = [];
 const NO_PENDING: PendingRequestRow[] = [];
 const NO_NOTICES: NoticeData[] = [];
@@ -164,7 +166,7 @@ function useRequestsLayout(): RequestsLayout {
  * @registryCategory composite
  * @registryTags requests allow hold policy admin machines
  */
-export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD, pending = NO_PENDING, allow, remote, notices = NO_NOTICES, noticesError = '', expired = NO_NOTICES, sets = NO_SETS, setsError = '', emptyMessage = 'No request is waiting for approval', history, sourceErrors, onRefresh }: RequestsOverviewProps) {
+export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD, pending = NO_PENDING, allow, remote, notices = NO_NOTICES, noticesError = '', expired = NO_NOTICES, sets = NO_SETS, setsError = '', emptyMessage, history, sourceErrors, onRefresh }: RequestsOverviewProps) {
   const layout = useRequestsLayout();
   const allowStyle = useAllowStyle();
   const saferMode = useSaferMode();
@@ -279,8 +281,8 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
     () => Object.fromEntries(machines.filter((m) => m.self !== true && m.reachableState !== undefined && m.reachable !== undefined).map((m) => [m.uuid, { state: m.reachableState as string, text: m.reachable as string }])),
     [machines],
   );
-  // The one muted line about the other machines: when they were read. Locked or not, the page pulls by itself (D-requests-peek): there is never an unlock line.
-  const remoteLine = remoteWaitLine({ peers, answered: remoteState.answered, loadedAt: loaded === null ? null : clock(loaded.at), pulling: remoteState.pulling, asked: remoteState.asked, slow: remoteState.slow, failed: remoteState.error !== null, every: PULL_EVERY_MS / 1000 });
+  // The one muted line about the other machines, only while they are being read or slow; when they were read is the tooltip of Refresh. Locked or not, the page pulls by itself (D-requests-peek): there is never an unlock line.
+  const remoteLine = remoteWaitLine({ peers, answered: remoteState.answered, loadedAt: loaded === null ? null : clock(loaded.at), pulling: remoteState.pulling, asked: remoteState.asked, slow: remoteState.slow, failed: remoteState.error !== null });
 
   // The failed sources of the page, each told by what it is. Where the requests were never read, nothing below is shown: empty lists would read as "nothing is waiting".
   const refresh = onRefresh === undefined ? undefined : () => onRefresh();
@@ -315,7 +317,14 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       <HorizontalStack wrap align="items-end" gap="gap-3">
         {/* Variant B draws the machine filter in the row of the filters of its table. */}
         {layout === 'A' && machineFilter}
-        {remote?.available === true && peers.length > 0 && <ButtonAction label="Refresh" variant="secondary" disabled={remoteState.pulling} onClick={remoteState.refresh} />}
+        {/* The time of the last read is here, not in a line of its own. A span: the button does not take the aria-describedby of the tooltip. */}
+        {remote?.available === true && peers.length > 0 && (
+          <Tooltip content={loaded === null ? 'Not read yet' : `Updated ${clock(loaded.at)}`}>
+            <TextRun>
+              <ButtonAction label="Refresh" variant="secondary" disabled={remoteState.pulling} onClick={remoteState.refresh} />
+            </TextRun>
+          </Tooltip>
+        )}
         {/* Locked and a machine refused the peek (not a recipient, too old): signing the list with the admin key is the way to read it. */}
         {remote?.available === true && peers.length > 0 && !remoteState.unlocked && failures.length > 0 && <ButtonAction label="Unlock" variant="secondary" onClick={() => void start()} />}
         {allow?.available === true && (
@@ -365,7 +374,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
             saferMode={saferMode.on}
             machineFilter={machineFilter}
             reachability={reachability}
-            emptyMessage={emptyMessage}
+            {...(emptyMessage !== undefined ? { emptyMessage } : {})}
             {...(onRefresh !== undefined ? { onRefresh } : {})}
           />
           <ExpiredNotices rows={expiredRows} {...(onRefresh !== undefined ? { onRefresh } : {})} />
@@ -379,7 +388,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       {showSelf && (
         <VerticalStack gap="gap-2">
           <RefusedTitle>Refused earlier{self !== undefined && <> on <MachineName name={self.name} /></>}: nobody is waiting</RefusedTitle>
-          <AllowRequestsTable rows={pending} allow={allow} emptyMessage={emptyMessage} {...(onRefresh !== undefined ? { onRefresh } : {})} />
+          <AllowRequestsTable rows={pending} allow={allow} emptyMessage={emptyMessage ?? A_EMPTY} {...(onRefresh !== undefined ? { onRefresh } : {})} />
         </VerticalStack>
       )}
       {/* A machine with nothing refused has no section: an empty table per machine would only repeat "nothing". Its failures and notes (a cut list, a broken log) still show. */}

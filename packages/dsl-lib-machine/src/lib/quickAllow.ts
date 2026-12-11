@@ -51,6 +51,9 @@ export function readOnlyVerdict(row: { shell?: string; command?: string }): Read
   return row.shell !== undefined && row.command !== undefined ? classifyReadOnly(row.shell, row.command) : { readOnly: false };
 }
 
+/** The tooltip of the read-only badge in a table cell (12 words at most); the rule that matched is in the Details of the row. */
+export const READ_ONLY_COMPACT_TIP = 'Recognised read-only command: it changes nothing on the machine.';
+
 const PERMANENT_CHOICE: LifetimeChoice = { kind: 'permanent', customKind: 'duration', customText: '' };
 
 /**

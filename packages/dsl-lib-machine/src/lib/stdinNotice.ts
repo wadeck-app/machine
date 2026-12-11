@@ -12,6 +12,8 @@ export interface StdinNotice {
   label: string;
   /** The badge text of a narrow table cell. */
   compactLabel: string;
+  /** The tip of a table cell: 12 words at most, who asked and what (the full tip is in the Details of the row). */
+  compactTip: string;
   /** One sentence on what it means, then the declaration in full and, when broad, why. */
   tip: string;
   /** A stronger warning: any text or punctuation is accepted, or a large maximum. */
@@ -37,5 +39,5 @@ export function stdinNotice(decl: InputDeclaration): StdinNotice {
     `Declared: ${describeInput(decl)}.`,
     ...(broad ? [`Broad: ${reasons.join(' and ')}.`] : []),
   ].join(' ');
-  return { label: `Accepts stdin: ${decl.format}, up to ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, compactLabel: `stdin: ${decl.format} ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, tip, broad };
+  return { label: `Accepts stdin: ${decl.format}, up to ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, compactLabel: `stdin: ${decl.format} ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, compactTip: `Caller asked for ${decl.format} on stdin, up to ${sizeText(decl.maxBytes)}${broad ? ', broad' : ''}.`, tip, broad };
 }

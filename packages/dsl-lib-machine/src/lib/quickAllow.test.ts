@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cardFlags, cardStatus, lifetimeMemory, readOnlyDefaultKind, startChoiceOf } from './quickAllow.js';
+import { cardFlags, cardStatus, lifetimeMemory, READ_ONLY_COMPACT_TIP, readOnlyDefaultKind, startChoiceOf } from './quickAllow.js';
 import type { LifetimeChoice } from './lifetimeChoice.js';
+import { wordCount } from '../testTooltip.js';
 
 // What the card of a held request decides before the click (one-click Allow): the starting lifetime, what is flagged, the ONE status line.
 
@@ -112,5 +113,12 @@ describe('readOnlyDefaultKind (dialog and batch bar)', () => {
     expect(readOnlyDefaultKind([{ shell: 'sh', command: 'hostname' }, { shell: 'sh', command: 'orch deploy' }])).toBe('once');
     expect(readOnlyDefaultKind([{ shell: 'sh', command: 'hostname; id' }])).toBe('once');
     expect(readOnlyDefaultKind([])).toBe('once');
+  });
+});
+
+describe('the read-only tooltip of a table cell', () => {
+  it('is 12 words at most and says what read-only means', () => {
+    expect(READ_ONLY_COMPACT_TIP).toBe('Recognised read-only command: it changes nothing on the machine.');
+    expect(wordCount(READ_ONLY_COMPACT_TIP)).toBeLessThanOrEqual(12);
   });
 });

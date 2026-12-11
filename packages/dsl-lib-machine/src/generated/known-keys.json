@@ -290,6 +290,24 @@
       "VerticalStack"
     ]
   },
+  "PageInfoTip": {
+    "knownKeys": [
+      "label",
+      "text"
+    ],
+    "category": "atomic",
+    "tags": [
+      "page",
+      "title",
+      "info",
+      "tooltip",
+      "header"
+    ],
+    "uses": [
+      "HeaderActions",
+      "InfoTip"
+    ]
+  },
   "PassphraseSigner": {
     "knownKeys": [
       "keyFileUrl",
@@ -363,6 +381,7 @@
       "SourceFailureNotice",
       "Text",
       "TextRun",
+      "Tooltip",
       "VerticalStack"
     ]
   }

@@ -166,7 +166,7 @@ describe('a failed source of the page', () => {
     const onRefresh = vi.fn(async () => undefined);
     render(<RequestsOverview {...props({ self: undefined, held: undefined, pending: undefined, sourceErrors: { requests: { message: 'boom', status: 500 } }, onRefresh })} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Internal error: the requests could not be loaded because of a bug in this page or in the module (HTTP 500).');
-    expect(screen.queryByText('No request is waiting for approval')).toBeNull();
+    expect(screen.queryByText(/No request is waiting for approval|Nothing is waiting/)).toBeNull();
     expect(screen.queryByText(/No held request/)).toBeNull();
     expect(screen.queryByLabelText('Machine')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -311,7 +311,7 @@ describe('request notices (reported by other machines, no passphrase)', () => {
   const NOTICE_ID = 'cccc3333-0000-4000-8000-000000000000';
   const RECEIVED = Math.floor(new Date(2026, 10, 21, 14, 2, 30).getTime() / 1000);
   const notice = (over: Partial<NoticeData> = {}): NoticeData => ({ id: NOTICE_ID, machine: LAPTOP, machineName: 'laptop', peerText: 'thinkcentre', peer: THINK, shell: 'sh', command: 'uptime', commandTruncated: false, state: 'held', secondsLeft: 300, receivedAt: RECEIVED, ...over });
-  const NOTE = 'Reported by laptop at 14:02, from its notice: not read from it just now.';
+  const NOTE = 'Reported by laptop at 14:02, not read just now.';
 
   it('shows a held notice next to the own rows, labelled with the machine that reported it, with the short status line (the full note in Details), Allow and Deny', async () => {
     render(<RequestsOverview {...props({ notices: [notice()] })} />);

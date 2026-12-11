@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { askedCell, entryMatches, filterEntries, selectionOf, STATE_LABEL, typeBadge, typeText, type RequestEntry } from './requestsTable.js';
+import { askedCell, entryMatches, MAX_INLINE_BADGES, timesCaption, filterEntries, selectionOf, STATE_LABEL, typeBadge, typeText, type RequestEntry } from './requestsTable.js';
 
 const entry = (over: Partial<RequestEntry>): RequestEntry => ({ key: 'k', kind: 'single', state: 'waiting', from: 'laptop', to: 'midgard2', shell: 'sh', command: 'ls', timesText: 'waiting now', askedAtMs: 1_000_000, askedFallback: '', canAllow: true, ...over });
 
 describe('the unified table of the Requests page', () => {
+  it('the times caption is empty for one time and for a reported notice, "x2" from 2', () => {
+    expect(timesCaption('1 time')).toBe('');
+    expect(timesCaption('reported')).toBe('');
+    expect(timesCaption('waiting now')).toBe('');
+    expect(timesCaption('2 times')).toBe('x2');
+    expect(timesCaption('130 times')).toBe('x130');
+  });
+
+  it('a row shows 2 inline badges at most', () => {
+    expect(MAX_INLINE_BADGES).toBe(2);
+  });
+
   it('names the three states as the page does', () => {
     expect(STATE_LABEL).toEqual({ waiting: 'Waiting now', answered: 'Answered just now', refused: 'Refused' });
   });

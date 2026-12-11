@@ -6,7 +6,7 @@ import { LabelledStack } from './forks/LabelledStack.js';
 
 export interface StdinBadgeProps {
   decl: InputDeclaration;
-  /** In a narrow table cell: "stdin: json 64 KiB (broad)" instead of the full sentence; the tip says the rest. */
+  /** In a narrow table cell: "stdin: json 64 KiB (broad)" instead of the full sentence, and its tip is one short line (12 words at most). */
   compact?: boolean;
 }
 
@@ -20,7 +20,7 @@ export function StdinBadge({ decl, compact = false }: StdinBadgeProps) {
   return (
     <LabelledStack as="span" direction="row" inline noShrink align="center" gap="0.5" testId="stdin-badge" data={{ 'data-broad': String(notice.broad) }}>
       <Badge label={compact ? notice.compactLabel : notice.label} variant={notice.broad ? 'danger' : 'warning'} tone="subtle" />
-      <InfoTip label="About: stdin" text={notice.tip} />
+      <InfoTip label="About: stdin" text={compact ? notice.compactTip : notice.tip} />
     </LabelledStack>
   );
 }

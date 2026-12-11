@@ -3,7 +3,7 @@ import { DomSlot, SlotPortal, useSlotElements } from './forks/DomSlot.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { TextRun } from './forks/TextRun.js';
 import { Badge, ButtonAction, Card, ColumnHelpers, DataTable, FilterChips, Icon, Notice, SearchBar, type TableColumn, Text, Tooltip, useDataTableSelection, VerticalStack } from '@wadeck-app/dsl-ui';
-import { askedCell, filterEntries, STATE_LABEL, typeBadge, typeText, type RequestEntry, type StateFilter } from '../lib/requestsTable.js';
+import { askedCell, filterEntries, MAX_INLINE_BADGES, STATE_LABEL, timesCaption, typeBadge, typeText, type RequestEntry, type StateFilter } from '../lib/requestsTable.js';
 import { hiddenKey, hiddenTotal, isHiddenRequest } from '../lib/hiddenRequests.js';
 import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
@@ -58,7 +58,7 @@ export interface RequestsTableProps {
   saferMode?: boolean;
   /** The control of the machine filter (the page owns it): drawn first in the row of filters. */
   machineFilter?: React.ReactNode;
-  /** Whether each other machine is reachable directly now, by uuid: a badge next to the machine a request is held on. */
+  /** Whether each other machine is reachable directly now, by uuid: a badge next to the machine a request is held on, only when the channel is not direct. */
   reachability?: Record<string, { state: string; text: string }>;
   /** Said when the page has no request at all. */
   emptyMessage?: string;
@@ -118,7 +118,7 @@ const REFUSED_ID = 'refused\u0000';
 // What the Refused badge means, in one sentence: nobody waits on these, Allow only changes the list for the next call.
 const REFUSED_HINT = 'Tried to run, not in the allowed list. Nobody waits. Allow adds it for next time.';
 
-export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'No request is waiting for approval', initialState = 'waiting', onRefresh }: RequestsTableProps) {
+export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'Nothing is waiting.', initialState = 'waiting', onRefresh }: RequestsTableProps) {
   const api = useRef<AllowApi | null>(null);
   api.current ??= shellAllowApi();
   const progress = useAllowProgress<HeldRequestRow>(api.current);
@@ -425,10 +425,23 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
   const commandCell = (r: TableRow): React.ReactNode => (
     <>
       {commandBody(r)}
-      {/* How many times it was asked: a muted suffix, not a column (the command needs the room). */}
-      <Text size="xs" tone="muted" text={r.timesText} />
+      {/* How many times it was asked, only when more than once ("x2"): a muted suffix, not a column (the command needs the room). */}
+      {timesCaption(r.timesText) !== '' && <Text size="xs" tone="muted" text={timesCaption(r.timesText)} />}
     </>
   );
+  // The badges of a refused row, 2 at most (word budget): what the Allow signs, the renewal, then the Reported mark.
+  const refusedBadges = (p: PendingRequestRow): React.ReactNode[] =>
+    [
+      ...(p.inputDecl !== undefined ? [<StdinBadge key="stdin" decl={p.inputDecl} compact />] : []),
+      ...(p.renewal !== undefined ? [<Badge key="renewal" label="Renewal" variant="warning" tone="subtle" />] : []),
+      ...(p.note !== undefined
+        ? [
+            <TextRun key="reported" testId="notice-note">
+              <Badge label={p.noteShort ?? 'Reported'} variant="default" tone="subtle" title={p.note} />
+            </TextRun>,
+          ]
+        : []),
+    ].slice(0, MAX_INLINE_BADGES);
   const commandBody = (r: TableRow): React.ReactNode => {
     const src = r.src;
     if (src.kind === 'set') {
@@ -454,12 +467,8 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
     const p = src.row;
     return (
       <CommandCell text={p.command}>
-        {p.inputDecl !== undefined && <StdinBadge decl={p.inputDecl} compact />}
-        {p.renewal !== undefined && <Badge label="Renewal" variant="warning" tone="subtle" />}
+        {refusedBadges(p)}
         {p.commandTruncated === true && <Text tone="muted" size="xs" text="Truncated: only the first part of the command was reported." />}
-        {p.note !== undefined && <TextRun testId="notice-note">
-            <Badge label={p.noteShort ?? 'Reported'} variant="default" tone="subtle" title={p.note} />
-          </TextRun>}
         {!r.canAllow && <Text mono size="xs" tone="muted" text={p.nextCommand} />}
       </CommandCell>
     );
@@ -506,7 +515,8 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
             <TextRun block wrap="never">
               <Text text="->" tone="muted" /> <MachineName name={r.to} />
             </TextRun>
-            {reach !== undefined && <Tooltip content={`Reachability: ${reach.text}`}><TextRun><Badge label={reach.state === 'direct' ? 'direct' : reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'direct' ? 'success' : reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" /></TextRun></Tooltip>}
+            {/* Only a channel that is NOT direct is worth a badge (via relay, unknown): a direct one is the normal case and says nothing. */}
+            {reach !== undefined && reach.state !== 'direct' && <Tooltip content={`Reachability: ${reach.text}`}><TextRun><Badge label={reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" /></TextRun></Tooltip>}
           </LabelledStack>
         );
       },

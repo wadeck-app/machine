@@ -141,6 +141,7 @@ import { FinalCodeDisplay } from '../components/FinalCodeDisplay.js'
 import { HeldRequests } from '../components/HeldRequests.js'
 import { MachinesTable } from '../components/MachinesTable.js'
 import { NoticeRecipientsPanel } from '../components/NoticeRecipientsPanel.js'
+import { PageInfoTip } from '../components/PageInfoTip.js'
 import { PassphraseSigner } from '../components/PassphraseSigner.js'
 import { RequestsOverview } from '../components/RequestsOverview.js'
 import * as nodeSchemas0 from '@wadeck-app/dsl-ui/dist/schemas/generated-node-schemas.js'
@@ -2572,6 +2573,16 @@ export const NoticeRecipientsPanelEntry: ComponentRegistryEntry = {
 	},
 }
 
+export const PageInfoTipEntry: ComponentRegistryEntry = {
+	name: 'PageInfoTip', category: 'atomic', tags: ["page","title","info","tooltip","header"],
+	nodeSchema: null as never,
+	render: ({ node, ctx }: RegistryRenderProps) => {
+		const text = coerceProp(resolveExpressionValue(node['text'], ctx), 'PageInfoTip.text', 'string', true) as import('../components/PageInfoTip.js').PageInfoTipProps['text']
+		const label = coerceProp(resolveExpressionValue(node['label'], ctx), 'PageInfoTip.label', 'string', true) as import('../components/PageInfoTip.js').PageInfoTipProps['label']
+		return <PageInfoTip text={text} label={label} />
+	},
+}
+
 export const PassphraseSignerEntry: ComponentRegistryEntry = {
 	name: 'PassphraseSigner', category: 'composite', tags: ["passphrase","signing","admin"],
 	nodeSchema: null as never,
@@ -2742,6 +2753,7 @@ export const allEntries: ComponentRegistryEntry[] = [
 	HeldRequestsEntry,
 	MachinesTableEntry,
 	NoticeRecipientsPanelEntry,
+	PageInfoTipEntry,
 	PassphraseSignerEntry,
 	RequestsOverviewEntry,
 ]
@@ -2932,5 +2944,6 @@ FinalCodeDisplayEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["admi
 HeldRequestsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","allowStyle","emptyLabel","onRefresh","reachability","rows","saferMode"] : [];
 MachinesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["emptyMessage","onRefresh","rows","sourceErrors"] : [];
 NoticeRecipientsPanelEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["onRefresh","rows","text"] : [];
+PageInfoTipEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","text"] : [];
 PassphraseSignerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["keyFileUrl","onSigned","onUnlocked","registration","unlockSeconds"] : [];
 RequestsOverviewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","expired","held","history","machines","notices","noticesError","onRefresh","pending","remote","self","sets","setsError","sourceErrors"] : [];

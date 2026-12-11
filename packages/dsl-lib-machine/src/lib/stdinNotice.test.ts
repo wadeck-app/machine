@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { InputDeclaration } from '@wadeck-app/machine-core';
 import { stdinNotice } from './stdinNotice.js';
+import { wordCount } from '../testTooltip.js';
 
 // What every surface that can sign an Allow says about the stdin the caller declared (stdin-input.md, "Visible before the click").
 const decl = (over: Partial<InputDeclaration> = {}): InputDeclaration => ({ format: 'json', maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'], ...over }) as InputDeclaration;
 
 describe('stdinNotice', () => {
+  it('the compact tip (the table cell) is 12 words at most and names the format, the size and who asked', () => {
+    const narrow = stdinNotice(decl({ maxBytes: 4096, chars: ['letters'] })).compactTip;
+    const broad = stdinNotice(decl({ maxBytes: 65536 })).compactTip;
+    expect(narrow).toBe('Caller asked for json on stdin, up to 4 KiB.');
+    expect(broad).toBe('Caller asked for json on stdin, up to 64 KiB, broad.');
+    expect(wordCount(narrow)).toBeLessThanOrEqual(12);
+    expect(wordCount(broad)).toBeLessThanOrEqual(12);
+  });
+
   it('names the format and the size, and says it is asked by the caller', () => {
     const n = stdinNotice(decl({ maxBytes: 16384 }));
     expect(n.label).toBe('Accepts stdin: json, up to 16 KiB');
