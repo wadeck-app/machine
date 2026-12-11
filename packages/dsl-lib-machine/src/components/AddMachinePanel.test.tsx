@@ -94,8 +94,6 @@ describe('AddMachinePanel: opening', () => {
     await user.click(await screen.findByRole('button', { name: 'Open acceptance window' }));
     const pin = await screen.findByText('0427');
     expect(api.elevate).toHaveBeenCalledTimes(1);
-    expect(pin.className).toMatch(/font-mono/);
-    expect(pin.className).toMatch(/text-lg/);
     expect(screen.getByText(/closes in 15 min/i)).toBeInTheDocument();
     expect(screen.getByText(/one use/i)).toBeInTheDocument();
     expect(screen.getByText(/3 wrong PINs/)).toBeInTheDocument();

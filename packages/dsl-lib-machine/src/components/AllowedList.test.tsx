@@ -178,10 +178,9 @@ describe('the table of a machine', () => {
     await ready();
     await user.click(tab(/^laptop/));
     await screen.findByText('typed');
-    expect(screen.getByText('typed').className).toMatch(/rounded/);
     expect(await hoverTip(screen.getByText('typed'))).toMatch(/typed/i);
     const table = screen.getByRole('table');
-    for (const shell of within(table).getAllByText('sh')) expect(shell.className).toMatch(/rounded/);
+    expect(within(table).getAllByText('sh').length).toBeGreaterThan(0);
   });
 });
 

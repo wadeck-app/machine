@@ -4,7 +4,7 @@ import { reportAuthoringMistake } from '@wadeck-app/dsl-ui';
 
 /**
  * @fork
- * @upstream none
+ * @upstream ForeignNodeSlot
  * @lacks a host for a DOM element that another part of the page created and keeps mounted (the target of a portal that must survive a folded row); no dsl-ui component renders an element it does not own
  * @considered Collapsible, Card
  */

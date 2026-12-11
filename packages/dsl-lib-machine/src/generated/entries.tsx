@@ -848,7 +848,8 @@ export const IconButtonEntry: ComponentRegistryEntry = {
 		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'IconButton.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/IconButton.js').IconButtonProps['size']
 		const tooltip = coerceProp(resolveExpressionValue(node['tooltip'], ctx), 'IconButton.tooltip', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/IconButton.js').IconButtonProps['tooltip']
 		const badge = coerceProp(resolveExpressionValue(node['badge'], ctx), 'IconButton.badge', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/IconButton.js').IconButtonProps['badge']
-		return <IconButton icon={icon ? renderChildren(icon, registry, ctx) : null} aria-label={ariaLabel} size={size} tooltip={tooltip} badge={badge} />
+		const pressed = coerceProp(resolveExpressionValue(node['pressed'], ctx), 'IconButton.pressed', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/IconButton.js').IconButtonProps['pressed']
+		return <IconButton icon={icon ? renderChildren(icon, registry, ctx) : null} aria-label={ariaLabel} size={size} tooltip={tooltip} badge={badge} pressed={pressed} />
 	},
 }
 
@@ -1136,7 +1137,9 @@ export const IconEntry: ComponentRegistryEntry = {
 		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'Icon.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Icon.js').IconProps['size']
 		const label = coerceProp(resolveExpressionValue(node['label'], ctx), 'Icon.label', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Icon.js').IconProps['label']
 		const invisible = coerceProp(resolveExpressionValue(node['invisible'], ctx), 'Icon.invisible', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Icon.js').IconProps['invisible']
-		return <Icon name={name} size={size} label={label} invisible={invisible} />
+		const tone = (resolveExpressionValue(node['tone'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/display/Icon.js').IconProps['tone']
+		const spin = coerceProp(resolveExpressionValue(node['spin'], ctx), 'Icon.spin', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Icon.js').IconProps['spin']
+		return <Icon name={name} size={size} label={label} invisible={invisible} tone={tone} spin={spin} />
 	},
 }
 
@@ -1371,9 +1374,12 @@ export const TextEntry: ComponentRegistryEntry = {
 		const truncate = coerceProp(resolveExpressionValue(node['truncate'], ctx), 'Text.truncate', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['truncate']
 		const maxWidth = coerceProp(resolveExpressionValue(node['maxWidth'], ctx), 'Text.maxWidth', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['maxWidth']
 		const live = coerceProp(resolveExpressionValue(node['live'], ctx), 'Text.live', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['live']
+		const tabular = coerceProp(resolveExpressionValue(node['tabular'], ctx), 'Text.tabular', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['tabular']
+		const reserve = coerceProp(resolveExpressionValue(node['reserve'], ctx), 'Text.reserve', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['reserve']
+		const focusable = coerceProp(resolveExpressionValue(node['focusable'], ctx), 'Text.focusable', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['focusable']
 		const data = coerceProp(resolveExpressionValue(node['data'], ctx), 'Text.data', 'object', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['data']
 		return (
-			<Text text={text} tone={tone} size={size} weight={weight} wrap={wrap} aria-describedby={ariaDescribedby} mono={mono} inlineCode={inlineCode} truncate={truncate} maxWidth={maxWidth} live={live} data={data}>
+			<Text text={text} tone={tone} size={size} weight={weight} wrap={wrap} aria-describedby={ariaDescribedby} mono={mono} inlineCode={inlineCode} truncate={truncate} maxWidth={maxWidth} live={live} tabular={tabular} reserve={reserve} focusable={focusable} data={data}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Text>
 		)
@@ -2771,7 +2777,7 @@ CompactMultiSelectEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ar
 CompactSelectEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","bind","defaultValue","disabled","options","placeholder","resetUrlParams","size","storageKey","tooltip","urlParam"] : [];
 CopyButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["copiedLabel","failureLabel","iconOnly","label","resetAfterMs","size","text"] : [];
 DeleteButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
-IconButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["aria-label","badge","icon","size","tooltip"] : [];
+IconButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["aria-label","badge","icon","pressed","size","tooltip"] : [];
 ListRowEntry.allowedChildren = {"items":["atomic","composite"]};
 ListRowEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","autoFocus","current","data","disabled","disabledReason","items","onClick","onDoubleClick","selected"] : [];
 ListRowGroupEntry.allowedChildren = {"items":["list-row"]};
@@ -2801,7 +2807,7 @@ DateTextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["dateStyle","
 FetchSpinnerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["loading"] : [];
 FigureRowEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
 HighlightedTextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["activeMatch","caseSensitive","query","text"] : [];
-IconEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["invisible","label","name","size"] : [];
+IconEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["invisible","label","name","size","spin","tone"] : [];
 JsonViewerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","copyable","field","maxChars","maxHeight","row","wrap"] : [];
 KeyValueListEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","items"] : [];
 LogPaneEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["activeMatch","ariaLabel","ariaLive","defaultFollow","emptyText","fillHeight","fillOffset","follow","height","lines","maxLines","onActiveMatchChange","onFollowChange","onMatchCountChange","onQueryChange","query","scrollToLine","search","searchMode","showFollowToggle","stripAnsi","textClassName","variant"] : [];
@@ -2820,7 +2826,7 @@ SparklineViewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLab
 SpinnerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","size"] : [];
 TagEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["color","label","onRemove"] : [];
 TextEntry.allowedChildren = {"items":["inline-text"]};
-TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["aria-describedby","data","inlineCode","items","live","maxWidth","mono","size","text","tone","truncate","weight","wrap"] : [];
+TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["aria-describedby","data","focusable","inlineCode","items","live","maxWidth","mono","reserve","size","tabular","text","tone","truncate","weight","wrap"] : [];
 ThresholdValueEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["exceeded","format","label","limit","title","value"] : [];
 TimeBrushEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","domain","height","initialWindow","kind","marginRight","syncGroup","valueKey","xKey","yAxisWidth"] : [];
 TimeSeriesChartEntry.itemKeys = {"series":{"keys":["key","name","color","width","dots","pointColorKey","detailKey","gapDash","legend","kind","fromKey","decimals","showValue","axis"]},"bands":{"keys":["from","to","color","opacity","label"]},"rangeAreas":{"keys":["lowKey","highKey","name","color","opacity","legend"]},"legendItems":{"keys":["label","color"]}};

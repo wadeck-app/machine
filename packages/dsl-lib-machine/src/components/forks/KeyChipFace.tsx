@@ -3,8 +3,8 @@ import { ChipButton, Icon } from '@wadeck-app/dsl-ui';
 
 /**
  * @fork
- * @upstream none
- * @lacks the filled chip of the admin key: a ChipButton with an icon, the word "Unlocked", a time of fixed width and a chevron, on one baseline; ChipButton takes no className, no gap and no icon slot, and a warning time needs its own pill
+ * @upstream ValueChip
+ * @lacks a filled chip whose value (a countdown) keeps a fixed width and turns into a contrasting pill under a threshold, with an icon and a chevron on one baseline, and whose focus and pointer-over are reported to the host; ChipButton (icon and className exist) has no onFocus or onPointerEnter, Text has no pill or a reserve other than 8/10/12/16 ch, and a warning-toned Text on the strong chip is orange on orange
  * @considered ChipButton, Badge, Text, IconButton
  */
 

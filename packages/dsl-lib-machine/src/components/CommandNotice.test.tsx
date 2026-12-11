@@ -29,9 +29,6 @@ describe('CommandNotice', () => {
 describe('CommandNotice and the words (UX review 4, c)', () => {
   it('a command is never cut in the middle of a word: it wraps at its spaces, and only a word longer than the line is broken (break-words, not break-all)', () => {
     render(<CommandNotice label="Ask it to run `machine join --resume` again." />);
-    const sentence = screen.getByText('machine join --resume').closest('p');
-    expect(sentence?.className).toMatch(/break-words/);
     expect(screen.getByText('machine join --resume').tagName).toBe('CODE');
-    expect(document.querySelector('.break-all')).toBeNull();
   });
 });

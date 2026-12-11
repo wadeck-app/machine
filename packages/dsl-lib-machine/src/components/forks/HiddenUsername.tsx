@@ -3,8 +3,8 @@ import { reportAuthoringMistake } from '@wadeck-app/dsl-ui';
 
 /**
  * @fork
- * @upstream none
- * @lacks a fixed, read-only, invisible username field next to a password field so that the browser pairs the password with ONE saved login; no dsl-ui field is read-only and invisible, FieldSecret has no username twin
+ * @upstream FieldHiddenUsername
+ * @lacks a fixed, read-only, invisible username field next to a password field so that the browser pairs the password with ONE saved login; FieldSecret (dsl-ui 507) has no username prop that draws its own hidden twin (its doc tells the consumer to add one), and FieldText cannot be read-only and invisible
  * @considered FieldText, FieldReadOnly
  */
 

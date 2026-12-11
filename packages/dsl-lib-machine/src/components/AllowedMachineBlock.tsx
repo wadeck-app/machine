@@ -1,7 +1,7 @@
 import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS, choiceOfBatchOption, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { Badge, DataTable, HorizontalStack, Icon, IconButton, Notice, type SortDir, type TableColumn, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { PatternText } from './forks/PatternText.js';
+import { PatternText } from './PatternText.js';
 import { TextRun } from './forks/TextRun.js';
 import { useMemo, useRef, useState } from 'react';
 import type { AllowApi } from '../lib/allowFlow.js';

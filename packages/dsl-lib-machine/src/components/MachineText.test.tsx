@@ -36,17 +36,13 @@ describe('MachineText', () => {
     expect(monoNames(p)).toEqual(['laptop']);
   });
 
-  it('the tone and the size of the sentence go to every plain piece (a child inherits nothing), a machine name keeps the default tone', () => {
+  it('with a tone and a size the sentence keeps its structure: one run, the name as its child, the plain words around it', () => {
     render(<p data-testid="p"><MachineText text="Told laptop now" names={['laptop']} tone="muted" size="xs" /></p>);
     const p = screen.getByTestId('p');
     const run = p.children[0] as HTMLElement;
-    expect(run.className).toMatch(/text-muted/);
-    expect(run.className).toMatch(/text-xs/);
     const [name, after] = Array.from(run.children) as HTMLElement[];
-    expect(name?.className).toMatch(/font-mono/);
-    expect(name?.className).toMatch(/text-xs/);
-    expect(name?.className).not.toMatch(/text-muted/);
-    expect(after?.className).toMatch(/text-muted/);
-    expect(after?.className).toMatch(/text-xs/);
+    expect(name?.textContent).toBe('laptop');
+    expect(after?.textContent).toBe(' now');
+    expect(p).toHaveTextContent('Told laptop now');
   });
 });

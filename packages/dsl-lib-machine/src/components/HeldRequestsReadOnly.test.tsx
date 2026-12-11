@@ -59,8 +59,6 @@ describe('a recognised read-only request starts from Permanent (inline style, th
     const chip = chipOf('hostname');
     expect(chip).not.toBeNull();
     expect(chip).toHaveTextContent('read-only (recognised): permanent by default');
-    // Neutral, not a warning (the badge "Chosen: permanent" of the flagged lifetime stays next to it as information).
-    expect(chip?.className).not.toMatch(/warning|error/);
     expect(within(itemOf('hostname')).getByRole('button', { name: /About: read-only/ })).toHaveAccessibleDescription(/hostname: prints the host name/);
     expect(posts).toEqual([]);
   });

@@ -2,7 +2,7 @@ import React from 'react';
 
 /**
  * @fork
- * @upstream none
+ * @upstream CodeBox
  * @lacks a bordered box that shows a long command in full (it scrolls after 8 rem, keeps its line breaks) and holds a PatternText with chips for the typed placeholders; CodeBlock draws plain text with a copy button and cannot hold nodes
  * @considered CodeBlock, Text, Card
  */

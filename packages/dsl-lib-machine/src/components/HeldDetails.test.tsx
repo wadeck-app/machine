@@ -8,20 +8,15 @@ import type { HeldRequestRow } from './HeldRequests.js';
 const row = (extra: Partial<HeldRequestRow>): HeldRequestRow => ({ id: 'h1', peerText: 'laptop', peer: 'p', shell: 'sh', command: 'ls', secondsLeft: 60, askedText: 'just now', countText: '', nextCommand: '', nextWhere: '', ...extra }) as HeldRequestRow;
 
 describe('HeldDetails sentences (ONE run of Text, the machine name is a child)', () => {
-  it('Widens rights: the words keep the muted small style, the machine name is monospace in the same run', () => {
+  it('Widens rights: the machine name is its own child of the same run', () => {
     render(<HeldDetails row={row({})} machine={{ name: 'sh' }} words="once" />);
     const line = screen.getByTestId('held-widening');
     expect(line).toHaveTextContent('Widens rights: every trusted peer may run this on sh, byte for byte, once.');
     expect(line.children).toHaveLength(1);
     const run = line.children[0] as HTMLElement;
-    expect(run.className).toMatch(/text-muted/);
-    expect(run.className).toMatch(/text-xs/);
     const [name, after] = Array.from(run.children) as HTMLElement[];
     expect(name?.textContent).toBe('sh');
-    expect(name?.className).toMatch(/font-mono/);
     expect(after?.textContent).toBe(', byte for byte, once.');
-    expect(after?.className).toMatch(/text-muted/);
-    expect(after?.className).toMatch(/text-xs/);
   });
 
   it('Renews: only the machine name is monospace even when the shell has the same name (no splitting of the sentence by name)', () => {

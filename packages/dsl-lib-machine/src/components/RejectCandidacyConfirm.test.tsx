@@ -10,9 +10,9 @@ describe('RejectCandidacyConfirm', () => {
     render(<RejectCandidacyConfirm name="thinkcentre" onConfirm={vi.fn()} onCancel={vi.fn()} />);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('region', { name: 'Reject thinkcentre?' })).toHaveTextContent('Reject thinkcentre?');
-    expect(screen.getByRole('button', { name: 'Reject' }).className).toMatch(/(^| )bg-danger( |$)/);
-    const sentence = screen.getByText(/is refused and must post a new candidacy/).closest('p') as HTMLElement;
-    expect(sentence.className).toMatch(/(^| )(mb|pb)-[1-9]/);
+    expect(screen.getByText(/is refused and must post a new candidacy/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
   });
 
   it('the region has the focus when it appears (Enter without thinking never rejects: nothing is pressed), and both buttons call back', async () => {

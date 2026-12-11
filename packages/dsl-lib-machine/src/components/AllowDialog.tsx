@@ -7,7 +7,7 @@ import { choiceFromAsk } from '../lib/callerAsk.js';
 import { dismissFailureMessage } from '../lib/dismissNotice.js';
 import { choiceFromLimits, lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeKind } from '../lib/lifetimeChoice.js';
 import { Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
-import { PatternText } from './forks/PatternText.js';
+import { PatternText } from './PatternText.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import type { PendingRequestRow } from './AllowRequestsTable.js';

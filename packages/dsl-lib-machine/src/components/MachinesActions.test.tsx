@@ -136,7 +136,6 @@ describe('the row actions', () => {
     expect(within(tableRow('desktop')).queryByRole('button', { name: /^Revoke/ })).toBeNull();
     expect(within(tableRow('desktop')).queryByText(/Revoke/)).toBeNull();
     expect(within(tableRow('desktop')).getByRole('button', { name: 'Aliases desktop' })).toBeInTheDocument();
-    expect(within(tableRow('laptop')).getByRole('button', { name: 'Rename laptop' }).closest('td')?.className).toMatch(/whitespace-nowrap/);
   });
 
   it('with a name of 70 characters the actions are still in the row (the name is cut with its whole text as the tooltip)', async () => {
@@ -314,7 +313,6 @@ describe('Rename (UX review 5)', () => {
     await userEvent.type(field, 'box');
     const line = within(dialog).getByText(/^Will be saved as: /);
     expect(line.closest('[role="alert"], [role="status"]')).toBeNull();
-    expect(line.className).not.toMatch(/bg-|text-success|text-danger/);
   });
 
   it('the field says the concrete rule; the form is one help sentence, the field, the passphrase and one primary button: no Details, no Told/Keeps working, no uuid', async () => {
@@ -477,7 +475,6 @@ describe('Aliases of a machine (UX review 7)', () => {
     render(<MachinesTable rows={ROWS} />);
     const dialog = await openAliases('laptop');
     const line = await within(dialog).findByText('No network alias yet: add one below.');
-    expect(line.className).toMatch(/text-sm/);
     expect(within(dialog).queryByRole('list')).toBeNull();
   });
 

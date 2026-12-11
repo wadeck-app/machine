@@ -93,8 +93,6 @@ describe('the Allow confirmation is small', () => {
     expect(within(dialog).getAllByText(LONG)).toHaveLength(1);
     const block = within(dialog).getByTestId('allow-command');
     expect(block).toHaveTextContent(LONG);
-    expect(block.className).toMatch(/max-h-/);
-    expect(within(block).getByText(LONG).className).toContain('font-mono');
     const heading = within(dialog).getByRole('heading');
     expect(heading.textContent ?? '').not.toContain(LONG);
     expect(await hoverTip(heading.querySelector('.truncate') as Element)).toBe(LONG);

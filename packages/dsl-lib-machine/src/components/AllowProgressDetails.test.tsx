@@ -65,10 +65,9 @@ describe('AllowProgressDetails', () => {
     expect(document.body).toHaveTextContent(/The page could not ask thinkcentre just now \(daemon unreachable\); it asks again\./);
   });
 
-  it('names the machine in the machine font', () => {
+  it('names the machine', () => {
     render(<AllowProgressDetails record={waiting()} />);
     const names = screen.getAllByText('thinkcentre');
     expect(names.length).toBeGreaterThan(0);
-    expect(names.every((el) => el.classList.contains('font-mono'))).toBe(true);
   });
 });

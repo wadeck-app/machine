@@ -1,7 +1,7 @@
 import React from 'react';
 import { Badge, type BadgeVariant, HorizontalStack, Text, Tooltip } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { PatternText } from './forks/PatternText.js';
+import { PatternText } from './PatternText.js';
 import { TextRun } from './forks/TextRun.js';
 import { elapsedText, signedHeadline, type ProgressRecord, type ProgressSummary } from '../lib/allowProgress.js';
 import { MachineName } from './MachineName.js';

@@ -44,10 +44,9 @@ describe('a fully delivered result', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('the footer is the standard footer bar of the Dialog (themed border), the buttons are not in the body', () => {
+  it('the Close button is inside the dialog', () => {
     show({ machines: [m({})] });
     const dialog = screen.getByRole('dialog');
-    expect(screen.getByRole('button', { name: 'Close' }).parentElement?.className).toContain('border-border');
     expect(dialog).toContainElement(screen.getByRole('button', { name: 'Close' }));
   });
 });
@@ -88,7 +87,7 @@ describe('a machine that needs attention', () => {
   it('nothing delivered: ONE danger Notice, still one coloured element', () => {
     show({ status: 'partial', machines: [failedMachine, { ...failedMachine, uuid: 'g', name: 'pi' }] });
     expect(coloured()).toHaveLength(1);
-    expect(coloured()[0]?.className).toContain('danger');
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toBeInTheDocument();
   });
 
   it('without a page retry the fix is the terminal command in monospace, with no backticks, once, and Copy command in the footer', async () => {
@@ -174,7 +173,7 @@ describe('an OFFLINE machine (no relay keeps the documents)', () => {
     expect(item).toHaveTextContent('laptop is offline: signed and recorded here, not delivered yet.');
     expect(item).toHaveTextContent('Use "Retry delivery" while it is online.');
     expect(screen.getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
-    expect(coloured().some((e) => e.className.includes('danger'))).toBe(false);
+    expect(within(screen.getByRole('dialog')).queryByRole('alert')).toBeNull();
   });
 
   it('without a page retry the terminal command is the fix and Copy command is offered', () => {

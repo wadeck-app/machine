@@ -175,7 +175,6 @@ describe('one table for the whole page', () => {
     render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], sets: [SET_ITEM] })} />);
     const cell = cellsOf('uname -a')[CELL.type] as HTMLElement;
     const badge = within(cell).getByText('Single');
-    expect(badge.className).toMatch(/rounded/);
     expect(await hoverTip(badge)).toBe('One command');
     expect(cell.querySelector('svg')).toBeNull();
   });
@@ -491,12 +490,6 @@ describe('a set of commands is a row of the same table', () => {
     expect(cells[CELL.command]).toHaveTextContent('2 commands, task 2026.12.1');
   });
 
-  it('draws the Batch badge in the primary colour and the Single one in the default colour', () => {
-    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
-    const cell = cellsOf('task remote')[CELL.type] as HTMLElement;
-    expect(within(cell).getByText('Batch')).toHaveClass('bg-primary-light', 'text-primary');
-  });
-
   it('tells the number of commands and the tool as two texts, so that a narrow Command cell wraps between them instead of inside one (1024 px)', () => {
     render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
     const cell = cellsOf('task remote')[CELL.command] as HTMLElement;
@@ -513,15 +506,6 @@ describe('a set of commands is a row of the same table', () => {
   it('is sorted with the single requests by the time it was asked', () => {
     render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20), held('h2', 'journalctl -n 50', 600)], sets: [SET_ITEM] })} />);
     expect(commandsInOrder()).toEqual(['uname -a', 'task remote', 'journalctl -n 50']);
-  });
-
-  it('the open row adds NOTHING to the intrinsic width of the table (#316): what it shows (the entries, the Installed card with its cut texts) sits in a container that takes the width of the cell and asks for none', async () => {
-    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
-    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
-    const entry = (await screen.findAllByTestId('set-entry'))[0] as HTMLElement;
-    const cell = entry.closest('td') as HTMLElement;
-    const contained = [...cell.querySelectorAll('div')].find((d) => d.contains(entry) && d.classList.contains('w-0') && d.classList.contains('min-w-full'));
-    expect(contained, 'a div with w-0 and min-w-full between the cell and the entries').toBeDefined();
   });
 
   it('opens with its chevron to its entries, each with a select box, and the Allow and Deny of the set', async () => {

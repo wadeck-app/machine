@@ -2,7 +2,7 @@ import React from 'react';
 
 /**
  * @fork
- * @upstream none
+ * @upstream Heading
  * @lacks a heading of a block that does not wrap the block: Section (level 3 and hint since dsl-ui 487) is a region that holds its content, with its own space-y-6 spacing and a medium-weight heading and a text title only; here the heading sits as one child of a stack the page already lays out (gap-2), is semibold, and may be given a node
  * @considered Section, PageSection, Text
  */

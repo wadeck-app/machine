@@ -2,7 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Badge, ButtonAction, Card, Checkbox, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { BlockTitle } from './forks/BlockTitle.js';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { PatternText } from './forks/PatternText.js';
+import { PatternText } from './PatternText.js';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
 import { agoText } from '../lib/agoText.js';

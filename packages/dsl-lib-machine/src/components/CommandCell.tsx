@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge, Text } from '@wadeck-app/dsl-ui';
-import { PatternText } from './forks/PatternText.js';
+import { PatternText } from './PatternText.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { TextRun } from './forks/TextRun.js';
 

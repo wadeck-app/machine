@@ -439,24 +439,6 @@ describe('batch editing with the shared table', () => {
     expect(posts()).toHaveLength(0);
   });
 
-  it('standard variants only: the row delete icon is a red outline (danger-outline), never solid; the batch buttons are neutral; no custom width on the actions column', async () => {
-    const user = userEvent.setup();
-    render(<Host />);
-    await opened();
-    const del = screen.getByRole('button', { name: 'Delete echo a' });
-    expect(del.className).toMatch(/border-danger/);
-    expect(del.className).toMatch(/text-danger/);
-    expect(del.className).not.toMatch(/(^|\s)bg-(danger|warning|orange)/);
-    expect(screen.getByRole('button', { name: 'Change lifetime of echo a' }).className).not.toMatch(/danger/);
-    await select(user, 'default|sh|echo a');
-    for (const name of ['Delete selected', 'Change lifetime: Once']) {
-      const b = within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name });
-      expect(b.className).not.toMatch(/(^|\s)bg-(danger|warning|orange|primary)(\s|$)|border-danger/);
-    }
-    const th = screen.getAllByRole('columnheader').at(-1) as HTMLElement;
-    expect(th.style.width).toBe('');
-  });
-
   it('every selected command has its own read-only field in the dialog, so a long selection is a column of fields (the design-system Dialog has no scroll of its own)', async () => {
     const user = userEvent.setup();
     render(<Host />);

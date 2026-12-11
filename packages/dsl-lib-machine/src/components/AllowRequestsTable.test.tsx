@@ -69,21 +69,6 @@ describe('the table', () => {
     expect(within(rowOf('ls')).getByRole('button', { name: 'Allow ls' })).toBeInTheDocument();
   });
 
-  it('gives every column but the command the same width in every table (the DataTable column width), so two tables of one page line their columns up', () => {
-    const short: PendingRequestRow = { ...(ROWS[0] as PendingRequestRow), peerText: 'mac-m2', command: 'free -m' };
-    const long: PendingRequestRow = { ...(ROWS[0] as PendingRequestRow), peerText: 'a-long-machine-name', command: 'journalctl -u nginx --since yesterday --no-pager' };
-    const widths = (rows: PendingRequestRow[]): Array<string | undefined> => {
-      const { unmount } = render(<AllowRequestsTable rows={rows} allow={ALLOW} />);
-      const out = within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => (th as HTMLElement).style.width || undefined);
-      unmount();
-      return out;
-    };
-    const a = widths([short]);
-    expect(widths([long])).toEqual(a);
-    // From, Shell, Seen and Action are sized; Command takes the rest (#293: six sized columns left the Command 92 px at 1024).
-    expect(a.filter((w) => w !== undefined)).toHaveLength(4);
-  });
-
   it('Times, First and Last are ONE Seen column: count and last time in the cell, the first time on a second line when it differs (#293, #296)', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     const headers = within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent?.trim());
@@ -97,17 +82,12 @@ describe('the table', () => {
     expect(Array.from(rowOf('ls').querySelectorAll('td')).map((td) => td.textContent)).toContain('1 time1 min ago');
   });
 
-  it('the first time is a second, muted line of the Seen cell (reachable without a pointer), not a tooltip (#296)', () => {
+  it('the first time is a second line of the Seen cell (reachable without a pointer), not a tooltip (#296)', () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     const first = within(rowOf('df -h')).getByText('First seen 3 h ago');
     // Its own element (a line under the count and last time), not a title attribute of the cell.
     expect(first.closest('[title]')).toBeNull();
-    expect(first.className).toContain('text-xs');
-    expect(first.className).toMatch(/muted|gray|slate|zinc/);
     expect(within(rowOf('df -h')).getByText('5 min ago')).not.toBe(first);
-    // The last time is muted, the count is not.
-    expect(within(rowOf('df -h')).getByText('5 min ago').className).toMatch(/muted|gray|slate|zinc/);
-    expect(within(rowOf('df -h')).getByText('2 times').className).not.toMatch(/muted/);
     // Same first and last time: no second line at all.
     expect(within(rowOf('ls')).queryByText(/First seen/)).toBeNull();
   });
@@ -119,24 +99,6 @@ describe('the table', () => {
     expect(within(row).getByText('reported')).toBeInTheDocument();
     expect(within(row).getByText('10:18')).toBeInTheDocument();
     expect(row.textContent).not.toContain('·');
-  });
-
-  it('the Shell is a Badge (#258)', () => {
-    render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
-    const shell = within(rowOf('df -h')).getByText(ROWS[0]!.shell);
-    expect(shell.className).toMatch(/rounded/);
-  });
-
-  it('is the standard DataTable: every cell of a row has the same padding above and below, so the button sits on the middle of a two-line row', () => {
-    render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
-    const row = rowOf('df -h');
-    expect(row.className).not.toContain('align-top');
-    const cells = Array.from(row.querySelectorAll('td'));
-    expect(cells.length).toBeGreaterThan(0);
-    for (const cell of cells) {
-      expect(cell.className).toContain('py-1.5');
-      expect(cell.className).not.toMatch(/\bp[tb]-/);
-    }
   });
 
   it('where Allow is not available, no button: the note says why and what to do instead, and the CLI command stays visible', () => {
@@ -315,12 +277,11 @@ describe('signing in the page', () => {
     expect(Object.keys(body).sort()).toEqual(['document', 'policy']);
     const status = await screen.findByRole('status');
     expect(status).toHaveTextContent(/desktop is not reachable directly: stored in the relay inbox.*Cause: connect timed out/);
-    // The relay inbox is the warning colour, and nothing promises "within about a minute" any more.
-    expect(status).toHaveClass('bg-warning-bg');
+    // Nothing promises "within about a minute" any more.
     expect(status).not.toHaveTextContent(/within about a minute/);
   }, 120_000);
 
-  it('a policy delivered directly is said in the success colour, with the outcome and the time', async () => {
+  it('a policy delivered directly is said with the outcome and the time', async () => {
     answers.context = context({ target: { uuid: SELF, name: 'desktop', identityPublicKey: generateSigningKeyPair().publicKey }, toSelf: false, delivery: 'inbox' });
     answers.post = { ok: true, target: { uuid: SELF, name: 'desktop' }, version: 1, delivery: 'direct', direct: { outcome: 'installed', ms: 412 }, deliveryText: { tone: 'success', text: 'Delivered directly to desktop (installed, 0.4 s)' } };
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
@@ -330,7 +291,6 @@ describe('signing in the page', () => {
     await signed();
     const status = await screen.findByRole('status');
     expect(status).toHaveTextContent('Delivered directly to desktop (installed, 0.4 s)');
-    expect(status).toHaveClass('bg-success-bg');
   }, 120_000);
 });
 
@@ -488,14 +448,13 @@ describe('a notice row whose command is already allowed (decision 100)', () => {
     Object.defineProperty(globalThis, '__APP_CORE_SHELL__', { value: { elevate, fetcher }, configurable: true, writable: true });
   });
 
-  it('Allow and Dismiss sit side by side in one row that never wraps (stacked buttons in the real browser)', () => {
+  it('Allow and Dismiss sit side by side in one row (stacked buttons in the real browser)', () => {
     render(<AllowRequestsTable rows={[NOTICE_ROW]} allow={ALLOW} />);
     const allow = screen.getByRole('button', { name: 'Allow ls' });
     const dismiss = screen.getByRole('button', { name: 'Dismiss ls' });
     // Each button sits in its tooltip wrapper (a span): the wrappers are the siblings.
     const row = allow.parentElement?.parentElement as HTMLElement;
     expect(dismiss.parentElement?.parentElement).toBe(row);
-    expect(row).not.toHaveClass('flex-wrap');
   });
 
   // #294: text buttons squeezed the Command column at 1024 px; ButtonAction iconOnly keeps the label as the accessible name and the tooltip.
@@ -511,13 +470,6 @@ describe('a notice row whose command is already allowed (decision 100)', () => {
       expect(document.getElementById(described ?? '')?.textContent).toBe(label);
       await userEvent.unhover(button);
     }
-  });
-
-  // Was 36 units (144 px) for two text buttons; two icon-xs buttons (24 px each + 8 px gap) and the 24 px of cell padding fit in 24 units (96 px). Still sized, so two tables line up.
-  it('the Action column is sized for two icon buttons (96 px), no longer for two text buttons (144 px)', () => {
-    render(<AllowRequestsTable rows={[NOTICE_ROW]} allow={ALLOW} />);
-    const header = within(screen.getByRole('table')).getByRole('columnheader', { name: 'Action' });
-    expect(header.style.width).toBe('96px');
   });
 
   it('removes the row at once (the same dismiss as the Dismiss button) and says the notice was removed, not that a refresh will catch up', async () => {

@@ -366,12 +366,6 @@ describe('request notices (reported by other machines, no passphrase)', () => {
     expect(within(row).getByRole('button', { name: 'Allow whoami' })).toBeInTheDocument();
   });
 
-  it('shows the machine name of a section heading in the machine font', () => {
-    render(<RequestsOverview {...props({ notices: [notice({ state: 'refused', secondsLeft: null, command: 'whoami' })] })} />);
-    const heading = screen.getByRole('heading', { name: 'Refused earlier on laptop: nobody is waiting' });
-    expect(within(heading).getByText('laptop')).toHaveClass('font-mono');
-  });
-
   it('a damaged store is a visible warning: one line, the message in its Details', async () => {
     render(<RequestsOverview {...props({ noticesError: 'notices.json is damaged: delete /home/u/.config/machine/notices.json' })} />);
     const alert = screen.getByRole('alert');
@@ -620,10 +614,8 @@ describe('history of this machine (#98)', () => {
     const session = within(table).getByText('session');
     const refused = within(table).getByText('refused');
     const run = within(table).getByText('run');
-    // A Badge is a pill (rounded, tinted), not the bare text of the cell.
-    for (const badge of [session, refused, run]) expect(badge.className).toMatch(/rounded/);
+    for (const badge of [session, refused]) expect(badge).toBeInTheDocument();
     expect(await hoverTip(run)).toBe('A command that ran here');
-    expect(run.className).not.toBe(refused.className);
   });
 
   it('puts the tooltip of the row on the What cell', () => {

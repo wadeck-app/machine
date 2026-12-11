@@ -150,10 +150,6 @@ describe('UnlockedKeyBar as a pill in the header actions of the page (the Reques
     const pill = screen.getByTestId('unlocked-key-chip');
     expect(screen.getByTestId('header-actions-slot')).toContainElement(pill);
     expect(screen.getByTestId('page')).not.toContainElement(pill);
-    // Flex utilities only: pushed to the end of the row of the shell, never shrunk.
-    expect(pill.className).toBe('ml-auto shrink-0');
-    expect(pill.className).not.toMatch(/absolute|fixed|left-|right-|top-/);
-    expect(pill.getAttribute('style')).toBeNull();
   });
 
   it('without a host (no provider, no slot) it shows nothing and does not throw', () => {

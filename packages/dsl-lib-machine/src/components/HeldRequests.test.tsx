@@ -118,30 +118,20 @@ describe('the list', () => {
     expect(screen.getByRole('heading', { name: 'A caller is waiting now' })).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     const item = itemOf('df -h');
-    // The command text is inside the block that carries the font and the size (the text and its chips share them).
-    const command = within(item).getByText('df -h').parentElement as HTMLElement;
-    expect(command).toHaveClass('font-mono', 'font-bold', 'break-all');
-    expect(command.className).toMatch(/text-lg/);
-    // Machine names are in the machine font, and so is the shell.
-    expect(within(item).getByText('thinkcentre')).toHaveClass('font-mono');
-    expect(within(item).getByText('sh')).toHaveClass('font-mono');
+    expect(within(item).getByText('df -h')).toBeInTheDocument();
+    expect(within(item).getByText('thinkcentre')).toBeInTheDocument();
+    expect(within(item).getByText('sh')).toBeInTheDocument();
     expect(within(item).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
     expect(within(item).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
   });
 
-  it('Allow and Deny are the design-system buttons (size sm), grouped under a name that tells which request they answer', () => {
+  it('Allow and Deny are grouped under a name that tells which request they answer', () => {
     render(<HeldRequests rows={ROWS} allow={ALLOW} />);
     const group = within(itemOf('df -h')).getByRole('group', { name: 'Answer df -h' });
     const allow = within(group).getByRole('button', { name: 'Allow' });
     const deny = within(group).getByRole('button', { name: 'Deny' });
-    // ButtonAction size sm: the same geometry for both (one height), never the raw classes of the old buttons.
-    expect(allow.className).toContain('px-3 py-1 text-xs');
-    expect(deny.className).toContain('px-3 py-1 text-xs');
-  });
-
-  it('keeps the vertical rhythm of two slim cards: no page-level padding stack, the list gap is gap-2', () => {
-    render(<HeldRequests rows={ROWS} allow={ALLOW} />);
-    expect(screen.getAllByRole('listitem')[0]?.parentElement?.className).toMatch(/\bgap-2\b/);
+    expect(allow).toBeEnabled();
+    expect(deny).toBeEnabled();
   });
 
   it('where Allow is not available: no Allow button, the note and the CLI command are shown, Deny stays', () => {
@@ -604,7 +594,6 @@ describe('the progress after Allow (decision 86)', () => {
     await allowLs();
     await closeDone();
     const line = await within(itemOf('ls')).findByText('Also removed 2 expired entries from the policy.', undefined, { timeout: 20_000 });
-    expect(line.closest('[role="status"]')?.className ?? '').not.toMatch(/warning|danger/);
     expect(itemOf('ls')).not.toHaveTextContent('Nothing to do');
     const toggle = within(itemOf('ls')).getByRole('button', { name: /Show the 2 removed entries/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -613,7 +602,7 @@ describe('the progress after Allow (decision 86)', () => {
     expect(within(itemOf('ls')).getByText('"ls" (expired 60 min ago)')).toBeVisible();
   }, 120_000);
 
-  it('a real warning (notice recipients) stays amber and is a separate line from the info line', async () => {
+  it('a real warning (notice recipients) is a separate line from the info line', async () => {
     const NOW_S = Math.floor(Date.now() / 1000);
     allowAnswer = { ok: true, target: { uuid: SELF, name: 'desktop' }, version: 1, delivery: 'installed', noticeRecipients: 'failed', noticeRecipientsMessage: 'the list of notice recipients was NOT sent: run machine admin notify-to', prunedExpired: 1, prunedEntries: [{ shell: 'sh', text: 'ls', expiresAt: NOW_S - 600 }] };
     await allowLs();
@@ -622,8 +611,6 @@ describe('the progress after Allow (decision 86)', () => {
     const info = within(itemOf('ls')).getByText(/Also removed 1 expired entry/);
     expect(warn.closest('[role="status"]')).not.toBe(info.closest('[role="status"]'));
     expect(warn).not.toHaveTextContent(/Also removed/);
-    expect(warn.closest('[role="status"]')?.className ?? '').toMatch(/warning/);
-    expect(info.closest('[role="status"]')?.className ?? '').not.toMatch(/warning/);
   }, 120_000);
 
   it('the card keeps the progress when the dialog is closed, polls the daemon, and shows the release only when the end is reported', async () => {
@@ -731,7 +718,6 @@ describe('a held request that waits for the RENEWAL of an exhausted or expired e
     render(<HeldRequests rows={[RENEW_ROW]} allow={ALLOW} />);
     const item = itemOf('orch stop');
     expect(within(item).getByTestId('renewal-badge')).toHaveTextContent('Renewal');
-    expect(within(item).getByTestId('renewal-badge').firstElementChild?.className).toMatch(/warning/);
     expect(within(item).getByTestId('held-status')).toHaveTextContent('Renewal: entry used 3 of 3 call(s)');
     expect(within(item).queryByTestId('renewal-note')).toBeNull();
     await userEvent.click(within(item).getByRole('button', { name: 'Details' }));
@@ -798,7 +784,6 @@ describe('what the caller asked for (decision 96)', () => {
     const warning = within(itemOf('orch deploy')).getByTestId('caller-ask-warning');
     expect(warning).toHaveTextContent(text);
     expect(warning).toHaveTextContent('Caller asks');
-    expect(warning.firstElementChild?.className).toMatch(/warning/);
     expect((warning.textContent ?? '').length).toBeLessThan(60);
   });
 

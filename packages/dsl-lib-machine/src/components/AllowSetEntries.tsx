@@ -2,7 +2,7 @@ import React from 'react';
 import { Badge, type BadgeVariant, Card, Checkbox, HorizontalStack, InfoTip, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { TextRun } from './forks/TextRun.js';
-import { PatternText } from './forks/PatternText.js';
+import { PatternText } from './PatternText.js';
 import type { AllowSetEntry } from '../lib/allowSetFlow.js';
 import { StdinBadge } from './StdinBadge.js';
 

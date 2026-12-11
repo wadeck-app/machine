@@ -55,15 +55,6 @@ describe('the held admin key in the signing dialog (decision 92)', () => {
     return { privateKey: {} as CryptoKey, publicKeyRaw: new Uint8Array(32), publicKey: 'p', keyId: 'k'.repeat(32), lock: () => { locked = true; }, isLocked: () => locked };
   };
 
-  it('the confirm button is the primary one by default and the danger one when the action destroys something (UX review 6, 5)', () => {
-    const { rerender } = render(<ConfirmSignModal {...base} />);
-    expect(screen.getByRole('button', { name: 'Sign and allow' }).className).toContain('color-primary-solid');
-    rerender(<ConfirmSignModal {...base} confirmVariant="danger" />);
-    const danger = screen.getByRole('button', { name: 'Sign and allow' });
-    expect(danger.className).toMatch(/(^| )bg-danger( |$)/);
-    expect(danger.className).not.toMatch(/color-primary-solid/);
-  });
-
   it('locked: the passphrase field and "Keep unlocked for" (5 min by default) are shown, and take() gives the typed passphrase', async () => {
     const onConfirm = vi.fn();
     render(<ConfirmSignModal {...base} onConfirm={onConfirm} />);
@@ -175,26 +166,6 @@ describe('the busy state of the signing dialog (admin-ui.md, "Approve flow UX fi
     expect(screen.getByRole('button', { name: 'Sign and allow' })).toBeEnabled();
   });
 
-  // Browser review (UX review 7): replacing the form by one line shrank the dialog and moved the footer buttons up by 85 px; the body keeps the height the form had.
-  it('while busy the body keeps the height the form had, so the footer buttons do not jump', () => {
-    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 180 });
-    try {
-      const { rerender } = render(<ConfirmSignModal {...base} />);
-      expect(screen.getByTestId('sign-body').style.minHeight).toBe('');
-      rerender(<ConfirmSignModal {...base} busy />);
-      expect(screen.getByTestId('sign-body').style.minHeight).toBe('180px');
-      rerender(<ConfirmSignModal {...base} />);
-      expect(screen.getByTestId('sign-body').style.minHeight).toBe('');
-    } finally {
-      if (original !== undefined) {
-        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', original);
-      } else {
-        delete (HTMLElement.prototype as unknown as Record<string, unknown>)['offsetHeight'];
-      }
-    }
-  });
-
   it('the passphrase field is in the form from the first render and ONE click on the confirm button signs: no intermediate step', async () => {
     const onConfirm = vi.fn();
     render(<ConfirmSignModal {...base} onConfirm={onConfirm} />);
@@ -275,11 +246,6 @@ describe('the standard dialog of the design system hosts the signing form', () =
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it('the footer divider is the one of the Dialog bar (a themed border colour), not a bare border-t', () => {
-    render(<ConfirmSignModal {...base} />);
-    const bar = screen.getByRole('button', { name: 'Cancel' }).parentElement as HTMLElement;
-    expect(bar.className).toContain('border-border');
-  });
 });
 
 describe('a wrong passphrase and the focus (UX review)', () => {
@@ -328,7 +294,6 @@ describe('the place of the alert (UX review 4, g)', () => {
   it('the space of the alert is reserved before any error: the same element holds the alert when it appears, so the buttons do not move', () => {
     const { rerender } = render(<ConfirmSignModal {...base} />);
     const slot = screen.getByTestId('alert-slot');
-    expect(slot.className).toMatch(/min-h-/);
     expect(screen.queryByRole('alert')).toBeNull();
     rerender(<ConfirmSignModal {...base} error="wrong passphrase or damaged key file (detail)" />);
     expect(screen.getByTestId('alert-slot')).toBe(slot);

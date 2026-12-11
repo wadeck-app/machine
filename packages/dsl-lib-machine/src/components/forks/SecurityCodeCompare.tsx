@@ -6,7 +6,7 @@ import { MONO_STYLE } from '../../lib/styleTokens.js';
 /**
  * @fork
  * @upstream none
- * @lacks the 25-digit security code of an approval drawn large in five never-cut columns of monospace digits; no dsl-ui component shows a code to compare, FieldReadOnly and Text do not size it or keep the groups whole
+ * @lacks the 25-digit security code of an approval drawn large (text-2xl) in five never-cut columns with the module monospace stack; Text stops at size lg and its mono follows the shell font, HorizontalStack columns cannot keep a group whole at that size, and no dsl-ui component shows a code to compare (FieldReadOnly does not size it)
  * @considered Text, FieldReadOnly, Card
  */
 
