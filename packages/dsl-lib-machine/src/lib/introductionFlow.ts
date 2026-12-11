@@ -1,4 +1,5 @@
 import type { AllowApi } from './allowFlow.js';
+import type { ApproveRow } from './approveFlow.js';
 
 // The acceptance window of this machine, opened from the page (relay-free.md 3.5, decision 179): the daemon owns the window (memory only) and answers a 4-digit PIN ONCE, in the
 // answer of the opening. The routes: GET /introduction (read, never a PIN), POST /introduction and POST /introduction/close (sensitive: the app-core PIN). The window grants no
@@ -119,4 +120,42 @@ export function closedSentence(reason: IntroductionCloseReason | undefined): str
     default:
       return undefined;
   }
+}
+
+function parseCandidateRow(value: unknown): ApproveRow {
+  if (!isObject(value) || !isText(value['id']) || !isText(value['name']) || typeof value['hostname'] !== 'string' || typeof value['observedIp'] !== 'string' || value['source'] !== 'introduction') throw bad();
+  const { problems, uuid, identityPublicKey, random, code, policyMode } = value;
+  if (!Array.isArray(problems) || !problems.every((p) => typeof p === 'string')) throw bad();
+  const optional = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
+  return {
+    id: value['id'],
+    name: value['name'],
+    hostname: value['hostname'],
+    uuid: optional(uuid),
+    observedIp: value['observedIp'],
+    identityPublicKey: optional(identityPublicKey),
+    random: optional(random),
+    code: optional(code),
+    rebind: false,
+    problems: problems as string[],
+    ...(policyMode === 'admin' || policyMode === 'local' ? { policyMode } : {}),
+    source: 'introduction',
+  };
+}
+
+/**
+ * The machines of the window as rows to approve (`GET /introduction/candidates`, a plain read of public values): the key and random as the machine sent them, so the page computes the
+ * security code itself, and the candidacy code the module recomputed, which the page cross-checks. A window holds one machine at most.
+ */
+export async function readIntroductionCandidates(api: AllowApi): Promise<ApproveRow[]> {
+  const answer = await api.get('/introduction/candidates');
+  if (!isObject(answer) || !Array.isArray(answer['candidates'])) throw bad();
+  return answer['candidates'].map(parseCandidateRow);
+}
+
+/** Rejects the machine of the window (it only restricts, no signature, no passphrase): the app-core PIN first. Resolves with the sentence of the module. */
+export async function rejectIntroductionCandidate(api: AllowApi, candidate: { id: string; name: string }): Promise<string> {
+  await api.elevate();
+  const answer = await api.post(`/introduction/candidates/${encodeURIComponent(candidate.id)}/reject`, { name: candidate.name });
+  return isObject(answer) && isText(answer['message']) ? answer['message'] : `${candidate.name} rejected`;
 }

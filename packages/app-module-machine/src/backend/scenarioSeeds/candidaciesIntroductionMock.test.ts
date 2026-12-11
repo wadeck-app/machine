@@ -18,8 +18,8 @@ const call = (routes: MockRoutes, key: string, body?: unknown): MockResponse => 
 const status = (routes: MockRoutes) => parseIntroductionStatus(call(routes, 'GET /introduction').body);
 
 describe('the routes of Add a machine', () => {
-  it('names the five seeds', () => {
-    expect([...INTRODUCTION_SEED_NAMES]).toEqual(['introduction-open', 'introduction-candidate-waiting', 'introduction-open-after-reload', 'introduction-failure-cap', 'introduction-expired']);
+  it('names the five seeds of the window (the three of the approval are in candidaciesIntroductionApproveMock.test.ts)', () => {
+    expect(['introduction-open', 'introduction-candidate-waiting', 'introduction-open-after-reload', 'introduction-failure-cap', 'introduction-expired'].every((n) => (INTRODUCTION_SEED_NAMES as readonly string[]).includes(n))).toBe(true);
   });
 
   it('answers exactly the three routes of the window, under the module prefix', () => {

@@ -10,7 +10,7 @@ const THINKCENTRE = '22222222-2222-4222-8222-222222222222';
 const MAC_M2 = '33333333-3333-4333-8333-333333333333';
 const DAY = 86400;
 
-export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-sets-unreadable'] as const;
+export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-after-allow', 'requests-sets-unreadable'] as const;
 export type RequestsSetsSeedName = (typeof REQUESTS_SETS_SEED_NAMES)[number];
 
 const JSON_STDIN = { format: 'json' as const, maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] };
@@ -72,6 +72,22 @@ export function requestsSetsSeed(name: RequestsSetsSeedName, startedAtMs: number
       think.setsError = 'allow-sets.json is damaged (unexpected token at line 3): delete it on thinkcentre, the callers send their manifests again';
       state.setsState = emptySetsState('the set "task remote" already ended: withdrawn by its caller. Nothing to resolve (`machine requests midgard2` lists the sets that wait)');
       break;
+    case 'requests-after-allow': {
+      // The state of the one-table layout after an Allow (#316). Refused: a long single command with an env prefix, and a short one to Allow (the green banner). Sets on this machine: 18 commands
+      // to Allow (the answered row opens on its Installed card) and 13 that wait for 167 h 17 min (the State cell says the hours left).
+      own.pending = [
+        { peerUuid: MIDGARD2, peerName: 'midgard2', shell: 'sh', command: 'env XDG_RUNTIME_DIR=/run/user/1000 systemctl --user daemon-reload', count: 1, lastSeenAgoSeconds: 1440 },
+        { peerUuid: MIDGARD2, peerName: 'midgard2', shell: 'sh', command: 'machine --version', count: 2, lastSeenAgoSeconds: 600 },
+      ];
+      own.held = [];
+      think.held = [];
+      think.pending = [];
+      own.sets = [
+        { id: '5e7a0010', name: 'todo factory box setup', peerUuid: MIDGARD2, peerName: 'midgard2', ttlSeconds: 3000, askedSecondsAgo: 1320, entries: Array.from({ length: 18 }, (_, i) => ({ id: `box-${i + 1}`, text: `ls /srv/box/step-${i + 1}`, times: 1 })) },
+        { id: '5e7a0011', name: 'flow remote', tool: 'flow 2026.12.4', peerUuid: MIDGARD2, peerName: 'midgard2', ttlSeconds: 167 * 3600 + 17 * 60, askedSecondsAgo: 2580, entries: Array.from({ length: 13 }, (_, i) => ({ id: `flow-${i + 1}`, text: `ls /srv/flow/job-${i + 1}`, for: '1d' })) },
+      ];
+      break;
+    }
     case 'requests-sets-unreadable':
       own.sets = [];
       own.setsError = 'The daemon is older than this page and does not know allow sets: update it with `machine cli update` and restart it. Sets of commands asked for by callers are not shown until then.';

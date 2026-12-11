@@ -55,6 +55,8 @@ afterEach(() => {
   window.sessionStorage.clear();
 });
 
+// The policy was posted `count` times (the panel signs, then goes away).
+const signed = (count = 1) => waitFor(() => expect(calls.filter((c) => c.url === 'POST /api/modules/machine/allow')).toHaveLength(count), { timeout: 20_000 });
 const rowOf = (command: string) => within(screen.getByRole('table')).getByText(command).closest('tr') as HTMLElement;
 
 describe('the table', () => {
@@ -151,19 +153,15 @@ describe('the table', () => {
 });
 
 describe('the confirmation', () => {
-  it('names the machine, the shell and the EXACT command, says it widens rights to every trusted peer, and focuses Cancel', async () => {
+  it('opens NO dialog and asks NO "how long": the panel names the command, the machine and the lifetime of the dropdown, asks the passphrase, and Cancel is there', async () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByLabelText('Admin passphrase')).toHaveAttribute('type', 'password');
-    expect(dialog).toHaveAttribute('aria-modal', 'true');
-    // The command is in the title; the machine, the shell and the version are in the sentence, the line under the title and the folded Details.
-    expect(dialog).toHaveTextContent('Allow df -h on desktop?');
-    expect(dialog).toHaveTextContent('shell sh.');
-    expect(dialog).toHaveTextContent(/every trusted peer may then run exactly this command on desktop/i);
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
-    expect(dialog).toHaveTextContent(/version 0 -> 1/);
+    const input = await screen.findByLabelText('Admin passphrase');
+    expect(input).toHaveAttribute('type', 'password');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('How long?')).toBeNull();
+    expect(screen.getByText('Allow df -h on desktop for Once')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign and allow' })).toBeInTheDocument();
     // The PIN is asked first, before any secret is requested; the module header goes with every call.
     expect(elevate).toHaveBeenCalledTimes(1);
     expect(calls.map((c) => c.url)).toEqual([`GET /api/modules/machine/allow/${SELF}`, 'GET /api/modules/machine/admin-key']);
@@ -175,11 +173,11 @@ describe('the confirmation', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     await screen.findByLabelText('Admin passphrase');
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     await screen.findByLabelText('Admin passphrase');
     await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
     expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
   });
 
@@ -228,14 +226,15 @@ describe('signing in the page', () => {
     await userEvent.type(input, PASSPHRASE);
     await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
+    await signed();
     const post = calls.find((c) => c.url === 'POST /api/modules/machine/allow');
     expect(post).toBeDefined();
     const body = post?.body as { policy: SignedPolicy };
     expect(Object.keys(body)).toEqual(['policy']);
     // The daemon's own check (hard rule 4) accepts what the page signed.
     expect(applyPolicy({ version: 0, highestSeen: 0 }, body.policy, { mode: 'admin', adminPublicKey: admin.publicKey, now: Math.floor(Date.now() / 1000) + 5, targetUuid: SELF }).ok).toBe(true);
-    expect(body.policy.body.defaults).toEqual([{ shell: 'sh', command: 'df -h' }]);
+    // The lifetime is the dropdown's (Once by default): one call.
+    expect(body.policy.body.defaults).toEqual([{ shell: 'sh', command: 'df -h', limits: { maxCalls: 1 } }]);
 
     // Nothing secret left the page, and nothing secret stayed in it.
     expect(JSON.stringify(calls)).not.toContain(PASSPHRASE);
@@ -260,7 +259,7 @@ describe('signing in the page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
     await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
+    await signed();
     const body = calls.find((c) => c.url === 'POST /api/modules/machine/allow')?.body as { policy: SignedPolicy };
     expect(body.policy.body.defaults.map((e) => e.command)).toEqual(['uptime', 'df -h']);
     expect(await screen.findByRole('status')).toHaveTextContent(/policy version 4\. Installed on desktop.*Also removed 4 expired entries from the policy\./i);
@@ -276,7 +275,7 @@ describe('signing in the page', () => {
     expect(alert).toHaveTextContent('wrong passphrase or damaged key file');
     expect(alert.textContent).not.toContain('definitely not the passphrase 123');
     expect(screen.getByLabelText('Admin passphrase')).toHaveValue('');
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign and allow' })).toBeInTheDocument();
     expect(calls.some((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'))).toBe(false);
   }, 120_000);
 
@@ -297,7 +296,9 @@ describe('signing in the page', () => {
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
     await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     expect(await screen.findByRole('alert', {}, { timeout: 20_000 })).toHaveTextContent(/reload the page and allow it again/);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    // The signature was made: the panel is gone, the failure is told above the table and the row stays to allow again.
+    expect(screen.getByRole('alert')).toHaveTextContent(/Allow of ls on desktop failed/);
+    expect(screen.queryByRole('button', { name: 'Sign and allow' })).toBeNull();
     expect(rowOf('ls')).toBeInTheDocument();
   }, 120_000);
 
@@ -309,7 +310,7 @@ describe('signing in the page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
     await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
+    await signed();
     const body = calls.find((c) => c.url.startsWith('POST'))?.body as { policy: unknown; document: unknown };
     expect(Object.keys(body).sort()).toEqual(['document', 'policy']);
     const status = await screen.findByRole('status');
@@ -326,10 +327,68 @@ describe('signing in the page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
     await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
+    await signed();
     const status = await screen.findByRole('status');
     expect(status).toHaveTextContent('Delivered directly to desktop (installed, 0.4 s)');
     expect(status).toHaveClass('bg-success-bg');
+  }, 120_000);
+});
+
+describe('the lifetime of the dropdown "Allow for" in the header of the table', () => {
+  it('is Once by default, offers the lifetimes of the batch bar, and is the lifetime the row Allow signs (1 day: an expiry, no call limit)', async () => {
+    render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
+    const select = screen.getByRole('combobox', { name: 'Allow for' });
+    expect(select).toHaveValue('once');
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Once', '15 min', '1 hour', '1 day', '1 week', '30 days', 'Permanent']);
+    await userEvent.selectOptions(select, '1d');
+    expect(window.localStorage.getItem('machine:requests:allowLifetime')).toBe('1d');
+    await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
+    expect(await screen.findByText('Allow df -h on desktop for 1 day')).toBeInTheDocument();
+    await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
+    await signed();
+    const entry = ((calls.find((c) => c.url === 'POST /api/modules/machine/allow')?.body as { policy: SignedPolicy }).policy.body.defaults[0]) as { limits?: { maxCalls?: number; expiresAt?: number } };
+    expect(entry.limits?.maxCalls).toBeUndefined();
+    expect(entry.limits?.expiresAt).toBeGreaterThan(NOW + 86000);
+  }, 120_000);
+
+  it('a remembered choice is the one shown at the next visit', () => {
+    window.localStorage.setItem('machine:requests:allowLifetime', '15m');
+    render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
+    expect(screen.getByRole('combobox', { name: 'Allow for' })).toHaveValue('15m');
+  });
+
+  it('a stored value that is not an option falls back to Once with one visible line and one console warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    window.localStorage.setItem('machine:requests:allowLifetime', '99y');
+    render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
+    expect(screen.getByRole('combobox', { name: 'Allow for' })).toHaveValue('once');
+    expect(screen.getByText(/Allow lifetime: the stored Allow lifetime "99y" is not one of/)).toBeInTheDocument();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('is not shown where no row can be allowed (nothing to choose a lifetime for)', () => {
+    render(<AllowRequestsTable rows={ROWS} allow={{ ...ALLOW, available: false, note: 'This machine holds no admin key.' }} />);
+    expect(screen.queryByRole('combobox', { name: 'Allow for' })).toBeNull();
+  });
+});
+
+describe('Safer mode on the row Allow: a risky lifetime needs a second click while the key is unlocked', () => {
+  it('Permanent with the key unlocked asks Confirm allow first and signs nothing before it; the safe lifetimes sign at once', async () => {
+    window.localStorage.setItem('machine:requests:saferMode', 'on');
+    window.localStorage.setItem('machine:requests:allowLifetime', 'permanent');
+    render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
+    await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
+    await signed();
+    // The key is unlocked now: the next Permanent Allow is flagged.
+    await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
+    expect(await screen.findByTestId('flagged-line')).toHaveTextContent(/Flagged: .*permanent/i);
+    expect(calls.filter((c) => c.url === 'POST /api/modules/machine/allow')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm allow' }));
+    await signed(2);
   }, 120_000);
 });
 
@@ -343,27 +402,22 @@ describe('the admin key kept in the page (decision 92)', () => {
       render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
       await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
       await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
-      await userEvent.click(screen.getByRole('button', { name: 'Details' }));
       expect(screen.getByLabelText('Keep unlocked for')).toHaveValue('5');
       await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
+      await signed();
       expect(screen.queryByText('df -h')).toBeNull();
 
-      // Second Allow: the dialog has no field, shows the exact command, and ONE click signs.
+      // Second Allow: no dialog, no field, no second click: the key held in the page signs at once with the lifetime of the dropdown.
       await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
-      const dialog = await screen.findByRole('dialog');
-      await within(dialog).findByText(/Every trusted peer may then run/);
-      expect(within(dialog).queryByLabelText('Admin passphrase')).toBeNull();
-      expect(dialog).toHaveTextContent(/Allow ls on desktop/);
-      expect(dialog).not.toHaveTextContent(/No passphrase needed|Admin key unlocked/);
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 5000 });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
+      await signed(2);
       const posts = calls.filter((c) => c.url === 'POST /api/modules/machine/allow').map((c) => (c.body as { policy: SignedPolicy }).policy);
       expect(posts).toHaveLength(2);
       for (const policy of posts) {
         expect(applyPolicy({ version: 0, highestSeen: 0 }, policy, { mode: 'admin', adminPublicKey: admin.publicKey, now: Math.floor(Date.now() / 1000) + 5, targetUuid: SELF }).ok).toBe(true);
       }
-      expect(posts[1]?.body.defaults).toEqual([{ shell: 'sh', command: 'ls' }]);
+      expect(posts[1]?.body.defaults).toEqual([{ shell: 'sh', command: 'ls', limits: { maxCalls: 1 } }]);
       expect(JSON.stringify(calls)).not.toContain(PASSPHRASE);
 
       // Nothing about the key or the choice reached any browser storage.
@@ -385,23 +439,21 @@ describe('the admin key kept in the page (decision 92)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
     await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
+    await signed();
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
     expect(await screen.findByLabelText('Admin passphrase')).toBeInTheDocument();
     expect(adminKeyHolder.current()).toBeNull();
   }, 120_000);
 
-  it('a key that locked itself between the dialog and the click says so and shows the passphrase field again', async () => {
+  it('a key locked since the last Allow (the Lock of the page chip, or its timer) shows the passphrase field again: nothing is signed without it', async () => {
     render(<AllowRequestsTable rows={ROWS} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow df -h' }));
     await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
     await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
-    await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
-    await waitFor(() => expect(screen.queryByLabelText('Admin passphrase')).toBeNull());
-    // The key is locked meanwhile (the Lock of the page chip, or its timer): the field is back, nothing is posted.
+    await signed();
     act(() => adminKeyHolder.lock());
-    expect(screen.getByLabelText('Admin passphrase')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
+    expect(await screen.findByLabelText('Admin passphrase')).toBeInTheDocument();
     expect(calls.filter((c) => c.url === 'POST /api/modules/machine/allow')).toHaveLength(1);
   }, 120_000);
 });
@@ -473,14 +525,13 @@ describe('a notice row whose command is already allowed (decision 100)', () => {
     const onRefresh = vi.fn(async () => undefined);
     render(<AllowRequestsTable rows={[NOTICE_ROW]} allow={ALLOW} onRefresh={onRefresh} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText(/already allowed/i)).toBeInTheDocument();
-    expect(dialog).toHaveTextContent(/request notice was removed from the list/i);
-    expect(dialog).not.toHaveTextContent(/catches up/i);
+    expect(await screen.findByText(/already allowed/i)).toBeInTheDocument();
+    expect(await screen.findByText(/request notice was removed from the list/i)).toBeInTheDocument();
+    expect(screen.queryByText(/catches up/i)).toBeNull();
     expect(dismisses()).toEqual([{ url: 'POST /api/modules/machine/dismiss-notice', body: { machine: REPORTER, id: NOTICE_ID }, headers: expect.anything() }]);
     expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
     expect(onRefresh).toHaveBeenCalledWith('requests');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('table')).toBeNull();
   });
 
@@ -489,9 +540,8 @@ describe('a notice row whose command is already allowed (decision 100)', () => {
     dismissFails = 'the daemon is not reachable';
     render(<AllowRequestsTable rows={[NOTICE_ROW]} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText(/could not be removed.*the daemon is not reachable.*Dismiss/is)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(await screen.findByText(/could not be removed.*the daemon is not reachable.*Dismiss/is)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(within(screen.getByRole('table')).getByText('ls')).toBeInTheDocument();
   });
 

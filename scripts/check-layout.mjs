@@ -43,6 +43,9 @@ const CASES = [
   { name: 'b-requests-refused-hide', scenario: 'requests-refused-hide', route: '/modules/machine/requests', layout: 'B', hide: true },
   { name: 'b-requests-set-waiting', scenario: 'requests-set-waiting', route: '/modules/machine/requests', layout: 'B', expandSet: true },
   { name: 'b-requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests', layout: 'B' },
+  // `afterAllow` (#316): after the table check, Allow of a refused row, then Allow of the open set (the banner, the answered row, its Installed card): the table must not scroll sideways and
+  // its last column (Actions) must stay inside the container, in every state on the way.
+  { name: 'b-requests-after-allow', scenario: 'requests-after-allow', route: '/modules/machine/requests', layout: 'B', afterAllow: true },
   { name: 'b-requests-long-command', scenario: 'requests-long-command', route: '/modules/machine/requests', layout: 'B' },
   { name: 'candidacies-several-pending', scenario: 'several-pending', route: '/modules/machine/candidacies' },
   { name: 'machines-two-trusted-peers', scenario: 'two-trusted-peers', route: '/modules/machine/' },
@@ -192,6 +195,7 @@ let checkedClear = 0;
 let checkedHide = 0;
 let checkedBatch = 0;
 let checkedSet = 0;
+let checkedAfterAllow = 0;
 
 // Clear history, then Show cleared: the sentence, the count and the restored rows (the shot of the cleared state is `<name>-cleared-<width>.png`).
 const checkClear = (where, shots, name, width, failures) => {
@@ -347,6 +351,126 @@ const checkSet = (where, shots, name, width, failures) => {
   if (m.overflowX > 1) failures.push(`${where} (Set): the page scrolls horizontally (${m.overflowX}px)`);
 };
 
+// Variant B after an Allow (#316). The scenario key is a fixture published in the hint of the scenario.
+const SCENARIO_PASSPHRASE = 'scenario-passphrase-2026';
+// Runs in the page: how far every table is from fitting its container (the container that scrolls, the page), and whether its last header cell (Actions) is inside the container.
+const MEASURE_FIT = `(() => {
+  const out = { pageX: document.documentElement.scrollWidth - document.documentElement.clientWidth, tables: [] };
+  document.querySelectorAll('table').forEach((table, i) => {
+    const heads = [...table.querySelectorAll('thead th')];
+    const last = heads[heads.length - 1];
+    let scroller = table.parentElement;
+    while (scroller && scroller !== document.body && scroller.scrollWidth <= scroller.clientWidth + 1 && getComputedStyle(scroller).overflowX === 'visible') scroller = scroller.parentElement;
+    const box = (scroller || document.body).getBoundingClientRect();
+    out.tables.push({ index: i, tableWidth: Math.round(table.getBoundingClientRect().width), containerWidth: Math.round(box.width), scrollX: (scroller ? scroller.scrollWidth - scroller.clientWidth : 0), lastHeadRight: last ? Math.round(last.getBoundingClientRect().right) : 0, containerRight: Math.round(box.right) });
+  });
+  return JSON.stringify(out);
+})()`;
+const CLICK_IN_ROW = (rowText, label) => `(() => {
+  const row = [...document.querySelectorAll('table tbody tr')].find((tr) => tr.children.length > 4 && tr.innerText.includes(${JSON.stringify(rowText)}));
+  if (!row) return JSON.stringify({ error: 'no table row with the text ' + ${JSON.stringify(rowText)} });
+  const b = [...row.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === ${JSON.stringify(label)});
+  if (!b) return JSON.stringify({ error: 'no button named ' + ${JSON.stringify(label)} + ' in the row ' + ${JSON.stringify(rowText)} });
+  b.click();
+  return JSON.stringify({ ok: true });
+})()`;
+const CLICK_BUTTON = (pattern) => `(() => {
+  const re = new RegExp(${JSON.stringify(pattern)});
+  const b = [...document.querySelectorAll('button')].find((x) => re.test((x.innerText || x.getAttribute('aria-label') || '').trim()) && !x.disabled);
+  if (!b) return JSON.stringify({ error: 'no enabled button matching ' + ${JSON.stringify(pattern)} });
+  b.click();
+  return JSON.stringify({ ok: true });
+})()`;
+const TYPE_PASSPHRASE = `(() => {
+  const input = document.querySelector('input[name="machine-admin-passphrase"]');
+  if (!input) return JSON.stringify({ error: 'no passphrase field on the page' });
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(SCENARIO_PASSPHRASE)});
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return JSON.stringify({ ok: true });
+})()`;
+const HAS_TEXT = (selector, pattern) => `(() => { const re = new RegExp(${JSON.stringify(pattern)}); return JSON.stringify({ ok: [...document.querySelectorAll(${JSON.stringify(selector)})].some((e) => re.test(e.innerText.trim())) }); })()`;
+const HAS_PASSPHRASE_FIELD = `(() => JSON.stringify({ ok: document.querySelector('input[name="machine-admin-passphrase"]') !== null }))()`;
+
+// Repeats `script` until it answers { ok: true }; returns the sentence of the failure, or undefined.
+const poll = (script, what, timeoutMs = 30_000) => {
+  const deadline = Date.now() + timeoutMs;
+  let last = {};
+  while (Date.now() < deadline) {
+    last = parse(ab(['eval', '--stdin'], script));
+    if (last.ok) return undefined;
+    ab(['wait', '500']);
+  }
+  return `${what} did not happen within ${timeoutMs / 1000} s${last.error ? ` (${last.error})` : ''}`;
+};
+const step = (script, what) => {
+  const r = parse(ab(['eval', '--stdin'], script));
+  return r.error ? `${what}: ${r.error}` : undefined;
+};
+
+const fitProblems = (where, label, failures) => {
+  const m = parse(ab(['eval', '--stdin'], MEASURE_FIT));
+  if (m.pageX > 1) failures.push(`${where} (After Allow, ${label}): the page scrolls horizontally (${m.pageX}px)`);
+  for (const t of m.tables) {
+    if (t.scrollX > 1) failures.push(`${where} (After Allow, ${label}): table #${t.index} is ${t.scrollX}px wider than its container (table ${t.tableWidth}px, container ${t.containerWidth}px)`);
+    if (t.lastHeadRight > t.containerRight + 1) failures.push(`${where} (After Allow, ${label}): table #${t.index} cuts its last column (Actions) at the right: header ends at ${t.lastHeadRight}px, container at ${t.containerRight}px`);
+  }
+};
+
+const checkAfterAllow = (where, shots, name, width, failures) => {
+  fitProblems(where, 'before any Allow', failures);
+  // 1. Allow of a refused row: the compact passphrase form opens below the table, the key signs, the green banner says it.
+  const steps = [
+    [CLICK_IN_ROW('machine --version', 'Allow'), 'Allow of the refused row'],
+    [TYPE_PASSPHRASE, 'typing the passphrase'],
+    [CLICK_BUTTON('^Sign and allow$'), 'Sign and allow of the refused row'],
+  ];
+  for (const [script, what] of steps) {
+    // The form needs a moment to load the policy before its field exists.
+    const problem = what === 'typing the passphrase' ? poll(HAS_PASSPHRASE_FIELD, 'the passphrase field of the form') ?? step(script, what) : step(script, what);
+    if (problem !== undefined) {
+      failures.push(`${where} (After Allow): ${problem}`);
+      return;
+    }
+    ab(['wait', '400']);
+  }
+  const banner = poll(HAS_TEXT('[role="status"]', '^Allowed sh'), 'the green banner "Allowed sh ..."');
+  if (banner !== undefined) {
+    failures.push(`${where} (After Allow): ${banner}`);
+    return;
+  }
+  ab(['wait', '500']);
+  fitProblems(where, 'with the banner', failures);
+  if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-banner-${width}.png`)]);
+  // 2. The 18 commands: open the row of the set, Allow its entries (the key is still unlocked: one click; if the form shows, the passphrase is typed again).
+  let problem = step(CLICK_IN_ROW('todo factory box setup', 'Show the entries of the set'), 'opening the set row');
+  if (problem === undefined) {
+    ab(['wait', '600']);
+    fitProblems(where, 'with the open set', failures);
+    problem = step(CLICK_BUTTON('^Allow 18 entr'), 'Allow of the 18 entries');
+  }
+  if (problem !== undefined) {
+    failures.push(`${where} (After Allow): ${problem}`);
+    return;
+  }
+  ab(['wait', '1500']);
+  if (parse(ab(['eval', '--stdin'], HAS_PASSPHRASE_FIELD)).ok) {
+    problem = step(TYPE_PASSPHRASE, 'typing the passphrase for the set') ?? step(CLICK_BUTTON('^Sign and allow$'), 'Sign and allow of the set');
+    if (problem !== undefined) {
+      failures.push(`${where} (After Allow): ${problem}`);
+      return;
+    }
+  }
+  const installed = poll(HAS_TEXT('[data-testid="allow-status"]', '^Installed'), 'the Installed card of the set in its open row');
+  if (installed !== undefined) {
+    failures.push(`${where} (After Allow): ${installed}`);
+    return;
+  }
+  ab(['wait', '800']);
+  fitProblems(where, 'with the Installed card open', failures);
+  if (shots !== undefined) ab(['screenshot', '--full', path.join(shots, `${name}-installed-${width}.png`)]);
+  checkedAfterAllow++;
+};
+
 const checkCustom = (where, shots, name, width, failures) => {
   const opened = parse(ab(['eval', '--stdin'], OPEN_CUSTOM));
   if (opened.error) {
@@ -403,6 +527,7 @@ const main = () => {
         if (c.hide) checkHide(where, shots, c.name, width, failures);
         if (c.batch) checkBatch(where, shots, c.name, width, failures);
         if (c.expandSet) checkSet(where, shots, c.name, width, failures);
+        if (c.afterAllow) checkAfterAllow(where, shots, c.name, width, failures);
         if (c.custom) checkCustom(where, shots, c.name, width, failures);
         if (c.passphrase) checkPassphrase(where, shots, c.name, width, failures);
         if (data.tables.length === 0) failures.push(`${where}: no table on the page`);
@@ -435,7 +560,7 @@ const main = () => {
     for (const f of failures) console.error(`  - ${f}`);
     return 1;
   }
-  console.log(`check-layout OK: ${checkedCells} cells and ${checkedCustom} Custom lifetime forms and ${checkedClear} Clear history cycles and ${checkedPassphrase} passphrase rows and ${checkedHide} Hide cycles and ${checkedBatch} batch bars and ${checkedSet} open sets measured at ${WIDTHS.join(' and ')} px`);
+  console.log(`check-layout OK: ${checkedCells} cells and ${checkedCustom} Custom lifetime forms and ${checkedClear} Clear history cycles and ${checkedPassphrase} passphrase rows and ${checkedHide} Hide cycles and ${checkedBatch} batch bars and ${checkedSet} open sets and ${checkedAfterAllow} states after an Allow measured at ${WIDTHS.join(' and ')} px`);
   return 0;
 };
 

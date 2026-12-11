@@ -75,6 +75,8 @@ export interface LabelledStackProps {
   group?: boolean;
   /** Sits in the line of text around it (inline-flex) with no vertical centring of its own. */
   inline?: boolean;
+  /** Takes the width of what holds it and asks for none (w-0 min-w-full): a long text that cannot break, or a truncated one, inside never widens a table cell, so never the table (the open row of a table). */
+  contained?: boolean;
   /** The height it keeps while its content is replaced (px). */
   minHeightPx?: number;
   /** Data attributes the page and the tests read (data-broad, data-key-state). */
@@ -95,7 +97,7 @@ const WIDTH: Record<NonNullable<LabelledStackProps['width']>, string> = { '40': 
 // @formatter:on
 
 export const LabelledStack = React.forwardRef<HTMLElement, LabelledStackProps>(function LabelledStack(
-  { as = 'div', direction = 'column', wrap = false, align, justify, gap, gapX, gapY, label, role, id, testId, grow = false, inlineCentered = false, pushEnd = false, inset = false, noShrink = false, textXs = false, textSm = false, live = false, shrinkable = false, reveal = false, status, growBasis = false, hidden = false, muted = false, srOnly = false, breakWords, ruleAbove = false, reserve = false, spaceBelow = false, width, group = false, inline = false, minHeightPx, data, onSubmit, onKeyDown, children },
+  { as = 'div', direction = 'column', wrap = false, align, justify, gap, gapX, gapY, label, role, id, testId, grow = false, inlineCentered = false, pushEnd = false, inset = false, noShrink = false, textXs = false, textSm = false, live = false, shrinkable = false, reveal = false, status, growBasis = false, hidden = false, muted = false, srOnly = false, breakWords, ruleAbove = false, reserve = false, spaceBelow = false, width, group = false, inline = false, contained = false, minHeightPx, data, onSubmit, onKeyDown, children },
   ref,
 ) {
   const Tag = as;
@@ -126,6 +128,7 @@ export const LabelledStack = React.forwardRef<HTMLElement, LabelledStackProps>(f
     reserve ? 'min-h-16' : '',
     spaceBelow ? 'mb-4' : '',
     width !== undefined ? WIDTH[width] : '',
+    contained ? 'w-0 min-w-full' : '',
     group ? 'group' : '',
   ]
     .filter((c) => c !== '')

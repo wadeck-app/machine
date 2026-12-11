@@ -22,6 +22,10 @@ import { proveCandidacy } from './candidacyProof.js';
 //      never undoes the approval: it is reported with the exact command that finishes the job.
 
 const MODULE_API = '/candidacies';
+const INTRODUCTION_API = '/introduction/candidates';
+
+/** The route that takes the approval: the relay candidacy list, or the machine that joined through the acceptance window of this machine. */
+const approvePath = (row: ApproveRow): string => `${row.source === 'introduction' ? INTRODUCTION_API : MODULE_API}/${encodeURIComponent(row.id)}/approve`;
 
 /** One row of the Candidacies list, as the module backend answers it (only what the approval reads). */
 export type ApproveRow = {
@@ -42,6 +46,8 @@ export type ApproveRow = {
   policyMode?: 'admin' | 'local' | undefined;
   /** Why this candidacy must not be approved (it can still be rejected). */
   problems: string[];
+  /** `introduction`: a machine that joined through the acceptance window of this machine ("Add a machine"), not a relay candidacy. Absent: the relay. */
+  source?: 'introduction';
 };
 
 /** The answer of the daemon command `approveContext`, served by `GET /approve-context/:uuid`. */
@@ -113,6 +119,10 @@ export async function checkApprovable(row: ApproveRow, context: ApproveContext):
   // T-05: the codes are recomputed HERE from the key and random as received; a mismatch with the list means the answer was altered on its way to the page.
   const proof = await proveCandidacy({ identityPublicKey: row.identityPublicKey, random: row.random, listedCode: row.code, adminPublicKey: context.adminPublicKey });
   const selfApproval = context.adminMachine.uuid === row.uuid;
+  // The window of this machine admits a machine that is not part of the network: one that claims the uuid of this machine is a squatter, never "the first machine approving itself".
+  if (row.source === 'introduction' && selfApproval) {
+    throw new Error(`"${row.name}" claims the uuid of this machine (${row.uuid}) through the acceptance window: this machine is not a new machine. Nothing was signed; Reject it, and ask the person at the new machine to run \`machine join --via <address>\` with its own identity`);
+  }
   if (context.candidate.trusted && context.candidate.identityPublicKey !== undefined && context.candidate.identityPublicKey !== row.identityPublicKey) {
     throw new Error(
       `"${context.candidate.name ?? row.name}" (${row.uuid}) is already trusted on this machine with another identity key, and this candidacy carries a different one: replacing a key needs the relay's binding information. Nothing was signed; run \`machine admin approve ${row.id}\` in a terminal, or reject the candidacy and revoke the old machine (\`machine admin revoke ${context.candidate.name ?? row.name}\`) first`,
@@ -225,7 +235,7 @@ async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: Ap
   });
   hooks.onSigned?.();
 
-  const approved = await api.post(`${MODULE_API}/${encodeURIComponent(row.id)}/approve`, { approval: built.approval, adminImport: built.adminImport });
+  const approved = await api.post(approvePath(row), { approval: built.approval, adminImport: built.adminImport });
   const message = isObject(approved) && typeof approved['message'] === 'string' ? approved['message'] : 'Candidacy approved';
   hooks.onApproved?.(built.finalCode);
 
@@ -233,7 +243,8 @@ async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: Ap
     return { finalCode: built.finalCode, message, distribution: { status: 'none', text: 'No other machine to inform: this is the first machine of the network.', machines: [], said: 'No other machine to tell: this is the first machine of the network.', waiting: 0, retryCommand: retryCommand(uuid) } };
   }
   const buildNotes = documents.failures.map((f) => `[error] ${f.toName} (${f.toUuid}): ${f.kind} document not built: ${f.message}`);
-  const body = { candidateUuid: uuid, documents: documents.documents, noticeRecipients: documents.noticeRecipients };
+  // A machine of the acceptance window has no address here and its key is not pinned yet: the daemon hands its documents over the introduction session it is still connected with.
+  const body = { candidateUuid: uuid, documents: documents.documents, noticeRecipients: documents.noticeRecipients, ...(row.source === 'introduction' ? { introductionId: row.id } : {}) };
   const retry = retryCommand(uuid);
   // The documents are signed and sealed (no secret): the page keeps them for the dialog's lifetime, so a delivery the daemon could not even be asked can be sent again.
   const deliver = async (): Promise<ApproveDistribution> => {

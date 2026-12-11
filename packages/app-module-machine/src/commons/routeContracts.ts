@@ -139,6 +139,8 @@ export interface DistributeRequest {
   candidateUuid: string;
   documents: Array<Record<string, unknown>>;
   noticeRecipients: Record<string, unknown> | null;
+  /** The id of the machine of the acceptance window ("Add a machine"): its documents ride its introduction session. Absent for a relay candidacy. */
+  introductionId?: string;
 }
 
 /** `offline`: no relay keeps the documents and the machine cannot be reached now: signed and recorded here, not delivered yet; Retry delivery (or the command) delivers it while it is online. */

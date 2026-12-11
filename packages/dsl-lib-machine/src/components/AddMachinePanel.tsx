@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ButtonAction, Card, CodeBlock, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
+import type { ApproveRow } from '../lib/approveFlow.js';
 import {
   closeIntroduction,
   closedSentence,
@@ -8,16 +9,22 @@ import {
   minutesLeft,
   openIntroduction,
   readIntroduction,
+  readIntroductionCandidates,
+  rejectIntroductionCandidate,
   type IntroductionCandidate,
   type IntroductionCloseReason,
   type IntroductionOpened,
   type IntroductionStatus,
 } from '../lib/introductionFlow.js';
+import { ApproveCandidacyPanel } from './ApproveCandidacyPanel.js';
 import { CommandNotice } from './CommandNotice.js';
+import { RejectCandidacyConfirm } from './RejectCandidacyConfirm.js';
 
 // "Add a machine" on the Candidacies page (decision 179, relay-free.md 3.5, app-module-parity P2.10). The person opens an acceptance window on THIS machine, reads the 4-digit PIN
-// (shown once), types it on the new machine (`machine join --via <address>`), sees the machine that joined with the way to compare its security code, and closes the window.
-// The window grants no right and asks no passphrase: the admin signature comes afterwards, on the machine that joined. The PIN lives in the state of this component only: never
+// (shown once), types it on the new machine (`machine join --via <address>`), sees the machine that joined, approves or rejects it, and closes the window.
+// The window grants no right and asks no passphrase: the admin signature comes afterwards, on the machine that joined, with the SAME approval as a relay candidacy (ApproveCandidacyPanel:
+// the passphrase is asked at every approval and used in this page only). The approval is handed to the window of the daemon, which forwards it to the waiting machine and closes at
+// this first decision, so what the person sees after it comes from this component's own state, never from the status alone. The PIN lives in the state of this component only: never
 // in a storage, a URL, a source or a later status answer; it is dropped on close, on expiry, when the daemon says the window is closed, and a reload shows no PIN.
 
 export interface AddMachinePanelProps {
@@ -66,6 +73,15 @@ export function AddMachinePanel({ api, pollMs = DEFAULT_POLL_MS }: AddMachinePan
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [readProblem, setReadProblem] = useState<string | undefined>(undefined);
   const [now, setNow] = useState(nowSeconds);
+  // The machine that joined, as the module lists it (the key and random the approval is computed from), read once per machine; why it could not be read.
+  const [row, setRow] = useState<ApproveRow | undefined>(undefined);
+  const [rowProblem, setRowProblem] = useState<string | undefined>(undefined);
+  // The approval panel is open for this row; the confirmation of a rejection is open; the approval (signature, decision, documents) is running.
+  const [review, setReview] = useState<ApproveRow | undefined>(undefined);
+  const [rejecting, setRejecting] = useState(false);
+  const [running, setRunning] = useState(false);
+  // What the person decided: it outlives the window (which closes at the first decision).
+  const [decision, setDecision] = useState<{ kind: 'approved' | 'rejected'; text: string } | undefined>(undefined);
 
   const status = view.status;
   const open = status?.open === true;
@@ -139,6 +155,7 @@ export function AddMachinePanel({ api, pollMs = DEFAULT_POLL_MS }: AddMachinePan
     run('open the window', async () => {
       const opened = await openIntroduction(backend);
       setNow(nowSeconds());
+      setDecision(undefined);
       setView({ status: { open: true, expiresAt: opened.expiresAt, failures: 0 }, opened, closedBecause: undefined });
     });
   const closeWindow = (): Promise<void> => run('close the window', async () => take(await closeIntroduction(backend)));
@@ -148,6 +165,7 @@ export function AddMachinePanel({ api, pollMs = DEFAULT_POLL_MS }: AddMachinePan
       await closeIntroduction(backend);
       const opened = await openIntroduction(backend);
       setNow(nowSeconds());
+      setDecision(undefined);
       setView({ status: { open: true, expiresAt: opened.expiresAt, failures: 0 }, opened, closedBecause: undefined });
     });
 
@@ -155,18 +173,78 @@ export function AddMachinePanel({ api, pollMs = DEFAULT_POLL_MS }: AddMachinePan
   const candidate = open ? status?.candidate : undefined;
   const opened = open ? view.opened : undefined;
 
+  // The machine waiting for a decision: its row is read once (the key and random are public values it sent), never at every poll of the window.
+  const waiting = open && candidate?.status === 'pending' && candidate.connected ? candidate : undefined;
+  const waitingId = waiting?.id;
+  const waitingName = waiting?.name;
+  useEffect(() => {
+    setRow(undefined);
+    setRowProblem(undefined);
+    if (waitingId === undefined) return undefined;
+    let alive = true;
+    readIntroductionCandidates(backend).then(
+      (rows) => {
+        if (!alive) return;
+        const found = rows.find((r) => r.id === waitingId);
+        if (found === undefined) setRowProblem(`The window no longer lists ${waitingName ?? 'this machine'} (it left, or the window closed). Reload the page; if it is still waiting, close the window and open a new one.`);
+        else setRow(found);
+      },
+      (e: unknown) => {
+        if (alive) setRowProblem(`Could not read what ${waitingName ?? 'the new machine'} sent, so it cannot be approved from here: ${errorText(e)}`);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [backend, waitingId, waitingName]);
+
+  const reject = (target: { id: string; name: string }): Promise<void> =>
+    run(`reject ${target.name}`, async () => {
+      const message = await rejectIntroductionCandidate(backend, target);
+      setRejecting(false);
+      setDecision({ kind: 'rejected', text: message });
+      // The window closed with the decision: read it now instead of waiting for the next poll.
+      take(await readIntroduction(backend));
+    });
+
   return (
     <Card padding="md" header={<Text weight="semibold" text="Add a machine" />}>
       <VerticalStack gap="gap-3">
         {status === undefined && readProblem === undefined && <Text tone="muted" size="sm" text="Reading the state of the acceptance window..." />}
-        {status !== undefined && !open && <ClosedState why={closedWhy} busy={busy} onOpen={() => void openWindow()} />}
+        {status !== undefined && !open && <ClosedState why={closedWhy} busy={busy} running={running} onOpen={() => void openWindow()} />}
         {open && opened !== undefined && <PinState opened={opened} minutes={minutesLeft(opened.expiresAt, now)} />}
         {open && opened === undefined && expiresAt !== undefined && <NoPinState minutes={minutesLeft(expiresAt, now)} />}
-        {open && candidate !== undefined && <JoinedMachine candidate={candidate} address={opened?.addresses[0]} />}
+        {open && candidate !== undefined && (
+          <JoinedMachine
+            candidate={candidate}
+            address={opened?.addresses[0]}
+            row={row}
+            rowProblem={rowProblem}
+            deciding={review !== undefined || rejecting}
+            busy={busy}
+            onApprove={() => row !== undefined && setReview(row)}
+            onReject={() => setRejecting(true)}
+          />
+        )}
+        {rejecting && waiting !== undefined && <RejectCandidacyConfirm name={waiting.name} onConfirm={() => void reject(waiting)} onCancel={() => setRejecting(false)} />}
+        {/* The approval stays mounted after the window closed (it closes at the first decision): its result is what the person reads. */}
+        {review !== undefined && (
+          <ApproveCandidacyPanel
+            key={review.id}
+            row={review}
+            api={backend}
+            onClose={() => setReview(undefined)}
+            onProgress={(progress) => {
+              if (progress?.approved === true) setDecision({ kind: 'approved', text: `${review.name} was approved. It finishes on the new machine once its security code is confirmed there.` });
+            }}
+            onRunning={setRunning}
+          />
+        )}
+        {review === undefined && decision !== undefined && <CommandNotice variant={decision.kind === 'approved' ? 'success' : 'info'} label={decision.text} />}
         {open && (
           <HorizontalStack gap="gap-2" align="items-center" wrap>
-            {opened === undefined && <ButtonAction label="Open a new window" variant="secondary" size="sm" loading={busy} onClick={() => void reopenWindow()} />}
-            <ButtonAction label="Close window" variant="secondary" size="sm" disabled={busy} onClick={() => void closeWindow()} />
+            {opened === undefined && <ButtonAction label="Open a new window" variant="secondary" size="sm" loading={busy} disabled={running} onClick={() => void reopenWindow()} />}
+            <ButtonAction label="Close window" variant="secondary" size="sm" disabled={busy || running} onClick={() => void closeWindow()} />
           </HorizontalStack>
         )}
         {problem !== undefined && <CommandNotice variant="danger" label={problem} />}
@@ -176,7 +254,7 @@ export function AddMachinePanel({ api, pollMs = DEFAULT_POLL_MS }: AddMachinePan
   );
 }
 
-function ClosedState({ why, busy, onOpen }: { why: string | undefined; busy: boolean; onOpen: () => void }) {
+function ClosedState({ why, busy, running, onOpen }: { why: string | undefined; busy: boolean; running: boolean; onOpen: () => void }) {
   return (
     <VerticalStack gap="gap-2">
       {why === undefined ? (
@@ -185,7 +263,8 @@ function ClosedState({ why, busy, onOpen }: { why: string | undefined; busy: boo
         <CommandNotice variant={why.startsWith('Closed after 3') ? 'warning' : 'info'} label={why} />
       )}
       <HorizontalStack gap="gap-2" align="items-center" wrap>
-        <ButtonAction label={why === undefined ? 'Open acceptance window' : 'Open a new window'} variant="primary" size="sm" loading={busy} onClick={onOpen} />
+        {/* Not while an approval runs: a new window drops the machine whose documents are being sent. */}
+        <ButtonAction label={why === undefined ? 'Open acceptance window' : 'Open a new window'} variant="primary" size="sm" loading={busy} disabled={running} onClick={onOpen} />
       </HorizontalStack>
     </VerticalStack>
   );
@@ -217,17 +296,39 @@ function NoPinState({ minutes }: { minutes: number }) {
   return <Text size="sm" text={`A window is open and closes in ${minutes} min. Its PIN is shown only once, when the window opens: close it and open a new window if you lost it.`} />;
 }
 
-function JoinedMachine({ candidate, address }: { candidate: IntroductionCandidate; address: string | undefined }) {
+interface JoinedMachineProps {
+  candidate: IntroductionCandidate;
+  address: string | undefined;
+  /** What the machine sent, as the module lists it; undefined while it is read or when it could not be. */
+  row: ApproveRow | undefined;
+  rowProblem: string | undefined;
+  /** An approval or a rejection is open: its own region has the buttons. */
+  deciding: boolean;
+  busy: boolean;
+  onApprove: () => void;
+  onReject: () => void;
+}
+
+function JoinedMachine({ candidate, address, row, rowProblem, deciding, busy, onApprove, onReject }: JoinedMachineProps) {
   return (
     <VerticalStack as="section" ariaLabel={`${candidate.name} joined`}>
     <Card padding="sm" header={<Text weight="semibold" text={`${candidate.name} joined`} />}>
       <VerticalStack gap="gap-1">
         <Text size="sm" text={`Connected from ${candidate.address}${candidate.hostname === '' ? '' : ` (${candidate.hostname})`} with the right PIN.`} />
         {candidate.status === 'pending' && candidate.connected && (
-          <>
-            <Text size="sm" text="It shows a security code: compare it with the one shown on the new machine before you approve." />
+          <VerticalStack gap="gap-2">
+            {/* The code is not comparable before the signature: the new machine learns the admin key from the approval, and shows its code only then. */}
+            <Text size="sm" text={`After you sign, a security code appears here and on ${candidate.name}: compare the two.`} />
             <Text tone="muted" size="sm" text="Not approved yet: this machine trusts it only after you approve it." />
-          </>
+            {rowProblem !== undefined && <CommandNotice variant="warning" label={rowProblem} />}
+            {row !== undefined && row.problems.length > 0 && <CommandNotice variant="warning" label={`Cannot be approved: ${row.problems.join('; ')}. Reject it, then open a new window.`} />}
+            {!deciding && (
+              <HorizontalStack gap="gap-2" align="items-center" wrap>
+                {row !== undefined && row.problems.length === 0 && <ButtonAction label="Approve" variant="primary" size="sm" disabled={busy} onClick={onApprove} />}
+                <ButtonAction label="Reject" variant="secondary" size="sm" disabled={busy} onClick={onReject} />
+              </HorizontalStack>
+            )}
+          </VerticalStack>
         )}
         {candidate.status === 'pending' && !candidate.connected && (
           <Text size="sm" text={`Its connection ended, nothing was decided. Ask it to run ${address === undefined ? '`machine join --via <address>`' : `\`${joinCommand(address)}\``} again with the same PIN.`} />

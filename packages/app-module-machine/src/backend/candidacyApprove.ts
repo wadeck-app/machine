@@ -9,12 +9,12 @@ import { checkModuleHeader } from './guard.js';
 // no passphrase and no pair secret in clear. `sensitive` (app-core PIN: the first spends the relay admin token and makes this machine trust a machine) and
 // they need the module header (the page component sends it; a DSL action could not).
 
-interface ReplyLike {
+export interface ReplyLike {
   code(status: number): ReplyLike;
   send(body: unknown): unknown;
 }
 
-interface RouteContext {
+export interface RouteContext {
   registerRoute(method: string, subPath: string, handler: (req: unknown, reply: ReplyLike) => unknown, options?: { effect: 'read' | 'write' | 'sensitive' }): void;
 }
 
@@ -25,17 +25,17 @@ export interface ApproveDeps {
 }
 
 const MAX_APPROVAL_BYTES = 16 * 1024;
-const IMPORT_TIMEOUT_MS = 15_000;
+export const IMPORT_TIMEOUT_MS = 15_000;
 // Delivery tries each machine directly first (a few seconds each when it is asleep) then the relay inbox.
 const DISTRIBUTE_TIMEOUT_MS = 90_000;
 // What the relay can ever store for one approval: a document is at most 16 KiB; far above what a network of a few machines needs, far below an abusive body.
 const MAX_DISTRIBUTE_BYTES = 1024 * 1024;
 const DISTRIBUTE_RULE = 'expected exactly {"candidateUuid": "<uuid>", "documents": [<signed inbox document>...], "noticeRecipients": <signed list, or null>}, nothing else: reload the page and approve again';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const IMPORT_FIELDS = ['registration', 'sealedPairSecret', 'adminUuid', 'candidateUuid', 'random'] as const;
+export const IMPORT_FIELDS = ['registration', 'sealedPairSecret', 'adminUuid', 'candidateUuid', 'random'] as const;
 
 /** The HTTP status of a refusal of the daemon commands `importCandidate` and `approveContext` (anything not listed is 502). */
-const APPROVE_STATUS: Record<string, number> = {
+export const APPROVE_STATUS: Record<string, number> = {
   'bad-payload': 400,
   'no-admin-key': 409,
   'not-initialized': 409,
@@ -57,14 +57,15 @@ const APPROVE_STATUS: Record<string, number> = {
 
 const BODY_RULE = 'expected exactly {"approval": {"v": 2, "random": "...", "sealed": "..."}, "adminImport": <import for the admin machine, or null for the first machine approving itself>}, nothing else: reload the page and approve again';
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-interface Parsed {
+export interface Parsed {
   approval: SealedApprovalBody;
   adminImport: Record<string, unknown> | null;
 }
 
-function parseBody(body: unknown): Parsed | string {
+/** The body of an approval, `{ approval, adminImport }` and nothing else (shared with the approval of a machine of the introduction window). */
+export function parseBody(body: unknown): Parsed | string {
   if (!isObject(body) || Object.keys(body).some((k) => k !== 'approval' && k !== 'adminImport')) return BODY_RULE;
   if (!isObject(body['approval'])) return `"approval" is missing or not an object: ${BODY_RULE}`;
   if (!('adminImport' in body)) return `"adminImport" is missing (null when there is nothing to import): ${BODY_RULE}`;
@@ -80,14 +81,17 @@ function parseBody(body: unknown): Parsed | string {
 
 const kindOfStatus = (status: number): string => (status === 400 ? 'bad_request' : status === 404 ? 'not_found' : status === 409 ? 'not_pending' : 'relay_error');
 
-function parseDistribute(body: unknown): { candidateUuid: string; documents: unknown[]; noticeRecipients: unknown } | string {
-  if (!isObject(body) || Object.keys(body).length !== 3 || !('candidateUuid' in body) || !('documents' in body) || !('noticeRecipients' in body)) return DISTRIBUTE_RULE;
-  const { candidateUuid, documents, noticeRecipients } = body;
+function parseDistribute(body: unknown): { candidateUuid: string; documents: unknown[]; noticeRecipients: unknown; introductionId?: string } | string {
+  // `introductionId`: the machine was approved through the introduction window of this machine; the daemon hands its documents over that session (relay-free.md section 10).
+  const withId = isObject(body) && 'introductionId' in body;
+  if (!isObject(body) || Object.keys(body).length !== (withId ? 4 : 3) || !('candidateUuid' in body) || !('documents' in body) || !('noticeRecipients' in body)) return DISTRIBUTE_RULE;
+  const { candidateUuid, documents, noticeRecipients, introductionId } = body;
+  if (withId && (typeof introductionId !== 'string' || !isCandidacyId(introductionId))) return `"introductionId" must be the id of the machine that joined (1 to 128 letters, digits, "-" or "_"): ${DISTRIBUTE_RULE}`;
   if (typeof candidateUuid !== 'string' || !UUID.test(candidateUuid)) return `"candidateUuid" is not the uuid of the approved machine: ${DISTRIBUTE_RULE}`;
   if (!Array.isArray(documents) || !documents.every(isObject)) return `"documents" must be a list of signed documents: ${DISTRIBUTE_RULE}`;
   if (noticeRecipients !== null && !isObject(noticeRecipients)) return `"noticeRecipients" must be a signed list or null: ${DISTRIBUTE_RULE}`;
   if (Buffer.byteLength(JSON.stringify(body)) > MAX_DISTRIBUTE_BYTES) return 'the documents are too large (more than 1 MiB for one approval): nothing was delivered. Retry from the terminal with the command shown after an approval (`machine admin distribute <machine>`)';
-  return { candidateUuid, documents, noticeRecipients };
+  return { candidateUuid, documents, noticeRecipients, ...(withId ? { introductionId: introductionId as string } : {}) };
 }
 
 export function registerApproveRoutes(ctx: RouteContext, deps: ApproveDeps): void {

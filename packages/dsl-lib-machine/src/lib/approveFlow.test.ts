@@ -413,6 +413,47 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
   });
 });
 
+describe('a machine of the acceptance window of this machine (source "introduction", relay-free.md section 3.1)', () => {
+  const intro = (over: Partial<ApproveRow> = {}): ApproveRow => row({ id: 'Zm9vYmFyYmF6cXV4MTIzNA', source: 'introduction', ...over });
+
+  it('is signed with the same flow and posted to the routes of the window: the approval to the introduction route, the documents with the id of the candidate (they ride its session), the same security code as the CLI', async () => {
+    const api = stubApi({ post: { '/introduction/candidates/Zm9vYmFyYmF6cXV4MTIzNA/approve': { ok: true, id: 'Zm9vYmFyYmF6cXV4MTIzNA', message: 'laptop approved' } } });
+    const result = await signAndApprove(api, context(), intro(), PASSPHRASE, NOW, {});
+    expect(api.sent.map((s) => `${s.method} ${s.path}`)).toEqual(['GET /admin-key', 'POST /introduction/candidates/Zm9vYmFyYmF6cXV4MTIzNA/approve', 'POST /approve-distribute']);
+    const approve = api.sent[1]?.body as { approval: { v: number }; adminImport: Record<string, unknown> };
+    expect(Object.keys(approve).sort()).toEqual(['adminImport', 'approval']);
+    expect(approve.approval.v).toBe(2);
+    expect(approve.adminImport['candidateUuid']).toBe(CANDIDATE.uuid);
+    const distribute = api.sent[2]?.body as Record<string, unknown>;
+    expect(Object.keys(distribute).sort()).toEqual(['candidateUuid', 'documents', 'introductionId', 'noticeRecipients']);
+    expect(distribute['introductionId']).toBe('Zm9vYmFyYmF6cXV4MTIzNA');
+    expect(result.finalCode).toBe(coreFinalCode(CANDIDATE.identity.publicKey, admin.publicKey, RANDOM));
+    expect(JSON.stringify(api.sent.slice(1))).not.toContain(PASSPHRASE);
+  });
+
+  it('a relay candidacy still goes to the relay route and its documents carry no introductionId', async () => {
+    const api = stubApi();
+    await signAndApprove(api, context(), row(), PASSPHRASE, NOW, {});
+    expect(api.sent.map((s) => s.path)).toEqual(['/admin-key', '/candidacies/cand-1/approve', '/approve-distribute']);
+    expect(Object.keys(api.sent[2]?.body as object).sort()).toEqual(['candidateUuid', 'documents', 'noticeRecipients']);
+  });
+
+  it('a machine that claims the uuid of THIS machine is refused before the passphrase: the window never admits the admin machine itself, and no import would be sent', async () => {
+    const self = intro({ name: ADMIN_MACHINE.name, uuid: ADMIN_MACHINE.uuid, identityPublicKey: ADMIN_MACHINE.identity.publicKey, code: candidacyCode(ADMIN_MACHINE.identity.publicKey, RANDOM) });
+    await expect(checkApprovable(self, context({ others: [] }))).rejects.toThrow(/claims the uuid of this machine/);
+    const api = stubApi();
+    await expect(signAndApprove(api, context({ others: [] }), self, PASSPHRASE, NOW, {})).rejects.toThrow(/claims the uuid of this machine/);
+    expect(api.sent.filter((s) => s.method === 'POST')).toEqual([]);
+  });
+
+  it('the delivery report of a window candidate keeps the retry command and the offline reading of the daemon', async () => {
+    const offline = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: true, report: {}, text: { out: '', err: '[error] laptop: no longer connected' }, machines: [{ uuid: CANDIDATE.uuid, name: 'laptop', state: 'failed', code: 'unreachable', reason: 'its introduction connection ended', next: `run \`machine admin distribute ${CANDIDATE.uuid}\`` }], retry: `machine admin distribute ${CANDIDATE.uuid}` };
+    const result = await signAndApprove(stubApi({ post: { '/approve-distribute': offline } }), context({ others: [] }), intro(), PASSPHRASE, NOW, {});
+    expect(result.distribution.status).toBe('partial');
+    expect(result.distribution.retryCommand).toBe(`machine admin distribute ${CANDIDATE.uuid}`);
+  });
+});
+
 describe('recordApprovalCode: the code is kept by the module so it can be read again after the dialog is closed', () => {
   it('posts exactly the uuid, the name and the code (public values), nothing else', async () => {
     const api = stubApi({ post: { '/approval-codes': { ok: true } } });

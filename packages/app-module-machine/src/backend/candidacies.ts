@@ -168,7 +168,8 @@ function problemText(problem: CandidacyProblem): string {
   }
 }
 
-function review(raw: unknown, nowSeconds: number): CandidacyListView {
+/** The review of ONE candidacy entry as listed (a relay entry, or a candidate of the introduction window of the daemon, which has the same shape). */
+export function review(raw: unknown, nowSeconds: number): CandidacyListView {
   const r = reviewCandidacy(raw, nowSeconds);
   const bindingNote = r.rebind && r.boundToCandidateToken === undefined ? 'the relay did not say whether the binding is for the token of this candidacy: read as a rebind' : undefined;
   return {

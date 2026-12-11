@@ -170,8 +170,8 @@ interface IntroductionScenario {
   hint: string;
 }
 
-// "Add a machine" (decision 179): the acceptance window of this machine, on the Candidacies page, above an empty table of relay candidacies. No passphrase is involved (the window grants
-// no right; the app-core PIN of a dev scenario is not asked). The PIN of a scenario is always 0427.
+// "Add a machine" (decision 179): the acceptance window of this machine, on the Candidacies page, above an empty table of relay candidacies. Opening the window asks no passphrase (it grants
+// no right; the app-core PIN of a dev scenario is not asked); approving the machine that joined does (the throwaway key of the scenarios). The PIN of a scenario is always 0427.
 const introductions: IntroductionScenario[] = [
   {
     id: 'introduction-open',
@@ -181,12 +181,27 @@ const introductions: IntroductionScenario[] = [
   {
     id: 'introduction-candidate-waiting',
     label: 'Add a machine: a machine joins',
-    hint: 'Press "Open acceptance window": 8 seconds later mac-m2 dials in with the right PIN and its card appears under the PIN, telling to compare the security code with the new machine (approving it from the page is not built yet: the card names the terminal command).',
+    hint: `Press "Open acceptance window": 8 seconds later mac-m2 dials in with the right PIN and its card appears under the PIN with Approve and Reject. Approve: the passphrase of the scenario key signs, the window closes at this decision and the result shows the security code (the new machine shows the same one) and the documents delivered. Reject: a confirmation, then the window closes. ${SIGN}`,
   },
   {
     id: 'introduction-open-after-reload',
     label: 'Add a machine: window open after a reload',
-    hint: 'A window opened earlier is still open (10 minutes left) and mac-m2 is connected: no PIN is shown again. "Open a new window" closes it and opens another one, with a new PIN.',
+    hint: `A window opened earlier is still open (10 minutes left) and mac-m2 is connected: no PIN is shown again, Approve and Reject are offered at once. "Open a new window" closes it and opens another one, with a new PIN. ${SIGN}`,
+  },
+  {
+    id: 'introduction-approve-delivered',
+    label: 'Add a machine: approved, documents delivered',
+    hint: `mac-m2 is waiting in the open window. Press Approve and type the passphrase: the window closes at the decision, the result names the security code and says thinkcentre and mac-m2 have their documents ("handed over" on its introduction connection for mac-m2). After "Close" the card says mac-m2 was approved. ${SIGN}`,
+  },
+  {
+    id: 'introduction-approve-delivery-failed',
+    label: 'Add a machine: approved, delivery to it failed',
+    hint: `mac-m2 is waiting. Approve it: the approval stands but its connection ended before the documents were handed over (a failed line with its cause and the exact command). "Retry delivery" delivers them, as when the machine has confirmed its code and is reachable. ${SIGN}`,
+  },
+  {
+    id: 'introduction-approve-not-connected',
+    label: 'Add a machine: its connection ended before the decision',
+    hint: `mac-m2 is waiting. The first Approve is refused: its connection ended, it was NOT approved (the panel says so, with the command to run on the new machine). The card shows it as not connected; 8 seconds later it dials in again and Approve works. ${SIGN}`,
   },
   {
     id: 'introduction-failure-cap',
@@ -430,6 +445,11 @@ const requestsSets: RequestsSetsScenario[] = [
     hint: `The set was withdrawn by its caller: Allow signs, then the mark is refused (a warning with Mark again), and Deny shows the sentence of the machine. thinkcentre cannot read its sets (a warning line above the table, no unlock needed). ${SIGN}`,
   },
   {
+    id: 'requests-after-allow',
+    label: 'Requests: the table after an Allow',
+    hint: `Refused: a long command with an env prefix and machine --version; two sets on this machine, 18 commands (todo factory box setup) and 13 that wait 167 h 17 min (flow remote). Allow machine --version, then Allow the 18 commands of the open set: the banner, the Installed card in the open row and the Actions column must stay inside the table (the layout check does it). ${SIGN}`,
+  },
+  {
     id: 'requests-sets-unreadable',
     label: 'Requests: the daemon does not know sets',
     hint: 'The daemon of this machine is older than the page: no set is listed and a warning says to run machine cli update. The rest of the page works.',
@@ -482,7 +502,8 @@ const ALL_SCENARIOS: readonly ScenarioDef[] = [
     hint: s.hint,
     pages: ['/candidacies'],
     // The relay part of the page is the empty one (nothing pending): what is shown here is the window above it.
-    create: () => ({ routes: { ...candidaciesRoutes(empty as CandidaciesState, () => Date.now() / 1000), ...introductionRoutes(s.id, () => Date.now() / 1000) } }),
+    // The approval of the machine that joined uses the throwaway admin key and the machines of a relay scenario (mac-m2 joins, thinkcentre is trusted): the window routes override the relay ones they share.
+    create: () => ({ routes: { ...candidaciesRoutes(empty as CandidaciesState, () => Date.now() / 1000), ...introductionRoutes(s.id, () => Date.now() / 1000, approveResultDelivered as CandidaciesState) } }),
   })),
   ...requests.map((s) => ({
     id: s.id,

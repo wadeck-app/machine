@@ -10,7 +10,7 @@ import { AllowRequestsTable, type PendingRequestRow } from './AllowRequestsTable
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { ExtensionKeyChip, EXTENSION_CHIP_TIP } from './ExtensionKeyChip.js';
 
-// The Allow dialog with `signOnlyWithExtension` ON and a fake extension (E2 parser and summary, real signature): no passphrase field anywhere, the state of the
+// The Allow of a row with `signOnlyWithExtension` ON (the panel under the table: the lifetime is the dropdown, there is no dialog) and a fake extension (E2 parser and summary, real signature): no passphrase field anywhere, the state of the
 // extension instead, a blocking notice with the install steps when it is absent. The setting OFF is the existing AllowDialog.test.tsx, untouched.
 
 const SELF = '22222222-2222-4222-8222-222222222222';
@@ -47,7 +47,9 @@ afterEach(() => {
 const open = async () => {
   render(<AllowRequestsTable rows={[row('ls')]} allow={ALLOW} />);
   await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
-  return screen.findByRole('dialog');
+  await screen.findByText('Allow ls on desktop for Once');
+  // The panel is not a dialog: the whole page is searched.
+  return document.body;
 };
 
 describe('Allow with the extension present', () => {
@@ -73,8 +75,8 @@ describe('Allow with the extension present', () => {
     const onDone = vi.fn();
     render(<AllowRequestsTable rows={[row('ls')]} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign with extension' }));
+    await screen.findByText('Allow ls on desktop for Once');
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign with extension' }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(fake.shown).toHaveLength(1);
     const sign = fake.received.find((m) => (m as { type: string }).type === 'sign') as Record<string, unknown>;

@@ -3,7 +3,9 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
-import { AllowRequestsTable, type PendingRequestRow } from './AllowRequestsTable.js';
+import { shellAllowApi } from '../lib/allowFlow.js';
+import { AllowDialog } from './AllowDialog.js';
+import type { PendingRequestRow } from './AllowRequestsTable.js';
 import { hoverTip } from '../testTooltip.js';
 
 // The confirmation of ONE Allow is small (decision 124): the command in the title, one muted line, ONE select, ONE sentence of consequence, the passphrase only when the key
@@ -36,11 +38,11 @@ afterEach(() => {
 });
 
 const open = async (command: string) => {
-  render(<AllowRequestsTable rows={[row(command)]} allow={ALLOW} />);
-  await userEvent.click(screen.getByRole('button', { name: `Allow ${command}` }));
-  const dialog = await screen.findByRole('dialog');
-  await within(dialog).findByLabelText('Admin passphrase');
-  return dialog;
+  // The row Allow of the tables no longer opens this dialog (the lifetime is the dropdown of the header); the dialog stays for the held cards in Dialog style.
+  render(<AllowDialog row={row(command)} machine={ALLOW.machine} api={shellAllowApi()} onClose={() => undefined} onDone={() => undefined} />);
+  // The dialog is replaced when the policy is read (loading, then the question): take it once the passphrase is there.
+  await screen.findByLabelText('Admin passphrase');
+  return screen.getByRole('dialog');
 };
 
 describe('the Allow confirmation is small', () => {
@@ -105,10 +107,9 @@ describe('the Allow confirmation is small', () => {
 
   it('unlocked: no passphrase field, no "No passphrase needed" box, no key bar: the primary button simply works', async () => {
     adminKeyHolder.hold({ privateKey: {} as CryptoKey, publicKeyRaw: new Uint8Array(32), publicKey: 'p', keyId: 'k'.repeat(32), lock: () => undefined, isLocked: () => false });
-    render(<AllowRequestsTable rows={[row('ls')]} allow={ALLOW} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow ls' }));
-    const dialog = await screen.findByRole('dialog');
-    await within(dialog).findByText(/Every trusted peer may then run/);
+    render(<AllowDialog row={row('ls')} machine={ALLOW.machine} api={shellAllowApi()} onClose={() => undefined} onDone={() => undefined} />);
+    await screen.findByText(/Every trusted peer may then run/);
+    const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByLabelText('Admin passphrase')).toBeNull();
     expect(dialog).not.toHaveTextContent(/No passphrase needed|Admin key unlocked/);
     expect(within(dialog).getByRole('button', { name: 'Sign and allow' })).toBeEnabled();

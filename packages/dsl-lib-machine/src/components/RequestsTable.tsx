@@ -8,10 +8,11 @@ import { hiddenKey, hiddenTotal, isHiddenRequest } from '../lib/hiddenRequests.j
 import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
 import { entryTextOf } from '../lib/genericAllow.js';
-import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import type { AllowSetItem } from './AllowSets.js';
 import { AllowSetCard } from './AllowSetCard.js';
-import { AllowDialog } from './AllowDialog.js';
+import { AllowLifetimeSelect } from './AllowLifetimeSelect.js';
+import { RowAllow } from './RowAllow.js';
+import { useAllowLifetime } from './useAllowLifetime.js';
 import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS, choiceOfBatchOption, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { BatchAllowDialog, type BatchAllowItem, type BatchSetOutcome } from './BatchAllowDialog.js';
 import { resolveSet } from '../lib/allowSetFlow.js';
@@ -29,8 +30,8 @@ import { useHiddenRequests } from './useHiddenRequests.js';
 
 // The ONE table of the Requests page (variant B of the A/B test `requests-layout`): the held, the answered and the refused requests of every machine the page lists, and the sets of
 // commands, as rows of the standard DataTable of dsl-ui. Its own features do the rest: row selection and the batch actions bar (Allow, Deny), sorting (Asked, newest first), the expansion of
-// a set row (its entries), the row actions column, the filters slot (FilterChips, SearchBar). Allow of one request, and of several, is the confirmation dialog of the page (lifetime, passphrase
-// or the key held in the page, one signature per batch); Deny of a request somebody waits for answers the caller (an optional reason, once for the batch); Deny of a request refused earlier
+// a set row (its entries), the row actions column, the filters slot (FilterChips, SearchBar, the lifetime "Allow for"). Allow of ONE request acts at once with the lifetime of that dropdown (the key held in the page signs,
+// else the compact passphrase form of the panel below the table); Allow of several is the confirmation dialog of the page (lifetime, passphrase or the key held in the page, one signature per batch); Deny of a request somebody waits for answers the caller (an optional reason, once for the batch); Deny of a request refused earlier
 // only hides the row (a view filter kept in this browser: nothing is signed, nothing is sent).
 
 type Capability = { available: boolean; machine: { uuid: string; name: string }; note: string };
@@ -118,6 +119,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
   api.current ??= shellAllowApi();
   const progress = useAllowProgress<HeldRequestRow>(api.current);
   const hiddenStore = useHiddenRequests(selfUuid);
+  const lifetime = useAllowLifetime();
   const [stateFilter, setStateFilter] = useState<StateFilter>('all');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<HeldRequestRow | null>(null);
@@ -464,7 +466,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
     label: 'Type',
     nowrap: true,
     // A badge with one word (an icon was not understood); the full sentence is its tooltip.
-    render: (r) => <Badge label={typeBadge(r.isSet ? 'set' : 'single')} variant="default" tone="subtle" title={r.typeLabel} />,
+    render: (r) => <Badge label={typeBadge(r.isSet ? 'set' : 'single')} variant={r.isSet ? 'primary' : 'default'} tone="subtle" title={r.typeLabel} />,
   };
   const columns: Array<TableColumn<TableRow>> = [
     ...(rows.some((r) => r.isSet) ? [typeColumn] : []),
@@ -538,6 +540,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       {result !== null && <Notice variant={result.tone} label={result.text} />}
       {dismissError !== null && <Notice variant="danger" label={dismissError} />}
       {hiddenStore.problem !== undefined && <Notice variant="warning" label={`Hidden requests: ${hiddenStore.problem}`} />}
+      {lifetime.problem !== undefined && <Notice variant="warning" label={`Allow lifetime: ${lifetime.problem}`} />}
       <DataTable<TableRow>
         rows={shown}
         columns={columns}
@@ -558,7 +561,12 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         collapseLabel="Hide the entries of the set"
         renderNode={(_node, ctx) => {
           const row = ctx['row'] as TableRow;
-          return row.src.kind === 'set' ? <DomSlot el={slotOf(row.src.item.set.id)} /> : null;
+          return row.src.kind === 'set' ? (
+            // The open row asks for no width: its texts that do not break (a long command, a set name) or that are cut with an ellipsis would otherwise widen the whole table beyond its container.
+            <LabelledStack direction="block" contained>
+              <DomSlot el={slotOf(row.src.item.set.id)} />
+            </LabelledStack>
+          ) : null;
         }}
         filtersTop={
           <LabelledStack direction="row" wrap align="center" gapX="4" gapY="2" inset>
@@ -566,6 +574,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
             <FilterChips bind="state" mode="single" options={STATE_OPTIONS} value={[stateFilter]} onChange={(v) => setStateFilter((v[0] ?? 'all') as StateFilter)} />
             <SearchBar size="sm" value={query} onChange={setQuery} debounceMs={0} placeholder="Search commands" ariaLabel="Search commands" />
             {hiddenCount > 0 && <ButtonAction label={`Show hidden (${hiddenCount})`} variant="ghost" size="sm" onClick={hiddenStore.restore} />}
+            {rows.some((r) => r.canAllow) && <AllowLifetimeSelect value={lifetime.id} onChange={lifetime.choose} />}
             <SelectionHandle onReady={(clear) => (clearSelection.current = clear)} />
           </LabelledStack>
         }
@@ -655,12 +664,12 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         )}
 
       {selected !== null && (selected.machine !== undefined || allow !== undefined) && api.current !== null && (
-        <AllowDialog
+        <RowAllow
           key={selected.id}
-          defaultLifetime={readOnlyDefaultKind([selected])}
-          initialScope="generic"
-          row={{ ...selected, firstSeenText: selected.askedText, lastSeenText: selected.askedText }}
+          row={{ ...selected, command: entryTextOf(selected, 'generic'), ...(entryTextOf(selected, 'generic') !== selected.command ? { typed: true } : {}) }}
           machine={machineOf(selected)}
+          lifetimeId={lifetime.id}
+          saferMode={saferMode}
           api={api.current}
           onEvent={(event) => progress.handle(selected, machineOf(selected), refOf(selected), event)}
           onClose={() => setSelected(null)}
@@ -668,14 +677,20 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         />
       )}
       {selectedRefused !== null && api.current !== null && (
-        <AllowDialog
+        <RowAllow
           key={refusedKey(selectedRefused.group.machine.uuid, selectedRefused.row)}
-          row={selectedRefused.row}
+          row={{ ...selectedRefused.row, command: entryTextOf(selectedRefused.row, 'generic'), ...(entryTextOf(selectedRefused.row, 'generic') !== selectedRefused.row.command ? { typed: true } : {}) }}
           machine={selectedRefused.group.allow.machine}
+          lifetimeId={lifetime.id}
+          saferMode={saferMode}
           api={api.current}
+          onEvent={(event) => {
+            // The row stays in the table until its machine answered: a failure after the signature is told in the line above the table.
+            if (event.type === 'failed') setResult({ tone: 'danger', text: `Allow of ${selectedRefused.row.command} on ${selectedRefused.group.allow.machine.name} failed: ${event.message}` });
+          }}
           onClose={() => setSelectedRefused(null)}
           onAlreadyAllowed={() => alreadyAllowed(selectedRefused.row, selectedRefused.group)}
-          onDone={(answer, entry) => doneRefused(selectedRefused.row, selectedRefused.group, answer, entry)}
+          onDone={(answer) => doneRefused(selectedRefused.row, selectedRefused.group, answer, entryTextOf(selectedRefused.row, 'generic'))}
         />
       )}
       {batch !== null && api.current !== null && (

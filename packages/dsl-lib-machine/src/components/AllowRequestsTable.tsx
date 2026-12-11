@@ -3,7 +3,11 @@ import { Badge, ButtonAction, DataTable, HorizontalStack, Notice, type TableColu
 import { deliveryNotice, noticeRecipientsText, prunedText, shellAllowApi, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
 import { MachineName } from './MachineName.js';
-import { AllowDialog } from './AllowDialog.js';
+import { AllowLifetimeSelect } from './AllowLifetimeSelect.js';
+import { RowAllow } from './RowAllow.js';
+import { useAllowLifetime } from './useAllowLifetime.js';
+import { useSaferMode } from './useSaferMode.js';
+import { entryTextOf } from '../lib/genericAllow.js';
 import { StdinBadge } from './StdinBadge.js';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
@@ -70,7 +74,10 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
   const [allowed, setAllowed] = useState<ReadonlySet<string>>(new Set());
   const [result, setResult] = useState<{ tone: 'success' | 'warning'; text: string; machine: string } | null>(null);
   const [dismissing, setDismissing] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const [dismissError, setDismissError] = useState<string | null>(null);
+  const lifetime = useAllowLifetime();
+  const safer = useSaferMode();
   const api = useRef<AllowApi | null>(null);
   api.current ??= shellAllowApi();
 
@@ -186,13 +193,38 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
   return (
     <VerticalStack gap="gap-3">
       {dismissError !== null && <Notice variant="danger" label={dismissError} />}
+      {failure !== null && <Notice variant="danger" label={failure} />}
       {result !== null && <Notice variant={result.tone} label={result.text} />}
       {allow !== undefined && !canAllow && allow.note !== '' && (
         <Notice variant="default" label={allow.note} />
       )}
-      {visible.length === 0 ? <Notice variant="default" label={emptyMessage} /> : <DataTable<PendingRow> rows={visible.map((r) => ({ ...r, rowId: rowKey(r) }))} columns={columns} rowKey="rowId" />}
-      {selected !== null && allow !== undefined && (
-        <AllowDialog key={rowKey(selected)} row={selected} machine={allow.machine} api={api.current} onClose={() => setSelected(null)} onAlreadyAllowed={() => alreadyAllowed(selected)} onDone={(answer, entry) => done(selected, answer, entry)} />
+      {lifetime.problem !== undefined && <Notice variant="warning" label={`Allow lifetime: ${lifetime.problem}`} />}
+      {visible.length === 0 ? (
+        <Notice variant="default" label={emptyMessage} />
+      ) : (
+        <DataTable<PendingRow>
+          rows={visible.map((r) => ({ ...r, rowId: rowKey(r) }))}
+          columns={columns}
+          rowKey="rowId"
+          {...(visible.some(rowCanAllow) ? { filtersTop: <LabelledStack direction="row" wrap align="center" gapX="4" gapY="2" inset><AllowLifetimeSelect value={lifetime.id} onChange={lifetime.choose} /></LabelledStack> } : {})}
+        />
+      )}
+      {selected !== null && allow !== undefined && api.current !== null && (
+        <RowAllow
+          key={rowKey(selected)}
+          row={{ ...selected, command: entryTextOf(selected, 'generic'), ...(entryTextOf(selected, 'generic') !== selected.command ? { typed: true } : {}) }}
+          machine={allow.machine}
+          lifetimeId={lifetime.id}
+          saferMode={safer.on}
+          api={api.current}
+          onEvent={(event) => {
+            // The row stays until its machine answered: a failure after the signature is told in the line above the table.
+            if (event.type === 'failed') setFailure(`Allow of ${selected.command} on ${allow.machine.name} failed: ${event.message}`);
+          }}
+          onClose={() => setSelected(null)}
+          onAlreadyAllowed={() => alreadyAllowed(selected)}
+          onDone={(answer) => done(selected, answer, entryTextOf(selected, 'generic'))}
+        />
       )}
     </VerticalStack>
   );

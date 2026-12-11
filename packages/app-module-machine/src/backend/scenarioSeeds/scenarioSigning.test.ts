@@ -72,7 +72,7 @@ describe('the throwaway admin key of the scenarios', () => {
   it('every scenario where something can be signed publishes the passphrase in its hint, and none still says placeholder', () => {
     // "Add a machine" opens a window that grants no right: nothing is signed in its scenarios.
     const signable = SCENARIOS.filter((s) => !s.id.startsWith('introduction-') && !['empty', 'relay-error-503', 'relay-unreachable-502', 'internal-error-500', 'pending-with-problems', 'candidate-expired', 'approval-codes-recallable', 'only-this-machine', 'activity-several', 'requests-sets-unreadable', 'signer-extension-absent', 'signer-extension-present'].includes(s.id));
-    expect(signable.length).toBe(56);
+    expect(signable.length).toBe(57);
     for (const s of signable) expect(s.hint, s.id).toContain(`passphrase ${PASSPHRASE}`);
     for (const s of SCENARIOS) expect(s.hint, s.id).not.toMatch(/placeholder/i);
   });

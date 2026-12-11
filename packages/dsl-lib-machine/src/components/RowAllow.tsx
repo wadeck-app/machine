@@ -1,0 +1,61 @@
+import React, { useState } from 'react';
+import { ButtonAction, Card, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
+import { adminKeyHolder } from '../lib/adminKeyHolder.js';
+import { ALLOW_LIFETIME_OPTIONS, rowAllowFlags } from '../lib/allowLifetimePref.js';
+import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
+import type { CallerAsk } from '../lib/callerAsk.js';
+import { choiceOfBatchOption } from '../lib/lifetimeChoice.js';
+import type { AllowDialogEvent } from './AllowDialog.js';
+import { InlineAllow } from './InlineAllow.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+
+// The Allow icon of a row, no how-long question: the lifetime is the dropdown "Allow for" of the table header. With the admin key unlocked in this page the policy is signed at once (the panel
+// only shows the progress); locked, the compact passphrase form of the inline Allow shows (the extension: its Sign button). In Safer mode a flagged lifetime (permanent, 30 days, or what the caller
+// asked for) needs one more click ("Confirm allow") while the key is unlocked.
+
+export interface RowAllowProps {
+  row: { shell: string; command: string; typed?: boolean; peer?: string; renewal?: WaitingRenewal; ask?: CallerAsk; inputDecl?: InputDeclaration };
+  machine: { uuid: string; name: string };
+  /** The id of the lifetime of the dropdown (an option of the batch bar). */
+  lifetimeId: string;
+  saferMode?: boolean;
+  api: AllowApi;
+  onEvent: (event: AllowDialogEvent) => void;
+  onClose: () => void;
+  onDone: (result: AllowResult) => void;
+  /** The command is already allowed: the owner drops the obsolete request notice of the row (see InlineAllow). */
+  onAlreadyAllowed?: () => Promise<void>;
+}
+
+const MAX_SHOWN = 60;
+
+export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onEvent, onClose, onDone, onAlreadyAllowed }: RowAllowProps) {
+  // Read once, at the click: the key locks itself after the signature, and the panel must not change its mind then.
+  const [unlocked] = useState(() => adminKeyHolder.current() !== null);
+  const flags = rowAllowFlags({ saferMode, unlocked, lifetimeId, ...(row.ask !== undefined ? { ask: row.ask } : {}) });
+  const [confirmed, setConfirmed] = useState(flags.length === 0);
+  const label = ALLOW_LIFETIME_OPTIONS.find((o) => o.value === lifetimeId)?.label ?? lifetimeId;
+  const oneLine = row.command.replace(/\s+/g, ' ').trim();
+  const shown = oneLine.length > MAX_SHOWN ? `${oneLine.slice(0, MAX_SHOWN)}...` : oneLine;
+  return (
+    <Card padding="sm">
+      <VerticalStack gap="gap-2">
+        <Text size="sm" text={`Allow ${shown} on ${machine.name} for ${label}`} />
+        {confirmed ? (
+          <InlineAllow row={row} machine={machine} choice={choiceOfBatchOption(lifetimeId)} autoSign={unlocked} api={api} onEvent={onEvent} onClose={onClose} onDone={onDone} {...(onAlreadyAllowed !== undefined ? { onAlreadyAllowed } : {})} />
+        ) : (
+          <VerticalStack gap="gap-1">
+            <LabelledStack direction="block" testId="flagged-line">
+              <Text size="xs" tone="muted" text={`Flagged: ${flags.join('; ')}. A flagged lifetime needs a second click: Confirm allow signs it, Cancel signs nothing.`} />
+            </LabelledStack>
+            <HorizontalStack gap="gap-2" align="items-center">
+              <ButtonAction label="Confirm allow" variant="primary" size="sm" onClick={() => setConfirmed(true)} />
+              <ButtonAction label="Cancel" variant="secondary" size="sm" onClick={onClose} />
+            </HorizontalStack>
+          </VerticalStack>
+        )}
+      </VerticalStack>
+    </Card>
+  );
+}

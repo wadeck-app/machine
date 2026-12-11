@@ -129,16 +129,17 @@ describe('the dialog proposes the same', () => {
     expect(dialog).toHaveTextContent(/exactly this command/);
   });
 
-  it('the table of pending requests offers it in its dialog and names the entry that was signed', async () => {
+  it('the table of pending requests signs the template at once (no dialog, no "Allow as" choice) and names the entry that was signed', async () => {
     const pending: PendingRequestRow = { peerText: 'thinkcentre', peer: PEER, shell: 'sh', command: 'systemctl status nginx', countText: '1', firstSeenText: 'now', lastSeenText: 'now', nextCommand: 'x', nextWhere: '' };
     render(<AllowRequestsTable rows={[pending]} allow={ALLOW} />);
     await userEvent.click(screen.getByRole('button', { name: 'Allow systemctl status nginx' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByLabelText('Allow as')).toHaveValue('generic');
-    await userEvent.type(await within(dialog).findByLabelText('Admin passphrase'), PASSPHRASE);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByLabelText('Allow as')).toBeNull();
+    await userEvent.type(await screen.findByLabelText('Admin passphrase'), PASSPHRASE);
+    await userEvent.click(screen.getByRole('button', { name: 'Sign and allow' }));
     await waitFor(() => expect(bodies).toHaveLength(1), { timeout: 20_000 });
-    expect(entriesPosted()).toEqual([{ shell: 'sh', template: 'systemctl status <unit:name(dot)>' }]);
+    // The lifetime is the dropdown's: Once by default (the dialog of the refused list proposed Permanent).
+    expect(entriesPosted()).toEqual([{ shell: 'sh', template: 'systemctl status <unit:name(dot)>', limits: { maxCalls: 1 } }]);
     expect(await screen.findByText(/Allowed sh "systemctl status <unit:name\(dot\)>"/)).toBeInTheDocument();
   }, 120_000);
 });

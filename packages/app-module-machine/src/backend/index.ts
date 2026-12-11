@@ -6,6 +6,7 @@ import { ageText, isCandidacyId, listCandidacies, rejectCandidacy, RelayNotConfi
 import { listApprovalCodes, type RecordedApproval } from './approvalCodes.js';
 import { candidacyTimeline } from './candidacyTimeline.js';
 import { registerApproveRoutes } from './candidacyApprove.js';
+import { registerIntroductionApproveRoutes } from './introductionApprove.js';
 import { registerAdminActionFailedRoute } from './adminActionFailed.js';
 import { registerDeliveryRetryRoutes } from './deliveryRetry.js';
 import { registerRevokeRoutes } from './machineRevoke.js';
@@ -693,6 +694,8 @@ export default function register(ctx: ModuleContextLike): void {
 
   // Approve from the page (admin-ui.md): the page signs and seals in the browser; these routes carry the result (candidacyApprove.ts).
   registerApproveRoutes(ctx, { configDir, failureOf });
+  // Approve or reject from the page the machine that joined through the acceptance window of this machine ("Add a machine"; introductionApprove.ts).
+  registerIntroductionApproveRoutes(ctx, { configDir, failureOf });
 
   // Revoke from the page (admin-ui.md): same pattern, the page signs in the browser; these routes carry the result (machineRevoke.ts).
   registerRevokeRoutes(ctx, { configDir, failureOf });

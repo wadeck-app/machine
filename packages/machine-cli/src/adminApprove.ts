@@ -268,7 +268,7 @@ export type ApproveResult =
  * The delivery of an approval: the other machines directly (their address and pair secret are known), the approved machine over its introduction session when it came through the window of this
  * machine. A document handed over that way is installed by the new machine once its human confirmed the security code, so the report says "handed over".
  */
-function directFor(configDir: string, now: () => number, via: { intro: IntroductionSource; id: string; uuid: string } | undefined): DirectDelivery {
+export function directFor(configDir: string, now: () => number, via: { intro: Pick<IntroductionSource, 'deliver'>; id: string; uuid: string } | undefined): DirectDelivery {
   const base = directDeliveryFor(configDir, { now });
   if (via === undefined) return base;
   return async (to, document) => {

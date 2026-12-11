@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AllowApi } from './allowFlow.js';
-import { closeIntroduction, closedSentence, joinCommand, minutesLeft, openIntroduction, parseIntroductionOpened, parseIntroductionStatus, readIntroduction } from './introductionFlow.js';
+import { closeIntroduction, closedSentence, joinCommand, minutesLeft, openIntroduction, parseIntroductionOpened, parseIntroductionStatus, readIntroduction, readIntroductionCandidates, rejectIntroductionCandidate } from './introductionFlow.js';
 
 // The acceptance window opened from the page (decision 179, relay-free.md 3.5): the calls to the module routes and the strict reading of their answers. The PIN is in
 // the answer of the opening ONLY; an answer that is not what the daemon promises is an error that names it, never an empty state.
@@ -133,5 +133,73 @@ describe('the sentences', () => {
     expect(closedSentence('decided')).toMatch(/decision/);
     expect(closedSentence('stopped')).toMatch(/daemon/);
     expect(closedSentence(undefined)).toBeUndefined();
+  });
+});
+
+// The machine that joined, approved or rejected from the page (relay-free.md 3.1 steps 5 and 6): the list the module serves (public values, enough to compute the security code) and the rejection.
+const ROW = {
+  id: 'Zm9vYmFyYmF6cXV4MTIzNA',
+  name: 'mac-m2',
+  hostname: 'mac-m2.local',
+  observedIp: '192.168.1.30:50412',
+  uuid: '0b8a7a52-7f0d-4f0e-8a56-2f0d3a1c9e11',
+  identityPublicKey: 'AAAA',
+  random: 'BBBB',
+  code: 'QQDN-Y0E7-Y645-8SKD',
+  rebind: false,
+  policyMode: 'admin',
+  ageText: '20 s',
+  expiresAt: 1_800_000_800,
+  problems: [] as string[],
+  canApprove: true,
+  source: 'introduction',
+};
+
+describe('readIntroductionCandidates', () => {
+  it('reads the rows of the window as rows to approve: the key and random as received, the code, the source, no relay field', async () => {
+    const api = fakeApi({});
+    api.get = async (path: string) => {
+      expect(path).toBe('/introduction/candidates');
+      return { candidates: [ROW], count: 1 };
+    };
+    const rows = await readIntroductionCandidates(api);
+    expect(rows).toEqual([{ id: ROW.id, name: 'mac-m2', hostname: 'mac-m2.local', uuid: ROW.uuid, observedIp: ROW.observedIp, identityPublicKey: 'AAAA', random: 'BBBB', code: ROW.code, rebind: false, problems: [], policyMode: 'admin', source: 'introduction' }]);
+  });
+
+  it('keeps the problems of a candidate that cannot be approved', async () => {
+    const api = fakeApi({});
+    api.get = async () => ({ candidates: [{ ...ROW, uuid: undefined, problems: ['the candidacy carries no uuid'], canApprove: false }], count: 1 });
+    expect((await readIntroductionCandidates(api))[0]).toMatchObject({ uuid: undefined, problems: ['the candidacy carries no uuid'] });
+  });
+
+  it.each([
+    ['not an object', 'x'],
+    ['no list', { count: 0 }],
+    ['a row without an id', { candidates: [{ ...ROW, id: '' }] }],
+    ['a row whose problems are not text', { candidates: [{ ...ROW, problems: [1] }] }],
+    ['a row of another source', { candidates: [{ ...ROW, source: 'relay' }] }],
+  ])('refuses %s: the module and the page are not the same version, with the fix', async (_name, answer) => {
+    const api = fakeApi({});
+    api.get = async () => answer;
+    await expect(readIntroductionCandidates(api)).rejects.toThrow(/not the same version.*update/s);
+  });
+});
+
+describe('rejectIntroductionCandidate', () => {
+  it('asks the app-core PIN, then posts the name only (it words the message) to the route of the candidate, and returns the sentence of the module', async () => {
+    const api = fakeApi({});
+    const post = vi.fn(async () => ({ ok: true, id: ROW.id, message: 'mac-m2 rejected: the candidate is told now, and the window is closed' }));
+    api.post = post as never;
+    expect(await rejectIntroductionCandidate(api, { id: ROW.id, name: 'mac-m2' })).toBe('mac-m2 rejected: the candidate is told now, and the window is closed');
+    expect(api.elevate).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(`/introduction/candidates/${ROW.id}/reject`, { name: 'mac-m2' });
+  });
+
+  it('a refusal of the module is the error, as it is worded (cause and fix)', async () => {
+    const api = fakeApi({});
+    api.post = async () => {
+      throw new Error('"mac-m2" is no longer connected: ask it to run `machine join --via <address>` again');
+    };
+    await expect(rejectIntroductionCandidate(api, { id: ROW.id, name: 'mac-m2' })).rejects.toThrow(/no longer connected/);
   });
 });

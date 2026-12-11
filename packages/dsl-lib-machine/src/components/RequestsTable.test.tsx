@@ -406,17 +406,55 @@ describe('the actions of a row', () => {
     expect(within(row).getByRole('button', { name: 'Deny' })).toBeEnabled();
   });
 
-  it('Allow of a waiting request opens the confirmation (lifetime, passphrase) for the machine that holds it', async () => {
+  it('Allow of a waiting request acts for the machine that holds it, with the lifetime of the header dropdown: no dialog, no "how long" question', async () => {
     const remote = held('r1', 'hostname', 10, { machine: { uuid: THINK, name: 'thinkcentre' }, canAllow: true });
     render(<RequestsTable {...props({ held: [remote] })} />);
     await userEvent.click(within(rowOf('hostname')).getByRole('button', { name: 'Allow' }));
     await waitFor(() => expect(calls.map((c) => c.url)).toContain(`GET /api/modules/machine/allow/${THINK}`));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('How long?')).toBeNull();
+    expect(screen.getByText('Allow hostname on thinkcentre for Once')).toBeInTheDocument();
   });
 
-  it('Allow of a refused request opens the confirmation for the machine of its group', async () => {
+  it('Allow of a refused request acts for the machine of its group, with the same lifetime', async () => {
     render(<RequestsTable {...props({ refused: [{ machine: { uuid: THINK, name: 'thinkcentre' }, allow: THINK_ALLOW, rows: [refused('free -m', 60)] }] })} />);
     await userEvent.click(within(rowOf('free -m')).getByRole('button', { name: 'Allow' }));
     await waitFor(() => expect(calls.map((c) => c.url)).toContain(`GET /api/modules/machine/allow/${THINK}`));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Allow free -m on thinkcentre for Once')).toBeInTheDocument();
+  });
+
+  it('uses the lifetime picked in the header dropdown "Allow for" (the choice is remembered in this browser)', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Allow for' }), 'permanent');
+    expect(window.localStorage.getItem('machine:requests:allowLifetime')).toBe('permanent');
+    await userEvent.click(within(rowOf('uname -a')).getByRole('button', { name: 'Allow' }));
+    expect(await screen.findByText('Allow uname -a on midgard2 for Permanent')).toBeInTheDocument();
+  });
+});
+
+describe('the lifetime dropdown of the header', () => {
+  it('sits in the toolbar of the table (with the filters), labelled Allow for, Once by default, with the lifetimes of the batch bar', () => {
+    render(<RequestsTable {...mixed()} />);
+    const select = screen.getByRole('combobox', { name: 'Allow for' });
+    expect(select).toHaveValue('once');
+    expect(select.closest('table')).toBeNull();
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Once', '15 min', '1 hour', '1 day', '1 week', '30 days', 'Permanent']);
+    expect(screen.getByRole('searchbox', { name: 'Search commands' }).compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('is not drawn when no row can be allowed here', () => {
+    const noAllow = { available: false, machine: { uuid: SELF, name: 'midgard2' }, note: 'This machine holds no admin key.' };
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20, { canAllow: false })], allow: noAllow })} />);
+    expect(screen.queryByRole('combobox', { name: 'Allow for' })).toBeNull();
+  });
+
+  it('does not change the batch Allow: its bar still opens the confirmation with its own lifetime', async () => {
+    render(<RequestsTable {...mixed()} />);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Allow for' }), '1d');
+    await tick('uname -a');
+    await userEvent.click(within(batchBar()).getByRole('button', { name: 'Allow: Permanent' }));
+    expect(await screen.findByRole('dialog', { name: 'Allow 1 request on midgard2?' })).toBeInTheDocument();
   });
 });
 
@@ -428,6 +466,12 @@ describe('a set of commands is a row of the same table', () => {
     expect(cells[CELL.state]).toHaveTextContent('Waiting now');
     expect(cells[CELL.who]).toHaveTextContent('laptop -> midgard2');
     expect(cells[CELL.command]).toHaveTextContent('2 commands, task 2026.12.1');
+  });
+
+  it('draws the Batch badge in the primary colour and the Single one in the default colour', () => {
+    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
+    const cell = cellsOf('task remote')[CELL.type] as HTMLElement;
+    expect(within(cell).getByText('Batch')).toHaveClass('bg-primary-light', 'text-primary');
   });
 
   it('tells the number of commands and the tool as two texts, so that a narrow Command cell wraps between them instead of inside one (1024 px)', () => {
@@ -446,6 +490,15 @@ describe('a set of commands is a row of the same table', () => {
   it('is sorted with the single requests by the time it was asked', () => {
     render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20), held('h2', 'journalctl -n 50', 600)], sets: [SET_ITEM] })} />);
     expect(commandsInOrder()).toEqual(['uname -a', 'task remote', 'journalctl -n 50']);
+  });
+
+  it('the open row adds NOTHING to the intrinsic width of the table (#316): what it shows (the entries, the Installed card with its cut texts) sits in a container that takes the width of the cell and asks for none', async () => {
+    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Show the entries of the set' }));
+    const entry = (await screen.findAllByTestId('set-entry'))[0] as HTMLElement;
+    const cell = entry.closest('td') as HTMLElement;
+    const contained = [...cell.querySelectorAll('div')].find((d) => d.contains(entry) && d.classList.contains('w-0') && d.classList.contains('min-w-full'));
+    expect(contained, 'a div with w-0 and min-w-full between the cell and the entries').toBeDefined();
   });
 
   it('opens with its chevron to its entries, each with a select box, and the Allow and Deny of the set', async () => {

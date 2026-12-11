@@ -11,6 +11,7 @@ import { AddMachinePanel } from './AddMachinePanel.js';
 const NOW = 1_800_000_000;
 const OPENED = { ok: true, pin: '0427', minutes: 15, expiresAt: NOW + 900, addresses: ['192.168.1.20:47921', 'midgard2.local:47921'] };
 const CANDIDATE = { id: 'c1', name: 'mac-m2', hostname: 'mac-m2.local', address: '192.168.1.30:50001', connected: true, status: 'pending' };
+const CANDIDATE_ROW = { id: 'c1', name: 'mac-m2', hostname: 'mac-m2.local', observedIp: '192.168.1.30:50001', uuid: '0b8a7a52-7f0d-4f0e-8a56-2f0d3a1c9e11', identityPublicKey: 'AAAA', random: 'BBBB', code: 'QQDN-Y0E7-Y645-8SKD', rebind: false, problems: [], source: 'introduction' };
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -35,6 +36,8 @@ function fakeApi(o: { status?: unknown[]; open?: unknown | Error; close?: unknow
     elevate: vi.fn(async () => undefined),
     get: async (path: string) => {
       calls.push(`GET ${path}`);
+      // The row of the machine that joined (the approval has its own tests: AddMachineApprove.test.tsx).
+      if (path === '/introduction/candidates') return { candidates: [CANDIDATE_ROW], count: 1 };
       return answer(next());
     },
     post: async (path: string) => {
@@ -208,14 +211,13 @@ describe('AddMachinePanel: the PIN is not kept', () => {
 });
 
 describe('AddMachinePanel: the machine that joined', () => {
-  it('names it with its address, says the security code is compared with the one on the new machine, and that nothing is approved yet', async () => {
+  it('names it with its address, says the security code appears on both machines after the signature, and that nothing is approved yet (approving is in AddMachineApprove.test.tsx)', async () => {
     const user = userEvent.setup();
     mount(fakeApi({ status: [{ ok: true, open: false }, openStatus({ candidate: CANDIDATE })] }));
     await user.click(await screen.findByRole('button', { name: 'Open acceptance window' }));
     const joined = await screen.findByRole('region', { name: 'mac-m2 joined' });
     expect(within(joined).getByText(/192\.168\.1\.30:50001/)).toBeInTheDocument();
-    expect(within(joined).getByText(/security code/i)).toBeInTheDocument();
-    expect(within(joined).getByText(/compare it with the one shown on the new machine/i)).toBeInTheDocument();
+    expect(within(joined).getByText(/a security code appears here and on mac-m2/i)).toBeInTheDocument();
     expect(within(joined).getByText(/not approved yet/i)).toBeInTheDocument();
   });
 

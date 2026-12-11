@@ -6,6 +6,7 @@ import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core'
 import type { CallerAsk } from '../lib/callerAsk.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeResolution } from '../lib/lifetimeChoice.js';
+import { dismissFailureMessage } from '../lib/dismissNotice.js';
 import type { AllowDialogEvent } from './AllowDialog.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { InlineAllowForm } from './InlineAllowForm.js';
@@ -33,6 +34,8 @@ export interface InlineAllowProps {
   /** The form is no longer needed: cancelled, or the signature is made (the progress lives on the card). */
   onClose: () => void;
   onDone: (result: AllowResult) => void;
+  /** Called when the command is already allowed (nothing to sign): the owner drops what is obsolete (the request notice of the row). It rejects when it cannot; the card then says so. Absent: it says the list catches up at its next refresh. */
+  onAlreadyAllowed?: () => Promise<void>;
 }
 
 /**
@@ -41,7 +44,7 @@ export interface InlineAllowProps {
  * failure BEFORE the signature (wrong passphrase, stale policy) stays here with its cause and the form keeps working; once the policy is signed the form
  * leaves and the card shows the progress (with what was signed), and a later failure is the card's.
  */
-export function InlineAllow({ row, machine, choice, autoSign = false, api, onEvent, onClose, onDone }: InlineAllowProps) {
+export function InlineAllow({ row, machine, choice, autoSign = false, api, onEvent, onClose, onDone, onAlreadyAllowed }: InlineAllowProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +108,22 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
         }
         // A permanent entry already there: nothing to sign (an entry with limits is renewed by the choice, checked again when signing).
         if (!prepared.changed) {
-          setPhase({ kind: 'info', message: `${row.shell} ${JSON.stringify(row.command)} is already allowed on "${machine.name}": nothing to sign. The list catches up at its next refresh.` });
+          const base = `${row.shell} ${JSON.stringify(row.command)} is already allowed on "${machine.name}": nothing to sign.`;
+          if (onAlreadyAllowed === undefined) {
+            setPhase({ kind: 'info', message: `${base} The list catches up at its next refresh.` });
+            return;
+          }
+          // The owner removes what is obsolete now (a request notice never ends by itself): a failure is said with the way out.
+          try {
+            await onAlreadyAllowed();
+            if (mounted.current) {
+              setPhase({ kind: 'info', message: `${base} Its request notice was removed from the list.` });
+            }
+          } catch (e) {
+            if (mounted.current) {
+              setPhase({ kind: 'failed', message: `${base} Its request notice could not be removed: ${dismissFailureMessage(e)}. Use Dismiss on its row.` });
+            }
+          }
           return;
         }
         // One click: the key of this page signs at once, with the lifetime of the card. No hint, no field, no second button.

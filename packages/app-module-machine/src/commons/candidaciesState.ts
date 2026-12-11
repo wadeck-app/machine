@@ -386,7 +386,10 @@ const DISTRIBUTE_RULE = 'expected exactly {"candidateUuid": "<uuid>", "documents
 /** `POST /approve-distribute`: the delivery the scenario planned, once the candidate is trusted here (so only after the approval). */
 export function distribute(state: CandidaciesState, body: DistributeRequest): Step<DistributeAnswer> {
   const refuse = (status: number, kind: string, error: string): Step<DistributeAnswer> => ({ state, answer: fail(status, kind, error) });
-  if (!isObject(body) || Object.keys(body).length !== 3 || !('candidateUuid' in body) || !('documents' in body) || !('noticeRecipients' in body)) return refuse(400, 'bad_request', DISTRIBUTE_RULE);
+  // `introductionId`: the machine was approved through the acceptance window of this machine ("Add a machine"): its documents ride its introduction session.
+  const withId = isObject(body) && 'introductionId' in body;
+  if (!isObject(body) || Object.keys(body).length !== (withId ? 4 : 3) || !('candidateUuid' in body) || !('documents' in body) || !('noticeRecipients' in body)) return refuse(400, 'bad_request', DISTRIBUTE_RULE);
+  if (withId && (typeof body.introductionId !== 'string' || !CANDIDACY_ID.test(body.introductionId))) return refuse(400, 'bad_request', `"introductionId" must be the id of the machine that joined (1 to 128 letters, digits, "-" or "_"): ${DISTRIBUTE_RULE}`);
   const { candidateUuid, documents, noticeRecipients } = body;
   if (typeof candidateUuid !== 'string' || !UUID.test(candidateUuid)) return refuse(400, 'bad_request', `"candidateUuid" is not the uuid of the approved machine: ${DISTRIBUTE_RULE}`);
   if (!Array.isArray(documents) || !documents.every(isObject)) return refuse(400, 'bad_request', `"documents" must be a list of signed documents: ${DISTRIBUTE_RULE}`);

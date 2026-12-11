@@ -102,7 +102,7 @@
       "admin"
     ],
     "uses": [
-      "AllowDialog",
+      "AllowLifetimeSelect",
       "Badge",
       "ButtonAction",
       "DataTable",
@@ -110,6 +110,7 @@
       "LabelledStack",
       "MachineName",
       "Notice",
+      "RowAllow",
       "StdinBadge",
       "Text",
       "VerticalStack"

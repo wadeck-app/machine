@@ -7,6 +7,7 @@ import { networkAliasMap } from './aliasesStore.js';
 import { noticeHolders, type NoticeHoldersAnswer } from './adminNotifyTo.js';
 import { requestsAnswer, type RequestsAnswer } from './requestsView.js';
 import { directDeliveryFor } from './directDelivery.js';
+import { directFor } from './adminApprove.js';
 import { holdProgressCommand, type HoldProgressAnswer } from './holdProgress.js';
 import { answerOf, reachabilityOnce, type ReachabilityAnswer } from './reachabilityWiring.js';
 import type { ReachabilityProbe } from './reachabilityProbe.js';
@@ -398,7 +399,36 @@ export function makeCommands(configDir: string, version: string | (() => string)
      * new machine. Verified against the pinned admin key and the ids derived here, then sent by the code of `machine admin distribute` (direct first, relay inbox
      * as fallback). Signs nothing; a failure never undoes the approval and names the retry command.
      */
-    async approveDistribute(payload?: unknown): Promise<ApproveDistributeAnswer> {
+    async approveDistribute(payload?: unknown): Promise<ApproveDistributeAnswer | { ok: false; reason: 'no-daemon'; message: string }> {
+      const p = payloadOf(payload);
+      // The machine approved through the introduction window of this daemon (relay-free.md section 10, `machine admin approve` of an introduction): its documents ride its
+      // introduction session (it has no address here and its key is not pinned yet), the others go the usual way, and the session is finished after the delivery.
+      if ('introductionId' in p) {
+        const { introductionId, ...rest } = p;
+        if (typeof introductionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(introductionId) || typeof rest['candidateUuid'] !== 'string') {
+          return withDeliveryRecord(await approveDistribute(configDir, { ...rest, introductionId }, now()), 'approve');
+        }
+        if (hooks.introduction === undefined) return noDaemon();
+        const service = hooks.introduction();
+        const direct = directFor(
+          configDir,
+          now,
+          {
+            intro: {
+              deliver: async (id, document) => {
+                const sent = await service.deliver(id, document);
+                if (!sent.ok) throw new Error(sent.message);
+              },
+            },
+            id: introductionId,
+            uuid: rest['candidateUuid'],
+          },
+        );
+        const answer = await approveDistribute(configDir, rest, now(), { direct });
+        // Nothing more comes for the approved machine (best effort: a session that ended already is nothing to report here, the delivery report says what was not delivered).
+        if (answer.ok) service.finish(introductionId);
+        return withDeliveryRecord(answer, 'approve');
+      }
       return withDeliveryRecord(await approveDistribute(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) }), 'approve');
     },
 

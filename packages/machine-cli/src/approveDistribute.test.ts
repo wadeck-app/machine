@@ -187,6 +187,44 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     expect(answer).toMatchObject({ ok: true, failed: false });
   });
 
+  it('with an introductionId the documents of the approved machine ride its introduction session, the others go the usual way, and the session is finished (relay-free.md section 10)', async () => {
+    await laptopEnrolled();
+    const run = await pageApprovesServer();
+    const handed: Array<{ id: string; to: unknown }> = [];
+    const finished: string[] = [];
+    const introduction = {
+      deliver: async (id: string, document: unknown) => {
+        handed.push({ id, to: (document as { body: { to: unknown } }).body.to });
+        return { ok: true as const };
+      },
+      finish: (id: string) => {
+        finished.push(id);
+        return { ok: true as const };
+      },
+    };
+    const before = newPuts().length;
+    const answer = await makeCommands(adminDir, 'test', nowSeconds, undefined, undefined, { introduction: () => introduction as never }).approveDistribute({ ...run.payload, introductionId: 'intro-id-1' });
+    if (!answer.ok) throw new Error(answer.message);
+    expect(answer.failed).toBe(false);
+    // Every document for the approved machine went over its session, none of them to the relay inbox; the laptop's went the usual way.
+    expect(handed.length).toBeGreaterThan(0);
+    expect(handed.every((h) => h.id === 'intro-id-1' && h.to === uuidOf('server'))).toBe(true);
+    expect(newPuts().slice(before).every((q) => !q.path.includes(uuidOf('server')))).toBe(true);
+    expect(answer.text.out).toMatch(/Handed over to server on its introduction connection/);
+    expect(finished).toEqual(['intro-id-1']);
+  });
+
+  it('refuses an introductionId that is not a plain token, and one without an introduction window in the daemon: nothing is delivered', async () => {
+    await laptopEnrolled();
+    const run = await pageApprovesServer();
+    const introduction = { deliver: async () => ({ ok: true as const }), finish: () => ({ ok: true as const }) };
+    const bad = await makeCommands(adminDir, 'test', nowSeconds, undefined, undefined, { introduction: () => introduction as never }).approveDistribute({ ...run.payload, introductionId: '../x' });
+    expect(failure(bad)).toMatchObject({ reason: 'bad-payload' });
+    const noWindow = await makeCommands(adminDir, 'test', nowSeconds).approveDistribute({ ...run.payload, introductionId: 'intro-id-1' });
+    expect(failure(noWindow)).toMatchObject({ reason: 'no-daemon' });
+    expect(newPuts()).toHaveLength(0);
+  });
+
   it('never replaces the stored list of notice recipients: the page reuses it, signs nothing new', async () => {
     await laptopEnrolled();
     const run = await pageApprovesServer();
