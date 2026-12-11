@@ -22,6 +22,18 @@ const failure = async (p: Promise<unknown>): Promise<RelayError> => {
   throw new Error('expected a RelayError');
 };
 
+// A reused keep-alive connection reset by the server is one hypothesis for the ECONNRESET seen on the Windows CI (renameFromPage on 8b49034, aliasesFromPage on 447b5d2,
+// both on the second approve against the same fake relay): the fake relay closes every connection after its answer, so no client ever reuses one. Mitigation, cause not proven.
+describe('fake relay: connections', () => {
+  it('answers every request with Connection: close, so a client never reuses a connection the server may reset', async () => {
+    relay = await startFakeRelay();
+    const first = await fetch(`${relay.url}/nothing`);
+    const second = await fetch(`${relay.url}/nothing`);
+    expect(first.headers.get('connection')).toBe('close');
+    expect(second.headers.get('connection')).toBe('close');
+  });
+});
+
 describe('fake relay: address records', () => {
   it('a uuid bound to a token: another machine token gets 403 not_owner on it', async () => {
     relay = await startFakeRelay();

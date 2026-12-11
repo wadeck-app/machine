@@ -514,6 +514,8 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
   };
 
   const server: Server = createServer((req, res) => {
+    // Every connection closes after its answer: a client never reuses one that the server (or the OS, on a slow CI) may reset (ECONNRESET seen on the Windows CI, cause not proven).
+    res.setHeader('Connection', 'close');
     handle(req, res).catch((e) => err(res, 500, 'store_unavailable', (e as Error).message));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
