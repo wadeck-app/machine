@@ -412,9 +412,33 @@ describe('a notice row whose command is already allowed (decision 100)', () => {
   it('Allow and Dismiss sit side by side in one row that never wraps (stacked buttons in the real browser)', () => {
     render(<AllowRequestsTable rows={[NOTICE_ROW]} allow={ALLOW} />);
     const allow = screen.getByRole('button', { name: 'Allow ls' });
-    const dismiss = screen.getByRole('button', { name: 'Dismiss' });
-    expect(allow.parentElement).toBe(dismiss.parentElement);
-    expect(allow.parentElement).not.toHaveClass('flex-wrap');
+    const dismiss = screen.getByRole('button', { name: 'Dismiss ls' });
+    // Each button sits in its tooltip wrapper (a span): the wrappers are the siblings.
+    const row = allow.parentElement?.parentElement as HTMLElement;
+    expect(dismiss.parentElement?.parentElement).toBe(row);
+    expect(row).not.toHaveClass('flex-wrap');
+  });
+
+  // #294: text buttons squeezed the Command column at 1024 px; ButtonAction iconOnly keeps the label as the accessible name and the tooltip.
+  it('Allow and Dismiss show only an icon, the accessible name still says which command (the visible label is the tooltip)', async () => {
+    render(<AllowRequestsTable rows={[NOTICE_ROW]} allow={ALLOW} />);
+    for (const [name, label] of [['Allow ls', 'Allow'], ['Dismiss ls', 'Dismiss']] as const) {
+      const button = screen.getByRole('button', { name });
+      expect(button.textContent).toBe('');
+      expect(button.querySelector('svg')).not.toBeNull();
+      await userEvent.hover(button);
+      expect(await screen.findAllByRole('tooltip')).not.toHaveLength(0);
+      const described = button.getAttribute('aria-describedby');
+      expect(document.getElementById(described ?? '')?.textContent).toBe(label);
+      await userEvent.unhover(button);
+    }
+  });
+
+  // Was 36 units (144 px) for two text buttons; two icon-xs buttons (24 px each + 8 px gap) and the 24 px of cell padding fit in 24 units (96 px). Still sized, so two tables line up.
+  it('the Action column is sized for two icon buttons (96 px), no longer for two text buttons (144 px)', () => {
+    render(<AllowRequestsTable rows={[NOTICE_ROW]} allow={ALLOW} />);
+    const header = within(screen.getByRole('table')).getByRole('columnheader', { name: 'Action' });
+    expect(header.style.width).toBe('96px');
   });
 
   it('removes the row at once (the same dismiss as the Dismiss button) and says the notice was removed, not that a refresh will catch up', async () => {

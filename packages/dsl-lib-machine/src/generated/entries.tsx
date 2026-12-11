@@ -721,6 +721,7 @@ export const ButtonActionEntry: ComponentRegistryEntry = {
 		const label = coerceProp(resolveExpressionValue(node['label'], ctx), 'ButtonAction.label', 'string', true) as import('@wadeck-app/dsl-ui/dist/components/controls/ButtonAction.js').ButtonActionProps['label']
 		const variant = coerceProp(resolveExpressionValue(node['variant'], ctx), 'ButtonAction.variant', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ButtonAction.js').ButtonActionProps['variant']
 		const icon = node['icon'] as unknown[] | undefined
+		const iconOnly = coerceProp(resolveExpressionValue(node['iconOnly'], ctx), 'ButtonAction.iconOnly', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ButtonAction.js').ButtonActionProps['iconOnly']
 		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'ButtonAction.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ButtonAction.js').ButtonActionProps['size']
 		const sizeOverrideReason = coerceProp(resolveExpressionValue(node['sizeOverrideReason'], ctx), 'ButtonAction.sizeOverrideReason', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ButtonAction.js').ButtonActionProps['sizeOverrideReason']
 		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'ButtonAction.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ButtonAction.js').ButtonActionProps['ariaLabel']
@@ -734,7 +735,7 @@ export const ButtonActionEntry: ComponentRegistryEntry = {
 		const ariaControls = coerceProp(resolveExpressionValue(node['ariaControls'], ctx), 'ButtonAction.ariaControls', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ButtonAction.js').ButtonActionProps['ariaControls']
 		const underline = coerceProp(resolveExpressionValue(node['underline'], ctx), 'ButtonAction.underline', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ButtonAction.js').ButtonActionProps['underline']
 		const autoFocus = coerceProp(resolveExpressionValue(node['autoFocus'], ctx), 'ButtonAction.autoFocus', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/ButtonAction.js').ButtonActionProps['autoFocus']
-		return <ButtonAction label={label} variant={variant} icon={icon ? renderChildren(icon, registry, ctx) : null} size={size} sizeOverrideReason={sizeOverrideReason} ariaLabel={ariaLabel} onClick={onClick} disabled={disabled} disabledReason={disabledReason} loading={loading} type={type} form={form} ariaExpanded={ariaExpanded} ariaControls={ariaControls} underline={underline} autoFocus={autoFocus} />
+		return <ButtonAction label={label} variant={variant} icon={icon ? renderChildren(icon, registry, ctx) : null} iconOnly={iconOnly} size={size} sizeOverrideReason={sizeOverrideReason} ariaLabel={ariaLabel} onClick={onClick} disabled={disabled} disabledReason={disabledReason} loading={loading} type={type} form={form} ariaExpanded={ariaExpanded} ariaControls={ariaControls} underline={underline} autoFocus={autoFocus} />
 	},
 }
 
@@ -2718,7 +2719,7 @@ export const allEntries: ComponentRegistryEntry[] = [
 // ─── Auto-detected metadata (allowedChildren, providesContext, requiresContext) ─
 // Generated from @slot JSDoc tags and createContext/useContext calls in component sources.
 ActionButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["action","actionPending","ariaLabel","body","disabled","disabledReason","icon","iconOnly","label","loadingStyle","onAction","params","size","sizeOverrideReason","variant"] : [];
-ButtonActionEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaControls","ariaExpanded","ariaLabel","autoFocus","disabled","disabledReason","form","icon","label","loading","onClick","size","sizeOverrideReason","type","underline","variant"] : [];
+ButtonActionEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaControls","ariaExpanded","ariaLabel","autoFocus","disabled","disabledReason","form","icon","iconOnly","label","loading","onClick","size","sizeOverrideReason","type","underline","variant"] : [];
 CheckboxEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["indeterminate","label"] : [];
 CheckboxGroupEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","label","options","orientation"] : [];
 ChipButtonEntry.allowedChildren = {"items":["atomic"]};

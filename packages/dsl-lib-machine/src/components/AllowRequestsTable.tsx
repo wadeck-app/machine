@@ -158,18 +158,18 @@ export function AllowRequestsTable({ rows = [], allow, emptyMessage = 'No reques
     {
       key: 'action',
       label: canAllow ? 'Action' : 'To allow it',
-      // Sized only when it holds buttons: the CLI command of a row without Allow is as wide as it is. Every sized column has the same width in every table of a page (the
+      // Sized only when it holds the icon buttons (24 units: two icon-xs buttons and the cell padding): the CLI command of a row without Allow is as wide as it is. Every sized column has the same width in every table of a page (the
       // Command takes the rest), so two tables (one per machine) line their columns up.
-      ...(canAllow ? { width: 36 } : {}),
+      ...(canAllow ? { width: 24 } : {}),
       render: (r) => (
-        // A row of buttons never wraps: the column takes the width of both (stacked buttons in the real browser, scripts/check-layout.mjs).
+        // A row of buttons never wraps (stacked buttons in the real browser, scripts/check-layout.mjs). Icon only (#294): the label is the tooltip, the accessible name names the command.
         <HorizontalStack gap="gap-2" align="items-center">
           {rowCanAllow(r) ? (
-            <ButtonAction label="Allow" ariaLabel={`Allow ${r.command}`} size="xs" onClick={() => setSelected(r)} />
+            <ButtonAction label="Allow" icon="check" iconOnly ariaLabel={`Allow ${r.command}`} size="xs" onClick={() => setSelected(r)} />
           ) : (
             <Text mono text={r.nextCommand} />
           )}
-          {r.notice !== undefined && <ButtonAction label="Dismiss" variant="secondary" size="xs" disabled={dismissing} onClick={() => dismiss(r, r.notice as NonNullable<PendingRequestRow['notice']>)} />}
+          {r.notice !== undefined && <ButtonAction label="Dismiss" icon="x" iconOnly ariaLabel={`Dismiss ${r.command}`} variant="secondary" size="xs" disabled={dismissing} onClick={() => dismiss(r, r.notice as NonNullable<PendingRequestRow['notice']>)} />}
         </HorizontalStack>
       ),
     },

@@ -511,7 +511,7 @@ describe('expired notices and Dismiss (decision 100)', () => {
     const row = screen.getByRole('listitem', { name: 'Expired request echo 1' });
     expect(within(row).getByText('thinkcentre')).toBeInTheDocument();
     expect(row).toHaveTextContent(/no end notice/i);
-    expect(within(row).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Dismiss echo 1' })).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: /Allow|Deny/ })).toBeNull();
     // Not a live card: no "Held request" item and no live heading.
     expect(screen.queryByRole('listitem', { name: 'Held request echo 1' })).toBeNull();
@@ -528,7 +528,7 @@ describe('expired notices and Dismiss (decision 100)', () => {
   it('Dismiss posts {machine, id} without the PIN dialog, removes the row at once and refreshes the page data', async () => {
     const onRefresh = vi.fn(async () => undefined);
     render(<RequestsOverview {...props({ held: [], expired: [notice(1), notice(2)], onRefresh } as Partial<RequestsOverviewProps>)} />);
-    await userEvent.click(within(screen.getByRole('listitem', { name: 'Expired request echo 1' })).getByRole('button', { name: 'Dismiss' }));
+    await userEvent.click(within(screen.getByRole('listitem', { name: 'Expired request echo 1' })).getByRole('button', { name: 'Dismiss echo 1' }));
     await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Expired request echo 1' })).toBeNull());
     expect(dismissCalls()).toEqual([{ url: 'POST /api/modules/machine/dismiss-notice', body: { machine: THINK, id: idOf(1) } }]);
     expect(elevate).not.toHaveBeenCalled();
@@ -538,7 +538,7 @@ describe('expired notices and Dismiss (decision 100)', () => {
 
   it('a dismissed row stays gone when the page reloads its data (the daemon no longer lists it)', async () => {
     const { rerender } = render(<RequestsOverview {...props({ held: [], expired: [notice(1), notice(2)] } as Partial<RequestsOverviewProps>)} />);
-    await userEvent.click(within(screen.getByRole('listitem', { name: 'Expired request echo 1' })).getByRole('button', { name: 'Dismiss' }));
+    await userEvent.click(within(screen.getByRole('listitem', { name: 'Expired request echo 1' })).getByRole('button', { name: 'Dismiss echo 1' }));
     await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Expired request echo 1' })).toBeNull());
     rerender(<RequestsOverview {...props({ held: [], expired: [notice(2)] } as Partial<RequestsOverviewProps>)} />);
     expect(screen.queryByRole('listitem', { name: 'Expired request echo 1' })).toBeNull();
@@ -559,7 +559,7 @@ describe('expired notices and Dismiss (decision 100)', () => {
   it('a refused dismiss keeps the row and shows the daemon sentence', async () => {
     dismissError = 'no request notice with the id x from that machine: it is already gone; reload the Requests page';
     render(<RequestsOverview {...props({ held: [], expired: [notice(1)] } as Partial<RequestsOverviewProps>)} />);
-    await userEvent.click(within(screen.getByRole('listitem', { name: 'Expired request echo 1' })).getByRole('button', { name: 'Dismiss' }));
+    await userEvent.click(within(screen.getByRole('listitem', { name: 'Expired request echo 1' })).getByRole('button', { name: 'Dismiss echo 1' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/already gone; reload the Requests page/);
     expect(screen.getByRole('listitem', { name: 'Expired request echo 1' })).toBeInTheDocument();
   });
@@ -568,7 +568,7 @@ describe('expired notices and Dismiss (decision 100)', () => {
     render(<RequestsOverview {...props({ notices: [notice(4, { state: 'refused', secondsLeft: null, command: 'whoami' })] })} />);
     const row = screen.getByTestId('notice-note').closest('tr') as HTMLElement;
     expect(within(row).getByRole('button', { name: 'Allow whoami' })).toBeInTheDocument();
-    await userEvent.click(within(row).getByRole('button', { name: 'Dismiss' }));
+    await userEvent.click(within(row).getByRole('button', { name: 'Dismiss whoami' }));
     await waitFor(() => expect(screen.queryByTestId('notice-note')).toBeNull());
     expect(dismissCalls()).toEqual([{ url: 'POST /api/modules/machine/dismiss-notice', body: { machine: THINK, id: idOf(4) } }]);
   });

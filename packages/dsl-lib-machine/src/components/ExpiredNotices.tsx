@@ -95,7 +95,7 @@ export function ExpiredNotices({ rows, onRefresh }: ExpiredNoticesProps) {
                 <Text size="xs" tone="muted" text={r.note} />
                 {/* In a row of its own: a button directly in the column stack would stretch over the whole card. */}
                 <HorizontalStack>
-                  <ButtonAction label="Dismiss" variant="secondary" size="sm" disabled={busy} onClick={() => run({ machine: r.machine.uuid, id: r.id }, [keyOf(r)])} />
+                  <ButtonAction label="Dismiss" icon="x" iconOnly ariaLabel={`Dismiss ${r.command}`} variant="secondary" size="sm" disabled={busy} onClick={() => run({ machine: r.machine.uuid, id: r.id }, [keyOf(r)])} />
                 </HorizontalStack>
               </VerticalStack>
             </Card>
