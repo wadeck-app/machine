@@ -103,9 +103,12 @@ describe('requests-layout: which variant the page draws', () => {
 });
 
 describe('variant B on the page', () => {
-  it('lists the held and the refused requests of this machine in one table, with the machine filter in the row of the other filters', () => {
+  it('lists the held and the refused requests of this machine in one table, with the machine filter in the row of the other filters', async () => {
     inShell(<RequestsOverview {...props()} />);
     expect(screen.getAllByRole('table')).toHaveLength(1);
+    // What waits is shown first; the refused request is behind its chip, All shows both in the one table.
+    expect(within(screen.getByRole('table')).getAllByRole('row').slice(1)).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'All' }));
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(2);
     const filters = screen.getByRole('button', { name: 'Waiting now' }).closest('div[class*="flex-wrap"]')?.parentElement as HTMLElement;
@@ -137,7 +140,8 @@ describe('variant B on the page', () => {
     expect(screen.getAllByRole('table')).toHaveLength(1);
     const row = within(table).getAllByRole('row').find((r) => within(r).queryByText('hostname') !== null) as HTMLElement;
     expect(row).toHaveTextContent('midgard2 -> thinkcentre');
-    // The refused request of the other machine, and the line about a cut list, are in the same page.
+    // The refused request of the other machine (behind the All chip), and the line about a cut list, are in the same page.
+    await userEvent.click(screen.getByRole('button', { name: 'All' }));
     expect(within(table).getByText('ver')).toBeInTheDocument();
     expect(screen.getByText('thinkcentre: Showing 1 of 3 pending requests (the newest).')).toBeInTheDocument();
   }, 30_000);

@@ -5,7 +5,7 @@ const entry = (over: Partial<RequestEntry>): RequestEntry => ({ key: 'k', kind: 
 
 describe('the unified table of the Requests page', () => {
   it('names the three states as the page does', () => {
-    expect(STATE_LABEL).toEqual({ waiting: 'Waiting now', answered: 'Answered just now', refused: 'Refused earlier' });
+    expect(STATE_LABEL).toEqual({ waiting: 'Waiting now', answered: 'Answered just now', refused: 'Refused' });
   });
 
   it('the Asked cell is the relative age, with the exact time as its title', () => {

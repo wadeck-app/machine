@@ -62,6 +62,8 @@ export interface RequestsTableProps {
   reachability?: Record<string, { state: string; text: string }>;
   /** Said when the page has no request at all. */
   emptyMessage?: string;
+  /** The state chip selected when the page opens: what waits (default); the others are history behind the Refused chip. Tests that need every row pass 'all'. */
+  initialState?: StateFilter;
   onRefresh?: (source?: string) => Promise<void>;
 }
 
@@ -70,7 +72,7 @@ const URGENT_SECONDS = 30;
 const STATE_OPTIONS = [
   { value: 'all', label: 'All' },
   { value: 'waiting', label: 'Waiting now' },
-  { value: 'refused', label: 'Refused earlier' },
+  { value: 'refused', label: 'Refused' },
 ];
 // DataTable shows the chevron of a row (and opens `renderNode`) only when `expansion` is set: the node is not read, the panel is the set's own.
 const EXPANSION = { $type: 'SetEntries' } as const;
@@ -113,14 +115,17 @@ function SelectionHandle({ onReady }: { onReady: (clear: () => void) => void }) 
 
 const refusedKey = (machineUuid: string, r: PendingRequestRow): string => hiddenKey({ machine: machineUuid, peer: r.peer, shell: r.shell, command: r.command });
 const REFUSED_ID = 'refused\u0000';
+// What the Refused badge means, in one sentence: nobody waits on these, Allow only changes the list for the next call.
+const REFUSED_HINT = 'Tried to run, not in the allowed list. Nobody waits. Allow adds it for next time.';
 
-export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'No request is waiting for approval', onRefresh }: RequestsTableProps) {
+export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'No request is waiting for approval', initialState = 'waiting', onRefresh }: RequestsTableProps) {
   const api = useRef<AllowApi | null>(null);
   api.current ??= shellAllowApi();
   const progress = useAllowProgress<HeldRequestRow>(api.current);
   const hiddenStore = useHiddenRequests(selfUuid);
   const lifetime = useAllowLifetime();
-  const [stateFilter, setStateFilter] = useState<StateFilter>('all');
+  // What waits first: a refused request is history (its caller is meant to ask properly and wait), kept behind the Refused chip.
+  const [stateFilter, setStateFilter] = useState<StateFilter>(initialState);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<HeldRequestRow | null>(null);
   const [selectedRefused, setSelectedRefused] = useState<{ row: PendingRequestRow; group: RefusedGroup } | null>(null);
@@ -480,7 +485,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         const variant = r.state === 'refused' ? 'default' : r.state === 'answered' ? 'info' : r.expired ? 'danger' : left !== undefined && left <= URGENT_SECONDS ? 'danger' : 'warning';
         return (
           <LabelledStack align="start" gap="0.5">
-            <Badge label={r.expired ? 'Expired' : STATE_LABEL[r.state]} variant={variant} tone="subtle" />
+            <Badge label={r.expired ? 'Expired' : STATE_LABEL[r.state]} variant={variant} tone="subtle" title={r.state === 'refused' && !r.expired ? REFUSED_HINT : undefined} />
             {r.state === 'waiting' && left !== undefined && !r.expired && <Text size="xs" tone="muted" text={leftText(left)} />}
           </LabelledStack>
         );
@@ -531,7 +536,9 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       ? `Every refused request is hidden (${hiddenCount}): Show hidden brings them back`
       : rows.length === 0
         ? emptyMessage
-        : 'No request matches the filters';
+        : stateFilter === 'waiting' && query === '' && shown.length === 0
+          ? `Nothing is waiting. ${rows.length} refused ${rows.length === 1 ? 'is' : 'are'} behind the Refused filter.`
+          : 'No request matches the filters';
 
   const clearedFromBatch = () => clearSelection.current?.();
 

@@ -4,7 +4,7 @@ import { agoText } from './agoText.js';
 
 export type RequestState = 'waiting' | 'answered' | 'refused';
 
-export const STATE_LABEL: Readonly<Record<RequestState, string>> = { waiting: 'Waiting now', answered: 'Answered just now', refused: 'Refused earlier' };
+export const STATE_LABEL: Readonly<Record<RequestState, string>> = { waiting: 'Waiting now', answered: 'Answered just now', refused: 'Refused' };
 
 export type RequestEntry = {
   /** Unique in the table; what the checkbox and the sort use. */

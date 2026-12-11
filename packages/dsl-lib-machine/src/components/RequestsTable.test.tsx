@@ -54,6 +54,8 @@ const props = (over: Partial<RequestsTableProps> = {}): RequestsTableProps => ({
   held: [],
   allow: ALLOW,
   refused: [],
+  // Most tests look at every row: the default of the page (what waits) is tested on its own with initialState undefined.
+  initialState: 'all',
   ...over,
 });
 const SET: AllowSet = {
@@ -139,7 +141,27 @@ describe('one table for the whole page', () => {
   it('names the state of each row: Waiting now for a held request, Refused earlier for the others', () => {
     render(<RequestsTable {...mixed()} />);
     expect(cellsOf('uname -a')[CELL.state]).toHaveTextContent('Waiting now');
-    expect(cellsOf('df -h')[CELL.state]).toHaveTextContent('Refused earlier');
+    expect(cellsOf('df -h')[CELL.state]).toHaveTextContent('Refused');
+  });
+
+  // The caller is meant to ask properly and wait: a refused request is history, kept behind its filter instead of in the way of what waits.
+  it('shows what waits by default and keeps the refused rows behind the Refused chip', async () => {
+    render(<RequestsTable {...mixed()} initialState={undefined} />);
+    expect(screen.queryByText('df -h')).toBeNull();
+    expect(screen.getByText('uname -a')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refused' }));
+    expect(screen.getByText('df -h')).toBeInTheDocument();
+  });
+
+  it('when only refused rows exist it says so and where they are, not just that nothing matches', () => {
+    render(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('df -h', 300), refused('free -m', 7200)] }] })} initialState={undefined} />);
+    expect(screen.getByText('Nothing is waiting. 2 refused are behind the Refused filter.')).toBeInTheDocument();
+  });
+
+  it('the Refused badge says in a short tooltip what it is and what Allow does', async () => {
+    render(<RequestsTable {...mixed()} />);
+    const badge = within(cellsOf('df -h')[CELL.state] as HTMLElement).getByText('Refused');
+    expect(await hoverTip(badge)).toBe('Tried to run, not in the allowed list. Nobody waits. Allow adds it for next time.');
   });
 
   it('the number of times is a muted suffix of the command (no column of its own: the command needs the room)', () => {
@@ -231,7 +253,7 @@ describe('the filters (the filter chips and the search bar of the table)', () =>
     render(<RequestsTable {...mixed()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Waiting now' }));
     expect(commandsInOrder()).toEqual(['uname -a', 'journalctl -n 50']);
-    await userEvent.click(screen.getByRole('button', { name: 'Refused earlier' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Refused' }));
     expect(commandsInOrder()).toEqual(['df -h', 'free -m']);
     await userEvent.click(screen.getByRole('button', { name: 'All' }));
     expect(commandsInOrder()).toHaveLength(4);
