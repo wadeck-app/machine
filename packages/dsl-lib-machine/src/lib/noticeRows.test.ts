@@ -133,6 +133,14 @@ describe('mergeNotices', () => {
     expect(held[0]?.note).toContain('14:02');
   });
 
+  // The table keys a refused row by machine, peer, shell and command (selection, hide, Allow): two rows with the same four values would be selected together.
+  it('a refused command reported twice by the same machine (two request ids) appears once (the newest)', () => {
+    const { refused } = merge([notice({ id: 'r2', state: 'refused', receivedAt: RECEIVED + 5 }), notice({ id: 'r1', state: 'refused', receivedAt: RECEIVED })]);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.rows).toHaveLength(1);
+    expect(refused[0]?.rows[0]?.notice?.id).toBe('r2');
+  });
+
   it('the label is the machine that REPORTED, never a name found in the notice', () => {
     const { held } = merge([notice({ peerText: 'laptop-fake', machineName: 'laptop' })]);
     expect(held[0]?.machine?.name).toBe('laptop');

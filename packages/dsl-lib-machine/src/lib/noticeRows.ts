@@ -80,6 +80,7 @@ export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | 
   const held: HeldRequestRow[] = [];
   const sections = new Map<string, RefusedSection>();
   const seen = new Set<string>();
+  const seenRefused = new Set<string>();
   for (const n of input.notices) {
     if (n.machine === input.selfUuid || input.loadedMachines.has(n.machine) || !inMachines(input.machines, n.machine)) {
       continue;
@@ -117,6 +118,12 @@ export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | 
       });
       continue;
     }
+    // The table keys a refused row by machine, peer, shell and command: the same command reported under two request ids shows once (the newest, notices come newest first).
+    const refusedKey = `${n.machine}\u0000${n.peer}\u0000${n.shell}\u0000${n.command}`;
+    if (seenRefused.has(refusedKey)) {
+      continue;
+    }
+    seenRefused.add(refusedKey);
     const section = sections.get(n.machine) ?? { machine, rows: [] };
     sections.set(n.machine, section);
     section.rows.push({
