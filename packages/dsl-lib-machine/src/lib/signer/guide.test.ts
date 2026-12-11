@@ -1,28 +1,49 @@
 import { EXTENSION_ID } from '@wadeck-app/machine-webcrypto';
 import { describe, expect, it } from 'vitest';
-import { BUILD_COMMAND, installSteps, pairSteps } from './guide.js';
+import { BUILD_SCRIPT, installSteps, pairSteps, type InstallStep } from './guide.js';
+
+const ORIGIN = 'http://localhost:5173';
+const OUT = 'C:/cfg/signer-extension';
+const all = (steps: InstallStep[]): string => steps.map((s) => `${s.text}\n${s.code ?? ''}`).join('\n');
 
 describe('installSteps', () => {
-  it('names the build command with THIS page address as the only allowed origin, then the three Chrome steps and the id to expect', () => {
-    const steps = installSteps('http://localhost:5173', undefined);
-    expect(steps[0]).toContain(`${BUILD_COMMAND} --origin http://localhost:5173`);
-    expect(steps.join('\n')).toContain('chrome://extensions');
-    expect(steps.join('\n')).toContain('Developer mode');
-    expect(steps.join('\n')).toContain('Load unpacked');
-    expect(steps.join('\n')).toContain(EXTENSION_ID);
+  it('repoRoot known: the build command has the ABSOLUTE script, this page origin and the absolute --out, no "open a terminal" line', () => {
+    const steps = installSteps(ORIGIN, { outFolder: OUT, repoRoot: 'C:/src/machine' });
+    expect(steps[0]?.code).toBe(`node "C:/src/machine/${BUILD_SCRIPT}" --origin ${ORIGIN} --out "${OUT}"`);
+    expect(all(steps)).not.toMatch(/Open a terminal/);
+    expect(all(steps)).not.toMatch(/warning|unknown/i);
+  });
+
+  it('repoRoot unknown: asks to open a terminal in the clone, relative script, still the absolute --out', () => {
+    const steps = installSteps(ORIGIN, { outFolder: OUT });
+    expect(steps[0]?.text).toMatch(/Open a terminal in the folder where you cloned the machine repository \(the one that contains packages\/machine-signer-extension\)/);
+    expect(steps[0]?.code).toBe(`node "${BUILD_SCRIPT}" --origin ${ORIGIN} --out "${OUT}"`);
+  });
+
+  it('step 3 names the absolute folder as copyable code, then the Chrome steps and the id to expect', () => {
+    const steps = installSteps(ORIGIN, { outFolder: OUT });
+    expect(steps.find((s) => s.text.includes('Load unpacked'))?.code).toBe(OUT);
+    const text = all(steps);
+    expect(text).toContain('chrome://extensions');
+    expect(text).toContain('Developer mode');
+    expect(text).toContain(EXTENSION_ID);
+    expect(text).toMatch(/different id/i);
   });
 
   it('says another address needs another build (the origin list is fixed at build time)', () => {
-    expect(installSteps('https://admin.example.net', undefined).join('\n')).toMatch(/another address.*build again with --origin/is);
+    expect(all(installSteps('https://admin.example.net', { outFolder: OUT }))).toMatch(/another address.*build again with --origin/is);
   });
 
-  it('a folder given by the owner replaces the default folder of the build', () => {
-    const text = installSteps('http://localhost:5173', 'C:/tools/ext').join('\n');
-    expect(text).toContain('C:/tools/ext');
+  it('the module did not answer: a warning step names the cause, and no path is invented', () => {
+    const steps = installSteps(ORIGIN, { problem: 'the machine module did not say where to install (boom)' });
+    expect(steps[0]).toMatchObject({ warning: true });
+    expect(steps[0]?.text).toContain('boom');
+    expect(all(steps)).not.toContain('signer-extension"');
+    expect(steps.some((s) => s.code === undefined && s.text.includes('Load unpacked'))).toBe(true);
   });
 
-  it('does not claim what depends on real Chrome: the id check says what to do when it differs', () => {
-    expect(installSteps('http://localhost:5173', undefined).join('\n')).toMatch(/not the same id.*rebuild|different id/i);
+  it('not loaded yet and no problem: still a warning, never a silent default', () => {
+    expect(installSteps(ORIGIN, {})[0]).toMatchObject({ warning: true });
   });
 });
 

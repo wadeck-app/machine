@@ -1,24 +1,35 @@
-import React from 'react';
-import { Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import React, { useEffect } from 'react';
+import { CodeBlock, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { installSteps } from '../lib/signer/guide.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
+import { useSignerRoute } from './useSignerRoute.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
 // The bare steps of `installSteps`: the ONE place that lays them out. `InstallSteps` folds them behind "Install the extension" (the blocking notice of a signing
-// dialog); the status line of every page puts them in its own Install disclosure.
+// dialog); the status line of every page puts them in its own Install disclosure. It asks the machine module once where to build (absolute folders, copyable).
 
 export interface InstallStepListProps {
   /** The address of this page, the origin the extension is built for. */
   origin: string;
+  /** A folder given by the owner; default: the one the machine module gave. */
   extensionFolder?: string | undefined;
 }
 
 export function InstallStepList({ origin, extensionFolder }: InstallStepListProps) {
+  const route = useSignerRoute();
+  useEffect(() => {
+    void signerRoute.loadInstall();
+  }, []);
+  const steps = installSteps(origin, { outFolder: extensionFolder ?? route.extensionFolder, repoRoot: route.repoRoot, problem: route.installProblem });
   return (
     <VerticalStack gap="gap-1">
-      {installSteps(origin, extensionFolder).map((step) => (
-        <LabelledStack as="p" direction="block" key={step}>
-          <Text size="sm" text={step} />
-        </LabelledStack>
+      {steps.map((step) => (
+        <React.Fragment key={step.text}>
+          <LabelledStack as="p" direction="block">
+            <Text size="sm" tone={step.warning === true ? 'danger' : undefined} text={step.text} />
+          </LabelledStack>
+          {step.code !== undefined && <CodeBlock wrap ariaLabel={step.text} text={step.code} />}
+        </React.Fragment>
       ))}
     </VerticalStack>
   );

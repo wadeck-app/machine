@@ -28,8 +28,12 @@ export interface RouteSnapshot {
   /** The last answer of the extension; null before the first check. */
   detection: Detection | null;
   checking: boolean;
-  /** The folder to load as an unpacked extension (the backend will give it: NOT BUILT, undefined says so in the notice). */
+  /** The folder to build into and load as an unpacked extension (`GET /extension-install`); undefined until the module answered. */
   extensionFolder: string | undefined;
+  /** The repository root the module found (absolute), undefined when it did not find one or did not answer. */
+  repoRoot: string | undefined;
+  /** Why `GET /extension-install` failed (cause and fix); undefined while loading or when it answered. */
+  installProblem: string | undefined;
 }
 
 let enabledSetting: boolean | null = null;
@@ -38,6 +42,9 @@ let scenarioCache: { key: string; port: ExtensionPort } | null = null;
 let detection: Detection | null = null;
 let checking = false;
 let extensionFolder: string | undefined;
+let repoRoot: string | undefined;
+let installProblem: string | undefined;
+let installLoad: Promise<void> | null = null;
 let snap: RouteSnapshot | null = null;
 // The scenario in force when `detection` was read: another scenario (the dev dock) starts from a fresh check.
 let seenScenario = '';
@@ -121,6 +128,26 @@ export const signerRoute = {
     extensionFolder = folder;
     publish();
   },
+  setRepoRoot(root: string | undefined): void {
+    repoRoot = root;
+    publish();
+  },
+  /** Asks the machine module once where to build and load the extension; a failure is kept as `installProblem` (shown by the install steps), never swallowed. */
+  loadInstall(): Promise<void> {
+    installLoad ??= (async () => {
+      try {
+        const answer = (await appFetcher('GET /api/modules/machine/extension-install')) as { outFolder?: unknown; repoRoot?: unknown } | null;
+        if (typeof answer?.outFolder !== 'string' || answer.outFolder === '') throw new Error('the answer has no outFolder');
+        extensionFolder = answer.outFolder;
+        repoRoot = typeof answer.repoRoot === 'string' && answer.repoRoot !== '' ? answer.repoRoot : undefined;
+        installProblem = undefined;
+      } catch (e) {
+        installProblem = `the machine module did not say where to install (${e instanceof Error ? e.message : String(e)}); check that the module is running and up to date`;
+      }
+      publish();
+    })();
+    return installLoad;
+  },
   /** Asks the extension `status` again (the "Check again" button, and the first check of a dialog). No page reload. */
   async check(): Promise<Detection> {
     checking = true;
@@ -140,7 +167,7 @@ export const signerRoute = {
       detection = null;
       snap = null;
     }
-    snap ??= { enabled: signerRoute.enabled(), detection, checking, extensionFolder };
+    snap ??= { enabled: signerRoute.enabled(), detection, checking, extensionFolder, repoRoot, installProblem };
     return snap;
   },
   subscribe(listener: () => void): () => void {
@@ -157,6 +184,9 @@ export const signerRoute = {
     detection = null;
     checking = false;
     extensionFolder = undefined;
+    repoRoot = undefined;
+    installProblem = undefined;
+    installLoad = null;
     seenScenario = '';
     try {
       window.localStorage.removeItem(SETTING_KEY);

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFakeExtensionPort } from '../lib/signer/fakePort.js';
 import { PortError, type ExtensionPort } from '../lib/signer/port.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
+import { APP_CORE_SHELL_GLOBAL } from '../lib/shellApi.js';
 import { ExtensionStatus } from './ExtensionStatus.js';
 
 // The one permanent place that says whether the signer extension is there (the pages that sign): a badge, the switch of the route, and the
@@ -20,7 +21,14 @@ beforeEach(() => {
 });
 afterEach(() => {
   signerRoute.reset();
+  Reflect.deleteProperty(globalThis, APP_CORE_SHELL_GLOBAL);
 });
+
+const shellAnswers = (answer: unknown): string[] => {
+  const asked: string[] = [];
+  Reflect.set(globalThis, APP_CORE_SHELL_GLOBAL, { elevate: async () => {}, fetcher: async (url: string) => { asked.push(url); return answer; } });
+  return asked;
+};
 
 const draw = () => render(<ExtensionStatus />);
 
@@ -68,5 +76,37 @@ describe('ExtensionStatus', () => {
     await userEvent.click(sw);
     expect(signerRoute.enabled()).toBe(true);
     await waitFor(() => expect(screen.getByRole('switch', { name: /Sign with the extension/ })).toBeChecked());
+  });
+
+  describe('install folder from GET /extension-install', () => {
+    const open = async () => {
+      signerRoute.setPort(absentPort());
+      draw();
+      await userEvent.click(await screen.findByRole('button', { name: 'Install' }));
+    };
+
+    it('repoRoot known: absolute build command and the absolute folder to load, asked once', async () => {
+      const asked = shellAnswers({ outFolder: 'C:/cfg/signer-extension', repoRoot: 'C:/src/machine' });
+      await open();
+      await waitFor(() => expect(screen.getByText(/build\.mjs" --origin .* --out "C:\/cfg\/signer-extension"/)).toBeInTheDocument());
+      expect(screen.getByText(/C:\/src\/machine\/packages\/machine-signer-extension\/scripts\/build\.mjs/)).toBeInTheDocument();
+      expect(screen.getByText('C:/cfg/signer-extension')).toBeInTheDocument();
+      expect(screen.queryByText(/Open a terminal/)).toBeNull();
+      expect(asked).toEqual(['GET /api/modules/machine/extension-install']);
+    });
+
+    it('repoRoot unknown: asks to open a terminal in the clone, the --out stays absolute', async () => {
+      shellAnswers({ outFolder: 'C:/cfg/signer-extension' });
+      await open();
+      expect(await screen.findByText(/Open a terminal in the folder where you cloned the machine repository/)).toBeInTheDocument();
+      expect(screen.getByText(/node "packages\/machine-signer-extension\/scripts\/build\.mjs" --origin .* --out "C:\/cfg\/signer-extension"/)).toBeInTheDocument();
+    });
+
+    it('the module does not answer: a visible warning names the cause and the fix, no invented folder', async () => {
+      await open();
+      expect(await screen.findByText(/Install folder unknown: the machine module did not say where to install \(the app-core shell does not provide appFetcher\(\)/)).toBeInTheDocument();
+      expect(screen.getByText(/check that the module is running and up to date/)).toBeInTheDocument();
+      expect(screen.queryByText(/signer-extension"/)).toBeNull();
+    });
   });
 });
