@@ -5,7 +5,7 @@ import type { Json } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { blockedSection } from './blockText.js';
 import { buildAllowEntry, entryLine, inputSummary, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
-import { unsafeTypedWarnings } from './allowSafety.js';
+import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution, policyOfflineLine } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
@@ -178,6 +178,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   }
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.
   const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input) : undefined;
+  if (entry !== undefined) refuseUnsafePathTokens(entry);
   // For a typed entry the `machine run` hint shows a command the validator accepts.
   const hintCommand = entry !== undefined && isTyped(entry) ? (templateExamples(parseTemplate(entry.template, shell), platformOfShell(shell)).accepted[0] ?? command) : command;
   const editContext = { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name };

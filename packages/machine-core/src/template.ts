@@ -23,7 +23,7 @@ const LABEL_FIRST = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const LABEL_CHARS = `${ALPHANUM}_`;
 const LABEL_MAX = 32;
 
-export type Token = { kind: 'word'; text: string } | { kind: 'placeholder'; label: string; spec: TypeSpec; prefix?: string };
+export type Token = { kind: 'word'; text: string } | { kind: 'placeholder'; label: string; spec: TypeSpec; prefix?: string; suffix?: string };
 
 export interface Template {
   /** The text exactly as written and signed. */
@@ -95,7 +95,7 @@ export const placeholderShape = (text: string): string | undefined => attemptIn(
 
 const NOT_COMPLETE_HELP = 'write <label:type> (see machine admin allow --help). A command that holds this text itself cannot be allowed: it would be read as a typed parameter';
 
-function parsePlaceholder(text: string, at: number, shell: EntryShell, prefix?: string): Token {
+function parsePlaceholder(text: string, at: number, shell: EntryShell, prefix?: string, suffix?: string): Token {
   const where = `token ${at + 1}`;
   const notComplete = `${where} is not a complete placeholder <label:type> (a placeholder is a whole token, holds no space, and uses only letters, digits and _ : ( ) , | . @ + = / -)`;
   if (!text.startsWith('<') || !text.endsWith('>') || text.length < 2) {
@@ -128,7 +128,7 @@ function parsePlaceholder(text: string, at: number, shell: EntryShell, prefix?: 
   if (shell === 'ps' && spec.kind === 'enum' && spec.members.some((m) => m.includes('@'))) {
     throw new TemplateError(`${where}: an entry for the ps shell cannot hold an enum member with @ (PowerShell reads it as a splat)`);
   }
-  return { kind: 'placeholder', label, spec, ...(prefix === undefined ? {} : { prefix }) };
+  return { kind: 'placeholder', label, spec, ...(prefix === undefined ? {} : { prefix }), ...(suffix === undefined ? {} : { suffix }) };
 }
 
 function maxValueLength(spec: TypeSpec): number {
@@ -139,6 +139,8 @@ function maxValueLength(spec: TypeSpec): number {
       return 11;
     case 'name':
       return spec.max;
+    case 'date':
+      return 10;
     case 'hexid':
       return spec.n;
     case 'uuid':
@@ -148,15 +150,61 @@ function maxValueLength(spec: TypeSpec): number {
   }
 }
 
-/** A token that holds an angle bracket: a whole placeholder, or a flag prefix, `=`, then one placeholder. */
+/** Types a compound token may hold: the value is spliced into a path, so only grammars with no way to climb out of it. */
+const COMPOUND_KINDS = ['date', 'name', 'int', 'hexid', 'uuid', 'enum'];
+const COMPOUND_MIN_SEGMENTS = 3;
+
+/** A compound token `prefix<label:type>suffix`: a fixed path prefix (starts with /), one placeholder, a fixed suffix. */
+function parseCompoundToken(part: string, i: number, shell: EntryShell): Token {
+  const where = `token ${i + 1}`;
+  const open = part.indexOf('<');
+  const close = part.indexOf('>', open);
+  if (part.split('<').length !== 2 || part.split('>').length !== 2 || close < open) {
+    throw new TemplateError(`${where} is not a complete placeholder: a token holds at most one placeholder, with fixed text around it only (prefix<label:type>suffix): write one placeholder per token or split the path`);
+  }
+  const prefix = part.slice(0, open);
+  const suffix = part.slice(close + 1);
+  if (!prefix.startsWith('/')) {
+    throw new TemplateError(`${where}: a fixed text before a placeholder must start with / (a path prefix like /home/me/logs/<d:date>.log) or be a flag ending with = (--lines=<n:int(1,5)>)`);
+  }
+  if (!allIn(prefix, FIXED_CHARS) || (suffix.length > 0 && !allIn(suffix, FIXED_CHARS))) {
+    throw new TemplateError(`${where}: the fixed text around a placeholder uses only letters, digits and . _ / : @ + - (the placeholder is a whole <label:type>)`);
+  }
+  if (shell !== 'sh' && shell !== 'bash') {
+    throw new TemplateError(`${where}: a path prefix or suffix around a placeholder is only available for the sh or bash shell (an entry for ${shell} cannot hold it): sign it as an sh or bash entry`);
+  }
+  for (const [what, text] of [['prefix', prefix], ['suffix', suffix]] as const) {
+    if (text.split('/').some((segment) => segment === '.' || segment === '..')) {
+      throw new TemplateError(`${where}: the fixed ${what} holds a . or .. segment: write the real folder name`);
+    }
+  }
+  if (prefix.split('/').filter((segment) => segment.length > 0).length < COMPOUND_MIN_SEGMENTS) {
+    throw new TemplateError(`${where}: the fixed prefix must hold at least ${COMPOUND_MIN_SEGMENTS} segments (/home/me/logs/): a shorter root would allow too many files`);
+  }
+  const token = parsePlaceholder(part.slice(open, close + 1), i, shell, prefix, suffix.length > 0 ? suffix : undefined);
+  if (token.kind === 'placeholder') {
+    if (!COMPOUND_KINDS.includes(token.spec.kind)) {
+      throw new TemplateError(`${where}: a ${token.spec.kind} placeholder cannot sit inside a path (allowed there: date, name, int, port, hexid, uuid, enum): use one of those or a whole-token placeholder`);
+    }
+    if (token.spec.kind === 'enum' && token.spec.members.some((m) => allIn(m, '.'))) {
+      throw new TemplateError(`${where}: an enum member made only of dots (. or ..) cannot sit inside a path: remove it`);
+    }
+  }
+  return token;
+}
+
+/** A token that holds an angle bracket: a whole placeholder, a flag prefix, `=`, then one placeholder, or a compound path token. */
 function parseAngleToken(part: string, i: number, shell: EntryShell): Token {
   if (part.startsWith('<')) {
     return parsePlaceholder(part, i, shell);
   }
+  if (part.startsWith('/')) {
+    return parseCompoundToken(part, i, shell);
+  }
   const eq = part.indexOf('=<');
   const prefix = eq < 0 ? '' : part.slice(0, eq);
   if (eq < 0 || !allIn(prefix, FIXED_CHARS) || (shell === 'ps' && prefix.includes('@'))) {
-    throw new TemplateError(`token ${i + 1} is not a complete placeholder: a flag prefix is a fixed word, then =, then one complete placeholder (--lines=<n:int(1,500)>)`);
+    throw new TemplateError(`token ${i + 1} is not a complete placeholder: a flag prefix is a fixed word, then =, then one complete placeholder (--lines=<n:int(1,500)>), and a path prefix must start with / (/home/me/logs/<d:date>.log)`);
   }
   return parsePlaceholder(part.slice(eq + 1), i, shell, `${prefix}=`);
 }
@@ -193,7 +241,7 @@ export function parseTemplate(text: string, shell: EntryShell): Template {
     }
     const token = parseAngleToken(part, i, shell);
     tokens.push(token);
-    finalLength += (token.kind === 'placeholder' ? (token.prefix?.length ?? 0) + maxValueLength(token.spec) : 0);
+    finalLength += (token.kind === 'placeholder' ? (token.prefix?.length ?? 0) + maxValueLength(token.spec) + (token.suffix?.length ?? 0) : 0);
   });
   const placeholders = tokens.filter((t) => t.kind === 'placeholder').length;
   if (placeholders === 0) {
@@ -255,7 +303,7 @@ export function canonicalEntry(shell: EntryShell, entry: EntryText): string {
   if (entry.kind === 'exact') {
     return `${shell}\u0000exact\u0000${entry.command}`;
   }
-  const body = entry.template.tokens.map((t) => (t.kind === 'word' ? t.text : `${t.prefix ?? ''}<:${canonicalType(t.spec)}>`)).join(' ');
+  const body = entry.template.tokens.map((t) => (t.kind === 'word' ? t.text : `${t.prefix ?? ''}<:${canonicalType(t.spec)}>${t.suffix ?? ''}`)).join(' ');
   return `${shell}\u0000typed\u0000${body}`;
 }
 
@@ -275,12 +323,13 @@ export function matchTemplate(template: Template, command: string, platform: Pla
       continue;
     }
     let value = part;
-    if (token.prefix !== undefined) {
-      if (!part.startsWith(token.prefix)) {
-        return { ok: false, tokenIndex: i + 1, rule: 'flag prefix differs' };
-      }
-      value = part.slice(token.prefix.length);
+    const prefix = token.prefix ?? '';
+    const suffix = token.suffix ?? '';
+    // Prefix and suffix must not overlap: the value is what lies strictly between them.
+    if (part.length < prefix.length + suffix.length || !part.startsWith(prefix) || !part.endsWith(suffix)) {
+      return { ok: false, tokenIndex: i + 1, rule: token.prefix === undefined ? 'fixed text differs' : 'fixed prefix or suffix differs' };
     }
+    value = part.slice(prefix.length, part.length - suffix.length);
     const check = checkValue(token.spec, value, platform);
     if (!check.ok) {
       return { ok: false, tokenIndex: i + 1, rule: check.rule };
@@ -306,7 +355,7 @@ export function templateExamples(template: Template, platform: Platform): { acce
       if (value === undefined) {
         return undefined;
       }
-      out.push(`${token.prefix ?? ''}${value}`);
+      out.push(`${token.prefix ?? ''}${value}${token.suffix ?? ''}`);
     }
     return out.join(' ');
   };

@@ -33,7 +33,7 @@ import {
 import { PASSPHRASE_ATTEMPTS, askHint, type PassphraseIo, type Prompt } from './admin.js';
 import { unchangedMessage } from './adminAllow.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
-import { unsafeTypedWarnings } from './allowSafety.js';
+import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { unchangedBlockMessage, widensLine } from './adminBlock.js';
 import { blockedSection, blocksStopLine, blockLine, buildBlockEntry, overlapLines, storedWithBlocksNote, typedBlockSummary } from './blockText.js';
 import { buildAllowEntry, entryLine, inputSummary, leftOutLines, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
@@ -367,6 +367,7 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   }
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.
   const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input) : undefined;
+  if (entry !== undefined) refuseUnsafePathTokens(entry);
   const edit = nextPolicyBody(
     current,
     { target: self.uuid, adminKeyId: mode.localKeyId, now: o.now(), machineName: self.name, windowSeconds: DEFAULT_APPLY_WINDOW_SECONDS },

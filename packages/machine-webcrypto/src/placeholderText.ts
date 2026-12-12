@@ -68,7 +68,9 @@ function refusalOf(spec: TypeSpec): string {
     case 'duration':
       return `Anything else is refused: only digits then s, m, h or d are allowed, from ${spec.min} to ${spec.max} seconds.`;
     case 'name':
-      return `Anything else is refused: only letters, digits, _ and - are allowed${spec.dot ? ' (and single inner dots)' : ''}, not starting with -, at most ${spec.max} characters.`;
+      return `Anything else is refused: only letters, digits, _ and - are allowed${spec.dot ? ' (and single inner dots)' : ''}${spec.depth > 0 ? ` (and single / between at most ${spec.depth} segments)` : ''}, no segment starting with - or a dot, at most ${spec.max} characters.`;
+    case 'date':
+      return 'Anything else is refused: only a real calendar date written YYYY-MM-DD, years 2000 to 2099.';
     case 'hexid':
       return `Anything else is refused: only the characters 0-9 and a-f (lower case) are allowed, exactly ${spec.n} of them.`;
     case 'uuid':

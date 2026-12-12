@@ -96,5 +96,124 @@ export function unsafeTypedWarnings(entry: PolicyEntry): string[] {
   if (rest.includes('credentials')) {
     found.add(SECRET);
   }
-  return [...found].map((why) => `[warn] this typed entry is on a case a type cannot make safe (${why}): a clean value does not make it safe. Prefer an exact entry (the whole command written by you), or do not allow it. It is signed anyway if you confirm\n`);
+  return [
+    ...[...found].map((why) => `[warn] this typed entry is on a case a type cannot make safe (${why}): a clean value does not make it safe. Prefer an exact entry (the whole command written by you), or do not allow it. It is signed anyway if you confirm\n`),
+    ...pathSecretWarnings(entry.template),
+  ];
+}
+
+// Path placeholders: a token that starts with `/` and holds a placeholder (`/home/x/<d:date>.log`). Hard refusal at signing unless the program and
+// every flag are on this short read-only list. Works on the template text (words split on spaces), so it does not depend on the token parser.
+
+interface PathProgram {
+  /** The short flag letters allowed (a cluster such as `-la` is read letter by letter). */
+  letters: string;
+  /** Letters that take a value (the next word, or the rest of the cluster). */
+  valued: string;
+  /** The program needs a fixed `--` before its word placeholder. */
+  dashDash?: boolean;
+}
+
+const PATH_PROGRAMS: Record<string, PathProgram> = {
+  ls: { letters: 'latSh1r', valued: '' },
+  tail: { letters: 'ncq', valued: 'nc' },
+  head: { letters: 'ncq', valued: 'nc' },
+  cat: { letters: '', valued: '' },
+  wc: { letters: 'lwcm', valued: '' },
+  grep: { letters: 'incFwvm', valued: 'm', dashDash: true },
+};
+
+const PATH_FIX = 'allow the exact command instead, or remove the path placeholder';
+const SECRET_PARTS = ['_secrets_', '.ssh', '.env', '.gnupg', '.aws'];
+const isPathToken = (word: string): boolean => word.startsWith('/') && word.includes('<');
+
+/**
+ * The refusal (a sentence naming the program or the flag and the fix) for a typed entry text that holds a path placeholder on a program or flag outside the
+ * short list; undefined when there is no path placeholder or everything is on the list.
+ */
+export function pathPrefixRefusal(template: string): string | undefined {
+  const words = template.split(' ').filter((w) => w.length > 0);
+  const pathWord = words.find(isPathToken);
+  if (pathWord === undefined) {
+    return undefined;
+  }
+  const refuse = (what: string): string => `the entry holds the path placeholder "${pathWord}", and ${what}: ${PATH_FIX}`;
+  const [first = '', ...rest] = words;
+  const program = programName(first);
+  const allowed = PATH_PROGRAMS[program];
+  if (allowed === undefined) {
+    return refuse(`"${program}" is not allowed with a path placeholder (only ls, tail, head, cat, wc and grep are, with a few flags)`);
+  }
+  let afterDashDash = false;
+  let patternSeen = false;
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i] as string;
+    if (isPathToken(word)) {
+      continue;
+    }
+    if (afterDashDash) {
+      // The first word after `--` is the grep pattern; no other word placeholder (a second one would be a file name).
+      if (word.includes('<') && patternSeen) {
+        return refuse(`the word placeholder "${word}" is not the pattern of ${program}`);
+      }
+      patternSeen = true;
+      continue;
+    }
+    if (word === '--' && allowed.dashDash === true) {
+      afterDashDash = true;
+      continue;
+    }
+    if (word.startsWith('-') && word.length > 1) {
+      const flag = flagOf(word);
+      if (flag.startsWith('--')) {
+        return refuse(`the flag ${flag} of "${program}" is not allowed (never a long flag)`);
+      }
+      for (let k = 1; k < flag.length; k++) {
+        const letter = flag[k] as string;
+        if (allowed.valued.includes(letter) && /^[0-9]*$/.test(flag.slice(k + 1))) {
+          // Valued flag: the rest of the cluster is the value, else the next word (a placeholder or a number, never a flag or the path).
+          if (k + 1 === flag.length && i + 1 < rest.length && !isPathToken(rest[i + 1] as string) && !(rest[i + 1] as string).startsWith('-')) {
+            i++;
+          }
+          break;
+        }
+        if (!allowed.letters.includes(letter)) {
+          return refuse(`the flag -${letter}${flag.length > 2 ? ` (in "${word}")` : ''} of "${program}" is not allowed (allowed: ${allowed.letters.length === 0 ? 'none' : [...allowed.letters].map((c) => `-${c}`).join(' ')})`);
+        }
+      }
+      continue;
+    }
+    if (word.includes('<')) {
+      return refuse(allowed.dashDash === true ? `the word placeholder "${word}" must come right after a fixed -- (and after the flags)` : `the word placeholder "${word}" would sit next to it without being the value of an allowed flag`);
+    }
+  }
+  if (allowed.dashDash === true && !afterDashDash) {
+    return refuse(`${program} needs a fixed -- before its pattern (otherwise the value could be read as a flag)`);
+  }
+  return undefined;
+}
+
+/** Throws the refusal (nothing is signed) when a TYPED entry holds a path placeholder outside the short read-only list; an exact entry is never concerned. */
+export function refuseUnsafePathTokens(entry: PolicyEntry): void {
+  if (!isTyped(entry)) {
+    return;
+  }
+  const refusal = pathPrefixRefusal(entry.template);
+  if (refusal !== undefined) {
+    throw new Error(`refused: ${refusal}. Nothing was signed`);
+  }
+}
+
+/** The warnings for a path placeholder whose fixed part names a place that usually holds secrets. */
+export function pathSecretWarnings(template: string): string[] {
+  const out: string[] = [];
+  for (const word of template.split(' ').filter(isPathToken)) {
+    const fixed = word.replace(/<[^>]*>/g, '\0');
+    for (const part of SECRET_PARTS) {
+      if (fixed.includes(part)) {
+        out.push(`[warn] the path "${word}" holds "${part}": a value chosen by the caller can reach a secret there. Prefer an exact entry, or a path that holds no secret. It is signed anyway if you confirm\n`);
+      }
+    }
+  }
+  return out;
 }

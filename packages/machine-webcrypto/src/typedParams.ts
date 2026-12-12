@@ -10,7 +10,8 @@ export type TypeSpec =
   | { kind: 'enum'; members: string[] }
   | { kind: 'int'; min: number; max: number }
   | { kind: 'duration'; min: number; max: number }
-  | { kind: 'name'; max: number; dot: boolean }
+  | { kind: 'name'; max: number; dot: boolean; /** Segments joined by single slashes; 0 when `slash` is not used. */ depth: number }
+  | { kind: 'date' }
   | { kind: 'hexid'; n: number }
   | { kind: 'uuid' };
 
@@ -42,6 +43,8 @@ export const INT_MAX_DIGITS = 10;
 /** A name is 64 characters long unless `max=` raises it, to 128 at most. */
 export const NAME_MAX = 64;
 export const NAME_MAX_LIMIT = 128;
+/** `name(slash,depth=N)`: N is 1 to 3. */
+export const NAME_DEPTH_MAX = 3;
 /** A typed duration is at most 365 days. */
 export const DURATION_MAX_SECONDS = 365 * 86400;
 export const ENUM_MAX_MEMBERS = 64;
@@ -90,7 +93,7 @@ function bounds(args: string | undefined, type: string, limit: number, limitText
 /** Parses the type text of a placeholder (`int(1,500)`, `name(dot)`, ...). Throws a TemplateError naming the fix. */
 export function parseTypeSpec(text: string): TypeSpec {
   if (text.length === 0) {
-    throw new TemplateError('empty type: write one of enum(...), int(min,max), duration(min,max), name, port, hexid(n), uuid');
+    throw new TemplateError('empty type: write one of enum(...), int(min,max), duration(min,max), name, port, hexid(n), uuid, date');
   }
   const open = text.indexOf('(');
   const head = open < 0 ? text : text.slice(0, open);
@@ -136,10 +139,18 @@ export function parseTypeSpec(text: string): TypeSpec {
       }
       return { kind: 'hexid', n: Number(args) };
     }
+    case 'date':
+      if (args !== undefined) {
+        throw new TemplateError('date takes no argument (it is YYYY-MM-DD, years 2000 to 2099)');
+      }
+      return { kind: 'date' };
     case 'name': {
       let max = NAME_MAX;
       let dot = false;
       let maxSeen = false;
+      let slash = false;
+      let depth = 0;
+      let depthSeen = false;
       if (args !== undefined) {
         for (const option of args.split(',')) {
           if (option === 'dot') {
@@ -157,12 +168,33 @@ export function parseTypeSpec(text: string): TypeSpec {
               throw new TemplateError(`name: max must be a number from 1 to ${NAME_MAX_LIMIT}`);
             }
             max = Number(n);
+          } else if (option === 'slash') {
+            if (slash) {
+              throw new TemplateError('name: option "slash" written twice');
+            }
+            slash = true;
+          } else if (option.startsWith('depth=')) {
+            if (depthSeen) {
+              throw new TemplateError('name: option "depth" written twice');
+            }
+            depthSeen = true;
+            const n = option.slice(6);
+            if (!isNumber(n) || Number(n) < 1 || Number(n) > NAME_DEPTH_MAX) {
+              throw new TemplateError(`name: depth must be a number from 1 to ${NAME_DEPTH_MAX}`);
+            }
+            depth = Number(n);
           } else {
-            throw new TemplateError('name: unknown option, use name, name(max=N), name(dot) or name(max=N,dot)');
+            throw new TemplateError('name: unknown option, use name, name(max=N), name(dot), name(slash,depth=N) or a combination (max=N, dot, slash, depth=N)');
           }
         }
       }
-      return { kind: 'name', max, dot };
+      if (slash && !depthSeen) {
+        throw new TemplateError('name: option "slash" needs its depth, 1 to 3: name(slash,depth=2)');
+      }
+      if (depthSeen && !slash) {
+        throw new TemplateError('name: option "depth" is only for name(slash,depth=N): add slash, or remove depth');
+      }
+      return { kind: 'name', max, dot, depth };
     }
     case 'enum': {
       if (args === undefined) {
@@ -192,7 +224,7 @@ export function parseTypeSpec(text: string): TypeSpec {
       return { kind: 'enum', members };
     }
     default:
-      throw new TemplateError(`unknown type "${head}": use enum(...), int(min,max), duration(min,max), name, port, hexid(n) or uuid`);
+      throw new TemplateError(`unknown type "${head}": use enum(...), int(min,max), duration(min,max), name, port, hexid(n), uuid or date`);
   }
 }
 
@@ -203,8 +235,13 @@ export function canonicalType(spec: TypeSpec): string {
       return `int(${spec.min},${spec.max})`;
     case 'duration':
       return `duration(${spec.min},${spec.max})`;
-    case 'name':
-      return `name(max=${spec.max}${spec.dot ? ',dot' : ''})`;
+    case 'name': {
+      const dot = spec.dot ? ',dot' : '';
+      const slash = spec.depth > 0 ? `,slash,depth=${spec.depth}` : '';
+      return `name(max=${spec.max}${dot}${slash})`;
+    }
+    case 'date':
+      return 'date';
     case 'hexid':
       return `hexid(${spec.n})`;
     case 'uuid':
@@ -221,8 +258,13 @@ export function describeType(spec: TypeSpec): string {
       return `a whole number from ${spec.min} to ${spec.max}, digits 0-9 only`;
     case 'duration':
       return `a duration from ${spec.min} to ${spec.max} seconds written as digits then s, m, h or d`;
-    case 'name':
-      return `a name of at most ${spec.max} characters: letters, digits, _ and inner -${spec.dot ? ', inner single dots' : ''}`;
+    case 'name': {
+      const dots = spec.dot ? ', inner single dots' : '';
+      const segments = spec.depth > 0 ? `, at most ${spec.depth} segments joined by single / (no segment starts with a dot)` : '';
+      return `a name of at most ${spec.max} characters: letters, digits, _ and inner -${dots}${segments}`;
+    }
+    case 'date':
+      return 'a date written YYYY-MM-DD (years 2000 to 2099, a real calendar day)';
     case 'hexid':
       return `${spec.n} lower-case hexadecimal digits`;
     case 'uuid':
@@ -240,22 +282,54 @@ function checkName(spec: Extract<TypeSpec, { kind: 'name' }>, value: string, pla
   if (value.length > spec.max) {
     return refuse(`name: longer than ${spec.max} characters`);
   }
-  const parts = spec.dot ? value.split('.') : [value];
-  for (const part of parts) {
-    if (part.length === 0) {
-      return refuse('name: empty part (a leading, trailing or double dot)');
-    }
-    if (!NAME_FIRST.includes(part[0] as string)) {
-      return refuse('name: each part starts with a letter, digit or _');
-    }
-    if (!only(part, NAME_NEXT)) {
-      return refuse(`name: letters, digits, _ and -${spec.dot ? ' and inner single dots' : ''} only`);
-    }
+  const segments = spec.depth > 0 ? value.split('/') : [value];
+  if (segments.length > Math.max(spec.depth, 1)) {
+    return refuse(`name: more than ${spec.depth} segment(s) joined by /`);
   }
-  if (platform === 'windows' && RESERVED_DEVICES.has((parts[0] as string).toUpperCase())) {
-    return refuse('name: reserved device name on a Windows target');
+  for (const segment of segments) {
+    if (segment.length === 0) {
+      return refuse('name: empty segment (a leading, trailing or double /)');
+    }
+    const parts = spec.dot ? segment.split('.') : [segment];
+    for (const part of parts) {
+      if (part.length === 0) {
+        return refuse('name: empty part (a leading, trailing or double dot)');
+      }
+      if (!NAME_FIRST.includes(part[0] as string)) {
+        return refuse('name: each part starts with a letter, digit or _');
+      }
+      if (!only(part, NAME_NEXT)) {
+        return refuse(`name: letters, digits, _ and -${spec.dot ? ' and inner single dots' : ''}${spec.depth > 0 ? ' and single / between segments' : ''} only`);
+      }
+    }
+    if (platform === 'windows' && RESERVED_DEVICES.has((parts[0] as string).toUpperCase())) {
+      return refuse('name: reserved device name on a Windows target');
+    }
   }
   return { ok: true };
+}
+
+/** Days of each month of a non-leap year. */
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function checkDate(value: string): ValueCheck {
+  const groups = value.split('-');
+  const [y, m, d] = groups;
+  if (groups.length !== 3 || (y as string).length !== 4 || (m as string).length !== 2 || (d as string).length !== 2 || !only(value.replace(/-/g, ''), DIGITS)) {
+    return refuse('date: exactly YYYY-MM-DD, digits 0-9 and two hyphens');
+  }
+  const year = Number(y);
+  const month = Number(m);
+  const day = Number(d);
+  if (year < 2000 || year > 2099) {
+    return refuse('date: the year must be 2000 to 2099');
+  }
+  if (month < 1 || month > 12) {
+    return refuse('date: the month must be 01 to 12');
+  }
+  // Within 2000..2099 every year divisible by 4 is a leap year (2100 is out of range).
+  const last = (MONTH_DAYS[month - 1] as number) + (month === 2 && year % 4 === 0 ? 1 : 0);
+  return day >= 1 && day <= last ? { ok: true } : refuse('date: not a real calendar day');
 }
 
 /**
@@ -311,6 +385,8 @@ export function checkValue(spec: TypeSpec, value: string, platform: Platform): V
       return checkDuration(spec, value);
     case 'name':
       return checkName(spec, value, platform);
+    case 'date':
+      return checkDate(value);
     case 'hexid':
       return value.length === spec.n && only(value, HEX) ? { ok: true } : refuse(`hexid: exactly ${spec.n} characters of 0-9 a-f`);
     case 'uuid': {
@@ -337,8 +413,12 @@ export function sampleValues(spec: TypeSpec, platform: Platform): { accepted: st
       refused = [String(spec.min), `${spec.max + 1}s`, '0s', `${spec.min}x`];
       break;
     case 'name':
-      accepted = ['job1', 'my-job', 'a', 'b', ...(spec.dot ? ['v1.2'] : [])];
-      refused = ['x'.repeat(spec.max + 1), '-a', spec.dot ? 'a..b' : 'a.b', 'con'];
+      accepted = ['job1', 'my-job', 'a', 'b', ...(spec.dot ? ['v1.2'] : []), ...(spec.depth > 1 ? ['dir/job1'] : [])];
+      refused = ['x'.repeat(spec.max + 1), '-a', spec.dot ? 'a..b' : 'a.b', 'con', spec.depth > 0 ? 'a//b' : 'a/b'];
+      break;
+    case 'date':
+      accepted = ['2026-12-12', '2028-02-29'];
+      refused = ['2026-02-29', '2026-1-1', '2026-13-01'];
       break;
     case 'hexid':
       accepted = ['0'.repeat(spec.n), 'a'.repeat(spec.n), '1'.repeat(spec.n)];

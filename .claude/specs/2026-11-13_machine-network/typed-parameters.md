@@ -58,6 +58,7 @@ Each row is the whitelist: the value must match it entirely, otherwise it is ref
 | `duration(min,max)` | `[1-9][0-9]{0,9}` + one of `s m h d` (characters `0-9 s m h d` only) | bounds in seconds, `min >= 1` (a `0s` can mean forever) |
 | `port` | `int(1,65535)` | |
 | `hexid(n)`, `uuid` | `[0-9a-f]{n}`, canonical lower-case uuid (characters `0-9 a-f -` only) | |
+| `date` | `YYYY-MM-DD`, years 2000 to 2099, a real calendar day | compound tokens: `typed-params-phase2.md` section 3 |
 
 Phase 2 types, decisions already taken:
 
@@ -79,7 +80,9 @@ Every input has a realistic maximum (user request 2026-11-21). A refusal names t
 | entries per list / peer lists / body | 200 / 64 / 512 KiB of JSON (524288 characters) | `policy.ts` |
 | template (entry text) | 2048 characters, at most 8 placeholders, label 1 to 32 characters | `template.ts` |
 | final command line built from a template | 2048 characters (computed from the maximum length of each type at signing) | `template.ts` |
-| `name` | 64 characters; `max=` raises it to 128 at most | `typedParams.ts` |
+| `name` | 64 characters; `max=` raises it to 128 at most; `slash` needs `depth=` 1 to 3 | `typedParams.ts` |
+| `date` | exactly 10 characters `YYYY-MM-DD`, years 2000 to 2099 | `typedParams.ts` |
+| compound token `prefix<label:type>suffix` | one placeholder, prefix starts with `/` and has at least 3 segments, sh and bash only, prefix and suffix count in the 2048 final length | `template.ts` |
 | `int` | at most 10 digits, bounds inside 0..2147483647 | `typedParams.ts` |
 | `duration` | at most 10 digits plus the unit, result at most 365 days (31536000 s) | `typedParams.ts` |
 | `hexid(n)` / `uuid` | n at most 64 / exactly 36 characters | `typedParams.ts` |
@@ -87,7 +90,7 @@ Every input has a realistic maximum (user request 2026-11-21). A refusal names t
 | `--times` | 1 to 10000 | `lifetime.ts` |
 | `--for`, `--until` | at most 365 days from the signing | `lifetime.ts` |
 | frame / request lifetime / run timeout / output / concurrent runs | 1 MiB / 60 s / 60 s / 1 MiB / 4 | existing, unchanged |
-| phase 2, document only | `path` 260 characters and 32 segments; `host` 253 with labels of 63; `ref` 100 | not built |
+| phase 2, document only | bare `path` is refused (compound tokens: `typed-params-phase2.md` section 3); `path` 260 characters and 32 segments; `host` 253 with labels of 63; `ref` 100 | not built |
 
 Not bounded by a check of this change: see "Implementation notes".
 
