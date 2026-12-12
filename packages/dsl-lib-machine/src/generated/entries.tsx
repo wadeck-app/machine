@@ -630,6 +630,8 @@ function FieldTextWithContext({ node, registry, ctx }: RegistryRenderProps) {
 		const label = coerceProp(resolveExpressionValue(node['label'], ctx), 'FieldText.label', 'string', true) as import('@wadeck-app/dsl-ui/dist/components/form/FieldText.js').FieldTextProps['label']
 		const hideLabel = coerceProp(resolveExpressionValue(node['hideLabel'], ctx), 'FieldText.hideLabel', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/form/FieldText.js').FieldTextProps['hideLabel']
 		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'FieldText.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/form/FieldText.js').FieldTextProps['size']
+		const width = coerceProp(resolveExpressionValue(node['width'], ctx), 'FieldText.width', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/form/FieldText.js').FieldTextProps['width']
+		const mono = coerceProp(resolveExpressionValue(node['mono'], ctx), 'FieldText.mono', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/form/FieldText.js').FieldTextProps['mono']
 		const description = coerceProp(resolveExpressionValue(node['description'], ctx), 'FieldText.description', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/form/FieldText.js').FieldTextProps['description']
 		const helpText = coerceProp(resolveExpressionValue(node['helpText'], ctx), 'FieldText.helpText', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/form/FieldText.js').FieldTextProps['helpText']
 		const readOnly = coerceProp(resolveExpressionValue(node['readOnly'], ctx), 'FieldText.readOnly', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/form/FieldText.js').FieldTextProps['readOnly']
@@ -646,7 +648,7 @@ function FieldTextWithContext({ node, registry, ctx }: RegistryRenderProps) {
 		const formData = pageVars ? ctx['$vars'] as Record<string, unknown> | undefined : scopedData
 		const onChange = pageVars ? ctx['$setVar'] as ((key: string, v: unknown) => void) | undefined : scopedChange
 		return (
-			<FieldText label={label} hideLabel={hideLabel} size={size} description={description} helpText={helpText} readOnly={readOnly} required={required} error={error} icon={icon ? renderChildren(icon, registry, ctx) : null} counter={counter} title={title} value={String(formData?.[bind] ?? '')} onChange={(v) => onChange?.(bind, v)} />
+			<FieldText label={label} hideLabel={hideLabel} size={size} width={width} mono={mono} description={description} helpText={helpText} readOnly={readOnly} required={required} error={error} icon={icon ? renderChildren(icon, registry, ctx) : null} counter={counter} title={title} value={String(formData?.[bind] ?? '')} onChange={(v) => onChange?.(bind, v)} />
 		)
 }
 
@@ -1858,10 +1860,12 @@ export const HorizontalStackEntry: ComponentRegistryEntry = {
 		const padding = (resolveExpressionValue(node['padding'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['padding']
 		const paddingX = (resolveExpressionValue(node['paddingX'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['paddingX']
 		const paddingY = (resolveExpressionValue(node['paddingY'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['paddingY']
+		const paddingTop = (resolveExpressionValue(node['paddingTop'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['paddingTop']
+		const paddingBottom = (resolveExpressionValue(node['paddingBottom'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['paddingBottom']
 		const elementRef = (resolveExpressionValue(node['elementRef'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['elementRef']
 		const itemSizes = coerceProp(resolveExpressionValue(node['itemSizes'], ctx), 'HorizontalStack.itemSizes', 'array', false) as import('@wadeck-app/dsl-ui/dist/components/layout/HorizontalStack.js').HorizontalStackProps['itemSizes']
 		return (
-			<HorizontalStack gap={gap} breakWords={breakWords} gapX={gapX} gapY={gapY} align={align} justify={justify} fill={fill} wrap={wrap} columns={columns} as={as} role={role} ariaLabel={ariaLabel} id={id} padding={padding} paddingX={paddingX} paddingY={paddingY} elementRef={elementRef} itemSizes={itemSizes}>
+			<HorizontalStack gap={gap} breakWords={breakWords} gapX={gapX} gapY={gapY} align={align} justify={justify} fill={fill} wrap={wrap} columns={columns} as={as} role={role} ariaLabel={ariaLabel} id={id} padding={padding} paddingX={paddingX} paddingY={paddingY} paddingTop={paddingTop} paddingBottom={paddingBottom} elementRef={elementRef} itemSizes={itemSizes}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</HorizontalStack>
 		)
@@ -2074,9 +2078,11 @@ export const VerticalStackEntry: ComponentRegistryEntry = {
 		const padding = (resolveExpressionValue(node['padding'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['padding']
 		const paddingX = (resolveExpressionValue(node['paddingX'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['paddingX']
 		const paddingY = (resolveExpressionValue(node['paddingY'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['paddingY']
+		const paddingTop = (resolveExpressionValue(node['paddingTop'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['paddingTop']
+		const paddingBottom = (resolveExpressionValue(node['paddingBottom'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['paddingBottom']
 		const elementRef = (resolveExpressionValue(node['elementRef'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/layout/VerticalStack.js').VerticalStackProps['elementRef']
 		return (
-			<VerticalStack gap={gap} breakWords={breakWords} gapX={gapX} gapY={gapY} align={align} divided={divided} indent={indent} ruleHue={ruleHue} fill={fill} as={as} role={role} ariaLabel={ariaLabel} id={id} padding={padding} paddingX={paddingX} paddingY={paddingY} elementRef={elementRef}>
+			<VerticalStack gap={gap} breakWords={breakWords} gapX={gapX} gapY={gapY} align={align} divided={divided} indent={indent} ruleHue={ruleHue} fill={fill} as={as} role={role} ariaLabel={ariaLabel} id={id} padding={padding} paddingX={paddingX} paddingY={paddingY} paddingTop={paddingTop} paddingBottom={paddingBottom} elementRef={elementRef}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</VerticalStack>
 		)
@@ -2423,6 +2429,7 @@ export const DataTableEntry: ComponentRegistryEntry = {
 		const filtersTop = node['filtersTop'] as unknown[] | undefined
 		const filters = node['filters'] as unknown[] | undefined
 		const id = coerceProp(resolveExpressionValue(node['id'], ctx), 'DataTable.id', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/table/DataTable.js').DataTableProps<Record<string, unknown>>['id']
+		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'DataTable.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/table/DataTable.js').DataTableProps<Record<string, unknown>>['ariaLabel']
 		const rowKey = coerceProp(resolveExpressionValue(node['rowKey'], ctx), 'DataTable.rowKey', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/table/DataTable.js').DataTableProps<Record<string, unknown>>['rowKey']
 		const sortCol = coerceProp(resolveExpressionValue(node['sortCol'], ctx), 'DataTable.sortCol', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/table/DataTable.js').DataTableProps<Record<string, unknown>>['sortCol']
 		const onSortColChange = coerceProp(resolveExpressionValue(node['onSortColChange'], ctx), 'DataTable.onSortColChange', 'function', false) as import('@wadeck-app/dsl-ui/dist/components/table/DataTable.js').DataTableProps<Record<string, unknown>>['onSortColChange']
@@ -2443,7 +2450,7 @@ export const DataTableEntry: ComponentRegistryEntry = {
 		const fontMono = coerceProp(resolveExpressionValue(node['fontMono'], ctx), 'DataTable.fontMono', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/table/DataTable.js').DataTableProps<Record<string, unknown>>['fontMono']
 		const fill = coerceProp(resolveExpressionValue(node['fill'], ctx), 'DataTable.fill', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/table/DataTable.js').DataTableProps<Record<string, unknown>>['fill']
 		const minWidth = coerceProp(resolveExpressionValue(node['minWidth'], ctx), 'DataTable.minWidth', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/table/DataTable.js').DataTableProps<Record<string, unknown>>['minWidth']
-		return <DataTable rows={rows} columns={columns} loading={loading} refreshing={refreshing} emptyMessage={emptyMessage} onAction={onAction} navigateTo={navigateTo} onRowClick={onRowClick} filtersTop={filtersTop ? renderChildren(filtersTop, registry, ctx) : null} filters={filters ? renderChildren(filters, registry, ctx) : null} id={id} rowKey={rowKey} sortCol={sortCol} onSortColChange={onSortColChange} sortDir={sortDir} onSortDirChange={onSortDirChange} defaultFilters={defaultFilters} expansion={expansion} renderNode={renderNode} selectable={selectable} batchActions={batchActions} onBatchAction={onBatchAction} actionPending={actionPending} actionPendingRows={actionPendingRows} batchActionsPosition={batchActionsPosition} expansionCondition={expansionCondition} expandLabel={expandLabel} collapseLabel={collapseLabel} fontMono={fontMono} fill={fill} minWidth={minWidth} />
+		return <DataTable rows={rows} columns={columns} loading={loading} refreshing={refreshing} emptyMessage={emptyMessage} onAction={onAction} navigateTo={navigateTo} onRowClick={onRowClick} filtersTop={filtersTop ? renderChildren(filtersTop, registry, ctx) : null} filters={filters ? renderChildren(filters, registry, ctx) : null} id={id} ariaLabel={ariaLabel} rowKey={rowKey} sortCol={sortCol} onSortColChange={onSortColChange} sortDir={sortDir} onSortDirChange={onSortDirChange} defaultFilters={defaultFilters} expansion={expansion} renderNode={renderNode} selectable={selectable} batchActions={batchActions} onBatchAction={onBatchAction} actionPending={actionPending} actionPendingRows={actionPendingRows} batchActionsPosition={batchActionsPosition} expansionCondition={expansionCondition} expandLabel={expandLabel} collapseLabel={collapseLabel} fontMono={fontMono} fill={fill} minWidth={minWidth} />
 	},
 }
 
@@ -2917,7 +2924,7 @@ FieldReadOnlyEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["copyabl
 FieldReadOnlyEntry.requiresContext = ["ToastContext"];
 FieldSelectEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","description","disabled","error","helpText","hideLabel","label","options","placeholder","required","size"] : [];
 FieldTagsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["actionParams","actionPending","addAction","addLabel","allowDuplicates","bind","countLabel","createLabel","description","disabled","error","helpText","label","listLabel","matchCountLabel","maxSuggestions","maxTags","name","onAction","placeholder","removeAction","required","suggestions"] : [];
-FieldTextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","counter","description","error","helpText","hideLabel","icon","label","readOnly","required","size","title"] : [];
+FieldTextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","counter","description","error","helpText","hideLabel","icon","label","mono","readOnly","required","size","title","width"] : [];
 FieldTextareaEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","description","disabled","error","helpText","label","mono","placeholder","readOnly","required","rows"] : [];
 FieldTimeEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","description","disabled","error","helpText","is12Hour","label","minuteStep","placeholder","required"] : [];
 FieldWrapperEntry.allowedChildren = {"items":["atomic"]};
@@ -2944,7 +2951,7 @@ DialogFooterEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] 
 DialogFooterEntry.providesContext = ["ButtonContext"];
 DividerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","orientation"] : [];
 HorizontalStackEntry.allowedChildren = {"items":["atomic","composite","disposition"]};
-HorizontalStackEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","ariaLabel","as","breakWords","columns","elementRef","fill","gap","gapX","gapY","id","itemSizes","items","justify","padding","paddingX","paddingY","role","wrap"] : [];
+HorizontalStackEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","ariaLabel","as","breakWords","columns","elementRef","fill","gap","gapX","gapY","id","itemSizes","items","justify","padding","paddingBottom","paddingTop","paddingX","paddingY","role","wrap"] : [];
 NavBarEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
 NavBarEntry.providesContext = ["ButtonContext"];
 PageContentEntry.allowedChildren = {"sections":["atomic","composite","disposition"]};
@@ -2962,7 +2969,7 @@ TableRowActionsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items
 TableRowActionsEntry.providesContext = ["ButtonContext"];
 ThemeScopeEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items","surface","theme","tokens"] : [];
 VerticalStackEntry.allowedChildren = {"items":["atomic","composite","disposition"]};
-VerticalStackEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","ariaLabel","as","breakWords","divided","elementRef","fill","gap","gapX","gapY","id","indent","items","padding","paddingX","paddingY","role","ruleHue"] : [];
+VerticalStackEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","ariaLabel","as","breakWords","divided","elementRef","fill","gap","gapX","gapY","id","indent","items","padding","paddingBottom","paddingTop","paddingX","paddingY","role","ruleHue"] : [];
 BackLinkEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","to"] : [];
 BreadcrumbEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["currentPath","onNavigate"] : [];
 ButtonLinkEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["disabled","disabledReason","icon","label","size","to","underline","variant"] : [];
@@ -2996,7 +3003,7 @@ BulkActionsToolbarEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["fl
 BulkActionsToolbarEntry.providesContext = ["ButtonContext"];
 DataTableEntry.allowedChildren = {"filtersTop":["filter"],"filters":["filter"]};
 DataTableEntry.itemKeys = {"columns":{"keys":["field","key","label","width","truncate","nowrap","wrap","mono","muted","sortable","format","dateStyle","badge","badgeIcon","badgeTitle","href","external","title"],"byType":{"actions":{"keys":["type","items","width"],"arrays":{"items":{"keys":["label","action","variant","condition","enabledWhen","disabledReason","icon"]}}},"link":{"keys":["type","to","label","icon","position","external","width"]}}}};
-DataTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["actionPending","actionPendingRows","batchActions","batchActionsPosition","collapseLabel","columns","defaultFilters","emptyMessage","expandLabel","expansion","expansionCondition","fill","filters","filtersTop","fontMono","id","loading","minWidth","navigateTo","onAction","onBatchAction","onRowClick","onSortColChange","onSortDirChange","refreshing","rowKey","rows","selectable","sortCol","sortDir"] : [];
+DataTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["actionPending","actionPendingRows","ariaLabel","batchActions","batchActionsPosition","collapseLabel","columns","defaultFilters","emptyMessage","expandLabel","expansion","expansionCondition","fill","filters","filtersTop","fontMono","id","loading","minWidth","navigateTo","onAction","onBatchAction","onRowClick","onSortColChange","onSortDirChange","refreshing","rowKey","rows","selectable","sortCol","sortDir"] : [];
 DataTableEntry.providesContext = ["DataTableSelectionCtx","DataTableFilterCtx"];
 DataTableEntry.requiresContext = ["RouterContext"];
 FilterBarEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["filters","onClearAll","onFilterChange","onSearchChange","placeholder","search"] : [];
