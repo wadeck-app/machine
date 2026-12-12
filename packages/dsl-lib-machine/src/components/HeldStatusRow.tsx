@@ -1,7 +1,5 @@
 import React from 'react';
-import { Icon, IconButton, Badge, InfoTip, Tooltip } from '@wadeck-app/dsl-ui';
-import { LabelledStack } from './forks/LabelledStack.js';
-import { TextRun } from './forks/TextRun.js';
+import { Icon, IconButton, Badge, HorizontalStack, InfoTip, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { askRisk, choiceFromAsk } from '../lib/callerAsk.js';
 import { cardStatus, READ_ONLY_COMPACT_TIP, readOnlyVerdict } from '../lib/quickAllow.js';
 import { MAX_INLINE_BADGES } from '../lib/requestsTable.js';
@@ -10,6 +8,8 @@ import { StdinBadge } from './StdinBadge.js';
 
 // The ONE status line of a held card (what is not the command): badges that flag what must be seen before the click, one short grey line, the Details toggle.
 // Every fact and every long sentence lives in HeldDetails.
+
+type ItemSize = NonNullable<React.ComponentProps<typeof HorizontalStack>['itemSizes']>[number];
 
 export interface HeldStatusRowProps {
   row: HeldRequestRow;
@@ -38,24 +38,24 @@ export function HeldStatusRow({ row, choiceFlags, open = false, panelId, onToggl
   }
   if (row.renewal !== undefined) {
     badges.push(
-      <LabelledStack key="renewal" direction="block" testId="renewal-badge">
+      <VerticalStack key="renewal" gap="gap-0" data-testid="renewal-badge">
         <Badge label="Renewal" variant="warning" tone="subtle" />
-      </LabelledStack>,
+      </VerticalStack>,
     );
   }
   if (callerRisk !== undefined) {
     badges.push(
-      <LabelledStack key="caller-ask" direction="block" role="note" testId="caller-ask-warning">
+      <VerticalStack key="caller-ask" gap="gap-0" role="note" data-testid="caller-ask-warning">
         <Badge label={`Caller asks: ${callerRisk}`} variant="warning" tone="subtle" />
-      </LabelledStack>,
+      </VerticalStack>,
     );
   }
   // The choice that is the caller's own ask is already flagged by its badge: only a DIFFERENT flagged choice is added.
   for (const f of choiceFlags.filter((c) => c !== callerRisk)) {
     badges.push(
-      <LabelledStack key={`choice-${f}`} direction="block" role="note" testId="choice-warning">
+      <VerticalStack key={`choice-${f}`} gap="gap-0" role="note" data-testid="choice-warning">
         <Badge label={`Chosen: ${f}`} variant="warning" tone="subtle" />
-      </LabelledStack>,
+      </VerticalStack>,
     );
   }
   // A notice of another machine: the word as a badge, what it means in its tooltip (no sentence on the line).
@@ -67,29 +67,31 @@ export function HeldStatusRow({ row, choiceFlags, open = false, panelId, onToggl
   // Neutral on purpose: it informs, it never warns, so it goes last. The rule that matched is in the tooltip so the owner sees WHY; the select below can still be changed.
   if (readOnly.readOnly) {
     badges.push(
-      <LabelledStack key="read-only" direction="row" noShrink align="center" gap="0.5">
-        <LabelledStack direction="block" testId="read-only-chip">
-          <Badge label={compact ? 'read-only' : `read-only (recognised)${startedHere ? ': permanent by default' : ''}`} variant="default" tone="subtle" />
-        </LabelledStack>
+      <HorizontalStack key="read-only" align="items-center" gap="gap-0.5">
+        <Badge label={compact ? 'read-only' : `read-only (recognised)${startedHere ? ': permanent by default' : ''}`} variant="default" tone="subtle" data={{ testid: 'read-only-chip' }} />
         <InfoTip label="About: read-only (recognised)" text={compact ? READ_ONLY_COMPACT_TIP : `${readOnly.why}${startedHere ? ' Allow starts from Permanent for it; you can pick anything else, and nothing is signed until you click.' : " The caller's own ask or the entry being renewed decides the starting lifetime instead."}`} />
-      </LabelledStack>,
+      </HorizontalStack>,
     );
   }
   if (!compact && reported !== null) {
     badges.push(reported);
   }
+  const shown = badges.slice(0, compact ? MAX_INLINE_BADGES : badges.length);
+  const showStatus = status !== '' && !compact;
   return (
-    <LabelledStack direction="row" gap="1.5" shrinkable textXs align={compact ? 'start' : 'center'}>
-      <LabelledStack direction="row" gap="1.5" grow align="center" wrap={compact}>
-      {badges.slice(0, compact ? MAX_INLINE_BADGES : badges.length)}
-      {/* In a table cell the status line is a line of the open row (a long grey sentence under every command was the wall of text of #317). */}
-      {status !== '' && !compact && <Tooltip content={status} maxWidth="md" describe={false} shrinkable><TextRun testId="held-status" shrinkable tone="muted" wrap={compact ? 'words' : 'truncate'} text={status} /></Tooltip>}
-      </LabelledStack>
+    <HorizontalStack gap="gap-1.5" align={compact ? 'items-start' : 'items-center'} itemSizes={['flex', 'end']}>
+      {/* The read-only chip keeps its width (auto); the other badges stay unsized (a sized child is wrapped in a block div, which adds a line strut under an inline badge); the grey status line shrinks, cut with an ellipsis (it shows whole in its own tooltip when cut). */}
+      <HorizontalStack gap="gap-1.5" align="items-center" wrap={compact} itemSizes={[...shown.map((node): ItemSize | undefined => (React.isValidElement(node) && node.key === 'read-only' ? 'auto' : undefined)), ...(showStatus ? (['shrink'] as ItemSize[]) : [])]}>
+        {shown}
+        {/* In a table cell the status line is a line of the open row (a long grey sentence under every command was the wall of text of #317). */}
+        {showStatus && <Text truncate size="xs" tone="muted" data={{ testid: 'held-status' }} text={status} />}
+      </HorizontalStack>
+      {/* In a flex row of its own: the `end` item is a block div, and an inline button directly in it would sit on a text baseline (a line strut under it). */}
       {onToggle !== undefined && (
-        <LabelledStack direction="block" pushEnd noShrink>
+        <HorizontalStack gap="gap-0">
           <IconButton icon={<Icon name={open ? 'chevron-up' : 'chevron-down'} size="sm" />} aria-label="Details" aria-expanded={open} {...(panelId !== undefined ? { 'aria-controls': panelId } : {})} size="icon-xs" onClick={onToggle} />
-        </LabelledStack>
+        </HorizontalStack>
       )}
-    </LabelledStack>
+    </HorizontalStack>
   );
 }

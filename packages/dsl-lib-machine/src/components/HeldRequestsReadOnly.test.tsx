@@ -61,7 +61,7 @@ describe('a recognised read-only request starts from Permanent (inline style, th
     expect(chip).not.toBeNull();
     expect(chip).toHaveTextContent('read-only (recognised): permanent by default');
     // Neutral, not a warning.
-    expect(variantOf(chip?.firstElementChild as Element)).toBe('default');
+    expect(variantOf(chip as Element)).toBe('default');
     expect(within(itemOf('hostname')).getByRole('button', { name: /About: read-only/ })).toHaveAccessibleDescription(/hostname: prints the host name/);
     expect(posts).toEqual([]);
   });

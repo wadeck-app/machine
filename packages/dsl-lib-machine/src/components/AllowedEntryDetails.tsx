@@ -1,5 +1,4 @@
 import { Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { TextRun } from './forks/TextRun.js';
 import type { AllowedEntryData, AllowedMachineData } from './AllowedList.js';
 
 const NO_COMMAND = 'No terminal command withdraws an entry of a per-peer list of an admin policy: `machine admin allow` edits the default list only.';
@@ -12,7 +11,7 @@ export function AllowedEntryDetails({ row, machine }: { row: AllowedEntryData; m
       <Text block size="sm" text="">
         <Text tone="muted" size="sm" text="List: " />
         {row.listTitle}
-        <TextRun marginStart tone="muted" text="place" /> <Text size="sm" text={`#${row.index}`} />
+        <Text tone="muted" size="sm" text=" place" /> <Text size="sm" text={`#${row.index}`} />
       </Text>
       {row.typed ? <Notice variant="default" label="Typed entry: the command is a template, each placeholder accepts only a value of its type." /> : null}
       {row.limitNote !== '' ? <Notice variant="default" label={row.limitNote} /> : null}

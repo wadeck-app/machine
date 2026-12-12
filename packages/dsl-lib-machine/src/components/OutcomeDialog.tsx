@@ -114,14 +114,16 @@ export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry,
       <VerticalStack gap="gap-3">
         {outcome.tone === 'plain' ? <Text text={outcome.sentence} /> : <Notice variant={outcome.tone} label={outcome.sentence} />}
         {outcome.attention.length > 0 && (
-          <LabelledStack as="ul" label="Machines that need attention" gap="1" textSm>
+          <VerticalStack as="ul" ariaLabel="Machines that need attention" gap="gap-1">
             {outcome.attention.map((a) => (
-              <LabelledStack as="li" direction="block" key={`${a.machine}:${a.what}`} breakWords="words">
-                {a.state === 'offline' && <Badge label="Offline" variant="warning" tone="subtle" size="sm" />}{a.state === 'offline' && ' '}
-                <Text mono text={a.machine} /> {a.what}. <Text inlineCode text={a.fix} />
-              </LabelledStack>
+              <VerticalStack as="li" key={`${a.machine}:${a.what}`} gap="gap-0">
+                <Text block size="sm" wrap="words" text="">
+                  {a.state === 'offline' && <Badge label="Offline" variant="warning" tone="subtle" size="sm" />}{a.state === 'offline' && ' '}
+                  <Text mono size="sm" text={a.machine} /> {a.what}. <Text inlineCode size="sm" text={a.fix} />
+                </Text>
+              </VerticalStack>
             ))}
-          </LabelledStack>
+          </VerticalStack>
         )}
         {problem !== undefined && <Notice variant="danger" label={problem} />}
         {copyNote !== undefined && <Text tone={copyNote.ok ? 'success' : 'danger'} size="sm" text={copyNote.text} />}
@@ -134,13 +136,9 @@ export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry,
                 <VerticalStack gap="gap-2">
                   <Text size="sm" text="If Retry delivery says the daemon holds nothing to send (it restarted), run this on this machine, in a terminal. It asks the admin passphrase and is safe to run again:" />
                   {/* `break-words`: the command breaks only when it is longer than the line (a long uuid), never because it could. */}
-                  <LabelledStack direction="block" breakWords="words">
-                    <Text mono size="sm" text={command} />
-                  </LabelledStack>
+                  <Text mono size="sm" block wrap="words" text={command} />
                   {commandNote !== undefined && commandNote !== '' && (
-                    <LabelledStack as="p" direction="block" breakWords="words" textSm muted>
-                      <Text inlineCode text={commandNote} />
-                    </LabelledStack>
+                    <Text inlineCode size="sm" block wrap="words" text={commandNote} />
                   )}
                   <LabelledStack direction="block">
                     <ButtonAction label="Copy command" variant="neutral" size="xs" onClick={() => void copy(command)} />

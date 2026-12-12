@@ -3,7 +3,7 @@ import React from 'react';
 /**
  * @fork
  * @upstream TextRun
- * @lacks what Text (dsl-ui 493: size inherit to lg, weight, wrap words, anywhere and never, data for a test id) still does not carry: a run that keeps the colour of its parent (Text always sets a tone), a truncate that does not make a block, block display, a start margin, no-shrink and shrinkable and a focusable run; the call sites with an explicit tone, size or weight, or a single child Text, and no such need use Text
+ * @lacks what Text (dsl-ui 493: size inherit to lg, weight, wrap words, anywhere and never, data for a test id) still does not carry: a truncate whose tooltip says more than the text (Text truncate draws its own tooltip, of its own text, and only when the text is cut); the other call sites use Text (tone inherit, block, focusable and wrap are in dsl-ui 552)
  * @considered Text, Badge, Tag
  */
 

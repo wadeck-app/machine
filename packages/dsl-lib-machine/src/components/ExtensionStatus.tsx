@@ -3,6 +3,9 @@ import { Badge, ButtonAction, HorizontalStack, Switch, Text, VerticalStack, type
 import type { Detection } from '../lib/signer/port.js';
 import { reasonLine } from '../lib/signer/guide.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
+import { pairExtension } from '../lib/signer/pairing.js';
+import { readSelfAdminIdentity } from '../lib/signer/pinnedIdentity.js';
+import { shellAllowApi } from '../lib/allowFlow.js';
 import { InstallStepList } from './InstallStepList.js';
 import { useSignerRoute } from './useSignerRoute.js';
 import { LabelledStack } from './forks/LabelledStack.js';
@@ -33,6 +36,18 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
   useEffect(() => {
     if (detection === null && !checking) void signerRoute.check();
   }, [detection, checking]);
+  const [pairing, setPairing] = useState(false);
+  const [pairError, setPairError] = useState<string | null>(null);
+  // Same pairing as the signing dialogs: the pinned key is proposed, the human confirms (key id, key file, passphrase) in the extension window only.
+  const pair = () => {
+    setPairing(true);
+    setPairError(null);
+    readSelfAdminIdentity(shellAllowApi())
+      .then((who) => pairExtension(signerRoute.port(), who))
+      .then(() => signerRoute.check())
+      .catch((e: unknown) => setPairError((e as Error).message))
+      .finally(() => setPairing(false));
+  };
   const badge = badgeOf(detection);
   const present = detection?.state === 'present';
   const unpaired = detection?.status?.paired === false;
@@ -40,10 +55,13 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
     <VerticalStack gap="gap-1" data-testid="extension-status">
       <HorizontalStack gap="gap-2" align="items-center" wrap>
         <Text size="sm" text="Signer extension" />
-        <Badge label={badge.label} variant={badge.variant} tone="subtle" {...(unpaired ? { title: 'Pair it from the Sign dialog of a request (Pair the extension).' } : {})} />
+        <Badge label={badge.label} variant={badge.variant} tone="subtle" {...(unpaired ? { title: 'Press Pair, then confirm in the extension window.' } : {})} />
+        {unpaired && <ButtonAction label="Pair" variant="primary" size="sm" disabled={pairing} onClick={pair} />}
         <Switch label="Sign with the extension" size="sm" checked={enabled} onChange={(on) => signerRoute.setEnabled(on)} />
         {!present && <ButtonAction label="Install" variant="link" size="sm" ariaExpanded={open} onClick={() => setOpen((o) => !o)} />}
       </HorizontalStack>
+      {pairing && <Text tone="muted" size="sm" text="Confirm in the extension window..." />}
+      {pairError !== null && <Text tone="danger" size="sm" text={pairError} />}
       {!present && open && (
         <VerticalStack gap="gap-1">
           {detection !== null && (

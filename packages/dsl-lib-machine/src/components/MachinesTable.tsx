@@ -10,7 +10,6 @@ import { RenameMachineDialog } from './RenameMachineDialog.js';
 import { RevokeMachineDialog } from './RevokeMachineDialog.js';
 import { useFocusReturn } from './useFocusReturn.js';
 import { FocusRoot } from './forks/FocusRoot.js';
-import { TextRun } from './forks/TextRun.js';
 
 /** One row of the Machines list, as the module backend answers it. */
 export type MachineTableRow = {
@@ -76,9 +75,9 @@ const COLUMNS_BASE: Array<TableColumn<MachineTableRow>> = [
     label: 'Name',
     nowrap: true,
     render: (r) => (
-      <HorizontalStack gap="gap-1" align="items-center">
+      <HorizontalStack gap="gap-1" align="items-center" itemSizes={['shrink', 'auto']}>
         <Text text={r.name} truncate maxWidth="3xs" />
-        {r.self && <Tooltip content="this machine"><TextRun size="xs" tone="muted" noShrink text="(this)" /></Tooltip>}
+        {r.self && <Tooltip content="this machine"><Text size="xs" tone="muted" text="(this)" /></Tooltip>}
       </HorizontalStack>
     ),
   },

@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
-import { ButtonAction, Card, Collapsible, HorizontalStack, Icon, IconButton, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Card, Collapsible, HorizontalStack, Icon, IconButton, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { summaryOf, type ProgressRecord } from '../lib/allowProgress.js';
 import type { AllowApi } from '../lib/allowFlow.js';
 import { AllowCardHeader } from './AllowCardVariants.js';
@@ -105,9 +105,9 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
               <Collapsible title={infoMore.title}>
                 <VerticalStack as="ul" gap="gap-0">
                   {infoMore.lines.map((line, i) => (
-                    <LabelledStack as="li" direction="block" key={i} textXs>
-                      {line}
-                    </LabelledStack>
+                    <VerticalStack as="li" gap="gap-0" key={i}>
+                      <Text block size="xs" text={line} />
+                    </VerticalStack>
                   ))}
                 </VerticalStack>
               </Collapsible>

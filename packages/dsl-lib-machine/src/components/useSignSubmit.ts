@@ -24,8 +24,8 @@ export function useSignSubmit({ busy, viaSetting, extensionReady, askEveryTime, 
   // Set when another field took the focus for a problem: the effect below must not pull it back to the passphrase.
   const focusTaken = useRef(false);
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
+  // Called by FormScope, which has already prevented the native submit.
+  const submit = () => {
     if (busy) {
       return;
     }

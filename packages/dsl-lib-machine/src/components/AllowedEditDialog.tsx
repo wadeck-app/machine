@@ -11,7 +11,6 @@ import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { useAdminKey } from './useAdminKey.js';
 import { useAllowedEditPreview } from './useAllowedEditPreview.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 
 // The confirmation of a delete or a change of lifetime on the Allowed page (decision 112): the machine, the shell(s), the EXACT command(s) and what happens,
 // then the admin passphrase (or one click when the key is unlocked in this page, decision 92). The next policy is computed here from the verified base
@@ -158,10 +157,7 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
           )}
           {preview !== null && 'problem' in preview && <Notice variant="danger" label={preview.problem} />}
           {needsAck && (
-            <LabelledStack as="label" direction="row" align="start" gap="2" textSm>
-              <Checkbox aria-label={`I understand this lifetime is flagged: ${flags.join('; ')}`} checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
-              <Text tone="inherit" text={`I understand: ${flags.join('; ')}.`} />
-            </LabelledStack>
+            <Checkbox label={`I understand: ${flags.join('; ')}.`} aria-label={`I understand this lifetime is flagged: ${flags.join('; ')}`} checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
           )}
         </>
       )}

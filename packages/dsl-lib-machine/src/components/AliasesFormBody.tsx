@@ -2,7 +2,6 @@ import React from 'react';
 import { ButtonAction, FieldText, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { NAME_RULE } from '../lib/renameFlow.js';
 import type { AliasPreview } from '../lib/aliasesFlow.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 
 export interface AliasesFormBodyProps {
   machineName: string;
@@ -28,14 +27,14 @@ export function AliasesFormBody({ machineName, entries, field, alias, typed, pre
       {entries.length === 0 ? (
         <Text size="sm" tone="muted" text="No network alias yet: add one below." />
       ) : (
-        <LabelledStack as="ul" label={`Aliases of ${machineName}`} gap="2" textSm>
+        <VerticalStack as="ul" ariaLabel={`Aliases of ${machineName}`} gap="gap-2">
           {entries.map((e) => (
             <HorizontalStack as="li" key={e.alias} align="items-center" justify="justify-between" gap="gap-3" itemSizes={['flex', 'auto']}>
-              <Text mono text={e.alias} />
+              <Text mono size="sm" text={e.alias} />
               <ButtonAction label="Remove" ariaLabel={`Remove alias ${e.alias}`} variant="danger-outline" size="xs" onClick={() => onRemove(e.alias)} />
             </HorizontalStack>
           ))}
-        </LabelledStack>
+        </VerticalStack>
       )}
       <VerticalStack gap="gap-2">
         <FieldText

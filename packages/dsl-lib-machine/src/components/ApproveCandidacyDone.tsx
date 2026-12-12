@@ -3,7 +3,6 @@ import { HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui
 import type { ApproveResult, ApproveRow } from '../lib/approveFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { ApproveFrame } from './ApproveFrame.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 import { SecurityCodeCompare } from './forks/SecurityCodeCompare.js';
 import { OutcomeView } from './OutcomeDialog.js';
 
@@ -49,9 +48,7 @@ export function ApproveCandidacyDone({ row, result, noCode, keepProblem, retryOf
         <VerticalStack gap="gap-2">
           <SecurityCodeCompare code={result.finalCode} name={row.name} {...(documentsMissing ? { heldBack: HELD_BACK } : {})} />
           {!documentsMissing && (
-            <LabelledStack as="p" direction="block" breakWords="words" textSm>
-              <Text inlineCode text={`Compare it with the code shown on ${row.name} and answer there: N if they differ, then run \`machine admin revoke ${row.name}\` on this machine.`} />
-            </LabelledStack>
+            <Text inlineCode size="sm" block wrap="words" text={`Compare it with the code shown on ${row.name} and answer there: N if they differ, then run \`machine admin revoke ${row.name}\` on this machine.`} />
           )}
         </VerticalStack>
       )}

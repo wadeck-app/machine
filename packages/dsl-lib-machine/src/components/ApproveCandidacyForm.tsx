@@ -1,5 +1,5 @@
 import React from 'react';
-import { ButtonAction, FieldSecret, HorizontalStack, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
+import { ButtonAction, FieldSecret, FormScope, HorizontalStack, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
 import type { AuditNote } from '../lib/adminFailure.js';
 import { validitySentence, type Approvable, type ApproveContext, type ApproveRow } from '../lib/approveFlow.js';
 import { hintHelpText } from '../lib/passphraseHint.js';
@@ -37,7 +37,7 @@ export interface ApproveCandidacyFormProps {
   auditNote: AuditNote | null;
   passphraseRef: React.Ref<FieldSecretHandle>;
   frameRef: React.Ref<HTMLElement>;
-  onSubmit: (e: React.FormEvent) => void;
+  onSubmit: () => void;
   onClose: () => void;
 }
 
@@ -69,7 +69,7 @@ export function ApproveCandidacyForm({ row, title, context, checked, hint, busy,
             {checked.warnings.map((w) => (
               <Notice key={w} variant="warning" label={w} />
             ))}
-            <LabelledStack as="form" direction="block" id={FORM_ID} onSubmit={onSubmit}>
+            <FormScope id={FORM_ID} onSubmit={onSubmit}>
               <VerticalStack gap="gap-3">
                 {viaExtension ? (
                   <ExtensionSignRow supported identity={{ adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey }} />
@@ -80,7 +80,7 @@ export function ApproveCandidacyForm({ row, title, context, checked, hint, busy,
                 {shown !== null && <RefusalNotice message={shownMessage(shown)} />}
                 {shown !== null && localError === null && <AuditNoteLine note={auditNote} />}
               </VerticalStack>
-            </LabelledStack>
+            </FormScope>
           </VerticalStack>
         </LabelledStack>
       </VerticalStack>

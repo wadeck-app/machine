@@ -79,6 +79,42 @@ describe('ExtensionStatus', () => {
     expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
   });
 
+  // The popup tells the human to press Pair on the page: the button is on the always-visible line and proposes the pinned key without any dialog.
+  it('extension present and not paired: Pair on the line proposes the pinned admin key (self found in /machines), then the badge says Paired', async () => {
+    const fake = await createFakeExtensionPort();
+    fake.behavior.paired = false;
+    signerRoute.setPort(fake);
+    const asked: string[] = [];
+    Reflect.set(globalThis, APP_CORE_SHELL_GLOBAL, {
+      elevate: async () => {},
+      fetcher: async (url: string) => {
+        asked.push(url);
+        if (url === 'GET /api/modules/machine/machines') return { machines: [{ uuid: 'peer-1', name: 'peer', self: false }, { uuid: 'self-1', name: 'desk', self: true }] };
+        if (url === 'GET /api/modules/machine/allow/self-1') return { ok: true, target: { uuid: 'self-1', name: 'desk' }, toSelf: true, policyMode: 'admin', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey, current: null, source: 'x', delivery: 'install' };
+        throw new Error(`unexpected ${url}`);
+      },
+    });
+    draw();
+    const status = await screen.findByTestId('extension-status');
+    await waitFor(() => expect(status).toHaveTextContent('Installed, not paired'));
+    await userEvent.click(screen.getByRole('button', { name: 'Pair' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Pair' })).toBeNull());
+    expect(status).not.toHaveTextContent('not paired');
+    expect(fake.received.filter((m) => (m as { type: string }).type === 'pair')).toEqual([{ v: 1, type: 'pair', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey }]);
+    expect(asked).toEqual(['GET /api/modules/machine/machines', 'GET /api/modules/machine/allow/self-1']);
+  });
+
+  it('a Pair that fails says why on the line and keeps the button', async () => {
+    const fake = await createFakeExtensionPort();
+    fake.behavior.paired = false;
+    signerRoute.setPort(fake);
+    Reflect.set(globalThis, APP_CORE_SHELL_GLOBAL, { elevate: async () => {}, fetcher: async () => { throw new Error('daemon down'); } });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Pair' }));
+    expect(await screen.findByText(/daemon down/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pair' })).toBeInTheDocument();
+  });
+
   it('the switch turns the extension route on and off (the one setting of the signing dialogs)', async () => {
     signerRoute.setPort(absentPort());
     draw();

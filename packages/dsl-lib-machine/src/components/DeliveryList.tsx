@@ -1,6 +1,5 @@
 import React, { useRef, useState } from 'react';
 import { Badge, ButtonAction, CodeBlock, Collapsible, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { LabelledStack } from './forks/LabelledStack.js';
 import type { DeliveryMachine, DeliveryState } from '../lib/approvalResult.js';
 
 // What a dialog shows of a delivery of documents (admin-ui.md, "Result and progress UX"): one short line per machine (state, one reason, one next action), "Retry delivery"
@@ -101,22 +100,22 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
   return (
     <VerticalStack gap="gap-2">
       {machines.length > 0 && (
-        <LabelledStack as="ul" gap="2" textSm label="Machines told">
+        <VerticalStack as="ul" gap="gap-2" ariaLabel="Machines told">
           {machines.map((m) => (
             <VerticalStack as="li" key={m.uuid} gap="gap-0.5">
               <HorizontalStack wrap align="items-center" gap="gap-2">
                 <Badge label={STATE_LABEL[m.state]} variant={STATE_VARIANT[m.state]} tone="subtle" size="sm" />
-                <Text mono text={m.name} />
-                {addsToBadge(m.reason, STATE_LABEL[m.state]) && <Text tone="muted" text={m.reason} />}
+                <Text mono size="sm" text={m.name} />
+                {addsToBadge(m.reason, STATE_LABEL[m.state]) && <Text tone="muted" size="sm" text={m.reason} />}
               </HorizontalStack>
               {shownNext(m.next, said ?? retryCommand) && (
-                <Text tone="inherit" wrap="words" text="">
+                <Text tone="inherit" size="sm" wrap="words" text="">
                   <Text inlineCode text={m.next} />
                 </Text>
               )}
             </VerticalStack>
           ))}
-        </LabelledStack>
+        </VerticalStack>
       )}
       {onRetry !== undefined && (
         <HorizontalStack gap="gap-2" align="items-center" wrap>

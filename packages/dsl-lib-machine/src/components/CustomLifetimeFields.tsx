@@ -1,6 +1,5 @@
 import React from 'react';
 import { CompactSelect, FieldText, HorizontalStack, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
-import { LabelledStack } from './forks/LabelledStack.js';
 import { lifetimeInput, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 
 // The "Custom" lifetime form, shared by the held card, the Allow dialog, the batch bar and the Allowed "Change lifetime" dialog: ONE compact line under the
@@ -34,20 +33,19 @@ export function CustomLifetimeFields({ choice, onChange, disabled = false, probl
       {custom && (
         <HorizontalStack gap="gap-2" align="items-start" wrap>
           <CompactSelect size={size} ariaLabel="Limit by" value={choice.customKind} options={KINDS} disabled={disabled} onChange={(v) => onChange({ ...choice, customKind: v as 'calls' | 'duration', customText: '' })} />
-          <LabelledStack direction="block" width="48">
-            <FieldText
-              size={size}
-              hideLabel
-              label={calls ? 'Number of calls' : 'Duration'}
-              helpText={calls ? '1 to 10000' : 'e.g. 30m, 2h, 7d, max 365d'}
-              placeholder={calls ? '10' : '30m'}
-              name="machine-allow-lifetime"
-              autoComplete="off"
-              value={choice.customText}
-              disabled={disabled}
-              onChange={(v) => onChange({ ...choice, customText: v })}
-            />
-          </LabelledStack>
+          <FieldText
+            size={size}
+            width="md"
+            hideLabel
+            label={calls ? 'Number of calls' : 'Duration'}
+            helpText={calls ? '1 to 10000' : 'e.g. 30m, 2h, 7d, max 365d'}
+            placeholder={calls ? '10' : '30m'}
+            name="machine-allow-lifetime"
+            autoComplete="off"
+            value={choice.customText}
+            disabled={disabled}
+            onChange={(v) => onChange({ ...choice, customText: v })}
+          />
         </HorizontalStack>
       )}
       {shown !== null && <Notice variant="danger" label={shown} />}

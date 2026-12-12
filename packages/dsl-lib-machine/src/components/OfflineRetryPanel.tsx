@@ -4,7 +4,6 @@ import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import { outcomeOf } from '../lib/deliveryOutcome.js';
 import { OutcomeView } from './OutcomeDialog.js';
 import { useOfflineRetry } from './useOfflineRetry.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 
 // "Retry delivery" of a policy Allow whose target was offline (#279): the daemon retained the signed policy in memory. ONE notice says the fact and the fix (what is wrong,
 // what to do), ONE row names the machine with the Offline Badge and holds the buttons. Still offline after a retry: the same notice says "still offline" (the fact is never
@@ -52,9 +51,7 @@ export function OfflineRetryPanel({ api, result, onDelivered, onClose }: Offline
     <VerticalStack gap="gap-2">
       <Notice variant="warning" label={sentence} />
       {command !== undefined && (
-        <LabelledStack direction="block" breakWords="words">
-          <Text mono size="sm" text={command} />
-        </LabelledStack>
+        <Text mono size="sm" block wrap="words" text={command} />
       )}
       <HorizontalStack gap="gap-2" align="items-center" justify="justify-between">
         <HorizontalStack gap="gap-2" align="items-center">

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AuditNote } from '../lib/adminFailure.js';
 import type { AllowApi, AllowContext, AllowResult } from '../lib/allowFlow.js';
 import { defaultTicks, entryAsBatchRow, selectionOf as setSelection } from '../lib/allowSetFlow.js';
@@ -152,10 +152,10 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
       {stdin.length > 0 && (
         <VerticalStack gap="gap-1">
           {stdin.map((g) => (
-            <LabelledStack key={JSON.stringify(g.input)} direction="row" wrap align="center" gap="1.5" textXs testId="stdin-group">
+            <HorizontalStack key={JSON.stringify(g.input)} wrap align="items-center" gap="gap-1.5" data-testid="stdin-group">
               <StdinBadge decl={g.input} />
-              <Text tone="muted" text={`${g.count} ${g.count === 1 ? 'request' : 'requests'}`} />
-            </LabelledStack>
+              <Text tone="muted" size="xs" text={`${g.count} ${g.count === 1 ? 'request' : 'requests'}`} />
+            </HorizontalStack>
           ))}
         </VerticalStack>
       )}

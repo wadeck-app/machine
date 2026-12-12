@@ -1,5 +1,5 @@
 import React from 'react';
-import { Collapsible, FieldReadOnly, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
+import { Collapsible, FieldReadOnly, FormScope, Notice, Spinner, Text, VerticalStack, type FieldSecretHandle } from '@wadeck-app/dsl-ui';
 import { PassphraseRow } from './PassphraseRow.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
@@ -50,7 +50,7 @@ export interface ConfirmSignBodyProps {
   /** The ref that measures the body, and the height to hold while busy (0: none). */
   attachBody: (el: HTMLElement | null) => void;
   minHeightPx: number;
-  onSubmit: (e: React.FormEvent) => void;
+  onSubmit: () => void;
 }
 
 export function ConfirmSignBody(p: ConfirmSignBodyProps) {
@@ -103,7 +103,7 @@ export function ConfirmSignBody(p: ConfirmSignBodyProps) {
           )}
         </VerticalStack>
       </LabelledStack>
-      <LabelledStack as="form" direction="block" id={FORM_ID} onSubmit={p.onSubmit}>
+      <FormScope id={FORM_ID} onSubmit={p.onSubmit}>
         <VerticalStack gap="gap-3">
           <LabelledStack direction="block" hidden={busy}>
             <VerticalStack gap="gap-3">
@@ -131,7 +131,7 @@ export function ConfirmSignBody(p: ConfirmSignBodyProps) {
             </VerticalStack>
           </LabelledStack>
         </VerticalStack>
-      </LabelledStack>
+      </FormScope>
     </VerticalStack>
     </LabelledStack>
   );

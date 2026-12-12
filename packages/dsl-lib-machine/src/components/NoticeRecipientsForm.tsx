@@ -38,13 +38,13 @@ export function NoticeRecipientsForm({ context: ctx, selected, preview, confirmi
   return (
     <VerticalStack gap="gap-2" role="group" ariaLabel="Notice recipients" data-testid="notice-recipients">
       <Text text="Machines that receive the notices of held requests (and may deny them):" />
-      <LabelledStack as="ul" gap="1" textSm>
+      <VerticalStack as="ul" gap="gap-1">
         {ctx.machines.map((m) => (
-          <LabelledStack as="li" direction="block" key={m.uuid}>
+          <VerticalStack as="li" gap="gap-0" key={m.uuid}>
             <Checkbox label={m.uuid === ctx.adminMachine.uuid ? `${m.name} (this machine)` : m.name} checked={selected.includes(m.uuid)} disabled={atMax && !selected.includes(m.uuid)} onChange={() => onToggle(m.uuid)} />
-          </LabelledStack>
+          </VerticalStack>
         ))}
-      </LabelledStack>
+      </VerticalStack>
       {atMax && <Text size="sm" tone="muted" text={`At most ${ctx.max} recipients: untick one to choose another machine.`} />}
       <LabelledStack direction="block" live>
         <Text size="sm" tone={view.problem !== undefined ? 'default' : 'muted'} text={summary} />

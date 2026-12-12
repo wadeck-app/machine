@@ -15,7 +15,6 @@ import { useFocusReturn } from './useFocusReturn.js';
 import { CardTitle } from './forks/CardTitle.js';
 import { EmptyNote } from './forks/EmptyNote.js';
 import { FocusRoot } from './forks/FocusRoot.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 
 /** One row of the Candidacies list, as the module backend answers it. */
 export type CandidacyTableRow = ApproveRow & {
@@ -181,12 +180,9 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
   const steps = timeline === undefined || rows.length === 0 ? undefined : overlayApproval(timeline, progress);
   return (
     <FocusRoot ref={root} testId="candidacies-root">
-    <HorizontalStack gap="gap-4" align="items-start" itemSizes={steps !== undefined && steps.length > 0 ? [undefined, 'flex'] : ['flex']}>
-      {steps !== undefined && steps.length > 0 && (
-        <LabelledStack direction="block" width="rail">
-          <VerticalTimeline steps={steps} ariaLabel="Approval steps" statusLabels={TIMELINE_STATUS_LABELS} />
-        </LabelledStack>
-      )}
+    {/* The timeline is a fixed 11rem track beside the table (the track is the rail: it keeps its width and the table takes the rest). */}
+    <HorizontalStack gap="gap-4" align="items-start" columns={steps !== undefined && steps.length > 0 ? [{ min: 11, max: 11 }, { min: 0, max: 1, unit: 'fr' }] : [{ min: 0, max: 1, unit: 'fr' }]}>
+      {steps !== undefined && steps.length > 0 && <VerticalTimeline steps={steps} ariaLabel="Approval steps" statusLabels={TIMELINE_STATUS_LABELS} />}
       <VerticalStack gap="gap-2">
         {problem !== null && <CommandNotice variant="danger" label={problem} />}
         {refusal !== null && <CommandNotice variant="danger" label={refusal} />}

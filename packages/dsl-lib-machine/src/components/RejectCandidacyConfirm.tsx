@@ -1,8 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import { ButtonAction, Card, HorizontalStack, Text } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Card, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { CardTitle } from './forks/CardTitle.js';
 import { FocusRoot } from './forks/FocusRoot.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 
 // The confirmation of a rejection, INLINE on the Candidacies page (a modal over the page hid the timeline): a named region under the table that NAMES the machine
 // ("Reject mac-m2?"), with the consequence, Cancel and a Reject button. It replaces the generic "Please confirm" of the page action, whose text cannot say which machine it is
@@ -36,9 +35,10 @@ export function RejectCandidacyConfirm({ name, onConfirm, onCancel }: RejectCand
           </HorizontalStack>
         }
       >
-        <LabelledStack as="p" direction="block" breakWords="words" textSm spaceBelow>
-          <Text inlineCode text={`${name} is refused and must post a new candidacy to ask again (\`machine join --resume\` on it).`} />
-        </LabelledStack>
+        {/* The 1rem under the sentence (the old mb-4) is the padding of this stack. */}
+        <VerticalStack gap="gap-0" paddingBottom="lg">
+          <Text inlineCode size="sm" block wrap="words" text={`${name} is refused and must post a new candidacy to ask again (\`machine join --resume\` on it).`} />
+        </VerticalStack>
       </Card>
     </FocusRoot>
   );

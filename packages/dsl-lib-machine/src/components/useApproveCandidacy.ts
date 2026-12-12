@@ -148,8 +148,8 @@ export function useApproveCandidacy({ row, api, onProgress, onRunning }: Approve
     );
   };
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
+  // Called by FormScope, which has already prevented the native submit.
+  const submit = () => {
     if (viaExtension) {
       // No passphrase on this page: the extension asks for it in its own window, after showing what is approved.
       if (extensionReady && phase.kind === 'ready') {

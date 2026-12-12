@@ -38,10 +38,8 @@ export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onT
               <VerticalStack gap="gap-1">
                 <HorizontalStack wrap align="items-center" gapX="gap-2" gapY="gap-1">
                   {canAllow && (
-                    // The icon Checkbox is a 20 px box with no text baseline: centred on the line of the text next to it.
-                    <LabelledStack inlineCentered direction="block">
-                      <Checkbox aria-label={`Select entry ${e.index}`} checked={ticked.has(e.index)} disabled={frozen || !e.pickable} onChange={(ev) => onToggle(e.index, ev.target.checked)} />
-                    </LabelledStack>
+                    // The icon Checkbox is a 20 px box with no text baseline: the row (items-center) centres it on the line of the text next to it.
+                    <Checkbox aria-label={`Select entry ${e.index}`} checked={ticked.has(e.index)} disabled={frozen || !e.pickable} onChange={(ev) => onToggle(e.index, ev.target.checked)} />
                   )}
               <Text size="xs" tone="muted" text={`${e.index}.`} />
               <Text mono size="xs" text={e.shell} />

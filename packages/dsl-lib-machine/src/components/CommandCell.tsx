@@ -1,7 +1,6 @@
 import React from 'react';
-import { Badge, Text, HorizontalStack } from '@wadeck-app/dsl-ui';
+import { Badge, Text, HorizontalStack, VerticalStack } from '@wadeck-app/dsl-ui';
 import { PatternText } from './PatternText.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 
 // The Command cell of the unified table of the Requests page: ONE small component, so that what is shown of a command (today plain monospace text) changes in one place.
 // A command is untrusted text (a notice comes from another machine, a caller wrote it): a text node only, never interpreted.
@@ -17,7 +16,7 @@ export interface CommandCellProps {
 
 export function CommandCell({ text, set, children }: CommandCellProps) {
   return (
-    <LabelledStack gap="1" shrinkable testId="command-cell">
+    <VerticalStack gap="gap-1" breakWords data-testid="command-cell">
       {set === undefined ? (
         // anywhere: a word with no space (an env assignment, a path) must not set the width of the column (#316).
         <Text tone="inherit" wrap="fit" data={{ testid: 'command-text' }} text="">
@@ -39,6 +38,6 @@ export function CommandCell({ text, set, children }: CommandCellProps) {
         </HorizontalStack>
       )}
       {children}
-    </LabelledStack>
+    </VerticalStack>
   );
 }

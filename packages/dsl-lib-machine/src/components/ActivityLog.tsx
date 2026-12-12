@@ -1,6 +1,5 @@
 import React from 'react';
 import { ButtonAction, CompactSelect, DataTable, HorizontalStack, Notice, RefreshButton, SearchBar, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { LabelledStack } from './forks/LabelledStack.js';
 import { DEFAULT_PAGE_SIZE, grouped, PAGE_SIZES, withCurrent, type ActivityRowData } from '../lib/activityQuery.js';
 import { COLUMNS } from './ActivityColumns.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
@@ -76,16 +75,16 @@ export function ActivityLog({ pageSize = DEFAULT_PAGE_SIZE }: ActivityLogProps) 
       {known && rows.length === 0 ? <Notice variant="default" label={data.emptyMessage} /> : null}
       {rows.length > 0 ? <DataTable<ActivityRowData> rows={rows} columns={COLUMNS} rowKey="key" /> : null}
 
-      <HorizontalStack as="nav" wrap align="items-center" gap="gap-2" ariaLabel="Pages of the activity">
+      <HorizontalStack as="nav" wrap align="items-center" gap="gap-2" ariaLabel="Pages of the activity" itemSizes={[undefined, undefined, undefined, undefined, undefined, 'end']}>
         <ButtonAction label="First" ariaLabel="First page" variant="secondary" size="xs" disabled={page <= 1} onClick={() => goTo(1)} />
         <ButtonAction label="Previous" ariaLabel="Previous page" variant="secondary" size="xs" disabled={page <= 1} onClick={() => goTo(page - 1)} />
         <Text tone="muted" size="sm" text={known ? `Page ${data.page} of ${grouped(pageCount)}${data.totalExact ? '' : '+'}` : `Page ${page}`} />
         <ButtonAction label="Next" ariaLabel="Next page" variant="secondary" size="xs" disabled={atLast} onClick={() => goTo(page + 1)} />
         <ButtonAction label="Last" ariaLabel="Last page" variant="secondary" size="xs" disabled={atLast || !data?.totalExact} onClick={() => goTo(pageCount)} />
-        <LabelledStack as="label" direction="row" align="center" gap="2" pushEnd textXs muted>
-          Rows per page
+        <HorizontalStack align="items-center" gap="gap-2">
+          <Text size="xs" tone="muted" text="Rows per page" />
           <CompactSelect size="sm" ariaLabel="Rows per page" tooltip="Rows per page" value={String(size)} options={(data?.pageSizes ?? PAGE_SIZES).map((n) => ({ value: String(n), label: String(n) }))} onChange={(v) => { setSize(Number(v)); setPage(1); }} />
-        </LabelledStack>
+        </HorizontalStack>
       </HorizontalStack>
     </VerticalStack>
   );

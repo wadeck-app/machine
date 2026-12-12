@@ -239,6 +239,7 @@ function RadioGroupWithContext({ node, ctx }: RegistryRenderProps) {
 		const bind = node['bind'] as string
 		const options = coerceProp(resolveExpressionValue(node['options'], ctx), 'RadioGroup.options', 'array', true) as import('@wadeck-app/dsl-ui/dist/components/controls/RadioGroup.js').RadioGroupProps['options']
 		const label = coerceProp(resolveExpressionValue(node['label'], ctx), 'RadioGroup.label', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/controls/RadioGroup.js').RadioGroupProps['label']
+		const hideLabel = coerceProp(resolveExpressionValue(node['hideLabel'], ctx), 'RadioGroup.hideLabel', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/RadioGroup.js').RadioGroupProps['hideLabel']
 		const orientation = coerceProp(resolveExpressionValue(node['orientation'], ctx), 'RadioGroup.orientation', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/controls/RadioGroup.js').RadioGroupProps['orientation']
 		const formCtx = useFormContext()
 		const scopedData = formCtx?.formData ?? (ctx['formData'] ?? ctx['row']) as Record<string, unknown> | undefined
@@ -248,7 +249,7 @@ function RadioGroupWithContext({ node, ctx }: RegistryRenderProps) {
 		const formData = pageVars ? ctx['$vars'] as Record<string, unknown> | undefined : scopedData
 		const onChange = pageVars ? ctx['$setVar'] as ((key: string, v: unknown) => void) | undefined : scopedChange
 		return (
-			<RadioGroup options={options} label={label} orientation={orientation} value={String(formData?.[bind] ?? '')} onChange={(v) => onChange?.(bind, v)} />
+			<RadioGroup options={options} label={label} hideLabel={hideLabel} orientation={orientation} value={String(formData?.[bind] ?? '')} onChange={(v) => onChange?.(bind, v)} />
 		)
 }
 
@@ -1071,8 +1072,9 @@ export const BannerEntry: ComponentRegistryEntry = {
 		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'Banner.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Banner.js').BannerProps['ariaLabel']
 		const announce = coerceProp(resolveExpressionValue(node['announce'], ctx), 'Banner.announce', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Banner.js').BannerProps['announce']
 		const action = node['action'] as unknown[] | undefined
+		const data = coerceProp(resolveExpressionValue(node['data'], ctx), 'Banner.data', 'object', false) as import('@wadeck-app/dsl-ui/dist/components/display/Banner.js').BannerProps['data']
 		return (
-			<Banner variant={variant} ariaLabel={ariaLabel} announce={announce} action={action ? renderChildren(action, registry, ctx) : null}>
+			<Banner variant={variant} ariaLabel={ariaLabel} announce={announce} action={action ? renderChildren(action, registry, ctx) : null} data={data}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Banner>
 		)
@@ -1094,8 +1096,15 @@ export const ChartEntry: ComponentRegistryEntry = {
 		const showLegend = coerceProp(resolveExpressionValue(node['showLegend'], ctx), 'Chart.showLegend', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Chart.js').ChartProps['showLegend']
 		const height = coerceProp(resolveExpressionValue(node['height'], ctx), 'Chart.height', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Chart.js').ChartProps['height']
 		const fill = coerceProp(resolveExpressionValue(node['fill'], ctx), 'Chart.fill', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Chart.js').ChartProps['fill']
+		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'Chart.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Chart.js').ChartProps['ariaLabel']
+		const xLabelKey = coerceProp(resolveExpressionValue(node['xLabelKey'], ctx), 'Chart.xLabelKey', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Chart.js').ChartProps['xLabelKey']
+		const tooltipTitleKey = coerceProp(resolveExpressionValue(node['tooltipTitleKey'], ctx), 'Chart.tooltipTitleKey', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Chart.js').ChartProps['tooltipTitleKey']
+		const tooltipNoteKey = coerceProp(resolveExpressionValue(node['tooltipNoteKey'], ctx), 'Chart.tooltipNoteKey', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/display/Chart.js').ChartProps['tooltipNoteKey']
+		const showYAxis = coerceProp(resolveExpressionValue(node['showYAxis'], ctx), 'Chart.showYAxis', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Chart.js').ChartProps['showYAxis']
+		const xTickInterval = coerceProp(resolveExpressionValue(node['xTickInterval'], ctx), 'Chart.xTickInterval', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Chart.js').ChartProps['xTickInterval']
+		const yAllowDecimals = coerceProp(resolveExpressionValue(node['yAllowDecimals'], ctx), 'Chart.yAllowDecimals', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Chart.js').ChartProps['yAllowDecimals']
 		const series = coerceProp(resolveExpressionValue(node['series'], ctx), 'Chart.series', 'array', true) as import('@wadeck-app/dsl-ui/dist/components/display/Chart.js').ChartProps['series']
-		return <Chart data={data} xAxisKey={xAxisKey} xAxisType={xAxisType} xFormat={xFormat} yFormat={yFormat} yUnit={yUnit} variant={variant} showLegend={showLegend} height={height} fill={fill} series={series} />
+		return <Chart data={data} xAxisKey={xAxisKey} xAxisType={xAxisType} xFormat={xFormat} yFormat={yFormat} yUnit={yUnit} variant={variant} showLegend={showLegend} height={height} fill={fill} ariaLabel={ariaLabel} xLabelKey={xLabelKey} tooltipTitleKey={tooltipTitleKey} tooltipNoteKey={tooltipNoteKey} showYAxis={showYAxis} xTickInterval={xTickInterval} yAllowDecimals={yAllowDecimals} series={series} />
 	},
 }
 
@@ -2358,8 +2367,10 @@ export const PopoverEntry: ComponentRegistryEntry = {
 		const focusOnOpen = coerceProp(resolveExpressionValue(node['focusOnOpen'], ctx), 'Popover.focusOnOpen', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Popover.js').PopoverProps['focusOnOpen']
 		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'Popover.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Popover.js').PopoverProps['ariaLabel']
 		const padded = coerceProp(resolveExpressionValue(node['padded'], ctx), 'Popover.padded', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Popover.js').PopoverProps['padded']
+		const width = coerceProp(resolveExpressionValue(node['width'], ctx), 'Popover.width', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Popover.js').PopoverProps['width']
+		const maxHeight = coerceProp(resolveExpressionValue(node['maxHeight'], ctx), 'Popover.maxHeight', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Popover.js').PopoverProps['maxHeight']
 		return (
-			<Popover trigger={trigger ? renderChildren(trigger, registry, ctx) : null} anchorPoint={anchorPoint} side={side} align={align} open={open} onOpenChange={onOpenChange} focusOnOpen={focusOnOpen} ariaLabel={ariaLabel} padded={padded}>
+			<Popover trigger={trigger ? renderChildren(trigger, registry, ctx) : null} anchorPoint={anchorPoint} side={side} align={align} open={open} onOpenChange={onOpenChange} focusOnOpen={focusOnOpen} ariaLabel={ariaLabel} padded={padded} width={width} maxHeight={maxHeight}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Popover>
 		)
@@ -2396,8 +2407,9 @@ export const TooltipEntry: ComponentRegistryEntry = {
 		const describe = coerceProp(resolveExpressionValue(node['describe'], ctx), 'Tooltip.describe', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Tooltip.js').TooltipProps['describe']
 		const shrinkable = coerceProp(resolveExpressionValue(node['shrinkable'], ctx), 'Tooltip.shrinkable', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Tooltip.js').TooltipProps['shrinkable']
 		const capped = coerceProp(resolveExpressionValue(node['capped'], ctx), 'Tooltip.capped', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Tooltip.js').TooltipProps['capped']
+		const fill = coerceProp(resolveExpressionValue(node['fill'], ctx), 'Tooltip.fill', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/overlay/Tooltip.js').TooltipProps['fill']
 		return (
-			<Tooltip content={content ? renderChildren(content, registry, ctx) : null} rows={rows} maxWidth={maxWidth} side={side} align={align} delay={delay} describe={describe} shrinkable={shrinkable} capped={capped}>
+			<Tooltip content={content ? renderChildren(content, registry, ctx) : null} rows={rows} maxWidth={maxWidth} side={side} align={align} delay={delay} describe={describe} shrinkable={shrinkable} capped={capped} fill={fill}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Tooltip>
 		)
@@ -2869,7 +2881,7 @@ ListRowGroupEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabe
 LiveToggleEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["live","onChange","urlParam"] : [];
 PageSizeSelectEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["default","onChange","options","resetUrlParams","urlParam","value"] : [];
 RadioEntry.knownKeys = [];
-RadioGroupEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","label","options","orientation"] : [];
+RadioGroupEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","hideLabel","label","options","orientation"] : [];
 RefreshButtonEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["disabled","disabledReason","label","loading","onClick","onRefresh","source"] : [];
 SegmentedControlEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","bind","disabled","options","size"] : [];
 SliderEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["bind","disabled","label","max","min","showValue","step"] : [];
@@ -2884,8 +2896,8 @@ AbTestEntry.requiresContext = ["AbParentContext","AbExperimentsContext"];
 AvatarEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["alt","fallback","size","src"] : [];
 BadgeEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","dashed","data","external","focusable","href","hue","icon","label","onRemove","removeLabel","size","title","tone","variant"] : [];
 BannerEntry.allowedChildren = {"items":["atomic","composite"],"action":["button"]};
-BannerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["action","announce","ariaLabel","items","variant"] : [];
-ChartEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","fill","height","series","showLegend","variant","xAxisKey","xAxisType","xFormat","yFormat","yUnit"] : [];
+BannerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["action","announce","ariaLabel","data","items","variant"] : [];
+ChartEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","data","fill","height","series","showLegend","showYAxis","tooltipNoteKey","tooltipTitleKey","variant","xAxisKey","xAxisType","xFormat","xLabelKey","xTickInterval","yAllowDecimals","yFormat","yUnit"] : [];
 CodeBlockEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","copyLabel","copyable","maxChars","maxHeight","maxLines","text","tone","wrap"] : [];
 DateTextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["dateStyle","milliseconds","part","relative","size","tone","value"] : [];
 FetchSpinnerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["loading"] : [];
@@ -3003,12 +3015,12 @@ DialogFormEntry.allowedChildren = {"fields":["field"]};
 DialogFormEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["fields","initialData","onClose","onSubmit","onSubmitEdit","size","title","visible"] : [];
 DrawerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["footer","hideCloseButton","items","onClose","open","side","size","title"] : [];
 DrawerEntry.providesContext = ["DrawerCloseContext"];
-PopoverEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","anchorPoint","ariaLabel","focusOnOpen","items","onOpenChange","open","padded","side","trigger"] : [];
+PopoverEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","anchorPoint","ariaLabel","focusOnOpen","items","maxHeight","onOpenChange","open","padded","side","trigger","width"] : [];
 ToastProviderEntry.allowedChildren = {"items":["layout","content"]};
 ToastProviderEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
 ToastProviderEntry.providesContext = ["ToastContext"];
 TooltipEntry.allowedChildren = {"items":["atomic","composite"]};
-TooltipEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","capped","content","delay","describe","items","maxWidth","rows","shrinkable","side"] : [];
+TooltipEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["align","capped","content","delay","describe","fill","items","maxWidth","rows","shrinkable","side"] : [];
 BulkActionsToolbarEntry.allowedChildren = {"items":["button","action-bar-item"]};
 BulkActionsToolbarEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["floating","insetStart","items","minSelected","onClearSelection","reserveVariable","selectedCount"] : [];
 BulkActionsToolbarEntry.providesContext = ["ButtonContext"];

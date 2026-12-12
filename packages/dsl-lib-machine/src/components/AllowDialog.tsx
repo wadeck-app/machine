@@ -6,7 +6,7 @@ import { allowDetailNotes } from '../lib/allowDetailNotes.js';
 import { consequenceText, renewalConsequenceText, untilPhrase } from '../lib/allowDialogText.js';
 import { choiceFromAsk } from '../lib/callerAsk.js';
 import { choiceFromLimits, lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeKind } from '../lib/lifetimeChoice.js';
-import { Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
+import { HorizontalStack, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { PatternText } from './PatternText.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
@@ -139,15 +139,15 @@ export function AllowDialog({ row: asked, machine, api, defaultLifetime = 'perma
     <ConfirmSignModal
       title={`Allow ${shown} on ${machine.name}?`}
       titleContent={
-        <LabelledStack as="span" direction="row" align="baseline" gap="1.5" shrinkable>
-          <Text tone="inherit" text="Allow" />{' '}
+        <HorizontalStack as="span" align="items-baseline" gap="gap-1.5" itemSizes={[undefined, 'shrink', undefined]}>
+          <Text tone="inherit" text="Allow" />
           <Tooltip content={row.command} maxWidth="md" describe={false} shrinkable capped>
             <TextRun wrap="truncate">
               <PatternText text={shown} />
             </TextRun>
-          </Tooltip>{' '}
+          </Tooltip>
           <Text tone="inherit" wrap="never" text={`on ${machine.name}?`} />
-        </LabelledStack>
+        </HorizontalStack>
       }
       summary={`Asked by ${row.peerText} (${row.countText}), shell ${row.shell}.`}
       consequence={renewal !== undefined ? renewalConsequenceText(machine.name, renewal.entry, sentenceWords) : consequenceText(machine.name, sentenceWords, generic)}

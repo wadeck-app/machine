@@ -2,7 +2,6 @@ import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS, choiceOfBatchOptio
 import { Badge, DataTable, HorizontalStack, Icon, IconButton, Notice, type SortDir, type TableColumn, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { PatternText } from './PatternText.js';
-import { TextRun } from './forks/TextRun.js';
 import { useMemo, useRef, useState } from 'react';
 import type { AllowApi } from '../lib/allowFlow.js';
 import type { EditAction, EditOutcome } from '../lib/allowedEdit.js';
@@ -22,16 +21,12 @@ const COLUMNS: Array<TableColumn<AllowedEntryData>> = [
     label: 'Command',
     sortable: true,
     render: (r) => (
-      <>
+      <HorizontalStack gap="gap-2" align="items-baseline" itemSizes={['shrink', 'auto']}>
         <Text tone="inherit" wrap="anywhere" text="">
           <PatternText size="sm" text={r.text} />
         </Text>
-        {r.typed ? (
-          <TextRun marginStart>
-            <Badge label="typed" variant="default" tone="subtle" title="A typed entry: each placeholder in it accepts only a value of its declared type" />
-          </TextRun>
-        ) : null}
-      </>
+        {r.typed ? <Badge label="typed" variant="default" tone="subtle" title="A typed entry: each placeholder in it accepts only a value of its declared type" /> : null}
+      </HorizontalStack>
     ),
   },
   { key: 'shell', label: 'Shell', sortable: true, nowrap: true, render: (r) => <Badge label={r.shell} variant="default" tone="subtle" /> },
