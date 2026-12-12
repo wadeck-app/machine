@@ -78,7 +78,7 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
   const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, signOnlyWithExtension: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, extVersion: 'fake-1' });
 
   async function sign(message: Extract<PageMessage, { type: 'sign' }>): Promise<SignReply> {
-    if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: use "Pair the extension" on the page, then confirm in the extension window' };
+    if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };
     if (behavior.busy) return { ok: false, code: 'busy', message: 'the extension is showing another request: finish or close its window, then ask again' };
     if (message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
     const prepared = await prepareSign(message, { now: Math.floor(Date.now() / 1000) });
@@ -98,7 +98,7 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
 
   /** E4: `approve-candidacy` and `distribute`, built from the same code as the real extension (prepareOperation, executeOperation), after a click in the fake popup. */
   async function operate(message: Extract<PageMessage, { type: 'approve-candidacy' | 'distribute' }>): Promise<unknown> {
-    if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: use "Pair the extension" on the page, then confirm in the extension window' };
+    if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };
     if (behavior.busy) return { ok: false, code: 'busy', message: 'the extension is showing another request: finish or close its window, then ask again' };
     if (message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
     const prepared = await prepareOperation(message, { now: Math.floor(Date.now() / 1000), adminPublicKey: key.publicKey, adminKeyId: id });

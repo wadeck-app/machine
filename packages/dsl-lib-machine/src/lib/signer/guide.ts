@@ -56,9 +56,9 @@ export function installSteps(origin: string, info: InstallInfo): InstallStep[] {
 /** The steps to pair this page with the extension. The key id is NOT shown here: the human compares what the extension window shows with `machine status`. */
 export function pairSteps(origin: string): string[] {
   return [
-    `1. Press Pair the extension. The extension should open its own window (not verified in Chrome: a browser may refuse to open it from a page message; then click the Machine signer icon in the Chrome toolbar, the pairing request waits there for about two minutes).`,
-    `2. In that window, check that the page address it shows is ${origin}. Refuse if it is not.`,
-    '3. Type the key id printed by `machine status` on this machine (the extension compares it with the key the page proposes), import the admin key file, and type the passphrase. The passphrase is typed only in the extension window, never in this page.',
+    '1. Press Pair. The extension window should open (not verified in Chrome: if not, click the Machine signer icon in the toolbar; the request waits about two minutes).',
+    `2. Check that the page address in that window is ${origin}. Refuse if not.`,
+    '3. Type the key id printed by `machine status`, import the admin key file, type the passphrase. The passphrase is typed only in the extension window, never in this page.',
     '4. Click Pair in the extension window. Then press Check again here.',
   ];
 }

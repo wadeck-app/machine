@@ -17,7 +17,7 @@ export async function pairExtension(port: ExtensionPort, identity: { adminKeyId:
   } catch (e) {
     const why = e instanceof PortError ? e.message : (e as Error).message;
     if (e instanceof PortError && e.code === 'timeout') {
-      throw new SignerError('timeout', `The pairing window was not answered in time (${why}). Open the Machine signer window from the Chrome toolbar and finish or refuse the pairing, then press Pair the extension again. ${NOTHING_PAIRED}`);
+      throw new SignerError('timeout', `The pairing window was not answered in time (${why}). Open the Machine signer window from the Chrome toolbar and finish or refuse the pairing, then press Pair again. ${NOTHING_PAIRED}`);
     }
     throw new SignerError(e instanceof PortError && e.state === 'absent' ? 'absent' : 'unreachable', `The Machine signer extension is not reachable: ${why}. Install it and press Check again. ${NOTHING_PAIRED}`);
   }
@@ -27,8 +27,8 @@ export async function pairExtension(port: ExtensionPort, identity: { adminKeyId:
   }
   if (r.ok) return;
   const said = String(r.message ?? '').slice(0, 300);
-  if (r.code === 'declined') throw new SignerError('declined', `${NOTHING_PAIRED} The extension says: ${said}. Press Pair the extension to try again.`);
-  if (r.code === 'busy') throw new SignerError('busy', `The extension is busy with another request: answer or close its window, then press Pair the extension again. ${NOTHING_PAIRED}`);
+  if (r.code === 'declined') throw new SignerError('declined', `${NOTHING_PAIRED} The extension says: ${said}. Press Pair to try again.`);
+  if (r.code === 'busy') throw new SignerError('busy', `The extension is busy with another request: answer or close its window, then press Pair again. ${NOTHING_PAIRED}`);
   throw new SignerError('rejected', `The extension refused the pairing (${String(r.code)}): ${said}. ${NOTHING_PAIRED}`);
 }
 

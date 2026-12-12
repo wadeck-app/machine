@@ -149,7 +149,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     const box = el(doc, 'section', { class: 'key', id: 'key' });
     box.append(el(doc, 'h2', {}, 'Admin key'));
     if (!view.paired) {
-      box.append(el(doc, 'p', {}, 'Not paired. Open the machine admin page and choose "Pair the extension": the page proposes the key, you confirm it here.'));
+      box.append(el(doc, 'p', {}, 'Not paired. On the machine page, press Pair.'));
       return box;
     }
     box.append(el(doc, 'p', {}, `Key id ${view.keyId ?? ''}, paired with ${view.origins.join(', ')}`));

@@ -293,7 +293,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
       return open(origin, { kind: 'pair', adminKeyId: message.adminKeyId, adminPublicKey: message.adminPublicKey }, 'pair');
     }
     if (!st.paired || !isOriginPaired(origin, st.origins)) {
-      return fail('not-paired', `this extension is not paired with ${origin}: use "Pair the extension" on the page, then confirm in the extension window`);
+      return fail('not-paired', `this extension is not paired with ${origin}: press Pair on the machine page, then confirm in the extension window`);
     }
     switch (message.type) {
       case 'lock':
@@ -404,7 +404,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
   async function unlock(passphrase: string): Promise<CallResult> {
     try {
       const st = await ensureLoaded();
-      if (!st.paired || st.keyFile === null) return fail('not-paired', 'nothing to unlock: pair the extension first (the page offers "Pair the extension")');
+      if (!st.paired || st.keyFile === null) return fail('not-paired', 'nothing to unlock: press Pair on the machine page first');
       const since = holder.epoch();
       const opened = await openKey(st, st.keyFile, passphrase, st.keyId, st.publicKey);
       if (!opened.ok) return opened;

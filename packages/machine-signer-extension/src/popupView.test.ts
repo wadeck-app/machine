@@ -109,9 +109,9 @@ describe('the key section', () => {
     expect(calls.map(c => c[0])).toEqual(['lockNow', 'extend']);
   });
 
-  it('not paired: says how to pair, no passphrase field, no settings', () => {
+  it('not paired: one short line that says to press Pair on the machine page, no passphrase field, no settings', () => {
     const { root } = mount(base({ paired: false, keyId: null, origins: [], hint: null }));
-    expect(root.textContent).toMatch(/Pair the extension/);
+    expect(q(root, '#key p').textContent).toBe('Not paired. On the machine page, press Pair.');
     expect(root.querySelector('input[type=password]')).toBeNull();
     expect(root.querySelector('#settings')).toBeNull();
   });

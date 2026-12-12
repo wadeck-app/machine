@@ -19,7 +19,7 @@ describe('pairExtension', () => {
 
   it('the human cancels the pairing window: loud, with the way to retry, nothing paired', async () => {
     fake.behavior.pairWindow = 'cancel';
-    await expect(pairExtension(fake, identity())).rejects.toThrow(/Nothing was paired.*Pair the extension/s);
+    await expect(pairExtension(fake, identity())).rejects.toThrow(/Nothing was paired.*Press Pair/s);
     expect(fake.behavior.paired).toBe(false);
   });
 

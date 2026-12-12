@@ -466,7 +466,7 @@ export async function withExtensionSigner<T>(passphrase: string | null, context:
       : new SignerError('unreachable', `The Machine signer extension did not answer as expected: ${seen.reason}. Use Check again, or reload the page. ${NOTHING_SIGNED}`);
   }
   if (seen.status?.paired === false) {
-    throw new SignerError('rejected', `The Machine signer extension is not paired with this page: press Pair the extension (it is offered where the passphrase field would be) and confirm in the extension window. ${NOTHING_SIGNED}`);
+    throw new SignerError('rejected', `The Machine signer extension is not paired with this page: press Pair (on the status line of the page) and confirm in the extension window. ${NOTHING_SIGNED}`);
   }
   const signer = createExtensionBodySigner(port, { adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey });
   return use({ keyId: context.adminKeyId, publicKey: context.adminPublicKey, privateKey: signer });
