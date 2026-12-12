@@ -1778,8 +1778,9 @@ export const CardEntry: ComponentRegistryEntry = {
 		const ariaLabel = coerceProp(resolveExpressionValue(node['ariaLabel'], ctx), 'Card.ariaLabel', 'string', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Card.js').CardProps['ariaLabel']
 		const fill = coerceProp(resolveExpressionValue(node['fill'], ctx), 'Card.fill', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Card.js').CardProps['fill']
 		const sticky = coerceProp(resolveExpressionValue(node['sticky'], ctx), 'Card.sticky', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Card.js').CardProps['sticky']
+		const maxHeight = coerceProp(resolveExpressionValue(node['maxHeight'], ctx), 'Card.maxHeight', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/layout/Card.js').CardProps['maxHeight']
 		return (
-			<Card padding={padding} shadow={shadow} border={border} header={header ? renderChildren(header, registry, ctx) : null} ribbonLabel={ribbonLabel} ribbonIcon={ribbonIcon} ribbonVariant={ribbonVariant} ribbonTitle={ribbonTitle} ribbonClassName={ribbonClassName} footer={footer ? renderChildren(footer, registry, ctx) : null} onClick={onClick} ariaLabel={ariaLabel} fill={fill} sticky={sticky}>
+			<Card padding={padding} shadow={shadow} border={border} header={header ? renderChildren(header, registry, ctx) : null} ribbonLabel={ribbonLabel} ribbonIcon={ribbonIcon} ribbonVariant={ribbonVariant} ribbonTitle={ribbonTitle} ribbonClassName={ribbonClassName} footer={footer ? renderChildren(footer, registry, ctx) : null} onClick={onClick} ariaLabel={ariaLabel} fill={fill} sticky={sticky} maxHeight={maxHeight}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Card>
 		)
@@ -2952,7 +2953,7 @@ ActionBarEntry.allowedChildren = {"items":["action-bar-item"]};
 ActionBarEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
 ActionBarEntry.providesContext = ["ButtonContext"];
 CardEntry.allowedChildren = {"items":["atomic","composite","disposition"]};
-CardEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","border","fill","footer","header","items","onClick","padding","ribbonClassName","ribbonIcon","ribbonLabel","ribbonTitle","ribbonVariant","shadow","sticky"] : [];
+CardEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","border","fill","footer","header","items","maxHeight","onClick","padding","ribbonClassName","ribbonIcon","ribbonLabel","ribbonTitle","ribbonVariant","shadow","sticky"] : [];
 CardActionsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["items"] : [];
 CardActionsEntry.providesContext = ["ButtonContext"];
 CollapsibleEntry.allowedChildren = {"header":["atomic","composite"],"items":["atomic","composite","disposition"]};
