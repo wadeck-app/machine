@@ -1313,8 +1313,9 @@ export const PageHeaderEntry: ComponentRegistryEntry = {
 		const icon = (resolveExpressionValue(node['icon'], ctx)) as import('@wadeck-app/dsl-ui/dist/components/display/PageHeader.js').PageHeaderProps['icon']
 		const headerActions = node['headerActions'] as unknown[] | undefined
 		const size = coerceProp(resolveExpressionValue(node['size'], ctx), 'PageHeader.size', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/PageHeader.js').PageHeaderProps['size']
+		const level = coerceProp(resolveExpressionValue(node['level'], ctx), 'PageHeader.level', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/PageHeader.js').PageHeaderProps['level']
 		const placement = coerceProp(resolveExpressionValue(node['placement'], ctx), 'PageHeader.placement', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/PageHeader.js').PageHeaderProps['placement']
-		return <PageHeader title={title} subtitle={subtitle} icon={icon} headerActions={headerActions ? renderChildren(headerActions, registry, ctx) : null} size={size} placement={placement} />
+		return <PageHeader title={title} subtitle={subtitle} icon={icon} headerActions={headerActions ? renderChildren(headerActions, registry, ctx) : null} size={size} level={level} placement={placement} />
 	},
 }
 
@@ -1417,6 +1418,7 @@ export const TextEntry: ComponentRegistryEntry = {
 		const truncate = coerceProp(resolveExpressionValue(node['truncate'], ctx), 'Text.truncate', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['truncate']
 		const maxWidth = coerceProp(resolveExpressionValue(node['maxWidth'], ctx), 'Text.maxWidth', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['maxWidth']
 		const live = coerceProp(resolveExpressionValue(node['live'], ctx), 'Text.live', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['live']
+		const heading = coerceProp(resolveExpressionValue(node['heading'], ctx), 'Text.heading', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['heading']
 		const visuallyHidden = coerceProp(resolveExpressionValue(node['visuallyHidden'], ctx), 'Text.visuallyHidden', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['visuallyHidden']
 		const tabular = coerceProp(resolveExpressionValue(node['tabular'], ctx), 'Text.tabular', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['tabular']
 		const reserve = coerceProp(resolveExpressionValue(node['reserve'], ctx), 'Text.reserve', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['reserve']
@@ -1424,7 +1426,7 @@ export const TextEntry: ComponentRegistryEntry = {
 		const block = coerceProp(resolveExpressionValue(node['block'], ctx), 'Text.block', 'primitive', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['block']
 		const data = coerceProp(resolveExpressionValue(node['data'], ctx), 'Text.data', 'object', false) as import('@wadeck-app/dsl-ui/dist/components/display/Text.js').TextProps['data']
 		return (
-			<Text text={text} tone={tone} size={size} weight={weight} wrap={wrap} aria-describedby={ariaDescribedby} mono={mono} italic={italic} inlineCode={inlineCode} truncate={truncate} maxWidth={maxWidth} live={live} visuallyHidden={visuallyHidden} tabular={tabular} reserve={reserve} focusable={focusable} block={block} data={data}>
+			<Text text={text} tone={tone} size={size} weight={weight} wrap={wrap} aria-describedby={ariaDescribedby} mono={mono} italic={italic} inlineCode={inlineCode} truncate={truncate} maxWidth={maxWidth} live={live} heading={heading} visuallyHidden={visuallyHidden} tabular={tabular} reserve={reserve} focusable={focusable} block={block} data={data}>
 				{items ? renderChildren(items, registry, ctx) : null}
 			</Text>
 		)
@@ -2898,7 +2900,7 @@ NoticeRowEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["action","co
 NoticeListEntry.allowedChildren = {"items":["notice-row"]};
 NoticeListEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLabel","items"] : [];
 PageHeaderEntry.allowedChildren = {"headerActions":["button","action"]};
-PageHeaderEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["headerActions","icon","placement","size","subtitle","title"] : [];
+PageHeaderEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["headerActions","icon","level","placement","size","subtitle","title"] : [];
 PageHeaderEntry.requiresContextWhen = [{"context":"HeaderActionsContext","prop":"placement","value":"trail"}];
 ProgressEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["from","hue","label","layout","max","segments","showValue","size","value","valueLabel","variant"] : [];
 RelativeDateEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["date","format","live","tooltip"] : [];
@@ -2907,7 +2909,7 @@ SparklineViewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["ariaLab
 SpinnerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","size"] : [];
 TagEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["color","label","onRemove"] : [];
 TextEntry.allowedChildren = {"items":["inline-text"]};
-TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["aria-describedby","block","data","focusable","inlineCode","italic","items","live","maxWidth","mono","reserve","size","tabular","text","tone","truncate","visuallyHidden","weight","wrap"] : [];
+TextEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["aria-describedby","block","data","focusable","heading","inlineCode","italic","items","live","maxWidth","mono","reserve","size","tabular","text","tone","truncate","visuallyHidden","weight","wrap"] : [];
 ThresholdValueEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["exceeded","format","label","limit","title","value"] : [];
 TimeBrushEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","domain","height","initialWindow","kind","marginRight","syncGroup","valueKey","xKey","yAxisWidth"] : [];
 TimeSeriesChartEntry.itemKeys = {"series":{"keys":["key","name","color","width","dots","pointColorKey","detailKey","gapDash","legend","kind","fromKey","decimals","showValue","axis"]},"bands":{"keys":["from","to","color","opacity","label"]},"rangeAreas":{"keys":["lowKey","highKey","name","color","opacity","legend"]},"legendItems":{"keys":["label","color"]}};
