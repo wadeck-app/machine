@@ -15,7 +15,7 @@ export interface WorkerDeps {
 const unreachable = (e: unknown) => ({
   ok: false as const,
   code: 'internal' as const,
-  message: `the key holder is not running (${(e as Error).message}). Nothing was signed. Fix: reload the extension at chrome://extensions, then ask again`,
+  message: `Key holder not running (${(e as Error).message}). Reload the extension at chrome://extensions.`,
 });
 
 /** Only the fields the BROWSER gave: nothing the page wrote about itself is a sender field (the message travels apart, untouched). */

@@ -23,25 +23,33 @@ export interface InstallStep {
   warning?: boolean;
 }
 
-/** The steps to put the extension in the browser. `origin` is the address of THIS page: the only page the build lets talk to the extension. */
+/** A reason as one sentence: first letter up, ending with one period (the extension's own words may already end with one). */
+export function reasonLine(reason: string): string {
+  const text = reason.trim();
+  const up = `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+  return /[.!?]$/.test(up) ? up : `${up}.`;
+}
+
+/**
+ * The steps to put the extension in the browser, minimal: build, load, id, check. `origin` is the address of THIS page: the only page the build lets talk to the
+ * extension (another page address needs its own --origin). The caveat "the id Chrome shows was never verified" lives in the spec, not on the page.
+ */
 export function installSteps(origin: string, info: InstallInfo): InstallStep[] {
   const steps: InstallStep[] = [];
   const out = info.outFolder !== undefined && info.outFolder !== '' ? info.outFolder : undefined;
   if (out === undefined) {
     const cause = info.problem ?? 'the install folder has not been loaded yet';
-    steps.push({ text: `Install folder unknown: ${cause}. Fix that and reopen this page; until then choose any folder for --out and for Load unpacked.`, warning: true });
+    steps.push({ text: `Install folder unknown: ${cause}. Any --out folder works meanwhile.`, warning: true });
   }
   const script = info.repoRoot !== undefined ? `${info.repoRoot}/${BUILD_SCRIPT}` : BUILD_SCRIPT;
   const command = `node "${script}" --origin ${origin} --out "${out ?? '<folder>'}"`;
   steps.push({
-    text: info.repoRoot !== undefined ? '1. Build it for this page:' : '1. Open a terminal in the folder where you cloned the machine repository (the one that contains packages/machine-signer-extension), then build it for this page:',
+    text: info.repoRoot !== undefined ? '1. Build (other page address: edit --origin):' : '1. Build in your machine repo clone (other page address: edit --origin):',
     code: command,
   });
-  steps.push({ text: 'Opening this page from another address? Build again with --origin <that address>.' });
-  steps.push({ text: '2. Open chrome://extensions in Chrome, turn on Developer mode (top right).' });
-  steps.push(out !== undefined ? { text: '3. Press Load unpacked and choose this folder:', code: out } : { text: '3. Press Load unpacked and choose the folder you built into.' });
-  steps.push({ text: `4. The id Chrome shows under "Machine signer" must be ${EXTENSION_ID}. A different id means this build does not carry the expected key (rebuild with the command above): the page cannot reach an extension with another id. Not verified in Chrome yet.` });
-  steps.push({ text: '5. Press Check again.' });
+  steps.push(out !== undefined ? { text: '2. chrome://extensions > Developer mode > Load unpacked:', code: out } : { text: '2. chrome://extensions > Developer mode > Load unpacked, then pick the build folder.' });
+  steps.push({ text: `3. Extension id must be ${EXTENSION_ID}.` });
+  steps.push({ text: '4. Press Check again.' });
   return steps;
 }
 

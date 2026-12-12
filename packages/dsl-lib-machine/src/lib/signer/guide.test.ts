@@ -1,6 +1,6 @@
 import { EXTENSION_ID } from '@wadeck-app/machine-webcrypto';
 import { describe, expect, it } from 'vitest';
-import { BUILD_SCRIPT, installSteps, pairSteps, type InstallStep } from './guide.js';
+import { BUILD_SCRIPT, installSteps, pairSteps, reasonLine, type InstallStep } from './guide.js';
 
 const ORIGIN = 'http://localhost:5173';
 const OUT = 'C:/cfg/signer-extension';
@@ -14,36 +14,47 @@ describe('installSteps', () => {
     expect(all(steps)).not.toMatch(/warning|unknown/i);
   });
 
-  it('repoRoot unknown: asks to open a terminal in the clone, relative script, still the absolute --out', () => {
+  it('repoRoot unknown: step 1 names the clone, relative script, still the absolute --out', () => {
     const steps = installSteps(ORIGIN, { outFolder: OUT });
-    expect(steps[0]?.text).toMatch(/Open a terminal in the folder where you cloned the machine repository \(the one that contains packages\/machine-signer-extension\)/);
+    expect(steps[0]?.text).toBe('1. Build in your machine repo clone (other page address: edit --origin):');
     expect(steps[0]?.code).toBe(`node "${BUILD_SCRIPT}" --origin ${ORIGIN} --out "${OUT}"`);
   });
 
-  it('step 3 names the absolute folder as copyable code, then the Chrome steps and the id to expect', () => {
-    const steps = installSteps(ORIGIN, { outFolder: OUT });
-    expect(steps.find((s) => s.text.includes('Load unpacked'))?.code).toBe(OUT);
-    const text = all(steps);
-    expect(text).toContain('chrome://extensions');
-    expect(text).toContain('Developer mode');
-    expect(text).toContain(EXTENSION_ID);
-    expect(text).toMatch(/different id/i);
+  it('four short steps: build, load unpacked (absolute folder as code), the id, check again', () => {
+    const steps = installSteps(ORIGIN, { outFolder: OUT, repoRoot: 'C:/src/machine' });
+    expect(steps.map((s) => s.text)).toEqual([
+      '1. Build (other page address: edit --origin):',
+      '2. chrome://extensions > Developer mode > Load unpacked:',
+      `3. Extension id must be ${EXTENSION_ID}.`,
+      '4. Press Check again.',
+    ]);
+    expect(steps[1]?.code).toBe(OUT);
   });
 
-  it('says another address needs another build (the origin list is fixed at build time)', () => {
-    expect(all(installSteps('https://admin.example.net', { outFolder: OUT }))).toMatch(/another address.*build again with --origin/is);
+  it('the old verbose lines are gone and every sentence stays short', () => {
+    const steps = installSteps(ORIGIN, { outFolder: OUT });
+    expect(all(steps)).not.toMatch(/different id|Not verified|Opening this page|top right/);
+    for (const step of steps) expect(step.text.split(/\s+/).length).toBeLessThanOrEqual(14);
   });
 
   it('the module did not answer: a warning step names the cause, and no path is invented', () => {
     const steps = installSteps(ORIGIN, { problem: 'the machine module did not say where to install (boom)' });
     expect(steps[0]).toMatchObject({ warning: true });
     expect(steps[0]?.text).toContain('boom');
+    expect(steps[0]?.text).toBe('Install folder unknown: the machine module did not say where to install (boom). Any --out folder works meanwhile.');
     expect(all(steps)).not.toContain('signer-extension"');
     expect(steps.some((s) => s.code === undefined && s.text.includes('Load unpacked'))).toBe(true);
   });
 
   it('not loaded yet and no problem: still a warning, never a silent default', () => {
     expect(installSteps(ORIGIN, {})[0]).toMatchObject({ warning: true });
+  });
+});
+
+describe('reasonLine', () => {
+  it('capitalizes and ends with exactly one period', () => {
+    expect(reasonLine('no extension answered')).toBe('No extension answered.');
+    expect(reasonLine('Key holder not running (x). Reload it.')).toBe('Key holder not running (x). Reload it.');
   });
 });
 

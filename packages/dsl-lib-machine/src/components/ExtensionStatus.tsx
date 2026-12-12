@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Badge, ButtonAction, HorizontalStack, Switch, Text, VerticalStack, type BadgeVariant } from '@wadeck-app/dsl-ui';
 import type { Detection } from '../lib/signer/port.js';
+import { reasonLine } from '../lib/signer/guide.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import { InstallStepList } from './InstallStepList.js';
 import { useSignerRoute } from './useSignerRoute.js';
@@ -47,10 +48,13 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
         <VerticalStack gap="gap-1">
           {detection !== null && (
             <LabelledStack as="p" direction="block">
-              <Text tone="muted" size="sm" text={`${detection.reason.charAt(0).toUpperCase()}${detection.reason.slice(1)}.`} />
+              <Text tone="muted" size="sm" text={reasonLine(detection.reason)} />
             </LabelledStack>
           )}
           <InstallStepList origin={window.location.origin} extensionFolder={extensionFolder} />
+          <HorizontalStack gap="gap-2">
+            <ButtonAction label="Check again" variant="secondary" size="sm" disabled={checking} onClick={() => void signerRoute.check()} />
+          </HorizontalStack>
         </VerticalStack>
       )}
     </VerticalStack>

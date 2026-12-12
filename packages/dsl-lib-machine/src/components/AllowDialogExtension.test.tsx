@@ -143,10 +143,9 @@ describe('Allow with the extension absent', () => {
     const dialog = await open();
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Install the extension' }));
     expect(within(dialog).getByText(new RegExp(`--origin ${window.location.origin.replace(/[.]/g, '\\.')}`))).toBeInTheDocument();
-    expect(within(dialog).getByText(/2\. Open chrome:\/\/extensions in Chrome, turn on Developer mode/)).toBeInTheDocument();
+    expect(within(dialog).getByText('2. chrome://extensions > Developer mode > Load unpacked, then pick the build folder.')).toBeInTheDocument();
     expect(within(dialog).getByText(/Install folder unknown: the machine module did not say where to install/)).toBeInTheDocument();
-    expect(within(dialog).getByText('3. Press Load unpacked and choose the folder you built into.')).toBeInTheDocument();
-    expect(within(dialog).getByText(new RegExp(`must be ${EXTENSION_ID}`))).toBeInTheDocument();
+    expect(within(dialog).getByText(new RegExp(`Extension id must be ${EXTENSION_ID}\\.`))).toBeInTheDocument();
     expect(dialog.querySelector('a[href*="chrome.google.com"], a[href*="chromewebstore"]')).toBeNull();
   });
 
@@ -154,7 +153,7 @@ describe('Allow with the extension absent', () => {
     signerRoute.setExtensionFolder('C:/tools/machine/extension');
     const dialog = await open();
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Install the extension' }));
-    expect(within(dialog).getByText('3. Press Load unpacked and choose this folder:')).toBeInTheDocument();
+    expect(within(dialog).getByText('2. chrome://extensions > Developer mode > Load unpacked:')).toBeInTheDocument();
     expect(within(dialog).getByText('C:/tools/machine/extension')).toBeInTheDocument();
   });
 
@@ -172,7 +171,7 @@ describe('Allow with the extension absent', () => {
     fake.behavior.installed = true;
     fake.behavior.protocolVersion = 2;
     const dialog = await open();
-    expect(await within(dialog).findByText(/did not answer as expected.*another version of the messages/s)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/did not answer as expected.*another message version/s)).toBeInTheDocument();
     expect(within(dialog).queryByText('Signing needs the Machine signer extension, which this browser does not report')).toBeNull();
   });
 });

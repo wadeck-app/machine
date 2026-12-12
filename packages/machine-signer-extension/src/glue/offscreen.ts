@@ -50,7 +50,7 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (typeof message !== 'object' || message === null || (message as { target?: unknown }).target !== CORE_TARGET) return;
     sendResponse(
       isOwnExtensionPage(sender, api.runtime.id)
-        ? { ok: false, code: 'internal', message: `the key holder failed to start (${startError?.message}). Reload the extension at chrome://extensions after fixing the cause` }
+        ? { ok: false, code: 'internal', message: `Key holder failed to start (${startError?.message}). Fix it, then reload the extension at chrome://extensions.` }
         : { ok: false, code: 'origin-not-allowed', message: 'only the pages of this extension may call the key holder' },
     );
     return;

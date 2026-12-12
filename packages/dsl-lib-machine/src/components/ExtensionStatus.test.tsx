@@ -54,6 +54,17 @@ describe('ExtensionStatus', () => {
     expect(screen.getByText(/chrome:\/\/extensions/)).toBeInTheDocument();
   });
 
+  it('the Install fold has a Check again button that asks the extension again (step 4 says so)', async () => {
+    let detects = 0;
+    signerRoute.setPort({ send: () => Promise.reject(new PortError('no-extension', 'x')), detect: async () => { detects += 1; return { state: 'absent', code: 'no-extension', reason: 'this browser has no extension with the expected id' }; } });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Install' }));
+    await waitFor(() => expect(detects).toBeGreaterThan(0));
+    const before = detects;
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(detects).toBeGreaterThan(before));
+  });
+
   it('says why when the detection fails for another reason than absence, inside the Install fold', async () => {
     signerRoute.setPort(absentPort('chrome-error'));
     draw();
@@ -95,10 +106,10 @@ describe('ExtensionStatus', () => {
       expect(asked).toEqual(['GET /api/modules/machine/extension-install']);
     });
 
-    it('repoRoot unknown: asks to open a terminal in the clone, the --out stays absolute', async () => {
+    it('repoRoot unknown: names the clone in step 1, the --out stays absolute', async () => {
       shellAnswers({ outFolder: 'C:/cfg/signer-extension' });
       await open();
-      expect(await screen.findByText(/Open a terminal in the folder where you cloned the machine repository/)).toBeInTheDocument();
+      expect(await screen.findByText('1. Build in your machine repo clone (other page address: edit --origin):')).toBeInTheDocument();
       expect(screen.getByText(/node "packages\/machine-signer-extension\/scripts\/build\.mjs" --origin .* --out "C:\/cfg\/signer-extension"/)).toBeInTheDocument();
     });
 

@@ -35,7 +35,9 @@ describe('the service worker: a stateless router for pages', () => {
       forward: async () => ({}),
     })) as { ok: boolean; code: string; message: string };
     expect(reply).toMatchObject({ ok: false, code: 'internal' });
-    expect(reply.message).toMatch(/reload the extension/);
+    expect(reply.message).toMatch(/Reload the extension at chrome:\/\/extensions\.$/);
+    expect(reply.message).toMatch(/^Key holder not running \(/);
+    expect(reply.message.split(/\s+/).length).toBeLessThanOrEqual(24);
     expect(reply.message).toMatch(/single offscreen/);
   });
 

@@ -30,14 +30,14 @@ const STATE_OF: Record<PortFailureCode, 'absent' | 'unknown'> = {
 
 /** The sentence to show for each failure, with the fix. */
 const REASON: Record<PortFailureCode, string> = {
-  'no-chrome-runtime': 'this browser does not give this page a way to reach an extension (it is not Chrome, or no extension lists this page)',
+  'no-chrome-runtime': 'this browser cannot reach extensions from this page (not Chrome?)',
   'no-extension': 'no extension with the expected id answered (not installed, or disabled)',
-  'origin-not-allowed': 'the extension is installed but does not accept this page (its list of allowed origins does not include it)',
+  'origin-not-allowed': 'the extension does not accept this page (origin not in its build list)',
   'no-extension-id': 'this build of the module does not know the extension id',
   timeout: 'the extension did not answer in time',
-  'bad-reply': 'the extension answered with something this page does not understand',
-  'bad-version': 'the extension speaks another version of the messages',
-  'chrome-error': 'the browser reported an error while contacting the extension',
+  'bad-reply': 'the extension answered something unexpected',
+  'bad-version': 'the extension speaks another message version',
+  'chrome-error': 'the browser failed to contact the extension',
 };
 
 export class PortError extends Error {
@@ -92,12 +92,12 @@ export async function detectVia(port: Pick<ExtensionPort, 'send'>): Promise<Dete
       return { state: 'unknown', code: 'bad-version', reason: `${REASON['bad-version']} (it speaks version ${theirs.slice(0, 12)}, this page speaks ${SIGNER_PROTOCOL_VERSION}): update the extension or the machine module` };
     }
     if (typeof reply === 'object' && reply !== null && (reply as { ok?: unknown; code?: unknown }).ok === false && (reply as { code?: unknown }).code === 'origin-not-allowed') {
-      return { state: 'absent', code: 'origin-not-allowed', reason: `${REASON['origin-not-allowed']}: add this address to the allowed pages of the extension, or reload the extension` };
+      return { state: 'absent', code: 'origin-not-allowed', reason: `${REASON['origin-not-allowed']}. Rebuild it with this page address as --origin` };
     }
     if (typeof reply === 'object' && reply !== null && (reply as { ok?: unknown }).ok === false && typeof (reply as { message?: unknown }).message === 'string') {
       // The extension is there and says what is wrong (damaged stored data, a fault): its words, with their fix, not a guess.
       const refused = reply as { code?: unknown; message: string };
-      return { state: 'unknown', code: 'bad-reply', reason: `the extension refused the status request (${String(refused.code).slice(0, 30)}): ${refused.message.slice(0, 300)}` };
+      return { state: 'unknown', code: 'bad-reply', reason: refused.message.slice(0, 300) };
     }
     if (!isStatusReply(reply)) {
       return { state: 'unknown', code: 'bad-reply', reason: `${REASON['bad-reply']}: update the extension or the machine module` };

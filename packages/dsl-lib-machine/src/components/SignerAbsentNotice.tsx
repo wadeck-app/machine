@@ -1,6 +1,7 @@
 import React from 'react';
 import { ButtonAction, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { InstallSteps } from './InstallSteps.js';
+import { reasonLine } from '../lib/signer/guide.js';
 import type { Detection } from '../lib/signer/port.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
@@ -25,11 +26,11 @@ export function SignerAbsentNotice({ detection, extensionFolder, origin = window
       <VerticalStack gap="gap-2">
         <Notice
           variant="warning"
-          label={unknown ? `The Machine signer extension did not answer as expected: ${detection.reason}. Nothing can be signed from this page until it does.` : 'Signing needs the Machine signer extension, which this browser does not report'}
+          label={unknown ? `The signer extension did not answer as expected. ${reasonLine(detection.reason)}` : 'Signing needs the Machine signer extension, which this browser does not report'}
         />
         {!unknown && (
           <LabelledStack as="p" direction="block">
-            <Text tone="muted" size="sm" text={`Why: ${detection.reason}.`} />
+            <Text tone="muted" size="sm" text={reasonLine(detection.reason)} />
           </LabelledStack>
         )}
         <InstallSteps origin={origin} extensionFolder={extensionFolder} />
