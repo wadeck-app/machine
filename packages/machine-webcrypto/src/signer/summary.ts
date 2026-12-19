@@ -9,7 +9,7 @@ import { isSignerDomain, type SignerDomain } from './domains.js';
 import { summarizePolicy } from './summaryPolicy.js';
 import { SummaryBuilder, esc, iso, plural, type Summary, type SummaryOptions } from './summaryTypes.js';
 
-export type { LineKind, Summary, SummaryLine, SummaryOptions, SummaryPlaceholder, SummarySegment } from './summaryTypes.js';
+export type { LineKind, PolicyBaselineInfo, Summary, SummaryLine, SummaryOptions, SummaryPlaceholder, SummarySegment } from './summaryTypes.js';
 
 // The human summary of one signature, built from the CANONICAL BODY only: the function takes the domain and the validated body, nothing else from the
 // page (the label of a `sign` message is returned apart by prepareSign and never reaches this file). Every field of the body appears in the text,

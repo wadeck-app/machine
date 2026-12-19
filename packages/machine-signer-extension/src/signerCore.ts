@@ -1,10 +1,12 @@
 import {
   DEFAULT_KEEP,
   KEEP_PRESETS,
+  POLICY_DOMAIN,
   MAX_CUSTOM_DURATIONS,
   MAX_CUSTOM_MINUTES,
   MIN_CUSTOM_MINUTES,
   adminKeyHint,
+  canonicalize,
   createKeyHolder,
   decide,
   decideKeepChange,
@@ -35,9 +37,10 @@ import {
   type Summary,
   type UnlockedAdminKey,
 } from '@wadeck-app/machine-webcrypto';
+import type { PolicyBody } from '@wadeck-app/machine-core';
 import { checkSender, isOriginPaired, type SenderLike } from './originGate.js';
 import { inspectKeyFile } from './pairKeyFile.js';
-import { EMPTY_STATE, StoredStateError, parseStoredState, type StoredState } from './storedState.js';
+import { EMPTY_STATE, MAX_BASELINES, StoredStateError, parseStoredState, type StoredState } from './storedState.js';
 
 // The brain of the signer extension: every decision, with no chrome API in sight (the glue passes the clock, the storage, the unlock and the "open the
 // window" call). It lives in the offscreen document, next to the unlocked key (the service worker only routes), so a restart of the worker loses nothing.
@@ -134,6 +137,8 @@ export interface PopupView {
   customMinutes: number[];
   limits: { minMinutes: number; maxMinutes: number; maxCount: number };
   pending: PendingView | null;
+  /** The last baseline that could not be saved (cause and fix), shown at the top of the popup until the next one is saved. Null when all is well. */
+  baselineProblem: string | null;
 }
 
 interface Pending {
@@ -146,10 +151,24 @@ interface Pending {
   /** When it was counted against the rate limit of its origin (refunded when the human signs it). */
   countedAt: number | null;
   data:
-    | { kind: 'sign'; message: SignPageMessage; digest: string; summary: Summary; decision: SignDecision; pageLabel: string | null }
+    | { kind: 'sign'; message: SignPageMessage; digest: string; summary: Summary; decision: SignDecision; pageLabel: string | null; baseline: BaselineChoice }
     | { kind: 'operation'; prepared: PreparedOperation }
     | { kind: 'pair'; adminKeyId: string; adminPublicKey: string; offeredKeyFile: string | null }
     | { kind: 'keep-change'; to: KeepChoice };
+}
+
+/** What the summary of a policy is compared with: the stored baseline, or the reason there is none. Never anything a page sent. */
+type BaselineChoice = { baseline?: PolicyBody; noBaselineReason?: string };
+/** Other domains have nothing to compare with. */
+const NO_BASELINE_NEEDED: BaselineChoice = {};
+
+/** The baseline for `body`, only if THIS extension signed it for the same machine and admin key and it is the version `body` is edited from (section 18). */
+function chooseBaseline(st: StoredState, body: PolicyBody): BaselineChoice {
+  const kept = st.baselines[body.target];
+  if (kept === undefined) return { noBaselineReason: 'this extension has not signed a policy for this machine, or it signed two different lists under the same version number (then it cannot know which one the machine holds)' };
+  if (kept.body.adminKeyId !== body.adminKeyId) return { noBaselineReason: `the last policy signed here for this machine was signed by another admin key (${kept.body.adminKeyId})` };
+  if (kept.body.version !== body.baseVersion) return { noBaselineReason: `the last policy signed here for this machine is version ${kept.body.version} but this one is edited from version ${body.baseVersion} (changed from the command line or another browser?)` };
+  return { baseline: kept.body };
 }
 
 const fail = (code: string, message: string): Refusal => ({ ok: false, code, message });
@@ -170,6 +189,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
   let state: StoredState | null = null;
   let loading: Promise<StoredState> | null = null;
   let pending: Pending | null = null;
+  let baselineProblem: string | null = null;
   const opens = new Map<string, number[]>();
   // The stamp of the last `tooManyOpens` that counted: `open` takes it for the request it is about to show.
   let lastCountedAt: number | null = null;
@@ -336,10 +356,13 @@ export function createSignerCore(deps: SignerCoreDeps) {
         }
         const busy = cannotOpen(origin);
         if (busy !== null) return busy;
-        const prepared = await prepareSign(message, { now: Math.floor(clock.now() / 1000) });
+        // The baseline is chosen from the parsed body and the extension's own storage: nothing the page sends can name one.
+        const parsedBody = parsePageMessage(message);
+        const baseline: BaselineChoice | null = parsedBody.ok && parsedBody.message.type === 'sign' && parsedBody.message.domain === POLICY_DOMAIN ? chooseBaseline(st, parsedBody.message.body as unknown as PolicyBody) : null;
+        const prepared = await prepareSign(message, { now: Math.floor(clock.now() / 1000), ...(baseline ?? {}) });
         if (!prepared.ok) return refusalReply(prepared);
         const { digest, summary, decision, pageLabel } = prepared.prepared;
-        return open(origin, { kind: 'sign', message, digest, summary, decision, pageLabel }, 'sign');
+        return open(origin, { kind: 'sign', message, digest, summary, decision, pageLabel, baseline: baseline ?? NO_BASELINE_NEEDED }, 'sign');
       }
       case 'approve-candidacy':
       case 'distribute': {
@@ -401,6 +424,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
       customMinutes: [...st.customMinutes],
       limits: { minMinutes: MIN_CUSTOM_MINUTES, maxMinutes: MAX_CUSTOM_MINUTES, maxCount: MAX_CUSTOM_DURATIONS },
       pending: pendingView,
+      baselineProblem,
     };
   }
 
@@ -534,7 +558,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
     const p = current(id);
     if (isRefusal(p)) return p;
     if (p.data.kind !== 'sign') return fail('bad-request', 'only a signature request has a list to show');
-    const summary = summarize(p.data.message.domain, p.data.message.body, { now: Math.floor(clock.now() / 1000), maxItemsPerSection: Number.POSITIVE_INFINITY });
+    const summary = summarize(p.data.message.domain, p.data.message.body, { now: Math.floor(clock.now() / 1000), maxItemsPerSection: Number.POSITIVE_INFINITY, ...p.data.baseline });
     p.data = { ...p.data, summary, decision: decide(summary) };
     return { ok: true };
   }
@@ -596,6 +620,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
         if (fresh) key.lock();
         return fail('internal', `signing failed: ${(e as Error).message}. Nothing was signed`);
       }
+      if (d.kind === 'sign' && d.message.domain === POLICY_DOMAIN) await rememberBaseline((reply as SignReply & { signed?: { body: unknown } }).signed?.body as PolicyBody);
       // The signature is made: now the key follows the timing (a fresh key is held for the chosen window, or dropped for "Ask every time").
       if (fresh) holder.hold(key);
       else holder.touch();
@@ -606,6 +631,30 @@ export function createSignerCore(deps: SignerCoreDeps) {
       return internal(e);
     } finally {
       p.approving = false;
+    }
+  }
+
+  /**
+   * After a verified signature of a policy: it becomes the baseline of its machine (spec section 18). A failure never takes the signature back (it is made) but is
+   * said in the popup, and the old baseline stays: it names an older version, so the next policy will not match it (safe, full list).
+   */
+  async function rememberBaseline(signed: PolicyBody): Promise<void> {
+    try {
+      const st = await ensureLoaded();
+      const baselines = { ...st.baselines };
+      const old = baselines[signed.target];
+      if (old !== undefined && old.body.version >= signed.version && canonicalize(old.body as never) !== canonicalize(signed as never)) {
+        // Two different lists under one version number (or an older one): the machine holds one of them and nobody here knows which.
+        delete baselines[signed.target];
+      } else {
+        baselines[signed.target] = { body: signed, signedAt: Math.floor(clock.now() / 1000) };
+        const oldest = Object.entries(baselines).sort((a, b) => a[1].signedAt - b[1].signedAt);
+        while (oldest.length > MAX_BASELINES) delete baselines[(oldest.shift() as [string, unknown])[0]];
+      }
+      await persist({ ...st, baselines });
+      baselineProblem = null;
+    } catch (e) {
+      baselineProblem = `The list you just signed could not be saved as the baseline for the next summary (${(e as Error).message}). The signature is valid and was sent. The next policy for this machine will show the full list, not the changes. Fix: free disk space or reload the extension`;
     }
   }
 

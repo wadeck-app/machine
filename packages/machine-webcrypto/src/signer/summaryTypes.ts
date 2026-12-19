@@ -1,3 +1,4 @@
+import type { PolicyBody } from '@wadeck-app/machine-core';
 import type { SummaryDomain } from './domains.js';
 
 // What the extension window shows for one signature, as data. Built ONLY from the canonical body (never from text the page supplied): see summary.ts.
@@ -45,6 +46,19 @@ export interface Summary {
   complete: boolean;
   /** One entry per thing that is signed but not on screen, in words. */
   notShown: string[];
+  /**
+   * policy/v1 only. What changed against the baseline (the last policy the extension signed itself); `null` when there is none (every allowed command is then
+   * shown as granted). `otherWidened`: peer lists dropped and blocked commands removed (they widen without being an added command). Absent for the other domains.
+   */
+  baseline?: PolicyBaselineInfo | null;
+}
+
+export interface PolicyBaselineInfo {
+  version: number;
+  added: number;
+  removed: number;
+  unchanged: number;
+  otherWidened: number;
 }
 
 export interface SummaryOptions {
@@ -52,6 +66,13 @@ export interface SummaryOptions {
   now: number;
   /** Items shown per list (commands per list, peer lists, ...). Default 30. `Infinity` shows everything. */
   maxItemsPerSection?: number;
+  /**
+   * policy/v1 only: the last policy the caller signed and verified itself for the same target and admin key (spec browser-signer-extension.md section 18). Never
+   * a body a page sent. Its `version` must equal `baseVersion` of the body, else the summary refuses (throws): the caller decides whether a baseline applies.
+   */
+  baseline?: PolicyBody;
+  /** policy/v1 without `baseline`: why there is none, said in the first note of the summary. */
+  noBaselineReason?: string;
 }
 
 export const DEFAULT_MAX_ITEMS = 30;
@@ -75,6 +96,7 @@ export class SummaryBuilder {
   omittedWidening = 0;
   blind = false;
   readonly notShown: string[] = [];
+  baseline: PolicyBaselineInfo | null | undefined;
 
   add(kind: LineKind, indent: number, text: string, widens = false, segments?: SummarySegment[]): void {
     this.lines.push(segments === undefined ? { kind, indent, text, widens } : { kind, indent, text, widens, segments });
@@ -93,6 +115,7 @@ export class SummaryBuilder {
       blind: this.blind,
       complete: this.omitted === 0 && !this.blind,
       notShown: this.notShown,
+      ...(this.baseline === undefined ? {} : { baseline: this.baseline }),
     };
   }
 }

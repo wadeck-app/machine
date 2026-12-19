@@ -24,6 +24,7 @@ function base(over: Partial<PopupView> = {}): PopupView {
     customMinutes: [45],
     limits: { minMinutes: 1, maxMinutes: 240, maxCount: 8 },
     pending: null,
+    baselineProblem: null,
     ...over,
   };
 }
@@ -184,6 +185,55 @@ describe('a signature request', () => {
     const short = mount(base({ pending: signPending() }));
     expect(q<HTMLDetailsElement>(short.root, '#fold-summary').hasAttribute('open')).toBe(true);
     expect(q(short.root, '#summary-headline').textContent).toMatch(/grants nothing$/);
+  });
+
+  describe('the headline of a policy against a baseline', () => {
+    const baseline = () => policyBody() as never;
+    const nextBody = (extra: string[], edit: (b: Record<string, unknown>) => void = () => {}) => {
+      const b = structuredClone(policyBody()) as Record<string, unknown> & { defaults: unknown[] };
+      b.version = 9;
+      b.baseVersion = 8;
+      for (const c of extra) b.defaults.push({ shell: 'sh', command: c });
+      edit(b);
+      return b;
+    };
+    const headline = (body: Record<string, unknown>, options: Record<string, unknown>): string => {
+      const summary = summarize('machine/policy/v1', body, { now: 1_800_000_000, ...options });
+      const { root } = mount(base({ pending: signPending({ summary, domain: 'machine/policy/v1' } as never) }));
+      return q(root, '#summary-headline').textContent ?? '';
+    };
+
+    it('says what is added, removed and unchanged, with the machine and the version it is compared with', () => {
+      expect(headline(nextBody(['a1', 'a2', 'a3']), { baseline: baseline() })).toBe('Adds 3 commands on machine 11111111, removes 0, 4 unchanged (compared with version 8 signed here)');
+    });
+
+    it('uses the singular', () => {
+      expect(headline(nextBody(['a1']), { baseline: baseline() })).toMatch(/^Adds 1 command on machine/);
+    });
+
+    it('names the other rights that widen (a peer list dropped, a block lifted)', () => {
+      const text = headline(nextBody([], b => { delete (b.peers as Record<string, unknown>)['22222222-2222-4222-8222-222222222222']; }), { baseline: baseline() });
+      expect(text).toMatch(/^Adds 0 commands on machine 11111111, removes 0, 3 unchanged/);
+      expect(text).toMatch(/1 other right widened \(a peer list dropped or a block lifted\)/);
+    });
+
+    it('without a baseline it says so: no baseline, showing everything', () => {
+      const text = headline(nextBody(['a1']), { noBaselineReason: 'this extension has not signed a policy for this machine' });
+      expect(text).toMatch(/grants 5 items \(no baseline: showing everything\)$/);
+    });
+
+    it('the full text is still one click away and holds the unchanged lines', () => {
+      const summary = summarize('machine/policy/v1', nextBody(['a1']), { now: 1_800_000_000, baseline: baseline() });
+      const { root } = mount(base({ pending: signPending({ summary, domain: 'machine/policy/v1' } as never) }));
+      expect(q(root, '#fold-summary .summary').textContent).toContain('(unchanged since version 8)');
+    });
+  });
+
+  it('a baseline that could not be saved is said at the top as an alert, and nothing is said when all is well', () => {
+    const problem = 'The list you just signed could not be saved as the baseline (disk full). Fix: free disk space';
+    expect(q(mount(base({ baselineProblem: problem })).root, '#baseline-problem').textContent).toContain('disk full');
+    expect(q(mount(base({ baselineProblem: problem })).root, '#baseline-problem').getAttribute('role')).toBe('alert');
+    expect(mount(base()).root.querySelector('#baseline-problem')).toBeNull();
   });
 
   it('Sign is disabled until the delay after the first display, and sends the digest of the request on screen', async () => {

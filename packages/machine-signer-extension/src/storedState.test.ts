@@ -16,7 +16,7 @@ describe('parseStoredState', () => {
   });
 
   it.each<[string, (s: Record<string, unknown>) => void, RegExp]>([
-    ['an unknown version', s => (s.v = 2), /version/],
+    ['an unknown version', s => (s.v = 3), /version/],
     ['an unknown field', s => (s.extra = 1), /extra/],
     ['paired without a key id', s => (s.keyId = null), /keyId/],
     ['a malformed key id', s => (s.keyId = 'XYZ'), /keyId/],

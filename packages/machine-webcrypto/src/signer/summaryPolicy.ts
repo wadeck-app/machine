@@ -4,9 +4,11 @@ import { describeLimits } from '../lifetime.js';
 import { describePlaceholder, splitTypedText } from '../placeholderText.js';
 import { DEFAULT_MAX_ITEMS, SummaryBuilder, esc, iso, plural, type Summary, type SummaryOptions, type SummarySegment } from './summaryTypes.js';
 import { POLICY_DOMAIN } from '../documents.js';
+import { canonicalize, type Json } from '../canonical.js';
 
-// policy/v1: the whole resulting allow list, entry by entry. The signer has no trusted previous version, so it never claims a difference: every allowed
-// command is shown as granted (spec 4.2 and review M8: the full list, no diff against a page-supplied base).
+// policy/v1: without a baseline, the whole resulting allow list, entry by entry. The signer has no trusted previous version, so it never claims a difference: every allowed
+// command is shown as granted (spec 4.2 and review M8: the full list, no diff against a page-supplied base). With a baseline the caller signed and verified itself (spec section 18), only what
+// is added widens; what is unchanged or removed is listed apart. An entry is the same only if its canonical JSON is the same (a longer lifetime or another input is a new entry).
 
 type DenyEntry = NonNullable<PolicyBody['deny']>[number];
 
@@ -54,6 +56,56 @@ function addAllowList(out: SummaryBuilder, list: readonly PolicyEntry[], max: nu
   }
 }
 
+const keyOf = (entry: PolicyEntry | DenyEntry): string => canonicalize(entry as unknown as Json);
+
+interface Counters {
+  added: number;
+  removed: number;
+  unchanged: number;
+  otherWidened: number;
+}
+
+function checkBaseline(body: PolicyBody, baseline: PolicyBody): void {
+  if (baseline.target !== body.target) throw new Error(`summarize: the baseline is for another target (${esc(baseline.target)}), not ${esc(body.target)}`);
+  if (baseline.adminKeyId !== body.adminKeyId) throw new Error('summarize: the baseline was signed by another admin key');
+  if (baseline.version !== body.baseVersion) throw new Error(`summarize: the baseline version ${baseline.version} is not the base version ${body.baseVersion} of the body`);
+}
+
+/** One allow list against the same list of the baseline: added (widening, within the budget), removed, unchanged. */
+function addAllowDiff(out: SummaryBuilder, list: readonly PolicyEntry[], before: readonly PolicyEntry[], max: number, now: number, where: string, version: number, c: Counters): void {
+  const old = new Set(before.map(keyOf));
+  const kept = new Set(list.map(keyOf));
+  const added = list.filter(e => !old.has(keyOf(e)));
+  const same = list.filter(e => old.has(keyOf(e)));
+  const gone = before.filter(e => !kept.has(keyOf(e)));
+  c.added += added.length;
+  c.unchanged += same.length;
+  c.removed += gone.length;
+  out.widenCount += added.length;
+  const text = (e: PolicyEntry): string => `${lifetimeText(e, now)}${e.input === undefined ? '' : ` | ${describeInput(e.input)}`}`;
+  const shown = Math.min(added.length, max);
+  for (const entry of added.slice(0, shown)) addEntry(out, entry, text(entry), true);
+  const hidden = added.length - shown;
+  if (hidden > 0) {
+    out.omitted += hidden;
+    out.omittedWidening += hidden;
+    out.notShown.push(`${hidden} more added ${hidden === 1 ? 'command' : 'commands'} in ${where}`);
+    out.add('omitted', 1, `+${hidden} more added ${hidden === 1 ? 'command' : 'commands'} not shown (${hidden === 1 ? '1 of them is granted' : `${hidden} of them are granted`}): show the full list before signing`, true);
+  }
+  for (const entry of gone.slice(0, max)) addEntry(out, entry, `${text(entry)} (removed since version ${version})`, false);
+  if (gone.length > max) {
+    out.omitted += gone.length - max;
+    out.notShown.push(`${gone.length - max} more removed commands in ${where}`);
+    out.add('omitted', 1, `+${gone.length - max} more removed commands not shown (removals only restrict)`);
+  }
+  for (const entry of same.slice(0, max)) addEntry(out, entry, `${text(entry)} (unchanged since version ${version})`, false);
+  if (same.length > max) {
+    out.omitted += same.length - max;
+    out.notShown.push(`${same.length - max} more unchanged commands in ${where}`);
+    out.add('omitted', 1, `+${same.length - max} more unchanged commands not shown (already granted by version ${version})`);
+  }
+}
+
 export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summary {
   const max = options.maxItemsPerSection ?? DEFAULT_MAX_ITEMS;
   const out = new SummaryBuilder();
@@ -61,9 +113,14 @@ export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summ
   out.add('field', 0, `Signed by admin key ${body.adminKeyId}`);
   out.add('field', 0, `Issued ${iso(body.issuedAt)}; can be applied from ${iso(body.notBefore)} until ${iso(body.notAfter)}`);
   out.add('field', 0, `Policy format version ${body.v}`);
+  if (options.baseline !== undefined) return summarizeAgainst(out, body, options.baseline, options, max);
   const peerIds = Object.keys(body.peers).sort();
   const total = body.defaults.length + peerIds.reduce((n, id) => n + (body.peers[id] as PolicyEntry[]).length, 0);
-  if (total > 0) out.add('note', 0, 'No previous version is known to the signer: every allowed command below is shown as granted');
+  if (total > 0) {
+    out.add('note', 0, options.noBaselineReason === undefined
+      ? 'No previous version is known to the signer: every allowed command below is shown as granted'
+      : `No baseline, showing everything: ${options.noBaselineReason}; every allowed command below is shown as granted`);
+  }
 
   out.add('section', 0, `Allowed for every peer without its own list (${commandsOf(body.defaults.length)})`);
   if (body.defaults.length === 0) out.add('note', 1, '(empty: no command is allowed to a peer without its own list)');
@@ -97,5 +154,65 @@ export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summ
       out.add('omitted', 1, `+${hidden} more blocked ${hidden === 1 ? 'command' : 'commands'} not shown (blocks only restrict): show the full list before signing`);
     }
   }
+  if (options.noBaselineReason !== undefined) out.baseline = null;
   return out.build(POLICY_DOMAIN, out.widenCount > 0);
+}
+
+function summarizeAgainst(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBody, options: SummaryOptions, max: number): Summary {
+  checkBaseline(body, baseline);
+  const v = baseline.version;
+  const c: Counters = { added: 0, removed: 0, unchanged: 0, otherWidened: 0 };
+  out.add('note', 0, `Compared with version ${v}, the last list signed in this extension for this machine (not the page's word): only what is added widens`);
+  out.add('section', 0, `Allowed for every peer without its own list (${commandsOf(body.defaults.length)})`);
+  if (body.defaults.length === 0) out.add('note', 1, '(empty: no command is allowed to a peer without its own list)');
+  addAllowDiff(out, body.defaults, baseline.defaults, max, options.now, 'the list for every peer', v, c);
+
+  const peerIds = Object.keys(body.peers).sort();
+  const shownPeers = peerIds.slice(0, max);
+  for (const id of shownPeers) {
+    const list = body.peers[id] as PolicyEntry[];
+    out.add('section', 0, `Own list for peer ${id} (${commandsOf(list.length)}): this peer gets ONLY this list`);
+    if (list.length === 0) out.add('note', 1, '(empty: this peer is allowed no command)');
+    addAllowDiff(out, list, baseline.peers[id] ?? [], max, options.now, `the list for peer ${id}`, v, c);
+  }
+  const hiddenPeers = peerIds.slice(shownPeers.length);
+  if (hiddenPeers.length > 0) {
+    // Not shown at all, so nothing can be told apart: every command of these lists is counted as granted (conservative).
+    const commands = hiddenPeers.reduce((n, id) => n + (body.peers[id] as PolicyEntry[]).length, 0);
+    c.added += commands;
+    out.widenCount += commands;
+    out.omitted += commands;
+    out.omittedWidening += commands;
+    out.notShown.push(`${plural(hiddenPeers.length, 'peer list')} (${commandsOf(commands)})`);
+    out.add('omitted', 0, `+${hiddenPeers.length} more peer ${hiddenPeers.length === 1 ? 'list' : 'lists'} not shown (${commandsOf(commands)} in them${commands > 0 ? ', all counted as granted' : ''}): show the full list before signing`, commands > 0);
+  }
+  // A peer that had its own list and has none now falls back to the list for every peer: that can widen even if no command is added.
+  for (const id of Object.keys(baseline.peers).sort()) {
+    if (body.peers[id] !== undefined) continue;
+    c.otherWidened += 1;
+    out.add('section', 0, `Own list of peer ${id} removed since version ${v}: this peer now gets the list for every peer (${commandsOf(body.defaults.length)})`, true);
+  }
+
+  const deny = body.deny ?? [];
+  const kept = new Set(deny.map(keyOf));
+  const unblocked = (baseline.deny ?? []).filter(e => !kept.has(keyOf(e)));
+  if (body.deny !== undefined || unblocked.length > 0) {
+    const shown = Math.min(deny.length, max);
+    out.add('section', 0, `Blocked on this machine (${commandsOf(deny.length)}), refused before any allow list is read`);
+    for (const entry of deny.slice(0, shown)) addEntry(out, entry, entry.reason === undefined ? 'no reason given' : `reason ${esc(entry.reason)}`, false);
+    const hidden = deny.length - shown;
+    if (hidden > 0) {
+      out.omitted += hidden;
+      out.notShown.push(`${hidden} more blocked ${hidden === 1 ? 'command' : 'commands'}`);
+      out.add('omitted', 1, `+${hidden} more blocked ${hidden === 1 ? 'command' : 'commands'} not shown (blocks only restrict): show the full list before signing`);
+    }
+    // Lifting a block is a widening: the command can run again if an allow entry matches it.
+    for (const entry of unblocked) {
+      c.otherWidened += 1;
+      addEntry(out, entry, `Unblocked since version ${v}: it is no longer refused first`, true);
+    }
+  }
+  out.baseline = { version: v, ...c };
+  // addEntry prefixes the entry text: the "Unblocked ..." wording is in its tail, so the text reads "bash exact "..." | Unblocked since version N".
+  return out.build(POLICY_DOMAIN, c.added > 0 || c.otherWidened > 0);
 }

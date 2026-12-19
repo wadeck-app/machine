@@ -1,4 +1,4 @@
-import { formatCountdown } from '@wadeck-app/machine-webcrypto';
+import { formatCountdown, type Summary } from '@wadeck-app/machine-webcrypto';
 import type { CallResult, PopupView } from './signerCore.js';
 
 // The popup, drawn from the view of the core. Plain DOM, text only: NOTHING from a page or from a body is ever put in markup (no innerHTML, no attribute that
@@ -149,14 +149,24 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     return el(doc, 'p', { class: 'hint small', id: `${input.id}-help` }, `Hint: ${view.hint}`);
   };
 
+  // A policy compared with a baseline says what changed; without one, it says it shows everything (never a silent full list, spec section 18).
+  function headline(sum: Summary, title: string, grants: string): string {
+    const b = sum.baseline;
+    if (b === undefined) return `${title}: ${grants}`;
+    if (b === null) return `${title}: grants ${sum.widenCount} ${sum.widenCount === 1 ? 'item' : 'items'} (no baseline: showing everything)`;
+    const machine = (title.match(/machine ([0-9a-f]{8})/) ?? [])[1] ?? 'this machine';
+    const other = b.otherWidened === 0 ? '' : `; ${b.otherWidened} other ${b.otherWidened === 1 ? 'right' : 'rights'} widened (a peer list dropped or a block lifted)`;
+    return `Adds ${b.added} ${b.added === 1 ? 'command' : 'commands'} on machine ${machine}, removes ${b.removed}, ${b.unchanged} unchanged (compared with version ${b.version} signed here)${other}`;
+  }
+
   // A long summary (a policy of 100+ commands) must not be a wall: one headline from the structured summary, the full text in a fold (closed from SUMMARY_OPEN_MAX lines).
   function drawSummaryBlock(view: PopupView): HTMLElement {
     const wrap = el(doc, 'div', { class: 'summary-block' });
     if (view.pending?.kind !== 'sign') return wrap;
     const sum = view.pending.summary;
     const title = sum.lines.find(l => l.kind === 'title')?.text ?? sum.domain;
-    const grants = sum.widens ? `grants ${sum.widenCount} ${sum.widenCount === 1 ? 'item' : 'items'}` : 'grants nothing';
-    wrap.append(el(doc, 'p', { class: 'summary-headline', id: 'summary-headline' }, `${title}: ${grants}`));
+    const grants = sum.baseline === undefined ? (sum.widens ? `grants ${sum.widenCount} ${sum.widenCount === 1 ? 'item' : 'items'}` : 'grants nothing') : '';
+    wrap.append(el(doc, 'p', { class: 'summary-headline', id: 'summary-headline' }, headline(sum, title, grants)));
     const total = sum.lines.length + sum.notShown.length;
     wrap.append(fold('fold-summary', `Full text (${total} lines)`, total <= SUMMARY_OPEN_MAX, drawSummary(view)));
     return wrap;
@@ -451,6 +461,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     signButton = null;
     const parts: Child[] = [
       drawHeader(),
+      view.baselineProblem === null ? null : el(doc, 'p', { class: 'error', role: 'alert', id: 'baseline-problem' }, view.baselineProblem),
       message === null ? null : el(doc, 'p', { class: message.ok ? 'notice' : 'error', role: message.ok ? 'status' : 'alert', id: 'message' }, message.text),
       drawPending(view),
       drawKey(view),

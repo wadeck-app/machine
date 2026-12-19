@@ -28,7 +28,8 @@ export {
   type StatusPageMessage,
   type StatusReply,
 } from './messages.js';
-export { summarize, type LineKind, type Summary, type SummaryLine, type SummaryOptions, type SummaryPlaceholder, type SummarySegment } from './summary.js';
+export { assertBodyForDomain } from './bodies.js';
+export { summarize, type LineKind, type PolicyBaselineInfo, type Summary, type SummaryLine, type SummaryOptions, type SummaryPlaceholder, type SummarySegment } from './summary.js';
 export { DOMAIN_RULES, decide, decideKeepChange, type DomainRule, type KeepChangeDecision, type SignDecision } from './decide.js';
 export {
   DEFAULT_KEEP,
