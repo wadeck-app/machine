@@ -55,27 +55,6 @@ export function writeDaemonPortFile(configDir: string, info: DaemonPortInfo): vo
   }
 }
 
-export const DAEMON_LAUNCH_FILENAME = 'daemon.launch.json';
-
-/** How this daemon was started: the node and the bundle. */
-export interface DaemonLaunch {
-  execPath: string;
-  scriptPath: string;
-}
-
-/**
- * Kept after the daemon stops (unlike the port file): the admin page reads it to start a stopped daemon with the same command (admin-ui.md, "Start the daemon").
- * app-module-machine daemonStart.ts reads the same name; `daemonStart.test.ts` pins it.
- */
-export function writeDaemonLaunchFile(configDir: string, launch: DaemonLaunch): void {
-  const file = join(configDir, DAEMON_LAUNCH_FILENAME);
-  try {
-    writeFileAtomic(file, `${JSON.stringify({ execPath: launch.execPath, scriptPath: launch.scriptPath })}\n`, 0o600);
-  } catch (e) {
-    throw new Error(`cannot write ${file}: ${(e as Error).message} (the admin page needs it to start a stopped daemon; check the folder permissions)`);
-  }
-}
-
 /** Removes the file only when it still names this process: a successor daemon may already have written its own. */
 export function removeDaemonPortFile(configDir: string, pid: number): void {
   const file = daemonPortFile(configDir);

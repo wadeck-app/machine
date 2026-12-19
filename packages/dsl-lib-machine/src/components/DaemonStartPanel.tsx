@@ -13,8 +13,7 @@ type Phase = { phase: 'idle' } | { phase: 'starting'; mode: StartMode } | { phas
 
 export function DaemonStartPanel({ onRefresh, api }: { onRefresh: (() => Promise<void> | void) | undefined; api: AllowApi | undefined }) {
   const shell = useRef<AllowApi | null>(null);
-  shell.current ??= api ?? shellAllowApi();
-  const backend = api ?? shell.current;
+  const backend = api ?? (shell.current ??= shellAllowApi());
   const [state, setState] = useState<Phase>({ phase: 'idle' });
   // Offered once orch was tried and failed (kept while a later direct start runs or fails).
   const [orchFailed, setOrchFailed] = useState(false);
@@ -39,6 +38,7 @@ export function DaemonStartPanel({ onRefresh, api }: { onRefresh: (() => Promise
   };
 
   const busy = state.phase === 'starting';
+  const starting = (mode: StartMode): boolean => state.phase === 'starting' && state.mode === mode;
   return (
     <VerticalStack gap="gap-2">
       {state.phase === 'started' && <Notice variant="success" label="The daemon started. Loading the data again." />}
@@ -47,19 +47,19 @@ export function DaemonStartPanel({ onRefresh, api }: { onRefresh: (() => Promise
       {state.phase !== 'started' && (
         <HorizontalStack gap="gap-2" align="items-center" wrap>
           <ButtonAction
-            label={state.phase === 'starting' && state.mode === 'orch' ? 'Starting...' : 'Start the daemon'}
+            label={starting('orch') ? 'Starting...' : 'Start the daemon'}
             variant="primary"
             size="sm"
-            loading={state.phase === 'starting' && state.mode === 'orch'}
+            loading={starting('orch')}
             disabled={busy}
             onClick={() => void start('orch')}
           />
           {orchFailed && (
             <ButtonAction
-              label={state.phase === 'starting' && state.mode === 'direct' ? 'Starting...' : 'Start without orch (not supervised)'}
+              label={starting('direct') ? 'Starting...' : 'Start without orch (not supervised)'}
               variant="secondary"
               size="sm"
-              loading={state.phase === 'starting' && state.mode === 'direct'}
+              loading={starting('direct')}
               disabled={busy}
               onClick={() => void start('direct')}
             />

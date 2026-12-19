@@ -1,24 +1,24 @@
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
-// The Start buttons of the admin page when the daemon is down (admin-ui.md, "Start the daemon"). Pure logic with spawn, files, clock and probe injected (no I/O here):
+// The Start buttons of the admin page when the daemon is down (admin-ui.md, "Start the daemon"). Pure logic with spawn, files, clock and probes injected (no I/O here):
 //   - mode `orch`: ask orch to start the supervised job (`orch restart-job machine`, never `trigger`: it ignores the liveness check and starts a second instance), then wait;
-//   - mode `direct`: the same command as the startup job, detached and hidden, NOT supervised, then wait.
+//   - mode `direct`: `machine daemon` by name (a global CLI), detached and hidden, NOT supervised, then wait.
 // Neither mode falls back to the other: a refusal of orch is shown with orch's own text and the page offers the direct start as a second, explicit button.
 
-/** Same name as machine-cli daemonPortFile.ts DAEMON_LAUNCH_FILENAME (the daemon writes it; `daemonStart.test.ts` and `daemonEntry.test.ts` pin it). */
-export const DAEMON_LAUNCH_FILENAME = 'daemon.launch.json';
 const PORT_FILENAME = 'daemon.port.json';
 /** The id of the startup job `machine startup enable` registers. */
 export const ORCH_JOB_ID = 'machine';
 const DIRECT_BUTTON = 'Start without orch (not supervised)';
 const TERMINAL_ADVICE = 'run `machine daemon` in a terminal to see its error';
+/** cmd.exe reads these inside the line it is given on Windows. */
+const CMD_METACHARACTERS = /["%&^|<>]/;
 
-export type DaemonStartKind = 'already-running' | 'no-launch' | 'command-not-found' | 'spawn-failed' | 'exited' | 'timeout' | 'orch-missing' | 'orch-refused' | 'orch-failed';
+export type DaemonStartKind = 'already-running' | 'machine-not-found' | 'bad-config-dir' | 'spawn-failed' | 'exited' | 'timeout' | 'orch-missing' | 'orch-refused' | 'orch-failed';
 
 const STATUS: Record<DaemonStartKind, number> = {
   'already-running': 409,
-  'no-launch': 409,
-  'command-not-found': 409,
+  'machine-not-found': 409,
+  'bad-config-dir': 409,
   'spawn-failed': 502,
   exited: 502,
   timeout: 504,
@@ -46,14 +46,16 @@ export interface ChildLike {
 
 export interface DaemonStartDeps {
   configDir: string;
+  /** The folder `machine` uses without `--config-dir`: the flag is passed only when `configDir` differs. */
+  defaultConfigDir: string;
   platform: NodeJS.Platform;
-  /** Where the dev checkout fallback starts looking for dist/machine.cjs. */
-  cwd: string;
-  /** The node that runs this module (used with the dev checkout fallback only). */
-  execPath: string;
+  /** The PATH of this process, named in the error when `machine` is not on it. */
+  pathText: string;
   /** The text of a file, or undefined when it does not exist. Throws for any other problem. */
   readFile(path: string): string | undefined;
-  exists(path: string): boolean;
+  /** Where `machine` is on the PATH, or undefined. */
+  findMachine(): string | undefined;
+  isAlive(pid: number): boolean;
   /** Whether something answers HTTP on this loopback port (any status). */
   answers(port: number): Promise<boolean>;
   spawn(command: string, args: string[], options: { detached: true; stdio: 'ignore'; windowsHide: true }): ChildLike;
@@ -77,6 +79,12 @@ interface PortInfo {
   port: number;
 }
 
+/** The port file as it was before the start: a stale one names a daemon that is gone. */
+interface Before {
+  stale: PortInfo | undefined;
+  staleAlive: boolean;
+}
+
 function readPortInfo(d: DaemonStartDeps): PortInfo | undefined {
   let text: string | undefined;
   try {
@@ -94,56 +102,27 @@ function readPortInfo(d: DaemonStartDeps): PortInfo | undefined {
   return undefined;
 }
 
-async function refuseIfRunning(d: DaemonStartDeps): Promise<void> {
-  const info = readPortInfo(d);
+async function refuseIfRunning(d: DaemonStartDeps): Promise<Before> {
+  const stale = readPortInfo(d);
   // A live pid is NOT enough to refuse: the pid of a stopped daemon is often reused by another process (the real case: csrss.exe). Only an answer proves a daemon runs.
-  if (info !== undefined && (await d.answers(info.port))) {
-    throw new DaemonStartError('already-running', `the machine daemon already runs (pid ${info.pid}, port ${info.port}): reload the page`);
+  if (stale !== undefined && (await d.answers(stale.port))) {
+    throw new DaemonStartError('already-running', `the machine daemon already runs (pid ${stale.pid}, port ${stale.port}): reload the page`);
   }
+  return { stale, staleAlive: stale !== undefined && d.isAlive(stale.pid) };
 }
 
-/** The command of the startup job: the launch record the daemon wrote, else dist/machine.cjs of a dev checkout above the working folder. */
-function launchOf(d: DaemonStartDeps): { execPath: string; scriptPath: string } {
-  const file = join(d.configDir, DAEMON_LAUNCH_FILENAME);
-  const text = (() => {
-    try {
-      return d.readFile(file);
-    } catch (e) {
-      throw new DaemonStartError('no-launch', `cannot read ${file} (${(e as Error).message}): check its permissions, or start the daemon by hand with \`machine daemon\``);
-    }
-  })();
-  if (text !== undefined) {
-    type Launch_ = { execPath?: unknown; scriptPath?: unknown };
-    let parsed = null as Launch_ | null;
-    try {
-      parsed = JSON.parse(text) as Launch_ | null;
-    } catch {
-      parsed = null;
-    }
-    if (parsed === null || typeof parsed.execPath !== 'string' || parsed.execPath === '' || typeof parsed.scriptPath !== 'string' || parsed.scriptPath === '') {
-      throw new DaemonStartError('no-launch', `${file} does not hold the execPath and scriptPath of the daemon: delete it and start the daemon once by hand with \`machine daemon\` (it is written again at each start)`);
-    }
-    return { execPath: parsed.execPath, scriptPath: parsed.scriptPath };
-  }
-  let dir = d.cwd;
-  for (;;) {
-    const candidate = join(dir, 'dist', 'machine.cjs');
-    if (d.exists(candidate)) return { execPath: d.execPath, scriptPath: candidate };
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  throw new DaemonStartError('no-launch', `no record of how the daemon is started (${file} is missing, written by the daemon at each start): start it once by hand with \`machine daemon\`, or run \`machine startup enable\``);
-}
-
-async function waitUntilUp(d: DaemonStartDeps, accept: (info: PortInfo) => boolean, watch: { failed: () => DaemonStartError | undefined }, timeoutError: () => DaemonStartError): Promise<PortInfo> {
+/**
+ * Success: the port file names a live pid that answers and is not the daemon that was there before the spawn. The pid of the spawned process is never compared: on Windows
+ * `machine` is a shim that starts the real daemon as a child, so the two differ.
+ */
+async function waitUntilUp(d: DaemonStartDeps, before: Before, watch: { failed: () => DaemonStartError | undefined }, timeoutError: () => DaemonStartError): Promise<PortInfo> {
   const deadline = d.now() + d.timeoutMs;
   for (;;) {
     await d.sleep(d.pollMs);
     const failure = watch.failed();
     if (failure !== undefined) throw failure;
     const info = readPortInfo(d);
-    if (info !== undefined && accept(info) && (await d.answers(info.port))) return info;
+    if (info !== undefined && d.isAlive(info.pid) && (before.stale === undefined || info.pid !== before.stale.pid || !before.staleAlive) && (await d.answers(info.port))) return info;
     if (d.now() >= deadline) throw timeoutError();
   }
 }
@@ -161,14 +140,14 @@ function orchText(r: { code: number; stdout: string; stderr: string }): string {
   return r.stderr.trim() || r.stdout.trim() || `exit ${r.code} with no message`;
 }
 
-async function startViaOrch(d: DaemonStartDeps): Promise<DaemonStarted> {
+async function startViaOrch(d: DaemonStartDeps, before: Before): Promise<DaemonStarted> {
   let result: { code: number; stdout: string; stderr: string };
   try {
     result = await d.runOrch(['restart-job', ORCH_JOB_ID, '--json']);
   } catch (e) {
     const err = e as NodeJS.ErrnoException;
     if (err.code === 'ENOENT') {
-      throw new DaemonStartError('orch-missing', `orch is not installed (it was not found on the PATH of this app): install it and run \`machine startup enable\`, or press "${DIRECT_BUTTON}"`);
+      throw new DaemonStartError('orch-missing', `orch is not installed (not found on the PATH of this app): install it, or press "${DIRECT_BUTTON}"`);
     }
     throw new DaemonStartError('orch-failed', `orch could not be run (${err.message}): run \`orch status\` in a terminal, or press "${DIRECT_BUTTON}"`);
   }
@@ -177,49 +156,50 @@ async function startViaOrch(d: DaemonStartDeps): Promise<DaemonStarted> {
   }
   const info = await waitUntilUp(
     d,
-    () => true,
+    before,
     { failed: () => undefined },
-    () => new DaemonStartError('timeout', `orch accepted the start, but no daemon answered within ${seconds(d.timeoutMs)}: it may still be starting, reload the page; else ${TERMINAL_ADVICE}, then \`orch logs --job ${ORCH_JOB_ID}\``),
+    () => new DaemonStartError('timeout', `orch accepted the start, but no daemon answered within ${seconds(d.timeoutMs)}: reload the page, else run \`orch logs --job ${ORCH_JOB_ID}\``),
   );
   return { started: true, pid: info.pid, port: info.port, via: 'orch' };
 }
 
-async function startDirect(d: DaemonStartDeps): Promise<DaemonStarted> {
-  const launch = launchOf(d);
-  for (const [what, path] of [['node', launch.execPath], ['the daemon bundle', launch.scriptPath]] as const) {
-    if (!d.exists(path)) {
-      throw new DaemonStartError('command-not-found', `${what} ${path} no longer exists (it is the command the daemon was last started with): start the daemon once by hand with \`machine daemon\` from the current install, then it is recorded again`);
-    }
+async function startDirect(d: DaemonStartDeps, before: Before): Promise<DaemonStarted> {
+  if (d.findMachine() === undefined) {
+    throw new DaemonStartError('machine-not-found', `\`machine\` is not on the PATH of this app (PATH: ${d.pathText}): install it with \`npm i -g @wadeck-app/machine-cli\` or add its folder to the PATH, then restart app-core`);
   }
-  const command = launch.execPath;
-  const args = [launch.scriptPath, 'daemon', '--config-dir', d.configDir];
+  const custom = d.configDir !== d.defaultConfigDir;
+  if (d.platform === 'win32' && custom && CMD_METACHARACTERS.test(d.configDir)) {
+    throw new DaemonStartError('bad-config-dir', `the config dir ${d.configDir} holds a character cmd.exe would read as a command (one of " % & ^ | < >): use another folder, or start the daemon by hand`);
+  }
+  const machineArgs = ['daemon', ...(custom ? ['--config-dir', d.configDir] : [])];
+  // On Windows `machine` is a .cmd shim: Node cannot spawn it directly, cmd.exe resolves it by name.
+  const [command, args] = d.platform === 'win32' ? ['cmd.exe', ['/d', '/c', 'machine', ...machineArgs]] as const : ['machine', machineArgs] as const;
+  const line = `machine ${machineArgs.join(' ')}`;
   let child: ChildLike;
   try {
-    child = d.spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true });
+    child = d.spawn(command, [...args], { detached: true, stdio: 'ignore', windowsHide: true });
   } catch (e) {
-    throw new DaemonStartError('spawn-failed', `could not start ${command} ${args.join(' ')}: ${(e as Error).message}; check the path and its permissions, or ${TERMINAL_ADVICE}`);
+    throw new DaemonStartError('spawn-failed', `could not start \`${line}\`: ${(e as Error).message}; ${TERMINAL_ADVICE}`);
   }
   let failure: DaemonStartError | undefined;
   child.once('error', (e) => {
-    failure = new DaemonStartError('spawn-failed', `could not start ${command} ${args.join(' ')}: ${e.message}; check the path and its permissions, or ${TERMINAL_ADVICE}`);
+    failure = new DaemonStartError('spawn-failed', `could not start \`${line}\`: ${e.message}; ${TERMINAL_ADVICE}`);
   });
   child.once('exit', (code, signal) => {
     failure = new DaemonStartError('exited', `the daemon exited before it answered (${code === null ? `signal ${String(signal)}` : `code ${code}`}): ${TERMINAL_ADVICE}`);
   });
   // Detached and unreferenced: it outlives this process and is never killed here, even on a timeout (it may just be slow).
   child.unref();
-  const pid = child.pid;
   const info = await waitUntilUp(
     d,
-    // The file of the previous (stale) run names another pid: only the daemon this call started counts.
-    (i) => pid !== undefined && i.pid === pid,
+    before,
     { failed: () => failure },
-    () => new DaemonStartError('timeout', `the daemon was started (pid ${String(pid)}) but did not answer within ${seconds(d.timeoutMs)}: it may still be starting, reload the page; else ${TERMINAL_ADVICE}`),
+    () => new DaemonStartError('timeout', `the daemon did not answer within ${seconds(d.timeoutMs)}: it may still be starting, reload the page; else ${TERMINAL_ADVICE}`),
   );
   return { started: true, pid: info.pid, port: info.port };
 }
 
 export async function startDaemon(d: DaemonStartDeps, mode: 'orch' | 'direct'): Promise<DaemonStarted> {
-  await refuseIfRunning(d);
-  return mode === 'orch' ? startViaOrch(d) : startDirect(d);
+  const before = await refuseIfRunning(d);
+  return mode === 'orch' ? startViaOrch(d, before) : startDirect(d, before);
 }

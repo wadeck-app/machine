@@ -77,24 +77,6 @@ describe('the daemon port file (what orch reads to know the daemon is alive)', (
     expect(existsSync(portFile())).toBe(false);
   });
 
-  // The admin page starts a stopped daemon with the command that started this one (admin-ui.md, "Start the daemon"): daemon.launch.json survives the stop, unlike the port file.
-  it('records how it was started (node and bundle) in daemon.launch.json, which stays after the stop', async () => {
-    initMachine(dir, 'desktop');
-    const launch = { execPath: '/usr/bin/node', scriptPath: '/opt/machine.cjs' };
-    const daemon = await startMachineDaemon(dir, { port: 0, peerPort: 0, peerHost: '127.0.0.1', version: 'v', launch });
-    expect(JSON.parse(readFileSync(join(dir, 'daemon.launch.json'), 'utf8'))).toEqual(launch);
-    await daemon.stop();
-    await daemon.stopped;
-    expect(existsSync(join(dir, 'daemon.launch.json'))).toBe(true);
-  });
-
-  it('writes no launch file when it is not told how it was started (no bundle to record)', async () => {
-    initMachine(dir, 'desktop');
-    const daemon = await startMachineDaemon(dir, { port: 0, peerPort: 0, peerHost: '127.0.0.1', version: 'v' });
-    expect(existsSync(join(dir, 'daemon.launch.json'))).toBe(false);
-    await daemon.stop();
-  });
-
   it('is never written by a start that failed (peer port already taken), and a stale one of a dead process is replaced', async () => {
     initMachine(dir, 'desktop');
     const taken = net.createServer();

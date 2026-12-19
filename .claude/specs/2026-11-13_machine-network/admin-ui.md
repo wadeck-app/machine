@@ -241,9 +241,14 @@ Feasible and built. The daemon runs the same console login as `machine admin log
 
 ### Start the daemon (daemon down)
 
-A daemon that is not running or not answering shows "Start the daemon" in the notice (not for "refused the token": that daemon runs). `POST /daemon/start {"mode"}` (sensitive, module header, mode required, one start at a time). Mode `orch` runs `orch restart-job machine --json` (never `trigger`: it skips the liveness check and starts a second instance) and waits up to 10 s for a daemon that answers. Only after a failed `orch` start (not installed, or it refused: orch's own text is shown) the page offers "Start without orch (not supervised)", mode `direct`: `node <bundle> daemon --config-dir <dir>` from `daemon.launch.json` (written by the daemon at each start, kept after stop; fallback `dist/machine.cjs` above the working folder), detached, hidden, then the same wait for THAT pid. No automatic fallback from one mode to the other. A live pid in the port file does not refuse a start (a reused pid, e.g. csrss.exe, made orch refuse); only an answering daemon does (409).
+A daemon that is not running or not answering shows "Start the daemon" in the notice (not for "refused the token": that daemon runs). `POST /daemon/start {"mode"}`: sensitive, module header, mode required, one start at a time (decision 181, T-139). The app-core PIN is checked by app-core from its own folder (`app-core/packages/server/src/auth/guard.ts` `refuseUnlessElevated`, called at `server.ts:209`), so it works with the daemon down.
 
-NOT verified: never run against a real stopped daemon, with a real orch, or on Windows with the window hidden (the hidden-process doc warns `detached` + `stdio: 'ignore'` may not bind its port there).
+- `orch`: `orch restart-job machine --json` (never `trigger`: it skips the liveness check and starts a second instance), then waits up to 10 s.
+- `direct`: offered only after an `orch` start failed (not installed, or it refused: orch's own text is shown), and only on press. Runs the global CLI by name, `machine daemon` (plus `--config-dir <dir>` when the module's folder is not the default), detached, hidden, stdio ignored. On Windows it goes through `cmd.exe /d /c machine ...` (the shim is a .cmd). No file is written. `machine` missing from the PATH of the module: the error names that PATH and the install command.
+- Success: the port file names a live pid that answers and is not the stale one read before the spawn. The spawned pid is never compared (the Windows shim starts the daemon as a child).
+- No automatic fallback from one mode to the other. A live pid in the port file does not refuse a start (a reused pid, e.g. csrss.exe); only an answering daemon does (409).
+
+Real run (isolated temp config dir, `machine` shim first on the PATH adding `--peer-port 0` because the user's daemon holds the default peer port): stale port file gave 200 with a new live daemon in 0.5 s, a second start gave 409 already-running, `machine` off the PATH gave 409 naming the PATH. NOT verified: a real orch (`restart-job` would restart the user's job), Linux and macOS, the console window on a desktop session (a hidden PseudoConsoleWindow with an empty rectangle was observed), the pages in a browser (no screenshot, no `check:layout`).
 
 ### Scenarios
 

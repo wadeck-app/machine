@@ -1,4 +1,3 @@
-import { resolve as resolvePath } from 'node:path';
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
 import { parseAdvertise } from './addressDiscovery.js';
 import { adminKeyCopyStatus, pendingCopyLines } from './adminKeyCopy.js';
@@ -992,8 +991,6 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         ...(apiPort !== undefined ? { port: apiPort } : {}),
         ...(peerPort !== undefined ? { peerPort } : {}),
         ...(args.peerHost ? { peerHost: args.peerHost } : {}),
-        // Only the single-file bundle can be started again by the admin page (same condition as `machine startup`).
-        ...(process.argv[1] !== undefined && /\.(cjs|mjs|js)$/.test(process.argv[1]) ? { launch: { execPath: process.execPath, scriptPath: resolvePath(process.argv[1]) } } : {}),
         log: (line) => io.stderr(`[machine] ${line}\n`),
       });
       const bind = peerBindNotice({ host: args.peerHost ? args.peerHost : DEFAULT_PEER_HOST, explicit: Boolean(args.peerHost) });

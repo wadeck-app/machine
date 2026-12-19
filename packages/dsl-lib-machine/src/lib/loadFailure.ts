@@ -100,7 +100,9 @@ const SETUP_HEADLINES: Array<[RegExp, string]> = [
 ];
 const SETUP_BY_HAND = /relay-admin\.json|the relay URL in |refusing to talk to the relay|the relay refused the admin token|is a plain machine token|has no identity yet/;
 const DAEMON_OLD = /older than this module|probably an older version/;
-const DAEMON_DOWN = /the machine daemon (is not running|does not answer)|health_token|daemon\.port\.json|the daemon refused the token/;
+// A daemon that refused the token runs: starting another one is not the fix, so it is down for the headline but not for the Start buttons.
+const TOKEN_REFUSED = /the daemon refused the token/;
+const DAEMON_DOWN = new RegExp(`the machine daemon (is not running|does not answer)|health_token|daemon\\.port\\.json|${TOKEN_REFUSED.source}`);
 const RELAY = /^the relay\b|\brelay is unreachable\b/;
 // 400 is not here: a bad query (a page past the end typed in the address) is the person's, and its sentence says how to fix it.
 const INTERNAL_STATUS = new Set([404, 405, 422, 500]);
@@ -134,7 +136,7 @@ export function loadFailureView(subject: string, error: SourceError, source?: st
     return { ...base, ...withCommand, kind: 'daemon-old', tone: 'warning', headline: `The machine daemon is older than this module, so ${subject} cannot be loaded.` };
   }
   if (DAEMON_DOWN.test(message)) {
-    return { ...base, ...withCommand, canStart: !/the daemon refused the token/.test(message), kind: 'daemon-down', tone: 'warning', headline: `Could not reach the machine daemon, so ${subject} cannot be loaded.` };
+    return { ...base, ...withCommand, canStart: !TOKEN_REFUSED.test(message), kind: 'daemon-down', tone: 'warning', headline: `Could not reach the machine daemon, so ${subject} cannot be loaded.` };
   }
   if (RELAY.test(message)) {
     // The relay answered badly or not at all: said in one sentence (its URL, status and fix are in the Details).

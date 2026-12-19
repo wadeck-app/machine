@@ -80,7 +80,7 @@ describe('POST /daemon/start', () => {
     const first = call({ headers: HEADER, body: { mode: 'direct' } });
     const second = await call({ headers: HEADER, body: { mode: 'direct' } });
     expect(second.status).toBe(409);
-    expect(second.body.message).toContain('already being started');
+    expect(second.body.message).toContain('a start is already running');
     release();
     expect((await first).status).toBe(200);
     expect(started).toBe(1);
