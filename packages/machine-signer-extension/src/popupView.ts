@@ -141,6 +141,13 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     return input;
   };
 
+  // The hint of the admin key, as in the app: small muted help text UNDER the passphrase field, linked to it by aria-describedby (it is not a secret). None: no element.
+  const hintUnder = (view: PopupView, input: HTMLInputElement): HTMLElement | string => {
+    if (view.hint === null || view.hint === '') return '';
+    input.setAttribute('aria-describedby', `${input.id}-help`);
+    return el(doc, 'p', { class: 'hint small', id: `${input.id}-help` }, `Hint: ${view.hint}`);
+  };
+
   function drawSummary(view: PopupView): HTMLElement {
     const section = el(doc, 'section', { class: 'summary' });
     if (view.pending?.kind !== 'sign') return section;
@@ -168,8 +175,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       if (p.decision.requireFullView) box.append(button('Show the full list', () => void run(() => actions.showFull(p.id), refreshHook), { id: 'show-full' }));
       const pass = p.needsPassphrase ? passphraseField(view, 'sign-passphrase') : null;
       if (pass !== null) {
-        if (view.hint !== null) box.append(el(doc, 'p', { class: 'hint' }, `Hint: ${view.hint}`));
-        box.append(el(doc, 'label', {}, 'Passphrase ', pass));
+        box.append(el(doc, 'label', {}, 'Passphrase ', pass), hintUnder(view, pass));
       }
       signButton = button('Sign', () => {
         const passphrase = pass?.value;
@@ -251,9 +257,8 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
         );
       }
 
-      if (view.hint !== null) box.append(el(doc, 'p', { class: 'hint' }, `Hint: ${view.hint}`));
       const pass = passphraseField(view, 'pair-passphrase');
-      box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { for: 'pair-passphrase' }, 'Passphrase of the admin key'), pass, errorLine('pair-passphrase-error', d.errors.passphrase)));
+      box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { for: 'pair-passphrase' }, 'Passphrase of the admin key'), pass, hintUnder(view, pass), errorLine('pair-passphrase-error', d.errors.passphrase)));
 
       const sign = el(doc, 'input', { type: 'checkbox', id: 'sign-only' });
       sign.checked = d.signOnly;
@@ -324,7 +329,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       countdownEl = el(doc, 'span', { id: 'countdown' });
       box.append(el(doc, 'div', { class: 'row' }, el(doc, 'span', { class: 'grow' }, 'Unlocked, locks in ', countdownEl), button('Lock now', () => void run(() => actions.lockNow(), refreshHook), { id: 'lock-now' }), button('Extend by 5 min', () => void run(() => actions.extend(), refreshHook), { id: 'extend' })));
     } else if (view.pending === null || view.pending.kind !== 'sign') {
-      box.append(el(doc, 'p', {}, 'Locked.', view.hint === null ? null : el(doc, 'span', { class: 'hint' }, ` Hint: ${view.hint}`)));
+      box.append(el(doc, 'p', {}, 'Locked.'));
       const pass = passphraseField(view, 'unlock-passphrase');
       pass.setAttribute('placeholder', 'Passphrase');
       box.append(
@@ -333,6 +338,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
           pass.value = '';
           void run(() => actions.unlock(passphrase), refreshHook);
         }, { id: 'unlock' })),
+        hintUnder(view, pass),
       );
     }
     return box;

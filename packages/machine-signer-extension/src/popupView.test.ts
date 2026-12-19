@@ -521,10 +521,14 @@ describe('the popup stays short: rarely used parts are folded', () => {
     expect(q(root, '#fold-timing summary').textContent).toBe('Keep unlocked for: 15 min');
   });
 
-  it('locked: the passphrase field and Unlock share one row, and the hint is on the Locked line', () => {
+  it('locked: the passphrase field and Unlock share one row, and the hint is the help text UNDER the field (as in the app), described by aria-describedby', () => {
     const { root } = mount(base());
     expect(q(root, '#unlock').parentElement).toBe(q(root, '#unlock-passphrase').parentElement);
-    expect(q(root, '#key').textContent).toContain('Locked. Hint: my cat');
+    const help = q(root, '#unlock-passphrase-help');
+    expect(help.textContent).toBe('Hint: my cat');
+    expect(q(root, '#unlock-passphrase').getAttribute('aria-describedby')).toBe('unlock-passphrase-help');
+    expect(q(root, '#unlock-passphrase').parentElement?.nextElementSibling).toBe(help);
+    expect(q(root, '#key').textContent).not.toContain('Locked. Hint');
   });
 });
 
