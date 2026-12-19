@@ -80,7 +80,7 @@ export const STATUS_TIMEOUT_MS = 5_000;
 function isStatusReply(value: unknown): value is StatusReply {
   if (typeof value !== 'object' || value === null) return false;
   const r = value as Record<string, unknown>;
-  return typeof r['unlocked'] === 'boolean' && typeof r['extVersion'] === 'string' && typeof r['keep'] === 'string';
+  return typeof r['unlocked'] === 'boolean' && (r['extVersion'] === undefined || typeof r['extVersion'] === 'string') && typeof r['keep'] === 'string';
 }
 
 /** The `detect()` of every port: one `status` message, its reply checked, every failure named. */
@@ -102,7 +102,7 @@ export async function detectVia(port: Pick<ExtensionPort, 'send'>): Promise<Dete
     if (!isStatusReply(reply)) {
       return { state: 'unknown', code: 'bad-reply', reason: `${REASON['bad-reply']}: update the extension or the machine module` };
     }
-    return { state: 'present', code: 'ok', reason: `the extension answered (version ${reply.extVersion.slice(0, 20)})`, status: reply };
+    return { state: 'present', code: 'ok', reason: reply.extVersion === undefined ? 'the extension answered (it does not report its version)' : `the extension answered (version ${reply.extVersion.slice(0, 40)})`, status: reply };
   } catch (e) {
     if (e instanceof PortError) return { state: e.state, code: e.code, reason: e.message };
     return { state: 'unknown', code: 'chrome-error', reason: `${REASON['chrome-error']}: ${(e as Error).message}` };

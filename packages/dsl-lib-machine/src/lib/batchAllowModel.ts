@@ -1,5 +1,5 @@
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
-import type { AllowSetItem } from '../components/AllowSets.js';
+import type { AllowSetItem } from '../components/requestRows.js';
 import type { AuditNote } from './adminFailure.js';
 import type { AllowContext, AllowResult } from './allowFlow.js';
 import type { MarkOutcome } from './allowSetFlow.js';

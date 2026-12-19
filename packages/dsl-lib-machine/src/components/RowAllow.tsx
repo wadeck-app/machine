@@ -6,7 +6,7 @@ import { ALLOW_LIFETIME_OPTIONS, rowAllowFlags } from '../lib/allowLifetimePref.
 import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import type { CallerAsk } from '../lib/callerAsk.js';
 import { choiceOfBatchOption } from '../lib/lifetimeChoice.js';
-import type { AllowDialogEvent } from './AllowDialog.js';
+import type { AllowDialogEvent } from './allowDialogEvent.js';
 import { InlineAllow } from './InlineAllow.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 

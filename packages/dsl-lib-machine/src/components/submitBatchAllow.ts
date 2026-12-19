@@ -3,8 +3,8 @@ import { auditNoteOf, type AuditNote } from '../lib/adminFailure.js';
 import { signAndSubmitBatch, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import { markDeclined, type selectionOf } from '../lib/allowSetFlow.js';
 import type { BatchAllowItem, BatchSetOutcome } from '../lib/batchAllowModel.js';
-import type { AllowSetItem } from './AllowSets.js';
-import type { AllowDialogEvent } from './AllowDialog.js';
+import type { AllowSetItem } from './requestRows.js';
+import type { AllowDialogEvent } from './allowDialogEvent.js';
 
 export interface SubmitBatchInput {
   api: AllowApi;

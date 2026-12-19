@@ -1,6 +1,5 @@
 import { encryptAdminKey, generateSigningKeyPair, verifyRequestsList } from '@wadeck-app/machine-core';
 import { render, screen, waitFor, within } from '@testing-library/react';
-import { variantOf } from '../lib/variants.testUtil.js';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoticeData } from '../lib/noticeRows.js';
@@ -93,6 +92,15 @@ afterEach(() => {
 
 const props = (over: Partial<RequestsOverviewProps> = {}): RequestsOverviewProps => ({ self: { uuid: SELF, name: 'midgard2' }, machines: MACHINES, held: OWN_HELD, pending: OWN_PENDING, allow: ALLOW, remote: { available: true, note: '' }, ...over });
 
+// The ONE table of the page (layout B). The history fold draws a second table once opened, so the requests table is always the first.
+const bodyRows = () => within(screen.getAllByRole('table')[0] as HTMLElement).getAllByRole('row').slice(1);
+// The command of a row; the open row of the details has none.
+const commandOf = (row: HTMLElement) => within(row).queryByTestId('command-text')?.textContent ?? '';
+const rowOf = (command: string) => bodyRows().find((r) => commandOf(r) === command) as HTMLElement;
+const rowCommands = () => bodyRows().map(commandOf);
+// Waiting requests are shown first; the refused ones are behind the All chip.
+const showAll = () => userEvent.click(screen.getByRole('button', { name: 'All' }));
+
 async function load() {
   await userEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
   const dialog = await screen.findByRole('dialog');
@@ -177,7 +185,7 @@ describe('a failed source of the page', () => {
   it('the machines could not be read but the requests were: the notice is above the requests, which stay', () => {
     render(<RequestsOverview {...props({ sourceErrors: { machines: { message: 'the machine daemon is not running (no daemon.port.json): start it with the daemon command', status: 503 } }, onRefresh: async () => undefined })} />);
     expect(screen.getByText('Could not reach the machine daemon, so the machines cannot be loaded.')).toBeInTheDocument();
-    expect(screen.getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
+    expect(rowOf('ls')).toBeInTheDocument();
   });
 
   it('the same daemon failure on the requests and on the machines is ONE alert with ONE Retry, naming both', () => {
@@ -202,7 +210,9 @@ describe('a failed source of the page', () => {
 describe('this machine only (before anything is loaded)', () => {
   it('shows its own held and refused requests, and the machine filter lists every trusted machine', async () => {
     render(<RequestsOverview {...props()} />);
-    expect(screen.getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
+    expect(rowOf('ls')).toBeInTheDocument();
+    expect(screen.queryByText('df -h')).toBeNull();
+    await showAll();
     expect(screen.getByText('df -h')).toBeInTheDocument();
     expect(machineFilterButton()).toHaveTextContent('All machines');
     await openMachineFilter();
@@ -239,31 +249,38 @@ describe('loading the other machines', () => {
   it('shows the held requests of the other machines next to this machine\'s own, with the machine named, Allow for that machine and Deny (sent to that machine)', async () => {
     render(<RequestsOverview {...props()} />);
     await load();
-    const item = screen.getByRole('listitem', { name: 'Held request hostname' });
+    const item = rowOf('hostname');
     expect(within(item).getByText('thinkcentre')).toBeInTheDocument();
+    expect(item).toHaveTextContent('midgard2 -> thinkcentre');
     expect(within(item).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
     expect(within(item).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
     expect(within(item).queryByText(/machine requests --deny/)).toBeNull();
     // This machine's own row keeps its Deny button.
-    expect(within(screen.getByRole('listitem', { name: 'Held request ls' })).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Refused earlier on thinkcentre: nobody is waiting' })).toBeInTheDocument();
-    expect(screen.getByText('ver')).toBeInTheDocument();
+    expect(within(rowOf('ls')).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
+    // The request refused earlier on thinkcentre is a row of the same table, behind the All chip.
+    expect(screen.queryByText('ver')).toBeNull();
+    await showAll();
+    expect(within(rowOf('ver')).getByText('thinkcentre')).toBeInTheDocument();
   }, 120_000);
 
   it('the machine filter narrows every section to one machine, and back to all', async () => {
     render(<RequestsOverview {...props()} />);
     await load();
+    await showAll();
+    expect(rowCommands().sort()).toEqual(['df -h', 'hostname', 'ls', 'ver']);
     await toggleMachines('thinkcentre');
     expect(machineFilterButton()).toHaveTextContent('thinkcentre');
-    expect(screen.queryByRole('listitem', { name: 'Held request ls' })).toBeNull();
-    expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
+    expect(screen.queryByText('ls')).toBeNull();
+    expect(rowOf('hostname')).toBeInTheDocument();
     expect(screen.queryByText('df -h')).toBeNull();
+    expect(rowCommands().sort()).toEqual(['hostname', 'ver']);
     await toggleMachines('thinkcentre', 'midgard2 (this machine)');
-    expect(screen.getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
-    expect(screen.queryByRole('listitem', { name: 'Held request hostname' })).toBeNull();
+    expect(rowOf('ls')).toBeInTheDocument();
+    expect(screen.queryByText('hostname')).toBeNull();
+    expect(rowCommands().sort()).toEqual(['df -h', 'ls']);
     await toggleMachines('midgard2 (this machine)');
     expect(machineFilterButton()).toHaveTextContent('All machines');
-    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(rowCommands().sort()).toEqual(['df -h', 'hostname', 'ls', 'ver']);
   }, 120_000);
 
   it('several machines can be chosen at once: the sections of each of them stay, the others go; Clear brings every machine back', async () => {
@@ -271,13 +288,13 @@ describe('loading the other machines', () => {
     await load();
     await toggleMachines('thinkcentre', 'midgard2 (this machine)');
     expect(machineFilterButton()).toHaveTextContent('midgard2 (this machine) +1');
-    expect(screen.getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
-    expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
+    expect(rowOf('ls')).toBeInTheDocument();
+    expect(rowOf('hostname')).toBeInTheDocument();
     await openMachineFilter();
     await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
     await closeMachineFilter();
     expect(machineFilterButton()).toHaveTextContent('All machines');
-    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(rowCommands().sort()).toEqual(['hostname', 'ls']);
   }, 120_000);
 
   it('a peer that cannot answer is named with its own message; the other peers are still shown', async () => {
@@ -287,7 +304,7 @@ describe('loading the other machines', () => {
     expect(screen.getByText('laptop is unreachable: its requests are not shown.')).toBeInTheDocument();
     // The command that fixes it is in the Details, not in the line.
     expect(screen.queryByText(/peer connect/)).toBeNull();
-    expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
+    expect(rowOf('hostname')).toBeInTheDocument();
   }, 120_000);
 
   it('a wrong passphrase keeps the dialog open with the message, and posts nothing', async () => {
@@ -318,25 +335,25 @@ describe('request notices (reported by other machines, no passphrase)', () => {
 
   it('shows a held notice next to the own rows, labelled with the machine that reported it, with the short status line (the full note in Details), Allow and Deny', async () => {
     render(<RequestsOverview {...props({ notices: [notice()] })} />);
-    const item = screen.getByRole('listitem', { name: 'Held request uptime' });
-    expect(item).toHaveAttribute('data-testid', 'notice-row');
+    const item = rowOf('uptime');
     expect(within(item).getByText('laptop')).toBeInTheDocument();
     // A badge, no sentence: its tooltip says what it means (the info is from the notice of the other machine, not read just now).
     expect(await hoverTip(within(item).getByText('Reported'))).toBe(NOTE);
     expect(within(item).queryByText(/may be out of date/)).toBeNull();
-    await userEvent.click(within(item).getByRole('button', { name: 'Details' }));
-    expect(within(item).getByTestId('notice-note')).toHaveTextContent(NOTE);
+    // The full note is in the open row of the table.
+    await userEvent.click(within(item).getByRole('button', { name: 'Expand row' }));
+    expect(screen.getByLabelText('Details of uptime')).toHaveTextContent(NOTE);
     expect(within(item).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
     expect(within(item).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
     expect(within(item).queryByText(/machine requests --deny/)).toBeNull();
-    expect(within(item).getByText(/5 min 0 s left|4 min 5\d s left/)).toBeInTheDocument();
+    expect(within(item).getByText(/5 min left|4 min left/)).toBeInTheDocument();
     // The own row is untouched.
-    expect(within(screen.getByRole('listitem', { name: 'Held request ls' })).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
+    expect(within(rowOf('ls')).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
   });
 
   it('Allow of a notice row goes through the existing allow flow for the machine of the row', async () => {
     render(<RequestsOverview {...props({ notices: [notice()] })} />);
-    await userEvent.click(within(screen.getByRole('listitem', { name: 'Held request uptime' })).getByRole('button', { name: 'Allow' }));
+    await userEvent.click(within(rowOf('uptime')).getByRole('button', { name: 'Allow' }));
     await waitFor(() => expect(calls.some((c) => c.url === `GET /api/modules/machine/allow/${LAPTOP}`)).toBe(true));
   });
 
@@ -350,21 +367,24 @@ describe('request notices (reported by other machines, no passphrase)', () => {
 
   it('a truncated command is flagged and has no Allow button', () => {
     render(<RequestsOverview {...props({ notices: [notice({ commandTruncated: true })] })} />);
-    const item = screen.getByRole('listitem', { name: 'Held request uptime' });
-    expect(within(item).queryByRole('button', { name: 'Allow' })).toBeNull();
+    const item = rowOf('uptime');
+    // The table draws the Allow of a row that cannot be allowed, disabled.
+    expect(within(item).getByRole('button', { name: 'Allow' })).toBeDisabled();
     expect(within(item).getByText(/command is truncated/i)).toBeInTheDocument();
   });
 
   it('a refused notice is a row of the machine, in its own section, with the note and Allow', async () => {
     render(<RequestsOverview {...props({ notices: [notice({ state: 'refused', secondsLeft: null, command: 'whoami' })] })} />);
-    expect(screen.getByRole('heading', { name: 'Refused earlier on laptop: nobody is waiting' })).toBeInTheDocument();
+    // A refused request is a row of the one table, behind the All chip.
+    expect(screen.queryByTestId('notice-note')).toBeNull();
+    await showAll();
     const row = screen.getByTestId('notice-note').closest('tr') as HTMLElement;
     expect(row).toHaveTextContent('whoami');
     // The word Reported as a badge (no sentence in the cell); what it means is its tooltip.
     expect(visibleText(within(row).getByTestId('notice-note'))).toBe('Reported');
     expect(await hoverTip(within(within(row).getByTestId('notice-note')).getByText('Reported'))).toBe(NOTE);
     expect(within(row).queryByText(/may be out of date/)).toBeNull();
-    expect(within(row).getByRole('button', { name: 'Allow whoami' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
   });
 
   it('a damaged store is a visible warning: one line, the message in its Details', async () => {
@@ -379,7 +399,7 @@ describe('request notices (reported by other machines, no passphrase)', () => {
 
   it('no notice and no error: nothing is added', () => {
     render(<RequestsOverview {...props({ notices: [], noticesError: '' })} />);
-    expect(screen.queryByTestId('notice-row')).toBeNull();
+    expect(screen.queryByText('Reported')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -388,26 +408,30 @@ describe('request notices (reported by other machines, no passphrase)', () => {
     remoteAnswer = (machine) => (machine === THINK ? live : laptopPage);
     const list = [notice({ machine: THINK, machineName: 'thinkcentre', command: 'hostname' }), notice({ id: 'dddd4444-0000-4000-8000-000000000000', command: 'gone' })];
     render(<RequestsOverview {...props({ notices: list })} />);
-    expect(screen.getAllByTestId('notice-row')).toHaveLength(2);
+    expect(screen.getAllByText('Reported')).toHaveLength(2);
     await load();
-    expect(screen.queryByTestId('notice-row')).toBeNull();
-    expect(screen.getAllByRole('listitem', { name: 'Held request hostname' })).toHaveLength(1);
-    expect(screen.queryByRole('listitem', { name: 'Held request gone' })).toBeNull();
+    expect(screen.queryByText('Reported')).toBeNull();
+    expect(rowCommands().filter((c) => c === 'hostname')).toHaveLength(1);
+    expect(screen.queryByText('gone')).toBeNull();
   }, 120_000);
 
   it('a machine that could not answer keeps its notices on screen', async () => {
     remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop') : thinkPage);
     render(<RequestsOverview {...props({ notices: [notice()] })} />);
     await load();
-    expect(screen.getByRole('listitem', { name: 'Held request uptime' })).toHaveAttribute('data-testid', 'notice-row');
+    expect(within(rowOf('uptime')).getByText('Reported')).toBeInTheDocument();
   }, 120_000);
 
   it('the machine filter applies to notices', async () => {
     render(<RequestsOverview {...props({ notices: [notice()] })} />);
     await toggleMachines('thinkcentre');
-    expect(screen.queryByRole('listitem', { name: 'Held request uptime' })).toBeNull();
-    await toggleMachines('thinkcentre', 'laptop');
-    expect(screen.getByRole('listitem', { name: 'Held request uptime' })).toBeInTheDocument();
+    expect(screen.queryByText('uptime')).toBeNull();
+    // One opening of the list per choice.
+    await toggleMachines('thinkcentre');
+    expect(rowOf('uptime')).toBeInTheDocument();
+    await toggleMachines('laptop');
+    expect(rowOf('uptime')).toBeInTheDocument();
+    expect(screen.queryByText('ls')).toBeNull();
   });
 });
 
@@ -416,7 +440,7 @@ describe('Safer mode (confirm risky lifetimes), kept in this browser', () => {
     window.localStorage.clear();
   });
 
-  it('is OFF by default, sits next to the Allow style switch, and writes nothing until chosen', () => {
+  it('is OFF by default and writes nothing until chosen', () => {
     render(<RequestsOverview {...props()} />);
     expect(screen.getByRole('switch', { name: 'Safer mode: confirm risky lifetimes' })).toHaveAttribute('aria-checked', 'false');
     expect(window.localStorage.getItem('machine:requests:saferMode')).toBeNull();
@@ -432,72 +456,23 @@ describe('Safer mode (confirm risky lifetimes), kept in this browser', () => {
   });
 });
 
-describe('the Allow style (Dialog | Inline), kept in this browser', () => {
+describe('a browser storage that cannot be read', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     window.localStorage.clear();
   });
 
-  it('is INLINE by default: the switch says so, every held card has a checkbox, nothing is written until a choice is made', () => {
-    render(<RequestsOverview {...props()} />);
-    const group = screen.getByRole('radiogroup', { name: 'Allow style' });
-    expect(within(group).getByRole('radio', { name: 'Inline' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('checkbox', { name: 'Select ls' })).toBeInTheDocument();
-    expect(window.localStorage.getItem('machine:requests:allowStyle')).toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('choosing Dialog stores the choice, removes the checkboxes, and is remembered by the next page', async () => {
-    const { unmount } = render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('radio', { name: 'Dialog' }));
-    expect(window.localStorage.getItem('machine:requests:allowStyle')).toBe('dialog');
-    expect(screen.queryByRole('checkbox')).toBeNull();
-    unmount();
-    render(<RequestsOverview {...props()} />);
-    expect(screen.getByRole('radio', { name: 'Dialog' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.queryByRole('checkbox')).toBeNull();
-  });
-
-  it('in Dialog style Allow opens the confirmation dialog', async () => {
-    window.localStorage.setItem('machine:requests:allowStyle', 'dialog');
-    render(<RequestsOverview {...props()} />);
-    await userEvent.click(within(screen.getByRole('listitem', { name: 'Held request ls' })).getByRole('button', { name: 'Allow' }));
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-  });
-
-  it('a stored value that is not Dialog or Inline is reported in one line, Inline is used, and picking replaces it', async () => {
-    window.localStorage.setItem('machine:requests:allowStyle', 'sideways');
-    render(<RequestsOverview {...props()} />);
-    expect(screen.getByRole('alert')).toHaveTextContent(/"sideways" is not Dialog or Inline/);
-    expect(screen.getByRole('radio', { name: 'Inline' })).toHaveAttribute('aria-checked', 'true');
-    await userEvent.click(screen.getByRole('radio', { name: 'Dialog' }));
-    expect(window.localStorage.getItem('machine:requests:allowStyle')).toBe('dialog');
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('a storage that refuses the choice is reported, and the choice still applies to this page', async () => {
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('quota exceeded');
-    });
-    render(<RequestsOverview {...props()} />);
-    await userEvent.click(screen.getByRole('radio', { name: 'Dialog' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/storage refused the choice \(quota exceeded\)/);
-    expect(screen.getByRole('radio', { name: 'Dialog' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.queryByRole('checkbox')).toBeNull();
-  });
-
-  it('a storage that cannot be read is reported', () => {
+  it('is reported in one line, by the Safer mode switch', () => {
     // Only OUR keys are unreadable: the dev A/B hooks (`ab.<id>`) read the same storage and are not what this test is about.
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key: string) => {
       if (key.startsWith('ab.')) return null;
       throw new Error('denied');
     });
     render(<RequestsOverview {...props()} />);
-    // The Safer mode switch reports the same unreadable storage on its own line.
     const alerts = screen.getAllByRole('alert').map((a) => a.textContent ?? '');
-    expect(alerts).toHaveLength(2);
-    expect(alerts.some((t) => /Allow style is inline/.test(t))).toBe(true);
-    expect(alerts.every((t) => /cannot be read \(denied\)/.test(t))).toBe(true);
+    // The Allow style switch is gone with layout A: the Safer mode switch reports the unreadable storage, once.
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatch(/cannot be read \(denied\)/);
   });
 });
 
@@ -506,30 +481,33 @@ describe('expired notices and Dismiss (decision 100)', () => {
   const idOf = (n: number): string => `eeee000${n}-0000-4000-8000-000000000000`;
   const notice = (n: number, over: Partial<NoticeData> = {}): NoticeData => ({ id: idOf(n), machine: THINK, machineName: 'thinkcentre', peerText: 'midgard2', peer: SELF, shell: 'sh', command: `echo ${n}`, commandTruncated: false, state: 'held', secondsLeft: 0, receivedAt: RECEIVED, ...over });
   const dismissCalls = () => calls.filter((c) => c.url === 'POST /api/modules/machine/dismiss-notice');
+  // The expired requests are behind the closed fold "Expired (N)".
+  const openExpired = async (n: number) => userEvent.click(screen.getByRole('button', { name: new RegExp(`Expired \\(${n}\\)`) }));
 
-  it('shows a held request past its deadline as Expired, apart from the live ones, with Dismiss and without Allow or Deny', () => {
+  it('shows a held request past its deadline as Expired, apart from the live ones, with Dismiss and without Allow or Deny', async () => {
     render(<RequestsOverview {...props({ held: [], expired: [notice(1)] } as Partial<RequestsOverviewProps>)} />);
-    expect(screen.getByRole('heading', { name: 'Expired (no end notice received)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Expired \(1\)/ })).toHaveAttribute('aria-expanded', 'false');
+    await openExpired(1);
     const row = screen.getByRole('listitem', { name: 'Expired request echo 1' });
     expect(within(row).getByText('thinkcentre')).toBeInTheDocument();
-    expect(row).toHaveTextContent(/no end notice/i);
     expect(within(row).getByRole('button', { name: 'Dismiss echo 1' })).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: /Allow|Deny/ })).toBeNull();
-    // Not a live card: no "Held request" item and no live heading.
-    expect(screen.queryByRole('listitem', { name: 'Held request echo 1' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: /A caller is waiting now/ })).toBeNull();
+    // Not a live row of the table.
+    expect(rowCommands()).not.toContain('echo 1');
   });
 
-  it('a live row is unaffected: no Dismiss on it, and it stays next to the expired ones', () => {
+  it('a live row is unaffected: no Dismiss on it, and it stays next to the expired ones', async () => {
     render(<RequestsOverview {...props({ expired: [notice(1)] } as Partial<RequestsOverviewProps>)} />);
-    const live = screen.getByRole('listitem', { name: 'Held request ls' });
+    await openExpired(1);
+    const live = rowOf('ls');
     expect(within(live).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
-    expect(within(live).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    expect(within(live).queryByRole('button', { name: /Dismiss/ })).toBeNull();
   });
 
   it('Dismiss posts {machine, id} without the PIN dialog, removes the row at once and refreshes the page data', async () => {
     const onRefresh = vi.fn(async () => undefined);
     render(<RequestsOverview {...props({ held: [], expired: [notice(1), notice(2)], onRefresh } as Partial<RequestsOverviewProps>)} />);
+    await openExpired(2);
     await userEvent.click(within(screen.getByRole('listitem', { name: 'Expired request echo 1' })).getByRole('button', { name: 'Dismiss echo 1' }));
     await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Expired request echo 1' })).toBeNull());
     expect(dismissCalls()).toEqual([{ url: 'POST /api/modules/machine/dismiss-notice', body: { machine: THINK, id: idOf(1) } }]);
@@ -540,6 +518,7 @@ describe('expired notices and Dismiss (decision 100)', () => {
 
   it('a dismissed row stays gone when the page reloads its data (the daemon no longer lists it)', async () => {
     const { rerender } = render(<RequestsOverview {...props({ held: [], expired: [notice(1), notice(2)] } as Partial<RequestsOverviewProps>)} />);
+    await openExpired(2);
     await userEvent.click(within(screen.getByRole('listitem', { name: 'Expired request echo 1' })).getByRole('button', { name: 'Dismiss echo 1' }));
     await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Expired request echo 1' })).toBeNull());
     rerender(<RequestsOverview {...props({ held: [], expired: [notice(2)] } as Partial<RequestsOverviewProps>)} />);
@@ -549,11 +528,14 @@ describe('expired notices and Dismiss (decision 100)', () => {
 
   it('Clear expired is offered only above two rows, posts {expired: true} and clears them all', async () => {
     const { unmount } = render(<RequestsOverview {...props({ held: [], expired: [notice(1), notice(2)] } as Partial<RequestsOverviewProps>)} />);
+    await openExpired(2);
     expect(screen.queryByRole('button', { name: 'Clear expired' })).toBeNull();
     unmount();
     render(<RequestsOverview {...props({ held: [], expired: [notice(1), notice(2), notice(3)] } as Partial<RequestsOverviewProps>)} />);
+    await openExpired(3);
     await userEvent.click(screen.getByRole('button', { name: 'Clear expired' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Expired (no end notice received)' })).toBeNull());
+    // No expired request left: the fold is gone.
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Expired/ })).toBeNull());
     expect(dismissCalls()).toEqual([{ url: 'POST /api/modules/machine/dismiss-notice', body: { expired: true } }]);
     expect(screen.queryByRole('listitem', { name: /Expired request/ })).toBeNull();
   });
@@ -561,34 +543,30 @@ describe('expired notices and Dismiss (decision 100)', () => {
   it('a refused dismiss keeps the row and shows the daemon sentence', async () => {
     dismissError = 'no request notice with the id x from that machine: it is already gone; reload the Requests page';
     render(<RequestsOverview {...props({ held: [], expired: [notice(1)] } as Partial<RequestsOverviewProps>)} />);
+    await openExpired(1);
     await userEvent.click(within(screen.getByRole('listitem', { name: 'Expired request echo 1' })).getByRole('button', { name: 'Dismiss echo 1' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/already gone; reload the Requests page/);
     expect(screen.getByRole('listitem', { name: 'Expired request echo 1' })).toBeInTheDocument();
   });
 
-  it('a refused request (no end by design) has a Dismiss too, which posts {machine, id} and removes the row', async () => {
-    render(<RequestsOverview {...props({ notices: [notice(4, { state: 'refused', secondsLeft: null, command: 'whoami' })] })} />);
-    const row = screen.getByTestId('notice-note').closest('tr') as HTMLElement;
-    expect(within(row).getByRole('button', { name: 'Allow whoami' })).toBeInTheDocument();
-    await userEvent.click(within(row).getByRole('button', { name: 'Dismiss whoami' }));
-    await waitFor(() => expect(screen.queryByTestId('notice-note')).toBeNull());
-    expect(dismissCalls()).toEqual([{ url: 'POST /api/modules/machine/dismiss-notice', body: { machine: THINK, id: idOf(4) } }]);
-  });
-
-  it('the own pending rows of this machine have no Dismiss (they come from its audit log, not from a notice)', () => {
+  it('the own pending rows of this machine have no Dismiss (they come from its audit log, not from a notice)', async () => {
     render(<RequestsOverview {...props()} />);
+    await showAll();
     expect(screen.queryByRole('button', { name: /Dismiss/ })).toBeNull();
   });
 });
 
-// #98: the history is the audit log of THIS machine only.
+// #98: the history is the audit log of THIS machine only. Layout B keeps it behind the closed fold "Recent activity (N)" (the 5 newest rows, no Kind column).
 describe('history of this machine (#98)', () => {
   const HISTORY = [{ at: 1000, whenText: '2 min ago', peerText: 'laptop', kind: 'run', text: 'ran uname', unverified: false }];
   const view = () => render(<RequestsOverview {...props({ history: HISTORY })} />);
+  const openHistory = async (n = 1) => userEvent.click(screen.getByRole('button', { name: new RegExp(`Recent activity \\(${n}\\)`) }));
 
-  it('is shown for all machines and for this machine', async () => {
+  it('is closed by default, and shown for all machines and for this machine', async () => {
     view();
-    expect(screen.getByRole('heading', { name: 'History of this machine' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Recent activity \(1\)/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('ran uname')).toBeNull();
+    await openHistory();
     expect(screen.getByText('ran uname')).toBeInTheDocument();
     await toggleMachines('midgard2 (this machine)');
     expect(screen.getByText('ran uname')).toBeInTheDocument();
@@ -596,40 +574,25 @@ describe('history of this machine (#98)', () => {
 
   it('is hidden while a peer filter is active, and comes back with All machines', async () => {
     view();
+    await openHistory();
     await toggleMachines('thinkcentre');
-    expect(screen.queryByRole('heading', { name: 'History of this machine' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Recent activity/ })).toBeNull();
     expect(screen.queryByText('ran uname')).toBeNull();
     await toggleMachines('thinkcentre');
+    // The fold is drawn again, closed.
+    await openHistory();
     expect(screen.getByText('ran uname')).toBeInTheDocument();
   });
 
-  // #258: a column of values from a fixed list is a Badge, never plain text.
-  it('shows the Kind as a Badge (variant of the kind, or the one the row carries) with the tooltip the row carries', async () => {
-    const rows = [
-      { at: 3000, whenText: 'now', peerText: 'laptop', kind: 'session', text: 'closed', unverified: false },
-      { at: 2000, whenText: '1 min ago', peerText: 'laptop', kind: 'refused', text: '(not-listed) sh "ls"', unverified: false },
-      { at: 1000, whenText: '2 min ago', peerText: 'laptop', kind: 'run', text: 'ran', unverified: false, kindTone: 'success' as const, kindTitle: 'A command that ran here' },
-    ];
-    render(<RequestsOverview {...props({ history: rows })} />);
-    const table = screen.getByRole('heading', { name: 'History of this machine' }).parentElement?.parentElement as HTMLElement;
-    const session = within(table).getByText('session');
-    const refused = within(table).getByText('refused');
-    const run = within(table).getByText('run');
-    expect(variantOf(session)).toBe('default');
-    expect(variantOf(refused)).toBe('warning');
-    expect(variantOf(run)).toBe('success');
-    expect(variantOf(run)).not.toBe(variantOf(refused));
-    expect(await hoverTip(run)).toBe('A command that ran here');
-  });
-
-  it('puts the tooltip of the row on the What cell', () => {
+  it('puts the tooltip of the row on the What cell', async () => {
     render(<RequestsOverview {...props({ history: [{ at: 1000, whenText: 'now', peerText: 'laptop', kind: 'session', text: 'The daemon was stopped', textTitle: 'daemon-stopping (command)', unverified: false }] })} />);
+    await openHistory();
     expect(describedTip(screen.getByText('The daemon was stopped'))).toBe('daemon-stopping (command)');
   });
 
-  it('keeps the empty message when this machine has no entry', () => {
+  it('has no fold when this machine has no entry', () => {
     render(<RequestsOverview {...props({ history: [] })} />);
-    expect(screen.getByText('No entry in the audit log')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Recent activity/ })).toBeNull();
   });
 });
 
@@ -638,14 +601,15 @@ describe('clear history (a view filter)', () => {
   const KEY = `machine:requests:historyClearedBefore:${SELF}`;
   const row = (at: number, text: string) => ({ at, whenText: `${at} s`, peerText: 'laptop', kind: 'run', text, unverified: false });
   const HISTORY = [row(300, 'ran newest'), row(200, 'ran middle'), row(100, 'ran oldest')];
+  const openHistory = async (n: number) => userEvent.click(screen.getByRole('button', { name: new RegExp(`Recent activity \\(${n}\\)`) }));
   beforeEach(() => window.localStorage.clear());
   afterEach(() => vi.restoreAllMocks());
 
   it('Clear history hides every row shown, stores the newest time for this machine and says how many are hidden', async () => {
     render(<RequestsOverview {...props({ history: HISTORY })} />);
+    await openHistory(3);
     await userEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     expect(screen.queryByText('ran newest')).toBeNull();
-    expect(screen.getByText('History cleared: 3 entries hidden. The audit log is untouched.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show cleared (3)' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear history' })).toBeNull();
     expect(window.localStorage.getItem(KEY)).toBe('300');
@@ -653,15 +617,18 @@ describe('clear history (a view filter)', () => {
 
   it('Show cleared brings the rows back and forgets the marker', async () => {
     render(<RequestsOverview {...props({ history: HISTORY })} />);
+    await openHistory(3);
     await userEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     await userEvent.click(screen.getByRole('button', { name: 'Show cleared (3)' }));
+    await openHistory(3);
     expect(screen.getByText('ran newest')).toBeInTheDocument();
     expect(window.localStorage.getItem(KEY)).toBeNull();
   });
 
-  it('a stored marker hides the rows at or before it on load and keeps the newer ones', () => {
+  it('a stored marker hides the rows at or before it on load and keeps the newer ones', async () => {
     window.localStorage.setItem(KEY, '200');
     render(<RequestsOverview {...props({ history: HISTORY })} />);
+    await openHistory(1);
     expect(screen.getByText('ran newest')).toBeInTheDocument();
     expect(screen.queryByText('ran middle')).toBeNull();
     expect(screen.queryByText('ran oldest')).toBeNull();
@@ -669,9 +636,10 @@ describe('clear history (a view filter)', () => {
     expect(screen.getByRole('button', { name: 'Clear history' })).toBeInTheDocument();
   });
 
-  it('the marker of another machine hides nothing', () => {
+  it('the marker of another machine hides nothing', async () => {
     window.localStorage.setItem(`machine:requests:historyClearedBefore:${THINK}`, '999');
     render(<RequestsOverview {...props({ history: HISTORY })} />);
+    await openHistory(3);
     expect(screen.getByText('ran oldest')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Show cleared/ })).toBeNull();
   });
@@ -679,7 +647,7 @@ describe('clear history (a view filter)', () => {
   it('no Clear history button while there is no row to clear', () => {
     render(<RequestsOverview {...props({ history: [] })} />);
     expect(screen.queryByRole('button', { name: 'Clear history' })).toBeNull();
-    expect(screen.getByText('No entry in the audit log')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Recent activity/ })).toBeNull();
   });
 
   it('a storage that refuses the write says so with the fix, and the rows stay hidden for this page', async () => {
@@ -687,51 +655,46 @@ describe('clear history (a view filter)', () => {
       throw new Error('quota');
     });
     render(<RequestsOverview {...props({ history: HISTORY })} />);
+    await openHistory(3);
     await userEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     expect(screen.queryByText('ran newest')).toBeNull();
     expect(screen.getByText(/quota.*this page only.*site data/)).toBeInTheDocument();
   });
 
-  it('a storage that cannot be read says so with the fix and shows the whole history', () => {
+  it('a storage that cannot be read says so with the fix and shows the whole history', async () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key: string) => {
       if (key.startsWith('ab.')) return null;
       throw new Error('denied');
     });
     render(<RequestsOverview {...props({ history: HISTORY })} />);
+    await openHistory(3);
     expect(screen.getByText('ran oldest')).toBeInTheDocument();
-    expect(screen.getByText(/denied.*not remembered.*site data/)).toBeInTheDocument();
+    expect(screen.getByText(/History view:.*denied.*not remembered.*site data/)).toBeInTheDocument();
   });
 
-  it('a stored marker that is not a time is reported and the whole history is shown', () => {
+  it('a stored marker that is not a time is reported and the whole history is shown', async () => {
     window.localStorage.setItem(KEY, 'yesterday');
     render(<RequestsOverview {...props({ history: HISTORY })} />);
+    await openHistory(3);
     expect(screen.getByText('ran oldest')).toBeInTheDocument();
     expect(screen.getByText(/"yesterday" is not a time/)).toBeInTheDocument();
   });
 });
 
-describe('what each section of the page says about its state', () => {
-  it('a caller waits and an earlier refusal is listed: two sections, each with its one line, neither says "held requests"', () => {
-    render(<RequestsOverview {...props()} />);
-    expect(screen.getByRole('heading', { name: 'A caller is waiting now' })).toBeInTheDocument();
-    expect(screen.getByText('Allow answers it at once.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Refused earlier on midgard2: nobody is waiting' })).toBeInTheDocument();
-    expect(screen.getByText('Allow only adds the command to the list for next time.')).toBeInTheDocument();
-    expect(screen.queryByText(/No held request/)).toBeNull();
+describe('what the table says about its state', () => {
+  it('only a refused request: nothing waits, and the table says so; the refused one is behind its chip', async () => {
+    render(<RequestsOverview {...props({ held: [] })} />);
+    expect(screen.queryByText('df -h')).toBeNull();
+    expect(screen.getByText(/Nothing is waiting/)).toBeInTheDocument();
+    await showAll();
+    expect(rowOf('df -h')).toBeInTheDocument();
     expect(screen.queryByText(/Held requests/)).toBeNull();
     expect(screen.queryByText(/Waiting for approval/)).toBeNull();
   });
 
-  it('only a refused table: no "waiting now" section, and "No held request." says nobody is waiting', () => {
-    render(<RequestsOverview {...props({ held: [] })} />);
-    expect(screen.queryByRole('heading', { name: 'A caller is waiting now' })).toBeNull();
-    expect(screen.getByText('No held request.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Refused earlier on midgard2: nobody is waiting' })).toBeInTheDocument();
-  });
-
-  it('nothing at all: the "No held request." line only, no section heading of the held requests', () => {
+  it('nothing at all: "Nothing is waiting." only, no section heading of the held requests', () => {
     render(<RequestsOverview {...props({ held: [], pending: [] })} />);
-    expect(screen.getByText('No held request.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing is waiting.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'A caller is waiting now' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Answered just now' })).toBeNull();
   });

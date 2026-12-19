@@ -2,10 +2,10 @@ import React from 'react';
 import { noteWarning } from '../lib/peerFailureWording.js';
 import type { RemotePage } from '../lib/remoteRequestsFlow.js';
 import type { Capability, RefusedGroup } from '../lib/requestsTableRows.js';
-import type { AllowSetItem } from './AllowSets.js';
+import type { AllowSetItem } from './requestRows.js';
 import { DetailedNotice } from './DetailedNotice.js';
 import { ExpiredNotices, type ExpiredRow } from './ExpiredNotices.js';
-import type { HeldRequestRow } from './HeldRequests.js';
+import type { HeldRequestRow } from './requestRows.js';
 import { RequestsTable } from './RequestsTable.js';
 
 export interface RequestsLayoutBProps {

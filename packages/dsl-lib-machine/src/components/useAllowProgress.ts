@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AllowApi } from '../lib/allowFlow.js';
 import { initialProgress, reduceProgress, startHoldPolling, type ProgressEvent, type ProgressRecord } from '../lib/allowProgress.js';
-import type { AllowDialogEvent } from './AllowDialog.js';
+import type { AllowDialogEvent } from './allowDialogEvent.js';
 
 // The progress of every Allow made from the page (decision 86): one record per request, driven by the events of the dialog (signature, answer of the
 // daemon) and by the 2 s polling of the end of the hold. Kept here, not in the dialog, so closing the dialog does not stop it.

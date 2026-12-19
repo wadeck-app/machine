@@ -410,6 +410,16 @@ const requests: RequestsScenario[] = [
     hint: `Refused rows on every machine and nothing waiting: Deny hides one (kept in this browser, per machine; nothing is signed or sent), Show hidden (N) brings them all back. The peers' rows are listed at once. ${SIGN}`,
   },
   {
+    id: 'requests-network-mixed',
+    label: 'Requests: network states (offline, too old)',
+    hint: `Four peers, one cause each: thinkcentre online, mac-m2 offline (last seen 5 h ago), pc-wfollonier offline (never seen directly), pi-lab reachable but too old to list its requests. Switch the "Network machines" variant in the dock (Current, Strip, Table, Exceptions). ${SIGN}`,
+  },
+  {
+    id: 'requests-network-online',
+    label: 'Requests: every machine online',
+    hint: `thinkcentre and mac-m2 answer and are reachable directly: the quiet case of the "Network machines" variants. ${SIGN}`,
+  },
+  {
     id: 'requests-bad-placeholder',
     label: 'Requests: a command the policy cannot hold',
     hint: `Allow the request of mac-m2 for "git <name>" (the passphrase signs it): the derivation refuses it (an angle bracket must belong to a complete typed word). The failure is recorded in the audit log: the dialog or the card says so. ${SIGN}`,

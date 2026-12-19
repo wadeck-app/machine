@@ -1,9 +1,9 @@
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import { inMachines } from './machineFilter.js';
 import { declarationFlags } from './inputFlags.js';
-import type { PendingRequestRow } from '../components/AllowRequestsTable.js';
+import type { PendingRequestRow } from '../components/requestRows.js';
 import type { ExpiredRow } from '../components/ExpiredNotices.js';
-import type { HeldRequestRow } from '../components/HeldRequests.js';
+import type { HeldRequestRow } from '../components/requestRows.js';
 import { askAllowFlags, type CallerAsk } from './callerAsk.js';
 
 // Request notices on the Requests page (request-notices.md, phase 2): what OTHER machines reported (a held or refused request) shown without a

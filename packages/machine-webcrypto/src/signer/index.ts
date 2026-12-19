@@ -4,6 +4,7 @@ export {
   MAX_DISTRIBUTE_BYTES,
   MAX_DISTRIBUTE_PEERS,
   MAX_BODY_BYTES,
+  MAX_KEY_FILE_CHARS,
   MAX_LABEL_LENGTH,
   MESSAGE_TYPES,
   SIGNER_PROTOCOL_VERSION,
@@ -50,4 +51,5 @@ export { WARN_BELOW_MS, KEY_TIME_CHARS, formatKeyTime, isWarning, msUntilNextCha
 export { prepareSign, type PreparedSign } from './prepare.js';
 export { executeOperation, prepareOperation, type ApproveCandidacyReply, type DistributeReply, type OperationOptions, type OperationReply, type PreparedOperation } from './operations.js';
 export { EXTENSION_ID, EXTENSION_PUBLIC_KEY, extensionIdFromPublicKey } from './extensionId.js';
+export { formatExtensionVersion, manifestVersionOf, parseExtensionVersion, type ExtensionVersion } from './extensionVersion.js';
 export { OperationReplyError, readApprovalReply, readDistributionReply } from './operationReplies.js';

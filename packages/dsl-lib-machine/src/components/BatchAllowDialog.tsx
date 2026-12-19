@@ -8,11 +8,12 @@ import { singleRowsOf, type BatchAllowItem, type BatchSetOutcome } from '../lib/
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import { AllowSetEntries } from './AllowSetEntries.js';
-import type { AllowSetItem } from './AllowSets.js';
+import type { AllowSetItem } from './requestRows.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { StdinBadge } from './StdinBadge.js';
-import { untilPhrase, type AllowDialogEvent } from './AllowDialog.js';
+import { untilPhrase } from '../lib/allowDialogText.js';
+import type { AllowDialogEvent } from './allowDialogEvent.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { submitBatchAllow } from './submitBatchAllow.js';
 import { useBatchAllowPhase } from './useBatchAllowPhase.js';

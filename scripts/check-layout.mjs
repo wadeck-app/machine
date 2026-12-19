@@ -22,43 +22,34 @@ const WRAP_OK = new Set(['Command', 'Status', 'What']);
 
 /**
  * The pages: a scenario of the dock and a route. `real`: no scenario, the real daemon answers.
- * `layout`: the variant of the A/B test `requests-layout` of the Requests page, forced by the link (`?ab.requests-layout=`): A (cards and a table per machine) or B (ONE table, the default).
+ * The Requests page has ONE layout (the table); the A/B test of the state of the other machines (`network-machines`) keeps its default, `current`, so the measures below are those of today's lines.
  */
 const CASES = [
-  { name: 'requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests', layout: 'A' },
-  // The card of a set of commands (allow-set-request.md, slice 3): its page also holds the table of refused requests that sits under it.
-  { name: 'requests-set-waiting', scenario: 'requests-set-waiting', route: '/modules/machine/requests', layout: 'A' },
-  // `custom`: after the table check, the first held card chooses "Custom" in its lifetime select; the form is measured and shot.
-  { name: 'requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'A', custom: true },
-  // `passphrase`: after the table check, the Allow button of the first held card opens the inline form; its passphrase row (field + Keep unlocked for) is measured and shot.
-  { name: 'requests-two-peers-passphrase', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'A', passphrase: true },
-  // `clearHistory`: after the table check, Clear history is pressed (the empty sentence and Show cleared must show, shot), then Show cleared (the rows come back).
-  { name: 'requests-history', scenario: 'requests-history', route: '/modules/machine/requests', layout: 'A', clearHistory: true },
-  // Variant B: the ONE table. `batch`: the select box of the header is ticked, the batch bar must show Allow and Deny on one line, inside the viewport. `hide`: Deny of the first refused row hides it,
+  // The ONE table. `batch`: the select box of the header is ticked, the batch bar must show Allow and Deny on one line, inside the viewport. `hide`: Deny of the first refused row hides it,
   // Show hidden (N) brings it back. `expandSet`: the chevron of the first set row opens its entries.
-  { name: 'b-requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'B', batch: true },
-  { name: 'b-requests-only-refused', scenario: 'requests-only-refused', route: '/modules/machine/requests', layout: 'B', hide: true },
-  { name: 'b-requests-only-waiting', scenario: 'requests-only-waiting', route: '/modules/machine/requests', layout: 'B' },
-  { name: 'b-requests-many-rows', scenario: 'requests-many-rows', route: '/modules/machine/requests', layout: 'B', batch: true },
-  { name: 'b-requests-refused-hide', scenario: 'requests-refused-hide', route: '/modules/machine/requests', layout: 'B', hide: true },
-  { name: 'b-requests-set-waiting', scenario: 'requests-set-waiting', route: '/modules/machine/requests', layout: 'B', expandSet: true },
-  { name: 'b-requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests', layout: 'B' },
+  { name: 'b-requests-two-peers', scenario: 'requests-two-peers', route: '/modules/machine/requests', batch: true },
+  { name: 'b-requests-only-refused', scenario: 'requests-only-refused', route: '/modules/machine/requests', hide: true },
+  { name: 'b-requests-only-waiting', scenario: 'requests-only-waiting', route: '/modules/machine/requests' },
+  { name: 'b-requests-many-rows', scenario: 'requests-many-rows', route: '/modules/machine/requests', batch: true },
+  { name: 'b-requests-refused-hide', scenario: 'requests-refused-hide', route: '/modules/machine/requests', hide: true },
+  { name: 'b-requests-set-waiting', scenario: 'requests-set-waiting', route: '/modules/machine/requests', expandSet: true },
+  { name: 'b-requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests' },
   // `expandRow` (#320): the standard chevron opens ANY row on its key/value lines (4 to 8), inside the viewport, no horizontal scroll. `chip`: the state chip pressed first (the table opens on Waiting now);
   // `text`: the row to open holds this text (default: the first row).
-  { name: 'b-expand-single', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'B', expandRow: {} },
-  { name: 'b-expand-refused', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'B', expandRow: { chip: 'Refused' } },
-  { name: 'b-expand-reported', scenario: 'requests-notices', route: '/modules/machine/requests', layout: 'B', expandRow: { chip: 'All', text: 'Reported' } },
+  { name: 'b-expand-single', scenario: 'requests-two-peers', route: '/modules/machine/requests', expandRow: {} },
+  { name: 'b-expand-refused', scenario: 'requests-two-peers', route: '/modules/machine/requests', expandRow: { chip: 'Refused' } },
+  { name: 'b-expand-reported', scenario: 'requests-notices', route: '/modules/machine/requests', expandRow: { chip: 'All', text: 'Reported' } },
   // `afterAllow` (#316): after the table check, Allow of a refused row, then Allow of the open set (the banner, the answered row, its Installed card): the table must not scroll sideways and
   // its last column (Actions) must stay inside the container, in every state on the way.
-  { name: 'b-requests-after-allow', scenario: 'requests-after-allow', route: '/modules/machine/requests', layout: 'B', afterAllow: true },
+  { name: 'b-requests-after-allow', scenario: 'requests-after-allow', route: '/modules/machine/requests', afterAllow: true },
   // `rowAllow` (#334): Allow of ONE held row; the row must say `expect` (State word and plain line in its own cells), no card under the table, the table fits. Offline: signed, not delivered. Not released: the target denies it after the Allow (mock, 6 s).
-  { name: 'b-requests-allow-offline', scenario: 'requests-allow-offline', route: '/modules/machine/requests', layout: 'B', rowAllow: { row: 'journalctl -n 50', expect: 'thinkcentre is offline: signed, not delivered', shot: 'offline' } },
-  { name: 'b-requests-allow-not-released', scenario: 'requests-two-peers', route: '/modules/machine/requests', layout: 'B', rowAllow: { row: 'systemctl status nginx', expect: 'Not released: denied', shot: 'not-released' } },
+  { name: 'b-requests-allow-offline', scenario: 'requests-allow-offline', route: '/modules/machine/requests', rowAllow: { row: 'journalctl -n 50', expect: 'thinkcentre is offline: signed, not delivered', shot: 'offline' } },
+  { name: 'b-requests-allow-not-released', scenario: 'requests-two-peers', route: '/modules/machine/requests', rowAllow: { row: 'systemctl status nginx', expect: 'Not released: denied', shot: 'not-released' } },
   // Peer failure alerts (#319: one plain line + Retry) and the history folds (#321: Expired, Recent activity) in variant B.
-  { name: 'b-requests-peer-unreachable', scenario: 'requests-peer-unreachable', route: '/modules/machine/requests', layout: 'B' },
-  { name: 'b-requests-peer-too-old', scenario: 'requests-peer-too-old', route: '/modules/machine/requests', layout: 'B' },
-  { name: 'b-requests-history', scenario: 'requests-history', route: '/modules/machine/requests', layout: 'B' },
-  { name: 'b-requests-long-command', scenario: 'requests-long-command', route: '/modules/machine/requests', layout: 'B' },
+  { name: 'b-requests-peer-unreachable', scenario: 'requests-peer-unreachable', route: '/modules/machine/requests' },
+  { name: 'b-requests-peer-too-old', scenario: 'requests-peer-too-old', route: '/modules/machine/requests' },
+  { name: 'b-requests-history', scenario: 'requests-history', route: '/modules/machine/requests' },
+  { name: 'b-requests-long-command', scenario: 'requests-long-command', route: '/modules/machine/requests' },
   { name: 'candidacies-several-pending', scenario: 'several-pending', route: '/modules/machine/candidacies' },
   { name: 'machines-two-trusted-peers', scenario: 'two-trusted-peers', route: '/modules/machine/' },
   // The Allow list column (policy-mode-exposure.md): this machine local, the peers not reported; and the candidate that declared admin, local or nothing.
@@ -584,7 +575,7 @@ const main = () => {
       ab(['set', 'viewport', String(width), '900']);
       for (const c of CASES.filter((x) => !x.real || withReal)) {
         const where = `${c.name} @${width}`;
-        ab(["open", `"${base.replace(/\/$/, '')}${c.route}?scenario=${c.scenario}${c.layout === undefined ? '' : `&ab.requests-layout=${c.layout}`}"`]);
+        ab(["open", `"${base.replace(/\/$/, '')}${c.route}?scenario=${c.scenario}"`]);
         // The sources answer after their delay: wait for a table with a body row.
         waitForRows(where);
         ab(['wait', '800']);

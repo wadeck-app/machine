@@ -15,7 +15,7 @@ export interface ChromeEvent<F extends (...args: never[]) => unknown> {
 export interface ChromeApi {
   runtime: {
     id: string;
-    getManifest(): { version: string };
+    getManifest(): { version: string; version_name?: string };
     sendMessage(message: unknown): Promise<unknown>;
     getURL(path: string): string;
     getContexts(filter: { contextTypes: string[] }): Promise<unknown[]>;

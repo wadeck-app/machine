@@ -1,9 +1,7 @@
 import React, { useMemo } from 'react';
 import { Badge, type BadgeVariant, ButtonAction, ButtonLink, Collapsible, DataTable, HorizontalStack, Notice, Tooltip, VerticalStack, type TableColumn, Text } from '@wadeck-app/dsl-ui';
 import { hiddenCount, visibleRows } from '../lib/clearedHistory.js';
-import { BlockTitle } from './forks/BlockTitle.js';
 import { useClearedHistory } from './useClearedHistory.js';
-import type { RequestsLayout } from './useRequestsLayout.js';
 
 /** One entry of the audit log of THIS machine (`$sources.requests.history`, newest first). */
 export type HistoryRow = {
@@ -33,9 +31,9 @@ const HISTORY_COLUMNS: Array<TableColumn<HistoryTableRow>> = [
   // A sentence (what happened): it wraps between words, never inside one.
   { key: 'text', label: 'What', wrap: 'words', render: (r) => (r.textTitle === undefined ? r.text : <Tooltip content={r.textTitle}><Text tone="inherit" text={r.text} /></Tooltip>) },
 ];
-// Layout B: no Kind column (it stays on the Activity page, with its Badge and tooltip).
-const HISTORY_COLUMNS_B = HISTORY_COLUMNS.filter((c) => c.key !== 'kind');
-/** Rows of the "Recent activity" fold of layout B; the whole log is on the Activity page. */
+// No Kind column (it stays on the Activity page, with its Badge and tooltip).
+const HISTORY_COLUMNS_SHORT = HISTORY_COLUMNS.filter((c) => c.key !== 'kind');
+/** Rows of the "Recent activity" fold of the page; the whole log is on the Activity page. */
 const HISTORY_B_ROWS = 5;
 const ACTIVITY_ROUTE = '/modules/machine/activity';
 
@@ -46,7 +44,7 @@ interface HistoryViewProps {
   cleared: ReturnType<typeof useClearedHistory>;
 }
 
-// Layout B: the same audit log behind a closed fold, the 5 newest rows without the Kind column (it stays on the Activity page), only when there is something to show.
+// The audit log behind a closed fold, the 5 newest rows without the Kind column (it stays on the Activity page), only when there is something to show.
 function HistoryFold({ rows, hidden, self, cleared }: HistoryViewProps) {
   return (
     <>
@@ -58,7 +56,7 @@ function HistoryFold({ rows, hidden, self, cleared }: HistoryViewProps) {
               <ButtonLink to={ACTIVITY_ROUTE} label="All in Activity" variant="link" />
               {self !== undefined && <ButtonAction label="Clear history" variant="secondary" size="sm" onClick={() => cleared.set((rows[0] as HistoryRow).at)} />}
             </HorizontalStack>
-            <DataTable<HistoryTableRow> rows={rows.slice(0, HISTORY_B_ROWS).map((h, i) => ({ ...h, rowId: String(i) }))} columns={HISTORY_COLUMNS_B} rowKey="rowId" emptyMessage="No entry in the audit log" />
+            <DataTable<HistoryTableRow> rows={rows.slice(0, HISTORY_B_ROWS).map((h, i) => ({ ...h, rowId: String(i) }))} columns={HISTORY_COLUMNS_SHORT} rowKey="rowId" emptyMessage="No entry in the audit log" />
           </VerticalStack>
         </Collapsible>
       )}
@@ -71,35 +69,16 @@ function HistoryFold({ rows, hidden, self, cleared }: HistoryViewProps) {
   );
 }
 
-// Layout A: the whole log as a table with its Kind column.
-function HistoryTable({ rows, hidden, self, cleared }: HistoryViewProps) {
-  return (
-    <VerticalStack gap="gap-2">
-      <HorizontalStack wrap align="items-center" gapX="gap-3" gapY="gap-1">
-        <BlockTitle title="History of this machine" />
-        {self !== undefined && rows.length > 0 && <ButtonAction label="Clear history" variant="secondary" size="sm" onClick={() => cleared.set((rows[0] as HistoryRow).at)} />}
-        {hidden > 0 && <ButtonAction label={`Show cleared (${hidden})`} variant="ghost" size="sm" onClick={() => cleared.set(null)} />}
-      </HorizontalStack>
-      {cleared.problem !== undefined && <Notice variant="warning" label={`History view: ${cleared.problem}`} />}
-      <DataTable<HistoryTableRow>
-        rows={rows.map((h, i) => ({ ...h, rowId: String(i) }))}
-        columns={HISTORY_COLUMNS}
-        rowKey="rowId"
-        emptyMessage={hidden > 0 ? `History cleared: ${hidden} ${hidden === 1 ? 'entry' : 'entries'} hidden. The audit log is untouched.` : 'No entry in the audit log'}
-      />
-    </VerticalStack>
-  );
-}
 
 /**
  * The audit log of THIS machine, under the requests. Under a peer filter it would read as that peer's history, so it is not shown (`show` is false: the Machine filter says which
  * machine the page is about). "Clear history" is a view filter kept in this browser (per machine): the audit log, the Activity page and `machine log` are untouched.
  */
-export function RequestsHistory({ history, self, layout, show }: { history: HistoryRow[] | undefined; self: { uuid: string; name: string } | undefined; layout: RequestsLayout; show: boolean }) {
+export function RequestsHistory({ history, self, show }: { history: HistoryRow[] | undefined; self: { uuid: string; name: string } | undefined; show: boolean }) {
   const cleared = useClearedHistory(self?.uuid);
   const all = history ?? EMPTY_HISTORY;
   const rows = useMemo(() => visibleRows(all, cleared.before), [all, cleared.before]);
   if (!show || history === undefined) return null;
   const view = { rows, hidden: hiddenCount(all, cleared.before), self, cleared };
-  return layout === 'B' ? <HistoryFold {...view} /> : <HistoryTable {...view} />;
+  return <HistoryFold {...view} />;
 }

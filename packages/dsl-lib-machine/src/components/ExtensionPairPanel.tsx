@@ -3,14 +3,18 @@ import { ButtonAction, Collapsible, Notice, Spinner, Text, VerticalStack } from 
 import { pairSteps } from '../lib/signer/guide.js';
 import { pairExtension } from '../lib/signer/pairing.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
+import { withKeyFile } from '../lib/signer/pinnedIdentity.js';
+import { shellAllowApi } from '../lib/allowFlow.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
 // The extension answers but is not paired with THIS page address: nothing can be signed until the human pairs it in the extension window. The page only proposes
-// the admin key (id and public key it pinned); the key id typed, the key file and the passphrase are all in the extension window, never here.
+// the admin key (id and public key it pinned) with its ENCRYPTED key file; the passphrase is typed in the extension window, never here.
 
 export interface AdminIdentity {
   adminKeyId: string;
   adminPublicKey: string;
+  /** The encrypted key file, when the caller already has it: else the panel reads it (GET /admin-key) when Pair is pressed. */
+  keyFile?: string;
 }
 
 /** The admin key this machine pinned, or the way to read it when the pairing is pressed (a dialog that has no policy context of its own). */
@@ -30,6 +34,7 @@ export function ExtensionPairPanel({ identity, origin = window.location.origin }
     setBusy(true);
     setError(null);
     Promise.resolve(typeof identity === 'function' ? identity() : identity)
+      .then((who) => (who.keyFile === undefined ? withKeyFile(shellAllowApi(), who) : who))
       .then((who) => pairExtension(signerRoute.port(), who))
       .then(
       () => {

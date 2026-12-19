@@ -1,4 +1,5 @@
 import { machinesSeed } from './machinesSeeds.js';
+import type { PeerEntry } from './machinesState.js';
 import type { HeldSeed, PendingSeed, RequestsMachineSeed, RequestsState } from './machinesRequestsState.js';
 
 // The initial states of the Requests scenarios: this machine (midgard2, the admin machine) and its two peers, each holding requests that machines asked it to run. Made-up
@@ -31,8 +32,21 @@ const pending = (peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, c
   ...(lastSeenAgoSeconds !== undefined ? { lastSeenAgoSeconds } : {}),
 });
 
-export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-bad-placeholder'] as const;
+export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-network-mixed', 'requests-network-online', 'requests-bad-placeholder'] as const;
 export type RequestsSeedName = (typeof REQUESTS_SEED_NAMES)[number];
+
+const PC_WFOLLONIER = '44444444-4444-4444-8444-444444444444';
+const PI_LAB = '55555555-5555-4555-8555-555555555555';
+
+/** What the probe of the daemon says of a peer in a scenario of the network states: `seenAgoSeconds` is the check (direct) or the last direct contact (not direct); absent: never seen. */
+function probe(peer: PeerEntry, nowSeconds: number, state: 'direct' | 'not-direct', seenAgoSeconds?: number): PeerEntry {
+  const text = state === 'direct' ? `direct now (12 ms, checked ${seenAgoSeconds ?? 0} s ago)` : seenAgoSeconds === undefined ? 'not reachable directly (never seen directly; relay inbox only)' : `not reachable directly (last seen ${Math.round(seenAgoSeconds / 3600)} h ago; relay inbox only)`;
+  const { reachableSeenAt: _old, ...rest } = peer;
+  return { ...rest, reachableState: state, reachable: text, ...(seenAgoSeconds !== undefined ? { reachableSeenAt: nowSeconds - seenAgoSeconds } : {}) };
+}
+
+/** A peer made from another one (a made-up registration: the scenarios check no signature). */
+const clonePeer = (from: PeerEntry, uuid: string, name: string): PeerEntry => ({ ...from, registration: { ...from.registration, body: { ...from.registration.body, uuid, name } } });
 
 const base = (): Record<string, RequestsMachineSeed> => ({
   // The second held row is a read-only command with a generic form (`systemctl status <unit:name(dot)>`): the card proposes it (check:layout shoots it).
@@ -107,10 +121,32 @@ export function requestsSeed(name: RequestsSeedName, startedAtMs: number): Reque
       mac.pending = [pending('thinkcentre', 'ps aux', 6, 1500)];
       break;
     }
+    case 'requests-network-mixed':
+    case 'requests-network-online':
+      break;
     case 'requests-bad-placeholder':
       // A command whose second word is an angle bracket that is not a complete placeholder (<label:type>): the policy cannot hold it, the Allow derivation refuses it (decision 125).
       mac.held = [held('req-mac-bad', 'midgard2', 'git <name>', 1560, 40)];
       break;
   }
-  return { machines: machinesSeed('two-trusted-peers'), startedAtMs, byMachine, denyRefused, gone: [] };
+  const machines = machinesSeed('two-trusted-peers');
+  const nowSeconds = Math.floor(startedAtMs / 1000);
+  const [think, macPeer] = machines.peers as [PeerEntry, PeerEntry];
+  if (name === 'requests-network-online') {
+    // Every machine answers and is reachable directly: the quiet case.
+    machines.peers = [probe(think, nowSeconds, 'direct', 8), probe(macPeer, nowSeconds, 'direct', 8)];
+  }
+  if (name === 'requests-network-mixed') {
+    // The user's real setup, grown to the four causes: thinkcentre online; mac-m2 and pc-wfollonier offline (not reachable directly: one seen 5 h ago, one never) and their reads fail; pi-lab is reachable but too old to list its requests.
+    mac.mode = 'unreachable';
+    byMachine[PC_WFOLLONIER] = { mode: 'unreachable', held: [], pending: [] };
+    byMachine[PI_LAB] = { mode: 'too-old', held: [], pending: [] };
+    machines.peers = [
+      probe(think, nowSeconds, 'direct', 8),
+      probe(macPeer, nowSeconds, 'not-direct', 5 * 3600),
+      probe(clonePeer(macPeer, PC_WFOLLONIER, 'pc-wfollonier'), nowSeconds, 'not-direct'),
+      probe(clonePeer(think, PI_LAB, 'pi-lab'), nowSeconds, 'direct', 8),
+    ];
+  }
+  return { machines, startedAtMs, byMachine, denyRefused, gone: [] };
 }

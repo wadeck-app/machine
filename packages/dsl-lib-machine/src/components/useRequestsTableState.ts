@@ -4,10 +4,10 @@ import type { AllowResult } from '../lib/allowFlow.js';
 import type { LifetimeChoice } from '../lib/lifetimeChoice.js';
 import type { RefusedGroup, TableRow } from '../lib/requestsTableRows.js';
 import type { StateFilter } from '../lib/requestsTable.js';
-import type { AllowSetItem } from './AllowSets.js';
+import type { AllowSetItem } from './requestRows.js';
 import type { BatchAllowItem } from './BatchAllowDialog.js';
-import type { HeldRequestRow } from './HeldRequests.js';
-import type { PendingRequestRow } from './AllowRequestsTable.js';
+import type { HeldRequestRow } from './requestRows.js';
+import type { PendingRequestRow } from './requestRows.js';
 
 export type ResultLine = { tone: 'success' | 'warning' | 'danger'; text: string };
 export type InfoLine = { text: string; more?: { title: string; lines: string[] } };

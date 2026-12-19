@@ -10,6 +10,9 @@ export type PopupDecision = 'sign' | 'refuse' | 'never';
 /** What happens in the unlock window when the key is locked (or the signature needs the passphrase again). */
 export type UnlockOutcome = 'unlock' | 'cancel';
 
+/** What the fake reports as its version: the form of a real one (a dated CalVer). */
+export const FAKE_EXTENSION_VERSION = '2026.12.19-415-06297457';
+
 export interface FakeBehavior {
   /** False: nothing answers, like an extension that is not installed. */
   installed: boolean;
@@ -30,6 +33,8 @@ export interface FakeBehavior {
   pairWindow: 'confirm' | 'cancel';
   /** What `status` says about the version. */
   protocolVersion: number;
+  /** The version `status` reports: a dated CalVer by default; undefined: an old build that reports none. */
+  extVersion: string | undefined;
 }
 
 export interface FakeExtension extends ExtensionPort {
@@ -37,6 +42,8 @@ export interface FakeExtension extends ExtensionPort {
   /** The admin public key (base64url) and its id: what the pinned key of the page must be for a signature to verify. */
   readonly publicKey: string;
   readonly keyId: string;
+  /** The (fake) encrypted admin key file of this key: what `GET /admin-key` returns in a test. Only its public key is real. */
+  readonly keyFile: string;
   /** Every message received, in order (what crossed the page boundary). */
   readonly received: unknown[];
   /** What the popup showed, in order (the summary built from the canonical body). */
@@ -70,12 +77,13 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     paired: true,
     pairWindow: 'confirm',
     protocolVersion: SIGNER_PROTOCOL_VERSION,
+    extVersion: FAKE_EXTENSION_VERSION,
     ...options.behavior,
   };
   const received: unknown[] = [];
   const shown: Array<PreparedSign | PreparedOperation> = [];
 
-  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, signOnlyWithExtension: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, extVersion: 'fake-1' });
+  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, signOnlyWithExtension: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, ...(behavior.extVersion !== undefined ? { extVersion: behavior.extVersion } : {}) });
 
   async function sign(message: Extract<PageMessage, { type: 'sign' }>): Promise<SignReply> {
     if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };
@@ -129,6 +137,16 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
       case 'distribute':
         return operate(message);
       case 'pair':
+        // As the real extension: a key file in the message must give the proposed id and public key (checked before any window), else nothing opens.
+        if (message.keyFile !== undefined) {
+          let inside: unknown = null;
+          try {
+            inside = (JSON.parse(message.keyFile) as { publicKey?: unknown }).publicKey;
+          } catch {
+            return { ok: false, code: 'bad-key-file', message: 'the key file the page sent is not an encrypted admin key file (not JSON text)' };
+          }
+          if (inside !== message.adminPublicKey || message.adminKeyId !== id) return { ok: false, code: 'key-file-mismatch', message: 'the key file the page sent is for another admin key than the one the page proposes: nothing was paired' };
+        }
         if (behavior.paired && message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `this extension is already paired with another admin key (${id}) than the one the page proposes (${message.adminKeyId}): the signer serves one admin key` };
         if (behavior.pairWindow === 'cancel') return { ok: false, code: 'declined', message: 'the pairing window was closed or refused' };
         behavior.paired = true;
@@ -142,6 +160,7 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     behavior,
     publicKey: key.publicKey,
     keyId: id,
+    keyFile: JSON.stringify({ v: 1, publicKey: key.publicKey, kdf: { name: 'pbkdf2-sha256' }, cipher: { name: 'aes-256-gcm' }, ciphertext: 'AAAA' }),
     received,
     shown,
     send(message: PageMessage, sendOptions: SendOptions = {}): Promise<unknown> {

@@ -86,35 +86,6 @@
       "VerticalStack"
     ]
   },
-  "AllowRequestsTable": {
-    "knownKeys": [
-      "allow",
-      "emptyMessage",
-      "onRefresh",
-      "rows"
-    ],
-    "category": "composite",
-    "tags": [
-      "requests",
-      "allow",
-      "policy",
-      "admin"
-    ],
-    "uses": [
-      "AllowLifetimeSelect",
-      "Badge",
-      "ButtonAction",
-      "DataTable",
-      "HorizontalStack",
-      "LabelledStack",
-      "MachineName",
-      "Notice",
-      "RowAllow",
-      "StdinBadge",
-      "Text",
-      "VerticalStack"
-    ]
-  },
   "CandidaciesTable": {
     "knownKeys": [
       "approvals",
@@ -193,35 +164,6 @@
       "Checkbox",
       "Notice",
       "SecurityCodeCompare",
-      "VerticalStack"
-    ]
-  },
-  "HeldRequests": {
-    "knownKeys": [
-      "allow",
-      "allowStyle",
-      "emptyLabel",
-      "onRefresh",
-      "reachability",
-      "rows",
-      "saferMode"
-    ],
-    "category": "composite",
-    "tags": [
-      "requests",
-      "allow",
-      "deny",
-      "hold",
-      "policy",
-      "admin"
-    ],
-    "uses": [
-      "AllowDialog",
-      "BatchAllowBar",
-      "BlockTitle",
-      "HeldCard",
-      "Notice",
-      "RequestProgressCard",
       "VerticalStack"
     ]
   },
@@ -347,10 +289,10 @@
     ],
     "uses": [
       "CompactMultiSelect",
+      "NetworkMachines",
       "RemoteUnlockModal",
       "RequestsControls",
       "RequestsHistory",
-      "RequestsLayoutA",
       "RequestsLayoutB",
       "RequestsNotices",
       "SourceFailureNotice",

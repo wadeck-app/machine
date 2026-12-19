@@ -36,6 +36,7 @@ import {
   type UnlockedAdminKey,
 } from '@wadeck-app/machine-webcrypto';
 import { checkSender, isOriginPaired, type SenderLike } from './originGate.js';
+import { inspectKeyFile } from './pairKeyFile.js';
 import { EMPTY_STATE, StoredStateError, parseStoredState, type StoredState } from './storedState.js';
 
 // The brain of the signer extension: every decision, with no chrome API in sight (the glue passes the clock, the storage, the unlock and the "open the
@@ -98,7 +99,7 @@ export interface PairPendingView {
   origin: string;
   adminKeyId: string;
   adminPublicKey: string;
-  /** False when the extension already holds the key file (a second origin of the same key). */
+  /** False when the page offered the (checked) encrypted key file, or the extension already holds it (a second origin of the same key): then neither the key file nor the key id is asked. */
   needsKeyFile: boolean;
   digest: string;
   enabledAt: number;
@@ -145,7 +146,7 @@ interface Pending {
   data:
     | { kind: 'sign'; message: SignPageMessage; digest: string; summary: Summary; decision: SignDecision; pageLabel: string | null }
     | { kind: 'operation'; prepared: PreparedOperation }
-    | { kind: 'pair'; adminKeyId: string; adminPublicKey: string }
+    | { kind: 'pair'; adminKeyId: string; adminPublicKey: string; offeredKeyFile: string | null }
     | { kind: 'keep-change'; to: KeepChoice };
 }
 
@@ -288,9 +289,18 @@ export function createSignerCore(deps: SignerCoreDeps) {
       if (st.paired && st.keyId !== message.adminKeyId) {
         return fail('wrong-key', `this extension is already paired with another admin key (${st.keyId ?? ''}) than the one the page proposes (${message.adminKeyId}): the signer serves one admin key`);
       }
+      // The key file a page offers is checked here, before any window: the key id is COMPUTED from the public key in its header and must equal both the proposed id
+      // and the proposed public key (spec browser-signer-extension.md 17.6). A mismatch is a hostile or broken page: nothing is shown, nothing is stored.
+      if (message.keyFile !== undefined) {
+        const seen = await inspectKeyFile(message.keyFile);
+        if (!seen.ok) return fail(seen.code, seen.message);
+        if (seen.keyId !== message.adminKeyId || seen.publicKey !== message.adminPublicKey) {
+          return fail('key-file-mismatch', `the key file the page sent is for admin key ${seen.keyId}, but the page proposes ${message.adminKeyId}: nothing was paired. Do not pair; reload the machine page and compare the id with \`machine status\` on this machine`);
+        }
+      }
       const busy = cannotOpen(origin);
       if (busy !== null) return busy;
-      return open(origin, { kind: 'pair', adminKeyId: message.adminKeyId, adminPublicKey: message.adminPublicKey }, 'pair');
+      return open(origin, { kind: 'pair', adminKeyId: message.adminKeyId, adminPublicKey: message.adminPublicKey, offeredKeyFile: message.keyFile ?? null }, 'pair');
     }
     if (!st.paired || !isOriginPaired(origin, st.origins)) {
       return fail('not-paired', `this extension is not paired with ${origin}: press Pair on the machine page, then confirm in the extension window`);
@@ -361,7 +371,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
         const needsPassphrase = d.decision.passphrase === 'every-time' || holder.current() === null;
         pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.digest, domain: d.summary.domain, summary: d.summary, decision: d.decision, pageLabel: d.pageLabel, needsPassphrase, enabledAt };
       } else if (d.kind === 'pair') {
-        pendingView = { kind: 'pair', id: pending.id, origin: pending.origin, adminKeyId: d.adminKeyId, adminPublicKey: d.adminPublicKey, needsKeyFile: st.keyFile === null, digest: `pair:${d.adminKeyId}`, enabledAt };
+        pendingView = { kind: 'pair', id: pending.id, origin: pending.origin, adminKeyId: d.adminKeyId, adminPublicKey: d.adminPublicKey, needsKeyFile: st.keyFile === null && d.offeredKeyFile === null, digest: `pair:${d.adminKeyId}`, enabledAt };
       } else {
         pendingView = { kind: 'keep-change', id: pending.id, origin: pending.origin, from: st.keep, to: d.to, digest: `keep:${st.keep}>${d.to}`, enabledAt };
       }
@@ -600,15 +610,23 @@ export function createSignerCore(deps: SignerCoreDeps) {
     p.approving = true;
     try {
       const st = await ensureLoaded();
-      if (args.typedKeyId.trim().toLowerCase() !== proposal.adminKeyId) {
+      // The key file: the one the extension already holds, else the one the page offered (checked at the door), else the one the human chose in the popup. Only the last
+      // makes the human type the key id: for the others the id was computed from the file itself.
+      const stored = st.keyFile ?? proposal.offeredKeyFile;
+      const keyFile = stored ?? args.keyFile ?? null;
+      if (stored === null && args.typedKeyId.trim().toLowerCase() !== proposal.adminKeyId) {
         return fail('key-id-mismatch', `the key id you typed is not the one the page proposes (${proposal.adminKeyId}): compare it with \`machine status\` on this machine, type it again, and refuse the pairing if they differ`);
       }
-      const keyFile = args.keyFile ?? st.keyFile;
       if (keyFile === null) return fail('key-file-needed', 'import the admin key file (the encrypted file of this machine) to pair');
       if (keyFile.length > MAX_KEY_FILE_BYTES) return fail('key-file-too-large', 'this file is too large to be an admin key file: choose the admin key file written by `machine admin init`');
       const since = holder.epoch();
       const opened = await openKey(st, keyFile, args.passphrase, proposal.adminKeyId, proposal.adminPublicKey);
-      if (!opened.ok) return opened;
+      if (!opened.ok) return opened.code === 'wrong-passphrase' ? { ...opened, message: opened.message.replace('Nothing was signed.', 'Nothing was paired.') } : opened;
+      // Refused (or timed out) while the passphrase was being checked: the page was told "declined", so nothing may be paired now.
+      if (pending !== p) {
+        opened.key.lock();
+        return fail('no-such-request', 'this pairing was refused or timed out while the passphrase was being checked: nothing was paired. Ask again from the page');
+      }
       const next: StoredState = {
         ...st,
         paired: true,

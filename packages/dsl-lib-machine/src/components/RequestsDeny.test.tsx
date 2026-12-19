@@ -82,8 +82,25 @@ const props = (over: Partial<RequestsOverviewProps> = {}): RequestsOverviewProps
   ...over,
 });
 
+// The one table: a row is found by its command (the open row of details has none).
+const bodyRows = (): HTMLElement[] => {
+  const table = screen.queryByRole('table');
+  return table === null ? [] : within(table).getAllByRole('row').slice(1);
+};
+const commandOf = (r: HTMLElement) => within(r).queryByTestId('command-text')?.textContent ?? '';
+const rowOf = (command: string): HTMLElement | undefined => bodyRows().find((r) => commandOf(r).startsWith(command));
+const findRow = (command: string) => waitFor(() => {
+  const r = rowOf(command);
+  expect(r).toBeDefined();
+  return r as HTMLElement;
+});
+
+let unlocked = false;
+
 async function deny(name: string, reason?: string) {
-  const item = screen.getByRole('listitem', { name: `Held request ${name}` });
+  // Unlocked, the signed pulls add rows while the table is drawn: wait for them, or the click lands on a row that moved.
+  if (unlocked) await findRow('queue --version');
+  const item = await findRow(name);
   const button = within(item).getByRole('button', { name: 'Deny' });
   expect(button).toBeEnabled();
   await userEvent.click(button);
@@ -94,12 +111,13 @@ async function deny(name: string, reason?: string) {
 describe.each([['locked'], ['unlocked']])('Deny with the key %s', (state) => {
   beforeEach(async () => {
     if (state === 'unlocked') adminKeyHolder.hold(await unlockAdminKey(keyFile, PASSPHRASE, { extractable: false }));
+    unlocked = state === 'unlocked';
   });
 
   it('a row of this machine: posts {id} only (no machine), asks no passphrase, and the row is gone', async () => {
     render(<RequestsOverview {...props()} />);
     await deny('ls');
-    await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Held request ls' })).toBeNull());
+    await waitFor(() => expect(rowOf('ls')).toBeUndefined());
     expect(denies()).toHaveLength(1);
     expect(denies()[0]?.body).toEqual({ id: ID_OWN });
     expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
@@ -109,7 +127,7 @@ describe.each([['locked'], ['unlocked']])('Deny with the key %s', (state) => {
   it('a row reported by another machine (notice): posts the machine that holds it, with the reason, and the row is gone', async () => {
     render(<RequestsOverview {...props()} />);
     await deny('uptime', 'not now');
-    await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Held request uptime' })).toBeNull());
+    await waitFor(() => expect(rowOf('uptime')).toBeUndefined());
     expect(denies()[0]?.body).toEqual({ id: ID_NOTICE, machine: THINK, reason: 'not now' });
   });
 
@@ -118,7 +136,7 @@ describe.each([['locked'], ['unlocked']])('Deny with the key %s', (state) => {
     render(<RequestsOverview {...props()} />);
     await deny('uptime');
     expect(await screen.findByText(/not one of its notice recipients/)).toBeInTheDocument();
-    expect(screen.getByRole('listitem', { name: 'Held request uptime' })).toBeInTheDocument();
+    expect(rowOf('uptime')).toBeDefined();
   });
 });
 
@@ -126,9 +144,9 @@ describe('Deny of a row pulled from another machine (key unlocked)', () => {
   it('posts the machine that holds it, and the row is gone', async () => {
     adminKeyHolder.hold(await unlockAdminKey(keyFile, PASSPHRASE, { extractable: false }));
     render(<RequestsOverview {...props({ notices: [] })} />);
-    await screen.findByRole('listitem', { name: 'Held request queue --version' });
+    await findRow('queue --version');
     await deny('queue --version');
-    await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Held request queue --version' })).toBeNull());
+    await waitFor(() => expect(rowOf('queue --version')).toBeUndefined());
     expect(denies()[0]?.body).toEqual({ id: ID_LIVE, machine: MAC });
   }, 60_000);
 });

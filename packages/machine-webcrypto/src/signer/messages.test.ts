@@ -29,6 +29,7 @@ describe('parsePageMessage: accepted messages', () => {
     ['setKeepUnlocked', { v: 1, type: 'setKeepUnlocked', keep: '15' }],
     ['setKeepUnlocked ask', { v: 1, type: 'setKeepUnlocked', keep: 'ask' }],
     ['pair', { v: 1, type: 'pair', adminKeyId: ADMIN_ID, adminPublicKey: PUBLIC_KEY }],
+    ['pair with the encrypted key file', { v: 1, type: 'pair', adminKeyId: ADMIN_ID, adminPublicKey: PUBLIC_KEY, keyFile: '{"v":1}' }],
     ['sign policy', sign('machine/policy/v1', policyBody())],
     ['sign registration', sign('machine/registration/v1', registrationBody())],
     ['sign revocation', sign('machine/revocation/v1', revocationBody())],
@@ -80,6 +81,8 @@ describe('parsePageMessage: refusals name the field and the fix', () => {
     ['keep missing', { v: 1, type: 'setKeepUnlocked' }, 'missing-field', 'keep', /keep/],
     ['pair without key', { v: 1, type: 'pair', adminKeyId: ADMIN_ID }, 'missing-field', 'adminPublicKey', /adminPublicKey/],
     ['pair key malformed', { v: 1, type: 'pair', adminKeyId: ADMIN_ID, adminPublicKey: 'short' }, 'wrong-type', 'adminPublicKey', /base64url/],
+    ['pair key file not text', { v: 1, type: 'pair', adminKeyId: ADMIN_ID, adminPublicKey: PUBLIC_KEY, keyFile: 5 }, 'wrong-type', 'keyFile', /text/],
+    ['pair key file too large', { v: 1, type: 'pair', adminKeyId: ADMIN_ID, adminPublicKey: PUBLIC_KEY, keyFile: 'x'.repeat(64 * 1024 + 1) }, 'too-large', 'keyFile', /64 KiB/],
     ['pair id malformed', { v: 1, type: 'pair', adminKeyId: 'zz', adminPublicKey: PUBLIC_KEY }, 'wrong-type', 'adminKeyId', /32 lowercase hex/],
   ];
   it.each(cases)('%s', (_name, raw, code, field, fix) => {

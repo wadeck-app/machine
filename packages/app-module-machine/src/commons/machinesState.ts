@@ -13,9 +13,11 @@ export interface PeerEntry {
   registration: SignedRegistrationWire;
   /** The key id of its identity key (fake in a seed). */
   keyId: string;
-  /** `direct`: this machine reaches it now; `unknown`: the probe has not reached it. */
-  reachableState: 'direct' | 'unknown';
+  /** `direct`: this machine reaches it now; `not-direct`: the probe failed; `unknown`: the probe has not reached it. */
+  reachableState: 'direct' | 'not-direct' | 'unknown';
   reachable: string;
+  /** Epoch seconds, as the module backend: the check (direct) or the last direct contact (not direct). */
+  reachableSeenAt?: number;
   receivesNotices: boolean;
   listHeldText: string;
 }
@@ -76,6 +78,7 @@ export interface MachineRow {
   allowListText: string;
   reachableState: string;
   reachable: string;
+  reachableSeenAt?: number;
   receivesNotices: 'yes' | 'no';
   listHeldText: string;
 }
@@ -171,6 +174,7 @@ export function listMachines(state: MachinesState): MachinesStep<MachinesAnswer>
     allowListText: `${PEERS_NOT_REPORTED.cell}: ${PEERS_NOT_REPORTED.reason}`,
     reachableState: p.reachableState,
     reachable: p.reachable,
+    ...(p.reachableSeenAt !== undefined ? { reachableSeenAt: p.reachableSeenAt } : {}),
     receivesNotices: receives(p.registration.body.uuid, p.receivesNotices),
     listHeldText: p.listHeldText,
   }));

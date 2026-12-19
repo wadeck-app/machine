@@ -3,8 +3,8 @@ import { entryTextOf } from '../lib/genericAllow.js';
 import { machineOfRow, refOfRow, refusedKey, REFUSED_ID, type RefusedGroup } from '../lib/requestsTableRows.js';
 import { toastText } from '../lib/rowProgress.js';
 import { BatchAllowDialog } from './BatchAllowDialog.js';
-import type { PendingRequestRow } from './AllowRequestsTable.js';
-import type { HeldRequestRow } from './HeldRequests.js';
+import type { PendingRequestRow } from './requestRows.js';
+import type { HeldRequestRow } from './requestRows.js';
 import { RowAllow } from './RowAllow.js';
 import type { RequestsTableController } from './useRequestsTable.js';
 

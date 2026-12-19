@@ -90,6 +90,7 @@ describe('ExtensionStatus', () => {
       fetcher: async (url: string) => {
         asked.push(url);
         if (url === 'GET /api/modules/machine/machines') return { machines: [{ uuid: 'peer-1', name: 'peer', self: false }, { uuid: 'self-1', name: 'desk', self: true }] };
+        if (url === 'GET /api/modules/machine/admin-key') return { file: fake.keyFile };
         if (url === 'GET /api/modules/machine/allow/self-1') return { ok: true, target: { uuid: 'self-1', name: 'desk' }, toSelf: true, policyMode: 'admin', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey, current: null, source: 'x', delivery: 'install' };
         throw new Error(`unexpected ${url}`);
       },
@@ -100,8 +101,27 @@ describe('ExtensionStatus', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pair' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Pair' })).toBeNull());
     expect(status).not.toHaveTextContent('not paired');
-    expect(fake.received.filter((m) => (m as { type: string }).type === 'pair')).toEqual([{ v: 1, type: 'pair', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey }]);
-    expect(asked).toEqual(['GET /api/modules/machine/machines', 'GET /api/modules/machine/allow/self-1']);
+    expect(fake.received.filter((m) => (m as { type: string }).type === 'pair')).toEqual([{ v: 1, type: 'pair', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey, keyFile: fake.keyFile }]);
+    expect(asked.filter((u) => !u.endsWith('/extension-install'))).toEqual(['GET /api/modules/machine/machines', 'GET /api/modules/machine/allow/self-1', 'GET /api/modules/machine/admin-key']);
+  });
+
+  it('the key file cannot be read: the line says so, no pair message is sent, the button stays', async () => {
+    const fake = await createFakeExtensionPort();
+    fake.behavior.paired = false;
+    signerRoute.setPort(fake);
+    Reflect.set(globalThis, APP_CORE_SHELL_GLOBAL, {
+      elevate: async () => {},
+      fetcher: async (url: string) => {
+        if (url === 'GET /api/modules/machine/machines') return { machines: [{ uuid: 'self-1', name: 'desk', self: true }] };
+        if (url === 'GET /api/modules/machine/allow/self-1') return { ok: true, target: { uuid: 'self-1', name: 'desk' }, toSelf: true, policyMode: 'admin', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey, current: null, source: 'x', delivery: 'install' };
+        throw new Error('this machine holds no admin key file');
+      },
+    });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Pair' }));
+    expect(await screen.findByText(/no admin key file/)).toBeInTheDocument();
+    expect(fake.received.filter((m) => (m as { type: string }).type === 'pair')).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Pair' })).toBeInTheDocument();
   });
 
   it('a Pair that fails says why on the line and keeps the button', async () => {
@@ -155,5 +175,93 @@ describe('ExtensionStatus', () => {
       expect(screen.getByText(/check that the module is running and up to date/)).toBeInTheDocument();
       expect(screen.queryByText(/signer-extension"/)).toBeNull();
     });
+  });
+});
+
+// The version check: the extension reports its CalVer, the machine module says which one this page expects (GET /extension-install `expectedVersion`).
+describe('ExtensionStatus version check', () => {
+  const EXPECTED = '2026.12.19-415-06297457';
+  const OLD = '2026.12.18-400-aaaaaaaa';
+  const install = { outFolder: 'C:/cfg/signer-extension', repoRoot: 'C:/src/machine', expectedVersion: EXPECTED };
+  // The badge tooltip is the dsl-ui one (no native title): hover the badge and read the tooltip.
+  const tooltipOf = async (label: string): Promise<string> => {
+    await userEvent.hover(screen.getByText(label));
+    const text = (await screen.findByRole('tooltip')).textContent ?? '';
+    return text;
+  };
+  // The dsl-ui tooltip may keep its text in the page: the sentence of the fold is the one inside a paragraph of the status block.
+  const inFold = async (text: string): Promise<boolean> => (await screen.findAllByText(text)).some((n) => n.closest('p') !== null);
+  const withExtension = async (extVersion: string | undefined, answer: unknown = install, paired = true) => {
+    const fake = await createFakeExtensionPort({ behavior: { extVersion, paired } });
+    signerRoute.setPort(fake);
+    shellAnswers(answer);
+    draw();
+    return screen.findByTestId('extension-status');
+  };
+
+  it('same version: just Paired, the version only in the tooltip, no Update', async () => {
+    const status = await withExtension(EXPECTED);
+    await waitFor(() => expect(status).toHaveTextContent('Paired'));
+    expect(await tooltipOf('Paired')).toBe(`Extension ${EXPECTED}`);
+    expect(status).not.toHaveTextContent('Outdated');
+    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
+  });
+
+  it('older version: badge Outdated (warning) with both versions in the tooltip, and an Update fold with the rebuild command', async () => {
+    const status = await withExtension(OLD);
+    await waitFor(() => expect(status).toHaveTextContent('Outdated'));
+    expect(screen.queryByText(/chrome:\/\/extensions/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(await inFold(`Your extension is ${OLD}, this page expects ${EXPECTED}.`)).toBe(true);
+    expect(screen.getByText('1. Rebuild:')).toBeInTheDocument();
+    expect(screen.getByText(/C:\/src\/machine\/packages\/machine-signer-extension\/scripts\/build\.mjs" --origin .* --out "C:\/cfg\/signer-extension"/)).toBeInTheDocument();
+    expect(screen.getByText(/2\. chrome:\/\/extensions > reload/)).toBeInTheDocument();
+    // The install steps (Load unpacked, extension id) are not repeated: the folder is already loaded.
+    expect(screen.queryByText(/Load unpacked/)).toBeNull();
+    // Read last: an open tooltip stays in the page and would repeat the sentence above.
+    const tip = await tooltipOf('Outdated');
+    expect(tip).toContain(OLD);
+    expect(tip).toContain(EXPECTED);
+  });
+
+  it('newer version: says so in the tooltip, no alarm', async () => {
+    const status = await withExtension('2026.12.20-1-aaaaaaaa');
+    await waitFor(() => expect(status).toHaveTextContent('Paired'));
+    expect(await tooltipOf('Paired')).toMatch(/newer than/);
+    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
+  });
+
+  it('a build that reports no version: Outdated with that reason', async () => {
+    const status = await withExtension(undefined);
+    await waitFor(() => expect(status).toHaveTextContent('Outdated'));
+    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(await inFold('This build does not report its version, so it is older than the version check.')).toBe(true);
+    expect(await tooltipOf('Outdated')).toContain('does not report its version');
+  });
+
+  it('the module cannot say which version is expected: Paired, no alarm, the reason in the tooltip', async () => {
+    const status = await withExtension(EXPECTED, { outFolder: 'C:/cfg/signer-extension', versionProblem: 'the repository was not found from C:/x' });
+    await waitFor(() => expect(status).toHaveTextContent('Paired'));
+    expect(await tooltipOf('Paired')).toContain('the repository was not found from C:/x');
+    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
+  });
+
+  it('not paired and outdated: the hint comes before Pair, and Pair still works (no blocking)', async () => {
+    const status = await withExtension(OLD, install, false);
+    const pair = await screen.findByRole('button', { name: 'Pair' });
+    await waitFor(() => expect(status).toHaveTextContent('Outdated'));
+    const hint = screen.getByText('Outdated extension: update it first, then pair.');
+    expect(hint.compareDocumentPosition(pair) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pair).toBeEnabled();
+  });
+
+  it('Check again asks the module again (the page may have been opened before the sources changed)', async () => {
+    const asked = shellAnswers(install);
+    signerRoute.setPort(await createFakeExtensionPort({ behavior: { extVersion: OLD } }));
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(asked).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(asked).toHaveLength(2));
   });
 });

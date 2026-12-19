@@ -34,6 +34,10 @@ export interface RouteSnapshot {
   repoRoot: string | undefined;
   /** Why `GET /extension-install` failed (cause and fix); undefined while loading or when it answered. */
   installProblem: string | undefined;
+  /** The extension version this page expects (the machine module computed it from the extension sources); undefined when it could not say. */
+  expectedVersion: string | undefined;
+  /** Why the module could not say the expected version (cause and fix); undefined when it said or did not answer. */
+  versionProblem: string | undefined;
 }
 
 let enabledSetting: boolean | null = null;
@@ -44,6 +48,8 @@ let checking = false;
 let extensionFolder: string | undefined;
 let repoRoot: string | undefined;
 let installProblem: string | undefined;
+let expectedVersion: string | undefined;
+let versionProblem: string | undefined;
 let installLoad: Promise<void> | null = null;
 let snap: RouteSnapshot | null = null;
 // The scenario in force when `detection` was read: another scenario (the dev dock) starts from a fresh check.
@@ -136,17 +142,25 @@ export const signerRoute = {
   loadInstall(): Promise<void> {
     installLoad ??= (async () => {
       try {
-        const answer = (await appFetcher('GET /api/modules/machine/extension-install')) as { outFolder?: unknown; repoRoot?: unknown } | null;
+        const answer = (await appFetcher('GET /api/modules/machine/extension-install')) as { outFolder?: unknown; repoRoot?: unknown; expectedVersion?: unknown; versionProblem?: unknown } | null;
         if (typeof answer?.outFolder !== 'string' || answer.outFolder === '') throw new Error('the answer has no outFolder');
         extensionFolder = answer.outFolder;
         repoRoot = typeof answer.repoRoot === 'string' && answer.repoRoot !== '' ? answer.repoRoot : undefined;
         installProblem = undefined;
+        expectedVersion = typeof answer.expectedVersion === 'string' && answer.expectedVersion !== '' ? answer.expectedVersion : undefined;
+        // A module that gives neither the version nor the reason is an older module: said, not silent.
+        versionProblem = typeof answer.versionProblem === 'string' ? answer.versionProblem : expectedVersion === undefined ? 'the machine module does not say which extension version it expects (older module?): update it' : undefined;
       } catch (e) {
         installProblem = `the machine module did not say where to install (${e instanceof Error ? e.message : String(e)}); check that the module is running and up to date`;
       }
       publish();
     })();
     return installLoad;
+  },
+  /** Asks the module again (the sources may have changed since the page was opened): the "Check again" button. */
+  refreshInstall(): Promise<void> {
+    installLoad = null;
+    return signerRoute.loadInstall();
   },
   /** Asks the extension `status` again (the "Check again" button, and the first check of a dialog). No page reload. */
   async check(): Promise<Detection> {
@@ -167,7 +181,7 @@ export const signerRoute = {
       detection = null;
       snap = null;
     }
-    snap ??= { enabled: signerRoute.enabled(), detection, checking, extensionFolder, repoRoot, installProblem };
+    snap ??= { enabled: signerRoute.enabled(), detection, checking, extensionFolder, repoRoot, installProblem, expectedVersion, versionProblem };
     return snap;
   },
   subscribe(listener: () => void): () => void {
@@ -187,6 +201,8 @@ export const signerRoute = {
     repoRoot = undefined;
     installProblem = undefined;
     installLoad = null;
+    expectedVersion = undefined;
+    versionProblem = undefined;
     seenScenario = '';
     try {
       window.localStorage.removeItem(SETTING_KEY);

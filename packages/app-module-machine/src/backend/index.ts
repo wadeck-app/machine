@@ -322,7 +322,7 @@ async function noticeColumns(dir: string): Promise<{ decorate: <R extends { uuid
 }
 
 interface ReachabilityLike {
-  machines?: Array<{ uuid?: unknown; state?: unknown; text?: unknown }>;
+  machines?: Array<{ uuid?: unknown; state?: unknown; text?: unknown; checkedAt?: unknown; lastSeenAt?: unknown }>;
 }
 
 /**
@@ -330,13 +330,17 @@ interface ReachabilityLike {
  * Never fails the machines list: an older daemon gets a note that names the fix, and the column says `unknown` instead of staying empty.
  */
 async function reachabilityColumns(dir: string): Promise<{ decorate: <R extends { uuid: string; self: boolean }>(row: R) => R; note?: string }> {
-  const byUuid = new Map<string, { state: string; text: string }>();
+  const byUuid = new Map<string, { state: string; text: string; seenAt?: number }>();
   let note: string | undefined;
   try {
     const answer = (await callDaemon(dir, 'reachability')) as ReachabilityLike & { initialized?: unknown };
     if (answer.initialized !== false) {
       for (const m of answer.machines ?? []) {
-        if (typeof m.uuid === 'string' && typeof m.state === 'string' && typeof m.text === 'string') byUuid.set(m.uuid, { state: m.state, text: m.text });
+        if (typeof m.uuid === 'string' && typeof m.state === 'string' && typeof m.text === 'string') {
+          // What the page may call "seen": the check of a direct machine, the last direct contact of one that is not (its last failed check is not a sighting). Absent when the daemon does not say.
+          const seen = m.state === 'direct' ? m.checkedAt : m.lastSeenAt;
+          byUuid.set(m.uuid, { state: m.state, text: m.text, ...(typeof seen === 'number' ? { seenAt: seen } : {}) });
+        }
       }
     }
   } catch (err) {
@@ -349,7 +353,7 @@ async function reachabilityColumns(dir: string): Promise<{ decorate: <R extends 
     decorate: <R extends { uuid: string; self: boolean }>(row: R): R => {
       if (row.self) return { ...row, reachableState: 'self', reachable: 'this machine' };
       const known = byUuid.get(row.uuid);
-      return { ...row, reachableState: known?.state ?? 'unknown', reachable: known?.text ?? 'unknown' };
+      return { ...row, reachableState: known?.state ?? 'unknown', reachable: known?.text ?? 'unknown', ...(known?.seenAt !== undefined ? { reachableSeenAt: known.seenAt } : {}) };
     },
     ...(note === undefined ? {} : { note }),
   };

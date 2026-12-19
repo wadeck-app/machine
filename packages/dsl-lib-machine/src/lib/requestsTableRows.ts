@@ -1,11 +1,11 @@
-import type { AllowSetItem } from '../components/AllowSets.js';
-import type { PendingRequestRow } from '../components/AllowRequestsTable.js';
-import type { HeldRequestRow } from '../components/HeldRequests.js';
+import type { AllowSetItem } from '../components/requestRows.js';
+import type { PendingRequestRow } from '../components/requestRows.js';
+import type { HeldRequestRow } from '../components/requestRows.js';
 import type { ProgressRecord } from './allowProgress.js';
 import { hiddenKey, isHiddenRequest, type HiddenMap } from './hiddenRequests.js';
 import { typeText, type RequestEntry } from './requestsTable.js';
 
-// The rows of the unified table of the Requests page (variant B) and what is computed from them without a screen: the row model, its keys and the rows of every source (held, refused, sets).
+// The rows of the unified table of the Requests page and what is computed from them without a screen: the row model, its keys and the rows of every source (held, refused, sets).
 
 export type Capability = { available: boolean; machine: { uuid: string; name: string }; note: string };
 
@@ -32,6 +32,8 @@ export type TableRow = RequestEntry & {
   showAllow: boolean;
   showReview: boolean;
   showDeny: boolean;
+  /** A refused row that is a notice reported by another machine: only it can be dismissed (it leaves notices.json). */
+  showDismiss: boolean;
   allowable: boolean;
   /** A set only: the entries can be reviewed and ticked (Review). */
   reviewable?: boolean;
@@ -53,7 +55,7 @@ export const refOfRow = (r: HeldRequestRow): string => r.machine?.uuid ?? 'self'
 // Short on purpose (a narrow column): whole minutes while there are many, seconds only in the last minute.
 export const leftText = (seconds: number): string => (seconds <= 0 ? 'expired' : seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min left` : seconds >= 60 ? `${Math.floor(seconds / 60)} min left` : `${seconds} s left`);
 
-const COMMON = { stateRank: 0, expired: false, showAllow: false, showReview: false, showDeny: false, allowable: false, denyable: false, isSet: false };
+const COMMON = { stateRank: 0, expired: false, showAllow: false, showReview: false, showDeny: false, showDismiss: false, allowable: false, denyable: false, isSet: false };
 
 export interface RowsInput {
   /** The held rows to show (the answered ones that left are already removed). */
@@ -137,6 +139,7 @@ function refusedRows(i: RowsInput): TableRow[] {
         typeLabel: typeText({ kind: 'single' }),
         showAllow: !kept,
         showDeny: !kept,
+        showDismiss: !kept && r.notice !== undefined,
         allowable: rowCanAllow,
         denyable: true,
         src: { kind: 'refused', row: r, group },

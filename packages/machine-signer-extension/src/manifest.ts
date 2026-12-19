@@ -5,8 +5,10 @@
 export interface ManifestInput {
   /** Exact web origins of the pages allowed to message the extension, e.g. `http://localhost:5173`. */
   origins: readonly string[];
-  /** `1.2.3` style, as Chrome requires. */
+  /** `1.2.3` style, as Chrome requires (derived from the CalVer with manifestVersionOf). */
   version: string;
+  /** The readable CalVer shown by chrome://extensions and reported by the extension (`2026.12.19-415-06297457`). */
+  versionName?: string;
   /** Base64 public key (manifest `key`) that fixes the extension id. Optional: the id is then derived from the folder path. */
   key?: string;
 }
@@ -35,6 +37,7 @@ export function buildManifest(input: ManifestInput) {
     name: 'Machine signer',
     description: 'Holds the machine admin signing key. The passphrase is typed only here; every signature needs a click on a summary in this window.',
     version: input.version,
+    ...(input.versionName !== undefined ? { version_name: input.versionName } : {}),
     ...(input.key !== undefined ? { key: input.key } : {}),
     minimum_chrome_version: '116',
     background: { service_worker: 'sw.js', type: 'module' },

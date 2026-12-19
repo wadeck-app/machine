@@ -133,12 +133,10 @@ import { SortableColumn } from '@wadeck-app/dsl-ui/dist/components/table/Sortabl
 import { ActivityLog } from '../components/ActivityLog.js'
 import { AddMachine } from '../components/AddMachinePanel.js'
 import { AdminKeyChip } from '../components/AdminKeyChip.js'
-import { AllowRequestsTable } from '../components/AllowRequestsTable.js'
 import { AllowedList } from '../components/AllowedList.js'
 import { CandidaciesTable } from '../components/CandidaciesTable.js'
 import { ExtensionStatus } from '../components/ExtensionStatus.js'
 import { FinalCodeDisplay } from '../components/FinalCodeDisplay.js'
-import { HeldRequests } from '../components/HeldRequests.js'
 import { MachinesTable } from '../components/MachinesTable.js'
 import { NoticeRecipientsPanel } from '../components/NoticeRecipientsPanel.js'
 import { PageInfoTip } from '../components/PageInfoTip.js'
@@ -2577,18 +2575,6 @@ export const AdminKeyChipEntry: ComponentRegistryEntry = {
 	render: () => <AdminKeyChip />,
 }
 
-export const AllowRequestsTableEntry: ComponentRegistryEntry = {
-	name: 'AllowRequestsTable', category: 'composite', tags: ["requests","allow","policy","admin"],
-	nodeSchema: null as never,
-	render: ({ node, ctx }: RegistryRenderProps) => {
-		const rows = coerceProp(resolveExpressionValue(node['rows'], ctx), 'AllowRequestsTable.rows', 'array', false) as import('../components/AllowRequestsTable.js').AllowRequestsTableProps['rows']
-		const allow = coerceProp(resolveExpressionValue(node['allow'], ctx), 'AllowRequestsTable.allow', 'object', false) as import('../components/AllowRequestsTable.js').AllowRequestsTableProps['allow']
-		const emptyMessage = coerceProp(resolveExpressionValue(node['emptyMessage'], ctx), 'AllowRequestsTable.emptyMessage', 'string', false) as import('../components/AllowRequestsTable.js').AllowRequestsTableProps['emptyMessage']
-		const onRefresh = coerceProp(resolveExpressionValue(node['onRefresh'], ctx) ?? ctx['$refresh'], 'AllowRequestsTable.onRefresh', 'function', false) as import('../components/AllowRequestsTable.js').AllowRequestsTableProps['onRefresh']
-		return <AllowRequestsTable rows={rows} allow={allow} emptyMessage={emptyMessage} onRefresh={onRefresh} />
-	},
-}
-
 export const AllowedListEntry: ComponentRegistryEntry = {
 	name: 'AllowedList', category: 'composite', tags: ["allowed","whitelist","allow","list","policy","commands","approved","machines"],
 	nodeSchema: null as never,
@@ -2634,21 +2620,6 @@ export const FinalCodeDisplayEntry: ComponentRegistryEntry = {
 		const random = coerceProp(resolveExpressionValue(node['random'], ctx), 'FinalCodeDisplay.random', 'string', true) as import('../components/FinalCodeDisplay.js').FinalCodeDisplayProps['random']
 		const onConfirm = coerceProp(resolveExpressionValue(node['onConfirm'], ctx), 'FinalCodeDisplay.onConfirm', 'function', false) as import('../components/FinalCodeDisplay.js').FinalCodeDisplayProps['onConfirm']
 		return <FinalCodeDisplay candidatePublicKey={candidatePublicKey} adminPublicKey={adminPublicKey} random={random} onConfirm={onConfirm} />
-	},
-}
-
-export const HeldRequestsEntry: ComponentRegistryEntry = {
-	name: 'HeldRequests', category: 'composite', tags: ["requests","allow","deny","hold","policy","admin"],
-	nodeSchema: null as never,
-	render: ({ node, ctx }: RegistryRenderProps) => {
-		const rows = coerceProp(resolveExpressionValue(node['rows'], ctx), 'HeldRequests.rows', 'array', false) as import('../components/HeldRequests.js').HeldRequestsProps['rows']
-		const allow = coerceProp(resolveExpressionValue(node['allow'], ctx), 'HeldRequests.allow', 'object', false) as import('../components/HeldRequests.js').HeldRequestsProps['allow']
-		const reachability = coerceProp(resolveExpressionValue(node['reachability'], ctx), 'HeldRequests.reachability', 'object', false) as import('../components/HeldRequests.js').HeldRequestsProps['reachability']
-		const onRefresh = coerceProp(resolveExpressionValue(node['onRefresh'], ctx) ?? ctx['$refresh'], 'HeldRequests.onRefresh', 'function', false) as import('../components/HeldRequests.js').HeldRequestsProps['onRefresh']
-		const allowStyle = coerceProp(resolveExpressionValue(node['allowStyle'], ctx), 'HeldRequests.allowStyle', 'primitive', false) as import('../components/HeldRequests.js').HeldRequestsProps['allowStyle']
-		const saferMode = coerceProp(resolveExpressionValue(node['saferMode'], ctx), 'HeldRequests.saferMode', 'primitive', false) as import('../components/HeldRequests.js').HeldRequestsProps['saferMode']
-		const emptyLabel = coerceProp(resolveExpressionValue(node['emptyLabel'], ctx), 'HeldRequests.emptyLabel', 'string', false) as import('../components/HeldRequests.js').HeldRequestsProps['emptyLabel']
-		return <HeldRequests rows={rows} allow={allow} reachability={reachability} onRefresh={onRefresh} allowStyle={allowStyle} saferMode={saferMode} emptyLabel={emptyLabel} />
 	},
 }
 
@@ -2847,12 +2818,10 @@ export const allEntries: ComponentRegistryEntry[] = [
 	ActivityLogEntry,
 	AddMachineEntry,
 	AdminKeyChipEntry,
-	AllowRequestsTableEntry,
 	AllowedListEntry,
 	CandidaciesTableEntry,
 	ExtensionStatusEntry,
 	FinalCodeDisplayEntry,
-	HeldRequestsEntry,
 	MachinesTableEntry,
 	NoticeRecipientsPanelEntry,
 	PageInfoTipEntry,
@@ -3038,12 +3007,10 @@ SortableColumnEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["curren
 ActivityLogEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["pageSize"] : [];
 AddMachineEntry.knownKeys = [];
 AdminKeyChipEntry.knownKeys = [];
-AllowRequestsTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","onRefresh","rows"] : [];
 AllowedListEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["data","loading","onRefresh","refreshing","search","sourceErrors"] : [];
 CandidaciesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["approvals","approvalsProblem","emptyMessage","onAction","onRefresh","rows","sourceErrors","timeline"] : [];
 ExtensionStatusEntry.knownKeys = [];
 FinalCodeDisplayEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["adminPublicKey","candidatePublicKey","onConfirm","random"] : [];
-HeldRequestsEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","allowStyle","emptyLabel","onRefresh","reachability","rows","saferMode"] : [];
 MachinesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["emptyMessage","onRefresh","rows","sourceErrors"] : [];
 NoticeRecipientsPanelEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["onRefresh","rows","text"] : [];
 PageInfoTipEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","text"] : [];

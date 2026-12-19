@@ -1,6 +1,6 @@
 import { agoText } from './agoText.js';
 
-// The model of the ONE table of the Requests page (variant B of the A/B test `requests-layout`), without React: one entry per request, whatever its state.
+// The model of the ONE table of the Requests page, without React: one entry per request, whatever its state.
 
 export type RequestState = 'waiting' | 'answered' | 'refused';
 

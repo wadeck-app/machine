@@ -62,3 +62,14 @@ export function pairSteps(origin: string): string[] {
     '4. Click Pair in the extension window. Then press Check again here.',
   ];
 }
+
+/**
+ * The steps to bring an outdated extension up to date: rebuild into the same folder, reload it in the browser. One copyable command (the same as the install
+ * build), no "Load unpacked" again: the folder is already loaded.
+ */
+export function updateSteps(origin: string, info: InstallInfo): InstallStep[] {
+  const build = installSteps(origin, info).filter((s) => s.warning === true || (s.code !== undefined && s.text.startsWith('1.')));
+  const steps = build.map((s) => (s.code !== undefined ? { ...s, text: '1. Rebuild:' } : s));
+  steps.push({ text: '2. chrome://extensions > reload (circular arrow) on Machine signer, then press Check again.' });
+  return steps;
+}

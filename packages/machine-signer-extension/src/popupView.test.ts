@@ -368,6 +368,48 @@ describe('pairing request', () => {
     const { root } = mount(base({ pending: pair(false) }));
     expect(root.querySelector('#key-file')).toBeNull();
   });
+
+  // The key file came with the page's message and was checked by the extension: ONE human step, the passphrase.
+  describe('the key file is already there (offered by the page): only the passphrase', () => {
+    const there = () => base({ paired: false, keyId: null, origins: [], hint: null, pending: pair(false) });
+
+    it('shows one line with the key id, the passphrase, the optional checkbox, Pair and Refuse: no id field, no chooser, no paste, no guide', () => {
+      const { root } = mount(there());
+      expect(q(root, '.pending .pair-line').textContent).toBe(`Pair this extension with your admin key ${'b'.repeat(32)} (the one \`machine status\` prints).`);
+      expect(q(root, 'code#proposed-id').textContent).toBe('b'.repeat(32));
+      for (const gone of ['#typed-key-id', '#key-file-chooser', '#key-file', 'ol.pair-guide', 'details.paste']) expect(root.querySelector(gone), gone).toBeNull();
+      expect(root.querySelectorAll('.pending input:not([type=hidden])').length).toBe(2);
+      expect(root.querySelector('#pair-passphrase')).not.toBeNull();
+      expect(root.querySelector('#sign-only')).not.toBeNull();
+      expect(root.querySelector('#pair')).not.toBeNull();
+      expect(root.querySelector('#refuse')).not.toBeNull();
+    });
+
+    it('Pair sends the passphrase alone: no key file and no typed id', async () => {
+      const { root, calls } = mount(there());
+      q<HTMLInputElement>(root, '#pair-passphrase').value = 'pp';
+      q<HTMLButtonElement>(root, '#pair').click();
+      await flush();
+      expect(calls).toEqual([['approvePair', { id: 'p1', passphrase: 'pp', typedKeyId: '', enableSignOnly: false }]]);
+    });
+
+    it('a refusal about the key file, with no file field drawn, is still said (never silent)', async () => {
+      const { root } = mountFailing(there(), { ok: false, code: 'wrong-key', message: 'this key file is for admin key x, not the pinned y' });
+      q<HTMLInputElement>(root, '#pair-passphrase').value = 'pp';
+      q<HTMLButtonElement>(root, '#pair').click();
+      await flush();
+      expect(q(root, '#message').textContent).toContain('this key file is for admin key x');
+    });
+
+    it('a wrong passphrase is said at the passphrase field and the field stays', async () => {
+      const { root } = mountFailing(there(), { ok: false, code: 'wrong-passphrase', message: 'admin key file: wrong passphrase or damaged key file. Type the passphrase again' });
+      q<HTMLInputElement>(root, '#pair-passphrase').value = 'nope';
+      q<HTMLButtonElement>(root, '#pair').click();
+      await flush();
+      expect(q(root, '#pair-passphrase-error').textContent).toContain('wrong passphrase');
+      expect(root.querySelector('#pair-passphrase')).not.toBeNull();
+    });
+  });
 });
 
 describe('sign-only setting', () => {
@@ -453,5 +495,37 @@ describe('the damaged screen is asked again every second by the glue', () => {
     popup.fail('damaged (customMinutes: not a list)', { erase: true });
     popup.fail('damaged (customMinutes: not a list)', { erase: true });
     expect(root.querySelector('#erase-confirm')).not.toBeNull();
+  });
+});
+
+describe('the version in the popup', () => {
+  const VERSION = '2026.12.19-415-06297457';
+  const mountWith = (view: PopupView, options?: { version: string }, over: Partial<PopupActions> = {}) => {
+    document.body.replaceChildren();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const { actions } = actionsSpy();
+    const popup = createPopup(document, root, { ...actions, ...over }, options);
+    popup.onRefresh(async () => popup.update(view));
+    popup.update(view);
+    return { root, popup };
+  };
+
+  it('shows "Machine signer <version>" in a small footer', () => {
+    const { root } = mountWith(base(), { version: VERSION });
+    expect(q(root, 'footer#version').textContent).toBe(`Machine signer ${VERSION}`);
+  });
+
+  it('says the version is unknown when the glue did not give one (never an empty footer)', () => {
+    const { root } = mountWith(base());
+    expect(q(root, 'footer#version').textContent).toBe('Machine signer (version unknown)');
+  });
+
+  it('the error that suggests reloading names the version, to compare with the one the page expects', async () => {
+    const { root } = mountWith(base({ unlocked: true, expiresAt: NOW + 60_000 }), { version: VERSION }, { lockNow: async () => { throw new Error('boom'); } });
+    q<HTMLButtonElement>(root, '#lock-now').click();
+    await flush();
+    expect(q(root, '#message').textContent).toContain(`version ${VERSION}`);
+    expect(q(root, '#message').textContent).toMatch(/reload the extension/);
   });
 });

@@ -1,16 +1,16 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { variantOf } from '../lib/variants.testUtil.js';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hiddenRequestsKey } from '../lib/hiddenRequests.js';
-import type { HeldRequestRow } from './HeldRequests.js';
-import type { PendingRequestRow } from './AllowRequestsTable.js';
+import type { HeldRequestRow } from './requestRows.js';
+import type { PendingRequestRow } from './requestRows.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { RequestsTable, type RequestsTableProps } from './RequestsTable.js';
 import { describedTip, hoverTip, visibleText, wordCount } from '../testTooltip.js';
 
-// Variant B of the A/B test `requests-layout`: ONE table for the held, the answered and the refused requests of every machine the page lists.
+// ONE table for the held, the answered and the refused requests of every machine the page lists.
 // The app-core shell is a stub on globalThis; the module backend is a recording fake.
 
 const SELF = '22222222-2222-4222-8222-222222222222';
@@ -81,9 +81,11 @@ const OWN = { machine: { uuid: SELF, name: 'midgard2' }, allow: ALLOW };
 interface Call { url: string; body: unknown }
 let calls: Call[];
 let elevate: ReturnType<typeof vi.fn>;
+let dismissFails: string | undefined;
 
 beforeEach(() => {
   const mine: Call[] = [];
+  dismissFails = undefined;
   calls = mine;
   window.localStorage.clear();
   elevate = vi.fn(async () => undefined);
@@ -91,6 +93,10 @@ beforeEach(() => {
     mine.push({ url, body });
     if (url === 'POST /api/modules/machine/deny') {
       return { ok: true };
+    }
+    if (url === 'POST /api/modules/machine/dismiss-notice') {
+      if (dismissFails !== undefined) throw new Error(dismissFails);
+      return { ok: true, removed: 1 };
     }
     if (url.startsWith('GET /api/modules/machine/allow/')) {
       throw new Error('stop here: only the context request is under test');
@@ -322,6 +328,75 @@ describe('Deny of a request refused earlier hides it (nothing is signed or sent)
     await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Deny' }));
     expect(screen.queryByText('df -h')).toBeNull();
     expect(screen.getByText(/quota.*this page only.*site data/)).toBeInTheDocument();
+  });
+});
+
+describe('Dismiss of a refused notice row (#359)', () => {
+  const NOTICE = { machine: THINK, id: 'cccc3333-0000-4000-8000-000000000000' };
+  const withNotice = () => props({ refused: [{ ...OWN, rows: [refused('df -h', 300, { notice: NOTICE }), refused('free -m', 600)] }] });
+  const dismisses = () => calls.filter((c) => c.url === 'POST /api/modules/machine/dismiss-notice');
+
+  it('only a notice row has Dismiss, next to Allow and Deny', () => {
+    render(<RequestsTable {...withNotice()} />);
+    expect(within(rowOf('df -h')).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
+    expect(within(rowOf('free -m')).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    expect(within(rowOf('df -h')).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
+  });
+
+  it('posts the machine and the id to dismiss-notice, with no passphrase, and the row leaves', async () => {
+    const onRefresh = vi.fn(async () => undefined);
+    render(<RequestsTable {...withNotice()} onRefresh={onRefresh} />);
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByText('df -h')).toBeNull());
+    expect(dismisses()).toEqual([{ url: 'POST /api/modules/machine/dismiss-notice', body: NOTICE }]);
+    expect(elevate).not.toHaveBeenCalled();
+    expect(screen.getByText('free -m')).toBeInTheDocument();
+    expect(onRefresh).toHaveBeenCalledWith('requests');
+  });
+
+  it('a failed dismiss says the cause and keeps the row', async () => {
+    dismissFails = 'the daemon is not reachable';
+    render(<RequestsTable {...withNotice()} />);
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Dismiss' }));
+    expect(await screen.findByText(/the daemon is not reachable/)).toBeInTheDocument();
+    expect(screen.getByText('df -h')).toBeInTheDocument();
+  });
+});
+
+describe('a refresh that adds rows between the render and the click (#360)', () => {
+  // The cause: DataTable keys its rows by position, so the button pressed on 'free -m' is, after the refresh, the button of the row that took its place. The click then lands on that other row.
+  it('a Deny pressed on a row, released after a refresh moved another row under it, denies nobody and says so', async () => {
+    const base = [refused('df -h', 300), refused('free -m', 600)];
+    const { rerender } = render(<RequestsTable {...props({ refused: [{ ...OWN, rows: base }] })} />);
+    const deny = within(rowOf('free -m')).getByRole('button', { name: 'Deny' });
+    // Two newer refusals arrive above (the table sorts newest first) while the pointer is already pressed on that button.
+    fireEvent.pointerDown(deny);
+    rerender(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('uptime', 5), refused('whoami', 10), ...base] }] })} />);
+    fireEvent.click(deny);
+    expect(commandsInOrder()).toEqual(['uptime', 'whoami', 'df -h', 'free -m']);
+    expect(screen.getByText(/list changed under your click.*nothing was denied.*click again/i)).toBeInTheDocument();
+  });
+
+  it('the next click, on the row it was made on, works again', async () => {
+    const base = [refused('df -h', 300), refused('free -m', 600)];
+    const { rerender } = render(<RequestsTable {...props({ refused: [{ ...OWN, rows: base }] })} />);
+    const stale = within(rowOf('free -m')).getByRole('button', { name: 'Deny' });
+    fireEvent.pointerDown(stale);
+    rerender(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('uptime', 5), ...base] }] })} />);
+    fireEvent.click(stale);
+    expect(commandsInOrder()).toHaveLength(3);
+    await userEvent.click(within(rowOf('free -m')).getByRole('button', { name: 'Deny' }));
+    expect(commandsInOrder()).toEqual(['uptime', 'df -h']);
+  });
+
+  it('a click made after the refresh on the row read there denies that row', async () => {
+    const base = [refused('df -h', 300), refused('free -m', 600)];
+    const { rerender } = render(<RequestsTable {...props({ refused: [{ ...OWN, rows: base }] })} />);
+    rerender(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('uptime', 5), ...base] }] })} />);
+    await userEvent.click(within(rowOf('free -m')).getByRole('button', { name: 'Deny' }));
+    expect(screen.queryByText('free -m')).toBeNull();
+    expect(screen.queryByText('uptime')).not.toBeNull();
+    expect(screen.queryByText('df -h')).not.toBeNull();
   });
 });
 

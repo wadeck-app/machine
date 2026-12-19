@@ -341,9 +341,9 @@ User complaint: the Allow dialog of a plain `ls` held five boxed fields, three g
 - Not reported: form pre-checks before any signing (empty passphrase, invalid lifetime), batch `unchanged` outcomes, retry failure notes (recorded, not displayed).
 - Checked: `adminFailure.test.ts`, the flow tests, and the scenario `requests-bad-placeholder` in a real browser (screenshots in `.claude/scratch/auditfail-ux/`).
 
-## Requests page, variant B (2026-12-11, plan `.claude/plans/2026-12-11_requests-page-simplification.md`)
+## Requests page: ONE table (ex variant B, 2026-12-11; layout A deleted 2026-12-19, plan `.claude/plans/2026-12-11_requests-page-simplification.md`)
 
-A/B test `requests-layout`: B (ONE table) is the default, A (cards, a table per machine) stays switchable until the user decides. Everything below is B; A keeps its old wording.
+Layout A (cards, a table per machine) and the A/B test `requests-layout` were DELETED on 2026-12-19 (the user kept only B): B is the only layout, with no switcher entry; `HeldRequests`, `AllowRequestsTable`, `AllowSets`, `AllowDialog`, the Allow style switch and their tests are gone (the row types live in `components/requestRows.ts`). Older sections of this file that name the A cards, the dialog or the progress card describe code that no longer exists. The only A/B test left on the page is `network-machines` (below). Everything here is B.
 
 Built:
 - Chrome: title with a 12-word InfoTip, no intro paragraph, no steady "Updated" line (the time is in the Refresh tooltip), Safer mode tooltip 12 words, empty text "Nothing is waiting.".
@@ -353,17 +353,43 @@ Built:
 - Every row opens with the standard dsl-ui DataTable expansion holding a KeyValueList (shell, asked at, times, reachability, read-only, stdin, renewal, caller ask, report, "Widens rights ... byte for byte"). Set rows: checkbox, command, hint badge, Why InfoTip, "Allow N" / "Deny set".
 - Failures: ONE plain line with Retry ("mac-m2 is unreachable: its requests are not shown."); addresses, ports, flags and commands only in a Details fold (`DetailedNotice`, `peerFailureWording`); the same cause merges the machine names. Wait line: "Reading a and b...", only while loading or slow.
 - Expired and Recent activity are closed folds, shown only when non-empty: "Expired (N)" with one 10-word tip and a Dismiss per row; "Recent activity (N)" with the 5 newest rows, no Kind column (it stays on Activity), the link "All in Activity", sentences cut to 10 words (full text in the tooltip). Clear history and Show cleared (below) work on this fold.
-- One-line **Signer extension** state on Requests, Candidacies, Allowed and Machines: label, badge (Checking, Not installed, Not answering, Installed not paired, Paired), the "Sign with the extension" switch, folded "Install the extension" steps.
+- One-line **Signer extension** state on Requests, Candidacies, Allowed and Machines: label, badge (Checking, Not installed, Not answering, Installed not paired, Paired, Outdated), the "Sign with the extension" switch, folded "Install the extension" steps; with an outdated extension (its version differs from the one the module expects, browser-signer-extension.md 17.6) the fold is "Update" with the rebuild command.
 
 Not built:
 - WP6 is built in variant B (2026-12-11): a successful Allow is a host toast of at most 8 words and the row leaves; progress is a Badge in the row State cell; an offline or failed delivery keeps the row with State "Not delivered" (or "Not signed", "Not released", "Not confirmed"), one plain line, Retry delivery, Dismiss and a Details fold (cause, policy version, `machine allowed <name>`). Layout A still uses the progress card, the banner and the offline card (the progress card section above applies to it). Not built: set rows keep their own result lines, Deny banners unchanged, a failed Allow of a refused row still shows the old red line above the table, a batch Allow gives one toast per row.
 - WP5: the lifetime InfoTip that carries the "Widens rights" consent text; it is only in the row expansion.
-- WP9: deleting layout A (the user's call).
+- WP9 (deleting layout A) is done.
 - "last seen 5 h ago" on an unreachable peer (no data source on the page); the compact status line (renewal, caller ask, truncation) is only in the open row; a worst-case open row can reach 9-10 lines.
 - The history sentences cut to 10 words read awkwardly (`explainHistory` also feeds the CLI, not changed).
 - Not seen in a real browser: the open Expired state, the Paired badge and the extension in a real Chrome (jsdom only); `--with-real`.
 
 Checked: `npm run check:layout` (variant B cases at 1280 and 1024 px: expandRow, after-allow, long command, `requests-peer-unreachable`, `requests-peer-too-old`, `requests-history`). `requests-history` measures the page and the main table only: the Recent activity fold is closed, its rows are not measured.
+
+## State of the other machines on the Requests page (A/B test `network-machines`, 2026-12-19)
+
+Problem: the wait line ("pc-wfollonier is slow to answer.") flipped fast and said nothing, even for a machine known to be offline; failures were repeated in several lines. The user picks among 4 variants (dock of `dev --ab-tests`, bottom center, choice kept in the browser as `ab.network-machines`; none is deleted, the default is `current`).
+
+| Variant | Shows |
+|---|---|
+| `current` | Today: muted "Reading ... / slow to answer" line plus one warning line per failure cause. |
+| `strip` | One chip per machine (icon, name; offline grey) and ONE Details popover: state, last seen, one detail each. |
+| `table` | Standard DataTable above the requests: Machine, State, Last seen, Requests (sortable, problems first), detail in the open row. |
+| `exceptions` | "All N machines answered", else "K of N answered" and the problems grouped by cause (Not answering, Answering slowly, Offline); offline folded under "N offline". |
+
+Non-`current` variants replace the wait line and the failure lines (nothing is said twice). Logic is pure in `lib/networkState.ts` (tests first): state, hold, sort, grouping, age text.
+
+States the data proves (the page has the probe of the daemon, the last pull and the running pull; the relay presence is NOT on the page, `presenceNote`):
+- **Offline** = probe `not-direct` (no authenticated direct connection now; NOT "powered off"). Wins over everything: an offline machine is never Reading or Slow. Last seen = `lastSeenAt` of the probe, absent when never seen.
+- **Online** = last pull answered, or probe `direct` (seen = load time or check time).
+- **Not answering** (labels Unreachable, Needs update, Needs admin key, Read failed from the cause) = the last pull failed for it while it is not known offline; the message is the detail.
+- **Reading** / **Slow** = running pull, machine not answered yet, after 1 s / 5 s; never for an offline machine.
+- **Not read yet** = nothing known.
+
+Stability: a read under 1 s is never told (the machine keeps its last state); a shown state is kept 3 s before another replaces it (`HOLD_MS`).
+
+Data added: `reachableSeenAt` (epoch s) on the machines of `GET /machines` (the check of a direct machine, the last direct contact of a not-direct one, absent when the daemon does not say). Scenarios: `requests-network-mixed` (4 peers: online, offline 5 h, offline never seen, too old) and `requests-network-online`.
+
+Checked: unit tests (`networkState.test.ts`, `NetworkMachines.test.tsx`, `backend.test.ts`), real page in a headless browser at 1280 and 1024 px (screenshots `.claude/scratch/network-ux/`), `npm run check:layout` (measures the page in the `current` variant only). Not checked: Slow and Reading on the real page (no scenario holds a read open), the 3 s hold in a browser, the variants against the real daemon, check:layout on the new variants.
 
 ## Clear history on the Requests page (D-clear-history, 2026-12-06)
 

@@ -1,6 +1,6 @@
 import { encryptAdminKey, generateSigningKeyPair } from '@wadeck-app/machine-core';
 import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
@@ -86,6 +86,19 @@ async function unlockHolder(): Promise<void> {
   adminKeyHolder.hold(await unlockAdminKey(keyFile, PASSPHRASE, { extractable: false }));
 }
 
+// The one table: a row is found by its command (the open row of details has none).
+const bodyRows = (): HTMLElement[] => {
+  const table = screen.queryByRole('table');
+  return table === null ? [] : within(table).getAllByRole('row').slice(1);
+};
+const commandOf = (r: HTMLElement) => within(r).queryByTestId('command-text')?.textContent ?? '';
+const rowOf = (command: string): HTMLElement | undefined => bodyRows().find((r) => commandOf(r).startsWith(command));
+const findRow = (command: string) => waitFor(() => {
+  const r = rowOf(command);
+  expect(r).toBeDefined();
+  return r as HTMLElement;
+});
+
 describe('the figure of the Requests entry of the side menu', () => {
   it('key locked: counts what is known, this machine (1 held, 1 refused)', async () => {
     render(<RequestsOverview {...props()} />);
@@ -95,7 +108,7 @@ describe('the figure of the Requests entry of the side menu', () => {
   it('key unlocked: follows the pulled lists, held and refused of EVERY machine (2 here + 3 thinkcentre + 2 laptop = 7)', async () => {
     await unlockHolder();
     render(<RequestsOverview {...props()} />);
-    await screen.findByRole('listitem', { name: 'Held request hostname' });
+    await findRow('hostname');
     await waitFor(() => expect(indicator).toEqual({ count: 7 }));
   });
 
@@ -112,7 +125,7 @@ describe('the figure of the Requests entry of the side menu', () => {
     render(<RequestsOverview {...props()} />);
     await waitFor(() => expect(indicator).toEqual({ count: 7 }));
     await toggleMachines('thinkcentre');
-    expect(screen.queryByRole('listitem', { name: 'Held request ls' })).toBeNull();
+    expect(rowOf('ls')).toBeUndefined();
     expect(indicator).toEqual({ count: 7 });
   });
 
@@ -122,7 +135,7 @@ describe('the figure of the Requests entry of the side menu', () => {
     await waitFor(() => expect(indicator).toEqual({ count: 7 }));
     act(() => adminKeyHolder.lock());
     // In this test no peer lists this machine: the peek is refused, the rows of those peers leave the page, and the figure follows the list (this machine: 1 held, 1 refused).
-    await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Held request hostname' })).toBeNull());
+    await waitFor(() => expect(rowOf('hostname')).toBeUndefined());
     expect(screen.queryByText(/Unlock to refresh|Unlock to see/)).toBeNull();
     await waitFor(() => expect(indicator).toEqual({ count: 2 }));
   });

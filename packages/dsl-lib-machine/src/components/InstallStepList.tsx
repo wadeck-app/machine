@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { CodeBlock, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { installSteps } from '../lib/signer/guide.js';
+import { installSteps, updateSteps } from '../lib/signer/guide.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import { useSignerRoute } from './useSignerRoute.js';
 import { LabelledStack } from './forks/LabelledStack.js';
@@ -13,14 +13,16 @@ export interface InstallStepListProps {
   origin: string;
   /** A folder given by the owner; default: the one the machine module gave. */
   extensionFolder?: string | undefined;
+  /** `update`: the extension is already loaded, only rebuild and reload (default `install`). */
+  mode?: 'install' | 'update';
 }
 
-export function InstallStepList({ origin, extensionFolder }: InstallStepListProps) {
+export function InstallStepList({ origin, extensionFolder, mode = 'install' }: InstallStepListProps) {
   const route = useSignerRoute();
   useEffect(() => {
     void signerRoute.loadInstall();
   }, []);
-  const steps = installSteps(origin, { outFolder: extensionFolder ?? route.extensionFolder, repoRoot: route.repoRoot, problem: route.installProblem });
+  const steps = (mode === 'update' ? updateSteps : installSteps)(origin, { outFolder: extensionFolder ?? route.extensionFolder, repoRoot: route.repoRoot, problem: route.installProblem });
   return (
     <VerticalStack gap="gap-1">
       {steps.map((step) => (

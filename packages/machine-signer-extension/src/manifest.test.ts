@@ -96,3 +96,50 @@ describe('the extension id', () => {
     expect(script).not.toMatch(/--key/);
   });
 });
+
+describe('the extension version (CalVer)', () => {
+  const origins = ['http://localhost:5173'];
+  const VERSION = '2026.12.19-415-06297457';
+  const run = (args: string[], env: NodeJS.ProcessEnv = process.env): { out: string; dir: string } => {
+    const dir = mkdtempSync(join(tmpdir(), 'signer-version-'));
+    const out = execFileSync(process.execPath, [join(root, 'scripts/build.mjs'), '--origin', 'http://localhost:5173', '--out', dir, ...args], { stdio: 'pipe', env, encoding: 'utf8' });
+    return { out, dir };
+  };
+
+  it('carries a readable version_name next to the numeric version', () => {
+    expect(buildManifest({ origins, version: '2026.1219.415', versionName: VERSION })).toMatchObject({ version: '2026.1219.415', version_name: VERSION });
+    expect(buildManifest({ origins, version: '0.1.0' })).not.toHaveProperty('version_name');
+  });
+
+  it('the build derives manifest version and version_name from ONE value, bakes it in the bundles and prints it', () => {
+    const { out, dir } = run(['--build-version', VERSION]);
+    try {
+      const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { version: string; version_name: string };
+      expect(manifest).toMatchObject({ version: '2026.1219.415', version_name: VERSION });
+      expect(readFileSync(join(dir, 'offscreen.js'), 'utf8')).toContain(VERSION);
+      expect(out).toContain(`version ${VERSION}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('the build without a flag computes the version of the sources (same function as the module)', async () => {
+    const { computeSourceVersion } = await import('../scripts/sourceVersion.mjs');
+    const { out, dir } = run([]);
+    try {
+      const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { version_name: string };
+      expect(manifest.version_name).toBe(computeSourceVersion(join(root, '../..')));
+      expect(out).toContain(manifest.version_name);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a wrong --build-version fails with the expected shape', () => {
+    expect(() => run(['--build-version', '0.1.0'])).toThrow(/2026\.12\.19-415-06297457/);
+  });
+
+  it('without git and without --build-version the build fails loudly with the fix, never a default version', () => {
+    expect(() => run([], { ...process.env, PATH: '', Path: '' })).toThrow(/--build-version/);
+  });
+});

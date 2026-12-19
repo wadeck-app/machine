@@ -250,6 +250,30 @@ describe('GET /machines', () => {
     expect(out.body.reachableNote).toBeUndefined();
   });
 
+  it('adds the epoch second of the check (direct) or of the last direct contact (not direct), only when the daemon says it', async () => {
+    const BETA = '11111111-1111-4111-8111-111111111111';
+    const GAMMA = '22222222-2222-4222-8222-222222222222';
+    const DELTA = '33333333-3333-4333-8333-333333333333';
+    await withDaemon({
+      list: { initialized: true, enrolled: true, self: { uuid: UUID, name: 'alpha' }, peers: [{ uuid: BETA, name: 'beta', aliases: [] }, { uuid: GAMMA, name: 'gamma', aliases: [] }, { uuid: DELTA, name: 'delta', aliases: [] }] },
+      reachability: {
+        initialized: true,
+        intervalSeconds: 30,
+        machines: [
+          { uuid: BETA, name: 'beta', state: 'direct', ms: 12, checkedAt: 100, text: 'direct now' },
+          { uuid: GAMMA, name: 'gamma', state: 'not-direct', checkedAt: 300, lastSeenAt: 50, text: 'not reachable directly' },
+          { uuid: DELTA, name: 'delta', state: 'not-direct', checkedAt: 300, text: 'not reachable directly (never seen directly)' },
+        ],
+      },
+    });
+    const out = await call(routes(), 'GET /machines');
+    const byName = Object.fromEntries((out.body.machines as Array<{ name: string }>).map((m) => [m.name, m]));
+    expect(byName['beta']).toMatchObject({ reachableSeenAt: 100 });
+    expect(byName['gamma']).toMatchObject({ reachableSeenAt: 50 });
+    expect(byName['delta']).not.toHaveProperty('reachableSeenAt');
+    expect(byName['alpha']).not.toHaveProperty('reachableSeenAt');
+  });
+
   it('says why when the daemon does not know reachability (an older daemon): a note with the fix, the column stays unknown', async () => {
     await withDaemon({ list: { initialized: true, enrolled: true, self: { uuid: UUID, name: 'alpha' }, peers: [{ uuid: '11111111-1111-4111-8111-111111111111', name: 'beta', aliases: [] }] } });
     const out = await call(routes(), 'GET /machines');

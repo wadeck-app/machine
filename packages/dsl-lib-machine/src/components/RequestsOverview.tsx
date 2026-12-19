@@ -6,19 +6,19 @@ import { inMachines } from '../lib/machineFilter.js';
 import type { NoticeData } from '../lib/noticeRows.js';
 import { remoteWaitLine } from '../lib/remoteWaitLine.js';
 import { SOURCE_SUBJECTS, type SourceError } from '../lib/loadFailure.js';
-import type { PendingRequestRow } from './AllowRequestsTable.js';
-import type { HeldRequestRow } from './HeldRequests.js';
+import type { PendingRequestRow } from './requestRows.js';
+import type { HeldRequestRow } from './requestRows.js';
 import { RemoteUnlockModal } from './RemoteUnlockModal.js';
 import { RequestsControls, clock } from './RequestsControls.js';
+import { NetworkMachines } from './NetworkMachines.js';
+import { useNetworkLayout } from './useNetworkLayout.js';
+import { useNetworkMachines } from './useNetworkMachines.js';
 import { RequestsHistory, type HistoryRow } from './RequestsHistory.js';
-import { RequestsLayoutA } from './RequestsLayoutA.js';
 import { RequestsLayoutB } from './RequestsLayoutB.js';
 import { RequestsNotices } from './RequestsNotices.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
-import { useAllowStyle } from './useAllowStyle.js';
 import { useOverviewData } from './useOverviewData.js';
 import { useRemoteUnlock } from './useRemoteUnlock.js';
-import { useRequestsLayout } from './useRequestsLayout.js';
 import { useSaferMode } from './useSaferMode.js';
 
 export type { HistoryRow } from './RequestsHistory.js';
@@ -27,7 +27,7 @@ const NO_HELD: HeldRequestRow[] = [];
 const NO_PENDING: PendingRequestRow[] = [];
 const NO_NOTICES: NoticeData[] = [];
 const NO_SETS: AllowSet[] = [];
-const NO_MACHINES: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string }> = [];
+const NO_MACHINES: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string; reachableSeenAt?: number }> = [];
 
 type Capability = { available: boolean; machine: { uuid: string; name: string }; note: string };
 
@@ -35,7 +35,7 @@ export interface RequestsOverviewProps {
   /** This machine (`$sources.requests.machine`). */
   self?: { uuid: string; name: string };
   /** The trusted machines (`$sources.machines.machines`): this one and its peers. */
-  machines?: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string }>;
+  machines?: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string; reachableSeenAt?: number }>;
   /** The requests held right now on THIS machine (`$sources.requests.waiting`), soonest deadline first. */
   held?: HeldRequestRow[];
   /** The requests refused on THIS machine because the command is not allowed (`$sources.requests.pending`). */
@@ -79,8 +79,6 @@ export interface RequestsOverviewProps {
  * @registryTags requests allow hold policy admin machines
  */
 export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD, pending = NO_PENDING, allow, remote, notices = NO_NOTICES, noticesError = '', expired = NO_NOTICES, sets = NO_SETS, setsError = '', emptyMessage, history, sourceErrors, onRefresh }: RequestsOverviewProps) {
-  const layout = useRequestsLayout();
-  const allowStyle = useAllowStyle();
   const saferMode = useSaferMode();
   const [chosen, setChosen] = useState<string[]>([]);
   const apiRef = useRef<AllowApi | null>(null);
@@ -91,10 +89,15 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const unlock = useRemoteUnlock(api, remoteState);
 
   const options = [...(self !== undefined ? [{ value: self.uuid, label: `${self.name} (this machine)` }] : []), ...peers.map((p) => ({ value: p.uuid, label: p.name }))];
-  // One control for both variants: none chosen is every machine. In the row of the filters of the table of variant B it has the toolbar height (like the chips and the search).
+  // None chosen is every machine. In the row of the filters of the table it has the toolbar height (like the chips and the search).
   const machineFilter = <CompactMultiSelect size="sm" ariaLabel="Machine" placeholder="All machines" value={chosen} onChange={setChosen} options={options} />;
   // The one muted line about the other machines, only while they are being read or slow; when they were read is the tooltip of Refresh. Locked or not, the page pulls by itself (D-requests-peek): there is never an unlock line.
-  const remoteLine = remoteWaitLine({ peers, answered: remoteState.answered, loadedAt: loaded === null ? null : clock(loaded.at), pulling: remoteState.pulling, asked: remoteState.asked, slow: remoteState.slow, failed: remoteState.error !== null });
+  // The state of the other machines (A/B test `network-machines`): `current` keeps this line and the failure lines below; the other variants say it once, in their own block.
+  const networkLayout = useNetworkLayout();
+  const heldPerMachine = Object.fromEntries(peers.map((p) => [p.uuid, data.rows.filter((r) => r.machine?.uuid === p.uuid).length + data.refusedGroups.filter((g) => g.machine.uuid === p.uuid).reduce((n, g) => n + g.rows.length, 0)]));
+  const network = useNetworkMachines({ peers, reachability: data.reachability, remoteState, held: heldPerMachine });
+  const currentNetwork = networkLayout === 'current';
+  const remoteLine = currentNetwork ? remoteWaitLine({ peers, answered: remoteState.answered, loadedAt: loaded === null ? null : clock(loaded.at), pulling: remoteState.pulling, asked: remoteState.asked, slow: remoteState.slow, failed: remoteState.error !== null }) : null;
 
   // The failed sources of the page, each told by what it is. Where the requests were never read, nothing below is shown: empty lists would read as "nothing is waiting".
   const refresh = onRefresh === undefined ? undefined : () => onRefresh();
@@ -119,8 +122,6 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
     <VerticalStack gap="gap-4">
       {alerts}
       <RequestsControls
-        layout={layout}
-        machineFilter={machineFilter}
         remoteAvailable={remote?.available === true}
         peerCount={peers.length}
         remoteState={remoteState}
@@ -128,20 +129,16 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
         hasFailures={data.failures.length > 0}
         allowAvailable={allow?.available === true}
         saferMode={saferMode}
-        allowStyle={allowStyle}
         remoteLine={remoteLine}
         onUnlock={() => void unlock.start()}
       />
-      <RequestsNotices remote={remote} peerCount={peers.length} startError={unlock.startError} remoteState={remoteState} noticesError={noticesError} failures={data.failures.filter((f) => inMachines(chosen, f.peer.uuid))} />
+      <RequestsNotices remote={remote} peerCount={peers.length} startError={unlock.startError} remoteState={remoteState} noticesError={noticesError} failures={currentNetwork ? data.failures.filter((f) => inMachines(chosen, f.peer.uuid)) : []} />
+      <NetworkMachines layout={networkLayout} machines={network.machines} nowMs={network.nowMs} />
 
-      {layout === 'B' ? (
-        <RequestsLayoutB selfUuid={self?.uuid} rows={data.rows} allow={allow} refusedGroups={data.refusedGroups} setItems={data.setItems} setWarnings={data.setWarnings} pages={pages} saferMode={saferMode.on} machineFilter={machineFilter} reachability={data.reachability} expiredRows={data.expiredRows} emptyMessage={emptyMessage} onRefresh={onRefresh} />
-      ) : (
-        <RequestsLayoutA self={self} showSelf={showSelf} rows={data.rows} allow={allow} pending={pending} setItems={data.setItems} setErrors={data.setErrors} pages={pages} noticeRows={data.noticeRows} expiredRows={data.expiredRows} chosenCount={chosen.length} reachability={data.reachability} allowStyle={allowStyle} saferMode={saferMode.on} emptyMessage={emptyMessage} onRefresh={onRefresh} />
-      )}
+      <RequestsLayoutB selfUuid={self?.uuid} rows={data.rows} allow={allow} refusedGroups={data.refusedGroups} setItems={data.setItems} setWarnings={data.setWarnings} pages={pages} saferMode={saferMode.on} machineFilter={machineFilter} reachability={data.reachability} expiredRows={data.expiredRows} emptyMessage={emptyMessage} onRefresh={onRefresh} />
 
       {/* The audit log is the one of THIS machine: under a peer filter it would read as that peer's history, so it is not shown (the Machine filter says which machine the page is about). */}
-      <RequestsHistory history={history} self={self} layout={layout} show={showSelf} />
+      <RequestsHistory history={history} self={self} show={showSelf} />
       <RemoteUnlockModal unlock={unlock} peers={peers} self={self} api={api} />
     </VerticalStack>
   );

@@ -7,7 +7,7 @@ import type { CallerAsk } from '../lib/callerAsk.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeResolution } from '../lib/lifetimeChoice.js';
 import { dismissFailureMessage } from '../lib/dismissNotice.js';
-import type { AllowDialogEvent } from './AllowDialog.js';
+import type { AllowDialogEvent } from './allowDialogEvent.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { InlineAllowForm } from './InlineAllowForm.js';
 import { MachineName } from './MachineName.js';

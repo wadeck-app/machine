@@ -7,6 +7,9 @@ import { chromeApi } from './chromeTypes.js';
 // The popup: draws the view of the core and sends what the human did. It is the ONLY place where a passphrase is typed.
 
 const api = chromeApi();
+// The readable CalVer the build put in the manifest (version_name); the numeric manifest version is the fallback of a build that has none.
+const manifest = api.runtime.getManifest();
+const version = manifest.version_name ?? manifest.version;
 
 async function call<T>(op: string, fields: Record<string, unknown> = {}): Promise<T> {
   const reply = (await callWithEnsure(
@@ -37,7 +40,7 @@ const actions: PopupActions = {
 
 const root = document.getElementById('app');
 if (root === null) throw new Error('popup.html has no #app element: rebuild the extension');
-const popup = createPopup(document, root, actions);
+const popup = createPopup(document, root, actions, { version });
 
 async function refresh(): Promise<void> {
   try {
@@ -49,7 +52,7 @@ async function refresh(): Promise<void> {
     }
     popup.update(reply as PopupView);
   } catch (e) {
-    popup.fail(`The key holder is not reachable (${(e as Error).message}). Reload the extension at chrome://extensions, then reopen this window.`);
+    popup.fail(`The key holder is not reachable (${(e as Error).message}). Reload the extension at chrome://extensions (this window is version ${version}), then reopen this window.`);
   }
 }
 popup.onRefresh(refresh);

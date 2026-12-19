@@ -3,7 +3,7 @@ import { Icon, IconButton, Badge, HorizontalStack, InfoTip, Text, VerticalStack 
 import { askRisk, choiceFromAsk } from '../lib/callerAsk.js';
 import { cardStatus, READ_ONLY_COMPACT_TIP, readOnlyVerdict } from '../lib/quickAllow.js';
 import { MAX_INLINE_BADGES } from '../lib/requestsTable.js';
-import type { HeldRequestRow } from './HeldRequests.js';
+import type { HeldRequestRow } from './requestRows.js';
 import { StdinBadge } from './StdinBadge.js';
 
 // The ONE status line of a held card (what is not the command): badges that flag what must be seen before the click, one short grey line, the Details toggle.

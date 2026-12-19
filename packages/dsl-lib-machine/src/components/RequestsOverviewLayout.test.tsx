@@ -8,8 +8,8 @@ import type { AllowSet } from '../lib/allowSetFlow.js';
 import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
 import { toggleMachines } from '../testMachineFilter.js';
 
-// The A/B test `requests-layout` of the Requests page: A = two zones (the held requests as cards, the refused ones in a table per machine), B = ONE table for everything, the default.
-// The host of the shell (AbExperiments) owns the dock; without it (an isolated component) the page is the reference A.
+// The Requests page: ONE table (layout A was deleted when the user kept only B) and the A/B test `network-machines` of the state of the other machines.
+// The host of the shell (AbExperiments) owns the dock; without it the page keeps today's lines (variant current).
 
 const PASSPHRASE = 'correct horse battery staple 7391';
 const SELF = '22222222-2222-4222-8222-222222222222';
@@ -73,36 +73,33 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-describe('requests-layout: which variant the page draws', () => {
-  it('is B, the one table, in production (the host does not run experiments) whatever a browser stored', () => {
-    window.localStorage.setItem('ab.requests-layout', 'A');
-    inShell(<RequestsOverview {...props()} />, false);
-    expect(screen.getByRole('columnheader', { name: 'State' })).toBeInTheDocument();
-    expect(screen.queryByText('A caller is waiting now')).toBeNull();
-  });
-
-  it('is B in the dev dock until a choice is made, and A when the person chose A', () => {
-    const { unmount } = inShell(<RequestsOverview {...props()} />, true);
+describe('the page: the one table, and the A/B test of the state of the other machines', () => {
+  it('draws the one table with and without the host of the shell, and has no switcher for the layout', () => {
+    const { unmount } = render(<RequestsOverview {...props()} />);
     expect(screen.getByRole('columnheader', { name: 'State' })).toBeInTheDocument();
     unmount();
-    window.localStorage.setItem('ab.requests-layout', 'A');
     inShell(<RequestsOverview {...props()} />, true);
-    expect(screen.queryByRole('columnheader', { name: 'State' })).toBeNull();
-    expect(screen.getByText('A caller is waiting now')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'State' })).toBeInTheDocument();
+    expect(screen.queryByText('Requests layout')).toBeNull();
   });
 
-  it('is the reference A without the host of the shell (an isolated component)', () => {
-    render(<RequestsOverview {...props()} />);
-    expect(screen.getByText('A caller is waiting now')).toBeInTheDocument();
+  it('puts the network-machines test in the dock of the host, and keeps today\'s lines until a variant is chosen', () => {
+    inShell(<RequestsOverview {...props()} />, true);
+    expect(screen.getByText('Network machines')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Other machines' })).toBeNull();
   });
 
-  it('puts both variants in the dock of the host', () => {
+  it('draws the chosen variant in the dev dock only, and the strip replaces the failure lines', () => {
+    window.localStorage.setItem('ab.network-machines', 'strip');
+    const { unmount } = inShell(<RequestsOverview {...props()} />, false);
+    expect(screen.queryByRole('group', { name: 'Other machines' })).toBeNull();
+    unmount();
     inShell(<RequestsOverview {...props()} />, true);
-    expect(screen.getByText('Requests layout')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Other machines' })).toBeInTheDocument();
   });
 });
 
-describe('variant B on the page', () => {
+describe('the one table on the page', () => {
   it('lists the held and the refused requests of this machine in one table, with the machine filter in the row of the other filters', async () => {
     inShell(<RequestsOverview {...props()} />);
     expect(screen.getAllByRole('table')).toHaveLength(1);
@@ -164,7 +161,7 @@ describe('variant B on the page', () => {
 });
 
 // #321 WP8: variant B keeps Expired and the history behind two closed Collapsibles, only when they hold something.
-describe('variant B: Expired and Recent activity collapsed (#321)', () => {
+describe('Expired and Recent activity collapsed (#321)', () => {
   const hist = (n: number) => Array.from({ length: n }, (_, i) => ({ at: 5000 - i, whenText: `${i + 1} min ago`, peerText: 'laptop', kind: 'run', text: `ran cmd-${i}`, unverified: false }));
   const expiredNotice = { id: 'eeee0001-0000-4000-8000-000000000000', machine: THINK, machineName: 'thinkcentre', peerText: 'midgard2', peer: SELF, shell: 'sh', command: 'echo 1', commandTruncated: false, state: 'held' as const, secondsLeft: 0, receivedAt: Math.floor(NOW / 1000) };
 

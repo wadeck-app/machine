@@ -2,7 +2,7 @@ import { resolveSet } from '../lib/allowSetFlow.js';
 import type { AllowApi } from '../lib/allowFlow.js';
 import type { TableRow } from '../lib/requestsTableRows.js';
 import { deniedText } from '../lib/requestsTableText.js';
-import type { HeldRequestRow } from './HeldRequests.js';
+import type { HeldRequestRow } from './requestRows.js';
 import type { HiddenRequests } from './useHiddenRequests.js';
 import type { RequestsTableState } from './useRequestsTableState.js';
 

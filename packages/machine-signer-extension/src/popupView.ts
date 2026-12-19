@@ -86,7 +86,10 @@ function structureKey(view: PopupView): string {
   return JSON.stringify({ ...rest, pending });
 }
 
-export function createPopup(doc: Document, root: HTMLElement, actions: PopupActions) {
+export function createPopup(doc: Document, root: HTMLElement, actions: PopupActions, options: { version?: string } = {}) {
+  const versionText = options.version ?? '(version unknown)';
+  const reloadHint = options.version === undefined ? 'reload the extension from chrome://extensions' : `reload the extension from chrome://extensions (this window is version ${options.version})`;
+  const drawVersion = (): HTMLElement => el(doc, 'footer', { class: 'version', id: 'version' }, `Machine signer ${versionText}`);
   let lastKey = '';
   let last: PopupView | null = null;
   let message: { ok: boolean; text: string } | null = null;
@@ -107,7 +110,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     try {
       result = await action();
     } catch (e) {
-      result = { ok: false, code: 'internal', message: `the extension did not answer: ${(e as Error).message}. Close and reopen this window; if it persists, reload the extension from chrome://extensions` };
+      result = { ok: false, code: 'internal', message: `the extension did not answer: ${(e as Error).message}. Close and reopen this window; if it persists, ${reloadHint}` };
     }
     say(result);
     await refresh();
@@ -165,14 +168,18 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     } else if (p.kind === 'pair') {
       if (draft === null || draft.id !== p.id) draft = { id: p.id, typed: '', fileText: '', fileName: '', paste: '', signOnly: false, errors: {} };
       const d = draft;
-      box.append(
+      // The page offered the encrypted key file and the extension checked it (its id is computed from it), or the extension already holds it: ONE human step, the
+      // passphrase. The guide, the key id field and the file chooser below are the fallback for a page that sent no key file.
+      if (!p.needsKeyFile) {
+        box.append(el(doc, 'p', { class: 'pair-line' }, 'Pair this extension with your admin key ', el(doc, 'code', { id: 'proposed-id', style: 'user-select:all;font-family:ui-monospace,monospace;' }, p.adminKeyId), ' (the one `machine status` prints).'));
+      } else box.append(
         el(doc, 'ol', { class: 'pair-guide' },
           el(doc, 'li', {}, 'Run `machine status` in a terminal: it prints the admin key id. Type it below if it matches the one proposed above, otherwise press Refuse.'),
           el(doc, 'li', {}, 'Choose your admin key file: `admin.key.json` in the `_secrets_` folder of your machine config folder (`machine status` prints it as `config:`).'),
           el(doc, 'li', {}, 'Type the admin key passphrase, then press Pair.'),
         ),
       );
-      box.append(el(doc, 'p', { class: 'proposed' }, 'Proposed admin key id: ', el(doc, 'code', { id: 'proposed-id', style: 'user-select:all;font-family:ui-monospace,monospace;' }, p.adminKeyId)));
+      if (p.needsKeyFile) box.append(el(doc, 'p', { class: 'proposed' }, 'Proposed admin key id: ', el(doc, 'code', { id: 'proposed-id', style: 'user-select:all;font-family:ui-monospace,monospace;' }, p.adminKeyId)));
       const errorLine = (id: string, text: string | undefined): HTMLElement | null => (text === undefined ? null : el(doc, 'p', { class: 'error field-error', role: 'alert', id }, text));
 
       const typed = el(doc, 'input', { type: 'text', id: 'typed-key-id', autocomplete: 'off', spellcheck: 'false' });
@@ -180,7 +187,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       typed.addEventListener('input', () => {
         d.typed = typed.value;
       });
-      box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { for: 'typed-key-id' }, 'Admin key id (from machine status)'), typed, errorLine('typed-key-id-error', d.errors.id)));
+      if (p.needsKeyFile) box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { for: 'typed-key-id' }, 'Admin key id (from machine status)'), typed, errorLine('typed-key-id-error', d.errors.id)));
 
       if (p.needsKeyFile) {
         const chooser = el(doc, 'input', { type: 'file', id: 'key-file-chooser', accept: '.json,application/json' });
@@ -252,7 +259,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       signButton = button('Pair', () => {
         const passphrase = pass.value;
         pass.value = '';
-        d.typed = typed.value;
+        d.typed = p.needsKeyFile ? typed.value : '';
         d.paste = p.needsKeyFile ? (box.querySelector<HTMLTextAreaElement>('#key-file')?.value ?? '') : '';
         d.signOnly = sign.checked;
         let keyFile: string | undefined;
@@ -272,7 +279,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
           try {
             result = await actions.approvePair({ id: p.id, passphrase, typedKeyId: d.typed, enableSignOnly: d.signOnly, ...(keyFile !== undefined ? { keyFile } : {}) });
           } catch (e) {
-            result = { ok: false, code: 'internal', message: `the extension did not answer: ${(e as Error).message}. Close and reopen this window; if it persists, reload the extension from chrome://extensions` };
+            result = { ok: false, code: 'internal', message: `the extension did not answer: ${(e as Error).message}. Close and reopen this window; if it persists, ${reloadHint}` };
           }
           if (result.ok) {
             draft = null;
@@ -280,7 +287,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
             await refreshHook();
             return;
           }
-          const field = pairFieldOf(result.code);
+          // A field that is not drawn (the key file is offered or stored) cannot carry its error: it is said at the top of the window.
+          const drawn = pairFieldOf(result.code);
+          const field = drawn === 'file' && !p.needsKeyFile ? null : drawn;
           d.errors = field === null ? {} : { [field]: result.message };
           if (field !== null) message = null;
           else say(result);
@@ -420,6 +429,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       drawTiming(view),
       drawSettings(view),
       drawUnpair(view),
+      drawVersion(),
     ];
     root.replaceChildren(...parts.filter((p): p is Node => p !== null && p !== undefined && p !== false && typeof p !== 'string'));
   }
@@ -458,7 +468,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
         if (erasing !== null && lastKey === shown) return;
         if (erasing === null) confirming = null;
         last = null;
-        erasing = () => [el(doc, 'h1', {}, 'Machine signer'), el(doc, 'p', { class: 'error', role: 'alert' }, text), drawErase()];
+        erasing = () => [el(doc, 'h1', {}, 'Machine signer'), el(doc, 'p', { class: 'error', role: 'alert' }, text), drawErase(), drawVersion()];
         lastKey = `erase:${text}:${String(confirming)}`;
         root.replaceChildren(...erasing());
         return;
@@ -466,7 +476,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       message = { ok: false, text };
       lastKey = '';
       if (last !== null) this.update(last);
-      else root.replaceChildren(el(doc, 'p', { class: 'error', role: 'alert' }, text));
+      else root.replaceChildren(el(doc, 'p', { class: 'error', role: 'alert' }, text), drawVersion());
     },
   };
 }

@@ -4,20 +4,21 @@ import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS } from '../lib/life
 import type { StateFilter } from '../lib/requestsTable.js';
 import { emptyTableText } from '../lib/requestsTableText.js';
 import { refusedKey, type Capability, type RefusedGroup, type TableRow } from '../lib/requestsTableRows.js';
-import type { AllowSetItem } from './AllowSets.js';
-import type { HeldRequestRow } from './HeldRequests.js';
-import type { PendingRequestRow } from './AllowRequestsTable.js';
+import type { AllowSetItem } from './requestRows.js';
+import type { HeldRequestRow } from './requestRows.js';
+import type { PendingRequestRow } from './requestRows.js';
 import { RequestRowDetails } from './RequestRowDetails.js';
 import { RequestsAllowDialogs } from './RequestsAllowDialogs.js';
 import { RequestsDenyCard } from './RequestsDenyCard.js';
 import { RequestsSetCards } from './RequestsSetCards.js';
 import { requestsTableColumns } from './RequestsTableColumns.js';
 import { RequestsTableFilters } from './RequestsTableFilters.js';
+import { usePressedRow } from './usePressedRow.js';
 import { useRequestsTable } from './useRequestsTable.js';
 
 export type { RefusedGroup } from '../lib/requestsTableRows.js';
 
-// The ONE table of the Requests page (variant B of the A/B test `requests-layout`): the held, the answered and the refused requests of every machine the page lists, and the sets of
+// The ONE table of the Requests page: the held, the answered and the refused requests of every machine the page lists, and the sets of
 // commands, as rows of the standard DataTable of dsl-ui. Its own features do the rest: row selection and the batch actions bar (Allow, Deny), sorting (Asked, newest first), the expansion of
 // a set row (its entries), the row actions column, the filters slot (FilterChips, SearchBar, the lifetime "Allow for"). Allow of ONE request acts at once with the lifetime of that dropdown (the key held in the page signs,
 // else the compact passphrase form of the panel below the table); Allow of several is the confirmation dialog of the page (lifetime, passphrase or the key held in the page, one signature per batch); Deny of a request somebody waits for answers the caller (an optional reason, once for the batch); Deny of a request refused earlier
@@ -53,7 +54,16 @@ const EXPANSION = { $type: 'SetEntries' } as const;
 
 export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'Nothing is waiting.', initialState = 'waiting', onRefresh }: RequestsTableProps) {
   const c = useRequestsTable({ selfUuid, held, allow, refused, sets, initialState, onRefresh });
-  const refusedKeys = new Set(refused.flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r))));
+  const pressed = usePressedRow();
+  // A refresh moved another row under the pressed button: nothing is done (a Deny on the wrong request cannot be undone), and the person is told to click again.
+  const onRowAction = (action: string, row: TableRow) => {
+    if (!pressed.confirms(row.rowId)) {
+      c.s.setResult({ tone: 'warning', text: 'The list changed under your click: nothing was denied or allowed. Click again on the row you meant.' });
+      return;
+    }
+    c.a.onAction(action, row);
+  };
+  const refusedKeys =new Set(refused.flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r))));
   const emptyText = emptyTableText({ rows: c.rows.length, hiddenCount: c.hiddenCount, stateFilter: c.s.stateFilter, query: c.s.query, shown: c.shown.length, emptyMessage });
 
   return (
@@ -62,6 +72,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       {c.s.dismissError !== null && <Notice variant="danger" label={c.s.dismissError} />}
       {c.hiddenStore.problem !== undefined && <Notice variant="warning" label={`Hidden requests: ${c.hiddenStore.problem}`} />}
       {c.lifetime.problem !== undefined && <Notice variant="warning" label={`Allow lifetime: ${c.lifetime.problem}`} />}
+      <div className="contents" {...pressed.handlers}>
       <DataTable<TableRow>
         rows={c.shown}
         columns={requestsTableColumns(c, reachability)}
@@ -73,7 +84,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
           { label: 'Deny', action: 'deny', variant: 'danger-outline', mode: 'some', keepSelection: true, appliesTo: 'denyable', disabledReason: 'None of the selected requests can be denied here' },
         ]}
         onBatchAction={c.a.onBatchAction}
-        onAction={c.a.onAction}
+        onAction={onRowAction}
         sortCol="asked"
         sortDir="desc"
         // The standard chevron of every row (single, refused, reported, set): its open row is the facts of the row, the entries of a set below them.
@@ -81,6 +92,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         renderNode={(_node, ctx) => <RequestRowDetails row={ctx['row'] as TableRow} c={c} reachability={reachability} />}
         filtersTop={<RequestsTableFilters c={c} machineFilter={machineFilter} />}
       />
+      </div>
       <RequestsDenyCard c={c} />
       <RequestsSetCards c={c} saferMode={saferMode} />
       <RequestsAllowDialogs c={c} saferMode={saferMode} refusedKeys={refusedKeys} />

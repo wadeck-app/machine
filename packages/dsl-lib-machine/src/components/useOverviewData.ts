@@ -7,9 +7,9 @@ import { inMachines } from '../lib/machineFilter.js';
 import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
 import type { RemoteOutcome } from '../lib/remoteRequestsFlow.js';
 import type { Capability, RefusedGroup } from '../lib/requestsTableRows.js';
-import type { PendingRequestRow } from './AllowRequestsTable.js';
-import type { AllowSetItem } from './AllowSets.js';
-import type { HeldRequestRow } from './HeldRequests.js';
+import type { PendingRequestRow } from './requestRows.js';
+import type { AllowSetItem } from './requestRows.js';
+import type { HeldRequestRow } from './requestRows.js';
 import { useRemoteRequests } from './useRemoteRequests.js';
 
 const NO_SETS: AllowSet[] = [];
@@ -17,7 +17,7 @@ const NO_SETS: AllowSet[] = [];
 export interface OverviewDataInput {
   api: AllowApi;
   self: { uuid: string; name: string } | undefined;
-  machines: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string }>;
+  machines: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string; reachableSeenAt?: number }>;
   held: HeldRequestRow[];
   pending: PendingRequestRow[];
   allow: Capability | undefined;
@@ -105,7 +105,12 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
   const pages = (loaded?.outcomes ?? []).flatMap((o) => (o.ok && inMachines(chosen, o.peer.uuid) ? [o.page] : []));
   // The state of the direct channel of every other machine, from the Machines source (self has none: its requests carry no badge).
   const reachability = useMemo(
-    () => Object.fromEntries(machines.filter((m) => m.self !== true && m.reachableState !== undefined && m.reachable !== undefined).map((m) => [m.uuid, { state: m.reachableState as string, text: m.reachable as string }])),
+    () =>
+      Object.fromEntries(
+        machines
+          .filter((m) => m.self !== true && m.reachableState !== undefined && m.reachable !== undefined)
+          .map((m) => [m.uuid, { state: m.reachableState as string, text: m.reachable as string, ...(m.reachableSeenAt !== undefined ? { seenAt: m.reachableSeenAt } : {}) }]),
+      ),
     [machines],
   );
   // Variant B: every machine's refused requests as groups of ONE table (this machine's own, the pulled ones, the reported ones).

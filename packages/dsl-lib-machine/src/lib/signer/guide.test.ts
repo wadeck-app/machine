@@ -1,6 +1,6 @@
 import { EXTENSION_ID } from '@wadeck-app/machine-webcrypto';
 import { describe, expect, it } from 'vitest';
-import { BUILD_SCRIPT, installSteps, pairSteps, reasonLine, type InstallStep } from './guide.js';
+import { BUILD_SCRIPT, installSteps, pairSteps, reasonLine, updateSteps, type InstallStep } from './guide.js';
 
 const ORIGIN = 'http://localhost:5173';
 const OUT = 'C:/cfg/signer-extension';
@@ -69,5 +69,22 @@ describe('pairSteps', () => {
   it('says what depends on real Chrome behaviour (the window may not open by itself)', () => {
     expect(pairSteps('http://localhost:5173').join('\n')).toMatch(/not verified in Chrome/i);
     expect(pairSteps('http://localhost:5173').join('\n')).toMatch(/toolbar/i);
+  });
+});
+
+describe('updateSteps', () => {
+  const V = '2026.12.19-415-06297457';
+  it('two short steps: the same absolute build command as the install (one copyable block), then the reload in chrome://extensions', () => {
+    const steps = updateSteps(ORIGIN, { outFolder: OUT, repoRoot: 'C:/src/machine' });
+    expect(steps.map((s) => s.text)).toEqual(['1. Rebuild:', '2. chrome://extensions > reload (circular arrow) on Machine signer, then press Check again.']);
+    expect(steps[0]?.code).toBe(installSteps(ORIGIN, { outFolder: OUT, repoRoot: 'C:/src/machine' })[0]?.code);
+    expect(steps.filter((s) => s.code !== undefined)).toHaveLength(1);
+    expect(all(steps)).not.toContain(V);
+  });
+
+  it('the install folder unknown: says so with the cause, no invented folder', () => {
+    const steps = updateSteps(ORIGIN, { problem: 'the module did not answer' });
+    expect(steps[0]?.warning).toBe(true);
+    expect(steps[0]?.text).toContain('the module did not answer');
   });
 });

@@ -76,3 +76,12 @@ describe('createChromePort detect()', () => {
     expect(await createChromePort(undefined, chromeAnswering((cb) => cb(STATUS))).detect()).toMatchObject({ state: 'unknown', code: 'no-extension-id' });
   });
 });
+
+describe('createChromePort detect() and the version', () => {
+  it('a status without extVersion (a build older than the version check) is present, not a bad reply: the page then says it is outdated', async () => {
+    const { extVersion: _omitted, ...old } = STATUS;
+    const d = await createChromePort('ext', chromeAnswering((cb) => cb(old))).detect();
+    expect(d).toMatchObject({ state: 'present', code: 'ok' });
+    expect(d.status?.extVersion).toBeUndefined();
+  });
+});

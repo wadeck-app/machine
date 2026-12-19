@@ -1,7 +1,8 @@
-import { extensionInstall } from './extensionInstall.js';
+import { expectedExtensionVersion, extensionInstall } from './extensionInstall.js';
 import { errorBody } from './errorBody.js';
 
-// `GET /extension-install`: where to build and load the signer extension. A plain read route: no daemon, no key, nothing written.
+// `GET /extension-install`: where to build and load the signer extension, and the version of it this page expects (`expectedVersion`, or `versionProblem` saying
+// why not). A plain read route: no daemon, no key, nothing written.
 
 interface ReplyLike {
   code(status: number): ReplyLike;
@@ -13,9 +14,10 @@ interface RouteContext {
 }
 
 export function registerExtensionInstallRoute(ctx: RouteContext, configDir: () => string, startFolder: () => string = () => process.cwd()): void {
-  ctx.registerRoute('GET', '/extension-install', (_req, reply) => {
+  ctx.registerRoute('GET', '/extension-install', async (_req, reply) => {
     try {
-      return reply.code(200).send(extensionInstall(configDir(), startFolder()));
+      const install = extensionInstall(configDir(), startFolder());
+      return reply.code(200).send({ ...install, ...(await expectedExtensionVersion(install.repoRoot)) });
     } catch (err) {
       return reply.code(500).send(errorBody(500, 'internal', `could not work out the extension folder: ${err instanceof Error ? err.message : String(err)}`));
     }

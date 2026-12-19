@@ -17,6 +17,24 @@ describe('pairExtension', () => {
     expect(fake.behavior.paired).toBe(true);
   });
 
+  it('carries the encrypted key file when the identity has one: the human then types the passphrase only', async () => {
+    await pairExtension(fake, { ...identity(), keyFile: fake.keyFile });
+    expect(fake.received[0]).toEqual({ v: 1, type: 'pair', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey, keyFile: fake.keyFile });
+    expect(fake.behavior.paired).toBe(true);
+  });
+
+  it('the extension finds the key file is not the proposed key: loud, with its own words, nothing paired', async () => {
+    const other = await createFakeExtensionPort();
+    await expect(pairExtension(fake, { ...identity(), keyFile: other.keyFile })).rejects.toThrow(/refused the pairing \(key-file-mismatch\).*another admin key.*Nothing was paired/s);
+    expect(fake.behavior.paired).toBe(false);
+  });
+
+  it('an extension that does not know the message says to update it, not a developer hint', async () => {
+    fake.behavior.pairWindow = 'confirm';
+    const old = { ...fake, send: async () => ({ ok: false, code: 'unknown-field', message: 'unknown field "keyFile" in a "pair" message: remove it' }) };
+    await expect(pairExtension(old as never, { ...identity(), keyFile: fake.keyFile })).rejects.toThrow(/older than this page.*Update it.*Nothing was paired/s);
+  });
+
   it('the human cancels the pairing window: loud, with the way to retry, nothing paired', async () => {
     fake.behavior.pairWindow = 'cancel';
     await expect(pairExtension(fake, identity())).rejects.toThrow(/Nothing was paired.*Press Pair/s);

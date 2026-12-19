@@ -16,6 +16,8 @@ export const SIGNER_PROTOCOL_VERSION = 1;
 /** The same cap as one relay document (decision 222-era checkPolicySize): the canonical body of a `sign` message. */
 export const MAX_BODY_BYTES = MAX_DOCUMENT_BYTES;
 export const MAX_LABEL_LENGTH = 80;
+/** The encrypted admin key file of a pair message (a real one is about 400 bytes). */
+export const MAX_KEY_FILE_CHARS = 64 * 1024;
 const MAX_DEPTH = 16;
 
 /** The choices of "Keep unlocked for" a page may name (same values as the key chip): derived from the presets of keepTiming.ts, the one source. */
@@ -83,6 +85,8 @@ export interface PairPageMessage {
   type: 'pair';
   adminKeyId: string;
   adminPublicKey: string;
+  /** The ENCRYPTED admin key file, as on disk (same exposure as the file on this machine). The extension checks it without the passphrase: its public key must give `adminKeyId` and equal `adminPublicKey`. */
+  keyFile?: string;
 }
 export interface SignPageMessage {
   v: 1;
@@ -129,7 +133,8 @@ export interface StatusReply {
   unlocked: boolean;
   keep: KeepChoice;
   keyId: string | null;
-  extVersion: string;
+  /** The version of the extension build (CalVer, see extensionVersion.ts). Optional: a build older than the version check does not send it. */
+  extVersion?: string;
 }
 
 export type SignRefusalCode = RefusalCode | 'declined' | 'busy' | 'origin-not-allowed' | 'not-paired' | 'wrong-key' | 'internal';
@@ -158,12 +163,12 @@ const FIELDS: Record<MessageType, readonly string[]> = {
   status: ['v', 'type'],
   lock: ['v', 'type'],
   setKeepUnlocked: ['v', 'type', 'keep'],
-  pair: ['v', 'type', 'adminKeyId', 'adminPublicKey'],
+  pair: ['v', 'type', 'adminKeyId', 'adminPublicKey', 'keyFile'],
   sign: ['v', 'type', 'domain', 'body', 'adminKeyId', 'label'],
   'approve-candidacy': ['v', 'type', 'adminKeyId', 'candidate', 'adminMachine', 'label'],
   distribute: ['v', 'type', 'adminKeyId', 'adminUuid', 'subject', 'others', 'noticeRecipients', 'aliases', 'selfRegistration', 'label'],
 };
-const OPTIONAL: Record<MessageType, readonly string[]> = { status: [], lock: [], setKeepUnlocked: [], pair: [], sign: ['label'], 'approve-candidacy': ['label'], distribute: ['label'] };
+const OPTIONAL: Record<MessageType, readonly string[]> = { status: [], lock: [], setKeepUnlocked: [], pair: ['keyFile'], sign: ['label'], 'approve-candidacy': ['label'], distribute: ['label'] };
 
 function checkFields(raw: Record<string, unknown>, type: MessageType): MessageRefusal | undefined {
   for (const key of Object.keys(raw)) {
@@ -454,6 +459,11 @@ export function parsePageMessage(raw: unknown): ParsedMessage {
         decodeBase64urlStrict(m.adminPublicKey, 32, 'public key');
       } catch {
         return refuse('wrong-type', 'adminPublicKey', 'adminPublicKey must be the 32-byte public key as unpadded base64url text (43 characters)');
+      }
+      if (m.keyFile !== undefined) {
+        if (typeof m.keyFile !== 'string') return refuse('wrong-type', 'keyFile', 'keyFile must be text: the content of the encrypted admin key file, or omit it');
+        if (m.keyFile.length > MAX_KEY_FILE_CHARS) return refuse('too-large', 'keyFile', 'keyFile is above 64 KiB: only the encrypted admin key file written by `machine admin init` is sent');
+        return { ok: true, message: { v: 1, type: 'pair', adminKeyId: m.adminKeyId as string, adminPublicKey: m.adminPublicKey as string, keyFile: m.keyFile } };
       }
       return { ok: true, message: { v: 1, type: 'pair', adminKeyId: m.adminKeyId as string, adminPublicKey: m.adminPublicKey as string } };
     }

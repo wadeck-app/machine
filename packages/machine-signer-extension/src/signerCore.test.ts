@@ -180,6 +180,113 @@ describe('pairing', () => {
   });
 });
 
+describe('pairing with the key file offered by the page (the passphrase is the only human step)', () => {
+  const offer = (kit: Awaited<ReturnType<typeof fakeKeyKit>>, over: Record<string, unknown> = {}) => ({ v: 1, type: 'pair', adminKeyId: kit.keyId, adminPublicKey: kit.publicKey, keyFile: kit.keyFile, ...over });
+  async function start(s: Awaited<ReturnType<typeof setup>>, message: Record<string, unknown>) {
+    const reply = s.core.handleExternal(page(), message);
+    await settle();
+    const view = await shownView(s.core);
+    s.clock.advance(ENABLE_DELAY_MS);
+    return { reply, view, id: view.pending?.id ?? '' };
+  }
+
+  it('shows no key file and no key id to type; the passphrase alone pairs, and the offered file is the one stored', async () => {
+    const s = await setup({ paired: false });
+    const { reply, view, id } = await start(s, offer(s.kit));
+    expect(view.pending).toMatchObject({ kind: 'pair', needsKeyFile: false });
+    const wrong = await s.core.approvePair({ id, passphrase: WRONG_PASSPHRASE, typedKeyId: '', enableSignOnly: false });
+    expect(wrong).toMatchObject({ ok: false, code: 'wrong-passphrase', message: expect.stringContaining('Nothing was paired') });
+    expect(s.storage.saves).toEqual([]);
+    expect(await s.core.approvePair({ id, passphrase: PASSPHRASE, typedKeyId: '', enableSignOnly: false })).toEqual({ ok: true });
+    expect(await reply).toEqual({ v: 1, ok: true });
+    expect(s.storage.saves.at(-1)).toMatchObject({ paired: true, keyId: s.kit.keyId, publicKey: s.kit.publicKey, keyFile: s.kit.keyFile });
+  });
+
+  it.each([
+    ['another key id than the file', (o: Awaited<ReturnType<typeof fakeKeyKit>>) => ({ adminKeyId: 'e'.repeat(32), adminPublicKey: o.publicKey })],
+    ['another public key than the file, same id', (o: Awaited<ReturnType<typeof fakeKeyKit>>) => ({ adminKeyId: o.keyId, adminPublicKey: 'A'.repeat(43) })],
+  ])('refuses at once, shows nothing, stores nothing when the proposal has %s', async (_n, mutate) => {
+    const s = await setup({ paired: false });
+    const reply = await s.core.handleExternal(page(), offer(s.kit, mutate(s.kit)));
+    expect(reply).toMatchObject({ ok: false, code: 'key-file-mismatch' });
+    expect((reply as { message: string }).message).toMatch(/Refuse|press Pair again|machine status/);
+    expect((await s.core.view()).pending).toBeNull();
+    expect(s.attention).toEqual([]);
+    expect(s.storage.saves).toEqual([]);
+  });
+
+  it('refuses a file of ANOTHER key than the proposal (id and public key of the proposal are consistent with each other, not with the file)', async () => {
+    const s = await setup({ paired: false });
+    const other = await fakeKeyKit();
+    const reply = await s.core.handleExternal(page(), offer(s.kit, { keyFile: other.keyFile }));
+    expect(reply).toMatchObject({ ok: false, code: 'key-file-mismatch' });
+    expect(s.storage.saves).toEqual([]);
+  });
+
+  it.each([
+    ['not JSON', 'hello', 'bad-key-file'],
+    ['JSON without kdf and cipher', JSON.stringify({ v: 1, publicKey: 'A'.repeat(43) }), 'bad-key-file'],
+    ['a public key that is not one', JSON.stringify({ v: 1, publicKey: 'zz', kdf: { name: 'x' }, cipher: { name: 'y' } }), 'bad-key-file'],
+    ['an array', '[]', 'bad-key-file'],
+    ['a hostile iterations text (it must never reach the popup)', JSON.stringify({ v: 1, publicKey: 'A'.repeat(43), kdf: { name: 'pbkdf2-sha256', iterations: 'ATTACKER TEXT'.repeat(50), salt: 'A'.repeat(22) }, cipher: { name: 'aes-256-gcm', iv: 'A'.repeat(16) }, ciphertext: 'A'.repeat(32) }), 'bad-key-file'],
+    ['a cost of 20 million+ iterations', JSON.stringify({ v: 1, publicKey: 'A'.repeat(43), kdf: { name: 'pbkdf2-sha256', iterations: 99_000_000, salt: 'A'.repeat(22) }, cipher: { name: 'aes-256-gcm', iv: 'A'.repeat(16) }, ciphertext: 'A'.repeat(32) }), 'bad-key-file'],
+  ])('refuses a key file that is %s, without echoing it', async (_n, text, code) => {
+    const s = await setup({ paired: false });
+    const reply = await s.core.handleExternal(page(), offer(s.kit, { keyFile: text }));
+    expect(reply).toMatchObject({ ok: false, code });
+    expect(JSON.stringify(reply)).not.toContain(text === '[]' ? 'never' : text.slice(0, 20));
+    expect((await s.core.view()).pending).toBeNull();
+    expect(s.storage.saves).toEqual([]);
+  });
+
+  it('refuses a key file above 64 KiB (the message parser, before the core)', async () => {
+    const s = await setup({ paired: false });
+    const reply = await s.core.handleExternal(page(), offer(s.kit, { keyFile: 'x'.repeat(64 * 1024 + 1) }));
+    expect(reply).toMatchObject({ ok: false, code: 'too-large' });
+    expect(s.storage.saves).toEqual([]);
+  });
+
+  it('a file the attacker encrypted with HIS passphrase, with a consistent proposal: shown, but the passphrase of the human opens nothing and nothing is stored', async () => {
+    const s = await setup({ paired: false });
+    const attacker = await fakeKeyKit({ passphrase: 'the attacker passphrase 4242' });
+    const { id, view } = await start(s, offer(attacker));
+    expect(view.pending).toMatchObject({ kind: 'pair', adminKeyId: attacker.keyId });
+    const typed = await s.core.approvePair({ id, passphrase: PASSPHRASE, typedKeyId: '', enableSignOnly: false });
+    expect(typed).toMatchObject({ ok: false, code: 'wrong-passphrase' });
+    expect(s.storage.saves).toEqual([]);
+  });
+
+  it('a request refused while the passphrase is being checked is never paired afterwards', async () => {
+    const s = await setup({ paired: false });
+    const { reply, id } = await start(s, offer(s.kit));
+    const approving = s.core.approvePair({ id, passphrase: PASSPHRASE, typedKeyId: '', enableSignOnly: false });
+    await s.core.refuse(id);
+    expect(await approving).toMatchObject({ ok: false });
+    expect(await reply).toMatchObject({ ok: false, code: 'declined' });
+    expect(s.storage.saves).toEqual([]);
+    expect((await s.core.view()).paired).toBe(false);
+  });
+
+  it('a second origin of the same key keeps the stored file and needs the passphrase only', async () => {
+    const s = await setup();
+    const reply = s.core.handleExternal(page(OTHER_ORIGIN), offer(s.kit));
+    await settle();
+    const view = await shownView(s.core);
+    s.clock.advance(ENABLE_DELAY_MS);
+    expect(view.pending).toMatchObject({ kind: 'pair', needsKeyFile: false });
+    expect(await s.core.approvePair({ id: view.pending!.id, passphrase: PASSPHRASE, typedKeyId: '', enableSignOnly: false })).toEqual({ ok: true });
+    await reply;
+    expect(s.storage.saves.at(-1)?.origins).toEqual([ORIGIN, OTHER_ORIGIN]);
+  });
+
+  it('without a key file in the message (an older page) the popup still has to ask the file and the typed id', async () => {
+    const s = await setup({ paired: false });
+    const { id, view } = await start(s, { v: 1, type: 'pair', adminKeyId: s.kit.keyId, adminPublicKey: s.kit.publicKey });
+    expect(view.pending).toMatchObject({ needsKeyFile: true });
+    expect(await s.core.approvePair({ id, keyFile: s.kit.keyFile, passphrase: PASSPHRASE, typedKeyId: '', enableSignOnly: false })).toMatchObject({ ok: false, code: 'key-id-mismatch' });
+  });
+});
+
 describe('a signature: one request, one summary, one click', () => {
   it('shows the summary built from the body, the page label apart, and asks the window to open', async () => {
     const s = await setup();

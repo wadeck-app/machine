@@ -66,15 +66,17 @@ export function memoryStorage(initial?: StoredState): MemoryStorage {
 }
 
 /** A key pair, its fake key file and the unlock that goes with them. */
-export async function fakeKeyKit() {
+export async function fakeKeyKit(options: { passphrase?: string } = {}) {
+  const accepted = options.passphrase ?? PASSPHRASE;
   const pair = newPair();
-  const keyFile = JSON.stringify({ fake: true, publicKey: pair.publicKey });
+  // The shape of a real envelope (version, kdf, cipher, public key): the pairing checks it without the passphrase. The ciphertext is not real.
+  const keyFile = JSON.stringify({ v: 1, publicKey: pair.publicKey, kdf: { name: 'pbkdf2-sha256', iterations: 600000, salt: 'A'.repeat(22) }, cipher: { name: 'aes-256-gcm', iv: 'A'.repeat(16) }, ciphertext: 'A'.repeat(32) });
   const keyId = coreKeyId(pair.publicKey);
   const unlocks: Array<{ file: string }> = [];
   const keys: UnlockedAdminKey[] = [];
   const unlockKey = async (file: string, passphrase: string): Promise<UnlockedAdminKey> => {
     unlocks.push({ file });
-    if (passphrase !== PASSPHRASE) throw new Error('admin key file: wrong passphrase or damaged key file');
+    if (passphrase !== accepted) throw new Error('admin key file: wrong passphrase or damaged key file');
     const parsed = JSON.parse(file) as { publicKey?: string };
     if (parsed.publicKey !== pair.publicKey) throw new Error('admin key file: wrong passphrase or damaged key file');
     // A fresh CryptoKey per unlock, as unlockAdminKey does: locking one never locks another.

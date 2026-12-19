@@ -6,8 +6,8 @@ import { rowProgressOf, toastText } from '../lib/rowProgress.js';
 import { refusedKey, type Capability, type RefusedGroup, type TableRow } from '../lib/requestsTableRows.js';
 import { batchItemsOf, setsDoneResult } from '../lib/requestsTableText.js';
 import type { BatchSetOutcome } from './BatchAllowDialog.js';
-import type { HeldRequestRow } from './HeldRequests.js';
-import type { PendingRequestRow } from './AllowRequestsTable.js';
+import type { HeldRequestRow } from './requestRows.js';
+import type { PendingRequestRow } from './requestRows.js';
 import type { AllowProgressState } from './useAllowProgress.js';
 import type { HiddenRequests } from './useHiddenRequests.js';
 import { useRequestsDeny } from './useRequestsDeny.js';
@@ -104,7 +104,21 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     refresh();
   };
 
-  const allowMany = (list: TableRow[], optionId?: string) => {
+  // The Dismiss of a notice row: the same local removal as the one of an already allowed command; a failure is said above the table and the row stays.
+  const dismissNoticeRow = async (row: PendingRequestRow, group: RefusedGroup): Promise<void> => {
+    if (row.notice === undefined) return;
+    s.setDismissError(null);
+    try {
+      await dismissNotice(api, row.notice);
+    } catch (e) {
+      s.setDismissError(dismissFailureMessage(e));
+      return;
+    }
+    s.setAllowedRefused((prev) => new Set(prev).add(refusedKey(group.machine.uuid, row)));
+    refresh();
+  };
+
+  const allowMany =(list: TableRow[], optionId?: string) => {
     const items = batchItemsOf(list, allow);
     const sets = list.flatMap((r) => (r.src.kind === 'set' ? [r.src.item] : []));
     if (items.length > 0 || sets.length > 0) s.setBatch({ items, sets, ...(optionId !== undefined ? { choice: choiceOfBatchOption(optionId) } : {}) });
@@ -131,6 +145,8 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
       if (src.kind === 'set') s.setBatch({ items: [], sets: [src.item] });
     } else if (action === 'deny') {
       denyActions.deny([row]);
+    } else if (action === 'dismiss') {
+      if (src.kind === 'refused') void dismissNoticeRow(src.row, src.group);
     }
   };
 

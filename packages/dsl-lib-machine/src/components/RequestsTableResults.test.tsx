@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { ToastContext } from '@wadeck-app/dsl-ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AllowResult } from '../lib/allowFlow.js';
-import type { PendingRequestRow } from './AllowRequestsTable.js';
-import type { HeldRequestRow } from './HeldRequests.js';
+import type { PendingRequestRow } from './requestRows.js';
+import type { HeldRequestRow } from './requestRows.js';
 import { RequestsTable } from './RequestsTable.js';
 
 // What an Allow leaves on the Requests page, variant B (#334): the progress is a word in the State cell of ITS row, a success is a toast of at most 8 words and the row leaves, a policy

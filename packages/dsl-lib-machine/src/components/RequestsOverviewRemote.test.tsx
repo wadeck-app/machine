@@ -89,14 +89,27 @@ async function unlockHolder(): Promise<void> {
   adminKeyHolder.hold(await unlockAdminKey(keyFile, PASSPHRASE, { extractable: false }));
 }
 
+// The one table: a row is found by its command (the open row of details has none).
+const bodyRows = (): HTMLElement[] => {
+  const table = screen.queryByRole('table');
+  return table === null ? [] : within(table).getAllByRole('row').slice(1);
+};
+const commandOf = (r: HTMLElement) => within(r).queryByTestId('command-text')?.textContent ?? '';
+const rowOf = (command: string): HTMLElement | undefined => bodyRows().find((r) => commandOf(r).startsWith(command));
+const findRow = (command: string) => waitFor(() => {
+  const r = rowOf(command);
+  expect(r).toBeDefined();
+  return r as HTMLElement;
+});
+
 // What a user SEES matching a pattern: not the sr-only copy a dsl-ui tooltip keeps in the page (the time of the last read is the tooltip of Refresh).
 const visibleMatches = (re: RegExp): string[] => screen.queryAllByText(re).filter((e) => e.closest('[role="tooltip"]') === null).map((e) => e.textContent ?? '');
 
 describe('key locked (requests-peek: no admin key, no passphrase)', () => {
   it('lists the other machines at once with the unsigned peek, shows NO unlock line, asks nothing and keeps this machine\'s requests', async () => {
     render(<RequestsOverview {...props()} />);
-    expect(await screen.findByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
-    expect(screen.getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
+    await findRow('hostname');
+    expect(rowOf('ls')).toBeDefined();
     expect(screen.queryByText(/Unlock to see requests of other machines|Unlock to refresh/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Unlock' })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -117,7 +130,7 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
   it('pulls again every 15 s with the peek while the key stays locked, and a request gone on the peer is gone at the next pull', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     render(<RequestsOverview {...props()} />);
-    await vi.waitFor(() => expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument());
+    await vi.waitFor(() => expect(rowOf('hostname')).toBeDefined());
     expect(peeks()).toHaveLength(2);
     peekAnswer = (machine) => pageOf(machine, machine === THINK ? 'thinkcentre' : 'laptop', []);
     await act(async () => {
@@ -128,14 +141,14 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
       vi.advanceTimersByTime(1_000);
     });
     await vi.waitFor(() => expect(peeks()).toHaveLength(4));
-    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: 'Held request hostname' })).toBeNull());
+    await vi.waitFor(() => expect(rowOf('hostname')).toBeUndefined());
     expect(posts()).toEqual([]);
     expect(elevate).not.toHaveBeenCalled();
   });
 
   it('Refresh pulls now with the peek', async () => {
     render(<RequestsOverview {...props()} />);
-    await screen.findByRole('listitem', { name: 'Held request hostname' });
+    await findRow('hostname');
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(peeks()).toHaveLength(4));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -143,7 +156,7 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
 
   it('Allow still needs the key: it asks for the passphrase and signs nothing; nothing is posted to /allow', async () => {
     render(<RequestsOverview {...props()} />);
-    const item = await screen.findByRole('listitem', { name: 'Held request hostname' });
+    const item = await findRow('hostname');
     await userEvent.click(within(item).getByRole('button', { name: 'Allow' }));
     expect(await screen.findByLabelText('Admin passphrase')).toBeInTheDocument();
     expect(calls.some((c) => c.url === 'POST /api/modules/machine/allow')).toBe(false);
@@ -151,7 +164,7 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
 
   it('Deny of a request held elsewhere needs no key (it restricts): it posts the machine with the id', async () => {
     render(<RequestsOverview {...props()} />);
-    const item = await screen.findByRole('listitem', { name: 'Held request hostname' });
+    const item = await findRow('hostname');
     await userEvent.click(within(item).getByRole('button', { name: 'Deny' }));
     await userEvent.click(await screen.findByRole('button', { name: /Confirm deny/ }));
     await waitFor(() => expect(calls.some((c) => c.url === 'POST /api/modules/machine/deny')).toBe(true));
@@ -164,7 +177,7 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     expect(await screen.findByText('laptop asks for the admin key: its requests are not shown.')).toBeInTheDocument();
     // The fix (a command) is in the Details of the alert, not in its line.
     expect(screen.queryByText(/machine admin notify-to/)).toBeNull();
-    expect(await screen.findByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
+    await findRow('hostname');
     await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText('Admin passphrase'), PASSPHRASE);
@@ -241,7 +254,7 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
 
   it('a machine that does not hold the admin key (remote available, Allow not) still lists the others with the peek, without the old "only the admin machine" note', async () => {
     render(<RequestsOverview {...props({ allow: { available: false, machine: { uuid: SELF, name: 'midgard2' }, note: 'Only the admin machine can allow a command.' } })} />);
-    expect(await screen.findByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument();
+    await findRow('hostname');
     expect(peeks()).toHaveLength(2);
     expect(screen.queryByText(/Only the admin machine can ask/)).toBeNull();
   });
@@ -251,7 +264,7 @@ describe('key unlocked', () => {
   it('pulls at once without any PIN, passphrase or dialog, and lists this machine and the others in ONE list with From and To', async () => {
     await unlockHolder();
     render(<RequestsOverview {...props()} />);
-    const remote = await screen.findByRole('listitem', { name: 'Held request hostname' });
+    const remote = await findRow('hostname');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(elevate).not.toHaveBeenCalled();
     expect(calls.some((c) => c.url === 'GET /api/modules/machine/admin-key')).toBe(false);
@@ -259,9 +272,9 @@ describe('key unlocked', () => {
       const { machine, request } = p.body as { machine: string; request: unknown };
       expect(verifyRequestsList(request, { adminPublicKey: admin.publicKey, selfUuid: machine, peerUuid: SELF, now: Math.floor(Date.now() / 1000) })).toMatchObject({ ok: true });
     }
-    expect(within(remote).getByTestId('held-header')).toHaveTextContent(/From midgard2 to thinkcentre in sh/);
-    const own = screen.getByRole('listitem', { name: 'Held request ls' });
-    expect(within(own).getByTestId('held-header')).toHaveTextContent(/From laptop to midgard2 in sh/);
+    expect(remote).toHaveTextContent(/midgard2\s*->\s*thinkcentre/);
+    const own = rowOf('ls') as HTMLElement;
+    expect(own).toHaveTextContent(/laptop\s*->\s*midgard2/);
     expect(within(remote).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
     expect(within(remote).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
     expect(screen.queryByText('Unlock to see requests of other machines')).toBeNull();
@@ -271,7 +284,7 @@ describe('key unlocked', () => {
     await unlockHolder();
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     render(<RequestsOverview {...props()} />);
-    await vi.waitFor(() => expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument());
+    await vi.waitFor(() => expect(rowOf('hostname')).toBeDefined());
     expect(posts()).toHaveLength(2);
     remoteAnswer = (machine) => pageOf(machine, machine === THINK ? 'thinkcentre' : 'laptop', []);
     await act(async () => {
@@ -282,8 +295,8 @@ describe('key unlocked', () => {
       vi.advanceTimersByTime(1_000);
     });
     await vi.waitFor(() => expect(posts()).toHaveLength(4));
-    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: 'Held request hostname' })).toBeNull());
-    expect(screen.getByRole('listitem', { name: 'Held request ls' })).toBeInTheDocument();
+    await vi.waitFor(() => expect(rowOf('hostname')).toBeUndefined());
+    expect(rowOf('ls')).toBeDefined();
   }, 120_000);
 
   it('an automatic pull does not extend the idle time of the key (only a signature of the person does)', async () => {
@@ -302,7 +315,7 @@ describe('key unlocked', () => {
   it('Refresh pulls now', async () => {
     await unlockHolder();
     render(<RequestsOverview {...props()} />);
-    await screen.findByRole('listitem', { name: 'Held request hostname' });
+    await findRow('hostname');
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(posts()).toHaveLength(4));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -331,7 +344,7 @@ describe('key unlocked', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     render(<RequestsOverview {...props()} />);
     await vi.waitFor(() => expect(posts()).toHaveLength(2));
-    await screen.findByRole('listitem', { name: 'Held request hostname' });
+    await findRow('hostname');
     act(() => adminKeyHolder.lock());
     await act(async () => {
       vi.advanceTimersByTime(15_000);
@@ -349,7 +362,7 @@ describe('what a peer answers', () => {
     remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop: cannot connect to "laptop" at its pinned address 192.168.1.212:47921 (no answer within 3 s); see: machine peer connect laptop --show') : remoteAnswerOf(THINK));
     await unlockHolder();
     render(<RequestsOverview {...props()} />);
-    await screen.findByRole('listitem', { name: 'Held request hostname' });
+    await findRow('hostname');
     const line = screen.getByText('laptop is unreachable: its requests are not shown.');
     // No address, port, timeout or command outside the Details fold of the same alert, which holds the whole message once.
     expect(screen.queryByText(/192\.168|47921|peer connect|\b3 s\b|--show/)).toBeNull();
@@ -433,7 +446,7 @@ describe('what a peer answers', () => {
   it('Deny of a request held on another machine posts the machine with it', async () => {
     await unlockHolder();
     render(<RequestsOverview {...props()} />);
-    const item = await screen.findByRole('listitem', { name: 'Held request hostname' });
+    const item = await findRow('hostname');
     await userEvent.click(within(item).getByRole('button', { name: 'Deny' }));
     await userEvent.click(await screen.findByRole('button', { name: /Confirm deny/ }));
     await waitFor(() => expect(calls.some((c) => c.url === 'POST /api/modules/machine/deny')).toBe(true));
@@ -452,13 +465,14 @@ describe('a card of another machine ticks as a whole (#98)', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     remoteAnswer = (machine) => (machine === THINK ? pageOf(THINK, 'thinkcentre', [{ ...heldRow('bbbb2222-0000-4000-8000-000000000000', 'hostname'), askedSecondsAgo: 10 }]) : pageOf(LAPTOP, 'laptop', []));
     render(<RequestsOverview {...props()} />);
-    await vi.waitFor(() => expect(screen.getByRole('listitem', { name: 'Held request hostname' })).toBeInTheDocument());
-    const card = () => screen.getByRole('listitem', { name: 'Held request hostname' });
-    expect(within(card()).getByText(/asked 10 s ago/)).toBeInTheDocument();
+    await vi.waitFor(() => expect(rowOf('hostname')).toBeDefined());
+    const card = () => rowOf('hostname') as HTMLElement;
+    expect(within(card()).getByText('10 s ago')).toBeInTheDocument();
+    expect(within(card()).getByText('9 min left')).toBeInTheDocument();
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
-    expect(within(card()).getByText('8 min 50 s left')).toBeInTheDocument();
-    expect(within(card()).getByText(/asked 20 s ago/)).toBeInTheDocument();
+    expect(within(card()).getByText('8 min left')).toBeInTheDocument();
+    expect(within(card()).getByText('20 s ago')).toBeInTheDocument();
   });
 });
