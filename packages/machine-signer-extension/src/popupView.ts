@@ -315,7 +315,8 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   function drawKey(view: PopupView): HTMLElement {
     const box = el(doc, 'section', { class: 'key', id: 'key' });
     if (!view.paired) {
-      box.append(el(doc, 'p', {}, 'Not paired. On the machine page, press Pair.'));
+      // While a pair request is shown, the request itself is the answer: no hint to press Pair.
+      if (view.pending === null || view.pending.kind !== 'pair') box.append(el(doc, 'p', {}, 'Not paired. On the machine page, press Pair.'));
       return box;
     }
     box.append(el(doc, 'p', { class: 'key-line' }, `Key id ${view.keyId ?? ''}, paired with ${view.origins.join(', ')}`));

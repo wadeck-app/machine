@@ -116,6 +116,11 @@ describe('the key section', () => {
     expect(root.querySelector('input[type=password]')).toBeNull();
     expect(root.querySelector('#settings')).toBeNull();
   });
+
+  it('not paired while a pair request is shown: no "press Pair" line (the request is the answer)', () => {
+    const { root } = mount(base({ paired: false, keyId: null, origins: [], hint: null, pending: { kind: 'pair', id: 'p1', origin: 'http://localhost:5173', adminKeyId: 'b'.repeat(32), adminPublicKey: 'A'.repeat(43), needsKeyFile: false, digest: 'pair:x', enabledAt: NOW } as never }));
+    expect(root.textContent).not.toContain('press Pair');
+  });
 });
 
 describe('the timing section: the same choices plus the durations of the user', () => {
