@@ -72,7 +72,6 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       {c.s.dismissError !== null && <Notice variant="danger" label={c.s.dismissError} />}
       {c.hiddenStore.problem !== undefined && <Notice variant="warning" label={`Hidden requests: ${c.hiddenStore.problem}`} />}
       {c.lifetime.problem !== undefined && <Notice variant="warning" label={`Allow lifetime: ${c.lifetime.problem}`} />}
-      <div className="contents" {...pressed.handlers}>
       <DataTable<TableRow>
         rows={c.shown}
         columns={requestsTableColumns(c, reachability)}
@@ -92,7 +91,6 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         renderNode={(_node, ctx) => <RequestRowDetails row={ctx['row'] as TableRow} c={c} reachability={reachability} />}
         filtersTop={<RequestsTableFilters c={c} machineFilter={machineFilter} />}
       />
-      </div>
       <RequestsDenyCard c={c} />
       <RequestsSetCards c={c} saferMode={saferMode} />
       <RequestsAllowDialogs c={c} saferMode={saferMode} refusedKeys={refusedKeys} />
