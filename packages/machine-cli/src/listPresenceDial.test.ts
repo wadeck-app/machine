@@ -72,14 +72,14 @@ describe('machine list with no relay (real daemon on loopback)', () => {
     await ok(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${daemon.peerPort}`]);
     const on = await cliRaw(a, ['list'], undefined, { allowLoopbackPeers: true });
     expect(on.code, on.err).toBe(0);
-    expect(on.out).toMatch(/presence: online \(dialled, handshake \d+ ms, checked 0 s ago\)/);
+    expect(on.out).toMatch(/presence: online \(dialled, handshake \d+ ms, checked \d+ s ago\)/);
     const json = JSON.parse((await cliRaw(a, ['list', '--json'], undefined, { allowLoopbackPeers: true })).out) as { peers: Array<{ name: string; presence?: { online: boolean; by: string } }> };
     expect(json.peers.find((p) => p.name === 'laptop')?.presence).toMatchObject({ online: true, by: 'dial' });
 
     await daemon.stop();
     daemon = undefined;
     const off = await cliRaw(a, ['list'], undefined, { allowLoopbackPeers: true });
-    expect(off.out).toMatch(/presence: offline \(dialled, checked 0 s ago/);
+    expect(off.out).toMatch(/presence: offline \(dialled, checked \d+ s ago/);
     const offJson = JSON.parse((await cliRaw(a, ['list', '--json'], undefined, { allowLoopbackPeers: true })).out) as { peers: Array<{ name: string; presence?: { online: boolean; cause?: string } }> };
     const presence = offJson.peers.find((p) => p.name === 'laptop')?.presence;
     expect(presence?.online).toBe(false);

@@ -459,8 +459,9 @@ describe('batch editing with the shared table', () => {
     await select(user, 'default|sh|echo a', 'default|sh|echo b');
     await user.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Delete selected' }));
     const d = await screen.findByRole('dialog');
-    expect(within(d).getByText('Command 1')).toBeInTheDocument();
-    expect(within(d).getByText('Command 2')).toBeInTheDocument();
+    // The dialog first shows "Checking the current policy..." and draws the fields once the preview is prepared: wait for them.
+    expect(await within(d).findByText('Command 1')).toBeInTheDocument();
+    expect(await within(d).findByText('Command 2')).toBeInTheDocument();
     expect(within(d).queryByText('Command 3')).toBeNull();
   });
 
