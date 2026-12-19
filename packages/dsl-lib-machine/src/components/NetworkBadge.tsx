@@ -1,5 +1,5 @@
 import React from 'react';
-import { Badge, Text, type BadgeVariant } from '@wadeck-app/dsl-ui';
+import { Badge, Text, Tooltip, type BadgeVariant } from '@wadeck-app/dsl-ui';
 import { seenText, type NetworkKind, type NetworkMachine } from '../lib/networkState.js';
 
 // One look per state, by shape (icon) and colour: an offline machine is grey (known, nothing to wait for), only what needs a look is coloured.
@@ -11,11 +11,15 @@ export function StateBadge({ machine }: { machine: NetworkMachine }) {
   return <Badge size="sm" label={machine.label} variant={VARIANT[machine.kind]} tone="subtle" icon={ICON[machine.kind]} data={{ kind: machine.kind }} />;
 }
 
-/** The machine as a chip: its icon and its name, the state in the accessible name and the tooltip. */
+/** The machine as a chip: its icon and its name; the dsl-ui tooltip of the chip holds the state, the last seen time and the detail. */
 export function NameChip({ machine, nowMs }: { machine: NetworkMachine; nowMs: number }) {
   const seen = seenText(machine.seenAt, nowMs);
   const title = `${machine.label}${seen === '' ? '' : `, ${machine.kind === 'online' ? 'checked' : 'last seen'} ${seen}`}`;
-  return <Badge size="sm" label={machine.name} variant={VARIANT[machine.kind]} tone="subtle" icon={ICON[machine.kind]} title={title} ariaLabel={`${machine.name}: ${title}`} data={{ kind: machine.kind }} />;
+  return (
+    <Tooltip maxWidth="md" rows={[{ label: 'State', value: machine.label }, ...(seen === '' ? [] : [{ label: machine.kind === 'online' ? 'Checked' : 'Last seen', value: seen }]), { label: 'Detail', value: machine.detail }]}>
+      <Badge size="sm" label={machine.name} variant={VARIANT[machine.kind]} tone="subtle" icon={ICON[machine.kind]} ariaLabel={`${machine.name}: ${title}`} data={{ kind: machine.kind }} focusable />
+    </Tooltip>
+  );
 }
 
 /** "last seen 5 h ago" (offline, unreachable) or "checked 8 s ago" (online); nothing when the data does not say. */

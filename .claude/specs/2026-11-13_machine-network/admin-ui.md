@@ -372,7 +372,7 @@ Problem: the wait line ("pc-wfollonier is slow to answer.") flipped fast and sai
 | Variant | Shows |
 |---|---|
 | `current` | Today: muted "Reading ... / slow to answer" line plus one warning line per failure cause. |
-| `strip` | One chip per machine (icon, name; offline grey) and ONE Details popover: state, last seen, one detail each. |
+| `strip` | One chip per machine (icon, name; offline grey); the dsl-ui tooltip of each chip holds the state, the last seen time and the detail. |
 | `table` | Standard DataTable above the requests: Machine, State, Last seen, Requests (sortable, problems first), detail in the open row. |
 | `exceptions` | "All N machines answered", else "K of N answered" and the problems grouped by cause (Not answering, Answering slowly, Offline); offline folded under "N offline". |
 

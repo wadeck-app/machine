@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { NetworkMachine } from '../lib/networkState.js';
 import { NetworkMachines } from './NetworkMachines.js';
@@ -27,6 +28,13 @@ describe('NetworkMachines: the variants of the state of the other machines', () 
     expect(screen.getByLabelText('pc-wfollonier: Offline, last seen 5 h ago')).toBeInTheDocument();
     expect(screen.getByLabelText('thinkcentre: Online')).toBeInTheDocument();
     expect(screen.queryByText(/slow to answer/i)).toBeNull();
+  });
+
+  it('strip: the details are the dsl-ui tooltip of EACH chip (state, last seen, detail), and there is no separate Details button', async () => {
+    render(<NetworkMachines layout="strip" machines={mixed} nowMs={NOW} />);
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
+    await userEvent.hover(screen.getByLabelText('pc-wfollonier: Offline, last seen 5 h ago'));
+    expect(await screen.findByText('detail of pc-wfollonier')).toBeInTheDocument();
   });
 
   it('table: a row per machine with its state and last seen time', () => {
