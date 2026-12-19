@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -36,7 +36,8 @@ describe('findOnPath', () => {
     mkdirSync(join(dir, 'sub'));
     writeFileSync(join(dir, 'machine'), '', { mode: 0o644 });
     expect(findOnPath('machine', { PATH: dir }, 'linux')).toBeUndefined();
-    writeFileSync(join(dir, 'machine'), '', { mode: 0o755 });
+    // The mode of writeFileSync applies only when the file is created: change it explicitly.
+    chmodSync(join(dir, 'machine'), 0o755);
     expect(findOnPath('machine', { PATH: `${dir}${delimiter}/nowhere` }, 'linux')).toBe(join(dir, 'machine'));
   });
 
