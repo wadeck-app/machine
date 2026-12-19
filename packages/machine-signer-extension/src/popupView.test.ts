@@ -293,8 +293,10 @@ describe('pairing request', () => {
   const pick = async (root: HTMLElement, name: string, text: string): Promise<void> => {
     const chooser = q<HTMLInputElement>(root, '#key-file-chooser');
     Object.defineProperty(chooser, 'files', { value: [new File([text], name, { type: 'application/json' })], configurable: true });
+    const before = root.textContent;
     chooser.dispatchEvent(new Event('change'));
-    await new Promise(r => setTimeout(r, 20));
+    // The file is read asynchronously: wait until the popup shows the outcome (the chosen name or the error), up to 3 s, not a fixed 20 ms (red on a slow macOS runner of CI 4198069).
+    for (let waited = 0; root.textContent === before && waited < 3000; waited += 10) await new Promise(r => setTimeout(r, 10));
   };
   const mountFailing = (view: PopupView, result: CallResult) => {
     document.body.replaceChildren();
