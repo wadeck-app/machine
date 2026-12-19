@@ -116,6 +116,19 @@ describe('callWithEnsure: the popup opened before any page asked', () => {
     expect(ensured).toBe(0);
   });
 
+  // Proven in Chrome 158 (#356): the worker has an onMessage listener, so with no offscreen document the send RESOLVES undefined instead of throwing.
+  it('also creates the document and repeats the call when the first send resolves undefined (the worker listens, the key holder does not exist yet)', async () => {
+    let up = false;
+    const reply = await callWithEnsure(async () => (up ? 'view' : undefined), async () => { up = true; });
+    expect(reply).toBe('view');
+  });
+
+  it('gives undefined as it is when the second send still resolves undefined (no loop)', async () => {
+    let sends = 0;
+    await expect(callWithEnsure(async () => { sends++; return undefined; }, async () => {})).resolves.toBeUndefined();
+    expect(sends).toBe(2);
+  });
+
   it('gives the second failure as it is (no loop)', async () => {
     let sends = 0;
     await expect(callWithEnsure(async () => { sends++; throw none(); }, async () => {})).rejects.toThrow(/Receiving end/);

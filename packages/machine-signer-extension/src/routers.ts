@@ -42,13 +42,19 @@ export async function handleExternalAtWorker(sender: SenderLike, message: unknow
  * it and sends the same call once more. Any other failure, and a second failure, reach the caller as they are.
  */
 export async function callWithEnsure<T>(send: () => Promise<T>, ensure: () => Promise<void>): Promise<T> {
+  let first: T;
   try {
-    return await send();
+    first = await send();
   } catch (e) {
     if (!/Receiving end does not exist/i.test((e as Error).message)) throw e;
     await ensure();
     return send();
   }
+  // The worker itself listens (for the offscreen document and for pages), so with no offscreen document the send RESOLVES undefined instead of throwing
+  // (proven in Chrome 158): same cure.
+  if (first !== undefined) return first;
+  await ensure();
+  return send();
 }
 
 export type OffscreenAnswer = { handled: false } | { handled: true; reply: unknown };
