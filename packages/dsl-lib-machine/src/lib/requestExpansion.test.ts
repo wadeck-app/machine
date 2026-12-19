@@ -75,8 +75,13 @@ describe('expansionItems of a single request', () => {
 describe('expansionItems of a set', () => {
   const set = (over: Partial<ExpansionFacts> = {}): ExpansionFacts => ({ kind: 'set', askedAtMs: ASKED, askedFallback: '', timesText: '1 time', signFor: 'midgard2', set: { count: 5, tool: 'task 2026.12.1', why: 'start of the agent session', digest: 'abcdef012345', stdinCount: 1 }, ...over });
 
-  it('names the commands, the exact time, the reason, the stdin count, the digest and what Allow means', () => {
-    expect(labels(set())).toEqual(['Commands', 'Asked at', 'Reason given', 'Stdin', 'Digest', 'Allow means']);
+  it('a single request has no folded line', () => {
+    expect(expansionItems(base(), NOW).some((i) => i.fold === true)).toBe(false);
+  });
+
+  it('names the reason and what Allow means (visible), then the commands, the time, the stdin count and the digest (folded)', () => {
+    expect(labels(set())).toEqual(['Reason given', 'Allow means', 'Commands', 'Asked at', 'Stdin', 'Digest']);
+    expect(expansionItems(set(), NOW).filter((i) => i.fold === true).map((i) => i.label)).toEqual(['Commands', 'Asked at', 'Stdin', 'Digest']);
     expect(valueOf(set(), 'Commands')).toBe('5, from task 2026.12.1');
     expect(valueOf(set(), 'Stdin')).toBe('1 of 5 accept stdin');
     expect(valueOf(set(), 'Digest')).toBe('abcdef012345');

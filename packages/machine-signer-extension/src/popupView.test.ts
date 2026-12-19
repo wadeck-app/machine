@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { keepChoices, summarize } from '@wadeck-app/machine-webcrypto';
-import { revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
+import { policyBody, revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
 import { createPopup, type PopupActions } from './popupView.js';
 import type { CallResult, PopupView } from './signerCore.js';
 
@@ -77,7 +77,7 @@ function signPending(over: Partial<NonNullable<PopupView['pending']>> = {}): Non
     digest: 'd'.repeat(64),
     domain: 'machine/revocation/v1',
     summary,
-    decision: { click: 'per-signature', passphrase: 'unlock-window', requireFullView: false, reasons: ['an unlocked key within its window is enough'] },
+    decision: { click: 'per-signature', requireFullView: false, reasons: ['This signature grants no right'] },
     pageLabel: null,
     needsPassphrase: false,
     enabledAt: NOW,
@@ -170,6 +170,20 @@ describe('a signature request', () => {
     expect(q(root, '.page-label').textContent).toBe('From the page, untrusted: Revoke old laptop');
     expect(q(root, '.summary').textContent).toContain('11111111-1111-4111-8111-111111111111');
     expect(root.querySelector('#sign-passphrase')).toBeNull();
+  });
+
+  it('a long policy shows a one-line headline and keeps the full text inside a closed fold; a short one stays open', () => {
+    const body = { ...policyBody(), defaults: Array.from({ length: 40 }, (_v, i) => ({ shell: 'sh', command: `cmd ${i}` })), peers: {} };
+    const summary = summarize('machine/policy/v1', body, { now: 1_800_000_000, maxItemsPerSection: Infinity });
+    const { root } = mount(base({ pending: signPending({ summary, domain: 'machine/policy/v1' } as never) }));
+    expect(q(root, '#summary-headline').textContent).toMatch(/^Policy for machine .*grants 40 items$/);
+    const fold = q<HTMLDetailsElement>(root, '#fold-summary');
+    expect(fold.hasAttribute('open')).toBe(false);
+    expect(fold.querySelector('summary')?.textContent).toMatch(/^Full text \(\d+ lines\)$/);
+    expect(fold.querySelector('.summary')?.textContent).toContain('cmd 39');
+    const short = mount(base({ pending: signPending() }));
+    expect(q<HTMLDetailsElement>(short.root, '#fold-summary').hasAttribute('open')).toBe(true);
+    expect(q(short.root, '#summary-headline').textContent).toMatch(/grants nothing$/);
   });
 
   it('Sign is disabled until the delay after the first display, and sends the digest of the request on screen', async () => {

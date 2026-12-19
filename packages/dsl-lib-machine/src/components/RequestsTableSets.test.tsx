@@ -8,6 +8,8 @@ import { requestsRoutes } from '../../../app-module-machine/src/commons/machines
 import { requestsSetsSeed } from '../../../app-module-machine/src/commons/machinesRequestsSetsSeed.js';
 import { SCENARIO_PASSPHRASE } from '../../../app-module-machine/src/commons/scenarioList.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
+import { createFakeExtensionPort, type FakeExtension } from '../lib/signer/fakePort.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
 import { signingsSettled } from '../lib/allowFlow.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import { RequestsTable, type RequestsTableProps } from './RequestsTable.js';
@@ -178,4 +180,53 @@ describe('the lifetime picked in the batch bar opens the confirmation (scenario 
     expect(await within(dialog).findByLabelText('How long?', undefined, { timeout: 10_000 })).toHaveValue('custom');
     expect(within(dialog).getByLabelText('Duration')).toHaveValue('7d');
   });
+});
+
+describe('one click on a set with the signer extension (user order 2026-12-19): the popup of the extension is the only confirmation', () => {
+  async function extensionOn(behavior: Partial<FakeExtension['behavior']> = {}): Promise<FakeExtension> {
+    const { file } = get('/admin-key') as { file: string };
+    const key = await unlockAdminKey(file, SCENARIO_PASSPHRASE, { extractable: false });
+    const fake = await createFakeExtensionPort({ key: { privateKey: key.privateKey, publicKey: key.publicKey }, behavior });
+    signerRoute.reset();
+    signerRoute.setPort(fake);
+    signerRoute.setEnabled(true);
+    return fake;
+  }
+  afterEach(() => signerRoute.reset());
+
+  it('the row button says Allow, and ONE click signs the default-ticked entries once through the extension, then marks the unticked one declined', async () => {
+    install();
+    const fake = await extensionOn();
+    render(<RequestsTable {...propsOf()} />);
+    const button = await within(rowOf('task remote')).findByRole('button', { name: 'Allow' });
+    await userEvent.click(button);
+    await waitFor(() => expect(posts('/allow-sets/resolve')).toHaveLength(1), { timeout: 20_000 });
+    expect(fake.shown).toHaveLength(1);
+    expect(posts('/allow')).toHaveLength(1);
+    const body = (posts('/allow')[0] as Call).body as { policy: { body: { defaults: Array<{ command?: string; limits?: { maxCalls?: number } }> } } };
+    expect(body.policy.body.defaults.map((d) => d.command ?? '')).toContain('task list --json');
+    expect(body.policy.body.defaults.every((d) => d.limits?.maxCalls === 1)).toBe(true);
+    expect(posts('/allow-sets/resolve')[0]?.body).toMatchObject({ declined: [5] });
+  }, 40_000);
+
+  it('the human refuses in the extension window: nothing is posted and the dialog says why, with the way on', async () => {
+    install();
+    const fake = await extensionOn({ popup: 'refuse', refuseReason: 'I did not ask for this' });
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(await within(rowOf('task remote')).findByRole('button', { name: 'Allow' }));
+    expect(await screen.findByText(/I did not ask for this/, undefined, { timeout: 20_000 })).toBeInTheDocument();
+    expect(fake.shown).toHaveLength(1);
+    expect(posts('/allow')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  }, 40_000);
+
+  it('Allow 4 in the open row also signs at once: no second form to confirm', async () => {
+    install();
+    const fake = await extensionOn();
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Allow \d+$/ }));
+    await waitFor(() => expect(posts('/allow-sets/resolve')).toHaveLength(1), { timeout: 20_000 });
+    expect(fake.shown).toHaveLength(1);
+  }, 40_000);
 });

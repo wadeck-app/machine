@@ -7,6 +7,8 @@ import { entryLimits, prepareSetAllow, selectionOf, signAndSubmitSet, type Allow
 import { ONCE_CHOICE, setLifetimeSentence } from '../lib/allowSetText.js';
 import { lifetimeInput, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { cardFlags, lifetimeMemory } from '../lib/quickAllow.js';
+import { extensionReadyIn } from '../lib/signer/extensionReady.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
 import { useAdminKey } from './useAdminKey.js';
 import { useSetMark } from './useSetMark.js';
 
@@ -146,6 +148,11 @@ export function useAllowSetCard({ set, machineRef, saferMode, api, onActive }: A
       if (!mounted.current) return;
       // The key held in this page signs at once; locked, the passphrase form shows (its hint is stored in clear: on screen before the passphrase is typed).
       if (adminKeyHolder.current() !== null) {
+        sign(context, prepared, () => null);
+        return;
+      }
+      // The extension answers and is paired: its own window is the confirmation (and asks the passphrase when its key is locked), so no second form here.
+      if (extensionReadyIn(signerRoute.snapshot())) {
         sign(context, prepared, () => null);
         return;
       }

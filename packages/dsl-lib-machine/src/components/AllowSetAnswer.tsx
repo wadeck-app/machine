@@ -12,8 +12,6 @@ const MODE_OPTIONS = [
 
 export interface AllowSetAnswerProps {
   setName: string;
-  /** What the machine that sent the set is called in the sentence about the entries left unticked. */
-  peerText: string;
   canAllow: boolean;
   pickedCount: number;
   /** The numbers of the entries that are not ticked. */
@@ -35,11 +33,18 @@ export interface AllowSetAnswerProps {
 }
 
 /** The answer of the owner to a set: the lifetime, Allow (or its second click in safer mode) and Deny set, with what is not ticked and what is flagged. */
-export function AllowSetAnswer({ setName, peerText, canAllow, pickedCount, toDecline, confirming, frozen, mode, onMode, choice, onChoice, flags, problem, onAllow, onCancelConfirm, onDeny }: AllowSetAnswerProps) {
+/** The ONE sentence about what is left unticked: "Entry 3 is not ticked: it will be declined." / "Entries 3 and 4 are ...". */
+function declineSentence(numbers: readonly number[]): string {
+  if (numbers.length === 1) return `Entry ${numbers[0]} is not ticked: it will be declined.`;
+  const list = `${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;
+  return `Entries ${list} are not ticked: they will be declined.`;
+}
+
+export function AllowSetAnswer({ setName, canAllow, pickedCount, toDecline, confirming, frozen, mode, onMode, choice, onChoice, flags, problem, onAllow, onCancelConfirm, onDeny }: AllowSetAnswerProps) {
   return (
     <VerticalStack gap="gap-1.5">
       {canAllow && toDecline.length > 0 && pickedCount > 0 && (
-        <Text size="xs" tone="muted" text={`Not ticked: ${toDecline.length === 1 ? 'entry' : 'entries'} ${toDecline.join(', ')} will be marked declined once the policy is delivered (${peerText} reads ${toDecline.length === 1 ? 'it' : 'them'} declined).`} />
+        <Text size="xs" tone="muted" text={declineSentence(toDecline)} />
       )}
       <HorizontalStack wrap align="items-center" gap="gap-2" role="group" ariaLabel={`Answer set ${setName}`}>
         {confirming ? (

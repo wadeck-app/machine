@@ -59,6 +59,7 @@ function BatchAllow({ c, refusedKeys }: { c: RequestsTableController; refusedKey
   return (
     <BatchAllowDialog
       {...(batch.choice !== undefined ? { initialChoice: batch.choice } : {})}
+      autoSign={batch.auto === true}
       items={batch.items}
       sets={batch.sets}
       onSetsDone={c.a.onSetsDone}
@@ -96,7 +97,7 @@ export function RequestsAllowDialogs({ c, saferMode, refusedKeys }: { c: Request
     <>
       {selected !== null && (selected.machine !== undefined || c.allow !== undefined) && <HeldAllow key={selected.id} c={c} saferMode={saferMode} row={selected} />}
       {selectedRefused !== null && <RefusedAllow key={refusedKey(selectedRefused.group.machine.uuid, selectedRefused.row)} c={c} saferMode={saferMode} target={selectedRefused} />}
-      {c.s.batch !== null && <BatchAllow key={[...c.s.batch.items.map((i) => i.row.id), ...c.s.batch.sets.map((i) => i.set.id), c.s.batch.choice?.kind ?? '', c.s.batch.choice?.customText ?? ''].join('|')} c={c} refusedKeys={refusedKeys} />}
+      {c.s.batch !== null && <BatchAllow key={[...c.s.batch.items.map((i) => i.row.id), ...c.s.batch.sets.map((i) => i.set.id), c.s.batch.choice?.kind ?? '', c.s.batch.choice?.customText ?? '', c.s.batch.auto === true ? 'auto' : ''].join('|')} c={c} refusedKeys={refusedKeys} />}
     </>
   );
 }

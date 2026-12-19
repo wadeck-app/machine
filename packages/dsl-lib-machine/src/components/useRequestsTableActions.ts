@@ -10,6 +10,8 @@ import type { HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
 import type { AllowProgressState } from './useAllowProgress.js';
 import type { HiddenRequests } from './useHiddenRequests.js';
+import { ONCE_CHOICE } from '../lib/allowSetText.js';
+import { useExtensionReady } from './useExtensionReady.js';
 import { useRequestsDeny } from './useRequestsDeny.js';
 import type { RequestsTableState } from './useRequestsTableState.js';
 
@@ -29,6 +31,8 @@ const without = <T,>(record: Readonly<Record<string, T>>, id: string): Record<st
 /** What the person's clicks and the ends of the Allows do to the table: the rows that leave, the lines that say it, the dialogs that open. */
 export function useRequestsTableActions({ api, state: s, progress, hiddenStore, allow, onRefresh }: ActionsInput) {
   const refresh = () => void onRefresh?.('requests');
+  // The extension answers and is paired: Allow on a set goes straight to its window (one click on the page), the defaults being those of the open row (default-ticked entries, once).
+  const extensionReady = useExtensionReady();
 
   // The result of an Allow, said once: a toast of the host (success leaves by itself); without a toast host the same words are a line above the table, never silent.
   const say = (text: string, tone: 'success' | 'info' = 'success') => {
@@ -142,7 +146,7 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
       if (src.kind === 'held') s.setSelected(src.row);
       else if (src.kind === 'refused') s.setSelectedRefused({ row: src.row, group: src.group });
     } else if (action === 'review') {
-      if (src.kind === 'set') s.setBatch({ items: [], sets: [src.item] });
+      if (src.kind === 'set') s.setBatch({ items: [], sets: [src.item], ...(extensionReady ? { choice: ONCE_CHOICE, auto: true as const } : {}) });
     } else if (action === 'deny') {
       denyActions.deny([row]);
     } else if (action === 'dismiss') {
@@ -155,5 +159,5 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     else if (action === 'deny') denyActions.deny(list);
   };
 
-  return { say, refresh, leaveRow, allowed, doneRefused, alreadyAllowed, clearedFromBatch, onSetsDone, onAction, onBatchAction, ...denyActions };
+  return { extensionReady, say, refresh, leaveRow, allowed, doneRefused, alreadyAllowed, clearedFromBatch, onSetsDone, onAction, onBatchAction, ...denyActions };
 }

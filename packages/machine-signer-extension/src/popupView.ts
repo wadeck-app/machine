@@ -35,6 +35,7 @@ interface PairDraft {
 // Same bound as the core (64 KiB): a larger file cannot be an admin key file.
 const MAX_KEY_FILE_CHARS = 64 * 1024;
 
+const SUMMARY_OPEN_MAX = 8;
 const WHERE_IS_THE_KEY_FILE = 'choose `admin.key.json` in the `_secrets_` folder of your machine config folder (`machine status` prints it as `config:`)';
 
 /** A first look at a chosen or pasted file, before the passphrase is involved: null when it looks like an encrypted admin key. Never repeats the content. */
@@ -148,6 +149,19 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     return el(doc, 'p', { class: 'hint small', id: `${input.id}-help` }, `Hint: ${view.hint}`);
   };
 
+  // A long summary (a policy of 100+ commands) must not be a wall: one headline from the structured summary, the full text in a fold (closed from SUMMARY_OPEN_MAX lines).
+  function drawSummaryBlock(view: PopupView): HTMLElement {
+    const wrap = el(doc, 'div', { class: 'summary-block' });
+    if (view.pending?.kind !== 'sign') return wrap;
+    const sum = view.pending.summary;
+    const title = sum.lines.find(l => l.kind === 'title')?.text ?? sum.domain;
+    const grants = sum.widens ? `grants ${sum.widenCount} ${sum.widenCount === 1 ? 'item' : 'items'}` : 'grants nothing';
+    wrap.append(el(doc, 'p', { class: 'summary-headline', id: 'summary-headline' }, `${title}: ${grants}`));
+    const total = sum.lines.length + sum.notShown.length;
+    wrap.append(fold('fold-summary', `Full text (${total} lines)`, total <= SUMMARY_OPEN_MAX, drawSummary(view)));
+    return wrap;
+  }
+
   function drawSummary(view: PopupView): HTMLElement {
     const section = el(doc, 'section', { class: 'summary' });
     if (view.pending?.kind !== 'sign') return section;
@@ -170,7 +184,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     const refuse = button('Refuse', () => void run(() => actions.refuse(p.id), refreshHook), { id: 'refuse' });
     if (p.kind === 'sign') {
       if (p.pageLabel !== null) box.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
-      box.append(drawSummary(view));
+      box.append(drawSummaryBlock(view));
       for (const reason of p.decision.reasons) box.append(el(doc, 'p', { class: 'reason' }, reason));
       if (p.decision.requireFullView) box.append(button('Show the full list', () => void run(() => actions.showFull(p.id), refreshHook), { id: 'show-full' }));
       const pass = p.needsPassphrase ? passphraseField(view, 'sign-passphrase') : null;

@@ -7,7 +7,8 @@ import { KEEP_CHOICES, type KeepChoice } from './messages.js';
 import type { Summary } from './summaryTypes.js';
 
 // What each signature costs the human, as data (spec browser-signer-extension.md 4.4, 15 and the "Resolved by recommendation" section).
-// Two questions: is a click in the extension window needed (always), and is the passphrase asked again (only for what widens rights).
+// A click in the extension window is needed for every signature. The passphrase is NOT a decision of this table: it is asked only while the key is locked
+// (user order 2026-12-19, overrides open question 1; "Ask every time" stays the user's own keep choice and locks the key after each signature).
 
 export interface DomainRule {
   /** `always`: every body of the domain widens; `never`: none does; `by-content`: the summary says (a policy that allows nothing, a document kind). */
@@ -32,8 +33,6 @@ export const DOMAIN_RULES: Readonly<Record<SummaryDomain, DomainRule>> = {
 export interface SignDecision {
   /** Always a click on Sign in the extension window, for this one signature (user requirement 2026-12-06: no automatic signing). */
   click: 'per-signature';
-  /** `every-time`: the passphrase is typed for this signature ("Ask every time" semantics); `unlock-window`: an unlocked key within its window is enough. */
-  passphrase: 'every-time' | 'unlock-window';
   /** A widening item is not on screen: Sign stays disabled until the human has expanded the whole list. */
   requireFullView: boolean;
   /** Plain reasons the window can show next to the Sign button. */
@@ -44,12 +43,12 @@ export function decide(summary: Pick<Summary, 'widens' | 'omittedWidening' | 'bl
   const reasons: string[] = [];
   const rule = DOMAIN_RULES[summary.domain];
   const widens = rule.widening === 'always' || (rule.widening === 'by-content' && summary.widens);
-  if (widens) reasons.push('This signature widens rights: the passphrase is asked for it, whatever the unlock window');
-  else reasons.push('This signature grants no right: an unlocked key within its window is enough, and the click is still needed');
+  if (widens) reasons.push('This signature widens rights: check what is granted before you click Sign');
+  else reasons.push('This signature grants no right');
   if (summary.blind) reasons.push('Part of the document is sealed and cannot be shown here: check the kind, the addressee and the id');
   const requireFullView = summary.omittedWidening > 0;
   if (requireFullView) reasons.push(`${summary.omittedWidening} granted ${summary.omittedWidening === 1 ? 'item is' : 'items are'} not shown: show the full list before signing`);
-  return { click: 'per-signature', passphrase: widens ? 'every-time' : 'unlock-window', requireFullView, reasons };
+  return { click: 'per-signature', requireFullView, reasons };
 }
 
 const keepRank = (keep: KeepChoice): number => (keep === 'ask' ? 0 : Number(keep));

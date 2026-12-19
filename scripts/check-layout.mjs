@@ -33,6 +33,7 @@ const CASES = [
   { name: 'b-requests-many-rows', scenario: 'requests-many-rows', route: '/modules/machine/requests', batch: true },
   { name: 'b-requests-refused-hide', scenario: 'requests-refused-hide', route: '/modules/machine/requests', hide: true },
   { name: 'b-requests-set-waiting', scenario: 'requests-set-waiting', route: '/modules/machine/requests', expandSet: true },
+  { name: 'b-requests-set-partly-renew', scenario: 'requests-set-partly-renew', route: '/modules/machine/requests', expandSet: true },
   { name: 'b-requests-notices', scenario: 'requests-notices', route: '/modules/machine/requests' },
   // `expandRow` (#320): the standard chevron opens ANY row on its key/value lines (4 to 8), inside the viewport, no horizontal scroll. `chip`: the state chip pressed first (the table opens on Waiting now);
   // `text`: the row to open holds this text (default: the first row).

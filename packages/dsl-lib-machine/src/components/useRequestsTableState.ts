@@ -19,7 +19,8 @@ export function useRequestsTableState(initialState: StateFilter) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<HeldRequestRow | null>(null);
   const [selectedRefused, setSelectedRefused] = useState<{ row: PendingRequestRow; group: RefusedGroup } | null>(null);
-  const [batch, setBatch] = useState<{ items: BatchAllowItem[]; sets: AllowSetItem[]; choice?: LifetimeChoice } | null>(null);
+  // `auto`: the owner clicked Allow on a set with the extension ready: the dialog signs at once (the extension window is the confirmation).
+  const [batch, setBatch] = useState<{ items: BatchAllowItem[]; sets: AllowSetItem[]; choice?: LifetimeChoice; auto?: true } | null>(null);
   const [denying, setDenying] = useState<TableRow[] | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [allowedRefused, setAllowedRefused] = useState<ReadonlySet<string>>(new Set());

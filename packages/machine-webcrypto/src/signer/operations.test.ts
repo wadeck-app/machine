@@ -139,7 +139,7 @@ describe('prepareOperation: approve-candidacy', () => {
       expect(p.summary.text, `the summary names ${leaf}`).toContain(leaf);
     }
     expect(p.summary.widens).toBe(true);
-    expect(p.decision.passphrase).toBe('every-time');
+    expect(p.decision).not.toHaveProperty('passphrase');
     expect(p.decision.click).toBe('per-signature');
     expect(p.now).toBe(NOW);
   });
@@ -191,7 +191,7 @@ describe('prepareOperation: distribute', () => {
     expect(p.summary.text).toMatch(/own registration/);
     expect(p.summary.text).toMatch(/pair secret/i);
     expect(p.summary.widens).toBe(true);
-    expect(p.decision.passphrase).toBe('every-time');
+    expect(p.decision).not.toHaveProperty('passphrase');
   });
 
   it('says a new list is signed when none is stored, and that no alias is sent when none is stored', async () => {

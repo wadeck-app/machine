@@ -810,9 +810,13 @@ describe('the open row (#320)', () => {
   it('a set opens on its facts (commands, time, reason, digest) above its entries', async () => {
     render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
     await open('task remote');
-    expect(lineOf('task remote', 'Commands')).toBe('2, from task 2026.12.1');
-    expect(lineOf('task remote', 'Digest')).toBe('abcdef012345');
     expect(lineOf('task remote', 'Allow means')).toMatch(/^Widens rights/);
+    // The count, the time, the stdin and the digest are behind ONE fold.
+    expect(screen.queryByText('abcdef012345')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'More details' }));
+    const folded = within(screen.getByLabelText('More details of task remote'));
+    expect(folded.getByText('Commands', { selector: 'dt' }).nextElementSibling).toHaveTextContent('2, from task 2026.12.1');
+    expect(folded.getByText('Digest', { selector: 'dt' }).nextElementSibling).toHaveTextContent('abcdef012345');
     expect(await screen.findAllByTestId('set-entry')).toHaveLength(2);
   });
 
@@ -821,12 +825,38 @@ describe('the open row (#320)', () => {
     await open('task remote');
     const entries = await screen.findAllByTestId('set-entry');
     expect(entries[0]).toHaveTextContent('systemctl status nginx');
-    expect(entries[0]).toHaveTextContent('Hint: no hint');
+    // 'no hint' is noise: a hint badge exists only when the caller gave one.
+    expect(entries[0]).not.toHaveTextContent(/hint/i);
     const panel = screen.getByTestId('set-card');
     expect(panel).not.toHaveTextContent(/Asked by the caller, not decided by you/);
     expect(panel).not.toHaveTextContent(/digest/);
     expect(panel).not.toHaveTextContent(/asked for in one request/);
     expect(screen.getByRole('button', { name: 'Allow 2' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Deny set' })).toBeEnabled();
+  });
+
+  const RENEW = 'an entry for this text exists but it expired: signing it again renews it';
+  const LOOK_SET: AllowSet = {
+    ...SET,
+    lookNote: 'Not ticked, they need a look: entry 2 (renew needed), entry 3 (renew needed). Tick one to sign it too.',
+    entries: [
+      { index: 1, id: 'a', shell: 'sh', text: 'uptime', kind: 'exact', hintText: '50 calls', flag: 'a large number of calls (50)', status: 'new', pickable: true, selected: true },
+      { index: 2, id: 'b', shell: 'sh', text: 'df -h', kind: 'exact', hintText: 'no hint', status: 'renew', note: RENEW, pickable: true, selected: false },
+      { index: 3, id: 'c', shell: 'sh', text: 'free -m', kind: 'exact', hintText: 'no hint', status: 'renew', note: RENEW, pickable: true, selected: false },
+    ],
+  };
+
+  it('says what is not ticked ONCE and short, and keeps the sentence of a status in the tooltip of its badge', async () => {
+    render(<RequestsTable {...props({ sets: [{ ...SET_ITEM, set: LOOK_SET }] })} />);
+    await open('task remote');
+    const panel = await screen.findByTestId('set-card');
+    expect(panel).toHaveTextContent('Entries 2 and 3 are not ticked: they will be declined.');
+    expect(panel.textContent?.match(/not ticked/gi)).toHaveLength(1);
+    expect(panel).not.toHaveTextContent(/need a look|once the policy is delivered/);
+    const entries = screen.getAllByTestId('set-entry');
+    expect(entries[0]).toHaveTextContent('50 calls');
+    expect(entries[1]).not.toHaveTextContent(/hint/i);
+    // The sentence is the tooltip of the badge (role tooltip), not a visible line of the card.
+    expect(within(entries[1] as HTMLElement).getByRole('tooltip', { hidden: true })).toHaveTextContent(RENEW);
   });
 });

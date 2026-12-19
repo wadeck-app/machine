@@ -52,13 +52,13 @@ async function setup() {
 }
 
 describe('approve-candidacy in the extension', () => {
-  it('shows what will be approved from the inputs, with the security code, and asks the passphrase (it widens)', async () => {
+  it('shows what will be approved from the inputs, with the security code, and asks the passphrase because the key is locked', async () => {
     const s = await setup();
     const { pending, reply } = await s.ask(s.approve);
     expect(pending).toMatchObject({ kind: 'sign', domain: 'approve-candidacy', needsPassphrase: true });
     expect(pending.summary.text).toContain('laptop');
     expect(pending.summary.text).toMatch(/Security code \d{5} \d{5} \d{5} \d{5} \d{5}/);
-    expect(pending.decision.passphrase).toBe('every-time');
+    expect(pending.decision).not.toHaveProperty('passphrase');
     expect(s.attention).toEqual(['sign']);
     // Nothing is built before the click.
     expect(s.kit.unlocks).toEqual([]);
@@ -92,11 +92,11 @@ describe('approve-candidacy in the extension', () => {
     await reply;
   });
 
-  it('the passphrase is asked again for the next widening operation even though the key is unlocked (Ask every time for what widens)', async () => {
+  it('an unlocked key signs a widening operation with the click alone (user order 2026-12-19)', async () => {
     const s = await setup();
     expect(await s.core.unlock(PASSPHRASE)).toEqual({ ok: true });
     const { pending } = await s.ask(s.approve);
-    expect(pending.needsPassphrase).toBe(true);
+    expect(pending.needsPassphrase).toBe(false);
     await s.core.refuse(pending.id);
   });
 

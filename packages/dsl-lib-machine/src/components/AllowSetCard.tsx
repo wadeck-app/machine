@@ -80,7 +80,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
       {!panel && <AllowSetHeader set={set} other={other} left={left} />}
       {!panel && <Text size="xs" tone="muted" text={`${set.entries.length} ${set.entries.length === 1 ? 'command' : 'commands'} asked for in one request${set.why !== undefined ? `; reason given: ${set.why}` : ''}. Nothing is allowed until you sign: the ticked entries are signed in one policy.`} />}
       {set.statusNote !== undefined && <Notice variant="warning" label={set.statusNote} />}
-      {set.lookNote !== '' && canAllow && <Notice variant="info" label={set.lookNote} />}
+      {/* What is not ticked is said ONCE, above Allow (AllowSetAnswer); why an entry needs a look is the tooltip of its badge. `set.lookNote` is no longer shown. */}
       <AllowSetEntries entries={set.entries} ticked={flow.ticked} canAllow={canAllow && left > 0} frozen={flow.frozen} onToggle={flow.tick} />
       {!canAllow && (
         <VerticalStack gap="gap-1">
@@ -91,7 +91,6 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
       {left > 0 && phase.kind !== 'denying' && phase.kind !== 'ready' && phase.kind !== 'signing' && (
         <AllowSetAnswer
           setName={set.name}
-          peerText={set.peerText}
           canAllow={canAllow}
           pickedCount={picked.length}
           toDecline={toDecline}

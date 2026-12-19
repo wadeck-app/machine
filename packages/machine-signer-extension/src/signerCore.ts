@@ -375,10 +375,10 @@ export function createSignerCore(deps: SignerCoreDeps) {
       const enabledAt = pending.shownAt + ENABLE_DELAY_MS;
       const d = pending.data;
       if (d.kind === 'operation') {
-        const needsPassphrase = d.prepared.decision.passphrase === 'every-time' || holder.current() === null;
+        const needsPassphrase = holder.current() === null;
         pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.prepared.digest, domain: d.prepared.summary.domain, summary: d.prepared.summary, decision: d.prepared.decision, pageLabel: d.prepared.pageLabel, needsPassphrase, enabledAt };
       } else if (d.kind === 'sign') {
-        const needsPassphrase = d.decision.passphrase === 'every-time' || holder.current() === null;
+        const needsPassphrase = holder.current() === null;
         pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.digest, domain: d.summary.domain, summary: d.summary, decision: d.decision, pageLabel: d.pageLabel, needsPassphrase, enabledAt };
       } else if (d.kind === 'pair') {
         pendingView = { kind: 'pair', id: pending.id, origin: pending.origin, adminKeyId: d.adminKeyId, adminPublicKey: d.adminPublicKey, needsKeyFile: st.keyFile === null && d.offeredKeyFile === null, digest: `pair:${d.adminKeyId}`, enabledAt };
@@ -560,12 +560,12 @@ export function createSignerCore(deps: SignerCoreDeps) {
       }
       const decision = d.kind === 'sign' ? d.decision : d.prepared.decision;
       if (decision.requireFullView) return fail('show-full-list', 'part of what is granted is not shown: choose "Show the full list" before signing');
-      const needsPassphrase = decision.passphrase === 'every-time' || holder.current() === null;
+      const needsPassphrase = holder.current() === null;
       let key: UnlockedAdminKey | null = null;
       let fresh = false;
       if (needsPassphrase) {
         if (args.passphrase === undefined || args.passphrase === '') {
-          return fail('passphrase-needed', decision.passphrase === 'every-time' ? 'this signature widens rights: type the passphrase for it' : 'the key is locked: type the passphrase');
+          return fail('passphrase-needed', 'the key is locked: type the passphrase');
         }
         if (st.keyFile === null) return fail('not-paired', 'the extension is not paired');
         const since = holder.epoch();

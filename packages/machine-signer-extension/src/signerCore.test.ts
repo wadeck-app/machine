@@ -324,18 +324,25 @@ describe('a signature: one request, one summary, one click', () => {
     expect((await s.core.view()).unlocked).toBe(true);
   });
 
-  it('a signature that widens rights asks the passphrase again even though the key is unlocked, and holds the key again after', async () => {
+  it('a signature that widens rights needs only the click while the key is unlocked (user order 2026-12-19)', async () => {
     const s = await setup();
     await s.core.unlock(PASSPHRASE);
     const { reply, pending } = await s.ask(policy, policyBody());
-    expect(pending).toMatchObject({ needsPassphrase: true });
+    expect(pending).toMatchObject({ needsPassphrase: false });
     const digest = (pending as { digest: string }).digest;
-    expect(await s.core.approve({ id: pending!.id, digest })).toMatchObject({ ok: false, code: 'passphrase-needed' });
-    expect(await s.core.approve({ id: pending!.id, digest, passphrase: WRONG_PASSPHRASE })).toMatchObject({ ok: false, code: 'wrong-passphrase' });
-    expect((await s.core.view()).pending).not.toBeNull();
-    expect(await s.core.approve({ id: pending!.id, digest, passphrase: PASSPHRASE })).toEqual({ ok: true });
+    expect(await s.core.approve({ id: pending!.id, digest })).toEqual({ ok: true });
     expect(((await reply) as { ok: boolean }).ok).toBe(true);
     expect((await s.core.view()).unlocked).toBe(true);
+  });
+
+  it('a signature that widens rights asks the passphrase when the key is locked, and says so', async () => {
+    const s = await setup();
+    const { pending } = await s.ask(policy, policyBody());
+    expect(pending).toMatchObject({ needsPassphrase: true });
+    const digest = (pending as { digest: string }).digest;
+    expect(await s.core.approve({ id: pending!.id, digest })).toMatchObject({ ok: false, code: 'passphrase-needed', message: expect.stringMatching(/locked/) });
+    expect(await s.core.approve({ id: pending!.id, digest, passphrase: WRONG_PASSPHRASE })).toMatchObject({ ok: false, code: 'wrong-passphrase' });
+    expect((await s.core.view()).pending).not.toBeNull();
   });
 
   it('with "Ask every time" nothing stays unlocked after the signature', async () => {

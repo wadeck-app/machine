@@ -7,7 +7,7 @@ import { PortError, detectVia, withTimeout, type ExtensionPort, type SendOptions
 
 /** What the human does in the popup that shows the summary. */
 export type PopupDecision = 'sign' | 'refuse' | 'never';
-/** What happens in the unlock window when the key is locked (or the signature needs the passphrase again). */
+/** What happens in the unlock window when the key is locked . */
 export type UnlockOutcome = 'unlock' | 'cancel';
 
 /** What the fake reports as its version: the form of a real one (a dated CalVer). */
@@ -92,8 +92,8 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     const prepared = await prepareSign(message, { now: Math.floor(Date.now() / 1000) });
     if (!prepared.ok) return { ok: false, code: prepared.code, message: prepared.message };
     const p = prepared.prepared;
-    // The passphrase is typed again for what widens (decide(): `every-time`), or when the key is locked: both go through the unlock window.
-    if (!behavior.unlocked || p.decision.passphrase === 'every-time') {
+    // The passphrase is asked only when the key is locked (user order 2026-12-19), through the unlock window.
+    if (!behavior.unlocked) {
       if (behavior.unlockWindow === 'cancel') return { ok: false, code: 'declined', message: 'the unlock window was closed: nothing was signed' };
       behavior.unlocked = true;
     }
@@ -111,9 +111,11 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     if (message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
     const prepared = await prepareOperation(message, { now: Math.floor(Date.now() / 1000), adminPublicKey: key.publicKey, adminKeyId: id });
     if (!prepared.ok) return refusalReply(prepared);
-    // Both operations widen: the passphrase is typed again in the extension window, whatever the unlock window.
-    if (behavior.unlockWindow === 'cancel') return { ok: false, code: 'declined', message: 'the unlock window was closed: nothing was signed' };
-    behavior.unlocked = true;
+    // The passphrase is asked only when the key is locked (user order 2026-12-19): the operations widen but ride the unlock like any signature.
+    if (!behavior.unlocked) {
+      if (behavior.unlockWindow === 'cancel') return { ok: false, code: 'declined', message: 'the unlock window was closed: nothing was signed' };
+      behavior.unlocked = true;
+    }
     shown.push(prepared.prepared);
     if (behavior.popup === 'never') return new Promise<unknown>(() => undefined);
     if (behavior.popup === 'refuse') return { ok: false, code: 'declined', message: behavior.refuseReason };

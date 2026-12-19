@@ -17,6 +17,9 @@ const STATUS_BADGE: Partial<Record<AllowSetEntry['status'], { label: string; var
   refused: { label: 'Cannot be allowed', variant: 'danger' },
 };
 
+/** The `hintText` of an entry whose caller gave no lifetime (machine-core `allowSetAdmin`). */
+const NO_HINT = 'no hint';
+
 export interface AllowSetEntriesProps {
   entries: readonly AllowSetEntry[];
   ticked: ReadonlySet<number>;
@@ -50,14 +53,15 @@ export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onT
                   </LabelledStack>
                   <HorizontalStack wrap align="items-center" gap="gap-1.5">
                 {e.kind === 'typed' && <Badge label="Typed" variant="default" tone="subtle" />}
-                {/* What the caller asked is flagged by this badge; the sentence that says it was not the owner's decision is its tooltip, not a line of its own. */}
-                <Badge label={`Hint: ${e.hintText}`} variant={e.flag !== undefined ? 'warning' : 'default'} tone="subtle" {...(e.flag !== undefined ? { title: `Asked by the caller, not decided by you: ${e.flag}` } : {})} />
+                {/* What the caller asked is flagged by this badge; the sentence that says it was not the owner's decision is its tooltip, not a line of its own. No hint, no badge: "no hint" on every card is noise (the lifetime refusal says it when it matters). */}
+                {e.hintText !== NO_HINT && <Badge label={`Hint: ${e.hintText}`} variant={e.flag !== undefined ? 'warning' : 'default'} tone="subtle" {...(e.flag !== undefined ? { title: `Asked by the caller, not decided by you: ${e.flag}` } : {})} />}
                 {e.stdin !== undefined && <StdinBadge decl={e.stdin} />}
-                {badge !== undefined && <Badge label={badge.label} variant={badge.variant} tone="subtle" />}
+                {/* The sentence that explains the status is the tooltip of its badge, not a line under the card. */}
+                {badge !== undefined && <Badge label={badge.label} variant={badge.variant} tone="subtle" {...(e.note !== undefined ? { title: e.note, focusable: true } : {})} />}
                 {e.why !== undefined && <InfoTip label={`Why entry ${e.index}`} text={e.why} />}
                   </HorizontalStack>
                 </HorizontalStack>
-            {e.note !== undefined && <Text size="xs" tone="muted" text={e.note} />}
+            {badge === undefined && e.note !== undefined && <Text size="xs" tone="muted" text={e.note} />}
               </VerticalStack>
             </Card>
           </VerticalStack>

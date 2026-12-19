@@ -12,6 +12,8 @@ export interface ExpansionItem {
   value: string;
   mono?: boolean;
   breakAll?: boolean;
+  /** A rarely useful fact: shown behind the "More details" fold, not in the open row. */
+  fold?: boolean;
 }
 
 export interface ExpansionFacts {
@@ -43,17 +45,18 @@ export function expansionItems(f: ExpansionFacts, nowMs: number): ExpansionItem[
   const asked: ExpansionItem = { label: 'Asked at', value: askedCell({ askedAtMs: f.askedAtMs, askedFallback: f.askedFallback }, nowMs).title };
   if (f.kind === 'set' && f.set !== undefined) {
     const s = f.set;
-    out.push({ label: 'Commands', value: `${s.count}${s.tool !== undefined ? `, from ${s.tool}` : ''}` }, asked);
+    // The reason and what Allow means stay visible; the count, the time, the stdin count and the digest (each entry shows its own stdin badge) are behind one fold.
     if (s.why !== undefined) {
       out.push({ label: 'Reason given', value: s.why });
     }
-    if (s.stdinCount > 0) {
-      out.push({ label: 'Stdin', value: `${s.stdinCount} of ${s.count} accept stdin` });
-    }
-    out.push({ label: 'Digest', value: s.digest, mono: true, breakAll: true });
     if (f.signFor !== undefined) {
       out.push({ label: 'Allow means', value: `Widens rights: every trusted peer may run each ticked entry on ${f.signFor}, byte for byte.` });
     }
+    out.push({ label: 'Commands', value: `${s.count}${s.tool !== undefined ? `, from ${s.tool}` : ''}`, fold: true }, { ...asked, fold: true });
+    if (s.stdinCount > 0) {
+      out.push({ label: 'Stdin', value: `${s.stdinCount} of ${s.count} accept stdin`, fold: true });
+    }
+    out.push({ label: 'Digest', value: s.digest, mono: true, breakAll: true, fold: true });
     return out;
   }
   if (f.shell !== undefined) {

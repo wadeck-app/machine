@@ -19,9 +19,19 @@ describe('decide: the rule data', () => {
     expect(Object.keys(DOMAIN_RULES).sort()).toEqual([...SIGNER_DOMAINS, ...OPERATION_KINDS].sort());
   });
 
-  it('both E4 operations widen whatever their content: the passphrase is asked every time', () => {
-    for (const kind of OPERATION_KINDS) expect(decide({ domain: kind, widens: true, omittedWidening: 0, blind: false }).passphrase).toBe('every-time');
-    for (const kind of OPERATION_KINDS) expect(decide({ domain: kind, widens: false, omittedWidening: 0, blind: false }).passphrase).toBe('every-time');
+  it('the decision never asks for a passphrase, widening or not: only a locked key does (user order 2026-12-19)', () => {
+    for (const kind of OPERATION_KINDS) {
+      for (const widens of [true, false]) {
+        const d = decide({ domain: kind, widens, omittedWidening: 0, blind: false });
+        expect(d).not.toHaveProperty('passphrase');
+        expect(d.reasons.join(' ')).not.toMatch(/passphrase/i);
+      }
+    }
+    for (const domain of SIGNER_DOMAINS) {
+      const d = decide(summarize(domain, sample[domain], { now: NOW }));
+      expect(d).not.toHaveProperty('passphrase');
+      expect(d.reasons.join(' ')).not.toMatch(/passphrase/i);
+    }
   });
 
   it('every signature needs a click in the extension window, whatever the domain (spec 4.4, user requirement)', () => {
@@ -29,18 +39,6 @@ describe('decide: the rule data', () => {
       const d = decide(summarize(domain, sample[domain], { now: NOW }));
       expect(d.click).toBe('per-signature');
     }
-  });
-
-  it.each([
-    ['machine/policy/v1', 'every-time'],
-    ['machine/registration/v1', 'every-time'],
-    ['machine/document/v2', 'every-time'],
-    ['machine/revocation/v1', 'unlock-window'],
-    ['machine/aliases/v1', 'unlock-window'],
-    ['machine/notice-recipients/v1', 'unlock-window'],
-    ['machine/requests-list/v1', 'unlock-window'],
-  ] as const)('%s: passphrase %s', (domain, passphrase) => {
-    expect(decide(summarize(domain, sample[domain], { now: NOW })).passphrase).toBe(passphrase);
   });
 
   it('the rule table agrees with what the renderer marks (a widening domain always marks)', () => {
@@ -52,16 +50,9 @@ describe('decide: the rule data', () => {
     }
   });
 
-  it('a document of a non-widening kind rides the window, a widening kind never does', () => {
-    expect(decide(summarize('machine/document/v2', documentBody('revocation'), { now: NOW })).passphrase).toBe('unlock-window');
-    for (const kind of ['policy', 'peer', 'self-registration']) {
-      expect(decide(summarize('machine/document/v2', documentBody(kind), { now: NOW })).passphrase).toBe('every-time');
-    }
-  });
-
-  it('a policy that allows nothing rides the window, and an empty block list is not a widening', () => {
+  it('a policy that allows nothing is not marked as widening', () => {
     const body = { ...policyBody(), defaults: [], peers: {} };
-    expect(decide(summarize('machine/policy/v1', body, { now: NOW })).passphrase).toBe('unlock-window');
+    expect(summarize('machine/policy/v1', body, { now: NOW }).widens).toBe(false);
   });
 
   it('asks to see the whole list when a widening item is hidden', () => {
@@ -73,7 +64,7 @@ describe('decide: the rule data', () => {
     expect(decide(summarize('machine/policy/v1', body, { now: NOW })).requireFullView).toBe(false);
   });
 
-  it('says in the reasons why the passphrase is asked, and that a sealed content is blind', () => {
+  it('says in the reasons that it widens rights (no passphrase mentioned), and that a sealed content is blind', () => {
     const d = decide(summarize('machine/document/v2', documentBody('policy'), { now: NOW }));
     expect(d.reasons.join(' ')).toMatch(/widens rights/);
     expect(d.reasons.join(' ')).toMatch(/sealed/);

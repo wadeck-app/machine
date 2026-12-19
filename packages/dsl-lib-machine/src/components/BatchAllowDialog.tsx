@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AuditNote } from '../lib/adminFailure.js';
 import type { AllowApi, AllowContext, AllowResult } from '../lib/allowFlow.js';
@@ -36,6 +36,8 @@ export interface BatchAllowDialogProps {
   entryOf?: (row: BatchAllowItem['row']) => string;
   /** The lifetime the dialog opens with (the option picked in the batch bar). Absent: the default of the selection. The owner can change it here. */
   initialChoice?: LifetimeChoice;
+  /** The extension window is the confirmation (one click on the page): once the policies are read and prepared, the dialog signs by itself with what it shows. An error keeps the dialog open. */
+  autoSign?: boolean;
   api: AllowApi;
   /** The progress of ONE request, as for a single Allow. */
   onEvent: (item: BatchAllowItem, event: AllowDialogEvent) => void;
@@ -47,7 +49,7 @@ export interface BatchAllowDialogProps {
 
 const NO_SETS: readonly AllowSetItem[] = [];
 
-export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, initialChoice, api, onEvent, onDone, onClose }: BatchAllowDialogProps) {
+export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, initialChoice, autoSign = false, api, onEvent, onDone, onClose }: BatchAllowDialogProps) {
   const [error, setError] = useState<string | null>(null);
   const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
   // The entries of every set that are ticked: the ones the page proposes (new ones), changed by the owner below.
@@ -70,6 +72,15 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
   const resolution = lifetimeInput(choice);
   const nowSeconds = Math.floor(Date.now() / 1000);
   const words = resolution.ok ? lifetimeWords(resolution.limits(nowSeconds), nowSeconds) : 'for the lifetime you enter';
+  // The signature starts once, when the policies are ready: a refusal puts the dialog back to `ready` and the owner clicks again (never a loop).
+  const confirmRef = useRef<((take: () => string | null) => void) | null>(null);
+  const autoFired = useRef(false);
+  useEffect(() => {
+    if (autoSign && phase.kind === 'ready' && !autoFired.current) {
+      autoFired.current = true;
+      confirmRef.current?.(() => null);
+    }
+  }, [autoSign, phase.kind]);
   const title = `Allow ${count} ${count === 1 ? 'request' : 'requests'} on ${machineNames}?`;
 
   if (phase.kind === 'loading') {
@@ -116,6 +127,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
     });
   };
 
+  confirmRef.current = confirm;
   const stdin = inputGroups(groups.flatMap((g) => g.rows));
   const exact = items.every((i) => (entryOf?.(i.row) ?? i.row.command) === i.row.command) && setRows.every((r) => r.typed !== true);
   const notes = [
