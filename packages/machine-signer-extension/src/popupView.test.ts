@@ -218,15 +218,150 @@ describe('pairing request', () => {
   const pair = (needsKeyFile: boolean) =>
     ({ kind: 'pair', id: 'p1', origin: 'http://localhost:5173', adminKeyId: 'b'.repeat(32), adminPublicKey: 'A'.repeat(43), needsKeyFile, digest: 'pair:x', enabledAt: NOW }) as never;
 
+  const KEY_FILE = '{"v":2,"kdf":{"name":"pbkdf2-sha256"},"cipher":{"name":"aes-256-gcm"}}';
+  const unpaired = (needsKeyFile = true) => base({ paired: false, keyId: null, origins: [], hint: null, pending: pair(needsKeyFile) });
+  const pick = async (root: HTMLElement, name: string, text: string): Promise<void> => {
+    const chooser = q<HTMLInputElement>(root, '#key-file-chooser');
+    Object.defineProperty(chooser, 'files', { value: [new File([text], name, { type: 'application/json' })], configurable: true });
+    chooser.dispatchEvent(new Event('change'));
+    await new Promise(r => setTimeout(r, 20));
+  };
+  const mountFailing = (view: PopupView, result: CallResult) => {
+    document.body.replaceChildren();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const { actions, calls } = actionsSpy();
+    actions.approvePair = async args => {
+      calls.push(['approvePair', args]);
+      return result;
+    };
+    const popup = createPopup(document, root, actions);
+    popup.onRefresh(async () => popup.update(view));
+    popup.update(view);
+    return { root, calls };
+  };
+
   it('asks the key id typed in, the key file, the passphrase, and a SEPARATE unticked box for sign-only', async () => {
     const { root, calls } = mount(base({ paired: false, keyId: null, origins: [], hint: null, pending: pair(true) }));
     expect(q<HTMLInputElement>(root, '#sign-only').checked).toBe(false);
     q<HTMLInputElement>(root, '#typed-key-id').value = 'b'.repeat(32);
-    q<HTMLTextAreaElement>(root, '#key-file').value = '{"v":2}';
+    q<HTMLTextAreaElement>(root, '#key-file').value = KEY_FILE;
     q<HTMLInputElement>(root, '#pair-passphrase').value = 'pp';
     q<HTMLButtonElement>(root, '#pair').click();
     await flush();
-    expect(calls).toEqual([['approvePair', { id: 'p1', passphrase: 'pp', typedKeyId: 'b'.repeat(32), enableSignOnly: false, keyFile: '{"v":2}' }]]);
+    expect(calls).toEqual([['approvePair', { id: 'p1', passphrase: 'pp', typedKeyId: 'b'.repeat(32), enableSignOnly: false, keyFile: KEY_FILE }]]);
+  });
+
+  it('starts with a 3 step guide: machine status, the admin.key.json file in _secrets_, the passphrase then Pair', () => {
+    const { root } = mount(unpaired());
+    const steps = [...root.querySelectorAll('ol.pair-guide > li')].map(li => li.textContent);
+    expect(steps).toEqual([
+      'Run `machine status` in a terminal: it prints the admin key id. Type it below if it matches the one proposed above, otherwise press Refuse.',
+      'Choose your admin key file: `admin.key.json` in the `_secrets_` folder of your machine config folder (`machine status` prints it as `config:`).',
+      'Type the admin key passphrase, then press Pair.',
+    ]);
+  });
+
+  it('shows the proposed id alone in a monospace element, and the field labels say what to put', () => {
+    const { root } = mount(unpaired());
+    expect(q(root, 'code#proposed-id').textContent).toBe('b'.repeat(32));
+    const labels = [...root.querySelectorAll('.pending label')].map(l => l.textContent);
+    expect(labels).toContain('Admin key id (from machine status)');
+    expect(labels).toContain('Admin key file (admin.key.json)');
+    expect(labels).toContain('Passphrase of the admin key');
+  });
+
+  it('puts Pair and Refuse in their own row, apart from the checkbox label, with a one line explanation', () => {
+    const { root } = mount(unpaired());
+    const actionsRow = q(root, '.pending .actions');
+    expect(actionsRow.querySelector('#pair')).not.toBeNull();
+    expect(actionsRow.querySelector('#refuse')).not.toBeNull();
+    expect(q(root, '#sign-only').closest('label')?.contains(q(root, '#pair'))).toBe(false);
+    expect(q(root, '#sign-only').closest('label')?.textContent).toBe(' Optional: from now on, pages must sign only with this extension (switch off here, with the passphrase)');
+  });
+
+  it('a file chooser reads the file locally: the name is shown, never the content, and Pair sends the text', async () => {
+    const { root, calls } = mount(unpaired());
+    const chooser = q<HTMLInputElement>(root, '#key-file-chooser');
+    expect(chooser.type).toBe('file');
+    expect(chooser.accept).toBe('.json,application/json');
+    await pick(root, 'admin.key.json', KEY_FILE);
+    expect(q(root, '#key-file-name').textContent).toBe('Chosen file: admin.key.json');
+    expect(root.textContent).not.toContain('pbkdf2');
+    q<HTMLInputElement>(root, '#typed-key-id').value = 'b'.repeat(32);
+    q<HTMLInputElement>(root, '#pair-passphrase').value = 'pp';
+    q<HTMLButtonElement>(root, '#pair').click();
+    await flush();
+    expect(calls).toEqual([['approvePair', { id: 'p1', passphrase: 'pp', typedKeyId: 'b'.repeat(32), enableSignOnly: false, keyFile: KEY_FILE }]]);
+  });
+
+  it('a file that is not JSON is refused next to the file field, with the cause and the fix, and nothing is sent', async () => {
+    const { root, calls } = mount(unpaired());
+    await pick(root, 'notes.txt', 'SECRET-LOOKING TEXT');
+    const error = q(root, '#key-file-error').textContent ?? '';
+    expect(error).toMatch(/not JSON/);
+    expect(error).toMatch(/admin\.key\.json/);
+    expect(root.textContent).not.toContain('SECRET-LOOKING');
+    q<HTMLButtonElement>(root, '#pair').click();
+    await flush();
+    expect(calls).toEqual([]);
+  });
+
+  it('a JSON file that is not an encrypted admin key is refused with the cause and the fix', async () => {
+    const { root } = mount(unpaired());
+    await pick(root, 'package.json', '{"name":"x"}');
+    const error = q(root, '#key-file-error').textContent ?? '';
+    expect(error).toMatch(/not an encrypted admin key/);
+    expect(error).toMatch(/admin\.key\.json/);
+    expect(root.textContent).not.toContain('"name"');
+  });
+
+  it('the paste box is a collapsed fallback; pasted text that is not an admin key is refused before sending', async () => {
+    const { root, calls } = mount(unpaired());
+    const details = q<HTMLDetailsElement>(root, 'details.paste');
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary')?.textContent).toBe('or paste its text');
+    q<HTMLTextAreaElement>(root, '#key-file').value = 'oops';
+    q<HTMLButtonElement>(root, '#pair').click();
+    await flush();
+    expect(q(root, '#key-file-error').textContent).toMatch(/not JSON/);
+    expect(calls).toEqual([]);
+  });
+
+  it('Pair without any key file says so next to the file field', async () => {
+    const { root, calls } = mount(unpaired());
+    q<HTMLButtonElement>(root, '#pair').click();
+    await flush();
+    expect(q(root, '#key-file-error').textContent).toMatch(/Choose/);
+    expect(calls).toEqual([]);
+  });
+
+  it('wrong key id: the error is next to the id field, what was typed is kept, the passphrase is cleared', async () => {
+    const { root, calls } = mountFailing(unpaired(), { ok: false, code: 'key-id-mismatch', message: 'the key id you typed is not the one proposed' });
+    q<HTMLTextAreaElement>(root, '#key-file').value = KEY_FILE;
+    q<HTMLInputElement>(root, '#typed-key-id').value = 'f'.repeat(32);
+    q<HTMLInputElement>(root, '#pair-passphrase').value = 'pp';
+    q<HTMLButtonElement>(root, '#pair').click();
+    await flush();
+    expect(calls.length).toBe(1);
+    expect(q(root, '#typed-key-id-error').textContent).toContain('not the one proposed');
+    expect(q<HTMLInputElement>(root, '#typed-key-id').value).toBe('f'.repeat(32));
+    expect(q<HTMLTextAreaElement>(root, '#key-file').value).toBe(KEY_FILE);
+    expect(q<HTMLInputElement>(root, '#pair-passphrase').value).toBe('');
+    expect(root.querySelector('#message')).toBeNull();
+  });
+
+  it('wrong passphrase: the error is next to the passphrase field; wrong key file: next to the file field', async () => {
+    const wrongPass = mountFailing(unpaired(), { ok: false, code: 'wrong-passphrase', message: 'wrong passphrase' });
+    q<HTMLTextAreaElement>(wrongPass.root, '#key-file').value = KEY_FILE;
+    q<HTMLButtonElement>(wrongPass.root, '#pair').click();
+    await flush();
+    expect(q(wrongPass.root, '#pair-passphrase-error').textContent).toContain('wrong passphrase');
+    const wrongKey = mountFailing(unpaired(), { ok: false, code: 'wrong-key', message: 'this key file is for admin key x' });
+    q<HTMLTextAreaElement>(wrongKey.root, '#key-file').value = KEY_FILE;
+    q<HTMLButtonElement>(wrongKey.root, '#pair').click();
+    await flush();
+    expect(q(wrongKey.root, '#key-file-error').textContent).toContain('this key file is for admin key x');
   });
 
   it('a second origin of the same key has no key file field', () => {

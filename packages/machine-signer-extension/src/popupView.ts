@@ -20,6 +20,47 @@ export interface PopupActions {
   reset(scope: 'unpair' | 'erase', confirmed: boolean): Promise<CallResult>;
 }
 
+type PairField = 'id' | 'file' | 'passphrase';
+interface PairDraft {
+  id: string;
+  typed: string;
+  /** Text of the chosen file (encrypted key, kept in memory only, never drawn). */
+  fileText: string;
+  fileName: string;
+  paste: string;
+  signOnly: boolean;
+  errors: Partial<Record<PairField, string>>;
+}
+
+// Same bound as the core (64 KiB): a larger file cannot be an admin key file.
+const MAX_KEY_FILE_CHARS = 64 * 1024;
+
+const WHERE_IS_THE_KEY_FILE = 'choose `admin.key.json` in the `_secrets_` folder of your machine config folder (`machine status` prints it as `config:`)';
+
+/** A first look at a chosen or pasted file, before the passphrase is involved: null when it looks like an encrypted admin key. Never repeats the content. */
+function checkKeyFile(text: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return `this file is not JSON text, so it is not the admin key file: ${WHERE_IS_THE_KEY_FILE}`;
+  }
+  const part = (value: unknown): value is { name: unknown } => typeof value === 'object' && value !== null && !Array.isArray(value);
+  const o = parsed as { v?: unknown; kdf?: unknown; cipher?: unknown } | null;
+  if (typeof o !== 'object' || o === null || Array.isArray(o) || typeof o.v !== 'number' || !part(o.kdf) || !part(o.cipher)) {
+    return `this JSON is not an encrypted admin key file (its version, kdf and cipher parts are missing): ${WHERE_IS_THE_KEY_FILE}`;
+  }
+  return null;
+}
+
+/** The field a refusal of `approvePair` belongs to; null for a refusal that is about the whole request. */
+function pairFieldOf(code: string): PairField | null {
+  if (code === 'key-id-mismatch') return 'id';
+  if (code === 'wrong-passphrase') return 'passphrase';
+  if (code === 'wrong-key' || code === 'key-file-needed' || code === 'key-file-too-large') return 'file';
+  return null;
+}
+
 type Child = Node | string | null | undefined | false;
 
 function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, props: Record<string, string | boolean> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
@@ -52,6 +93,8 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   let countdownEl: HTMLElement | null = null;
   let signButton: HTMLButtonElement | null = null;
   let signEnabledAt = 0;
+  // What the human has typed or chosen in the pairing form: it survives a redraw (an error must not make them start again). The passphrase is never kept.
+  let draft: PairDraft | null = null;
   // The reset the human is being asked to confirm, if any (the popup asks before it sends anything).
   let confirming: 'unpair' | 'erase' | null = null;
 
@@ -120,23 +163,132 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       }, { id: 'sign' });
       box.append(signButton, refuse);
     } else if (p.kind === 'pair') {
-      box.append(el(doc, 'p', {}, `Proposed admin key id: ${p.adminKeyId}`));
-      box.append(el(doc, 'p', {}, 'Compare it with `machine status` on this machine, and type it below. Refuse if it differs.'));
-      const typed = el(doc, 'input', { type: 'text', id: 'typed-key-id', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Admin key id, typed' });
-      const file = p.needsKeyFile ? el(doc, 'textarea', { id: 'key-file', rows: '4', 'aria-label': 'Admin key file, pasted' }) : null;
-      const pass = passphraseField(view, 'pair-passphrase');
-      const sign = el(doc, 'input', { type: 'checkbox', id: 'sign-only' });
-      box.append(el(doc, 'label', {}, 'Admin key id ', typed));
-      if (file !== null) box.append(el(doc, 'label', {}, 'Admin key file (paste its text) ', file));
+      if (draft === null || draft.id !== p.id) draft = { id: p.id, typed: '', fileText: '', fileName: '', paste: '', signOnly: false, errors: {} };
+      const d = draft;
+      box.append(
+        el(doc, 'ol', { class: 'pair-guide' },
+          el(doc, 'li', {}, 'Run `machine status` in a terminal: it prints the admin key id. Type it below if it matches the one proposed above, otherwise press Refuse.'),
+          el(doc, 'li', {}, 'Choose your admin key file: `admin.key.json` in the `_secrets_` folder of your machine config folder (`machine status` prints it as `config:`).'),
+          el(doc, 'li', {}, 'Type the admin key passphrase, then press Pair.'),
+        ),
+      );
+      box.append(el(doc, 'p', { class: 'proposed' }, 'Proposed admin key id: ', el(doc, 'code', { id: 'proposed-id', style: 'user-select:all;font-family:ui-monospace,monospace;' }, p.adminKeyId)));
+      const errorLine = (id: string, text: string | undefined): HTMLElement | null => (text === undefined ? null : el(doc, 'p', { class: 'error field-error', role: 'alert', id }, text));
+
+      const typed = el(doc, 'input', { type: 'text', id: 'typed-key-id', autocomplete: 'off', spellcheck: 'false' });
+      typed.value = d.typed;
+      typed.addEventListener('input', () => {
+        d.typed = typed.value;
+      });
+      box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { for: 'typed-key-id' }, 'Admin key id (from machine status)'), typed, errorLine('typed-key-id-error', d.errors.id)));
+
+      if (p.needsKeyFile) {
+        const chooser = el(doc, 'input', { type: 'file', id: 'key-file-chooser', accept: '.json,application/json' });
+        const fileName = el(doc, 'span', { id: 'key-file-name', class: 'file-name' }, d.fileName === '' ? '' : `Chosen file: ${d.fileName}`);
+        const fileError = el(doc, 'p', { class: 'error field-error', role: 'alert', id: 'key-file-error' });
+        const showFileError = (text: string | undefined): void => {
+          if (text === undefined) fileError.setAttribute('hidden', '');
+          else fileError.removeAttribute('hidden');
+          fileError.textContent = text ?? '';
+        };
+        showFileError(d.errors.file);
+        chooser.addEventListener('change', () => {
+          const chosen = chooser.files?.[0];
+          if (chosen === undefined) return;
+          // Read here, in the popup: the content never goes to a page, and it is never drawn or logged.
+          const reader = new FileReader();
+          reader.onerror = () => {
+            d.fileText = '';
+            d.fileName = '';
+            fileName.textContent = '';
+            d.errors.file = `the file ${chosen.name} could not be read (${reader.error?.message ?? 'unknown cause'}): choose it again, or paste its text below`;
+            showFileError(d.errors.file);
+          };
+          reader.onload = () => {
+            const text = typeof reader.result === 'string' ? reader.result : '';
+            const problem = text.length > MAX_KEY_FILE_CHARS ? `${chosen.name} is too large to be an admin key file: choose admin.key.json, written by \`machine admin init\`` : checkKeyFile(text);
+            if (problem !== null) {
+              d.fileText = '';
+              d.fileName = '';
+              fileName.textContent = '';
+              d.errors.file = problem;
+            } else {
+              d.fileText = text;
+              d.fileName = chosen.name;
+              fileName.textContent = `Chosen file: ${chosen.name}`;
+              delete d.errors.file;
+            }
+            showFileError(d.errors.file);
+          };
+          reader.readAsText(chosen);
+        });
+        const paste = el(doc, 'textarea', { id: 'key-file', rows: '4', 'aria-label': 'Admin key file, pasted text' });
+        paste.value = d.paste;
+        paste.addEventListener('input', () => {
+          d.paste = paste.value;
+        });
+        box.append(
+          el(doc, 'div', { class: 'field' },
+            el(doc, 'label', { for: 'key-file-chooser' }, 'Admin key file (admin.key.json)'),
+            chooser,
+            fileName,
+            fileError,
+            el(doc, 'details', { class: 'paste' }, el(doc, 'summary', {}, 'or paste its text'), paste),
+          ),
+        );
+      }
+
       if (view.hint !== null) box.append(el(doc, 'p', { class: 'hint' }, `Hint: ${view.hint}`));
-      box.append(el(doc, 'label', {}, 'Passphrase ', pass));
-      box.append(el(doc, 'label', {}, sign, ' From now on, pages must sign only with this extension (you can switch this off here, with the passphrase)'));
+      const pass = passphraseField(view, 'pair-passphrase');
+      box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { for: 'pair-passphrase' }, 'Passphrase of the admin key'), pass, errorLine('pair-passphrase-error', d.errors.passphrase)));
+
+      const sign = el(doc, 'input', { type: 'checkbox', id: 'sign-only' });
+      sign.checked = d.signOnly;
+      sign.addEventListener('change', () => {
+        d.signOnly = sign.checked;
+      });
+      box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { class: 'checkbox' }, sign, ' Optional: from now on, pages must sign only with this extension (switch off here, with the passphrase)')));
+
       signButton = button('Pair', () => {
         const passphrase = pass.value;
         pass.value = '';
-        void run(() => actions.approvePair({ id: p.id, passphrase, typedKeyId: typed.value, enableSignOnly: sign.checked, ...(file !== null ? { keyFile: file.value } : {}) }), refreshHook);
+        d.typed = typed.value;
+        d.paste = p.needsKeyFile ? (box.querySelector<HTMLTextAreaElement>('#key-file')?.value ?? '') : '';
+        d.signOnly = sign.checked;
+        let keyFile: string | undefined;
+        if (p.needsKeyFile) {
+          const pasted = d.paste.trim();
+          const text = d.fileText !== '' ? d.fileText : pasted;
+          const problem = text === '' ? `No admin key file yet. Choose it (or paste its text): ${WHERE_IS_THE_KEY_FILE.replace(/^choose /, '')}` : d.fileText !== '' ? null : checkKeyFile(text);
+          if (problem !== null) {
+            d.errors = { file: problem };
+            redraw();
+            return;
+          }
+          keyFile = text;
+        }
+        void (async () => {
+          let result: CallResult;
+          try {
+            result = await actions.approvePair({ id: p.id, passphrase, typedKeyId: d.typed, enableSignOnly: d.signOnly, ...(keyFile !== undefined ? { keyFile } : {}) });
+          } catch (e) {
+            result = { ok: false, code: 'internal', message: `the extension did not answer: ${(e as Error).message}. Close and reopen this window; if it persists, reload the extension from chrome://extensions` };
+          }
+          if (result.ok) {
+            draft = null;
+            say(result);
+            await refreshHook();
+            return;
+          }
+          const field = pairFieldOf(result.code);
+          d.errors = field === null ? {} : { [field]: result.message };
+          if (field !== null) message = null;
+          else say(result);
+          redraw();
+          await refreshHook();
+        })();
       }, { id: 'pair' });
-      box.append(signButton, refuse);
+      box.append(el(doc, 'div', { class: 'actions' }, signButton, refuse));
     } else {
       box.append(el(doc, 'p', {}, `The page asks for a longer window than the current one (${p.from} to ${p.to}). A page cannot lengthen it by itself.`));
       signButton = button('Allow', () => void run(() => actions.approve({ id: p.id, digest: p.digest }), refreshHook), { id: 'sign' });

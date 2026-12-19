@@ -436,3 +436,10 @@ NOT done: any run in Chrome (E5); the sign-only hint is still in page localStora
 - Fix: the version is baked in at build (`define __EXTENSION_VERSION__`); the offscreen listener is always registered and answers a start failure with its real cause (`offscreenGlue.test.ts` runs the real bundle against the reduced API).
 - Found on the way, fixed: the popup opened before any page message (or after a browser restart) found no offscreen document. The popup now asks the worker (`machine-signer-ensure`) to create it and repeats the call once (`callWithEnsure`).
 - Icons: `icons/icon-{16,32,48,128}.png` from lucide `fingerprint` (ISC), white on `#2563eb`, made by `scripts/make-icons.mjs` (headless Chrome canvas), committed; `manifest.icons` and `action.default_icon`; the build copies them and fails if one is missing.
+
+### 17.5 Pairing form guide and file chooser (2026-12-19)
+- UX only; E1-3 stands (the encrypted key file is imported in the popup, stored in `storage.local`; the human types the key id, the passphrase is typed only in the popup).
+- The form opens with a 3 step guide (run `machine status` and compare the id; choose `admin.key.json` from `_secrets_` of the config folder; type the passphrase, press Pair). The proposed id is selectable, monospace.
+- The key file is chosen with a file chooser (`.json`) and read in the popup with `FileReader`; the name is shown, the content never. The paste box stays as a collapsed fallback. A file that is not JSON or not an encrypted admin key (version, kdf, cipher) is refused in the popup with cause and fix, before any passphrase is involved.
+- Refusals of `approvePair` are drawn next to their field: `key-id-mismatch` at the id, `wrong-passphrase` at the passphrase, `wrong-key`, `key-file-needed`, `key-file-too-large` at the file. What was typed or chosen is kept (the passphrase is not).
+- Not verified in a real Chrome (jsdom tests only).
