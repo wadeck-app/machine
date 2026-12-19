@@ -112,6 +112,7 @@ describe('the key section', () => {
   it('not paired: one short line that says to press Pair on the machine page, no passphrase field, no settings', () => {
     const { root } = mount(base({ paired: false, keyId: null, origins: [], hint: null }));
     expect(q(root, '#key p').textContent).toBe('Not paired. On the machine page, press Pair.');
+    expect(root.querySelector('#fold-timing')).not.toBeNull();
     expect(root.querySelector('input[type=password]')).toBeNull();
     expect(root.querySelector('#settings')).toBeNull();
   });
@@ -160,7 +161,7 @@ describe('the timing section: the same choices plus the durations of the user', 
 describe('a signature request', () => {
   it('shows the origin line written by the extension, the page label apart, the summary and the reasons', () => {
     const { root } = mount(base({ pending: signPending({ pageLabel: 'Revoke old laptop' } as never) }));
-    expect(q(root, '.origin').textContent).toMatch(/^From http:\/\/localhost:5173 \(this line is written by the extension/);
+    expect(q(root, '.origin').textContent).toMatch(/^From http:\/\/localhost:5173 \(written by the extension, not by the page/);
     expect(q(root, '.page-label').textContent).toBe('From the page, untrusted: Revoke old laptop');
     expect(q(root, '.summary').textContent).toContain('11111111-1111-4111-8111-111111111111');
     expect(root.querySelector('#sign-passphrase')).toBeNull();
@@ -252,14 +253,11 @@ describe('pairing request', () => {
     expect(calls).toEqual([['approvePair', { id: 'p1', passphrase: 'pp', typedKeyId: 'b'.repeat(32), enableSignOnly: false, keyFile: KEY_FILE }]]);
   });
 
-  it('starts with a 3 step guide: machine status, the admin.key.json file in _secrets_, the passphrase then Pair', () => {
+  it('starts with a one-paragraph guide: machine status, the admin.key.json file in _secrets_, the passphrase then Pair', () => {
     const { root } = mount(unpaired());
-    const steps = [...root.querySelectorAll('ol.pair-guide > li')].map(li => li.textContent);
-    expect(steps).toEqual([
-      'Run `machine status` in a terminal: it prints the admin key id. Type it below if it matches the one proposed above, otherwise press Refuse.',
-      'Choose your admin key file: `admin.key.json` in the `_secrets_` folder of your machine config folder (`machine status` prints it as `config:`).',
-      'Type the admin key passphrase, then press Pair.',
-    ]);
+    const guide = q(root, 'p.pair-guide').textContent ?? '';
+    expect(guide.length).toBeLessThan(260);
+    for (const part of ['machine status', 'Refuse', 'admin.key.json', '_secrets_', 'passphrase']) expect(guide, part).toContain(part);
   });
 
   it('shows the proposed id alone in a monospace element, and the field labels say what to put', () => {
@@ -277,7 +275,7 @@ describe('pairing request', () => {
     expect(actionsRow.querySelector('#pair')).not.toBeNull();
     expect(actionsRow.querySelector('#refuse')).not.toBeNull();
     expect(q(root, '#sign-only').closest('label')?.contains(q(root, '#pair'))).toBe(false);
-    expect(q(root, '#sign-only').closest('label')?.textContent).toBe(' Optional: from now on, pages must sign only with this extension (switch off here, with the passphrase)');
+    expect(q(root, '#sign-only').closest('label')?.textContent).toBe(' Optional: pages sign only via this extension (switch off here, with the passphrase)');
   });
 
   it('a file chooser reads the file locally: the name is shown, never the content, and Pair sends the text', async () => {
@@ -375,9 +373,9 @@ describe('pairing request', () => {
 
     it('shows one line with the key id, the passphrase, the optional checkbox, Pair and Refuse: no id field, no chooser, no paste, no guide', () => {
       const { root } = mount(there());
-      expect(q(root, '.pending .pair-line').textContent).toBe(`Pair this extension with your admin key ${'b'.repeat(32)} (the one \`machine status\` prints).`);
+      expect(q(root, '.pending .pair-line').textContent).toBe(`Pair with admin key ${'b'.repeat(32)} (see \`machine status\`).`);
       expect(q(root, 'code#proposed-id').textContent).toBe('b'.repeat(32));
-      for (const gone of ['#typed-key-id', '#key-file-chooser', '#key-file', 'ol.pair-guide', 'details.paste']) expect(root.querySelector(gone), gone).toBeNull();
+      for (const gone of ['#typed-key-id', '#key-file-chooser', '#key-file', '.pair-guide', 'details.paste']) expect(root.querySelector(gone), gone).toBeNull();
       expect(root.querySelectorAll('.pending input:not([type=hidden])').length).toBe(2);
       expect(root.querySelector('#pair-passphrase')).not.toBeNull();
       expect(root.querySelector('#sign-only')).not.toBeNull();
@@ -433,9 +431,10 @@ describe('unpair and erase (spec question 16)', () => {
   it('paired: Unpair asks first (what goes, what stays), and only the confirmation sends reset with confirmed true', async () => {
     const { root, calls } = mount(base());
     q<HTMLButtonElement>(root, '#unpair').click();
+    expect(q(root, '#fold-unpair').hasAttribute('open')).toBe(true);
     expect(calls).toEqual([]);
     expect(root.textContent).toMatch(/key file/);
-    expect(root.textContent).toMatch(/durations are kept/);
+    expect(root.textContent).toMatch(/Durations are kept/);
     q<HTMLButtonElement>(root, '#unpair-confirm').click();
     await flush();
     expect(calls).toEqual([['reset', ['unpair', true]]]);
@@ -498,6 +497,32 @@ describe('the damaged screen is asked again every second by the glue', () => {
   });
 });
 
+describe('the popup stays short: rarely used parts are folded', () => {
+  it('timing, sign-only and unpair are collapsed folds with a short label that states the current value', () => {
+    const { root } = mount(base());
+    const folds = [...root.querySelectorAll('details.fold')];
+    expect(folds.map(f => f.id)).toEqual(['fold-timing', 'fold-sign-only', 'fold-unpair']);
+    expect(folds.every(f => !f.hasAttribute('open'))).toBe(true);
+    expect(folds.map(f => f.querySelector('summary')?.textContent)).toEqual(['Keep unlocked for: 5 min', 'Sign only with this extension: off', 'Unpair']);
+  });
+
+  it('a fold the human opened stays open when the view is drawn again', () => {
+    const { root, popup } = mount(base());
+    const timing = q(root, '#fold-timing');
+    timing.setAttribute('open', '');
+    timing.dispatchEvent(new Event('toggle'));
+    popup.update(base({ keep: '15' }));
+    expect(q(root, '#fold-timing').hasAttribute('open')).toBe(true);
+    expect(q(root, '#fold-timing summary').textContent).toBe('Keep unlocked for: 15 min');
+  });
+
+  it('locked: the passphrase field and Unlock share one row, and the hint is on the Locked line', () => {
+    const { root } = mount(base());
+    expect(q(root, '#unlock').parentElement).toBe(q(root, '#unlock-passphrase').parentElement);
+    expect(q(root, '#key').textContent).toContain('Locked. Hint: my cat');
+  });
+});
+
 describe('the version in the popup', () => {
   const VERSION = '2026.12.19-415-06297457';
   const mountWith = (view: PopupView, options?: { version: string }, over: Partial<PopupActions> = {}) => {
@@ -511,14 +536,34 @@ describe('the version in the popup', () => {
     return { root, popup };
   };
 
-  it('shows "Machine signer <version>" in a small footer', () => {
+  it('shows "Machine signer <version>" in the header, before everything else', () => {
     const { root } = mountWith(base(), { version: VERSION });
-    expect(q(root, 'footer#version').textContent).toBe(`Machine signer ${VERSION}`);
+    expect(q(root, 'header').textContent).toBe(`Machine signer${VERSION}`);
+    expect(q(root, '#version').textContent).toBe(VERSION);
+    expect(root.firstElementChild?.tagName).toBe('HEADER');
+    expect(root.querySelector('footer')).toBeNull();
   });
 
-  it('says the version is unknown when the glue did not give one (never an empty footer)', () => {
+  it('is in the header of every state: pairing, signing, unlocked, unpaired, damaged store, unreachable core', () => {
+    const sign = base({ unlocked: true, expiresAt: NOW + 1000, pending: signPending() });
+    const pairing = base({ paired: false, keyId: null, origins: [], hint: null, pending: { kind: 'pair', id: 'p1', origin: 'http://localhost:5173', adminKeyId: 'b'.repeat(32), adminPublicKey: 'A'.repeat(43), needsKeyFile: true, digest: 'pair:x', enabledAt: NOW } as never });
+    for (const view of [sign, pairing, base({ unlocked: true, expiresAt: NOW + 1000 }), base({ paired: false, keyId: null, origins: [], hint: null })]) {
+      const { root } = mountWith(view, { version: VERSION });
+      expect(q(root, 'header #version').textContent).toBe(VERSION);
+    }
+    for (const erase of [true, false]) {
+      document.body.replaceChildren();
+      const root = document.createElement('div');
+      document.body.append(root);
+      const popup = createPopup(document, root, actionsSpy().actions, { version: VERSION });
+      popup.fail('boom', { erase });
+      expect(q(root, 'header #version').textContent).toBe(VERSION);
+    }
+  });
+
+  it('says the version is unknown when the glue did not give one (never an empty field)', () => {
     const { root } = mountWith(base());
-    expect(q(root, 'footer#version').textContent).toBe('Machine signer (version unknown)');
+    expect(q(root, 'header #version').textContent).toBe('(version unknown)');
   });
 
   it('the error that suggests reloading names the version, to compare with the one the page expects', async () => {

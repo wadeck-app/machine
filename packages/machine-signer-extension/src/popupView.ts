@@ -89,7 +89,19 @@ function structureKey(view: PopupView): string {
 export function createPopup(doc: Document, root: HTMLElement, actions: PopupActions, options: { version?: string } = {}) {
   const versionText = options.version ?? '(version unknown)';
   const reloadHint = options.version === undefined ? 'reload the extension from chrome://extensions' : `reload the extension from chrome://extensions (this window is version ${options.version})`;
-  const drawVersion = (): HTMLElement => el(doc, 'footer', { class: 'version', id: 'version' }, `Machine signer ${versionText}`);
+  // The version is in the header, next to the title: the first thing seen, in every state (the popup is long, a footer is scrolled out of sight).
+  const drawHeader = (): HTMLElement => el(doc, 'header', { class: 'top' }, el(doc, 'h1', {}, 'Machine signer'), el(doc, 'span', { class: 'version', id: 'version' }, versionText));
+  // Which folds the human opened: a redraw (every action refreshes the view) keeps them open.
+  const openFolds = new Set<string>();
+  const fold = (id: string, summary: string, forceOpen: boolean, ...content: Child[]): HTMLElement => {
+    const d = el(doc, 'details', { class: 'fold', id }, el(doc, 'summary', {}, summary), ...content);
+    if (forceOpen || openFolds.has(id)) d.setAttribute('open', '');
+    d.addEventListener('toggle', () => {
+      if (d.hasAttribute('open')) openFolds.add(id);
+      else openFolds.delete(id);
+    });
+    return d;
+  };
   let lastKey = '';
   let last: PopupView | null = null;
   let message: { ok: boolean; text: string } | null = null;
@@ -147,7 +159,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     const box = el(doc, 'section', { class: 'pending', id: 'pending' });
     signEnabledAt = p.enabledAt;
     box.append(el(doc, 'h2', {}, p.kind === 'sign' ? 'A page asks to sign' : p.kind === 'pair' ? 'A page asks to pair this extension' : 'A page asks to keep the key unlocked longer'));
-    box.append(el(doc, 'p', { class: 'origin' }, `From ${p.origin} (this line is written by the extension, not by the page)`));
+    box.append(el(doc, 'p', { class: 'origin' }, `From ${p.origin} (written by the extension, not by the page)`));
     const refuse = button('Refuse', () => void run(() => actions.refuse(p.id), refreshHook), { id: 'refuse' });
     if (p.kind === 'sign') {
       if (p.pageLabel !== null) box.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
@@ -171,15 +183,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       // The page offered the encrypted key file and the extension checked it (its id is computed from it), or the extension already holds it: ONE human step, the
       // passphrase. The guide, the key id field and the file chooser below are the fallback for a page that sent no key file.
       if (!p.needsKeyFile) {
-        box.append(el(doc, 'p', { class: 'pair-line' }, 'Pair this extension with your admin key ', el(doc, 'code', { id: 'proposed-id', style: 'user-select:all;font-family:ui-monospace,monospace;' }, p.adminKeyId), ' (the one `machine status` prints).'));
-      } else box.append(
-        el(doc, 'ol', { class: 'pair-guide' },
-          el(doc, 'li', {}, 'Run `machine status` in a terminal: it prints the admin key id. Type it below if it matches the one proposed above, otherwise press Refuse.'),
-          el(doc, 'li', {}, 'Choose your admin key file: `admin.key.json` in the `_secrets_` folder of your machine config folder (`machine status` prints it as `config:`).'),
-          el(doc, 'li', {}, 'Type the admin key passphrase, then press Pair.'),
-        ),
-      );
-      if (p.needsKeyFile) box.append(el(doc, 'p', { class: 'proposed' }, 'Proposed admin key id: ', el(doc, 'code', { id: 'proposed-id', style: 'user-select:all;font-family:ui-monospace,monospace;' }, p.adminKeyId)));
+        box.append(el(doc, 'p', { class: 'pair-line' }, 'Pair with admin key ', el(doc, 'code', { id: 'proposed-id', style: 'user-select:all;font-family:ui-monospace,monospace;' }, p.adminKeyId), ' (see `machine status`).'));
+      } else box.append(el(doc, 'p', { class: 'pair-guide' }, 'Compare the key id below with `machine status` (Refuse if it differs), choose `admin.key.json` from the `_secrets_` folder of the config folder (`config:` in `machine status`), type its passphrase.'));
+      if (p.needsKeyFile) box.append(el(doc, 'p', { class: 'proposed' }, 'Proposed key id: ', el(doc, 'code', { id: 'proposed-id', style: 'user-select:all;font-family:ui-monospace,monospace;' }, p.adminKeyId)));
       const errorLine = (id: string, text: string | undefined): HTMLElement | null => (text === undefined ? null : el(doc, 'p', { class: 'error field-error', role: 'alert', id }, text));
 
       const typed = el(doc, 'input', { type: 'text', id: 'typed-key-id', autocomplete: 'off', spellcheck: 'false' });
@@ -254,7 +260,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       sign.addEventListener('change', () => {
         d.signOnly = sign.checked;
       });
-      box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { class: 'checkbox' }, sign, ' Optional: from now on, pages must sign only with this extension (switch off here, with the passphrase)')));
+      box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { class: 'checkbox' }, sign, ' Optional: pages sign only via this extension (switch off here, with the passphrase)')));
 
       signButton = button('Pair', () => {
         const passphrase = pass.value;
@@ -308,27 +314,24 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
 
   function drawKey(view: PopupView): HTMLElement {
     const box = el(doc, 'section', { class: 'key', id: 'key' });
-    box.append(el(doc, 'h2', {}, 'Admin key'));
     if (!view.paired) {
       box.append(el(doc, 'p', {}, 'Not paired. On the machine page, press Pair.'));
       return box;
     }
-    box.append(el(doc, 'p', {}, `Key id ${view.keyId ?? ''}, paired with ${view.origins.join(', ')}`));
+    box.append(el(doc, 'p', { class: 'key-line' }, `Key id ${view.keyId ?? ''}, paired with ${view.origins.join(', ')}`));
     if (view.unlocked) {
       countdownEl = el(doc, 'span', { id: 'countdown' });
-      box.append(el(doc, 'p', {}, 'Unlocked, locks in ', countdownEl));
-      box.append(button('Lock now', () => void run(() => actions.lockNow(), refreshHook), { id: 'lock-now' }), button('Extend by 5 min', () => void run(() => actions.extend(), refreshHook), { id: 'extend' }));
+      box.append(el(doc, 'div', { class: 'row' }, el(doc, 'span', { class: 'grow' }, 'Unlocked, locks in ', countdownEl), button('Lock now', () => void run(() => actions.lockNow(), refreshHook), { id: 'lock-now' }), button('Extend by 5 min', () => void run(() => actions.extend(), refreshHook), { id: 'extend' })));
     } else if (view.pending === null || view.pending.kind !== 'sign') {
-      box.append(el(doc, 'p', {}, 'Locked.'));
-      if (view.hint !== null) box.append(el(doc, 'p', { class: 'hint' }, `Hint: ${view.hint}`));
+      box.append(el(doc, 'p', {}, 'Locked.', view.hint === null ? null : el(doc, 'span', { class: 'hint' }, ` Hint: ${view.hint}`)));
       const pass = passphraseField(view, 'unlock-passphrase');
-      box.append(el(doc, 'label', {}, 'Passphrase ', pass));
+      pass.setAttribute('placeholder', 'Passphrase');
       box.append(
-        button('Unlock', () => {
+        el(doc, 'div', { class: 'row' }, pass, button('Unlock', () => {
           const passphrase = pass.value;
           pass.value = '';
           void run(() => actions.unlock(passphrase), refreshHook);
-        }, { id: 'unlock' }),
+        }, { id: 'unlock' })),
       );
     }
     return box;
@@ -336,7 +339,6 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
 
   function drawTiming(view: PopupView): HTMLElement {
     const box = el(doc, 'section', { class: 'timing', id: 'timing' });
-    box.append(el(doc, 'h2', {}, 'Keep unlocked for'));
     const select = el(doc, 'select', { id: 'keep', 'aria-label': 'Keep unlocked for' });
     for (const o of view.options) {
       const opt = el(doc, 'option', { value: o.value }, o.custom ? `${o.label} (yours)` : o.label);
@@ -344,35 +346,39 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       select.append(opt);
     }
     select.addEventListener('change', () => void run(() => actions.setKeep(select.value), refreshHook));
-    box.append(select);
-    const input = el(doc, 'input', { type: 'text', id: 'custom-minutes', inputmode: 'numeric', autocomplete: 'off', 'aria-label': 'A duration of your own, in minutes' });
-    box.append(el(doc, 'label', {}, `Add a duration, in minutes (${view.limits.minMinutes} to ${view.limits.maxMinutes}, at most ${view.limits.maxCount} of yours) `, input));
-    box.append(button('Add', () => void run(() => actions.addCustomMinutes(input.value.trim()), refreshHook), { id: 'add-custom' }));
-    for (const m of view.customMinutes) {
-      box.append(el(doc, 'div', { class: 'custom' }, `${m} min `, button('Remove', () => void run(() => actions.removeCustomMinutes(m), refreshHook), { 'data-minutes': String(m) })));
-    }
+    const input = el(doc, 'input', { type: 'text', id: 'custom-minutes', inputmode: 'numeric', autocomplete: 'off', 'aria-label': 'A duration of your own, in minutes', placeholder: 'minutes' });
+    const current = view.options.find(o => o.value === view.keep)?.label ?? view.keep;
+    box.append(
+      fold('fold-timing', `Keep unlocked for: ${current}`, false,
+        select,
+        el(doc, 'p', { class: 'small' }, `Add a duration in minutes (${view.limits.minMinutes} to ${view.limits.maxMinutes}, at most ${view.limits.maxCount} of yours)`),
+        el(doc, 'div', { class: 'row' }, input, button('Add', () => void run(() => actions.addCustomMinutes(input.value.trim()), refreshHook), { id: 'add-custom' })),
+        ...view.customMinutes.map(m => el(doc, 'div', { class: 'custom' }, `${m} min `, button('Remove', () => void run(() => actions.removeCustomMinutes(m), refreshHook), { 'data-minutes': String(m) }))),
+      ),
+    );
     return box;
   }
 
   function drawSettings(view: PopupView): HTMLElement | null {
     if (!view.paired) return null;
     const box = el(doc, 'section', { class: 'settings', id: 'settings' });
-    box.append(el(doc, 'h2', {}, 'Sign only with this extension'));
+    const content: Child[] = [];
     if (view.signOnlyWithExtension) {
-      box.append(el(doc, 'p', {}, 'On: the machine pages show no passphrase field. This is a reminder for you, not a lock: a hostile page script could still draw its own field.'));
+      content.push(el(doc, 'p', { class: 'small' }, 'On: machine pages show no passphrase field. A reminder, not a lock: a hostile page script could still draw its own.'));
       const pass = passphraseField(view, 'sign-only-passphrase');
-      box.append(el(doc, 'label', {}, 'Passphrase to switch it off ', pass));
-      box.append(
-        button('Switch off', () => {
+      pass.setAttribute('placeholder', 'Passphrase to switch it off');
+      content.push(
+        el(doc, 'div', { class: 'row' }, pass, button('Switch off', () => {
           const passphrase = pass.value;
           pass.value = '';
           void run(() => actions.setSignOnly(false, passphrase), refreshHook);
-        }, { id: 'sign-only-off' }),
+        }, { id: 'sign-only-off' })),
       );
     } else {
-      box.append(el(doc, 'p', {}, 'Off: pages can also ask for the passphrase themselves.'));
-      box.append(button('Switch on', () => void run(() => actions.setSignOnly(true), refreshHook), { id: 'sign-only-on' }));
+      content.push(el(doc, 'p', { class: 'small' }, 'Off: pages can also ask for the passphrase themselves.'));
+      content.push(button('Switch on', () => void run(() => actions.setSignOnly(true), refreshHook), { id: 'sign-only-on' }));
     }
+    box.append(fold('fold-sign-only', `Sign only with this extension: ${view.signOnlyWithExtension ? 'on' : 'off'}`, false, ...content));
     return box;
   }
 
@@ -385,7 +391,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       }, { id: startId }));
       return section;
     }
-    section.append(el(doc, 'p', {}, what));
+    section.append(el(doc, 'p', { class: 'small' }, what));
     section.append(
       button(confirmLabel, () => {
         confirming = null;
@@ -407,14 +413,15 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
 
   function drawUnpair(view: PopupView): HTMLElement | null {
     if (!view.paired) return null;
-    const box = el(doc, 'section', { class: 'unpair', id: 'unpair-section' }, el(doc, 'h2', {}, 'Unpair'));
-    return drawReset('unpair', box, 'unpair', 'Unpair this extension', 'This erases the copy of the key file, the paired pages and the "sign only with this extension" setting, and locks the key. Your durations are kept. The key file on this machine is untouched: to sign again, pair from the machine page.', 'Yes, unpair');
+    const body = el(doc, 'div', {});
+    drawReset('unpair', body, 'unpair', 'Unpair this extension', 'This erases the copy of the key file, the paired pages and the "sign only with this extension" setting, and locks the key. Durations are kept; the key file on this machine is untouched. To sign again, pair from the machine page.', 'Yes, unpair');
+    return el(doc, 'section', { class: 'unpair', id: 'unpair-section' }, fold('fold-unpair', 'Unpair', confirming === 'unpair', body));
   }
 
   /** The screen of a damaged store: the only action is to erase it. */
   function drawErase(): HTMLElement {
     const box = el(doc, 'section', { class: 'erase', id: 'erase-section' });
-    return drawReset('erase', box, 'erase', "Erase the extension's data", 'This erases everything the extension stored: the pairing, the copy of the key file and your durations. The key file on this machine is untouched. Pair again from the machine page afterwards.', 'Yes, erase everything');
+    return drawReset('erase', box, 'erase', "Erase the extension's data", 'This erases everything the extension stored: the pairing, the copy of the key file and your durations. The key file on this machine is untouched. Pair again from the machine page.', 'Yes, erase everything');
   }
   let erasing: (() => Node[]) | null = null;
 
@@ -422,14 +429,13 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     countdownEl = null;
     signButton = null;
     const parts: Child[] = [
-      el(doc, 'h1', {}, 'Machine signer'),
+      drawHeader(),
       message === null ? null : el(doc, 'p', { class: message.ok ? 'notice' : 'error', role: message.ok ? 'status' : 'alert', id: 'message' }, message.text),
       drawPending(view),
       drawKey(view),
       drawTiming(view),
       drawSettings(view),
       drawUnpair(view),
-      drawVersion(),
     ];
     root.replaceChildren(...parts.filter((p): p is Node => p !== null && p !== undefined && p !== false && typeof p !== 'string'));
   }
@@ -468,7 +474,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
         if (erasing !== null && lastKey === shown) return;
         if (erasing === null) confirming = null;
         last = null;
-        erasing = () => [el(doc, 'h1', {}, 'Machine signer'), el(doc, 'p', { class: 'error', role: 'alert' }, text), drawErase(), drawVersion()];
+        erasing = () => [drawHeader(), el(doc, 'p', { class: 'error', role: 'alert' }, text), drawErase()];
         lastKey = `erase:${text}:${String(confirming)}`;
         root.replaceChildren(...erasing());
         return;
@@ -476,7 +482,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       message = { ok: false, text };
       lastKey = '';
       if (last !== null) this.update(last);
-      else root.replaceChildren(el(doc, 'p', { class: 'error', role: 'alert' }, text), drawVersion());
+      else root.replaceChildren(drawHeader(), el(doc, 'p', { class: 'error', role: 'alert' }, text));
     },
   };
 }

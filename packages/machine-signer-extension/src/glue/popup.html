@@ -4,26 +4,38 @@
 <meta charset="utf-8">
 <title>Machine signer</title>
 <style>
-body { font: 13px system-ui, sans-serif; width: 420px; margin: 8px; }
-section { border-top: 1px solid #ccc; padding: 6px 0; }
-.pending { border: 2px solid #b36b00; padding: 6px; }
+* { box-sizing: border-box; }
+body { font: 13px system-ui, sans-serif; width: 380px; margin: 8px; }
+p { margin: 4px 0; }
+h1 { font-size: 15px; margin: 0; }
+h2 { font-size: 13px; margin: 0 0 4px; }
+.top { display: flex; align-items: baseline; gap: 8px; padding-bottom: 4px; }
+.version { font-size: 11px; color: #666; font-family: ui-monospace, monospace; }
+section { border-top: 1px solid #ccc; padding: 5px 0; }
+.pending { border: 2px solid #b36b00; padding: 6px; margin: 4px 0; }
 .widens { font-weight: bold; color: #8a1c00; }
 .error { color: #8a1c00; }
-.line { font-family: ui-monospace, monospace; }
-.origin, .hint { color: #444; }
-input[type=text], input[type=password], textarea { width: 95%; }
+.line { font-family: ui-monospace, monospace; word-break: break-word; }
+.origin, .hint, .small, .key-line { color: #444; }
+.key-line, .pair-line code, .proposed code { overflow-wrap: anywhere; }
+.small { font-size: 12px; }
+input[type=text], input[type=password], textarea, select { width: 100%; }
 button { margin: 4px 4px 0 0; }
-.pair-guide { margin: 6px 0; padding-left: 20px; }
-.pair-guide li { margin-bottom: 3px; }
-.field { margin: 10px 0; }
-.field > label:not(.checkbox) { display: block; font-weight: 600; margin-bottom: 3px; }
+.row { display: flex; gap: 6px; align-items: center; margin-top: 4px; flex-wrap: wrap; }
+.row input { flex: 1; width: auto; min-width: 0; }
+.row button { margin: 0; }
+.grow { flex: 1; }
+.fold > summary { cursor: pointer; color: #333; }
+.fold[open] > summary { margin-bottom: 4px; }
+.pair-guide { margin: 4px 0; color: #333; }
+.field { margin: 6px 0; }
+.field > label:not(.checkbox) { display: block; font-weight: 600; margin-bottom: 2px; }
 .field-error { margin: 3px 0 0; }
 .field-error[hidden] { display: none; }
 .file-name { display: block; color: #444; margin-top: 3px; }
 .paste summary { cursor: pointer; margin-top: 4px; color: #444; }
-.actions { margin-top: 14px; padding-top: 8px; border-top: 1px solid #ccc; }
+.actions { margin-top: 8px; padding-top: 6px; border-top: 1px solid #ccc; }
 .actions button { padding: 4px 14px; }
-.version { margin-top: 8px; font-size: 11px; color: #666; }
 </style>
 </head>
 <body>
