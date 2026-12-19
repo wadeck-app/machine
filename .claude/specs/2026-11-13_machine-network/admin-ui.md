@@ -239,6 +239,12 @@ Feasible and built. The daemon runs the same console login as `machine admin log
 - Answers carry the code and the page, never the token or the device code. Nothing is stored before the relay delivers; Cancel stores nothing.
 - Threat model: T-74.
 
+### Start the daemon (daemon down)
+
+A daemon that is not running or not answering shows "Start the daemon" in the notice (not for "refused the token": that daemon runs). `POST /daemon/start {"mode"}` (sensitive, module header, mode required, one start at a time). Mode `orch` runs `orch restart-job machine --json` (never `trigger`: it skips the liveness check and starts a second instance) and waits up to 10 s for a daemon that answers. Only after a failed `orch` start (not installed, or it refused: orch's own text is shown) the page offers "Start without orch (not supervised)", mode `direct`: `node <bundle> daemon --config-dir <dir>` from `daemon.launch.json` (written by the daemon at each start, kept after stop; fallback `dist/machine.cjs` above the working folder), detached, hidden, then the same wait for THAT pid. No automatic fallback from one mode to the other. A live pid in the port file does not refuse a start (a reused pid, e.g. csrss.exe, made orch refuse); only an answering daemon does (409).
+
+NOT verified: never run against a real stopped daemon, with a real orch, or on Windows with the window hidden (the hidden-process doc warns `detached` + `stdio: 'ignore'` may not bind its port there).
+
 ### Scenarios
 
 `relay-error-503` is the not-configured state with a working login (the mock admin confirms after 8 s, then the list loads: `commons/adminLoginMock.ts`); `relay-unreachable-502` shows case 3; `internal-error-500` (new) shows case 1. Requests has scenarios (`requests-*`, see the Pages table) checked by `check:layout`. GAP (not built): Allowed has none (it shows the real daemon data with `--with-real`).

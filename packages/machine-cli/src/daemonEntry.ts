@@ -14,7 +14,7 @@ import { createHoldLimitsReader } from './holdLimitsStore.js';
 import { startPeerListener, type PeerServiceDeps, type ServicedPeerListener } from './peerService.js';
 import { createRelayClient, type RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
-import { removeDaemonPortFile, writeDaemonPortFile } from './daemonPortFile.js';
+import { removeDaemonPortFile, writeDaemonLaunchFile, writeDaemonPortFile, type DaemonLaunch } from './daemonPortFile.js';
 import { startUpdates, type DaemonUpdates } from './daemonUpdates.js';
 import { createRestartGate } from './restartGate.js';
 import { registerOnStart, type RegisterOnStartOptions } from './appCoreRegistration.js';
@@ -68,6 +68,8 @@ export interface DaemonStart {
   exec?: Pick<PeerServiceDeps, 'run' | 'timeoutMs' | 'maxOutputBytes'>;
   /** Tests only: replaces the registration of the module with app-core (the default one writes into the real app-core folder). */
   register?: (options: RegisterOnStartOptions) => Promise<unknown>;
+  /** The node and the bundle this daemon runs from: recorded in daemon.launch.json so the admin page can start it again. Absent: nothing is recorded. */
+  launch?: DaemonLaunch;
 }
 
 export interface RunningDaemon {
@@ -272,6 +274,14 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     );
     // Last step: the file means "everything is up". A failure here stops the daemon (below) instead of leaving it half alive.
     writeDaemonPortFile(configDir, { pid: process.pid, port: handle.port, peerPort: listener.port });
+    // Not a stop when it fails: only the Start button of the admin page depends on it, and the log line says so.
+    if (options.launch !== undefined) {
+      try {
+        writeDaemonLaunchFile(configDir, options.launch);
+      } catch (e) {
+        log(`WARNING ${(e as Error).message}`);
+      }
+    }
     // Updates: the state a previous updater left, the loop guard, a check now and every 30 minutes. A problem there is a log line, never a stop.
     updateCheck = startUpdates(configDir, options.version, options.updates, log);
     // The admin page module is offered to app-core after the daemon is up. Never awaited, never a stop: a failure is a log line.

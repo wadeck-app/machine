@@ -79,6 +79,7 @@ describe('the machine daemon', () => {
     expect(view.tone).toBe('warning');
     expect(view.headline).toBe('Could not reach the machine daemon, so the machines cannot be loaded.');
     expect(view.command).toBe('machine daemon');
+    expect(view.canStart).toBe(true);
   });
 
   it('does not answer on its port, or has no token file: the same state', () => {
@@ -90,6 +91,7 @@ describe('the machine daemon', () => {
     const view = loadFailureView('the machines', { message: 'the daemon refused the token read from /h/health_token: it belongs to another daemon run; restart the daemon (`machine stop` then `machine daemon`)', status: 502 });
     expect(view.kind).toBe('daemon-down');
     expect(view.command).toBe('machine stop\nmachine daemon');
+    expect(view.canStart).toBe(false);
   });
 
   it('older than the module: the fix is the update', () => {

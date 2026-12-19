@@ -300,3 +300,115 @@ describe('the machine daemon', () => {
     expect(screen.getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
   });
 });
+
+// The Start buttons (admin-ui.md, "Start the daemon"): the daemon is meant to run as the supervised orch job, so the first button asks orch; only after orch failed
+// (not installed, or it refuses) a second, explicit button starts it without orch. Never one instead of the other without the person pressing it.
+describe('the Start buttons of the daemon-down notice', () => {
+  const DOWN = { message: 'the machine daemon does not answer on 127.0.0.1:5000 (connect ECONNREFUSED): start it with `machine daemon`', status: 503 };
+  const ORCH_REFUSAL = 'orch did not start the job "machine": a run of machine is followed by another daemon (runs/machine/2026-12-19T09-00-00/owner.json): pid 2576 is alive. Fix it in orch (`orch logs --job machine`), or press "Start without orch (not supervised)"';
+
+  /** A module backend whose POST /daemon/start answers what `answers` says, in order (an Error rejects). */
+  function startApi(answers: Array<unknown | Error>): AllowApi & { posts: Array<{ path: string; body: unknown }>; elevate: Mock<() => Promise<void>> } {
+    const posts: Array<{ path: string; body: unknown }> = [];
+    return {
+      posts,
+      elevate: vi.fn(async () => undefined),
+      get: async () => ({ ok: true, state: 'idle' }),
+      post: async (path: string, body: unknown) => {
+        posts.push({ path, body });
+        const a = answers.length > 1 ? answers.shift() : answers[0];
+        if (a instanceof Error) throw a;
+        return a;
+      },
+    };
+  }
+
+  it('shows "Start the daemon" for a daemon that is down, and not the second button yet', () => {
+    render(<SourceFailureNotice source="machines" error={DOWN} onRefresh={async () => undefined} api={startApi([{ started: true, pid: 1, port: 2 }])} />);
+    expect(screen.getByRole('button', { name: 'Start the daemon' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Start without orch/ })).toBeNull();
+  });
+
+  it.each([
+    ['an internal error', { message: 'boom', status: 500 }],
+    ['the relay', { message: RELAY_502, status: 502 }],
+    ['a missing admin token', { message: NO_TOKEN, status: 502 }],
+    ['a token the daemon refused (it runs: starting it would be refused)', { message: 'the daemon refused the token read from /h/health_token: it belongs to another daemon run; restart the daemon (`machine stop` then `machine daemon`)', status: 502 }],
+  ])('has no Start button for %s', (_name, error) => {
+    render(<SourceFailureNotice source="machines" error={error} onRefresh={async () => undefined} api={startApi([{}])} />);
+    expect(screen.queryByRole('button', { name: /Start the daemon|Start without orch/ })).toBeNull();
+  });
+
+  it('click: asks the PIN, posts mode orch, says Starting..., then reloads the data and says the daemon started', async () => {
+    const user = setup();
+    const api = startApi([{ started: true, pid: 9001, port: 6000, via: 'orch' }]);
+    let release: () => void = () => undefined;
+    const refresh = vi.fn(async () => undefined);
+    const slow: AllowApi = { ...api, post: (path, body) => new Promise((resolve) => { release = () => resolve(api.post(path, body)); }) };
+    render(<SourceFailureNotice source="machines" error={DOWN} onRefresh={refresh} api={slow} />);
+    await user.click(screen.getByRole('button', { name: 'Start the daemon' }));
+    expect(await screen.findByRole('button', { name: /Starting/ })).toBeInTheDocument();
+    release();
+    expect(await screen.findByText(/The daemon started/)).toBeInTheDocument();
+    expect(api.elevate).toHaveBeenCalledTimes(1);
+    expect(api.posts).toEqual([{ path: '/daemon/start', body: { mode: 'orch' } }]);
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  });
+
+  // The real case: orch's owner.json names a pid that another process reused, orch refuses.
+  it('orch refuses (a reused pid): its text is shown, the second button appears, and nothing was started without orch', async () => {
+    const user = setup();
+    const api = startApi([new Error(ORCH_REFUSAL)]);
+    const refresh = vi.fn(async () => undefined);
+    render(<SourceFailureNotice source="machines" error={DOWN} onRefresh={refresh} api={api} />);
+    await user.click(screen.getByRole('button', { name: 'Start the daemon' }));
+    expect(await screen.findByText(/a run of machine is followed by another daemon/)).toBeInTheDocument();
+    expect(screen.getByText(/pid 2576 is alive/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start without orch (not supervised)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start the daemon' })).toBeInTheDocument();
+    expect(api.posts).toEqual([{ path: '/daemon/start', body: { mode: 'orch' } }]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('the second button posts mode direct, and on success reloads the data', async () => {
+    const user = setup();
+    const api = startApi([new Error(ORCH_REFUSAL), { started: true, pid: 4242, port: 6000 }]);
+    const refresh = vi.fn(async () => undefined);
+    render(<SourceFailureNotice source="machines" error={DOWN} onRefresh={refresh} api={api} />);
+    await user.click(screen.getByRole('button', { name: 'Start the daemon' }));
+    await user.click(await screen.findByRole('button', { name: 'Start without orch (not supervised)' }));
+    expect(await screen.findByText(/The daemon started/)).toBeInTheDocument();
+    expect(api.posts.map((p) => p.body)).toEqual([{ mode: 'orch' }, { mode: 'direct' }]);
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  });
+
+  it('a direct start that fails shows its error and keeps both buttons', async () => {
+    const user = setup();
+    const api = startApi([new Error(ORCH_REFUSAL), new Error('the daemon exited before it answered (code 1): run `machine daemon` in a terminal to see its error')]);
+    render(<SourceFailureNotice source="machines" error={DOWN} onRefresh={async () => undefined} api={api} />);
+    await user.click(screen.getByRole('button', { name: 'Start the daemon' }));
+    await user.click(await screen.findByRole('button', { name: 'Start without orch (not supervised)' }));
+    expect(await screen.findByText(/exited before it answered \(code 1\)/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start without orch (not supervised)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start the daemon' })).toBeInTheDocument();
+  });
+
+  it('a cancelled PIN is shown and posts nothing', async () => {
+    const user = setup();
+    const api = startApi([{}]);
+    api.elevate.mockRejectedValueOnce(new Error('PIN cancelled'));
+    render(<SourceFailureNotice source="machines" error={DOWN} onRefresh={async () => undefined} api={api} />);
+    await user.click(screen.getByRole('button', { name: 'Start the daemon' }));
+    expect(await screen.findByText(/PIN cancelled/)).toBeInTheDocument();
+    expect(api.posts).toEqual([]);
+  });
+
+  it('an answer that is not {started: true} is an error that says so, never a success', async () => {
+    const user = setup();
+    const refresh = vi.fn(async () => undefined);
+    render(<SourceFailureNotice source="machines" error={DOWN} onRefresh={refresh} api={startApi([{ ok: 1 }])} />);
+    await user.click(screen.getByRole('button', { name: 'Start the daemon' }));
+    expect(await screen.findByText(/not the same version/)).toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});

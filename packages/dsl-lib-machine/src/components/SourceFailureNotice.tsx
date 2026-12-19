@@ -4,6 +4,7 @@ import type { AllowApi } from '../lib/allowFlow.js';
 import { loadFailureView, SOURCE_SUBJECTS, type FailureView, type SourceError } from '../lib/loadFailure.js';
 import { AdminLoginPanel } from './AdminLoginPanel.js';
 import { CommandNotice } from './CommandNotice.js';
+import { DaemonStartPanel } from './DaemonStartPanel.js';
 
 // A failed source of a page, told by what it is (lib/loadFailure.ts, admin-ui.md "A failed source: three cases"): an internal error says so and copies its details; a
 // missing admin relay token is a state to configure, with a button that logs in from the page; the relay that does not answer is the cause and Retry. A command is never
@@ -72,6 +73,7 @@ export function SourceFailureNotice({ source, subject, error, onRefresh, api, po
     <VerticalStack gap="gap-2">
       <CommandNotice variant={NOTICE_VARIANT[view.tone]} label={view.headline} />
       {view.canLogin && <AdminLoginPanel what={what} onRefresh={onRefresh} api={api} pollMs={pollMs} onWaiting={setLoginWaits} />}
+      {view.canStart && <DaemonStartPanel onRefresh={onRefresh} api={api} />}
       <HorizontalStack gap="gap-2" align="items-center" wrap>
         {onRefresh !== undefined && !loginWaits && <ButtonAction label="Retry" variant="secondary" size="xs" loading={retrying} onClick={() => void retry()} />}
         {isError && <ButtonAction label="Copy details" variant="neutral" size="xs" onClick={() => void copy(view.copyText, 'Details copied.')} />}

@@ -33,7 +33,7 @@ export class DaemonCommandError extends Error {
   }
 }
 
-const START_ADVICE = 'start it with `machine daemon` (or its orch job) and reload the page';
+const START_ADVICE = 'press "Start the daemon" on the page, or run `machine daemon`';
 
 function readPort(configDir: string): number {
   const file = join(configDir, 'daemon.port.json');
@@ -99,7 +99,7 @@ export async function callDaemon(configDir: string, command: string, timeoutMs: 
   try {
     answer = await post(port, command, token, timeoutMs, payload);
   } catch (e) {
-    throw new DaemonUnreachableError(`the machine daemon does not answer on 127.0.0.1:${port} (${(e as Error).message}): the port file may be stale; ${START_ADVICE}`);
+    throw new DaemonUnreachableError(`the machine daemon does not answer on 127.0.0.1:${port} (${(e as Error).message}): ${START_ADVICE}`);
   }
   if (answer.status === 401) {
     throw new DaemonAuthError(`the daemon refused the token read from ${join(configDir, 'health_token')}: it belongs to another daemon run; restart the daemon (\`machine stop\` then \`machine daemon\`)`);

@@ -23,6 +23,7 @@ import { registerAllowSetResolveRoute } from './allowSetResolve.js';
 import { registerActivityRoute } from './activityRoute.js'; // run-log
 import { registerAllowedRoute } from './allowedRoute.js';
 import { registerExtensionInstallRoute } from './extensionInstallRoute.js';
+import { registerDaemonStartRoute } from './daemonStartRoute.js';
 import { checkDenyReason, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
 import { errorBody } from './errorBody.js';
 
@@ -639,6 +640,8 @@ export default function register(ctx: ModuleContextLike): void {
   registerAllowedRoute(ctx, configDir);
   // Where to build and load the signer extension (the install steps of the pages), a plain read route in its own file
   registerExtensionInstallRoute(ctx, configDir);
+  // The Start buttons of the "daemon is down" notice: sensitive, starts a process (daemonStartRoute.ts)
+  registerDaemonStartRoute(ctx, configDir);
 
   // The Reject button of the Candidacies page. A rejection only restricts (hard rule 4): no signature, no passphrase. It spends the relay admin token, so
   // the route is `sensitive` (the app-core PIN). The `x-machine-module` header is NOT required: the row action of the DSL view cannot send a custom header,

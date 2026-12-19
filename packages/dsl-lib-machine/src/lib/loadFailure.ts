@@ -25,6 +25,8 @@ export interface FailureView {
   command?: string;
   /** The page can log in to the relay (the admin token is missing). */
   canLogin: boolean;
+  /** The daemon is down (not running, or not answering): the page can start it (Start buttons). Not when it refused the token: it runs. */
+  canStart: boolean;
   /** The whole message and the HTTP status. */
   details: string;
   /** What "Copy details" copies: the cause, the route and the status. */
@@ -118,7 +120,7 @@ export function loadFailureView(subject: string, error: SourceError, source?: st
     `Message: ${error.message}`,
     `Time: ${new Date().toISOString()}`,
   ].join('\n');
-  const base = { details, copyText, canLogin: false };
+  const base = { details, copyText, canLogin: false, canStart: false };
   const command = commandOf(after);
   const withCommand = command === undefined ? {} : { command };
 
@@ -132,7 +134,7 @@ export function loadFailureView(subject: string, error: SourceError, source?: st
     return { ...base, ...withCommand, kind: 'daemon-old', tone: 'warning', headline: `The machine daemon is older than this module, so ${subject} cannot be loaded.` };
   }
   if (DAEMON_DOWN.test(message)) {
-    return { ...base, ...withCommand, kind: 'daemon-down', tone: 'warning', headline: `Could not reach the machine daemon, so ${subject} cannot be loaded.` };
+    return { ...base, ...withCommand, canStart: !/the daemon refused the token/.test(message), kind: 'daemon-down', tone: 'warning', headline: `Could not reach the machine daemon, so ${subject} cannot be loaded.` };
   }
   if (RELAY.test(message)) {
     // The relay answered badly or not at all: said in one sentence (its URL, status and fix are in the Details).
