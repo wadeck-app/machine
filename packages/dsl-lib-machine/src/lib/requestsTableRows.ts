@@ -138,7 +138,7 @@ function refusedRows(i: RowsInput): TableRow[] {
         stateRank: kept ? 1 : 2,
         typeLabel: typeText({ kind: 'single' }),
         showAllow: !kept,
-        showDeny: !kept,
+        showDeny: !kept && r.notice === undefined,
         showDismiss: !kept && r.notice !== undefined,
         allowable: rowCanAllow,
         denyable: true,

@@ -11,6 +11,7 @@ import { EXIT, type CommandContext } from './cliTypes.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
 import { makeCommands } from './commands.js';
 import { postUpdate, type PostUpdateDeps } from './postUpdate.js';
+import { checkDaemonVersion, daemonVersionLines, isDaemonVersionWarning } from './daemonVersionCheck.js';
 import { runSelfCheck, type SelfCheckResult } from './selfCheck.js';
 import { enableStartup, OrchNotInstalledError, startupStatus, StartupError, type StartupContext } from './startup.js';
 import { spawnPostUpdate } from './updater/spawnPostUpdate.js';
@@ -192,6 +193,11 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
     switch (sub) {
       case 'version':
         await deps.showVersion(PACKAGE_NAME, deps.version);
+        // The installed version is not the one the daemon executes: ask the running daemon (local port), warn loudly when it differs.
+        for (const line of daemonVersionLines(await checkDaemonVersion({ installed: deps.version, daemonVersion: () => (deps.postUpdate.daemon as PostUpdateDeps['daemon']).version() }))) {
+          if (isDaemonVersionWarning(line)) io.stderr(`${line}\n`);
+          else io.stdout(`${line}\n`);
+        }
         if (bare) io.stdout('more: machine cli --help (update, rollback, logs, self-check, ...)\n');
         return EXIT.ok;
       case 'register': {

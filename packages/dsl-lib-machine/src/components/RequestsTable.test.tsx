@@ -336,11 +336,12 @@ describe('Dismiss of a refused notice row (#359)', () => {
   const withNotice = () => props({ refused: [{ ...OWN, rows: [refused('df -h', 300, { notice: NOTICE }), refused('free -m', 600)] }] });
   const dismisses = () => calls.filter((c) => c.url === 'POST /api/modules/machine/dismiss-notice');
 
-  it('only a notice row has Dismiss, next to Allow and Deny', () => {
+  it('only a notice row has Dismiss, in the slot of Deny (Deny only hides the row, Dismiss removes it), so the icons stay aligned', () => {
     render(<RequestsTable {...withNotice()} />);
     expect(within(rowOf('df -h')).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
     expect(within(rowOf('free -m')).queryByRole('button', { name: 'Dismiss' })).toBeNull();
-    expect(within(rowOf('df -h')).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
+    expect(within(rowOf('df -h')).queryByRole('button', { name: 'Deny' })).toBeNull();
+    expect(within(rowOf('free -m')).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
   });
 
   it('posts the machine and the id to dismiss-notice, with no passphrase, and the row leaves', async () => {

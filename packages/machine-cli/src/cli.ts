@@ -6,7 +6,7 @@ import { addRelayView, derivePresence, relayLines } from './listPresence.js';
 import type { ReachabilityEntry } from './reachabilityProbe.js';
 import type { ReenrolledMachine, RevokedMachine } from './network.js';
 import { runNetworkCommand } from './cliNetwork.js';
-import { printUpdateNotice, runCliMeta } from './cliMeta.js';
+import { daemonControl, printUpdateNotice, runCliMeta } from './cliMeta.js';
 import { daemonStateText, runStartupCommand } from './cliStartup.js';
 import { installFlagProblem, installedItemsForStatus, runInstallCommand } from './cliInstall.js';
 import { auditStatusView } from './auditStore.js';
@@ -39,6 +39,7 @@ import { MAX_PROMPT_TIMEOUT_SECONDS } from './prompt.js';
 import { resolveConfigDir } from './paths.js';
 import { openCliLog, type CliLog } from './cliLog.js';
 import { appVersion } from './version.js';
+import { checkDaemonVersion, daemonVersionLines, isDaemonVersionWarning } from './daemonVersionCheck.js';
 
 export { EXIT, type CliIo } from './cliTypes.js';
 
@@ -1049,6 +1050,14 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         if (notInitialized(r)) return fail(r.message);
         // Read only and local (daemon.port.json and a live pid): `status` never starts the daemon and asks no network.
         const daemon = readDaemonState(configDir, io.startup?.isAlive);
+        // The version the RUNNING daemon executes (it may keep old code after an update): asked over the local port, only when the port file says it runs.
+        const installedVersion = io.cliMeta?.version ?? appVersion();
+        const daemonVersion = daemon.running
+          ? await checkDaemonVersion({ installed: installedVersion, expectRunning: true, daemonVersion: () => (io.cliMeta?.postUpdate?.daemon ?? daemonControl(configDir, installedVersion)).version() })
+          : undefined;
+        const daemonVersionText = daemonVersion === undefined ? [] : daemonVersionLines(daemonVersion);
+        // Loud but not an error: stderr in both modes, so --json stays one document on stdout.
+        for (const line of daemonVersionText) if (isDaemonVersionWarning(line)) io.stderr(`${line}\n`);
         // The setting of `machine run` (what to do when a target does not allow a command yet). A damaged file is a warning here (status stays readable), an error for `run` itself.
         const runLines = ((): { text: string[]; document: Record<string, unknown> } => {
           try {
@@ -1095,6 +1104,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           `version: ${r.version}`,
           `config: ${r.configDir}`,
           ...daemonStateText(daemon, 'start it with machine startup enable (at login) or machine daemon').trimEnd().split('\n'),
+          ...daemonVersionText.filter((l) => !isDaemonVersionWarning(l)),
           r.enrolled ? `enrolled, ${r.peers} peer(s), ${r.policyVersion === undefined ? 'no policy (every command is refused)' : `policy version ${r.policyVersion}`}` : (r.note ?? 'not enrolled'),
           r.policyMode === 'local'
             ? `policy mode: local (this machine manages its own allow list, policy key ${r.localPolicyKeyId ?? 'unknown: policy-mode.json is damaged'})`
@@ -1114,7 +1124,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           ...runLines.text,
           ...installedItems.lines,
         ];
-        emit({ ...r, daemon, ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
+        emit({ ...r, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
         return EXIT.ok;
       }
       case 'list': {

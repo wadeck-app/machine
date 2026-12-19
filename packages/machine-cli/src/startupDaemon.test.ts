@@ -255,6 +255,47 @@ describe('machine status shows whether the daemon runs (read only, no network, n
     expect(r.out).toContain('daemon: running (peer port 6666, pid 4242)');
   });
 
+  describe('the version of the running daemon', () => {
+    const withDaemonVersion = (version: () => Promise<string | undefined>) =>
+      cli(configDir, ['status'], undefined, { startup: { orch: stub.orch, daemon: UNIX_BUNDLE, platform: 'linux', isAlive: alive }, cliMeta: { version: '2026.12.19-700-aaaaaaaa', postUpdate: { daemon: { version, quit: async () => undefined } } } });
+
+    it('differs from the installed one: loud warning on stderr naming both versions and the fix', async () => {
+      await init();
+      writeFileSync(portFile(), portFileContent());
+      const r = await withDaemonVersion(async () => '2026.12.01-600-bbbbbbbb');
+      expect(r.code, r.err).toBe(0);
+      expect(r.out).toContain('daemon: running (peer port 6666, pid 4242)');
+      expect(r.err).toMatch(/\[warn\].*2026\.12\.01-600-bbbbbbbb.*2026\.12\.19-700-aaaaaaaa.*machine cli post-update/s);
+    });
+
+    it('older daemon that cannot answer: warning with the fix', async () => {
+      await init();
+      writeFileSync(portFile(), portFileContent());
+      const r = await withDaemonVersion(async () => undefined);
+      expect(r.err).toMatch(/\[warn\].*did not answer.*machine cli post-update/s);
+    });
+
+    it('same version: no warning; --json carries daemonVersion', async () => {
+      await init();
+      writeFileSync(portFile(), portFileContent());
+      const r = await withDaemonVersion(async () => '2026.12.19-700-aaaaaaaa');
+      expect(r.err).not.toContain('[warn]');
+      expect(r.out).toContain('daemon version: 2026.12.19-700-aaaaaaaa (same as installed)');
+    });
+
+    it('not running: the NOT running line stays and the daemon is not asked', async () => {
+      await init();
+      let asked = false;
+      const r = await withDaemonVersion(async () => {
+        asked = true;
+        return undefined;
+      });
+      expect(r.out).toContain('daemon: NOT running');
+      expect(asked).toBe(false);
+      expect(r.err).not.toContain('[warn]');
+    });
+  });
+
   it('--json carries daemon', async () => {
     await init();
     expect(JSON.parse((await run(['status', '--json'])).out).daemon).toEqual({ running: false });

@@ -57,6 +57,42 @@ describe('machine cli version | logs', () => {
     expect(seen).toEqual([`@wadeck-app/machine-cli ${RELEASE}`]);
   });
 
+  const daemonAnswering = (version: () => Promise<string | undefined>): Partial<CliMetaDeps> => ({
+    version: RELEASE,
+    showVersion: async () => undefined,
+    postUpdate: { daemon: { version, quit: async () => undefined } },
+  });
+
+  it('version shows the version of the RUNNING daemon, and warns loudly when it differs from the installed one', async () => {
+    const r = await run(['cli', 'version'], daemonAnswering(async () => '2026.11.01-100-cccccccc'));
+    expect(r.code).toBe(0);
+    expect(r.err).toMatch(/\[warn\].*2026\.11\.01-100-cccccccc.*2026\.11\.14-592-bbbbbbbb.*machine cli post-update.*orch restart-job machine/s);
+  });
+
+  it('version: a daemon on the installed version prints one line and no warning', async () => {
+    const r = await run(['cli', 'version'], daemonAnswering(async () => RELEASE));
+    expect(r.out).toContain(`daemon version: ${RELEASE} (same as installed)`);
+    expect(r.err).toBe('');
+  });
+
+  it('version: no daemon keeps the exit code 0 and says so', async () => {
+    const r = await run(['cli', 'version'], daemonAnswering(async () => undefined));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('daemon: not running');
+    expect(r.err).toBe('');
+  });
+
+  it('version: a daemon that cannot report its version is a loud warning with the fix, not silence', async () => {
+    const r = await run(
+      ['cli', 'version'],
+      daemonAnswering(async () => {
+        throw new Error('HTTP 404');
+      }),
+    );
+    expect(r.code).toBe(0);
+    expect(r.err).toMatch(/\[warn\].*HTTP 404.*machine cli post-update/s);
+  });
+
   it('logs shows the log of the configuration directory, --follow and -f follow it', async () => {
     const seen: unknown[] = [];
     const showLogs = async (d: string, o: { follow?: boolean }) => void seen.push([d, o.follow === true]);
