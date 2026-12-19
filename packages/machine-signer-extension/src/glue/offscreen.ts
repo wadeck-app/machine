@@ -1,5 +1,5 @@
 import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
-import { ATTENTION_TARGET, CORE_TARGET, STORAGE_TARGET } from '../internalCalls.js';
+import { ATTENTION_TARGET, CORE_TARGET, LOCK_STATE_TARGET, STORAGE_TARGET } from '../internalCalls.js';
 import { handleInternalAtOffscreen } from '../routers.js';
 import { isOwnExtensionPage } from '../originGate.js';
 import { createSignerCore, type SignerCore } from '../signerCore.js';
@@ -30,6 +30,10 @@ function startCore(): SignerCore {
     unlockKey: (file, passphrase) => unlockAdminKey(file, passphrase, { extractable: false }),
     requestAttention: () => {
       void viaWorker(ATTENTION_TARGET, { op: 'open' }).catch(() => {});
+    },
+    // The worker shows it on the toolbar icon. A failure is loud: the lock itself already happened, only its display is wrong.
+    onLockState: unlocked => {
+      void viaWorker(LOCK_STATE_TARGET, { unlocked }).catch((e: Error) => console.error(`machine signer: the toolbar icon was not updated (${e.message}). Reload the extension at chrome://extensions`));
     },
     extVersion: __EXTENSION_VERSION__,
     newId: () => crypto.randomUUID(),

@@ -5,7 +5,8 @@ import { build } from 'esbuild';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ICONS, buildManifest } from '../src/manifest.ts';
+import { ICONS, LOCKED_ICONS, buildManifest } from '../src/manifest.ts';
+import { greyPng } from './greyPng.mjs';
 import { manifestVersionOf, parseExtensionVersion } from '../../machine-webcrypto/src/signer/extensionVersion.ts';
 import { computeSourceVersion } from './sourceVersion.mjs';
 // The committed public key: the manifest always carries it, so the unpacked id is the same on every machine and equals EXTENSION_ID of the page.
@@ -62,5 +63,7 @@ for (const path of Object.values(ICONS)) {
   if (!existsSync(join(root, path))) throw new Error(`missing ${path}: run node scripts/make-icons.mjs`);
   copyFileSync(join(root, path), join(args.out, path));
 }
+// The grey "locked" toolbar icons: derived from the normal ones at every build (deterministic), never committed.
+for (const [size, path] of Object.entries(LOCKED_ICONS)) writeFileSync(join(args.out, path), greyPng(readFileSync(join(root, ICONS[size]))));
 writeFileSync(join(args.out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`built ${args.out} (version ${extensionVersion}; extension id ${EXTENSION_ID}; load it unpacked from chrome://extensions; the page origins allowed: ${args.origins.join(', ')})`);

@@ -74,6 +74,8 @@ export interface SignerCoreDeps {
   requestAttention: (reason: 'sign' | 'pair' | 'keep-change') => void;
   extVersion: string;
   newId: () => string;
+  /** Called with the new state at every CHANGE of the lock (unlock, lock now, expiry, unpair): the glue shows it on the toolbar icon. */
+  onLockState?: (unlocked: boolean) => void;
 }
 
 export type CallResult = { ok: true; message?: string } | { ok: false; code: string; message: string };
@@ -173,6 +175,14 @@ export function createSignerCore(deps: SignerCoreDeps) {
   let lastCountedAt: number | null = null;
 
   const holder = createKeyHolder<UnlockedAdminKey>({ clock, customMinutes: () => state?.customMinutes ?? [] });
+  let announced = false;
+  holder.subscribe(() => {
+    const unlocked = holder.snapshot().unlocked;
+    if (unlocked === announced) return;
+    announced = unlocked;
+    // The callback of the glue reports its own failure loudly and never throws: a display problem must not block a lock.
+    deps.onLockState?.(unlocked);
+  });
 
   async function ensureLoaded(): Promise<StoredState> {
     if (state !== null) return state;

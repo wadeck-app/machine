@@ -25,6 +25,9 @@ export function originToMatchPattern(origin: string): string {
 /** PNG only (Chrome refuses SVG here), committed in icons/, copied into the build folder by scripts/build.mjs. */
 export const ICONS: Record<string, string> = { '16': 'icons/icon-16.png', '32': 'icons/icon-32.png', '48': 'icons/icon-48.png', '128': 'icons/icon-128.png' };
 
+/** Grey copies of ICONS, generated at build time by scripts/build.mjs from the committed icons (scripts/greyPng.mjs), shown while the key is locked. */
+export const LOCKED_ICONS: Record<string, string> = { '16': 'icons/locked-16.png', '32': 'icons/locked-32.png', '48': 'icons/locked-48.png', '128': 'icons/locked-128.png' };
+
 export function buildManifest(input: ManifestInput) {
   if (input.origins.length === 0) {
     throw new Error('the extension needs at least one origin it may talk to: pass --origin http://localhost:<port> (the address of the machine admin page), once per page');

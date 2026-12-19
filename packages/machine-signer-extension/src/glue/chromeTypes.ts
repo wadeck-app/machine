@@ -35,6 +35,8 @@ export interface ChromeApi {
   action: {
     openPopup(): Promise<void>;
     setBadgeText(details: { text: string }): Promise<void>;
+    setIcon(details: { path: Record<string, string> }): Promise<void>;
+    setTitle(details: { title: string }): Promise<void>;
   };
 }
 

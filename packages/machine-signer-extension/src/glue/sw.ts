@@ -8,7 +8,38 @@ import { chromeApi } from './chromeTypes.js';
 
 const api = chromeApi();
 const STORAGE_KEY = 'machine-signer-state';
-import { ATTENTION_TARGET, ENSURE_TARGET, STORAGE_TARGET } from '../internalCalls.js';
+import { ATTENTION_TARGET, CORE_TARGET, ENSURE_TARGET, LOCK_STATE_TARGET, STORAGE_TARGET } from '../internalCalls.js';
+import { lockAppearance } from '../lockIcon.js';
+
+// The toolbar icon and tooltip follow the lock state (grey = locked or not paired). A failure is loud: the console names the cause, and the sender is told.
+let lockStateSeen = false;
+async function showLock(unlocked: boolean): Promise<void> {
+  try {
+    const manifest = api.runtime.getManifest();
+    const look = lockAppearance(unlocked, manifest.version_name ?? manifest.version);
+    await api.action.setIcon({ path: look.path });
+    await api.action.setTitle({ title: look.title });
+  } catch (e) {
+    const message = `cannot show the lock state on the toolbar icon (${(e as Error).message}): reload the extension at chrome://extensions; if it persists, check that icons/locked-*.png exist in the extension folder (rebuild with scripts/build.mjs)`;
+    console.error(`machine signer: ${message}`);
+    throw new Error(message);
+  }
+}
+
+// Worker start (browser start, or Chrome restarted the idle worker): the key holder knows the truth, ask it. A lock state message that arrives meanwhile wins.
+async function showLockAtStart(): Promise<void> {
+  let unlocked = false;
+  try {
+    await ensureOffscreen();
+    const view = (await api.runtime.sendMessage({ target: CORE_TARGET, op: 'view' })) as { unlocked?: unknown } | undefined;
+    if (typeof view?.unlocked !== 'boolean') throw new Error(`the key holder answered ${JSON.stringify(view)?.slice(0, 80)} instead of a view`);
+    unlocked = view.unlocked;
+  } catch (e) {
+    console.error(`machine signer: cannot read the lock state at start (${(e as Error).message}): showing "locked". Reload the extension at chrome://extensions`);
+  }
+  if (lockStateSeen) return;
+  await showLock(unlocked).catch(() => {});
+}
 
 let creating: Promise<void> | null = null;
 async function ensureOffscreen(): Promise<void> {
@@ -34,15 +65,20 @@ api.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
 // The offscreen document has no `chrome.storage`: it asks the worker, which accepts only its own extension's pages and only a state that parses.
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (typeof message !== 'object' || message === null) return;
-  const m = message as { target?: unknown; op?: unknown; state?: unknown; reason?: unknown };
-  if (m.target !== STORAGE_TARGET && m.target !== ATTENTION_TARGET && m.target !== ENSURE_TARGET) return;
+  const m = message as { target?: unknown; op?: unknown; state?: unknown; reason?: unknown; unlocked?: unknown };
+  if (m.target !== STORAGE_TARGET && m.target !== ATTENTION_TARGET && m.target !== ENSURE_TARGET && m.target !== LOCK_STATE_TARGET) return;
   if (!isOwnExtensionPage(sender, api.runtime.id)) {
     sendResponse({ ok: false, message: 'only the pages of this extension may use the worker' });
     return;
   }
   void (async () => {
     try {
-      if (m.target === ENSURE_TARGET) {
+      if (m.target === LOCK_STATE_TARGET) {
+        if (typeof m.unlocked !== 'boolean') throw new Error('lock state: "unlocked" must be a boolean');
+        lockStateSeen = true;
+        await showLock(m.unlocked);
+        sendResponse({ ok: true });
+      } else if (m.target === ENSURE_TARGET) {
         await ensureOffscreen();
         sendResponse({ ok: true });
       } else if (m.target === STORAGE_TARGET && m.op === 'load') {
@@ -71,3 +107,5 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
+
+void showLockAtStart();
