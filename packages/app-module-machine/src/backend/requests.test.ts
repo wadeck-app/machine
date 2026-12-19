@@ -200,7 +200,15 @@ describe('requestsPage: request notices (request-notices.md, phase 2)', () => {
   // The user's report: a request held on another machine is on the Requests page (as a notice) but the menu number said 0.
   it('live notices count in the tab indicator (they wait for the owner here even if the other machine is not verified), expired ones do not', () => {
     expect(requestsPage(daemonAnswer([], { notices: [stored()] }), NOW).count).toBe(1);
-    expect(requestsPage(daemonAnswer([], { notices: [stored(), stored()] }), NOW).count).toBe(2);
+    expect(requestsPage(daemonAnswer([], { notices: [stored(), stored({ id: 'bbbb0001-0000-4000-8000-000000000000' })] }), NOW).count).toBe(2);
+  });
+
+  // The user's report: the menu said 11, the page said 1. The page lists a refused command reported many times ONCE (machine, peer, shell, command): the menu counts the same rows.
+  it('the menu number counts a refused command reported many times once, like the page rows', () => {
+    const refusedTwice = [stored({ id: 'aaaa0001-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null }), stored({ id: 'aaaa0002-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null })];
+    expect(requestsPage(daemonAnswer([], { notices: refusedTwice }), NOW).count).toBe(1);
+    const other = stored({ id: 'aaaa0003-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null, command: 'uname -a' });
+    expect(requestsPage(daemonAnswer([], { notices: [...refusedTwice, other] }), NOW).count).toBe(2);
   });
 
   it('a damaged store is reported with the daemon message, never silently', () => {

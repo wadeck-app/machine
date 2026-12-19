@@ -262,6 +262,14 @@ function noticeRow(n: unknown, now: number): NoticeRow | undefined {
   return { id, machine, machineName, peerText: typeof peerName === 'string' && peerName !== '' ? peerName : peer.slice(0, 8), peer, shell, command, commandTruncated, state, secondsLeft, receivedAt, ...(renewal !== undefined ? { renewal } : {}), ...(asked?.ok === true ? { ask: asked.ask } : {}), ...(inputDecl !== undefined ? { inputDecl } : {}) };
 }
 
+/**
+ * The number of ROWS the page lists for these notices: a held one per request id, a refused one per machine, peer, shell and command (the same command reported under many
+ * request ids shows once: mergeNotices of the page). The menu number and the page must agree.
+ */
+export function noticeRowCount(notices: readonly NoticeRow[]): number {
+  return new Set(notices.map((n) => (n.state === 'held' ? `held\u0000${n.machine}\u0000${n.id}` : `refused\u0000${n.machine}\u0000${n.peer}\u0000${n.shell}\u0000${n.command}`))).size;
+}
+
 function noticesOf(answer: RequestsAnswerLike, now: number): { notices: NoticeRow[]; expired: NoticeRow[]; noticesError: string } {
   if (answer.notices === undefined) {
     return { notices: [], expired: [], noticesError: 'the daemon does not report request notices: it is an older version, update it with `machine cli update` and restart it' };
@@ -333,7 +341,7 @@ export function requestsPage(answer: unknown, nowSeconds: number, sets: LoadedSe
     allow: { available: allowNote === '', machine: answer.self, note: allowNote },
     remote,
     // The menu number: what waits for the owner on this page. A live notice (a request held on another machine, reported here) is one of them; expired ones only offer Dismiss.
-    count: summary.waiting.length + summary.pending.length + noticeParts.notices.length + sets.sets.length,
+    count: summary.waiting.length + summary.pending.length + noticeRowCount(noticeParts.notices) + sets.sets.length,
     waiting: summary.waiting.map((w) => waitingRow(w, machine, answer.now, nowSeconds)),
     pending: summary.pending.map((g) => pendingRow(g, machine, nowSeconds)),
     pendingTotal: summary.pendingTotal,
