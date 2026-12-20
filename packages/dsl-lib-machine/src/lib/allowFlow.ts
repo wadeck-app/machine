@@ -16,12 +16,15 @@ import {
   signNoticeRecipients,
   signPolicy,
   adminKeyHint,
+  isBodySigner,
   unlockAdminKey,
   verifyBody,
   withAddedAliases,
   type LifetimeInput,
   type LifetimeLimits,
   type AdminSigner,
+  type Json,
+  type ManyItem,
   type PolicyEdit,
   type UnlockedAdminKey,
 } from '@wadeck-app/machine-webcrypto';
@@ -505,6 +508,76 @@ export type AllowPost = { policy: SignedPolicy; document?: unknown; noticeRecipi
 
 /** With the key unlocked: signs the policy, its inbox document for another machine, and the list of notice recipients (the same unlock, like every distribution of the CLI). */
 export async function signDocuments(key: { privateKey: AdminSigner }, context: AllowContext, policyBody: PolicyBody, now: number, check: DeliveryCheck): Promise<AllowPost> {
+  return (await signDocumentsMany(key, [{ context, policyBody, check }], now))[0] as AllowPost;
+}
+
+/** One machine of an action: the policy to sign, where it goes, and what `checkDelivery` proved about it. */
+export interface DocumentPlan {
+  context: AllowContext;
+  policyBody: PolicyBody;
+  check: DeliveryCheck;
+}
+
+/** The page label of a request to the extension: printable ASCII, at most 80 characters, shown apart as "from the page, untrusted" (never part of what the human signs). */
+export function signLabel(names: readonly string[]): string {
+  const text = `Allow on ${names.join(', ')}`.replace(/[^\x20-\x7e]/g, '?');
+  return text.length <= 80 ? text : `${text.slice(0, 77)}...`;
+}
+
+/**
+ * Every document of one user action. With the signer extension (protocol 2) ALL of them, for ALL the machines, go in ONE `sign-many` message: ONE confirmation in the extension
+ * window. The sealed copies cannot be proposed by the page (their content depends on the signature they seal): the extension builds them after it signed, and the answer is checked
+ * here. A signer that has no `signMany` (the page key, a custom signer), or a single document, keeps the sequential path.
+ */
+export async function signDocumentsMany(key: { privateKey: AdminSigner }, plans: readonly DocumentPlan[], now: number): Promise<AllowPost[]> {
+  const signer = key.privateKey;
+  if (isBodySigner(signer) && signer.signMany !== undefined) {
+    const items: ManyItem[] = [];
+    // Per plan: where its results are, to map them back.
+    const at: Array<{ policy: number; document?: number; list?: number; listDocument?: number; stored?: SignedNoticeRecipients }> = [];
+    for (const { context, policyBody, check } of plans) {
+      const entry: (typeof at)[number] = { policy: items.length };
+      items.push({ kind: 'sign', domain: POLICY_DOMAIN, body: policyBody as unknown as Record<string, Json> });
+      if (context.delivery === 'inbox') {
+        const targetKey = check.targetKey as string;
+        entry.document = items.length;
+        items.push({ kind: 'seal', docKind: 'policy', of: entry.policy, to: policyBody.target, recipientIdentityPublicKey: targetKey });
+        if (context.noticeRecipients !== undefined) {
+          if (check.stored !== null) {
+            entry.stored = check.stored;
+            entry.listDocument = items.length;
+            items.push({ kind: 'seal', docKind: 'notice-recipients', signed: check.stored as unknown as { body: Record<string, Json>; signature: string }, to: context.target.uuid, recipientIdentityPublicKey: targetKey });
+          } else {
+            entry.list = items.length;
+            items.push({ kind: 'sign', domain: NOTICE_RECIPIENTS_DOMAIN, body: nextNoticeRecipientsBody({ adminKeyId: context.adminKeyId, now, current: null, recipients: [context.noticeRecipients.selfUuid] }) as unknown as Record<string, Json> });
+            entry.listDocument = items.length;
+            items.push({ kind: 'seal', docKind: 'notice-recipients', of: entry.list, to: context.target.uuid, recipientIdentityPublicKey: targetKey });
+          }
+        }
+      }
+      at.push(entry);
+    }
+    if (items.length > 1) {
+      const results = await signer.signMany(items, { label: signLabel(plans.map((p) => p.context.target.name)) });
+      const signedOf = (i: number): { body: unknown; signature: string } => (results[i] as { signed: { body: unknown; signature: string } }).signed;
+      const documentOf = (i: number): unknown => (results[i] as { document: unknown }).document;
+      return at.map((entry): AllowPost => {
+        const post: AllowPost = { policy: signedOf(entry.policy) as unknown as SignedPolicy };
+        if (entry.document !== undefined) post.document = documentOf(entry.document);
+        if (entry.listDocument !== undefined) {
+          const signed = entry.stored ?? (signedOf(entry.list as number) as unknown as SignedNoticeRecipients);
+          post.noticeRecipients = { signed, document: documentOf(entry.listDocument) };
+        }
+        return post;
+      });
+    }
+  }
+  const out: AllowPost[] = [];
+  for (const { context, policyBody, check } of plans) out.push(await signDocumentsOne(key, context, policyBody, now, check));
+  return out;
+}
+
+async function signDocumentsOne(key: { privateKey: AdminSigner }, context: AllowContext, policyBody: PolicyBody, now: number, check: DeliveryCheck): Promise<AllowPost> {
   const { targetKey, stored } = check;
   const policy = await signPolicy(policyBody, key.privateKey);
   const body: AllowPost = context.delivery === 'inbox' ? { policy, document: await sealedPolicyDocument(policy, now, key.privateKey, targetKey as string) } : { policy };
@@ -730,13 +803,16 @@ async function signAndSubmitBatchNow(api: AllowApi, groups: BatchGroupInput[], l
   }
   const bodies = new Map<BatchPlan, AllowPost>();
   at?.('sign');
-  // Setting ON: one popup click per document (policy, sealed document, notice recipients) of every machine: N machines, N explicit approvals, none batched. The signer is the one
-  // admin key of the first machine; a machine pinned to another admin key fails `assertPinnedKey` below, before its document is built.
+  // Setting ON: every document (policy, sealed document, notice recipients) of every machine goes in ONE `sign-many` message: ONE click in the extension window, whatever the
+  // number of machines. The signer is the one admin key of the first machine; a machine pinned to another admin key fails `assertPinnedKey` before anything is sent.
   await withSignerOrKey(api, passphrase, (changed[0] as BatchPlan).context, async (key) => {
-    for (const plan of changed) {
-      assertPinnedKey(key, plan.context);
-      bodies.set(plan, await signDocuments(key, plan.context, plan.body as PolicyBody, now, (plan as { check: DeliveryCheck }).check));
-    }
+    for (const plan of changed) assertPinnedKey(key, plan.context);
+    const posts = await signDocumentsMany(
+      key,
+      changed.map((plan) => ({ context: plan.context, policyBody: plan.body as PolicyBody, check: (plan as { check: DeliveryCheck }).check })),
+      now,
+    );
+    changed.forEach((plan, i) => bodies.set(plan, posts[i] as AllowPost));
   });
   onSigned?.();
   return Promise.all(

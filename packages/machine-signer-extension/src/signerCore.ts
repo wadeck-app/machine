@@ -10,12 +10,14 @@ import {
   createKeyHolder,
   decide,
   decideKeepChange,
+  executeMany,
   executeOperation,
   keepChoices,
   keepMs,
   parseCustomMinutes,
   parseKeep,
   parsePageMessage,
+  prepareMany,
   prepareOperation,
   prepareSign,
   refusalReply,
@@ -23,6 +25,8 @@ import {
   summarize,
   verifyBody,
   type HolderClock,
+  type ManyView,
+  type PreparedMany,
   type KeepChoice,
   type KeepOption,
   type KeepSetting,
@@ -30,6 +34,7 @@ import {
   type SummaryDomain,
   type PageMessage,
   type SignDecision,
+  type SignManyPageMessage,
   type SignReply,
 
   type SignPageMessage,
@@ -100,6 +105,19 @@ export interface SignPendingView {
   /** Epoch ms from which Sign is accepted. */
   enabledAt: number;
 }
+/** ONE request for every document of one user action (protocol 2): one headline, the commands, the technical documents in a fold. */
+export interface SignManyPendingView extends ManyView {
+  kind: 'sign-many';
+  id: string;
+  origin: string;
+  digest: string;
+  /** Each distinct reason once; the first one says whether the whole action widens. */
+  reasons: string[];
+  requireFullView: boolean;
+  pageLabel: string | null;
+  needsPassphrase: boolean;
+  enabledAt: number;
+}
 export interface PairPendingView {
   kind: 'pair';
   id: string;
@@ -120,7 +138,7 @@ export interface KeepChangePendingView {
   digest: string;
   enabledAt: number;
 }
-export type PendingView = SignPendingView | PairPendingView | KeepChangePendingView;
+export type PendingView = SignPendingView | SignManyPendingView | PairPendingView | KeepChangePendingView;
 
 export interface PopupView {
   v: 1;
@@ -155,6 +173,7 @@ interface Pending {
   data:
     | { kind: 'sign'; message: SignPageMessage; digest: string; summary: Summary; decision: SignDecision; pageLabel: string | null; baseline: BaselineChoice }
     | { kind: 'operation'; prepared: PreparedOperation }
+    | { kind: 'many'; prepared: PreparedMany }
     | { kind: 'pair'; adminKeyId: string; adminPublicKey: string; offeredKeyFile: string | null }
     | { kind: 'keep-change'; to: KeepChoice };
 }
@@ -284,6 +303,11 @@ export function createSignerCore(deps: SignerCoreDeps) {
     return null;
   }
 
+  /** The baselines come from the extension's own storage, never from the page. */
+  function manyOptions(st: StoredState, adminPublicKey: string, adminKeyId: string, now: number, maxItemsPerSection?: number) {
+    return { now, adminKeyId, adminPublicKey, baselineFor: (body: PolicyBody) => chooseBaseline(st, body), ...(maxItemsPerSection === undefined ? {} : { maxItemsPerSection }) };
+  }
+
   function statusReply(st: StoredState, origin: string): StatusReply {
     const mine = st.paired && isOriginPaired(origin, st.origins);
     return {
@@ -367,6 +391,16 @@ export function createSignerCore(deps: SignerCoreDeps) {
         const { digest, summary, decision, pageLabel } = prepared.prepared;
         return open(origin, { kind: 'sign', message, digest, summary, decision, pageLabel, baseline: baseline ?? NO_BASELINE_NEEDED }, 'sign');
       }
+      case 'sign-many': {
+        if (message.adminKeyId !== st.keyId || st.publicKey === null) {
+          return fail('wrong-key', `the page asks to sign with admin key ${message.adminKeyId}, this extension is paired with ${st.keyId ?? 'no key'}: the signer holds one admin key; use the page of the machine that owns it`);
+        }
+        const busy = cannotOpen(origin);
+        if (busy !== null) return busy;
+        const prepared = await prepareMany(message, manyOptions(st, st.publicKey, st.keyId as string, Math.floor(clock.now() / 1000)));
+        if (!prepared.ok) return refusalReply(prepared);
+        return open(origin, { kind: 'many', prepared: prepared.prepared }, 'sign');
+      }
       case 'approve-candidacy':
       case 'distribute': {
         // E4: the pair secrets are derived in this extension from the inputs shown in the window: no message returns a derived secret.
@@ -403,6 +437,10 @@ export function createSignerCore(deps: SignerCoreDeps) {
       if (d.kind === 'operation') {
         const needsPassphrase = holder.current() === null;
         pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.prepared.digest, domain: d.prepared.summary.domain, summary: d.prepared.summary, decision: d.prepared.decision, pageLabel: d.prepared.pageLabel, needsPassphrase, enabledAt };
+      } else if (d.kind === 'many') {
+        const needsPassphrase = holder.current() === null;
+        const { view: v, decision, digest, pageLabel } = d.prepared;
+        pendingView = { kind: 'sign-many', id: pending.id, origin: pending.origin, digest, ...v, reasons: decision.reasons, requireFullView: decision.requireFullView, pageLabel, needsPassphrase, enabledAt };
       } else if (d.kind === 'sign') {
         const needsPassphrase = holder.current() === null;
         pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.digest, domain: d.summary.domain, summary: d.summary, decision: d.decision, pageLabel: d.pageLabel, needsPassphrase, enabledAt };
@@ -560,6 +598,16 @@ export function createSignerCore(deps: SignerCoreDeps) {
   async function showFull(id: string): Promise<CallResult> {
     const p = current(id);
     if (isRefusal(p)) return p;
+    if (p.data.kind === 'many') {
+      const st = await ensureLoaded();
+      if (st.publicKey === null || st.keyId === null) return fail('not-paired', 'the extension is not paired');
+      const again = await prepareMany(p.data.prepared.message, manyOptions(st, st.publicKey, st.keyId, p.data.prepared.now, Number.POSITIVE_INFINITY));
+      if (!again.ok) return fail('internal', again.message);
+      // The digest covers the inputs and the clock only, never the budget of the list: the click that follows still matches.
+      if (again.prepared.digest !== p.data.prepared.digest) return fail('internal', 'the full list does not match the request on screen: ask again from the page');
+      p.data = { kind: 'many', prepared: { ...again.prepared, pageLabel: p.data.prepared.pageLabel } };
+      return { ok: true };
+    }
     if (p.data.kind !== 'sign') return fail('bad-request', 'only a signature request has a list to show');
     const summary = summarize(p.data.message.domain, p.data.message.body, { now: Math.floor(clock.now() / 1000), maxItemsPerSection: Number.POSITIVE_INFINITY, ...p.data.baseline });
     p.data = { ...p.data, summary, decision: decide(summary) };
@@ -572,7 +620,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
     if (p.approving) return fail('busy', 'this request is being signed: wait for the result');
     const d = p.data;
     if (d.kind === 'pair') return fail('bad-request', 'a pairing is completed with the key file, the passphrase and the key id: use the pairing form');
-    const expected = d.kind === 'sign' ? d.digest : d.kind === 'operation' ? d.prepared.digest : `keep:${(state ?? EMPTY_STATE).keep}>${d.to}`;
+    const expected = d.kind === 'sign' ? d.digest : d.kind === 'operation' || d.kind === 'many' ? d.prepared.digest : `keep:${(state ?? EMPTY_STATE).keep}>${d.to}`;
     if (args.digest !== expected) return fail('digest-mismatch', 'the click does not match the request on screen (it changed): read it again and click again');
     const soon = tooSoon(p);
     if (soon !== null) return soon;
@@ -614,6 +662,9 @@ export function createSignerCore(deps: SignerCoreDeps) {
         if (d.kind === 'operation') {
           // E4: the documents and the pair secrets are built here, from the inputs the human read; only sealed material leaves.
           reply = await executeOperation(d.prepared, key, { adminPublicKey: st.publicKey, adminKeyId: st.keyId });
+        } else if (d.kind === 'many') {
+          // ONE click, every document: signed and sealed here, in order; a failure anywhere returns nothing at all.
+          reply = await executeMany(d.prepared, key, { adminPublicKey: st.publicKey, adminKeyId: st.keyId });
         } else {
           const signed = await signBody(d.message.domain, d.message.body as Record<string, never>, key.privateKey);
           if (!(await verifyBody(d.message.domain, signed, st.publicKey))) throw new Error('the signature did not verify with the pinned admin key');
@@ -624,6 +675,14 @@ export function createSignerCore(deps: SignerCoreDeps) {
         return fail('internal', `signing failed: ${(e as Error).message}. Nothing was signed`);
       }
       if (d.kind === 'sign' && d.message.domain === POLICY_DOMAIN) await rememberBaseline((reply as SignReply & { signed?: { body: unknown } }).signed?.body as PolicyBody);
+      if (d.kind === 'many') {
+        const results = (reply as { results: Array<{ signed?: { body: PolicyBody } }> }).results;
+        for (let i = 0; i < d.prepared.message.items.length; i++) {
+          const item = d.prepared.message.items[i];
+          const signed = results[i]?.signed;
+          if (item?.kind === 'sign' && item.domain === POLICY_DOMAIN && signed !== undefined) await rememberBaseline(signed.body);
+        }
+      }
       // The signature is made: now the key follows the timing (a fresh key is held for the chosen window, or dropped for "Ask every time").
       if (fresh) holder.hold(key);
       else holder.touch();

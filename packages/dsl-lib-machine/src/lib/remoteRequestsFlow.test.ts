@@ -281,12 +281,14 @@ describe('with the signer extension (signOnlyWithExtension ON)', () => {
     return api;
   };
 
-  it('a person-started pull signs one requests-list per peer through the extension: N peers = N popups, no key file read', async () => {
+  it('a person-started pull signs one requests-list per peer through the extension: N peers = ONE popup (sign-many), no key file read', async () => {
     const fake = await extensionFor(admin);
     const api = withIdentity(stubApi((_p, body) => page((body as { machine: string }).machine === THINK ? 'thinkcentre' : 'laptop')));
     const out = await fetchRemoteRequests(api, { selfUuid: SELF, peers, passphrase: null, now: NOW });
     expect(out.map((o) => o.ok)).toEqual([true, true]);
-    expect(fake.shown.map((s) => s.domain)).toEqual(['machine/requests-list/v1', 'machine/requests-list/v1']);
+    expect(fake.shown).toHaveLength(1);
+    expect(fake.shown[0]?.domain).toBe('sign-many');
+    expect((fake.received.filter((m) => (m as { type: string }).type === 'sign-many')[0] as { items: Array<{ domain: string }> }).items.map((i) => i.domain)).toEqual(['machine/requests-list/v1', 'machine/requests-list/v1']);
     expect(api.sent.some((s) => s.path === '/admin-key')).toBe(false);
     assertNoPassphraseSent(fake);
   });

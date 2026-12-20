@@ -54,3 +54,5 @@ export { executeOperation, prepareOperation, type ApproveCandidacyReply, type Di
 export { EXTENSION_ID, EXTENSION_PUBLIC_KEY, extensionIdFromPublicKey } from './extensionId.js';
 export { formatExtensionVersion, manifestVersionOf, parseExtensionVersion, type ExtensionVersion } from './extensionVersion.js';
 export { OperationReplyError, readApprovalReply, readDistributionReply } from './operationReplies.js';
+export { COMMAND_CHARS, MAX_VISIBLE_COMMANDS, executeMany, prepareMany, type BaselineChoice, type ManyOptions, type ManyView, type PreparedMany } from './many.js';
+export { MAX_MANY_BYTES, MAX_MANY_ITEMS, SIGNER_PROTOCOL_VERSION_MANY, type ManyItem, type ManyResult, type ManySealItem, type ManySignItem, type SignManyPageMessage, type SignManyReply } from './messages.js';

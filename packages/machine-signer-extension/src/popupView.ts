@@ -217,7 +217,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     if (p === null) return null;
     const box = el(doc, 'section', { class: 'pending', id: 'pending' });
     signEnabledAt = p.enabledAt;
-    box.append(el(doc, 'h2', {}, p.kind === 'sign' ? 'A page asks to sign' : p.kind === 'pair' ? 'A page asks to pair this extension' : 'A page asks to keep the key unlocked longer'));
+    box.append(el(doc, 'h2', {}, p.kind === 'sign' || p.kind === 'sign-many' ? 'A page asks to sign' : p.kind === 'pair' ? 'A page asks to pair this extension' : 'A page asks to keep the key unlocked longer'));
     box.append(el(doc, 'p', { class: 'origin' }, `From ${p.origin}`));
     const refuse = button('Refuse', () => void run(() => actions.refuse(p.id), refreshHook, { id: p.id, text: 'Refused. Nothing was signed.' }), { id: 'refuse' });
     if (p.kind === 'sign') {
@@ -244,6 +244,39 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       }, { id: 'sign' });
       holdAgainstKeyRepeat(signButton);
       box.append(signButton, refuse);
+    } else if (p.kind === 'sign-many') {
+      // ONE short request for the whole action: the page label apart, one headline, the commands one per line, each distinct reason once; the technical documents (policy,
+      // sealed copies, lists) sit in ONE closed fold. Sign and Refuse come BEFORE the fold so they are on screen without scrolling.
+      if (p.pageLabel !== null) box.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
+      box.append(el(doc, 'p', { class: `many-line summary-headline${p.widens ? ' widens' : ''}`, id: 'summary-headline' }, p.widens ? '[WIDENS] ' : '', p.headline));
+      for (const c of p.commands) box.append(el(doc, 'p', { class: `many-line command${c.widens ? ' widens' : ''}`, style: 'white-space:pre-wrap;margin:0 0 0 12px;font-family:ui-monospace,monospace;' }, c.text));
+      if (p.moreCommands > 0) box.append(el(doc, 'p', { class: 'many-line more' }, `+${p.moreCommands} more ${p.moreCommands === 1 ? 'command' : 'commands'}: see the details`));
+      for (const reason of p.reasons.slice(1)) box.append(el(doc, 'p', { class: 'many-line reason' }, reason));
+      if (p.requireFullView) box.append(button('Show the full list', () => void run(() => actions.showFull(p.id), refreshHook), { id: 'show-full' }));
+      const pass = p.needsPassphrase ? passphraseField(view, 'sign-passphrase') : null;
+      if (pass !== null) {
+        box.append(el(doc, 'label', {}, 'Passphrase ', pass), hintUnder(view, pass));
+        focusField = pass;
+        pass.addEventListener('keydown', e => {
+          if (e.key !== 'Enter' || e.isComposing) return;
+          e.preventDefault();
+          if (signButton !== null && !signButton.hasAttribute('disabled')) signButton.click();
+        });
+      } else focusSignWhenEnabled = true;
+      signButton = button('Sign', () => {
+        const passphrase = pass?.value;
+        if (pass !== null) pass.value = '';
+        void run(() => actions.approve({ id: p.id, digest: p.digest, ...(passphrase !== undefined && passphrase !== '' ? { passphrase } : {}) }), refreshHook, { id: p.id, text: 'Signed. Nothing else to do.' });
+      }, { id: 'sign' });
+      holdAgainstKeyRepeat(signButton);
+      box.append(signButton, refuse);
+      const documents = el(doc, 'section', { class: 'summary' });
+      for (const d of p.details) {
+        documents.append(el(doc, 'div', { class: 'line title' }, d.title));
+        for (const line of d.lines.slice(1)) documents.append(el(doc, 'div', { class: `line ${line.kind}${line.widens ? ' widens' : ''}`, style: `padding-left:${(line.indent + 1) * 16}px;white-space:pre-wrap;` }, line.widens ? '[WIDENS] ' : '', line.text));
+        for (const note of d.notShown) documents.append(el(doc, 'div', { class: 'line not-shown', style: 'padding-left:16px;' }, `Not shown: ${note}`));
+      }
+      box.append(fold('fold-documents', `Details (${p.documents} ${p.documents === 1 ? 'document' : 'documents'})`, false, documents));
     } else if (p.kind === 'pair') {
       if (draft === null || draft.id !== p.id) draft = { id: p.id, typed: '', fileText: '', fileName: '', paste: '', signOnly: false, errors: {} };
       const d = draft;

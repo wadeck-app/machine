@@ -513,5 +513,32 @@ Gestures from the page click to the signature (headless Chrome 158, real input e
 | d. batch, N awaited signs | 2 per item | 2 per item |
 | d. batch, N concurrent signs | 1 signed, N-1 refused `busy` | same |
 
-Not built: one confirmation for N signatures (needs a `sign-many` message that shows N summaries, a page change and a decision on T-63; the page batch dialog is another work stream); a queue of concurrent requests (they are refused `busy`, the page must await).
+Not built: a queue of concurrent requests (they are refused `busy`, the page must await). One confirmation for N signatures: section 19.
 Not verified: a visible Chrome (the real toolbar popup: whether `openPopup` is accepted without a focused window; in headless it resolved, and once rejected "Failed to open popup."), the fallback window without a forced refusal, Chrome later than 158.
+
+## 19. sign-many: one click per user action (user order 2026-12-20, D-ext-sign-many)
+
+Problem: Allow of 3 commands took 4-5 clicks (policy, sealed copy, notice list, its sealed copy, per machine).
+
+Protocol 2, one message `sign-many` (`{ v: 2, type: 'sign-many', adminKeyId, items, label? }`); every other type stays protocol 1 (`sign` unchanged; v1 on sign-many or v2 on another type is `bad-version`). An extension without it answers `bad-version`/`unknown-type`: the page says "update the extension"; there is NO fallback to one click per document.
+
+Items (at most 60, 1 MiB canonical):
+- `sign`: `{ domain, body }`, validated exactly like a `sign` message.
+- `seal`: a sealed inbox document the EXTENSION builds after signing: `docKind` `policy` or `notice-recipients`, `to`, `recipientIdentityPublicKey`, and `of` (index of an EARLIER `sign` item of the matching domain; a policy must be sealed to its own target) or `signed` (a stored notice list, verified with the pinned key before any window). Reason: the body of a seal depends on the signature it seals (and on a random seal), so a page cannot propose it.
+
+Window (not a wall): ONE headline built from the bodies (`Allow 3 commands on machine <8 hex>`, or `Adds N ... removes M` against the stored baseline), the commands one per line (cut at 100 chars, at most 8, then "+N more"), each distinct reason once, [WIDENS] mark, Sign. Every document (signatures and seals) is in ONE closed fold `Details (N documents)`. The page label stays apart as untrusted. A granted item that is not on screen still requires "Show the full list".
+
+Rules: one Sign click (Enter when focused) signs all; the passphrase only while the key is locked, only in the popup; Refuse or timeout refuses all and returns nothing; a failure in the middle returns nothing; same 600 ms delay, digest on the click (digest covers every item and the extension clock, never the label), busy and rate limit as `sign`; each signed policy becomes the baseline of its machine. The page checks every result against the pinned key (body unchanged, signature, sealed document kind/addressee/signature). The sealed content is built by the extension from what the human read, so it is no longer "blind" (before: a sealed document was signed on its kind, addressee and id only).
+
+Gestures (design, not measured in Chrome): Allow of N commands on one or many machines = page click + one Sign (2, or 3 with the passphrase).
+
+Page flows on sign-many: single Allow with an inbox delivery, batch Allow (N machines = one click), Allowed edit, allow sets, remote requests pull (2+ peers). A single document (install delivery, one peer) still uses v1 `sign`.
+
+Not converted, still one click per document or operation:
+| Flow | Why |
+|---|---|
+| approve, rename | an E4 operation, then `distribute` built from its output: needs a combined extension operation |
+| revoke, aliases | they seal `revocation` / `aliases` documents, which a seal item does not allow yet |
+| notice recipients | expressible (list + seals), not done: the builder's per-recipient failure handling would be duplicated page-side; move it into machine-webcrypto first |
+
+Not verified: a real Chrome popup (fit without scrolling is argued from the DOM order, `check:layout` not run), the real service worker, a real passphrase unlock.

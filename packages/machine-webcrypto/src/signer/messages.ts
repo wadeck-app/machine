@@ -1,9 +1,9 @@
-import type { SignedRegistration } from '@wadeck-app/machine-core';
+import type { SignedDocument, SignedRegistration } from '@wadeck-app/machine-core';
 import { assertAliasesBody, type SignedAliases } from '../aliases.js';
 import { decodeBase64urlStrict } from '../base64url.js';
 import { canonicalize, type Json } from '../canonical.js';
-import { MAX_DOCUMENT_BYTES, assertRegistrationBody } from '../documents.js';
-import { assertNoticeRecipientsBody, type SignedNoticeRecipients } from '../noticeRecipients.js';
+import { MAX_DOCUMENT_BYTES, POLICY_DOMAIN, assertRegistrationBody } from '../documents.js';
+import { NOTICE_RECIPIENTS_DOMAIN, assertNoticeRecipientsBody, type SignedNoticeRecipients } from '../noticeRecipients.js';
 import { BodyProblem, assertBodyForDomain } from './bodies.js';
 import { SIGNER_DOMAINS, isSignerDomain, type SignerDomain } from './domains.js';
 import { KEEP_PRESETS, type KeepChoice } from './keepTiming.js';
@@ -13,6 +13,12 @@ import { KEEP_PRESETS, type KeepChoice } from './keepTiming.js';
 // sender: the origin check and the click belong to the extension.
 
 export const SIGNER_PROTOCOL_VERSION = 1;
+/** `sign-many` is the only message of protocol 2 (one click for every document of one user action); every other type stays on protocol 1. */
+export const SIGNER_PROTOCOL_VERSION_MANY = 2;
+/** At most this many items (signatures and seals) in one `sign-many` message: every one is in the window, none hidden. */
+export const MAX_MANY_ITEMS = 60;
+/** The canonical size of all the items of one `sign-many` message (each body is still capped by MAX_BODY_BYTES). */
+export const MAX_MANY_BYTES = 16 * MAX_DOCUMENT_BYTES;
 /** The same cap as one relay document (decision 222-era checkPolicySize): the canonical body of a `sign` message. */
 export const MAX_BODY_BYTES = MAX_DOCUMENT_BYTES;
 export const MAX_LABEL_LENGTH = 80;
@@ -31,7 +37,7 @@ export const MAX_DISTRIBUTE_BYTES = 2 * MAX_BODY_BYTES;
 
 // `approve-candidacy` and `distribute` (E4, spec section 17.2 and 17.4): the two operations that derive pair secrets from the admin key. They are added to protocol
 // version 1: the protocol has never been released (no extension of another build exists), and an older extension answers `unknown-type` with the list of types it knows.
-export const MESSAGE_TYPES = ['status', 'pair', 'sign', 'lock', 'setKeepUnlocked', 'approve-candidacy', 'distribute'] as const;
+export const MESSAGE_TYPES = ['status', 'pair', 'sign', 'lock', 'setKeepUnlocked', 'approve-candidacy', 'distribute', 'sign-many'] as const;
 export type MessageType = (typeof MESSAGE_TYPES)[number];
 
 /** A machine as the approval names it: the page cannot add a field. */
@@ -98,7 +104,38 @@ export interface SignPageMessage {
   /** Text of the page, shown apart as "from the page, untrusted" (M3). Never part of the summary. */
   label?: string;
 }
-export type PageMessage = StatusPageMessage | LockPageMessage | SetKeepUnlockedPageMessage | PairPageMessage | SignPageMessage | ApproveCandidacyPageMessage | DistributePageMessage;
+/** A document the page proposes to sign: exactly what a `sign` message carries. */
+export interface ManySignItem {
+  kind: 'sign';
+  domain: SignerDomain;
+  body: Record<string, Json>;
+}
+/**
+ * A sealed inbox document the EXTENSION builds after it signed what it seals (its content depends on the signature, so a page cannot propose its body): the policy or the
+ * notice list of an earlier `sign` item (`of`), or a notice list already signed and stored (`signed`, verified with the pinned key). Nothing else can be sealed.
+ */
+export interface ManySealItem {
+  kind: 'seal';
+  docKind: 'policy' | 'notice-recipients';
+  /** The addressee machine. For a policy it must be the target of the policy. */
+  to: string;
+  /** The identity public key of the addressee, 32 bytes, unpadded base64url. */
+  recipientIdentityPublicKey: string;
+  /** Index of an EARLIER `sign` item of the matching domain. */
+  of?: number;
+  /** An already signed notice list (only for `notice-recipients`). */
+  signed?: { body: Record<string, Json>; signature: string };
+}
+export type ManyItem = ManySignItem | ManySealItem;
+export interface SignManyPageMessage {
+  v: 2;
+  type: 'sign-many';
+  adminKeyId: string;
+  items: ManyItem[];
+  /** Text of the page, shown apart as "from the page, untrusted". Never part of the summary. */
+  label?: string;
+}
+export type PageMessage = StatusPageMessage | LockPageMessage | SetKeepUnlockedPageMessage | PairPageMessage | SignPageMessage | ApproveCandidacyPageMessage | DistributePageMessage | SignManyPageMessage;
 
 export type RefusalCode =
   | 'bad-message'
@@ -137,6 +174,9 @@ export interface StatusReply {
   extVersion?: string;
 }
 
+export type ManyResult = { kind: 'signed'; signed: { body: Record<string, Json>; signature: string } } | { kind: 'sealed'; document: SignedDocument };
+export type SignManyReply = { v: 2; ok: true; results: ManyResult[] } | { ok: false; code: SignRefusalCode; message: string };
+
 export type SignRefusalCode = RefusalCode | 'declined' | 'busy' | 'origin-not-allowed' | 'not-paired' | 'wrong-key' | 'internal';
 export type SignReply = { ok: true; signed: { body: Record<string, Json>; signature: string } } | { ok: false; code: SignRefusalCode; message: string };
 
@@ -167,8 +207,9 @@ const FIELDS: Record<MessageType, readonly string[]> = {
   sign: ['v', 'type', 'domain', 'body', 'adminKeyId', 'label'],
   'approve-candidacy': ['v', 'type', 'adminKeyId', 'candidate', 'adminMachine', 'label'],
   distribute: ['v', 'type', 'adminKeyId', 'adminUuid', 'subject', 'others', 'noticeRecipients', 'aliases', 'selfRegistration', 'label'],
+  'sign-many': ['v', 'type', 'adminKeyId', 'items', 'label'],
 };
-const OPTIONAL: Record<MessageType, readonly string[]> = { status: [], lock: [], setKeepUnlocked: [], pair: ['keyFile'], sign: ['label'], 'approve-candidacy': ['label'], distribute: ['label'] };
+const OPTIONAL: Record<MessageType, readonly string[]> = { status: [], lock: [], setKeepUnlocked: [], pair: ['keyFile'], sign: ['label'], 'approve-candidacy': ['label'], distribute: ['label'], 'sign-many': ['label'] };
 
 function checkFields(raw: Record<string, unknown>, type: MessageType): MessageRefusal | undefined {
   for (const key of Object.keys(raw)) {
@@ -422,6 +463,76 @@ function parseSign(raw: Record<string, unknown>): ParsedMessage {
   return { ok: true, message };
 }
 
+const prefixed = (index: number, r: MessageRefusal): MessageRefusal => refuse(r.code, `items[${index}].${r.field}`, `items[${index}]: ${r.message}`);
+
+function parseManyItem(raw: unknown, index: number, adminKeyId: string, items: ManyItem[]): { ok: true; item: ManyItem } | MessageRefusal {
+  const path = `items[${index}]`;
+  if (!isPlainObject(raw)) return refuse('wrong-type', path, `${path} must be an object: { kind: 'sign', domain, body } or { kind: 'seal', docKind, to, recipientIdentityPublicKey, of }`);
+  if (raw.kind === 'sign') {
+    const shape = checkShape(path, raw, ['kind', 'domain', 'body']);
+    if (shape !== undefined) return shape;
+    const parsed = parseSign({ v: 1, type: 'sign', domain: raw.domain, body: raw.body, adminKeyId });
+    if (!parsed.ok) return prefixed(index, parsed);
+    const m = parsed.message as SignPageMessage;
+    return { ok: true, item: { kind: 'sign', domain: m.domain, body: m.body } };
+  }
+  if (raw.kind !== 'seal') return refuse('wrong-type', `${path}.kind`, `${path}.kind must be "sign" or "seal" (there is no raw signature)`);
+  const byIndex = 'of' in raw;
+  if (!byIndex && !('signed' in raw)) return refuse('missing-field', path, `${path} is a seal and needs "of" (the index of an earlier sign item) or "signed" (a stored, already signed notice list): add one`);
+  const shape = checkShape(path, raw, ['kind', 'docKind', 'to', 'recipientIdentityPublicKey', byIndex ? 'of' : 'signed']);
+  if (shape !== undefined) return shape;
+  if (raw.docKind !== 'policy' && raw.docKind !== 'notice-recipients') return refuse('wrong-type', `${path}.docKind`, `${path}.docKind must be "policy" or "notice-recipients": the extension seals nothing else`);
+  const docKind = raw.docKind;
+  const badTo = checkUuid(`${path}.to`, raw.to);
+  if (badTo !== undefined) return badTo;
+  const badKey = checkPublicKey(`${path}.recipientIdentityPublicKey`, raw.recipientIdentityPublicKey);
+  if (badKey !== undefined) return badKey;
+  const item: ManySealItem = { kind: 'seal', docKind, to: raw.to as string, recipientIdentityPublicKey: raw.recipientIdentityPublicKey as string };
+  if (byIndex) {
+    const of = raw.of;
+    const earlier = typeof of === 'number' && Number.isInteger(of) && of >= 0 && of < index ? items[of] : undefined;
+    const wantedDomain = docKind === 'policy' ? POLICY_DOMAIN : NOTICE_RECIPIENTS_DOMAIN;
+    if (earlier === undefined || earlier.kind !== 'sign' || earlier.domain !== wantedDomain) {
+      return refuse('bad-body', `${path}.of`, `${path}.of must be the index of an EARLIER sign item of the domain ${wantedDomain} (a ${docKind} is sealed from the signature of that item): reorder the items`);
+    }
+    if (docKind === 'policy' && (earlier.body as { target?: unknown }).target !== item.to) {
+      return refuse('bad-body', `${path}.to`, `${path}.to is not the target of the policy it seals: a policy is sealed to the machine it is for; rebuild the request`);
+    }
+    item.of = of as number;
+  } else {
+    if (docKind !== 'notice-recipients') return refuse('bad-body', `${path}.docKind`, `${path}.docKind: only a notice list can be sealed from a stored signature; a policy is sealed from the item that signs it ("of")`);
+    const problem = walkBody(raw.signed, `${path}.signed`, 0, { bytes: 0 });
+    if (problem !== undefined) return problem;
+    const bad = checkSigned(`${path}.signed`, raw.signed, assertNoticeRecipientsBody, 'the list of notice recipients');
+    if (bad !== undefined) return bad;
+    item.signed = raw.signed as ManySealItem['signed'];
+  }
+  return { ok: true, item };
+}
+
+function parseSignMany(raw: Record<string, unknown>): ParsedMessage {
+  const badKey = checkKeyId('adminKeyId', raw.adminKeyId);
+  if (badKey !== undefined) return badKey;
+  const badLabel = checkLabel(raw);
+  if (badLabel !== undefined) return badLabel;
+  if (!Array.isArray(raw.items)) return refuse('wrong-type', 'items', 'items must be a list of the documents to sign (and the seals to build) for ONE user action');
+  if (raw.items.length === 0) return refuse('missing-field', 'items', 'items is empty: nothing to sign');
+  if (raw.items.length > MAX_MANY_ITEMS) {
+    return refuse('too-large', 'items', `${raw.items.length} items is more than the ${MAX_MANY_ITEMS} the extension window can account for: split the action, or use the command line`);
+  }
+  const items: ManyItem[] = [];
+  for (let i = 0; i < raw.items.length; i++) {
+    const r = parseManyItem(raw.items[i], i, raw.adminKeyId as string, items);
+    if (!r.ok) return r;
+    items.push(r.item);
+  }
+  const size = new TextEncoder().encode(canonicalize(items as unknown as Json)).length;
+  if (size > MAX_MANY_BYTES) return refuse('too-large', 'items', `the items are ${size} bytes once canonical, above the limit of ${MAX_MANY_BYTES}: split the action, or use the command line`);
+  const message: SignManyPageMessage = { v: 2, type: 'sign-many', adminKeyId: raw.adminKeyId as string, items };
+  if ('label' in raw) message.label = raw.label as string;
+  return { ok: true, message };
+}
+
 /** The only door of a page message into the extension. `raw` is whatever `onMessageExternal` delivered. */
 export function parsePageMessage(raw: unknown): ParsedMessage {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
@@ -429,7 +540,7 @@ export function parsePageMessage(raw: unknown): ParsedMessage {
   }
   const m = raw as Record<string, unknown>;
   if (!('v' in m)) return refuse('missing-field', 'v', `"v" is missing: send v: ${SIGNER_PROTOCOL_VERSION} (the version of this message format)`);
-  if (m.v !== SIGNER_PROTOCOL_VERSION) {
+  if (m.v !== SIGNER_PROTOCOL_VERSION && m.v !== SIGNER_PROTOCOL_VERSION_MANY) {
     return refuse('bad-version', 'v', `v must be the number ${SIGNER_PROTOCOL_VERSION} (got ${excerpt(m.v)}): update the extension or the module so that both speak version ${SIGNER_PROTOCOL_VERSION}`);
   }
   if (!('type' in m)) return refuse('missing-field', 'type', `"type" is missing: one of ${MESSAGE_TYPES.join(', ')}`);
@@ -438,6 +549,10 @@ export function parsePageMessage(raw: unknown): ParsedMessage {
     return refuse('unknown-type', 'type', `type ${excerpt(m.type)} is not known: the types are ${MESSAGE_TYPES.join(', ')} (there is no raw-sign: only the 7 documents of the signing domains)`);
   }
   const type = m.type as MessageType;
+  const wanted = type === 'sign-many' ? SIGNER_PROTOCOL_VERSION_MANY : SIGNER_PROTOCOL_VERSION;
+  if (m.v !== wanted) {
+    return refuse('bad-version', 'v', `a "${type}" message must have v: ${wanted} (got ${excerpt(m.v)}): ${type === 'sign-many' ? 'sign-many is protocol 2' : 'every other message is protocol 1'}; update the extension or the module so that both speak the same version`);
+  }
   const fieldProblem = checkFields(m, type);
   if (fieldProblem !== undefined) return fieldProblem;
   switch (type) {
@@ -473,5 +588,7 @@ export function parsePageMessage(raw: unknown): ParsedMessage {
       return parseApproveCandidacy(m);
     case 'distribute':
       return parseDistribute(m);
+    case 'sign-many':
+      return parseSignMany(m);
   }
 }

@@ -132,10 +132,11 @@ describe('no message of the protocol can carry a passphrase', () => {
       // The E4 operations: the extra field is refused whatever the other fields are.
       'approve-candidacy': { adminKeyId: 'a'.repeat(32) },
       distribute: { adminKeyId: 'a'.repeat(32) },
+      'sign-many': { adminKeyId: 'a'.repeat(32), items: [] },
     };
     expect(Object.keys(base).sort()).toEqual([...MESSAGE_TYPES].sort());
     for (const type of MESSAGE_TYPES) {
-      const parsed = parsePageMessage({ v: 1, type, ...base[type], passphrase: 'x' });
+      const parsed = parsePageMessage({ v: type === 'sign-many' ? 2 : 1, type, ...base[type], passphrase: 'x' });
       expect(parsed, type).toMatchObject({ ok: false, code: 'unknown-field', field: 'passphrase' });
     }
   });

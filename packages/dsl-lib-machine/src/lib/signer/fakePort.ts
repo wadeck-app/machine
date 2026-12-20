@@ -1,4 +1,4 @@
-import { SIGNER_PROTOCOL_VERSION, encodeBase64url, executeOperation, keyId, parsePageMessage, prepareOperation, prepareSign, refusalReply, type PageMessage, type PreparedOperation, type PreparedSign, type SignReply, type StatusReply } from '@wadeck-app/machine-webcrypto';
+import { SIGNER_PROTOCOL_VERSION, encodeBase64url, executeMany, executeOperation, keyId, parsePageMessage, prepareMany, prepareOperation, prepareSign, refusalReply, type PageMessage, type PreparedMany, type PreparedOperation, type PreparedSign, type SignReply, type StatusReply } from '@wadeck-app/machine-webcrypto';
 import { PortError, detectVia, withTimeout, type ExtensionPort, type SendOptions } from './port.js';
 
 // A stand-in for the signer extension, for the jsdom tests and the dev scenarios. It does what the extension does with the E2 code of machine-webcrypto: the message
@@ -47,8 +47,11 @@ export interface FakeExtension extends ExtensionPort {
   /** Every message received, in order (what crossed the page boundary). */
   readonly received: unknown[];
   /** What the popup showed, in order (the summary built from the canonical body). */
-  readonly shown: Array<PreparedSign | PreparedOperation>;
+  readonly shown: Array<PreparedSign | PreparedOperation | ShownMany>;
 }
+
+/** What the fake window showed for a `sign-many` message: the prepared view, with the `domain` and `summary` the single-document entries have (so one test helper reads both). */
+export type ShownMany = PreparedMany & { domain: 'sign-many'; summary: { domain: 'sign-many'; text: string } };
 
 export interface FakeKey {
   privateKey: CryptoKey;
@@ -81,7 +84,7 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     ...options.behavior,
   };
   const received: unknown[] = [];
-  const shown: Array<PreparedSign | PreparedOperation> = [];
+  const shown: Array<PreparedSign | PreparedOperation | ShownMany> = [];
 
   const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, signOnlyWithExtension: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, ...(behavior.extVersion !== undefined ? { extVersion: behavior.extVersion } : {}) });
 
@@ -122,6 +125,23 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     return executeOperation(prepared.prepared, { privateKey: key.privateKey }, { adminPublicKey: key.publicKey, adminKeyId: id });
   }
 
+  /** Protocol 2: every document of one action behind ONE click (prepareMany, executeMany: the same code as the real extension). One `shown` entry per message. */
+  async function signMany(message: Extract<PageMessage, { type: 'sign-many' }>): Promise<unknown> {
+    if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };
+    if (behavior.busy) return { ok: false, code: 'busy', message: 'the extension is showing another request: finish or close its window, then ask again' };
+    if (message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
+    const prepared = await prepareMany(message, { now: Math.floor(Date.now() / 1000), adminKeyId: id, adminPublicKey: key.publicKey });
+    if (!prepared.ok) return refusalReply(prepared);
+    if (!behavior.unlocked) {
+      if (behavior.unlockWindow === 'cancel') return { ok: false, code: 'declined', message: 'the unlock window was closed: nothing was signed' };
+      behavior.unlocked = true;
+    }
+    shown.push({ ...prepared.prepared, domain: 'sign-many', summary: { domain: 'sign-many', text: prepared.prepared.view.details.map(d => d.lines.map(l => l.text).join('\n')).join('\n') } });
+    if (behavior.popup === 'never') return new Promise<unknown>(() => undefined);
+    if (behavior.popup === 'refuse') return { ok: false, code: 'declined', message: behavior.refuseReason };
+    return executeMany(prepared.prepared, { privateKey: key.privateKey }, { adminPublicKey: key.publicKey, adminKeyId: id });
+  }
+
   async function answer(raw: unknown): Promise<unknown> {
     const parsed = parsePageMessage(raw);
     if (!parsed.ok) return refusalReply(parsed);
@@ -135,6 +155,8 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
         return { ok: true };
       case 'sign':
         return sign(message);
+      case 'sign-many':
+        return signMany(message);
       case 'approve-candidacy':
       case 'distribute':
         return operate(message);

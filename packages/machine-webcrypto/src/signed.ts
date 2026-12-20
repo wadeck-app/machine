@@ -2,6 +2,7 @@ import { decodeBase64urlStrict, encodeBase64url } from './base64url.js';
 import { signingInput, type Json } from './canonical.js';
 import { buf, rawPublicKeyBytes, requireEd25519, subtle } from './keys.js';
 import type { SignerOperations } from './operationSigner.js';
+import type { ManyItem, ManyResult } from './signer/messages.js';
 
 // A WebCrypto key cannot be destroyed, so "locked" is a registry kept here: every signing path of this package checks it.
 // A caller that kept a reference to the CryptoKey and calls crypto.subtle.sign itself is outside what this package can stop
@@ -44,6 +45,11 @@ export interface BodySigner {
   /** The operations that derive pair secrets (approve a candidacy, distribute a machine), run inside the signer. Absent: the signer signs single documents only. */
   readonly operations?: SignerOperations;
   signBody<T extends Json>(domain: string, body: T): Promise<SignedBody<T>>;
+  /**
+   * Every document of ONE user action behind ONE confirmation (protocol 2 sign-many): the signatures, and the sealed documents the signer builds from them. Absent: this signer
+   * confirms one document at a time. Results come in the order of items, already checked against the pinned admin key.
+   */
+  signMany?(items: ManyItem[], options?: { label?: string }): Promise<ManyResult[]>;
 }
 
 /** What signs an admin document: the unlocked key of this page, or the signer extension. */

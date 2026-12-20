@@ -1,6 +1,8 @@
 import {
   OperationReplyError,
+  DOCUMENT_DOMAIN_V2,
   SIGNER_PROTOCOL_VERSION,
+  SIGNER_PROTOCOL_VERSION_MANY,
   canonicalize,
   isSignerDomain,
   readApprovalReply,
@@ -8,6 +10,8 @@ import {
   verifyBody,
   type BodySigner,
   type Json,
+  type ManyItem,
+  type ManyResult,
   type SignReply,
   type SignedBody,
   type SignerOperations,
@@ -58,7 +62,7 @@ function portFailure(e: unknown): SignerError {
   return new SignerError('unreachable', `The Machine signer extension is not reachable: ${(e as Error).message}. ${NOTHING_SIGNED}`);
 }
 
-function refusal(reply: Extract<SignReply, { ok: false }>): SignerError {
+function refusal(reply: Extract<SignReply, { ok: false }>, what = 'the request'): SignerError {
   const said = String(reply.message ?? '').slice(0, 300);
   switch (reply.code) {
     case 'declined':
@@ -69,14 +73,14 @@ function refusal(reply: Extract<SignReply, { ok: false }>): SignerError {
       return new SignerError('rejected', `The extension does not accept this page (${said}). Add this address to the allowed pages of the extension, or reload the extension. ${NOTHING_SIGNED}`);
     case 'unknown-type':
     case 'bad-version':
-      return new SignerError('rejected', `This version of the Machine signer extension does not understand the request (${String(reply.code)}): update the extension (build it again from this machine and reload it), then try again. ${NOTHING_SIGNED}`);
+      return new SignerError('rejected', `This version of the Machine signer extension does not understand ${what} (${String(reply.code)}): update the extension (build it again from this machine and reload it), then try again. ${NOTHING_SIGNED}`);
     default:
       return new SignerError('rejected', `The extension refused the request (${String(reply.code)}): ${said}. ${NOTHING_SIGNED}`);
   }
 }
 
 /** One message to the extension and its raw answer; every failure of the port or refusal of the extension is a `SignerError` that says what to do. */
-async function ask(port: ExtensionPort, message: Parameters<ExtensionPort['send']>[0], timeoutMs: number): Promise<Record<string, unknown>> {
+async function ask(port: ExtensionPort, message: Parameters<ExtensionPort['send']>[0], timeoutMs: number, what?: string): Promise<Record<string, unknown>> {
   let reply: unknown;
   try {
     reply = await port.send(message, { timeoutMs });
@@ -86,7 +90,7 @@ async function ask(port: ExtensionPort, message: Parameters<ExtensionPort['send'
   if (typeof reply !== 'object' || reply === null || typeof (reply as { ok?: unknown }).ok !== 'boolean') {
     throw new SignerError('bad-reply', `The extension answered with something this page does not understand: update the extension or the machine module. ${NOTHING_SIGNED}`);
   }
-  if (!(reply as SignReply).ok) throw refusal(reply as Extract<SignReply, { ok: false }>);
+  if (!(reply as SignReply).ok) throw refusal(reply as Extract<SignReply, { ok: false }>, what);
   return reply as Record<string, unknown>;
 }
 
@@ -144,6 +148,46 @@ function createOperations(port: ExtensionPort, identity: SignerIdentity): Signer
   };
 }
 
+
+const bad = (message: string): SignerError => new SignerError('bad-reply', `${message} ${NOTHING_SIGNED}`);
+
+/** Every result of a `sign-many` answer against the item it answers, and every signature against the admin key this machine pinned: one wrong result refuses the whole action. */
+async function checkManyResults(items: ManyItem[], raw: unknown, identity: SignerIdentity): Promise<ManyResult[]> {
+  if (!Array.isArray(raw) || raw.length !== items.length) {
+    throw bad(`The extension answered ${Array.isArray(raw) ? raw.length : 'no'} results for ${items.length} documents: update the extension (build it again from this machine and reload it), then try again.`);
+  }
+  const results = raw as Array<Record<string, unknown>>;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i] as ManyItem;
+    const r = results[i] as Record<string, unknown>;
+    if (item.kind === 'sign') {
+      const signed = r['kind'] === 'signed' ? (r['signed'] as { body?: unknown; signature?: unknown } | undefined) : undefined;
+      if (signed === undefined || typeof signed.signature !== 'string' || typeof signed.body !== 'object' || signed.body === null) {
+        throw bad(`The extension did not answer with a signature for the document ${i + 1} of ${items.length}: update the extension.`);
+      }
+      if (canonicalize(signed.body as Json) !== canonicalize(item.body)) {
+        throw new SignerError('body-changed', `The extension signed a different document than the one proposed (document ${i + 1} of ${items.length}): nothing is posted. Update the extension; if it keeps happening, treat it as a fault. ${NOTHING_SIGNED}`);
+      }
+      if (!(await verifyBody(item.domain, { body: item.body, signature: signed.signature } as SignedBody<Json>, identity.adminPublicKey))) {
+        throw new SignerError('bad-signature', `The signature of the document ${i + 1} of ${items.length} does not verify with the admin key pinned on this machine (${identity.adminKeyId}): the extension holds another key. Nothing is posted. Unlock the key of this network in the extension (machine status prints the key id).`);
+      }
+      continue;
+    }
+    const doc = r['kind'] === 'sealed' ? (r['document'] as { body?: { kind?: unknown; to?: unknown; payload?: unknown }; signature?: unknown } | undefined) : undefined;
+    const payload = doc?.body?.payload as { sealed?: unknown } | undefined;
+    if (doc === undefined || typeof doc.body !== 'object' || doc.body === null || typeof doc.signature !== 'string' || typeof payload !== 'object' || payload === null || payload.sealed === undefined) {
+      throw bad(`The extension did not answer with a sealed document for the document ${i + 1} of ${items.length}: update the extension.`);
+    }
+    if (doc.body.kind !== item.docKind || doc.body.to !== item.to) {
+      throw bad(`The sealed document ${i + 1} of ${items.length} is not the ${item.docKind} for machine ${item.to} that was asked: nothing is posted. Update the extension; if it keeps happening, treat it as a fault.`);
+    }
+    if (!(await verifyBody(DOCUMENT_DOMAIN_V2, doc as unknown as SignedBody<Json>, identity.adminPublicKey))) {
+      throw new SignerError('bad-signature', `The sealed document ${i + 1} of ${items.length} does not verify with the admin key pinned on this machine (${identity.adminKeyId}): the extension holds another key. Nothing is posted. Unlock the key of this network in the extension.`);
+    }
+  }
+  return results as unknown as ManyResult[];
+}
+
 /** A `BodySigner` whose signatures come from the extension, each one decided by a click in its popup. It also carries the E4 operations. */
 export function createExtensionBodySigner(port: ExtensionPort, identity: SignerIdentity): BodySigner {
   return {
@@ -171,6 +215,16 @@ export function createExtensionBodySigner(port: ExtensionPort, identity: SignerI
         throw new SignerError('bad-signature', `The signature does not verify with the admin key pinned on this machine (${identity.adminKeyId}): the extension holds another key. Nothing is posted. Unlock the key of this network in the extension (machine status prints the key id).`);
       }
       return signed;
+    },
+    async signMany(items: ManyItem[], options: { label?: string } = {}): Promise<ManyResult[]> {
+      const label = options.label ?? identity.label;
+      const r = (await ask(
+        port,
+        { v: SIGNER_PROTOCOL_VERSION_MANY, type: 'sign-many', adminKeyId: identity.adminKeyId, items, ...(label !== undefined ? { label } : {}) },
+        identity.timeoutMs ?? SIGN_TIMEOUT_MS,
+        'the sign-many request (one confirmation for every document of an action: it needs a newer build of the extension)',
+      )) as { results?: unknown };
+      return checkManyResults(items, r.results, identity);
     },
   };
 }
