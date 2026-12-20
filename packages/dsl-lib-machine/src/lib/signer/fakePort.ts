@@ -35,6 +35,8 @@ export interface FakeBehavior {
   protocolVersion: number;
   /** The version `status` reports: a dated CalVer by default; undefined: an old build that reports none. */
   extVersion: string | undefined;
+  /** The protocols `status` reports: `[1, 2]` by default; undefined: a build older than sign-many that reports none. */
+  protocols: number[] | undefined;
 }
 
 export interface FakeExtension extends ExtensionPort {
@@ -81,12 +83,13 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     pairWindow: 'confirm',
     protocolVersion: SIGNER_PROTOCOL_VERSION,
     extVersion: FAKE_EXTENSION_VERSION,
+    protocols: [1, 2],
     ...options.behavior,
   };
   const received: unknown[] = [];
   const shown: Array<PreparedSign | PreparedOperation | ShownMany> = [];
 
-  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, signOnlyWithExtension: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, ...(behavior.extVersion !== undefined ? { extVersion: behavior.extVersion } : {}) });
+  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, signOnlyWithExtension: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, ...(behavior.extVersion !== undefined ? { extVersion: behavior.extVersion } : {}), ...(behavior.protocols !== undefined ? { protocols: behavior.protocols } : {}) });
 
   async function sign(message: Extract<PageMessage, { type: 'sign' }>): Promise<SignReply> {
     if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };

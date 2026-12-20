@@ -25,6 +25,8 @@ import {
   summarize,
   verifyBody,
   type HolderClock,
+  SIGNER_PROTOCOL_VERSION,
+  SIGNER_PROTOCOL_VERSION_MANY,
   type ManyView,
   type PreparedMany,
   type KeepChoice,
@@ -318,6 +320,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
       keep: pageKeep(st.keep, st.customMinutes),
       keyId: mine ? st.keyId : null,
       extVersion: deps.extVersion,
+      protocols: [SIGNER_PROTOCOL_VERSION, SIGNER_PROTOCOL_VERSION_MANY],
     };
   }
 

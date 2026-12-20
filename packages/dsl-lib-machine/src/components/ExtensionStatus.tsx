@@ -38,7 +38,8 @@ export interface ExtensionStatusProps {}
  */
 export function ExtensionStatus(_props: ExtensionStatusProps) {
   const { detection, enabled, checking, extensionFolder, expectedVersion, versionProblem } = useSignerRoute();
-  const [open, setOpen] = useState(false);
+  // The Install fold is closed by default; the Update one (the fix of an outdated extension) is open until the human hides it.
+  const [toggled, setToggled] = useState<boolean | null>(null);
   useEffect(() => {
     if (detection === null && !checking) void signerRoute.check();
   }, [detection, checking]);
@@ -60,8 +61,9 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
       .finally(() => setPairing(false));
   };
   const present = detection?.state === 'present';
-  const check = present ? classifyExtensionVersion(detection.status?.extVersion, expectedVersion) : null;
+  const check = present ? classifyExtensionVersion(detection.status?.extVersion, expectedVersion, detection.status?.protocols) : null;
   const outdated = check?.kind === 'outdated';
+  const open = toggled ?? outdated;
   const badge = badgeOf(detection, check, versionProblem);
   const unpaired = detection?.status?.paired === false;
   const again = () => {
@@ -76,15 +78,21 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
         {unpaired && outdated && <Text tone="warning" size="sm" text="Outdated extension: update it first, then pair." />}
         {unpaired && <ButtonAction label="Pair" variant="primary" size="sm" disabled={pairing} onClick={pair} />}
         <Switch label="Sign with the extension" size="sm" checked={enabled} onChange={(on) => signerRoute.setEnabled(on)} />
-        {(!present || outdated) && <ButtonAction label={present ? 'Update' : 'Install'} variant="link" size="sm" ariaExpanded={open} onClick={() => setOpen((o) => !o)} />}
+        {(!present || outdated) && <ButtonAction label={present ? 'Update' : 'Install'} variant="link" size="sm" ariaExpanded={open} onClick={() => setToggled(!open)} />}
       </HorizontalStack>
       {pairing && <Text tone="muted" size="sm" text="Confirm in the extension window..." />}
       {pairError !== null && <Text tone="danger" size="sm" text={pairError} />}
+      {outdated && (
+        <VerticalStack gap="gap-0" data-testid="extension-outdated-warning">
+          <Text tone="warning" size="sm" text={`Outdated signer extension: ${check.detail}.`} />
+          <Text tone="warning" size="sm" text="Fix: rebuild it with the command below, then reload it at chrome://extensions." />
+        </VerticalStack>
+      )}
       {(!present || outdated) && open && (
         <VerticalStack gap="gap-1">
-          {detection !== null && (
+          {detection !== null && !outdated && (
             <LabelledStack as="p" direction="block">
-              <Text tone={outdated ? undefined : 'muted'} size="sm" text={reasonLine(outdated ? check.detail : detection.reason)} />
+              <Text tone="muted" size="sm" text={reasonLine(detection.reason)} />
             </LabelledStack>
           )}
           <InstallStepList origin={window.location.origin} extensionFolder={extensionFolder} mode={outdated ? 'update' : 'install'} />

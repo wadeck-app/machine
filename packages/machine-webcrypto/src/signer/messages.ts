@@ -172,6 +172,8 @@ export interface StatusReply {
   keyId: string | null;
   /** The version of the extension build (CalVer, see extensionVersion.ts). Optional: a build older than the version check does not send it. */
   extVersion?: string;
+  /** The message protocol versions this build speaks (`[1, 2]`: 2 is sign-many). Optional: a build older than sign-many does not send it, and the page reads that as "no sign-many". */
+  protocols?: number[];
 }
 
 export type ManyResult = { kind: 'signed'; signed: { body: Record<string, Json>; signature: string } } | { kind: 'sealed'; document: SignedDocument };

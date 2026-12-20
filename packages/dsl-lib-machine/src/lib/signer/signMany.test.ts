@@ -173,7 +173,7 @@ describe('createExtensionBodySigner.signMany: every answer is checked before any
 
   it('an extension that only knows protocol 1 says to update it (no per-document fallback)', async () => {
     const old: ExtensionPort = { send: async () => ({ ok: false, code: 'bad-version', field: 'v', message: 'v must be the number 1' }), detect: () => fake.detect() };
-    await expect(ask(old)).rejects.toMatchObject({ code: 'rejected', message: expect.stringMatching(/sign-many.*update the extension.*Nothing was signed/s) });
+    await expect(ask(old)).rejects.toMatchObject({ code: 'rejected', message: expect.stringMatching(/sign-many.*update the extension.*build\.mjs.*chrome:\/\/extensions.*Nothing was signed/s) });
   });
 
   it('the message type is known to the protocol list and every send is protocol 2', async () => {

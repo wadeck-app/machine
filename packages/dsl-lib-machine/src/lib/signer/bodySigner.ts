@@ -73,7 +73,7 @@ function refusal(reply: Extract<SignReply, { ok: false }>, what = 'the request')
       return new SignerError('rejected', `The extension does not accept this page (${said}). Add this address to the allowed pages of the extension, or reload the extension. ${NOTHING_SIGNED}`);
     case 'unknown-type':
     case 'bad-version':
-      return new SignerError('rejected', `This version of the Machine signer extension does not understand ${what} (${String(reply.code)}): update the extension (build it again from this machine and reload it), then try again. ${NOTHING_SIGNED}`);
+      return new SignerError('rejected', `This version of the Machine signer extension does not understand ${what} (${String(reply.code)}): update the extension: rebuild it with node <repo>/packages/machine-signer-extension/scripts/build.mjs --origin <this page address> --out <extension folder> (exact command: Update in the Signer extension line of this page), then reload it at chrome://extensions and try again. ${NOTHING_SIGNED}`);
     default:
       return new SignerError('rejected', `The extension refused the request (${String(reply.code)}): ${said}. ${NOTHING_SIGNED}`);
   }
@@ -154,7 +154,7 @@ const bad = (message: string): SignerError => new SignerError('bad-reply', `${me
 /** Every result of a `sign-many` answer against the item it answers, and every signature against the admin key this machine pinned: one wrong result refuses the whole action. */
 async function checkManyResults(items: ManyItem[], raw: unknown, identity: SignerIdentity): Promise<ManyResult[]> {
   if (!Array.isArray(raw) || raw.length !== items.length) {
-    throw bad(`The extension answered ${Array.isArray(raw) ? raw.length : 'no'} results for ${items.length} documents: update the extension (build it again from this machine and reload it), then try again.`);
+    throw bad(`The extension answered ${Array.isArray(raw) ? raw.length : 'no'} results for ${items.length} documents: update the extension: rebuild it with node <repo>/packages/machine-signer-extension/scripts/build.mjs --origin <this page address> --out <extension folder> (exact command: Update in the Signer extension line of this page), then reload it at chrome://extensions and try again.`);
   }
   const results = raw as Array<Record<string, unknown>>;
   for (let i = 0; i < items.length; i++) {

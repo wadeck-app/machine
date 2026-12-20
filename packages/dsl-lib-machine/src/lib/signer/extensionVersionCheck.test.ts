@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { classifyExtensionVersion } from './extensionVersionCheck.js';
+import { classifyExtensionVersion as classifyRaw } from './extensionVersionCheck.js';
 
 // The page compares the version the extension reports with the one the machine module expects: ok, outdated, newer, unknown (not checkable).
 
 const V = '2026.12.19-415-06297457';
+// Protocols reported by an up to date build; a test passes its own (or undefined) to check the capability.
+const classifyExtensionVersion = (actual: string | undefined, expected: string | undefined, ...rest: [protocols?: number[] | undefined]) => classifyRaw(actual, expected, rest.length > 0 ? rest[0] : [1, 2]);
 
 describe('classifyExtensionVersion', () => {
   it('the same version is ok', () => {
@@ -44,6 +46,18 @@ describe('classifyExtensionVersion', () => {
     const c = classifyExtensionVersion('0.1.0', V);
     expect(c.kind).toBe('outdated');
     expect(c.detail).toContain('0.1.0');
+  });
+
+  it('a dated build that does not report sign-many (protocol 2) is outdated even when no version is expected, naming the missing capability', () => {
+    for (const protocols of [undefined, [1]]) {
+      const c = classifyExtensionVersion(V, undefined, protocols);
+      expect(c.kind).toBe('outdated');
+      expect(c.detail).toMatch(/sign-many \(protocol 2\)/);
+      expect(c.detail).toContain(V);
+    }
+    expect(classifyExtensionVersion(V, V, [1]).kind).toBe('outdated');
+    expect(classifyExtensionVersion(V, V, [1, 2]).kind).toBe('ok');
+    expect(classifyExtensionVersion(V, undefined, [1, 2]).kind).toBe('unknown');
   });
 
   it('without an expected version the page cannot tell: unknown, never outdated by guess', () => {

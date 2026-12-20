@@ -80,7 +80,7 @@ export const STATUS_TIMEOUT_MS = 5_000;
 function isStatusReply(value: unknown): value is StatusReply {
   if (typeof value !== 'object' || value === null) return false;
   const r = value as Record<string, unknown>;
-  return typeof r['unlocked'] === 'boolean' && (r['extVersion'] === undefined || typeof r['extVersion'] === 'string') && typeof r['keep'] === 'string';
+  return typeof r['unlocked'] === 'boolean' && (r['extVersion'] === undefined || typeof r['extVersion'] === 'string') && (r['protocols'] === undefined || (Array.isArray(r['protocols']) && r['protocols'].every((p) => typeof p === 'number'))) && typeof r['keep'] === 'string';
 }
 
 /** The `detect()` of every port: one `status` message, its reply checked, every failure named. */

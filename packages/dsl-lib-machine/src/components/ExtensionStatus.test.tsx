@@ -189,10 +189,8 @@ describe('ExtensionStatus version check', () => {
     const text = (await screen.findByRole('tooltip')).textContent ?? '';
     return text;
   };
-  // The dsl-ui tooltip may keep its text in the page: the sentence of the fold is the one inside a paragraph of the status block.
-  const inFold = async (text: string): Promise<boolean> => (await screen.findAllByText(text)).some((n) => n.closest('p') !== null);
-  const withExtension = async (extVersion: string | undefined, answer: unknown = install, paired = true) => {
-    const fake = await createFakeExtensionPort({ behavior: { extVersion, paired } });
+  const withExtension = async (extVersion: string | undefined, answer: unknown = install, paired = true, ...rest: [protocols?: number[] | undefined]) => {
+    const fake = await createFakeExtensionPort({ behavior: { extVersion, paired, ...(rest.length > 0 ? { protocols: rest[0] } : {}) } });
     signerRoute.setPort(fake);
     shellAnswers(answer);
     draw();
@@ -210,9 +208,8 @@ describe('ExtensionStatus version check', () => {
   it('older version: badge Outdated (warning) with both versions in the tooltip, and an Update fold with the rebuild command', async () => {
     const status = await withExtension(OLD);
     await waitFor(() => expect(status).toHaveTextContent('Outdated'));
-    expect(screen.queryByText(/chrome:\/\/extensions/)).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
-    expect(await inFold(`Your extension is ${OLD}, this page expects ${EXPECTED}.`)).toBe(true);
+    // The warning and the fix are on screen at once (the fold is open): no click needed.
+    expect(await screen.findByTestId('extension-outdated-warning')).toHaveTextContent(`your extension is ${OLD}, this page expects ${EXPECTED}.`);
     expect(screen.getByText('1. Rebuild:')).toBeInTheDocument();
     expect(screen.getByText(/C:\/src\/machine\/packages\/machine-signer-extension\/scripts\/build\.mjs" --origin .* --out "C:\/cfg\/signer-extension"/)).toBeInTheDocument();
     expect(screen.getByText(/2\. chrome:\/\/extensions > reload/)).toBeInTheDocument();
@@ -234,8 +231,7 @@ describe('ExtensionStatus version check', () => {
   it('a build that reports no version: Outdated with that reason', async () => {
     const status = await withExtension(undefined);
     await waitFor(() => expect(status).toHaveTextContent('Outdated'));
-    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
-    expect(await inFold('This build does not report its version, so it is older than the version check.')).toBe(true);
+    expect(await screen.findByTestId('extension-outdated-warning')).toHaveTextContent('this build does not report its version, so it is older than the version check.');
     expect(await tooltipOf('Outdated')).toContain('does not report its version');
   });
 
@@ -259,9 +255,37 @@ describe('ExtensionStatus version check', () => {
     const asked = shellAnswers(install);
     signerRoute.setPort(await createFakeExtensionPort({ behavior: { extVersion: OLD } }));
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'Update' }));
     await waitFor(() => expect(asked).toHaveLength(1));
-    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Check again' }));
     await waitFor(() => expect(asked).toHaveLength(2));
+  });
+
+  it('outdated: an explicit warning with the installed and expected versions and the exact fix is visible without any click, and the Update button hides it', async () => {
+    const status = await withExtension(OLD);
+    const warning = await screen.findByTestId('extension-outdated-warning');
+    expect(warning).toHaveTextContent(`Outdated signer extension: your extension is ${OLD}, this page expects ${EXPECTED}.`);
+    expect(warning).toHaveTextContent(/Fix: rebuild it with the command below, then reload it at chrome:\/\/extensions\./);
+    expect(status).toHaveTextContent('1. Rebuild:');
+    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(screen.queryByText('1. Rebuild:')).toBeNull();
+    expect(screen.getByTestId('extension-outdated-warning')).toBeInTheDocument();
+  });
+
+  it('same version but no sign-many (protocol 2) reported: Outdated, the warning names the missing capability', async () => {
+    const status = await withExtension(EXPECTED, install, true, [1]);
+    await waitFor(() => expect(status).toHaveTextContent('Outdated'));
+    expect(screen.getByTestId('extension-outdated-warning')).toHaveTextContent(/sign-many \(protocol 2\)/);
+  });
+
+  it('even when the module cannot say the expected version, a build without sign-many is Outdated', async () => {
+    const status = await withExtension(EXPECTED, { outFolder: 'C:/cfg/signer-extension', versionProblem: 'the repository was not found' }, true, undefined);
+    await waitFor(() => expect(status).toHaveTextContent('Outdated'));
+    expect(screen.getByTestId('extension-outdated-warning')).toHaveTextContent(/sign-many \(protocol 2\)/);
+  });
+
+  it('up to date: no warning', async () => {
+    const status = await withExtension(EXPECTED);
+    await waitFor(() => expect(status).toHaveTextContent('Paired'));
+    expect(screen.queryByTestId('extension-outdated-warning')).toBeNull();
   });
 });

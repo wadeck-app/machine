@@ -1,4 +1,4 @@
-import { parseExtensionVersion } from '@wadeck-app/machine-webcrypto';
+import { parseExtensionVersion, SIGNER_PROTOCOL_VERSION_MANY } from '@wadeck-app/machine-webcrypto';
 
 // What the page says about the version of the signer extension: the one it reports against the one the machine module expects (the version of the extension
 // sources next to it, see machine-signer-extension scripts/sourceVersion.mjs). Pure.
@@ -17,13 +17,17 @@ export interface VersionCheck {
  * `actual`: what the extension reported (undefined: nothing). `expected`: what the module said (undefined: it could not).
  * `unknown` means "cannot tell" (no expected version), never "outdated by guess".
  */
-export function classifyExtensionVersion(actual: string | undefined, expected: string | undefined): VersionCheck {
+export function classifyExtensionVersion(actual: string | undefined, expected: string | undefined, protocols?: readonly number[] | undefined): VersionCheck {
   if (actual === undefined || actual === '') {
     return { kind: 'outdated', expected, detail: 'this build does not report its version, so it is older than the version check' };
   }
   const have = parseExtensionVersion(actual);
   if (have === null) {
     return { kind: 'outdated', actual, expected, detail: `this build reports "${actual.slice(0, 30)}", not a dated version: it is older than the version check` };
+  }
+  // The capability the page needs, checked whatever the module says: a build that does not report protocol 2 cannot sign-many (no per-document fallback).
+  if (protocols === undefined || !protocols.includes(SIGNER_PROTOCOL_VERSION_MANY)) {
+    return { kind: 'outdated', actual, expected, detail: `your extension ${actual} does not support sign-many (protocol 2), which this page needs${expected === undefined ? '' : ` (it expects ${expected})`}` };
   }
   const want = expected === undefined ? null : parseExtensionVersion(expected);
   if (expected === undefined || want === null) {
