@@ -86,6 +86,7 @@ Why a MAC and no PAKE: the proof is HMAC over the TLS exporter keyed by the PIN-
 - Order stays: `--address`, pinned addresses, the signed record with the highest seq. New: when there is no relay or it fails, `peerConnect` falls back to REMEMBERED records (`peer-records.json`) with one `[warn]` and the source tag; today `run` throws (`peerAddresses.ts:160-168`).
 - Records between peers are Part 1 "Address hints" (signed by the subject, verified against the receiver's own registration, rollback refused, unknown subject ignored). The store keeps the VERBATIM signed record (decisions 131-132). The frame belongs to Part 1 (#199); no separate `address-put` here.
 - Names: a stable DNS or `.local` name is already a valid host (`hostProblem`); nothing to build.
+- LAN discovery (reopened by the user 2026-12-20, PROPOSED): [lan-discovery.md](lan-discovery.md), decision 185. Addresses of other peers and the introducer on the same LAN, no typed IP; hints only.
 - All machines changed address at once: the signed addresses are dead; type one address (`--address`) per machine not yet connected, then the records spread. The relay, if configured, also answers.
 
 ## 5. What changes for the user
