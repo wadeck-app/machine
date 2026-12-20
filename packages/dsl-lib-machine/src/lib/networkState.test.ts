@@ -46,8 +46,9 @@ describe('deriveNetwork: the state of each other machine, only from what the pag
     expect(only({ pulling: true, readingMs: MIN_READING_MS - 1 }).kind).toBe('unknown');
   });
 
-  it('a read of at least the minimum is Reading, then Slow after the slow limit, until the machine answers', () => {
-    expect(only({ pulling: true, readingMs: MIN_READING_MS }).kind).toBe('reading');
+  it('a read keeps the colour of the last known state (never a state of its own), Slow after the slow limit, until the machine answers', () => {
+    expect(only({ pulling: true, readingMs: MIN_READING_MS }).kind).toBe('unknown');
+    expect(only({ pulling: true, readingMs: MIN_READING_MS, outcomes: [{ peer: peer('a'), ok: true }], loadedAt: 1000 }).kind).toBe('online');
     expect(only({ pulling: true, readingMs: SLOW_MS }).kind).toBe('slow');
     expect(only({ pulling: true, readingMs: SLOW_MS, answered: ['u-a'], outcomes: [{ peer: peer('a'), ok: true }], loadedAt: 1000 }).kind).toBe('online');
   });
@@ -74,20 +75,20 @@ describe('deriveNetwork: the state of each other machine, only from what the pag
 
 describe('holdStates: a state is held before it is replaced', () => {
   it('shows the first state at once', () => {
-    const r = holdStates({}, [machine('a', 'reading')], 1000, HOLD_MS);
-    expect(r.shown[0]?.kind).toBe('reading');
+    const r = holdStates({}, [machine('a', 'slow')], 1000, HOLD_MS);
+    expect(r.shown[0]?.kind).toBe('slow');
     expect(r.recheckAt).toBeNull();
   });
 
   it('keeps the shown state while it is younger than the hold, and says when to look again', () => {
-    const first = holdStates({}, [machine('a', 'reading')], 1000, HOLD_MS);
+    const first = holdStates({}, [machine('a', 'slow')], 1000, HOLD_MS);
     const r = holdStates(first.held, [machine('a', 'online')], 1000 + HOLD_MS - 1, HOLD_MS);
-    expect(r.shown[0]?.kind).toBe('reading');
+    expect(r.shown[0]?.kind).toBe('slow');
     expect(r.recheckAt).toBe(1000 + HOLD_MS);
   });
 
   it('replaces it once held long enough', () => {
-    const first = holdStates({}, [machine('a', 'reading')], 1000, HOLD_MS);
+    const first = holdStates({}, [machine('a', 'slow')], 1000, HOLD_MS);
     const r = holdStates(first.held, [machine('a', 'online')], 1000 + HOLD_MS, HOLD_MS);
     expect(r.shown[0]?.kind).toBe('online');
     expect(r.recheckAt).toBeNull();
@@ -101,10 +102,10 @@ describe('holdStates: a state is held before it is replaced', () => {
   });
 
   it('a held state still shows the current request count, and a machine that left is forgotten', () => {
-    const first = holdStates({}, [machine('a', 'reading'), machine('b', 'online')], 1000, HOLD_MS);
+    const first = holdStates({}, [machine('a', 'slow'), machine('b', 'online')], 1000, HOLD_MS);
     const r = holdStates(first.held, [machine('a', 'online', { count: 4 })], 1500, HOLD_MS);
     expect(r.shown).toHaveLength(1);
-    expect(r.shown[0]).toMatchObject({ kind: 'reading', count: 4 });
+    expect(r.shown[0]).toMatchObject({ kind: 'slow', count: 4 });
     expect(Object.keys(r.held)).toEqual(['u-a']);
   });
 });

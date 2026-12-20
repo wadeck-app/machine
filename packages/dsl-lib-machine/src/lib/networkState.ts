@@ -7,7 +7,7 @@
 
 import { peerFailureKind, type PeerFailureKind } from './peerFailureWording.js';
 
-export type NetworkKind = 'reading' | 'slow' | 'online' | 'offline' | 'unreachable' | 'unknown';
+export type NetworkKind = 'slow' | 'online' | 'offline' | 'unreachable' | 'unknown';
 
 /** A read shorter than this is never told: the machine keeps its last state. */
 export const MIN_READING_MS = 1000;
@@ -58,7 +58,7 @@ export interface NetworkMachine {
   loading?: boolean;
 }
 
-const LABELS: Record<NetworkKind, string> = { reading: 'Reading', slow: 'Slow', online: 'Online', offline: 'Offline', unreachable: 'Unreachable', unknown: 'Not read yet' };
+const LABELS: Record<NetworkKind, string> = { slow: 'Slow', online: 'Online', offline: 'Offline', unreachable: 'Unreachable', unknown: 'Not read yet' };
 
 // A failed read says its cause, in the words of the failure lines of the page (peerFailureWording.ts).
 const FAILED_LABEL: Record<PeerFailureKind, string> = { unreachable: 'Unreachable', 'too-old': 'Needs update', 'needs-key': 'Needs admin key', module: 'Read failed', other: 'Read failed' };
@@ -88,16 +88,13 @@ function deriveOne(input: NetworkInput, p: { uuid: string; name: string }): Netw
   const base = { uuid: p.uuid, name: p.name, count: input.held[p.uuid] ?? 0 };
   const reach = input.reachability[p.uuid];
   const outcome = input.outcomes?.find((o) => o.peer.uuid === p.uuid);
-  // Known not reachable directly: said as it is, never "slow to answer" nor "reading".
+  // Known not reachable directly: said as it is, never "slow to answer".
   if (reach?.state === 'not-direct') {
     return make(base, 'offline', reach.text, reach.seenAt);
   }
   if (input.pulling && !input.answered.includes(p.uuid)) {
     if (input.readingMs >= SLOW_MS) {
       return make(base, 'slow', `Still waiting for its answer (${Math.round(input.readingMs / 1000)} s).`);
-    }
-    if (input.readingMs >= MIN_READING_MS) {
-      return make(base, 'reading', 'Waiting for its answer.');
     }
   }
   if (outcome !== undefined && !outcome.ok) {
@@ -150,7 +147,7 @@ export function holdStates(prev: Record<string, HeldEntry>, next: NetworkMachine
 }
 
 // Problems first: a person scans for what is wrong.
-export const NETWORK_RANK: Record<NetworkKind, number> = { unreachable: 0, offline: 1, slow: 2, reading: 3, unknown: 4, online: 5 };
+export const NETWORK_RANK: Record<NetworkKind, number> = { unreachable: 0, offline: 1, slow: 2, unknown: 3, online: 4 };
 
 export function sortNetwork(list: NetworkMachine[], by: 'state' | 'name'): NetworkMachine[] {
   const byName = (a: NetworkMachine, b: NetworkMachine): number => a.name.localeCompare(b.name);
