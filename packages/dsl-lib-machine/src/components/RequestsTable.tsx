@@ -9,7 +9,6 @@ import type { HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
 import { DetailedNotice } from './DetailedNotice.js';
 import { RequestRowDetails } from './RequestRowDetails.js';
-import { AliasTagDock } from './aliasTagVariant.js';
 import { RequestsAllowDialogs } from './RequestsAllowDialogs.js';
 import { RequestsDenyCard } from './RequestsDenyCard.js';
 import { requestsTableColumns } from './RequestsTableColumns.js';
@@ -84,8 +83,6 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         renderNode={(_node, ctx) => <RequestRowDetails row={ctx['row'] as TableRow} c={c} reachability={reachability} />}
         filtersTop={<RequestsTableFilters c={c} machineFilter={machineFilter} />}
       />
-      {/* A/B `alias-tag` (temporary): the switcher shows while the page has a set. */}
-      {sets.length > 0 && <AliasTagDock />}
       <RequestsDenyCard c={c} />
       <RequestsAllowDialogs c={c} saferMode={saferMode} refusedKeys={refusedKeys} />
     </VerticalStack>

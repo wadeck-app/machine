@@ -467,7 +467,7 @@ const requestsSets: RequestsSetsScenario[] = [
   {
     id: 'requests-set-aliases',
     label: 'Requests: a set whose entries use command aliases',
-    hint: 'The set "flow remote" has entries that use <@flow> and <@sbx> (and one that does not): the page shows the tag of an alias (A/B alias-tag, the switcher is at the bottom centre). ' + SIGN,
+    hint: 'The set "flow remote" has entries that use <@flow> and <@sbx> (and one that does not): the page shows the tag of an alias. ' + SIGN,
   },
 ];
 

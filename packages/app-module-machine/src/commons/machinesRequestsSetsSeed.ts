@@ -89,7 +89,7 @@ export function requestsSetsSeed(name: RequestsSetsSeedName, startedAtMs: number
       break;
     }
     case 'requests-set-aliases':
-      // A set whose entries USE command aliases (`<@flow>`, `<@sbx>`): the page shows the alias tag of the A/B test `alias-tag`. The mock proposes no alias definition, only the entries.
+      // A set whose entries USE command aliases (`<@flow>`, `<@sbx>`): the page shows the alias tag. The mock proposes no alias definition, only the entries.
       own.sets = [
         taskSet('5e7a0004', {
           name: 'flow remote',

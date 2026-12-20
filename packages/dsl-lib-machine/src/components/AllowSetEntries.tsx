@@ -1,7 +1,6 @@
 import React from 'react';
 import { Badge, type BadgeVariant, InfoTip, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { AliasUseTags, AliasUseText } from './AliasTag.js';
-import { useAliasTagVariant } from './aliasTagVariant.js';
+import { AliasUseText } from './AliasTag.js';
 import { aliasNamesOf } from '../lib/aliasUse.js';
 import { AllowSetRow } from './AllowSetRow.js';
 import { entriesLeft, type AliasTicks, type AllowSetEntry, type ProposedAlias } from '../lib/allowSetFlow.js';
@@ -59,7 +58,6 @@ function definedNote(e: AllowSetEntry): string {
 export function AllowSetEntries({ entries, ticked, aliases = [], aliasTicks = NO_TICKS, canAllow, frozen = false, onToggle, onToggleAlias }: AllowSetEntriesProps) {
   const shown = entriesLeft(entries);
   const hidden = entries.length - shown.length;
-  const tagVariant = useAliasTagVariant();
   const hiddenIndexes = new Set(entries.filter((e) => e.status === 'already-allowed').map((e) => e.index));
   return (
     <VerticalStack gap="gap-1.5">
@@ -115,17 +113,15 @@ export function AllowSetEntries({ entries, ticked, aliases = [], aliasTicks = NO
                 <>
                   <Text size="xs" tone="muted" text={`${e.index}.`} />
                   <ShellMark shell={e.shell} />
-                  <AliasUseTags names={names} variant={tagVariant} place="lead" expanded={e.expanded} />
                 </>
               }
               text={
                 <Text tone="inherit" wrap="anywhere" text="">
-                  <AliasUseText text={e.text} variant={tagVariant} expanded={e.expanded} />
+                  <AliasUseText text={e.text} expanded={e.expanded} />
                 </Text>
               }
               badges={
                 <>
-                  <AliasUseTags names={names} variant={tagVariant} place="end" expanded={e.expanded} />
                   {e.kind === 'typed' && <Badge label="Typed" variant="default" tone="subtle" />}
                   {/* The set proposes the alias this entry uses: ticking the entry also signs its definition (its own row of this list, locked while this entry is ticked). */}
                   {e.proposed !== undefined && e.proposed.length > 0 && <Badge label="Proposed alias" variant="warning" tone="subtle" title={`${e.proposed.map((n) => `<@${n}>`).join(', ')} ${e.proposed.length === 1 ? 'is' : 'are'} defined by this set, not on the machine yet: ticking this entry also signs ${e.proposed.length === 1 ? 'its definition' : 'their definitions'}`} focusable />}
