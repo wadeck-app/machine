@@ -9,9 +9,8 @@ import { runJoinVia, type JoinViaOptions } from './joinVia.js';
 import { provision } from './testing.js';
 
 // `machine join --via` / the LAN join, decision #396: the key REALLY presented is read first, its full fingerprint is shown, NOTHING is sent and the connection stays open while a human compares,
-// and only the PIN typed afterwards triggers the proof, on the SAME session. No test uses the real stretch (1 s): both ends use CHEAP_KDF.
+// and only the PIN typed afterwards triggers the proof, on the SAME session.
 
-const CHEAP_KDF = { N: 1024, r: 8, p: 1 };
 let root: string;
 let c: string;
 let host: SigningKeyPair;
@@ -48,7 +47,7 @@ beforeEach(async () => {
     onSession: () => undefined,
     onRejected: (r) => rejections.push(r),
     onUnknownPeer: () => ({
-      pairSecret: introductionPairSecret(PIN, CHEAP_KDF),
+      pairSecret: introductionPairSecret(PIN),
       maxFrameBytes: 4096,
       maxSendBytes: 65536,
       ...(proofTimeoutMs !== undefined ? { proofTimeoutMs } : {}),
@@ -85,7 +84,6 @@ function options(over: Partial<JoinViaOptions> & { prompt: JoinViaOptions['promp
       events.push(`say: ${t.trim().slice(0, 40)}`);
     },
     timeoutMs: 5000,
-    kdf: CHEAP_KDF,
     ...over,
   };
 }

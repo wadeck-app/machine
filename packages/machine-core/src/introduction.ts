@@ -1,21 +1,13 @@
-import { hkdfSync, randomBytes, scryptSync } from 'node:crypto';
+import { hkdfSync, randomBytes } from 'node:crypto';
 import { reviewCandidacy } from './candidacyReview.js';
 import { POLICY_MODES, type PolicyMode } from './policy.js';
 
 // Relay-free enrollment (relay-free.md section 3, decisions 145 to 149): pure parts, no I/O. The introduction PIN, the secret derived from it, the
 // candidacy frame a stranger may send, and the window with its caps. The transport and the daemon call these; nothing here knows a socket or a file.
 
-/** Salt and HKDF `info` of the guest pair secret. A change breaks every window open on another version: the formula test says so. v2: the secret is a 4-digit PIN (v1 was an 80-bit key). v3 (decision 185, security review): the PIN is stretched with scrypt, so that a host that is not the introducer and holds one proof pays the stretch for each of the 10,000 PINs. */
-export const INTRODUCTION_DOMAIN = 'machine/introduction/v3';
+/** HKDF `info` of the guest pair secret. A change breaks every window open on another version: the formula test says so. v2: 4-digit PIN (v1 was an 80-bit key). v3: PIN stretched with scrypt (dropped, D-drop-scrypt: no proof is sent before the human compared the fingerprint, so the stretch only slowed an offline test already out of reach). v4: HKDF again, new domain so a v2 or v3 machine fails loudly. */
+export const INTRODUCTION_DOMAIN = 'machine/introduction/v4';
 
-export interface IntroductionKdf {
-  N: number;
-  r: number;
-  p: number;
-}
-/** The one place of the stretch parameters (about 1.0 s and 256 MiB per derivation, MEASURED once on the development machine (Node 24, Windows 10: 1016 ms), see lan-discovery.md 6.1). A derivation happens once per window on the host and once per join on the guest. */
-export const INTRODUCTION_KDF: IntroductionKdf = { N: 2 ** 18, r: 8, p: 3 };
-const KDF_MAXMEM = 512 * 1024 * 1024;
 export const INTRODUCTION_DEFAULT_MINUTES = 15;
 export const INTRODUCTION_MAX_MINUTES = 15;
 /**
@@ -60,14 +52,12 @@ export function parseIntroductionPin(text: string): IntroductionPinParse {
 }
 
 /**
- * The pair secret of the guest channel: `HKDF-SHA256(scrypt(PIN, salt = domain), info = domain)`, 32 bytes, domain `machine/introduction/v3`. The existing pair proof (HMAC over the TLS exporter) runs with it unchanged.
- * `kdf` is for tests only (a cheap stretch); production code never passes it. It blocks the caller for about a second.
+ * The pair secret of the guest channel: `HKDF-SHA256(PIN, info = domain)`, 32 bytes, domain `machine/introduction/v4`. The existing pair proof (HMAC over the TLS exporter) runs with it unchanged.
  */
-export function introductionPairSecret(pin: string, kdf: IntroductionKdf = INTRODUCTION_KDF): Buffer {
+export function introductionPairSecret(pin: string): Buffer {
   const parsed = parseIntroductionPin(pin);
   if (!parsed.ok) throw new Error(`not an introduction PIN: ${parsed.message}`);
-  const stretched = scryptSync(Buffer.from(parsed.pin, 'ascii'), Buffer.from(INTRODUCTION_DOMAIN), 32, { N: kdf.N, r: kdf.r, p: kdf.p, maxmem: KDF_MAXMEM });
-  return Buffer.from(hkdfSync('sha256', stretched, Buffer.alloc(0), INTRODUCTION_DOMAIN, 32));
+  return Buffer.from(hkdfSync('sha256', Buffer.from(parsed.pin, 'ascii'), Buffer.alloc(0), INTRODUCTION_DOMAIN, 32));
 }
 
 export type MinutesResult = { ok: true; minutes: number } | { ok: false; message: string };
@@ -166,8 +156,8 @@ export class IntroductionWindow {
   private slotKey: string | undefined;
   private total = 0;
 
-  constructor(private readonly options: { pin: string; minutes: number; nowMs: () => number; /** Tests only. */ kdf?: IntroductionKdf }) {
-    this.secret = introductionPairSecret(options.pin, options.kdf);
+  constructor(private readonly options: { pin: string; minutes: number; nowMs: () => number }) {
+    this.secret = introductionPairSecret(options.pin);
     this.expiresAtMs = options.nowMs() + options.minutes * 60_000;
   }
 

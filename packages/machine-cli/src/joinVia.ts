@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { hostname as osHostname } from 'node:os';
-import { formatFullKeyFingerprint, formatKeyFingerprint, INTRODUCTION_FIRST_PROOF_WAIT_MS, introductionPairSecret, keyId, newCandidacyRandom, parseIntroductionPin, type AddressEntry, type IntroductionKdf } from '@wadeck-app/machine-core';
+import { formatFullKeyFingerprint, formatKeyFingerprint, INTRODUCTION_FIRST_PROOF_WAIT_MS, introductionPairSecret, keyId, newCandidacyRandom, parseIntroductionPin, type AddressEntry } from '@wadeck-app/machine-core';
 import { openGuestChannel, ConnectError, type GuestChannel, type PeerSession } from '@wadeck-app/machine-transport';
 import { adminPinFile, type Prompt } from './admin.js';
 import type { AllowListMode } from './allowListStep.js';
@@ -38,8 +38,6 @@ export interface JoinViaOptions {
   announcedFingerprint?: string;
   /** How long the PIN prompt waits (default INTRODUCTION_FIRST_PROOF_WAIT_MS, the time the other machine keeps an idle connection). */
   pinWaitMs?: number;
-  /** Tests only: a cheap PIN stretch (the real one costs about 1 s). */
-  kdf?: IntroductionKdf;
   ask: (label: string) => Promise<string>;
   say: (text: string) => void;
   /** Epoch-seconds clock of the approval age (default: the real one). */
@@ -114,7 +112,7 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
     }
     const parsed = parseIntroductionPin(typed);
     if (!parsed.ok) throw new Error(parsed.message);
-    session = await channel.prove(introductionPairSecret(parsed.pin, o.kdf));
+    session = await channel.prove(introductionPairSecret(parsed.pin));
   } catch (e) {
     channel.close();
     throw e;

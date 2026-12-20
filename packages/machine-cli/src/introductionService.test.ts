@@ -44,7 +44,6 @@ async function boot(configDir = a, options: { candidacyTimeoutMs?: number; deliv
     audit: (entry) => audits.push(entry),
     log: (line) => logs.push(line),
     addresses: () => ({ addresses: [{ host: '192.168.1.20', port: 47921 }] }),
-    kdf: CHEAP_KDF,
     ...(options.discoveryNote !== undefined ? { discoveryNote: options.discoveryNote } : {}),
     ...(options.candidacyTimeoutMs !== undefined ? { candidacyTimeoutMs: options.candidacyTimeoutMs } : {}),
     ...(options.deliverTimeoutMs !== undefined ? { deliverTimeoutMs: options.deliverTimeoutMs } : {}),
@@ -76,8 +75,7 @@ const pinOf = (answer: Awaited<ReturnType<typeof openWindow>>): string => {
   return answer.pin;
 };
 // A cheap PIN stretch on both sides: the real one costs about 1 s per derivation.
-const CHEAP_KDF = { N: 1024, r: 8, p: 1 };
-const knock = (pin: string, who = stranger) => connectAsGuest({ identity: who, host: '127.0.0.1', port: listener.port, introductionSecret: introductionPairSecret(pin, CHEAP_KDF) });
+const knock = (pin: string, who = stranger) => connectAsGuest({ identity: who, host: '127.0.0.1', port: listener.port, introductionSecret: introductionPairSecret(pin) });
 const frame = (who = stranger, extra: Record<string, unknown> = {}) => ({ type: 'candidacy', name: 'newbox', hostname: 'newbox.lan', identityPublicKey: who.publicKey, random: newCandidacyRandom(), uuid: '3f2b8c1e-7a4d-4e6f-9b0a-1c2d3e4f5a6b', ...extra });
 async function until(condition: () => boolean, label: string): Promise<void> {
   const deadline = Date.now() + 5000;
@@ -495,7 +493,7 @@ describe('guests that wait for their PIN (review L2, L3)', () => {
     expect(idle()).toBe(0);
     const channel = await connect();
     await until(() => idle() === 1, 'one idle guest');
-    const session = await channel.prove(introductionPairSecret(pin, CHEAP_KDF));
+    const session = await channel.prove(introductionPairSecret(pin));
     closers.push(() => session.close());
     await until(() => idle() === 0, 'no idle guest after the proof');
   });
@@ -527,7 +525,7 @@ describe('guests that wait for their PIN (review L2, L3)', () => {
     await until(() => idle() === 1, 'one idle guest');
     // The clock passes the end of the window; nobody asked the service since (no timer fired, no status call).
     t += 61_000;
-    const error = await channel.prove(introductionPairSecret(pin, CHEAP_KDF)).then(() => new Error('answered'), (e: Error) => e);
+    const error = await channel.prove(introductionPairSecret(pin)).then(() => new Error('answered'), (e: Error) => e);
     expect(error.message).not.toBe('answered');
     expect(service.candidacies()).toEqual([]);
   });

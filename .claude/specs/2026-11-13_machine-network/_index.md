@@ -324,3 +324,4 @@ Evidence base: reports on task, queue, orch, project, poc-node (see `evidence.md
 | v0.67 | 2026-12-20 | Decision 185 revised after four user challenges (measured cost, scan leak, fingerprint check before the PIN proof, network category); lan-discovery.md 6.1 and 7.1, threat-model.md v3.21 |
 | v0.68 | 2026-12-20 | Decision 185 accepted (D-lan-discovery-go): no typed join code, list and pick then PIN, names announced, T-151 accepted, rule 1 amendment applied; lan-discovery.md rewritten, threat-model.md v3.22 |
 | v0.69 | 2026-12-20 | Decision 185 security review: scrypt PIN stretch (introduction v3), T-151 and T-86 rewritten with the margins, T-150 multicast reflection, per-address pending cap, fingerprint on `admin invite`; threat-model.md v3.23 |
+| v0.70 | 2026-12-20 | D-drop-scrypt: PIN stretch removed (HKDF, introduction v4, proof version 3); lan-discovery.md 6.1, relay-free.md 3.5, threat-model.md v3.27 |

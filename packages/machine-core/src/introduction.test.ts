@@ -4,7 +4,6 @@ import { generateSigningKeyPair, newCandidacyRandom } from './index.js';
 import {
   INTRODUCTION_DEFAULT_MINUTES,
   INTRODUCTION_DOMAIN,
-  INTRODUCTION_KDF,
   INTRODUCTION_FAILURES_TOTAL,
   INTRODUCTION_MAX_MINUTES,
   IntroductionWindow,
@@ -77,47 +76,31 @@ describe('introduction PIN (relay-free.md 3.1, T-86)', () => {
   });
 });
 
-describe('pair secret derivation (domain machine/introduction/v3, scrypt-stretched PIN)', () => {
-  // Cheap parameters for the many checks below; the real constant has its own test.
-  const CHEAP = { N: 1024, r: 8, p: 1 };
-
+describe('pair secret derivation (domain machine/introduction/v4, HKDF of the PIN, no stretch: D-drop-scrypt)', () => {
   it('is 32 bytes, deterministic, the same for every spelling of the PIN, and different for another PIN', () => {
-    const a = introductionPairSecret(PIN, CHEAP);
+    const a = introductionPairSecret(PIN);
     expect(a).toHaveLength(32);
-    expect(introductionPairSecret(' 0427 ', CHEAP).equals(a)).toBe(true);
-    expect(introductionPairSecret('0428', CHEAP).equals(a)).toBe(false);
-    expect(introductionPairSecret('4270', CHEAP).equals(a)).toBe(false);
+    expect(introductionPairSecret(' 0427 ').equals(a)).toBe(true);
+    expect(introductionPairSecret('0428').equals(a)).toBe(false);
+    expect(introductionPairSecret('4270').equals(a)).toBe(false);
   });
 
-  it('is the documented formula: HKDF-SHA256(scrypt(PIN, salt = domain), info = domain), domain machine/introduction/v3', () => {
-    expect(INTRODUCTION_DOMAIN).toBe('machine/introduction/v3');
-    const stretched = scryptSync(Buffer.from(PIN, 'ascii'), Buffer.from(INTRODUCTION_DOMAIN), 32, { N: CHEAP.N, r: CHEAP.r, p: CHEAP.p, maxmem: 256 * 1024 * 1024 });
-    const expected = Buffer.from(hkdfSync('sha256', stretched, Buffer.alloc(0), INTRODUCTION_DOMAIN, 32));
-    expect(introductionPairSecret(PIN, CHEAP).equals(expected)).toBe(true);
+  it('is the documented formula: HKDF-SHA256(PIN, info = domain), domain machine/introduction/v4', () => {
+    expect(INTRODUCTION_DOMAIN).toBe('machine/introduction/v4');
+    const expected = Buffer.from(hkdfSync('sha256', Buffer.from(PIN, 'ascii'), Buffer.alloc(0), INTRODUCTION_DOMAIN, 32));
+    expect(introductionPairSecret(PIN).equals(expected)).toBe(true);
   });
 
-  it('is NOT the unstretched HKDF of v2 (a rogue host holding one proof must pay the stretch for each of the 10,000 PINs)', () => {
+  it('differs from the v2 (same HKDF, other domain) and v3 (scrypt) secrets: an older machine cannot pass for a current one', () => {
     const v2 = Buffer.from(hkdfSync('sha256', Buffer.from(PIN, 'ascii'), Buffer.alloc(0), 'machine/introduction/v2', 32));
-    expect(introductionPairSecret(PIN, CHEAP).equals(v2)).toBe(false);
+    const stretched = scryptSync(Buffer.from(PIN, 'ascii'), Buffer.from('machine/introduction/v3'), 32, { N: 1024, r: 8, p: 1 });
+    const v3 = Buffer.from(hkdfSync('sha256', stretched, Buffer.alloc(0), 'machine/introduction/v3', 32));
     expect(introductionPairSecret(PIN).equals(v2)).toBe(false);
-  });
-
-  it('the one constant asks for a real stretch: memory-hard, at least 2^17 blocks of 1 KiB', () => {
-    expect(INTRODUCTION_KDF.N).toBeGreaterThanOrEqual(2 ** 17);
-    expect(INTRODUCTION_KDF.r).toBe(8);
-  });
-
-  it('ONE real derivation costs between 100 ms and 5 s: at least 100x margin to test the 10,000 PINs within the 10 s handshake of the joiner (single core), and not a hardship for the person', () => {
-    const start = process.hrtime.bigint();
-    expect(introductionPairSecret(PIN)).toHaveLength(32);
-    const ms = Number(process.hrtime.bigint() - start) / 1e6;
-    // The measured value is part of the failure message: it is what lan-discovery.md 6.1 quotes.
-    expect(ms, `one derivation took ${ms.toFixed(0)} ms`).toBeGreaterThanOrEqual(100);
-    expect(ms, `one derivation took ${ms.toFixed(0)} ms`).toBeLessThanOrEqual(5000);
+    expect(introductionPairSecret(PIN).equals(v3)).toBe(false);
   });
 
   it('refuses a malformed PIN with an error, never derives from garbage', () => {
-    expect(() => introductionPairSecret('nope', CHEAP)).toThrow(/PIN/);
+    expect(() => introductionPairSecret('nope')).toThrow(/PIN/);
   });
 });
 
@@ -173,7 +156,7 @@ describe('candidacy frame (4 KiB, same checks as the relay POST)', () => {
 describe('IntroductionWindow: caps, slot, expiry (T-85)', () => {
   const make = (minutes = 15) => {
     let t = 1_000_000;
-    const w = new IntroductionWindow({ pin: PIN, minutes, nowMs: () => t, kdf: { N: 1024, r: 8, p: 1 } });
+    const w = new IntroductionWindow({ pin: PIN, minutes, nowMs: () => t });
     return { w, advance: (ms: number) => (t += ms) };
   };
 

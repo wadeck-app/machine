@@ -73,7 +73,7 @@ Why a MAC and no PAKE: the proof is HMAC over the TLS exporter keyed by the PIN-
 - Life: 15 minutes at most (the default; `--minutes` only shortens), single use (one slot, closes at the first decision), void after 3 wrong proofs.
 - Typed at a hidden prompt on the new machine (`join --via` or the LAN join), AFTER the fingerprint of the key really presented was shown and compared (decision #396, `lan-discovery.md` 6.1); a malformed text (not 4 digits) is refused before any proof is sent, without repeating it. The prompt waits 5 minutes at most (the time T keeps an idle connection), then fails loudly with the fix. No terminal: refused loudly (no PIN source).
 - Order unchanged: PIN, then the candidate with its security code, then the admin signature on `machine admin approve`. The PIN creates no right.
-- Mitigations of the residual (T-86): the fingerprint comparison before the PIN (closes the offline test by a host that is not the introducer, when the user compares), the scrypt stretch (when they do not), 3 failures, 15 minutes, single use, the security code compared on the new machine, the admin signature after.
+- Mitigations of the residual (T-86): the fingerprint comparison before the PIN (closes the offline test by a host that is not the introducer, when the user compares), no stretch (D-drop-scrypt: an offline test then needs the user to ignore a mismatch), 3 failures, 15 minutes, single use, the security code compared on the new machine, the admin signature after.
 
 ### 3.4 Who signs, the security code
 

@@ -121,8 +121,8 @@ async function raw(h: Harness): Promise<{ socket: tls.TLSSocket; received: Buffe
   return { socket, received, closed: () => closed };
 }
 
-// The guest proof carries version 2 (introduction v3: the PIN is scrypt-stretched); 1 is what an older machine sends.
-const proof = (socket: tls.TLSSocket, secret: Buffer, version = 2): Buffer => {
+// The guest proof carries version 3 (introduction v4: HKDF of the PIN); 1 (v2) and 2 (v3, scrypt) are what an older machine sends.
+const proof = (socket: tls.TLSSocket, secret: Buffer, version = 3): Buffer => {
   const exported = socket.exportKeyingMaterial(32, 'EXPORTER-machine-pair-proof', Buffer.from('client'));
   return Buffer.concat([Buffer.from([version]), createHmac('sha256', secret).update(exported).digest()]);
 };
@@ -220,10 +220,13 @@ describe('open window', () => {
     expect(error.message).not.toMatch(/introduction key|10 minutes/);
   });
 
-  it('a joiner of the older introduction (proof version 1, PIN not stretched) is refused loudly: nothing written, counted, and the fix is to update both machines', async () => {
+  it.each([
+    [1, 'v2'],
+    [2, 'v3, scrypt'],
+  ])('a joiner of the older introduction (proof version %i, introduction %s) is refused loudly: nothing written, counted, and the fix is to update both machines', async (version) => {
     const h = await start();
     const s = await raw(h);
-    s.socket.write(proof(s.socket, h.secret, 1));
+    s.socket.write(proof(s.socket, h.secret, version));
     await until(() => h.failures.length === 1, 'failure');
     await until(() => s.closed(), 'close');
     expect(Buffer.concat(s.received)).toHaveLength(0);

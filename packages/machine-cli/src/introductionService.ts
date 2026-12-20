@@ -13,7 +13,6 @@ import {
   tryKeyId,
   type AddressEntry,
   type CandidacyFrame,
-  type IntroductionKdf,
   type Json,
   type WindowCloseReason,
 } from '@wadeck-app/machine-core';
@@ -111,8 +110,6 @@ export interface IntroductionDeps {
   random?: (n: number) => Buffer;
   /** Tests only: the source of the PIN draw (2 bytes at a time). */
   pinRandom?: (n: number) => Buffer;
-  /** Tests only: a cheap PIN stretch (the real one costs about 1 s and 256 MiB per window). */
-  kdf?: IntroductionKdf;
 }
 
 export interface IntroductionService {
@@ -277,7 +274,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         };
       }
       const pin = newIntroductionPin(deps.pinRandom);
-      window = new IntroductionWindow({ pin, minutes: minutes.minutes, nowMs: deps.nowMs, ...(deps.kdf !== undefined ? { kdf: deps.kdf } : {}) });
+      window = new IntroductionWindow({ pin, minutes: minutes.minutes, nowMs: deps.nowMs });
       candidate = undefined;
       closeAudited = false;
       schedule(minutes.minutes);

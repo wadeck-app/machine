@@ -21,8 +21,8 @@ export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
 export const KEEPALIVE_INITIAL_DELAY_MS = 30_000;
 
 const PROOF_VERSION = 1;
-// The guest (introduction) proof: version 2 = the PIN-derived secret is scrypt-stretched (introduction v3). Version 1 on this path is an older machine.
-const GUEST_PROOF_VERSION = 2;
+// The guest (introduction) proof: version 3 = HKDF of the PIN (introduction v4). Versions 1 (v2) and 2 (v3, scrypt) are older machines.
+const GUEST_PROOF_VERSION = 3;
 const PROOF_LABEL = 'EXPORTER-machine-pair-proof';
 const PROOF_BYTES = 33;
 const PAIR_SECRET_BYTES = 32;
@@ -427,9 +427,9 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
       } finally {
         clearTimeout(timer);
       }
-      if (theirs[0] === PROOF_VERSION) {
-        // A joiner that still stretches nothing (introduction v2): it cannot join this window, and the host says why instead of a bare wrong PIN.
-        guest.onProofFailed('bad-proof', 'the joining machine runs an older version of machine (introduction v2): update both machines');
+      if (theirs[0] === PROOF_VERSION || theirs[0] === GUEST_PROOF_VERSION - 1) {
+        // A joiner of introduction v2 or v3 (other PIN derivation): it cannot join this window, and the host says why instead of a bare wrong PIN.
+        guest.onProofFailed('bad-proof', 'the joining machine runs an older version of machine (introduction v2 or v3): update both machines');
         return reject('introduction: the guest runs an older version of machine (update both machines)');
       }
       const expected = proofFor(socket, guest.pairSecret, 'client', GUEST_PROOF_VERSION);
