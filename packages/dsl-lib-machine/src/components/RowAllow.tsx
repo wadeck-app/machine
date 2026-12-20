@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ButtonAction, Card, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
+import { extensionReadyIn } from '../lib/signer/extensionReady.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
 import { ALLOW_LIFETIME_OPTIONS, rowAllowFlags } from '../lib/allowLifetimePref.js';
 import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import type { CallerAsk } from '../lib/callerAsk.js';
@@ -33,6 +35,8 @@ const MAX_SHOWN = 60;
 export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onEvent, onClose, onDone, onAlreadyAllowed }: RowAllowProps) {
   // Read once, at the click: the key locks itself after the signature, and the panel must not change its mind then.
   const [unlocked] = useState(() => adminKeyHolder.current() !== null);
+  // The extension window is a confirmation of its own: the row goes straight to it (the flag step above only guards the key held in the page).
+  const [viaExtension] = useState(() => extensionReadyIn(signerRoute.snapshot()));
   const flags = rowAllowFlags({ saferMode, unlocked, lifetimeId, ...(row.ask !== undefined ? { ask: row.ask } : {}) });
   const [confirmed, setConfirmed] = useState(flags.length === 0);
   const label = ALLOW_LIFETIME_OPTIONS.find((o) => o.value === lifetimeId)?.label ?? lifetimeId;
@@ -43,7 +47,7 @@ export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onE
       <VerticalStack gap="gap-2">
         <Text size="sm" text={`Allow ${shown} on ${machine.name} for ${label}`} />
         {confirmed ? (
-          <InlineAllow row={row} machine={machine} choice={choiceOfBatchOption(lifetimeId)} autoSign={unlocked} api={api} onEvent={onEvent} onClose={onClose} onDone={onDone} {...(onAlreadyAllowed !== undefined ? { onAlreadyAllowed } : {})} />
+          <InlineAllow row={row} machine={machine} choice={choiceOfBatchOption(lifetimeId)} autoSign={unlocked || viaExtension} api={api} onEvent={onEvent} onClose={onClose} onDone={onDone} {...(onAlreadyAllowed !== undefined ? { onAlreadyAllowed } : {})} />
         ) : (
           <VerticalStack gap="gap-1">
             <LabelledStack direction="block" testId="flagged-line">

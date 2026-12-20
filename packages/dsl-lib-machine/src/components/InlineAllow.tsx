@@ -5,6 +5,8 @@ import { allowRenewalOf, failedAllow, loadContext, prepareAllow, readAdminKeyHin
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
+import { extensionReadyIn } from '../lib/signer/extensionReady.js';
+import { signerRoute } from '../lib/signer/signerRoute.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice, type LifetimeResolution } from '../lib/lifetimeChoice.js';
 import { dismissFailureMessage } from '../lib/dismissNotice.js';
 import type { AllowDialogEvent } from './allowDialogEvent.js';
@@ -128,7 +130,8 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
         }
         // One click: the key of this page signs at once, with the lifetime of the card. No hint, no field, no second button.
         const lifetime = lifetimeInput(choiceRef.current);
-        if (autoSign && lifetime.ok && adminKeyHolder.current() !== null) {
+        // The extension (route ON, present, paired) is a signer too: its window is the only confirmation.
+        if (autoSign && lifetime.ok && (adminKeyHolder.current() !== null || extensionReadyIn(signerRoute.snapshot()))) {
           sign(context, lifetime, () => null);
           return;
         }

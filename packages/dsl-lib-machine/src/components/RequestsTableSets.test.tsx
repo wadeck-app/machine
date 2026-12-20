@@ -220,6 +220,31 @@ describe('one click on a set with the signer extension (user order 2026-12-19): 
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   }, 40_000);
 
+  it('the lifetime picked in the BATCH bar goes straight to the extension window: no "How long?" dialog to confirm (task 375)', async () => {
+    install();
+    const fake = await extensionOn();
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(within(rowOf('uname -a')).getByRole('checkbox'));
+    await within(screen.getByRole('toolbar', { name: 'Batch actions' })).findByRole('button', { name: 'Allow: Permanent' });
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Allow: Permanent' }));
+    await waitFor(() => expect(posts('/allow')).toHaveLength(1), { timeout: 20_000 });
+    expect(fake.shown).toHaveLength(1);
+    expect(screen.queryByLabelText('How long?')).toBeNull();
+    const body = (posts('/allow')[0] as Call).body as { policy: { body: { defaults: Array<{ command?: string; limits?: { maxCalls?: number } }> } } };
+    expect(body.policy.body.defaults.map((d) => d.command ?? '')).toContain('uname -a');
+    expect(body.policy.body.defaults.some((d) => d.limits?.maxCalls === 1)).toBe(false);
+  }, 40_000);
+
+  it('the Allow button of a single request row goes straight to the extension window: no inline "Sign with extension" form to click again (task 375)', async () => {
+    install();
+    const fake = await extensionOn();
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(await within(rowOf('uname -a')).findByRole('button', { name: 'Allow' }));
+    await waitFor(() => expect(posts('/allow')).toHaveLength(1), { timeout: 20_000 });
+    expect(fake.shown).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Sign with extension' })).toBeNull();
+  }, 40_000);
+
   it('Allow 4 in the open row also signs at once: no second form to confirm', async () => {
     install();
     const fake = await extensionOn();

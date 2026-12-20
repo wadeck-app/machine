@@ -125,7 +125,8 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
   const allowMany =(list: TableRow[], optionId?: string) => {
     const items = batchItemsOf(list, allow);
     const sets = list.flatMap((r) => (r.src.kind === 'set' ? [r.src.item] : []));
-    if (items.length > 0 || sets.length > 0) s.setBatch({ items, sets, ...(optionId !== undefined ? { choice: choiceOfBatchOption(optionId) } : {}) });
+    // The lifetime is chosen in the bar: with the extension ready its window is the only confirmation (no "How long?" dialog in between). Without it, the dialog asks the passphrase.
+    if (items.length > 0 || sets.length > 0) s.setBatch({ items, sets, ...(optionId !== undefined ? { choice: choiceOfBatchOption(optionId), ...(extensionReady ? { auto: true as const } : {}) } : {}) });
   };
 
   const clearedFromBatch = () => s.clearSelection.current?.();
