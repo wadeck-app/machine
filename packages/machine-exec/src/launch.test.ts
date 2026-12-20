@@ -70,6 +70,11 @@ describe('scrubEnv', () => {
     expect(out).toEqual({ Path: 'p', SYSTEMROOT: 's', ComSpec: 'c', NoDefaultCurrentDirectoryInExePath: '1' });
   });
 
+  it('keeps the two variables that name the calling machine (set by the daemon from the authenticated session), on both platforms', () => {
+    expect(scrubEnv({ MACHINE_CALLER: 'thinkcentre', MACHINE_CALLER_ID: 'u-1', MACHINE_PASSPHRASE: 'secret' }, 'linux')).toEqual({ MACHINE_CALLER: 'thinkcentre', MACHINE_CALLER_ID: 'u-1' });
+    expect(scrubEnv({ MACHINE_CALLER: 'thinkcentre' }, 'win32')).toMatchObject({ MACHINE_CALLER: 'thinkcentre' });
+  });
+
   it('forces NoDefaultCurrentDirectoryInExePath=1 on Windows, whatever the daemon had, and never on Unix', () => {
     expect(scrubEnv({ NODEFAULTCURRENTDIRECTORYINEXEPATH: '0' }, 'win32')).toEqual({ NoDefaultCurrentDirectoryInExePath: '1' });
     expect(scrubEnv({}, 'win32').NoDefaultCurrentDirectoryInExePath).toBe('1');

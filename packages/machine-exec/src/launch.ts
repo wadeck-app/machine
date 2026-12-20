@@ -61,11 +61,14 @@ const WINDOWS_ENV = [
 ];
 const UNIX_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'TMPDIR', 'TZ'];
 
+/** Set by the daemon for a command a peer sent, from the authenticated session (never from the request): the machine that called. Documented in command-caller.md of the spec. */
+export const CALLER_ENV = ['MACHINE_CALLER', 'MACHINE_CALLER_ID'] as const;
+
 /** Explicit allow-list (T-18): a secret in the daemon environment can never reach a command. */
 export function scrubEnv(env: Record<string, string | undefined>, platform: Platform): Record<string, string> {
   const out: Record<string, string> = {};
   const windows = platform === 'win32';
-  const allowed = new Set(windows ? WINDOWS_ENV : UNIX_ENV);
+  const allowed = new Set([...(windows ? WINDOWS_ENV : UNIX_ENV), ...CALLER_ENV]);
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined) continue;
     const lookup = windows ? name.toUpperCase() : name;

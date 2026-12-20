@@ -1441,6 +1441,8 @@ class PeerService {
         ...(decision.entry.input !== undefined ? { stdin: payload ?? new Uint8Array(0) } : {}),
         timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         maxOutputBytes: deps.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
+        // WHO called, from the authenticated session (the key of the TLS channel), never from the request: a command may tell its callers apart. Overrides whatever the daemon had.
+        env: { ...process.env, MACHINE_CALLER: this.nameOf(session), MACHINE_CALLER_ID: session.peerId },
         // The shell process exists: the held command was really released.
         onStarted: () => tell('allowed'),
       });

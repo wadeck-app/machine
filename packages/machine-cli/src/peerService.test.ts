@@ -206,6 +206,12 @@ describe('peer service', () => {
     expect(w.audit.entries[0]).toMatchObject({ event: 'refused', reason: 'not-listed', source: A, shell: expect.any(String), command: 'echo hello && echo more' });
   });
 
+  it('the command runs with the calling machine in MACHINE_CALLER and MACHINE_CALLER_ID, from the authenticated session', async () => {
+    const w = await world();
+    await ask(w, 'echo hello');
+    expect(w.runs[0]?.env).toMatchObject({ MACHINE_CALLER_ID: A, MACHINE_CALLER: expect.any(String) });
+  });
+
   it('a message of an unknown type is refused and the log names the type, so Activity can say what the other machine sent', async () => {
     const w = await world();
     const session = await w.connect();
