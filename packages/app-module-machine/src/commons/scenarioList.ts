@@ -464,6 +464,11 @@ const requestsSets: RequestsSetsScenario[] = [
     label: 'Requests: the daemon does not know sets',
     hint: 'The daemon of this machine is older than the page: no set is listed and a warning says to run machine cli update. The rest of the page works.',
   },
+  {
+    id: 'requests-set-aliases',
+    label: 'Requests: a set whose entries use command aliases',
+    hint: 'The set "flow remote" has entries that use <@flow> and <@sbx> (and one that does not): the page shows the tag of an alias (A/B alias-tag, the switcher is at the bottom centre).',
+  },
 ];
 
 // The global the page-side signer reads to use a FAKE extension in the real page (dev server only, see dsl-lib-machine lib/signer/signerRoute.ts SCENARIO_GLOBAL). Browser-safe: no import.

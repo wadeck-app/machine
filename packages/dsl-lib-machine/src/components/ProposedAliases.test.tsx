@@ -22,11 +22,11 @@ function Harness({ initial = [1], explicit = [] as string[], canAllow = true, on
 }
 
 describe('a proposed alias is a ROW of the list of entries', () => {
-  it('is in the SAME list as the command entries, after them, with a checkbox, an Alias badge, the full text and a "used by" line', () => {
+  it('is in the SAME list as the command entries, BEFORE the entries that use them (user decision 2026-12-20), with a checkbox, an Alias badge, the full text and a "used by" line', () => {
     render(<Harness />);
     const list = screen.getByRole('list', { name: 'Entries of the set' });
     const rows = within(list).getAllByRole('listitem');
-    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual(['Entry 1', 'Entry 2', 'Entry 3', 'Entry 4', 'Alias <@flow>', 'Alias <@sbx>', 'Alias <@solo>']);
+    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual(['Alias <@flow>', 'Alias <@sbx>', 'Alias <@solo>', 'Entry 1', 'Entry 2', 'Entry 3', 'Entry 4']);
     const flow = screen.getByTestId('proposed-alias-flow');
     expect(flow).toHaveTextContent(`<@flow> = ${FLOW}`);
     expect(within(flow).getByText('Alias')).toBeInTheDocument();

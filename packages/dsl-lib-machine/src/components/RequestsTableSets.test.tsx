@@ -119,8 +119,6 @@ describe('a set of commands in the batch Allow of the table (real crypto)', () =
     await unlock();
     render(<RequestsTable {...propsOf()} />);
     await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Allow' }));
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign and allow' }));
     expect(await screen.findByText(/The policy is signed, but the entries you did not tick \(5\) could not be marked declined: the set already ended/, undefined, { timeout: 20_000 })).toBeInTheDocument();
     expect(posts('/allow')).toHaveLength(1);
   }, 40_000);
@@ -132,8 +130,6 @@ describe('a set of commands in the batch Allow of the table (real crypto)', () =
     await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Select entry 1' }));
     await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Allow' }));
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign and allow' }));
     await waitFor(() => expect(posts('/allow-sets/resolve')).toHaveLength(1), { timeout: 20_000 });
     const body = (posts('/allow')[0] as Call).body as { policy: { body: { defaults: Array<{ command?: string; template?: string }> } } };
     expect(body.policy.body.defaults.map((d) => d.command ?? '')).not.toContain('task list --json');
@@ -146,11 +142,41 @@ describe('a set of commands in the batch Allow of the table (real crypto)', () =
     await unlock();
     render(<RequestsTable {...propsOf()} />);
     await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Allow' }));
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign and allow' }));
     expect(await screen.findByText(/The set "task remote" was not allowed: .*the machine is not reachable/, undefined, { timeout: 20_000 })).toBeInTheDocument();
     await waitFor(() => expect(within(rowOf('task remote')).getByRole('button', { name: 'Allow' })).toBeEnabled());
     expect(posts('/allow-sets/resolve')).toHaveLength(0);
+  }, 40_000);
+
+  it('D-set-allow-autosign: with the key unlocked the Allow icon of a set signs at once, no "How long?" dialog, the ticked entries in ONE policy', async () => {
+    install();
+    await unlock();
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Allow' }));
+    await waitFor(() => expect(posts('/allow-sets/resolve')).toHaveLength(1), { timeout: 20_000 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign and allow' })).toBeNull();
+    expect(posts('/allow')).toHaveLength(1);
+    expect(posts('/allow-sets/resolve')[0]?.body).toMatchObject({ declined: [5] });
+  }, 40_000);
+
+  it('D-set-allow-autosign: with the key locked (no extension) the Allow icon of a set still opens the dialog that asks the passphrase, nothing is signed', async () => {
+    install();
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Allow' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('button', { name: 'Sign and allow' })).toBeInTheDocument();
+    expect(posts('/allow')).toHaveLength(0);
+  }, 40_000);
+
+  it('D-set-allow-autosign: Safer mode with a flagged lifetime (permanent) keeps the dialog even with the key unlocked, nothing is signed', async () => {
+    install();
+    await unlock();
+    render(<RequestsTable {...propsOf()} saferMode />);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Allow for' }), 'permanent');
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Allow' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('button', { name: 'Sign and allow' })).toBeInTheDocument();
+    expect(posts('/allow')).toHaveLength(0);
   }, 40_000);
 
   it('Deny of a set asks the reason and ends the whole set (the existing set Deny), nothing is signed', async () => {

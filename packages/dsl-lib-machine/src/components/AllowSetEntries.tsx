@@ -1,6 +1,8 @@
 import React from 'react';
 import { Badge, type BadgeVariant, InfoTip, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { PatternText } from './PatternText.js';
+import { AliasUseTags, AliasUseText } from './AliasTag.js';
+import { useAliasTagVariant } from './aliasTagVariant.js';
+import { aliasNamesOf } from '../lib/aliasUse.js';
 import { AllowSetRow } from './AllowSetRow.js';
 import { entriesLeft, type AliasTicks, type AllowSetEntry, type ProposedAlias } from '../lib/allowSetFlow.js';
 import { StdinBadge } from './StdinBadge.js';
@@ -24,7 +26,7 @@ const NO_HINT = 'no hint';
 export interface AllowSetEntriesProps {
   entries: readonly AllowSetEntry[];
   ticked: ReadonlySet<number>;
-  /** The definitions the set proposes: rows of the same list, after the entries. */
+  /** The definitions the set proposes: rows of the same list, BEFORE the entries that use them. */
   aliases?: readonly ProposedAlias[];
   /** Which aliases are ticked and which are locked by a ticked entry (`aliasTicks`). Absent with `aliases`: none ticked. */
   aliasTicks?: AliasTicks;
@@ -57,55 +59,13 @@ function definedNote(e: AllowSetEntry): string {
 export function AllowSetEntries({ entries, ticked, aliases = [], aliasTicks = NO_TICKS, canAllow, frozen = false, onToggle, onToggleAlias }: AllowSetEntriesProps) {
   const shown = entriesLeft(entries);
   const hidden = entries.length - shown.length;
+  const tagVariant = useAliasTagVariant();
   const hiddenIndexes = new Set(entries.filter((e) => e.status === 'already-allowed').map((e) => e.index));
   return (
     <VerticalStack gap="gap-1.5">
       {/* What is already allowed is not a request: one line says how many entries are left out (the numbers of the others stay the original ones). */}
       {hidden > 0 && <Text size="xs" tone="muted" data={{ testid: 'set-entries-hidden' }} text={`${hidden} of ${entries.length} entries already allowed, not listed`} />}
       <VerticalStack as="ul" gap="gap-1.5" ariaLabel="Entries of the set">
-        {shown.map((e) => {
-          const badge = STATUS_BADGE[e.status];
-          return (
-            <AllowSetRow
-              key={`entry-${e.index}`}
-              ariaLabel={`Entry ${e.index}`}
-              testId="set-entry"
-              status={e.status}
-              {...(canAllow ? { select: { label: `Select entry ${e.index}`, checked: ticked.has(e.index), disabled: frozen || !e.pickable, onChange: (on: boolean) => onToggle(e.index, on) } } : {})}
-              lead={
-                <>
-                  <Text size="xs" tone="muted" text={`${e.index}.`} />
-                  <ShellMark shell={e.shell} />
-                </>
-              }
-              text={
-                <Text tone="inherit" wrap="anywhere" text="">
-                  <PatternText size="sm" text={e.text} />
-                </Text>
-              }
-              badges={
-                <>
-                  {e.kind === 'typed' && <Badge label="Typed" variant="default" tone="subtle" />}
-                  {/* The set proposes the alias this entry uses: ticking the entry also signs its definition (its own row of this list, locked while this entry is ticked). */}
-                  {e.proposed !== undefined && e.proposed.length > 0 && <Badge label="Proposed alias" variant="warning" tone="subtle" title={`${e.proposed.map((n) => `<@${n}>`).join(', ')} ${e.proposed.length === 1 ? 'is' : 'are'} defined by this set, not on the machine yet: ticking this entry also signs ${e.proposed.length === 1 ? 'its definition' : 'their definitions'}`} focusable />}
-                  {/* What the caller asked is flagged by this badge; the sentence that says it was not the owner's decision is its tooltip, not a line of its own. No hint, no badge: "no hint" on every card is noise (the lifetime refusal says it when it matters). */}
-                  {e.hintText !== NO_HINT && <Badge label={`Hint: ${e.hintText}`} variant={e.flag !== undefined ? 'warning' : 'default'} tone="subtle" {...(e.flag !== undefined ? { title: `Asked by the caller, not decided by you: ${e.flag}` } : {})} />}
-                  {e.stdin !== undefined && <StdinBadge decl={e.stdin} />}
-                  {/* The sentence that explains the status is the tooltip of its badge, not a line under the card. */}
-                  {badge !== undefined && <Badge label={badge.label} variant={badge.variant} tone="subtle" {...(e.note !== undefined ? { title: e.note, focusable: true } : {})} />}
-                  {e.why !== undefined && <InfoTip label={`Why entry ${e.index}`} text={e.why} />}
-                </>
-              }
-              lines={
-                <>
-                  {/* A command alias: the alias form is what is signed, the full line is what runs; both are always shown, never cut. */}
-                  {e.expanded !== undefined && <Text mono size="xs" tone="muted" wrap="anywhere" text={`expands to: ${e.expanded}${definedNote(e)}`} />}
-                  {badge === undefined && e.note !== undefined && <Text size="xs" tone="muted" text={e.note} />}
-                </>
-              }
-            />
-          );
-        })}
         {aliases.map((a) => {
           const by = aliasTicks.lockedBy.get(a.name);
           return (
@@ -136,6 +96,52 @@ export function AllowSetEntries({ entries, ticked, aliases = [], aliasTicks = NO
                 <>
                   <Text size="xs" tone="muted" text={usedByText(a.usedBy, hiddenIndexes)} />
                   {!a.pickable && a.note !== undefined && <Text size="xs" tone="muted" text={a.note} />}
+                </>
+              }
+            />
+          );
+        })}
+        {shown.map((e) => {
+          const names = aliasNamesOf(e.text);
+          const badge = STATUS_BADGE[e.status];
+          return (
+            <AllowSetRow
+              key={`entry-${e.index}`}
+              ariaLabel={`Entry ${e.index}`}
+              testId="set-entry"
+              status={e.status}
+              {...(canAllow ? { select: { label: `Select entry ${e.index}`, checked: ticked.has(e.index), disabled: frozen || !e.pickable, onChange: (on: boolean) => onToggle(e.index, on) } } : {})}
+              lead={
+                <>
+                  <Text size="xs" tone="muted" text={`${e.index}.`} />
+                  <ShellMark shell={e.shell} />
+                  <AliasUseTags names={names} variant={tagVariant} place="lead" expanded={e.expanded} />
+                </>
+              }
+              text={
+                <Text tone="inherit" wrap="anywhere" text="">
+                  <AliasUseText text={e.text} variant={tagVariant} expanded={e.expanded} />
+                </Text>
+              }
+              badges={
+                <>
+                  <AliasUseTags names={names} variant={tagVariant} place="end" expanded={e.expanded} />
+                  {e.kind === 'typed' && <Badge label="Typed" variant="default" tone="subtle" />}
+                  {/* The set proposes the alias this entry uses: ticking the entry also signs its definition (its own row of this list, locked while this entry is ticked). */}
+                  {e.proposed !== undefined && e.proposed.length > 0 && <Badge label="Proposed alias" variant="warning" tone="subtle" title={`${e.proposed.map((n) => `<@${n}>`).join(', ')} ${e.proposed.length === 1 ? 'is' : 'are'} defined by this set, not on the machine yet: ticking this entry also signs ${e.proposed.length === 1 ? 'its definition' : 'their definitions'}`} focusable />}
+                  {/* What the caller asked is flagged by this badge; the sentence that says it was not the owner's decision is its tooltip, not a line of its own. No hint, no badge: "no hint" on every card is noise (the lifetime refusal says it when it matters). */}
+                  {e.hintText !== NO_HINT && <Badge label={`Hint: ${e.hintText}`} variant={e.flag !== undefined ? 'warning' : 'default'} tone="subtle" {...(e.flag !== undefined ? { title: `Asked by the caller, not decided by you: ${e.flag}` } : {})} />}
+                  {e.stdin !== undefined && <StdinBadge decl={e.stdin} />}
+                  {/* The sentence that explains the status is the tooltip of its badge, not a line under the card. */}
+                  {badge !== undefined && <Badge label={badge.label} variant={badge.variant} tone="subtle" {...(e.note !== undefined ? { title: e.note, focusable: true } : {})} />}
+                  {e.why !== undefined && <InfoTip label={`Why entry ${e.index}`} text={e.why} />}
+                </>
+              }
+              lines={
+                <>
+                  {/* A command alias: the alias form is what is signed, the full line is what runs; both are always shown, never cut. */}
+                  {e.expanded !== undefined && <Text mono size="xs" tone="muted" wrap="anywhere" text={`expands to: ${e.expanded}${definedNote(e)}`} />}
+                  {badge === undefined && e.note !== undefined && <Text size="xs" tone="muted" text={e.note} />}
                 </>
               }
             />

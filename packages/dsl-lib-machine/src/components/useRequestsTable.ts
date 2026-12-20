@@ -19,11 +19,12 @@ export interface RequestsTableInput {
   refused: RefusedGroup[];
   sets: readonly AllowSetItem[];
   initialState: StateFilter;
+  saferMode?: boolean;
   onRefresh: ((source?: string) => Promise<void>) | undefined;
 }
 
 /** Everything the Requests table and its pieces share: the daemon api, the Allow progress, the hidden requests, the lifetime, the state, the rows and the actions. */
-export function useRequestsTable({ selfUuid, held, allow, refused, sets, initialState, onRefresh }: RequestsTableInput) {
+export function useRequestsTable({ selfUuid, held, allow, refused, sets, initialState, saferMode = false, onRefresh }: RequestsTableInput) {
   const apiRef = useRef<AllowApi | null>(null);
   apiRef.current ??= shellAllowApi();
   const api = apiRef.current;
@@ -33,7 +34,7 @@ export function useRequestsTable({ selfUuid, held, allow, refused, sets, initial
   const state = useRequestsTableState(initialState);
   const setTicks = useSetTicks();
   const table = useRequestsRows({ held, refused, sets, allow, entries: progress.entries, hiddenStore, state, setTicks });
-  const actions = useRequestsTableActions({ api, state, progress, hiddenStore, allow, onRefresh, setTicks, lifetimeId: lifetime.id });
+  const actions = useRequestsTableActions({ api, state, progress, hiddenStore, allow, onRefresh, setTicks, lifetimeId: lifetime.id, saferMode });
   return { api, progress, hiddenStore, lifetime, s: state, a: actions, setTicks, allow, onRefresh, ...table };
 }
 

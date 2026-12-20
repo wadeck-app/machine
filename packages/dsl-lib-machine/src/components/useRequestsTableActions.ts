@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
+import { adminKeyHolder } from '../lib/adminKeyHolder.js';
+import { rowAllowFlags } from '../lib/allowLifetimePref.js';
 import { choiceOfBatchOption } from '../lib/lifetimeChoice.js';
 import { rowProgressOf, toastText } from '../lib/rowProgress.js';
 import { refusedKey, type Capability, type RefusedGroup, type TableRow } from '../lib/requestsTableRows.js';
@@ -27,13 +29,15 @@ export interface ActionsInput {
   setTicks: SetTicks;
   /** The id of the lifetime of the "Allow for" dropdown (the lifetime of the Allow icon of a row). */
   lifetimeId: string;
+  /** Safer mode: a flagged lifetime (permanent, 30 days...) needs the dialog even when the key is unlocked. */
+  saferMode?: boolean;
 }
 
 // A warning about the list of notice recipients, without its "[warn]" tag (the line is a warning already).
 const warningOf = (answer: AllowResult): string => noticeRecipientsText(answer).replace(/^ \[warn\] /, '');
 
 /** What the person's clicks and the ends of the Allows do to the table: the rows that leave, the lines that say it, the dialogs that open. */
-export function useRequestsTableActions({ api, state: s, progress, hiddenStore, allow, onRefresh, setTicks, lifetimeId }: ActionsInput) {
+export function useRequestsTableActions({ api, state: s, progress, hiddenStore, allow, onRefresh, setTicks, lifetimeId, saferMode = false }: ActionsInput) {
   const refresh = () => void onRefresh?.('requests');
   // The extension answers and is paired: Allow on a set goes straight to its window (one click on the page), the defaults being those of the open row (default-ticked entries, once).
   const extensionReady = useExtensionReady();
@@ -130,13 +134,17 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     refresh();
   };
 
-  const allowMany =(list: TableRow[], optionId?: string) => {
+  // D-set-allow-autosign: the Allow ICON of a set signs at once like the one of a single request: the extension is the confirmation, or the key held in this page (read at the click) when no
+  // Safer-mode flag asks for one more look. A locked key without extension keeps the dialog (it asks the passphrase).
+  const signsAtOnce = (): boolean => extensionReady || (adminKeyHolder.current() !== null && rowAllowFlags({ saferMode, unlocked: true, lifetimeId }).length === 0);
+
+  const allowMany = (list: TableRow[], optionId?: string, auto: boolean = extensionReady) => {
     const items = batchItemsOf(list, allow);
     const sets = list.flatMap((r) => (r.src.kind === 'set' ? [r.src.item] : []));
     // The lifetime is chosen in the bar: with the extension ready its window is the only confirmation (no "How long?" dialog in between). Without it, the dialog asks the passphrase.
     // The ticks of the open rows at this moment are what the batch signs (the dialog only reads them).
     const selections = Object.fromEntries(sets.map((i) => [i.set.id, setTicks.selectionOf(i)]));
-    if (items.length > 0 || sets.length > 0) s.setBatch({ items, sets, selections, ...(optionId !== undefined ? { choice: choiceOfBatchOption(optionId), ...(extensionReady ? { auto: true as const } : {}) } : {}) });
+    if (items.length > 0 || sets.length > 0) s.setBatch({ items, sets, selections, ...(optionId !== undefined ? { choice: choiceOfBatchOption(optionId), ...(auto ? { auto: true as const } : {}) } : {}) });
   };
 
   const clearedFromBatch = () => s.clearSelection.current?.();
@@ -167,7 +175,7 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     const src = row.src;
     if (action === 'allow') {
       // A set: the same as the bar with this row alone, the lifetime of the "Allow for" dropdown (with the extension its window is the only confirmation).
-      if (src.kind === 'set') allowMany([row], lifetimeId);
+      if (src.kind === 'set') allowMany([row], lifetimeId, signsAtOnce());
       else if (src.kind === 'held') s.setSelected(src.row);
       else if (src.kind === 'refused') s.setSelectedRefused({ row: src.row, group: src.group });
     } else if (action === 'deny') {

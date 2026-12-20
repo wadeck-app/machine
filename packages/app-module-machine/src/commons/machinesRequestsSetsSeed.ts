@@ -10,7 +10,7 @@ const THINKCENTRE = '22222222-2222-4222-8222-222222222222';
 const MAC_M2 = '33333333-3333-4333-8333-333333333333';
 const DAY = 86400;
 
-export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-after-allow', 'requests-sets-unreadable'] as const;
+export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-after-allow', 'requests-sets-unreadable', 'requests-set-aliases'] as const;
 export type RequestsSetsSeedName = (typeof REQUESTS_SETS_SEED_NAMES)[number];
 
 const JSON_STDIN = { format: 'json' as const, maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] };
@@ -88,6 +88,21 @@ export function requestsSetsSeed(name: RequestsSetsSeedName, startedAtMs: number
       ];
       break;
     }
+    case 'requests-set-aliases':
+      // A set whose entries USE command aliases (`<@flow>`, `<@sbx>`): the page shows the alias tag of the A/B test `alias-tag`. The mock proposes no alias definition, only the entries.
+      own.sets = [
+        taskSet('5e7a0004', {
+          name: 'flow remote',
+          entries: [
+            { id: 'flow-status', text: '<@flow> status', times: 5 },
+            { id: 'flow-show', text: '<@flow> show <flowId:name>', times: 5 },
+            { id: 'sbx-list', text: '<@sbx> list --json', for: '1d' },
+            { id: 'both', text: '<@flow> export | <@sbx> push', times: 1 },
+            { id: 'task-list', text: 'task list --json', for: '30d' },
+          ],
+        }),
+      ];
+      break;
     case 'requests-sets-unreadable':
       own.sets = [];
       own.setsError = 'The daemon is older than this page and does not know allow sets: update it with `machine cli update` and restart it. Sets of commands asked for by callers are not shown until then.';
