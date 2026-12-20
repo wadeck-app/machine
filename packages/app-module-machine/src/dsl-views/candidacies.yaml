@@ -1,6 +1,7 @@
 $sources:
   candidacies:
-    url: GET /api/modules/machine/candidacies
+    $type: http
+    url: /api/modules/machine/candidacies
     poll: 30s
 
 # One component for the timeline and the table (machine:CandidaciesTable): the approval dialog lays what the page proves over the steps of the module, so both
@@ -9,7 +10,9 @@ $sources:
 # which machine it is about). A restricting action: no signature, no passphrase; the route is sensitive, the app-core PIN is asked by the shell.
 $actions:
   reject:
-    url: POST /api/modules/machine/candidacies/{id}/reject
+    $type: http
+    url: "POST /api/modules/machine/candidacies/{id}/reject"
+    strictParams: true
     reloadSources: [candidacies]
     errorPrefix: Could not reject the candidacy
 

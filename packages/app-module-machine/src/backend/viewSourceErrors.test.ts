@@ -63,7 +63,8 @@ describe.each(PAGES)('$page page: every source has its own notice, so the shell 
   });
 
   it.each(sources.map((s) => [s.key, s.url]))('the source "%s" is a route the notice names in Copy details, with a sentence for what it holds', (key, url) => {
-    expect(SOURCE_ROUTES[key as string]).toBe(url);
+    // A typed source (`$type: http`) has no method in its url: it is a GET, the notice names it with the method.
+    expect(SOURCE_ROUTES[key as string]).toBe(`GET ${url}`);
     expect(SOURCE_SUBJECTS[key as string]).toBeDefined();
   });
 

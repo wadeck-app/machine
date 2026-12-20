@@ -118,7 +118,8 @@ describe('the list of scenarios', () => {
     const compiled = (page: string) => compileRoutes((onPage(page)[0] as ScenarioDefinition).create().routes);
     for (const [file, page] of [['candidacies.yaml', '/candidacies'], ['machines.yaml', '/'], ['requests.yaml', '/requests']] as const) {
       const text = readFileSync(`${dir}${file}`, 'utf8');
-      const urls = [...text.matchAll(/\b(GET|POST|PUT|DELETE)\s+(\/api\/modules\/machine\/[^\s"'`?]*)/g)];
+      // Typed entries (`$type: http`): a source url has no method (GET), an action url is "METHOD /path".
+      const urls = [...text.matchAll(/\burl:\s*"?(?:(GET|POST|PUT|DELETE)\s+)?(\/api\/modules\/machine\/[^\s"'`?]*)/g)].map((m): [string, string, string] => [m[0], m[1] ?? 'GET', m[2] as string]);
       expect(urls.length, `${file} calls the backend`).toBeGreaterThan(0);
       for (const [, method, path] of urls) expect(matchScenarioRoute(compiled(page), method as string, path as string), `${file}: ${method} ${path}`).toBeDefined();
     }

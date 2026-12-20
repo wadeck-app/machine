@@ -40,7 +40,8 @@ describe('candidacies view', () => {
 describe('candidacies view: the Reject action (a restricting action, no signature)', () => {
   it('posts to the reject route with the row id, reloads the list (the confirmation is the dialog of the component); the component calls it by name', () => {
     expect(yaml).toMatch(/\$actions:\s*\n\s+reject:/);
-    expect(yaml).toContain('url: POST /api/modules/machine/candidacies/{id}/reject');
+    expect(yaml).toContain('$type: http');
+    expect(yaml).toContain('url: "POST /api/modules/machine/candidacies/{id}/reject"');
     expect(yaml).toContain('reloadSources: [candidacies]');
   });
 

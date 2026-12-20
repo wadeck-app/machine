@@ -4,7 +4,8 @@
 # is the `search` URL parameter; machine:AllowedList shows the data and, where this machine holds the admin key, signs a delete or a new lifetime (decision 112).
 $sources:
   allowed:
-    url: GET /api/modules/machine/allowed
+    $type: http
+    url: /api/modules/machine/allowed
     poll: 15s
 
 $type: PageContent
