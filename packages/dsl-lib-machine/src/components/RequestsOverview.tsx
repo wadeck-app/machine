@@ -20,7 +20,6 @@ import { SourceFailureNotice } from './SourceFailureNotice.js';
 import { useOverviewData } from './useOverviewData.js';
 import { useRemoteUnlock } from './useRemoteUnlock.js';
 import { useSaferMode } from './useSaferMode.js';
-
 export type { HistoryRow } from './RequestsHistory.js';
 
 const NO_HELD: HeldRequestRow[] = [];

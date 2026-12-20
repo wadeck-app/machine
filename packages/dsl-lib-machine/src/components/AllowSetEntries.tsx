@@ -4,6 +4,7 @@ import { PatternText } from './PatternText.js';
 import { AllowSetRow } from './AllowSetRow.js';
 import { entriesLeft, type AliasTicks, type AllowSetEntry, type ProposedAlias } from '../lib/allowSetFlow.js';
 import { StdinBadge } from './StdinBadge.js';
+import { ShellMark } from './ShellMark.js';
 
 // The rows of a set, each exactly as it would be signed. A command entry: the number, the shell, the text (a text node, in monospace, wrapped at any character: a caller wrote it),
 // the lifetime hint of the caller and the stdin rule, then what the admin machine found against the policy it last signed. A command alias the set PROPOSES is a row of the SAME
@@ -74,7 +75,7 @@ export function AllowSetEntries({ entries, ticked, aliases = [], aliasTicks = NO
               lead={
                 <>
                   <Text size="xs" tone="muted" text={`${e.index}.`} />
-                  <Text mono size="xs" text={e.shell} />
+                  <ShellMark shell={e.shell} />
                 </>
               }
               text={

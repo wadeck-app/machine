@@ -4,6 +4,7 @@ import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice, type DismissTarget } from '../lib/dismissNotice.js';
 import { MachineName } from './MachineName.js';
 import { BlockTitle } from './forks/BlockTitle.js';
+import { ShellMark } from './ShellMark.js';
 
 /** Above this many rows the Clear expired button is offered. */
 export const CLEAR_ABOVE = 2;
@@ -122,7 +123,7 @@ export function ExpiredNotices({ rows, onRefresh, collapsed = false }: ExpiredNo
                     <Text size="sm" tone="muted" text=" on " />
                     <MachineName name={r.machine.name} />
                     <Text size="sm" tone="muted" text=" in " />
-                    <Text mono text={r.shell} />
+                    <ShellMark shell={r.shell} />
                   </Text>
                   <Text size="sm" weight="medium" tone="muted" text="expired, no end notice received" />
                 </HorizontalStack>
