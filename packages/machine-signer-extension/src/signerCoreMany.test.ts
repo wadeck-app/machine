@@ -131,8 +131,8 @@ describe('sign-many: one click signs every document', () => {
   it('too-soon inside the read delay, digest mismatch refused', async () => {
     const s = await setup({ unlocked: true });
     const reply = s.core.handleExternal(page(), s.message());
-    await settle();
-    const v = (await s.core.view()).pending as SignManyPendingView;
+    // `view` waits until the request is open: preparing it is async (real webcrypto), one macrotask is not enough on a slow runner.
+    const v = (await s.view()).pending as SignManyPendingView;
     expect(await s.core.approve({ id: v.id, digest: v.digest })).toMatchObject({ ok: false, code: 'too-soon' });
     s.clock.advance(ENABLE_DELAY_MS);
     expect(await s.core.approve({ id: v.id, digest: 'x'.repeat(64) })).toMatchObject({ ok: false, code: 'digest-mismatch' });
