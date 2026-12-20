@@ -148,10 +148,12 @@ function rowsOf(ack: AllowSetAck, manifest: Manifest | undefined): Row[] {
 }
 
 /** Everything a person needs to read next, in one place: also the sentence about the admin side that does not exist yet. */
-function nextStep(machine: string, ack: AllowSetAck): string {
+export function nextStep(machine: string, ack: AllowSetAck): string {
   if (ack.state === 'granted') return 'every command is allowed: nothing more to do';
   if (ack.state === 'denied') return `the owner of ${machine} denied the set${ack.reason === undefined ? ' (no reason given)' : `: ${printable(ack.reason, 200)}`}; nothing was allowed by it. Change what you ask, then send the manifest again`;
   if (ack.state === 'withdrawn') return `the set was withdrawn: nothing is asked of the owner of ${machine} any more; send the manifest again to ask again`;
+  // The entries are read from the CURRENT policy: a set can expire undecided while its commands were allowed by another decision since.
+  if (ack.state === 'expired' && ack.entries.length > 0 && ack.entries.every((e) => isInForce(e.state))) return `the set expired on ${machine} without a decision of its own, but all ${ack.entries.length} commands are allowed there now (by another decision of its owner): nothing more to do`;
   if (ack.state === 'expired') return `the set expired on ${machine} without a decision: send the manifest again (\`machine batch-allow ${machine} --manifest <file|-> [--ttl <10m..7d>]\`)`;
   const waiting = ack.entries.filter((e) => UNDECIDED.includes(e.state)).length;
   if (waiting === 0) {
