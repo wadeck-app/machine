@@ -1,32 +1,7 @@
 import React from 'react';
-import { Collapsible, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { foldRefusal } from '../lib/commandText.js';
 import { CommandNotice } from './CommandNotice.js';
 
-/**
- * A refusal of the daemon, as a danger alert: the cause in the box, the fix (the sentences with a command, in monospace) under it, and the rest (what was and was not done) folded in
- * Details, as DetailedNotice does. A message that cannot be cut safely (see foldRefusal) is shown whole.
- */
+/** A refusal of the daemon, as a danger alert: the cause in the box, the fix in monospace under it, the rest folded in Details (see CommandNotice). */
 export function RefusalNotice({ message }: { message: string }) {
-  const folded = foldRefusal(message);
-  if (folded === undefined) {
-    return <CommandNotice variant="danger" label={message} />;
-  }
-  return (
-    <VerticalStack gap="gap-1">
-      <Notice variant="danger" label={folded.cause} />
-      {folded.fix.map((sentence, i) => (
-        <Text key={i} inlineCode size="sm" block wrap="words" text={sentence} />
-      ))}
-      <Collapsible title="Details">
-        <VerticalStack gap="gap-1">
-          {folded.rest.map((line, i) => (
-            <Text key={i} block tone="inherit" wrap="words" text="">
-              <Text mono size="xs" text={line} />
-            </Text>
-          ))}
-        </VerticalStack>
-      </Collapsible>
-    </VerticalStack>
-  );
+  return <CommandNotice variant="danger" label={message} />;
 }

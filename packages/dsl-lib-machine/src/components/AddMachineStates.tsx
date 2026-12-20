@@ -1,7 +1,8 @@
 import React from 'react';
-import { ButtonAction, CodeBlock, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { joinCommand, type IntroductionOpened } from '../lib/introductionFlow.js';
+import { ButtonAction, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { type IntroductionOpened } from '../lib/introductionFlow.js';
 import { CommandNotice } from './CommandNotice.js';
+import { JoinCommandLine } from './JoinCommandLine.js';
 
 export function ClosedState({ why, busy, running, onOpen }: { why: string | undefined; busy: boolean; running: boolean; onOpen: () => void }) {
   return (
@@ -29,7 +30,7 @@ export function PinState({ opened, minutes }: { opened: IntroductionOpened; minu
         <VerticalStack gap="gap-1">
           <Text size="sm" text={opened.addresses.length === 1 ? 'On the new machine run:' : 'On the new machine run one of these (the first address that works):'} />
           {opened.addresses.map((address) => (
-            <CodeBlock key={address} wrap ariaLabel={`Command for ${address}`} text={joinCommand(address)} />
+            <JoinCommandLine key={address} address={address} />
           ))}
         </VerticalStack>
       ) : (

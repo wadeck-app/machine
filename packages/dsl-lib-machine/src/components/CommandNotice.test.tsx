@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { CommandNotice } from './CommandNotice.js';
 
@@ -30,5 +31,22 @@ describe('CommandNotice and the words (UX review 4, c)', () => {
   it('a command is never cut in the middle of a word: it wraps at its spaces, and only a word longer than the line is broken (break-words, not break-all)', () => {
     render(<CommandNotice label="Ask it to run `machine join --resume` again." />);
     expect(screen.getByText('machine join --resume').tagName).toBe('CODE');
+  });
+});
+
+describe('CommandNotice and a long error (never cut)', () => {
+  const LONG =
+    '"mac-m2" is no longer connected (its connection ended): nothing was sent. Ask it to run `machine join --via <address>` again with the same PIN. The candidate was NOT approved; its registration was already added (harmless). Reload the page to see the window.';
+
+  it('a long danger text keeps only its cause in the box (never clamped), the fix visible in monospace and the rest in Details', async () => {
+    render(<CommandNotice variant="danger" label={LONG} />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('no longer connected');
+    expect(alert).not.toHaveTextContent('NOT approved');
+    expect(screen.getByText('machine join --via <address>').tagName).toBe('CODE');
+    expect(screen.getByRole('button', { name: /Details/ })).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(screen.getByRole('button', { name: /Details/ }));
+    expect(screen.getByText(/NOT approved/)).toBeVisible();
+    expect(document.body.textContent).not.toContain('`');
   });
 });

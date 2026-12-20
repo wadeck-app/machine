@@ -241,3 +241,22 @@ describe('AddMachinePanel: the machine that joined', () => {
     expect(screen.getByText('0427')).toBeInTheDocument();
   });
 });
+
+describe('AddMachinePanel: the Copy action of the join command', () => {
+  it('Copy comes after the command it copies (beside it), and copies that command', async () => {
+    const user = userEvent.setup();
+    mount(fakeApi({ open: OPENED, status: [{ ok: true, open: false }, openStatus()] }));
+    await user.click(await screen.findByRole('button', { name: 'Open acceptance window' }));
+    const command = await screen.findByText('machine join --via 192.168.1.20:47921');
+    const copy = screen.getByRole('button', { name: 'Copy command for 192.168.1.20:47921' });
+    // eslint-disable-next-line no-bitwise
+    expect(command.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await userEvent.click(copy);
+    expect(writeText).toHaveBeenCalledWith('machine join --via 192.168.1.20:47921');
+    expect(await screen.findByText('Command copied.')).toBeInTheDocument();
+    // One Copy per command: the own Copy of CodeBlock (above the text) is gone.
+    expect(screen.getAllByRole('button', { name: /^Copy/ })).toHaveLength(2);
+  });
+});
