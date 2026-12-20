@@ -31,6 +31,12 @@ export interface NoticeData {
   ask?: CallerAsk;
   /** The rule the caller declared for stdin (held notices): written into the entry by the Allow. */
   inputDecl?: InputDeclaration;
+  /** What the command stands for when it uses a command alias (computed by the daemon from the last policy signed for the machine of the row), or the note that says why there is none: what the Command cell shows after `=`. */
+  expanded?: string;
+  /** Why there is no expansion although the command uses an alias: shown as a muted note by the Command cell. */
+  expansionNote?: string;
+  /** What the entry replaced by the renewal stands for (same table, read time). */
+  renewalExpanded?: string;
 }
 
 export interface RefusedSection {
@@ -115,6 +121,9 @@ export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | 
         ...(n.renewal !== undefined ? { renewal: n.renewal } : {}),
         ...(n.ask !== undefined ? { ask: n.ask } : {}),
         ...(n.inputDecl !== undefined ? { inputDecl: n.inputDecl } : {}),
+        ...(n.expanded !== undefined ? { expanded: n.expanded } : {}),
+        ...(n.expansionNote !== undefined ? { expansionNote: n.expansionNote } : {}),
+        ...(n.renewalExpanded !== undefined ? { renewalExpanded: n.renewalExpanded } : {}),
       });
       continue;
     }
@@ -131,6 +140,9 @@ export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | 
       peer: n.peer,
       shell: n.shell,
       command: n.command,
+      ...(n.expanded !== undefined ? { expanded: n.expanded } : {}),
+      ...(n.expansionNote !== undefined ? { expansionNote: n.expansionNote } : {}),
+      ...(n.renewalExpanded !== undefined ? { renewalExpanded: n.renewalExpanded } : {}),
       countText: 'reported',
       firstSeenText: clock(n.receivedAt),
       lastSeenText: clock(n.receivedAt),
@@ -164,7 +176,7 @@ export function mergeExpired(input: { expired: NoticeData[]; machines: readonly 
       continue;
     }
     seen.add(key);
-    rows.push({ id: n.id, machine: { uuid: n.machine, name: n.machineName }, peerText: n.peerText, shell: n.shell, command: n.command, commandTruncated: n.commandTruncated, note: `reported by ${n.machineName} at ${clock(n.receivedAt)}; its deadline passed and no end notice came` });
+    rows.push({ id: n.id, machine: { uuid: n.machine, name: n.machineName }, peerText: n.peerText, shell: n.shell, command: n.command, ...(n.expanded !== undefined ? { expanded: n.expanded } : {}), ...(n.expansionNote !== undefined ? { expansionNote: n.expansionNote } : {}), commandTruncated: n.commandTruncated, note: `reported by ${n.machineName} at ${clock(n.receivedAt)}; its deadline passed and no end notice came` });
   }
   return rows;
 }

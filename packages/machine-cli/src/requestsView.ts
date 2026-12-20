@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { authorize, expandAliases, expiredNotices as expiredNoticesOf, isUuid, resolveMachineRef, summarizeRequests, visibleNotices, type HistoryKind, type CommandAlias, type PolicyBody, type PolicyMode, type RequestsSummary, type StoredNotice } from '@wadeck-app/machine-core';
+import { authorize, expiredNotices as expiredNoticesOf, hasAliasMarker, isUuid, readExpansion, readRenewalExpansion, resolveMachineRef, summarizeRequests, visibleNotices, type HistoryKind, type CommandAlias, type PolicyBody, type PolicyMode, type ReadNotice, type RequestsSummary, type StoredNotice } from '@wadeck-app/machine-core';
+import { readPolicyRecord } from './adminAllow.js';
 import { adminKeyFile, adminPinFile, readAdminPin } from './admin.js';
 import { readNoticeRecipients } from './noticeRecipientsStore.js';
 import type { RequestsListDeps } from './peerService.js';
@@ -87,9 +88,9 @@ export interface RequestsView {
   /** Set when the audit log is cut into segments: how many were read. A refusal older than the window is not listed (`--all-segments` reads them all). */
   coverage?: { segmentsRead: number; segmentsTotal: number; windowDays: number | null; from: string | null };
   /** Requests held or refused on OTHER machines, as they reported them (request-notices.md): visible ones, newest first. Not verified live. */
-  notices: StoredNotice[];
+  notices: ReadNotice[];
   /** Held notices past their deadline with no end notice received, newest first (decision 100): not live; the Requests page shows them as expired, to dismiss. */
-  expiredNotices: StoredNotice[];
+  expiredNotices: ReadNotice[];
   /** Set when notices.json cannot be read (then `notices` is empty): the message names the file and the fix. */
   noticesError?: string;
   /** What was left out of the network and why (as `machine status`): a missing policy or name here explains a surprise. */
@@ -110,17 +111,56 @@ export function isListed(policy: PolicyBody | undefined, peer: string, shell: st
   return decision.allowed || (decision.reason !== 'not-listed' && decision.reason !== 'invalid-request' && decision.reason !== 'unknown-alias' && decision.reason !== 'invalid-alias');
 }
 
+const notDefinedHere = (name: string): string => `<@${name}> is not defined in the policy in force`;
+
 /**
  * The rows that use a command alias carry the line it stands for (command-aliases.md section 5), computed HERE on the target from the signed table of the policy in force:
- * the command stays as sent. A row without alias, or with an alias the policy does not define, gets nothing.
+ * the command stays as sent. A row without alias gets nothing; a row whose alias the policy does not define (removed since, or never there) gets the note that says so,
+ * never a silent row. The entry a renewal replaces is expanded with the same table (`renewalExpanded`, a key of the row, not of the renewal).
  */
 export function withExpansions(summary: RequestsSummary, aliases: readonly CommandAlias[] | undefined): RequestsSummary {
-  if (aliases === undefined || aliases.length === 0) return summary;
-  const expand = <T extends { command: string }>(row: T): T => {
-    const r = expandAliases(row.command, aliases);
-    return r.ok && r.uses.length > 0 ? { ...row, expanded: r.text } : row;
+  const expand = <T extends { command: string; renewal?: { entry: string } }>(row: T): T => {
+    const reading = readExpansion(row.command, aliases, notDefinedHere);
+    const renewal = row.renewal === undefined ? undefined : readRenewalExpansion(row.renewal.entry, aliases, notDefinedHere);
+    return { ...row, ...reading, ...(renewal !== undefined ? { renewalExpanded: renewal } : {}) };
   };
   return { ...summary, pending: summary.pending.map(expand), waiting: summary.waiting.map(expand) };
+}
+
+/**
+ * The notices of OTHER machines with what their aliases stand for, computed NOW (design 2026-12-20): from the last policy THIS machine signed for the machine that reported
+ * the notice (the base of `machine admin allow`). Never stored and never read from the frame: what a target asserts about an expansion is not verified. Without such a
+ * policy, or without the alias in it, the notice says so and where to look (`machine requests <machine>`, the machine itself knows).
+ */
+export function expandNotices(configDir: string, notices: StoredNotice[], self: { uuid: string }, ownPolicy: PolicyBody | undefined): ReadNotice[] {
+  const tables = new Map<string, { table: readonly CommandAlias[] | undefined; undefinedText: (name: string) => string }>();
+  const tableOf = (n: StoredNotice): { table: readonly CommandAlias[] | undefined; undefinedText: (name: string) => string } => {
+    const known = tables.get(n.machine);
+    if (known !== undefined) return known;
+    const where = `see machine requests ${n.machineName}`;
+    const nothing = (why: string) => ({ table: undefined, undefinedText: (name: string) => `<@${name}> cannot be expanded here: ${why}: ${where}` });
+    let found: { table: readonly CommandAlias[] | undefined; undefinedText: (name: string) => string };
+    if (n.machine === self.uuid) {
+      found = { table: ownPolicy?.aliases, undefinedText: notDefinedHere };
+    } else if (!existsSync(adminPinFile(configDir))) {
+      found = nothing(`this machine holds no admin key, so no policy signed for ${n.machineName}`);
+    } else {
+      try {
+        const body = readPolicyRecord(configDir, n.machine, readAdminPin(configDir).adminPublicKey)?.body;
+        found = body === undefined ? nothing(`no policy signed for ${n.machineName} is stored on this machine`) : { table: body.aliases, undefinedText: (name) => `<@${name}> is not defined in the last policy signed for ${n.machineName} (v${body.version}): ${where}` };
+      } catch (e) {
+        found = nothing((e as Error).message);
+      }
+    }
+    tables.set(n.machine, found);
+    return found;
+  };
+  return notices.map((n) => {
+    if (!hasAliasMarker(n.command) && (n.renewal === undefined || !hasAliasMarker(n.renewal.entry))) return n;
+    const { table, undefinedText } = tableOf(n);
+    const renewal = n.renewal === undefined ? undefined : readRenewalExpansion(n.renewal.entry, table, undefinedText);
+    return { ...n, ...readExpansion(n.command, table, undefinedText), ...(renewal !== undefined ? { renewalExpanded: renewal } : {}) };
+  });
 }
 
 export function requestsAnswer(configDir: string, query: RequestsQuery, now: number): RequestsAnswer {
@@ -163,13 +203,13 @@ export function requestsAnswer(configDir: string, query: RequestsQuery, now: num
     },
   });
   const summary = withExpansions(summarized, network.policy?.aliases);
-  let notices: StoredNotice[] = [];
-  let expiredNotices: StoredNotice[] = [];
+  let notices: ReadNotice[] = [];
+  let expiredNotices: ReadNotice[] = [];
   let noticesError: string | undefined;
   try {
     const stored = readNotices(configDir);
-    notices = visibleNotices(stored, now);
-    expiredNotices = expiredNoticesOf(stored, now);
+    notices = expandNotices(configDir, visibleNotices(stored, now), self, network.policy);
+    expiredNotices = expandNotices(configDir, expiredNoticesOf(stored, now), self, network.policy);
   } catch (e) {
     // A damaged file never breaks the listing of this machine: reported with its fix, the rest is shown.
     noticesError = (e as Error).message;

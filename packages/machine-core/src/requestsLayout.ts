@@ -1,7 +1,7 @@
 import { askRisk, askSummary, type CallerAsk } from './callerAsk.js';
 import { describeInput, type InputDeclaration } from './inputDeclaration.js';
 import { declarationFlags } from './stdinInput.js';
-import type { StoredNotice } from './requestNotice.js';
+import type { ReadNotice } from './aliasReading.js';
 import { allowCommand, describeHistory, type HistoryEntry, type PendingGroup, type WaitingRequest } from './requests.js';
 import type { PolicyMode } from './policy.js';
 
@@ -39,7 +39,7 @@ export interface RequestsLayoutInput {
   /** The last note, kept only when there is room under the cap (what this listing does not cover). */
   extraNote?: string;
   /** Notices other machines sent (already filtered by visibleNotices): requests held or refused THERE, reported, not verified live. */
-  notices?: StoredNotice[];
+  notices?: ReadNotice[];
 }
 
 const ascii = (text: string): string => text.replace(/[^\x20-\x7e]/g, '?');
@@ -98,7 +98,7 @@ function wrap(text: string, width: number): string[] {
 }
 
 /** The rows of one section that come from notices of other machines: a table labelled with the machine, its exact allow lines, the not-verified note. */
-function noticeBlock(kind: 'held' | 'refused', rows: StoredNotice[], input: RequestsLayoutInput): string[] {
+function noticeBlock(kind: 'held' | 'refused', rows: ReadNotice[], input: RequestsLayoutInput): string[] {
   const { now, full } = input;
   const columns: Column[] =
     kind === 'held'
@@ -119,20 +119,22 @@ function noticeBlock(kind: 'held' | 'refused', rows: StoredNotice[], input: Requ
           { title: 'Command', cells: rows.map((n) => n.command + (n.commandTruncated ? ' [...]' : '')) },
         ];
   const lines = ['  reported by the other machines:', ...table(columns, full)];
+  lines.push(...expansionLines(rows));
   lines.push(...askLines(rows.map((n) => ({ id: n.id, ask: n.ask, where: n.machineName }))));
   lines.push(...stdinFactLines(rows.flatMap((n) => (n.inputDecl === undefined ? [] : [{ id: n.id.slice(0, 8), decl: n.inputDecl, where: n.machineName }]))));
   for (const n of rows) {
     if (n.renewal !== undefined) {
       lines.push(fit(`  renew: ${n.renewal.note} (${n.id.slice(0, 8)} on ${n.machineName}); the Allow replaces ${n.shell} "${n.renewal.entry}" and its counter starts again`));
+      lines.push(...renewalExpansionLines(n.renewal.entry, n.renewalExpanded, `${n.id.slice(0, 8)} on ${n.machineName}`));
     }
   }
   // The exact command of a row is for the machine of the row. A command cut at 2048 characters is never offered: allowing the cut text would allow another command.
-  const exact = (n: StoredNotice): string => `allow: ${allowCommand(n, { name: n.machineName, policyMode: 'admin' })}`;
+  const exact = (n: ReadNotice): string => `allow: ${allowCommand(n, { name: n.machineName, policyMode: 'admin' })}`;
   const exactRows = rows.filter((n) => !n.commandTruncated);
   if (full) {
     lines.push(...exactRows.map((n) => `  ${exact(n)}`));
-  } else if (rows.length === 1 && exactRows.length === 1 && `  ${exact(rows[0] as StoredNotice)}`.length <= REQUESTS_WIDTH) {
-    lines.push(`  ${exact(rows[0] as StoredNotice)}`);
+  } else if (rows.length === 1 && exactRows.length === 1 && `  ${exact(rows[0] as ReadNotice)}`.length <= REQUESTS_WIDTH) {
+    lines.push(`  ${exact(rows[0] as ReadNotice)}`);
   } else {
     lines.push(fit('  allow: machine admin allow <machine> --shell <shell> -- <command>  (exact: --full or --json)'));
   }
@@ -188,7 +190,8 @@ function stdinFactLines(rows: Array<{ id: string; decl: InputDeclaration; where?
  * it BEFORE signing: the entry that allows it declares what such a payload may contain.
  */
 // A command that uses a command alias shows what it expands to, under the table (the alias form stays the one to allow).
-function expansionLines(rows: Array<{ command: string; expanded?: string }>): string[] {
+// No definition for it in the policy read: the line is the note instead of nothing (the reader must not think the alias is harmless).
+function expansionLines(rows: Array<{ command: string; expanded?: string; expansionNote?: string }>): string[] {
   const lines: string[] = [];
   for (const row of rows) {
     if (row.expanded !== undefined) {
@@ -200,9 +203,16 @@ function expansionLines(rows: Array<{ command: string; expanded?: string }>): st
       }
       lines.push(...wrap(`  ${ascii(row.command)}  expands to:`, REQUESTS_WIDTH).map((l) => l.trimEnd()));
       lines.push(...wrap(ascii(row.expanded), REQUESTS_WIDTH - 4).map((l) => `    ${l}`.trimEnd()));
+    } else if (row.expansionNote !== undefined) {
+      lines.push(fit(`  [warn] ${ascii(row.expansionNote)}`));
     }
   }
   return lines;
+}
+
+// The entry a renewal replaces, when it is written with aliases: what it stands for, computed at read time (a line of its own: the renew line is already at the width).
+function renewalExpansionLines(entry: string, expanded: string | undefined, where: string): string[] {
+  return expanded === undefined ? [] : [fit(`  renew entry "${ascii(entry)}" (${where}) expands to:  ${ascii(expanded)}`)];
 }
 
 function inputLines(rows: WaitingRequest[]): string[] {
@@ -293,7 +303,7 @@ export function layoutRequests(raw: RequestsLayoutInput): string[] {
     ...raw,
     machine: { ...raw.machine, name: ascii(raw.machine.name) },
     waiting: raw.waiting.map((w) => ({ ...w, shell: ascii(w.shell), command: ascii(w.command), ...(w.peerName !== undefined ? { peerName: ascii(w.peerName) } : {}) })),
-    notices: (raw.notices ?? []).map((n) => ({ ...n, machineName: ascii(n.machineName), peerName: ascii(n.peerName), shell: ascii(n.shell) as StoredNotice['shell'], command: ascii(n.command) })),
+    notices: (raw.notices ?? []).map((n) => ({ ...n, machineName: ascii(n.machineName), peerName: ascii(n.peerName), shell: ascii(n.shell) as ReadNotice['shell'], command: ascii(n.command) })),
     pending: raw.pending.map((g) => ({ ...g, shell: ascii(g.shell), command: ascii(g.command), ...(g.peerName !== undefined ? { peerName: ascii(g.peerName) } : {}) })),
   };
   const { machine, now, waiting, pending, pendingTotal } = input;
@@ -328,6 +338,7 @@ export function layoutRequests(raw: RequestsLayoutInput): string[] {
       for (const w of waiting) {
         if (w.renewal !== undefined) {
           lines.push(fit(`  renew: ${w.renewal.note} (${w.id.slice(0, 8)}); the Allow replaces ${ascii(w.shell)} "${ascii(w.renewal.entry)}" and its counter starts again`));
+          lines.push(...renewalExpansionLines(w.renewal.entry, w.renewalExpanded, w.id.slice(0, 8)));
         }
       }
       lines.push(...expansionLines(waiting));

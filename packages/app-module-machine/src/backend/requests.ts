@@ -58,6 +58,15 @@ export interface NoticeRow {
   ask?: CallerAsk;
   /** The rule the caller declared for the stdin of the held request (from the notice): the Allow writes it into the entry. */
   inputDecl?: InputDeclaration;
+  /**
+   * What the command stands for when it uses a command alias, computed by the daemon of THIS machine at read time from the last policy it signed for the machine of the row
+   * (never stored, never taken from the notice).
+   */
+  expanded?: string;
+  /** When there is no expansion but the command uses an alias: the NOTE that says why (alias not defined there, no policy known). The Command cell shows it as a note, not after `=`. */
+  expansionNote?: string;
+  /** What the entry replaced by the renewal stands for (read time, same table): shown in the details of the row. */
+  renewalExpanded?: string;
 }
 
 export interface PendingRow {
@@ -65,8 +74,10 @@ export interface PendingRow {
   peer: string;
   shell: string;
   command: string;
-  /** What the command runs when it uses a command alias (command-aliases.md): shown under it, the alias form stays the one an Allow signs. */
+  /** What the command runs when it uses a command alias (command-aliases.md): shown under it, the alias form stays the one an Allow signs. When the policy in force does not define the alias: the note that says so. */
   expanded?: string;
+  /** The note that says why there is no expansion although the command uses an alias (not defined in the policy in force). */
+  expansionNote?: string;
   countText: string;
   firstSeenText: string;
   lastSeenText: string;
@@ -84,8 +95,12 @@ export interface WaitingRow {
   peer: string;
   shell: string;
   command: string;
-  /** What the command runs when it uses a command alias (command-aliases.md): shown under it, the alias form stays the one an Allow signs. */
+  /** What the command runs when it uses a command alias (command-aliases.md): shown under it, the alias form stays the one an Allow signs. When the policy in force does not define the alias: the note that says so. */
   expanded?: string;
+  /** The note that says why there is no expansion although the command uses an alias (not defined in the policy in force). */
+  expansionNote?: string;
+  /** What the entry replaced by the renewal stands for (read time, same table): shown in the details of the row. */
+  renewalExpanded?: string;
   /** Seconds until the hold ends, by the clock of the daemon that holds it (never negative). */
   secondsLeft: number;
   askedText: string;
@@ -178,6 +193,7 @@ function pendingRow(g: PendingGroup, machine: { name: string; policyMode: 'admin
     shell: g.shell,
     command: g.command,
     ...(g.expanded !== undefined ? { expanded: g.expanded } : {}),
+    ...(g.expansionNote !== undefined ? { expansionNote: g.expansionNote } : {}),
     countText: times(g.count),
     firstSeenText: ago(g.firstSeen, now),
     lastSeenText: ago(g.lastSeen, now),
@@ -200,6 +216,8 @@ function waitingRow(w: WaitingRequest, machine: { name: string; policyMode: 'adm
     shell: w.shell,
     command: w.command,
     ...(w.expanded !== undefined ? { expanded: w.expanded } : {}),
+    ...(w.expansionNote !== undefined ? { expansionNote: w.expansionNote } : {}),
+    ...(w.renewalExpanded !== undefined ? { renewalExpanded: w.renewalExpanded } : {}),
     secondsLeft: Math.max(0, w.deadline - daemonNow),
     // `clockOffset`: the times of a peer are on ITS clock; the age is shown on this machine's clock.
     askedText: ago(w.since + clockOffset, now),
@@ -265,7 +283,11 @@ function noticeRow(n: unknown, now: number): NoticeRow | undefined {
   }
   // The hold length is deadline - ts (both the target's clock); the time since it arrived is on this clock: no clock of the target is compared with this one.
   const secondsLeft = state === 'held' ? Math.max(0, (deadline as number) - ts - Math.max(0, now - receivedAt)) : null;
-  return { id, machine, machineName, peerText: typeof peerName === 'string' && peerName !== '' ? peerName : peer.slice(0, 8), peer, shell, command, commandTruncated, state, secondsLeft, receivedAt, ...(renewal !== undefined ? { renewal } : {}), ...(asked?.ok === true ? { ask: asked.ask } : {}), ...(inputDecl !== undefined ? { inputDecl } : {}) };
+  // Computed by the daemon of this machine, printable text or ignored: the row never shows a value it cannot read as text.
+  const expanded = typeof n['expanded' as never] === 'string' ? (n['expanded' as never] as string) : undefined;
+  const expansionNote = typeof n['expansionNote' as never] === 'string' ? (n['expansionNote' as never] as string) : undefined;
+  const renewalExpanded = typeof n['renewalExpanded' as never] === 'string' ? (n['renewalExpanded' as never] as string) : undefined;
+  return { id, machine, machineName, peerText: typeof peerName === 'string' && peerName !== '' ? peerName : peer.slice(0, 8), peer, shell, command, commandTruncated, state, secondsLeft, receivedAt, ...(renewal !== undefined ? { renewal } : {}), ...(asked?.ok === true ? { ask: asked.ask } : {}), ...(inputDecl !== undefined ? { inputDecl } : {}), ...(expanded !== undefined ? { expanded } : {}), ...(expansionNote !== undefined ? { expansionNote } : {}), ...(renewalExpanded !== undefined ? { renewalExpanded } : {}) };
 }
 
 /**

@@ -15,6 +15,10 @@ export interface ExpiredRow {
   peerText: string;
   shell: string;
   command: string;
+  /** What the command alias stands for, or the note that says why there is none (read time): shown muted under the command after `=`. */
+  expanded?: string;
+  /** Why there is no expansion although the command uses an alias: a muted note, not an expansion. */
+  expansionNote?: string;
   commandTruncated?: boolean;
   /** Muted text: who reported it and when. */
   note: string;
@@ -82,6 +86,8 @@ export function ExpiredNotices({ rows, onRefresh, collapsed = false }: ExpiredNo
                 <HorizontalStack wrap align="items-center" justify="justify-between" gap="gap-2">
                   {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
                   <Text mono weight="bold" wrap="anywhere" text={r.command} />
+                  {r.expanded !== undefined && <Text mono size="xs" tone="muted" wrap="anywhere" text={`= ${r.expanded}`} />}
+                  {r.expanded === undefined && r.expansionNote !== undefined && <Text size="xs" tone="muted" wrap="anywhere" text={r.expansionNote} />}
                   <Text size="sm" tone="muted" text="">
                     <MachineName name={r.peerText} />
                     <Text size="sm" tone="muted" text=" to " />
@@ -122,6 +128,8 @@ export function ExpiredNotices({ rows, onRefresh, collapsed = false }: ExpiredNo
                 </HorizontalStack>
                 {/* The command is untrusted text (a notice comes from another machine): a text node only, never interpreted. */}
                 <Text mono size="lg" weight="bold" wrap="anywhere" text={r.command} />
+                {r.expanded !== undefined && <Text mono size="xs" tone="muted" wrap="anywhere" text={`= ${r.expanded}`} />}
+                {r.expanded === undefined && r.expansionNote !== undefined && <Text size="xs" tone="muted" wrap="anywhere" text={r.expansionNote} />}
                 {r.commandTruncated === true && <Notice variant="default" label="Truncated: only the first part of the command was reported." />}
                 <Text size="xs" tone="muted" text={r.note} />
                 {/* In a row of its own: a button directly in the column stack would stretch over the whole card. */}

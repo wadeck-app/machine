@@ -28,7 +28,7 @@ export interface ExpansionFacts {
   /** The full reachability text of the machine that holds the request, when known. */
   reachability?: string;
   inputDecl?: InputDeclaration;
-  renewal?: { note: string };
+  renewal?: { note: string; entry?: string; expanded?: string };
   ask?: CallerAsk;
   /** A notice another machine reported: what it says, and whether the command is cut. */
   note?: string;
@@ -80,6 +80,10 @@ export function expansionItems(f: ExpansionFacts, nowMs: number): ExpansionItem[
   }
   if (f.renewal !== undefined) {
     out.push({ label: 'Renewal', value: `${f.renewal.note}; Allow replaces that entry.` });
+    // The entry as it is written (untrusted text, a text node), with what it stands for when it follows an alias.
+    if (f.renewal.entry !== undefined) {
+      out.push({ label: 'Replaces entry', value: f.renewal.expanded !== undefined ? `${f.renewal.entry} = ${f.renewal.expanded}` : f.renewal.entry, mono: true });
+    }
   }
   if (f.ask !== undefined && askSummary(f.ask) !== '') {
     const risk = askRisk(f.ask);

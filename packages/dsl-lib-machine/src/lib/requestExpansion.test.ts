@@ -31,6 +31,14 @@ describe('expansionItems of a single request', () => {
     expect(valueOf(f, 'Renewal')).toBe('entry used 3 of 3 call(s); Allow replaces that entry.');
   });
 
+  it('a renewal shows the text of the entry it replaces, with what it expands to', () => {
+    const plain = base({ renewal: { note: 'expired at noon', entry: 'git status' } });
+    expect(valueOf(plain, 'Replaces entry')).toBe('git status');
+    const alias = base({ renewal: { note: 'expired at noon', entry: '<@say> world', expanded: 'echo hello world' } });
+    expect(valueOf(alias, 'Replaces entry')).toBe('<@say> world = echo hello world');
+    expect(labels(base({ renewal: { note: 'expired at noon' } }))).not.toContain('Replaces entry');
+  });
+
   it('no consent line when Allow is not offered for the row', () => {
     expect(labels(base({ signFor: undefined }))).not.toContain('Allow means');
   });

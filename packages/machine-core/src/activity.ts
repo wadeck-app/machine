@@ -58,6 +58,8 @@ export interface ActivityEvent {
   execDerived?: boolean;
   /** Follow mode only: the one word that qualifies an audit entry with no row of its own (`session-closed (peer-revoked)`). */
   detail?: string;
+  /** Received: the line a command alias of the command stood for when it ran (the `expanded` of the audit line `accepted`). Absent when the command used no alias. */
+  expanded?: string;
   /** `admin-failed` only: the one line of the failure (what, where, step, command, cause, who reported it), the same text in `machine log`, `machine requests --history` and the page. */
   summary?: string;
   /** Sent: the command was cut in the log. */
@@ -319,6 +321,7 @@ export function receivedRowEvent(entry: Record<string, unknown>, kind: 'accepted
     shell: str(entry['shell']) ?? '',
     command: str(entry['command']) ?? '',
     outcome,
+    ...(kind === 'accepted' && str(entry['expanded']) !== undefined ? { expanded: str(entry['expanded']) as string } : {}),
     ...(id !== undefined ? { id } : {}),
     ...(outcome === 'ran' && (typeof exitCode === 'number' || exitCode === null) ? { exitCode } : {}),
     ...(done?.['timedOut'] === true ? { timedOut: true } : {}),

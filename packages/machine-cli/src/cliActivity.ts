@@ -133,6 +133,10 @@ export function activityText(view: ActivityView, filterNote: string): string[] {
   lines.push(formatActivityRow(layout, { time: 'TIME', arrow: '  ', route: 'FROM -> TO', shell: 'SHELL', command: 'COMMAND', result: 'RESULT', exit: 'EXIT', ran: 'RAN', waited: 'WAITED' }));
   for (const c of cells) {
     lines.push(formatActivityRow(layout, { time: clock(c.e.atMs, withYear), arrow: arrowOf(c.e), ...c, command: c.e.command === '' ? '-' : fit(c.e.command, commandWidth) }));
+    // A command alias: what it stood for when it ran (the audit line holds it), under the command as sent.
+    if (c.e.expanded !== undefined) {
+      lines.push(fit(`  = ${c.e.expanded}`, LINE_WIDTH));
+    }
     if (!c.e.verified) {
       lines.push('  [UNVERIFIED] the audit log is broken before this entry: it cannot be trusted');
     }

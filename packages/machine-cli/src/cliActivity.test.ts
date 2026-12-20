@@ -224,4 +224,19 @@ describe('machine log: a failed admin action (decision 125)', () => {
     expect(page.items).toHaveLength(1);
     expect(page.items[0]?.summary).toBe('Allow on laptop failed at derive: sh "git <name>": token 2 is not a valid fixed word [not-signable] (reported by the page)');
   });
+
+  it('a received command that used a command alias shows what it stood for (`= <expanded>`) under its row, and in --json', async () => {
+    receive(5, [
+      { event: 'accepted', id: 'id-alias', shell: 'sh', command: '<@say> world', expanded: 'echo hello world' },
+      { event: 'completed', id: 'id-alias', exitCode: 0, timedOut: false, truncated: false, durationMs: 10 },
+    ]);
+    const r = await cli(b, ['log']);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('<@say> world');
+    expect(r.out).toContain('= echo hello world');
+    expect(widest(r.out)).toBeLessThanOrEqual(100);
+    const json = await cli(b, ['log', '--json']);
+    const doc = JSON.parse(json.out) as { items: Array<{ command: string; expanded?: string }> };
+    expect(doc.items[0]).toMatchObject({ command: '<@say> world', expanded: 'echo hello world' });
+  });
 });

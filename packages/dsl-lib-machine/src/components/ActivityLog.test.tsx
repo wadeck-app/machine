@@ -96,6 +96,14 @@ describe('the timeline', () => {
     expect(describedTip(sent.getByText('1 min ago'))).toBe('2026-11-21T10:01:00.000Z');
   });
 
+  it('a received command that used a command alias shows what it stood for under the command, muted, after =', async () => {
+    answer = () => page({ rows: [row(1, { command: '<@say> world', expanded: 'echo hello world' }), row(2)] });
+    render(<ActivityLog />);
+    expect(await screen.findByText('<@say> world')).toBeInTheDocument();
+    expect(screen.getByText('= echo hello world')).toBeInTheDocument();
+    expect(screen.queryAllByText(/^= /)).toHaveLength(1);
+  });
+
   it('has a column each for the time, the route, the command, the result, the exit code and the run time (direction, shell and wait are second lines)', async () => {
     render(<ActivityLog />);
     await screen.findByText('echo 1');

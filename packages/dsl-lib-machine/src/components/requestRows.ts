@@ -15,6 +15,8 @@ export interface HeldRequestRow {
   command: string;
   /** What the command runs when it uses a command alias (command-aliases.md): shown under it, the alias form stays the one an Allow signs. */
   expanded?: string;
+  /** Why there is no expansion although the command uses an alias (alias not defined in the policy in force, no policy known): the Command cell shows it as a muted note. */
+  expansionNote?: string;
   /** Seconds until the hold ends, by the clock of the daemon, at the time the page was fetched. */
   secondsLeft: number;
   askedText: string;
@@ -43,6 +45,8 @@ export interface HeldRequestRow {
   commandTruncated?: boolean;
   /** The request waits for the renewal of an exhausted or expired entry (hold-for-approval.md, "Renewal"): the Allow replaces that entry. */
   renewal?: WaitingRenewal;
+  /** What the entry replaced by the renewal stands for (read time, same table): shown in the details with the entry. */
+  renewalExpanded?: string;
   /** What the CALLER asked the owner for (`machine run --times/--for/--why`, decision 96): its wish, untrusted text, only pre-fills the Allow. */
   ask?: CallerAsk;
   /** The rule the CALLER declared for the stdin of the held request (stdin-input.md): the Allow writes it into the entry, otherwise the held run ends `input-not-allowed`. */
@@ -57,6 +61,8 @@ export type PendingRequestRow = {
   command: string;
   /** What the command runs when it uses a command alias (command-aliases.md): shown under it, the alias form stays the one an Allow signs. */
   expanded?: string;
+  /** Why there is no expansion although the command uses an alias (alias not defined in the policy in force, no policy known): the Command cell shows it as a muted note. */
+  expansionNote?: string;
   countText: string;
   firstSeenText: string;
   lastSeenText: string;
@@ -77,6 +83,8 @@ export type PendingRequestRow = {
   notice?: { machine: string; id: string };
   /** The request waits for the renewal of an exhausted or expired entry: the Allow replaces that entry. */
   renewal?: WaitingRenewal;
+  /** What the entry replaced by the renewal stands for (read time, same table): shown in the details with the entry. */
+  renewalExpanded?: string;
   /** What the caller asked the owner for (a held request only): pre-fills the lifetime of the Allow, never applied by itself. */
   ask?: CallerAsk;
   /** The rule the CALLER declared for the stdin of the held request (stdin-input.md): the Allow writes it into the entry, otherwise the held run ends `input-not-allowed`. */

@@ -250,6 +250,8 @@ export function parseRequestsListAnswer(raw: unknown, expectedId: string): Parse
       command: printable(w['command']),
       // The expansion of a command alias, computed by the target: optional, an older reader ignores it (the command as sent is what the Allow signs).
       ...(typeof w['expanded'] === 'string' ? { expanded: printable(w['expanded']) } : {}),
+      ...(typeof w['expansionNote'] === 'string' ? { expansionNote: printable(w['expansionNote']) } : {}),
+      ...(typeof w['renewalExpanded'] === 'string' ? { renewalExpanded: printable(w['renewalExpanded']) } : {}),
       since: w['since'],
       deadline: w['deadline'],
       ...(renewal !== undefined ? { renewal } : {}),
@@ -283,6 +285,7 @@ export function parseRequestsListAnswer(raw: unknown, expectedId: string): Parse
       shell: printable(g['shell'], 16),
       command: printable(g['command']),
       ...(typeof g['expanded'] === 'string' ? { expanded: printable(g['expanded']) } : {}),
+      ...(typeof g['expansionNote'] === 'string' ? { expansionNote: printable(g['expansionNote']) } : {}),
       count: g['count'],
       firstSeen: g['firstSeen'],
       lastSeen: g['lastSeen'],

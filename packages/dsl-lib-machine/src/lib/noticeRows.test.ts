@@ -23,6 +23,35 @@ const notice = (over: Partial<NoticeData> = {}): NoticeData => ({
 
 const merge = (notices: NoticeData[], over: Partial<Parameters<typeof mergeNotices>[0]> = {}) => mergeNotices({ notices, selfUuid: SELF, loadedMachines: new Set(), machines: [], allowAvailable: true, ...over });
 
+describe('command alias on a notice (read time, computed by the daemon)', () => {
+  it('a held and a refused notice carry what the alias stands for, or the note why there is none, to the one Command cell', () => {
+    const merged = merge([notice({ expanded: 'echo hello world', command: '<@say> world' }), notice({ id: 'bbbb2222-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null, command: '<@gone> x', expansionNote: '<@gone> is not defined in the last policy signed for laptop (v3): see machine requests laptop' }), notice({ id: 'cccc3333-0000-4000-8000-000000000000', command: 'ls' })]);
+    expect(merged.held.find((h) => h.command === '<@say> world')?.expanded).toBe('echo hello world');
+    expect(merged.held.find((h) => h.command === 'ls')).not.toHaveProperty('expanded');
+    expect(merged.refused[0]?.rows[0]?.expansionNote).toMatch(/^<@gone> is not defined in the last policy signed for laptop/);
+  });
+  it('an expired notice keeps it too', () => {
+    const rows = mergeExpired({ expired: [notice({ expanded: 'echo hello world', command: '<@say> world' })], machines: [] });
+    expect(rows[0]?.expanded).toBe('echo hello world');
+  });
+});
+
+describe('command alias note and renewal expansion on a notice', () => {
+  const NOTE = '<@gone> is not defined in the last policy signed for laptop (v3)';
+  const renewal = { reason: 'expired' as const, entry: '<@say> world', typed: false, own: false, note: 'expired at noon' };
+  it('the note and the renewal expansion reach the held row and the refused row, apart from expanded', () => {
+    const merged = merge([notice({ expansionNote: NOTE, renewal, renewalExpanded: 'echo hello world' }), notice({ id: 'bbbb2222-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null, command: '<@gone> x', expansionNote: NOTE, renewal, renewalExpanded: 'echo hello world' })]);
+    expect(merged.held[0]?.expansionNote).toBe(NOTE);
+    expect(merged.held[0]?.expanded).toBeUndefined();
+    expect(merged.held[0]?.renewalExpanded).toBe('echo hello world');
+    expect(merged.refused[0]?.rows[0]?.expansionNote).toBe(NOTE);
+    expect(merged.refused[0]?.rows[0]?.renewalExpanded).toBe('echo hello world');
+  });
+  it('an expired notice keeps the note', () => {
+    expect(mergeExpired({ expired: [notice({ expansionNote: NOTE })], machines: [] })[0]?.expansionNote).toBe(NOTE);
+  });
+});
+
 describe('noticeNote', () => {
   it('names the machine that reported and the time, in ONE line (the tooltip of the Reported badge): the info is from its notice, not read just now', () => {
     expect(noticeNote('laptop', RECEIVED)).toBe('Reported by laptop at 14:02, not read just now.');

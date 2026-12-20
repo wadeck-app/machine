@@ -152,6 +152,20 @@ describe('one table for the whole page', () => {
     expect(cellsOf('df -h')[CELL.state]).toHaveTextContent('Refused');
   });
 
+  it('a command alias shows its expansion (after =) or its note (muted, no =) in the Command cell of a held and of a refused row; the renewal entry is in the details', async () => {
+    const NOTE = '<@gone> is not defined in the last policy signed for laptop (v3)';
+    const renewal = { reason: 'expired' as const, entry: '<@say> world', typed: false, own: false, note: 'expired at noon' };
+    render(<RequestsTable {...props({ held: [held('h1', '<@say> world', 20, { expanded: 'echo hello world', renewal, renewalExpanded: 'echo hello world' }), held('h2', '<@gone> a', 30, { expansionNote: NOTE })], refused: [{ ...OWN, rows: [refused('<@gone> b', 300, { expansionNote: NOTE })] }] })} />);
+    expect(within(cellsOf('<@say> world')[CELL.command] as HTMLElement).getByTestId('command-expanded')).toHaveTextContent('= echo hello world');
+    for (const c of ['<@gone> a', '<@gone> b']) {
+      const cell = cellsOf(c)[CELL.command] as HTMLElement;
+      expect(within(cell).getByTestId('command-expansion-note')).toHaveTextContent(NOTE);
+      expect(within(cell).queryByTestId('command-expanded')).toBeNull();
+    }
+    await userEvent.click(within(rowOf('<@say> world')).getByRole('button', { name: 'Expand row' }));
+    expect(screen.getByText('<@say> world = echo hello world')).toBeInTheDocument();
+  });
+
   // The caller is meant to ask properly and wait: a refused request is history, kept behind its filter instead of in the way of what waits.
   it('shows what waits by default and keeps the refused rows behind the Refused chip', async () => {
     render(<RequestsTable {...mixed()} initialState={undefined} />);

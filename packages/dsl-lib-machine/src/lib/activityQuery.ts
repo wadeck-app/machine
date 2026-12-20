@@ -13,6 +13,8 @@ export type ActivityRowData = {
   toText: string;
   shell: string;
   command: string;
+  /** Received: what the command alias of `command` stood for when it ran. */
+  expanded?: string;
   outcome: string;
   /** The Result column: ran, refused (reason), denied, deadline, timeout, connection-lost, error (cause), unfinished. */
   resultText: string;

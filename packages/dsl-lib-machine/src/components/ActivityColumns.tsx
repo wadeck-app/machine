@@ -30,7 +30,7 @@ export const COLUMNS: Array<TableColumn<ActivityRowData>> = [
     ),
   },
   // `wrap: 'words'`: the cell breaks between words (the DataTable default breaks at ANY character: "versi/on"); a token longer than the cell is still broken.
-  { key: 'command', label: 'Command', mono: true, wrap: 'words', render: (r) => (r.command === '' ? '-' : r.command) },
+  { key: 'command', label: 'Command', mono: true, wrap: 'words', render: (r) => (r.expanded === undefined ? (r.command === '' ? '-' : r.command) : <VerticalStack gap="gap-1"><Text tone="inherit" wrap="anywhere" text={r.command} /><Text mono size="xs" tone="muted" wrap="anywhere" text={`= ${r.expanded}`} /></VerticalStack>) },
   {
     key: 'resultText',
     label: 'Result',

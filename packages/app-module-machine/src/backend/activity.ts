@@ -61,6 +61,8 @@ export interface ActivityRow {
   toText: string;
   shell: string;
   command: string;
+  /** Received: what the command alias of `command` stood for when it ran (shown after `=` under the command). */
+  expanded?: string;
   outcome: string;
   /** The Result column: `ran`, `refused (reason)`, `denied`, `deadline`, `timeout`, `connection-lost`, `error (cause)`, `unfinished`. */
   resultText: string;
@@ -179,6 +181,7 @@ function row(e: ActivityEvent, nowSeconds: number): ActivityRow {
     toText: nameOf(e.to),
     shell: e.shell,
     command: e.command,
+    ...(e.expanded !== undefined ? { expanded: e.expanded } : {}),
     outcome: e.outcome,
     resultText: resultText(e),
     tone: toneOf(e),

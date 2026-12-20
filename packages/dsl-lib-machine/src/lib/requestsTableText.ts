@@ -77,7 +77,7 @@ export function factsOf(r: TableRow, reachability: Record<string, { state: strin
     command: p.command,
     ...(reach !== undefined ? { reachability: reach.text } : {}),
     ...(p.inputDecl !== undefined ? { inputDecl: p.inputDecl } : {}),
-    ...(p.renewal !== undefined ? { renewal: { note: p.renewal.note } } : {}),
+    ...(p.renewal !== undefined ? { renewal: { note: p.renewal.note, entry: p.renewal.entry, ...(p.renewalExpanded !== undefined ? { expanded: p.renewalExpanded } : {}) } } : {}),
     ...(src.kind === 'held' && src.row.ask !== undefined ? { ask: src.row.ask } : {}),
     ...(p.note !== undefined ? { note: p.note } : {}),
     ...(p.commandTruncated === true ? { commandTruncated: true } : {}),

@@ -144,8 +144,10 @@ function callOf(h: HistoryEntry): string | undefined {
 
 /** The sentence of a run: unchanged since `machine requests` existed (`sh "ls" -> exit 0 in 1.5 s`). */
 function sayRun(h: HistoryEntry): Said {
-  const call = `${h.shell ?? '?'} "${h.command ?? '?'}"`;
+  const sent = `${h.shell ?? '?'} "${h.command ?? '?'}"`;
   const typed = h.template !== undefined ? ` [typed: ${h.template}]` : '';
+  // A run that used a command alias: what it stood for when it ran (the audit line holds it), after the command as sent.
+  const call = h.expanded !== undefined ? `${sent} = ${h.expanded}` : sent;
   if (h.outcome === 'completed') {
     const exit = h.exitCode === null || h.exitCode === undefined ? 'none' : String(h.exitCode);
     const text = `${call} -> exit ${exit}${h.timedOut ? ' (timed out)' : ''}${h.durationMs !== undefined ? ` in ${(h.durationMs / 1000).toFixed(1)} s` : ''}${typed}`;

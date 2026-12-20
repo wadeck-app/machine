@@ -39,6 +39,8 @@ export interface PendingGroup {
    * force. `command` stays as sent; the Allow of the row signs that text. Absent when the command uses no alias.
    */
   expanded?: string;
+  /** Set when `command` uses an alias the policy in force does not define (or refuses): why there is no expansion, in a sentence. Read time, never stored. */
+  expansionNote?: string;
 }
 
 /** The entry a held request waits to have RENEWED (exhausted or expired): the `Renewal` of the refusal, with its words. Local data, shown to the owner only. */
@@ -96,6 +98,10 @@ export interface WaitingRequest {
   command: string;
   /** Set by the target when `command` uses command aliases: the FULL line they stand for (see PendingGroup.expanded). */
   expanded?: string;
+  /** See PendingGroup.expansionNote. */
+  expansionNote?: string;
+  /** What `renewal.entry` stands for when it is written with aliases, computed at read time from the same table (not a key of the renewal: an older reader would drop the row). */
+  renewalExpanded?: string;
   /** Epoch seconds. */
   since: number;
   deadline: number;
@@ -132,6 +138,9 @@ export interface HistoryEntry {
   detail?: string;
   /** Runs: the template of the typed entry that matched, as signed. */
   template?: string;
+  /** Runs that used command aliases: the line that ran (the `expanded` of the audit line `accepted`, written by the target at the time) and the names used. */
+  expanded?: string;
+  aliases?: string[];
   /** Hold events: how a hold ended (`allowed`, `denied`, `deadline`, ...) and the owner's text of a Deny. */
   holdOutcome?: string;
   note?: string;
@@ -218,6 +227,11 @@ function factsOf(entry: Record<string, unknown>): Record<string, string> {
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? printable(v) : undefined);
+/** The names of the aliases a line lists: printable, bounded; undefined when it lists none. */
+const aliasNames = (v: unknown): string[] | undefined => {
+  const names = Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string').slice(0, 8).map((n) => printable(n, 32)) : [];
+  return names.length > 0 ? names : undefined;
+};
 
 interface Parsed {
   entry: Record<string, unknown>;
@@ -367,6 +381,8 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
       ...(reason !== undefined ? { reason } : {}),
       ...(str(entry['detail']) !== undefined ? { detail: str(entry['detail']) as string } : {}),
       ...(str(entry['template']) !== undefined ? { template: str(entry['template']) as string } : {}),
+      ...(event === 'accepted' && str(entry['expanded']) !== undefined ? { expanded: str(entry['expanded']) as string } : {}),
+      ...(event === 'accepted' && aliasNames(entry['aliases']) !== undefined ? { aliases: aliasNames(entry['aliases']) as string[] } : {}),
     };
     if (event === 'admin-action-failed') {
       row.adminLine = describeAdminActionFailed(entry);

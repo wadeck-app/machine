@@ -10,13 +10,15 @@ export interface CommandCellProps {
   text: string;
   /** The command alias expansion (what runs); shown muted under the command. */
   expanded?: string;
+  /** Why there is no expansion although the command uses an alias (not defined in the policy in force, no policy known): a muted note, never shown as an expansion. */
+  expansionNote?: string;
   /** A set of commands: how many it holds, the tool that asked, and how many of them accept a payload on stdin. */
   set?: { count: number; tool?: string; stdinCount: number };
   /** What goes under the command: the badges, the notes, the choice of what the Allow signs. */
   children?: React.ReactNode;
 }
 
-export function CommandCell({ text, expanded, set, children }: CommandCellProps) {
+export function CommandCell({ text, expanded, expansionNote, set, children }: CommandCellProps) {
   return (
     <VerticalStack gap="gap-1" breakWords data-testid="command-cell">
       {set === undefined ? (
@@ -40,6 +42,7 @@ export function CommandCell({ text, expanded, set, children }: CommandCellProps)
         </HorizontalStack>
       )}
       {expanded !== undefined && expanded !== '' ? <Text mono size="xs" tone="muted" wrap="fit" data={{ testid: 'command-expanded' }} text={`= ${expanded}`} /> : null}
+      {(expanded === undefined || expanded === '') && expansionNote !== undefined && expansionNote !== '' ? <Text size="xs" tone="muted" wrap="fit" data={{ testid: 'command-expansion-note' }} text={expansionNote} /> : null}
       {children}
     </VerticalStack>
   );
