@@ -155,6 +155,7 @@ export function MachinesTable({ rows = [], emptyMessage = 'No machine', sourceEr
       {(failure === undefined || rows.length > 0) && (
         <DataTable<MachineTableRow>
           rows={rows}
+          rowKey="uuid"
           columns={columns}
           emptyMessage={emptyMessage}
           expansion={EXPANSION}
