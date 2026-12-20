@@ -65,6 +65,14 @@ describe('AllowProgressDetails', () => {
     expect(document.body).toHaveTextContent(/The page could not ask thinkcentre just now \(daemon unreachable\); it asks again\./);
   });
 
+  it('announces the poll error to screen readers: the region is on the page before the error comes, then its text changes', () => {
+    const { rerender } = render(<AllowProgressDetails record={waiting()} />);
+    const region = screen.getAllByRole('status').find((e) => e.getAttribute('data-part') !== 'live-region' && e.textContent === '') as HTMLElement;
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    rerender(<AllowProgressDetails record={reduceProgress(waiting(), { type: 'poll-error', message: 'daemon unreachable' }, T0 + 3000)} />);
+    expect(region).toHaveTextContent(/The page could not ask thinkcentre just now \(daemon unreachable\)/);
+  });
+
   it('names the machine', () => {
     render(<AllowProgressDetails record={waiting()} />);
     const names = screen.getAllByText('thinkcentre');

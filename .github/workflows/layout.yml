@@ -1,0 +1,77 @@
+name: Layout check
+
+# UNTESTED: never run. Real-browser check of the table layout (scripts/check-layout.mjs, 1280 and 1024 px), see CLAUDE.md.
+# The browser tool (agent-browser + its Chrome) is installed ON THE RUNNER ONLY, never on a developer machine (decision D-review-2026-12-05, #190).
+# Separate from publish.yml on purpose: it never gates the publish job. continue-on-error stays true until a first green run proves the steps.
+on:
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    packages: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    check-layout:
+        runs-on: ubuntu-latest
+        # Remove only after one green run: the install step of agent-browser and the dev server readiness are unverified.
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+            PORT: '5477'
+        steps:
+            - uses: actions/checkout@v5
+
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: '24'
+                  registry-url: 'https://npm.pkg.github.com'
+                  scope: '@wadeck-app'
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci --prefer-offline
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+            # Verified locally (read-only): the package is `agent-browser` 0.41.0 from github.com/vercel-labs/agent-browser, and `agent-browser install --with-deps` is in its help
+            # (browser binaries + Linux system libraries). Pinned to that version. The registry setup above scopes only @wadeck-app, so this comes from npmjs.
+            - name: Install agent-browser (runner only)
+              run: |
+                  npm install -g agent-browser@0.41.0
+                  agent-browser install --with-deps
+
+            # The dev server packages dist-module at start, so it takes a while: wait until the root answers, and print its log if it never does.
+            - name: Start the dev server
+              run: |
+                  node_modules/.bin/app-core-cli dev packages/app-module-machine --port "$PORT" --ab-tests --scenarios > "$RUNNER_TEMP/dev.log" 2>&1 &
+                  echo $! > "$RUNNER_TEMP/dev.pid"
+                  for i in $(seq 1 60); do
+                    if curl -fsS "http://127.0.0.1:$PORT/" > /dev/null 2>&1; then echo "dev server ready after ${i}x2s"; exit 0; fi
+                    sleep 2
+                  done
+                  echo "::error::dev server did not answer on port $PORT within 120 s, log follows"
+                  cat "$RUNNER_TEMP/dev.log"
+                  exit 1
+
+            # Without --with-real: Allowed and Activity read the real local daemon, which does not exist on the runner. Screenshots are kept on failure.
+            - name: Check the layout
+              run: |
+                  mkdir -p "$RUNNER_TEMP/shots"
+                  npm run check:layout -- "http://127.0.0.1:$PORT" --shots "$RUNNER_TEMP/shots"
+
+            - name: Dev server log
+              if: failure()
+              run: cat "$RUNNER_TEMP/dev.log"
+
+            - name: Upload screenshots
+              if: failure()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: layout-shots
+                  path: ${{ runner.temp }}/shots
+                  retention-days: 3

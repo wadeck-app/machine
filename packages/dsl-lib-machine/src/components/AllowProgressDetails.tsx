@@ -44,9 +44,8 @@ export function AllowProgressDetails({ record, fixSaid = false }: AllowProgressD
         />
       </HorizontalStack>
       )}
-      {record.pollError !== undefined && !record.timedOut && record.finishedAt === undefined && (
-        <MachineText size="xs" tone="muted" text={`The page could not ask ${record.machineName} just now (${record.pollError}); it asks again.`} names={names} />
-      )}
+      {/* Always on the page: a live region added together with its text is often not announced. Empty while there is no error. */}
+      <MachineText live size="xs" tone="muted" text={record.pollError !== undefined && !record.timedOut && record.finishedAt === undefined ? `The page could not ask ${record.machineName} just now (${record.pollError}); it asks again.` : ''} names={names} />
       {record.signedSummary !== undefined && <HorizontalStack data-testid="signed-summary"><MachineText size="xs" text={`Signed: ${record.signedSummary.full}`} names={names} /></HorizontalStack>}
       {explanation !== undefined && <MachineText size="xs" tone="muted" text={explanation} names={names} />}
       {record.result !== undefined && <MachineText size="xs" tone="muted" text={`Policy version ${record.result.version}. \`machine allowed ${record.result.target.name}\` lists it.`} names={[record.result.target.name]} />}
