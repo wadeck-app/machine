@@ -22,7 +22,7 @@ const WRAP_OK = new Set(['Command', 'Status', 'What']);
 
 /**
  * The pages: a scenario of the dock and a route. `real`: no scenario, the real daemon answers.
- * The Requests page has ONE layout (the table); the A/B test of the state of the other machines (`network-machines`) keeps its default, `current`, so the measures below are those of today's lines.
+ * The Requests page has ONE layout (the table) and the strip of the other machines above it.
  */
 const CASES = [
   // The ONE table. `batch`: the select box of the header is ticked, the batch bar must show Allow and Deny on one line, inside the viewport. `hide`: Deny of the first refused row hides it,
