@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideAllowSetRequest, manifestOfWire, manifestToWire, type AllowSetsData, type EntryContext } from './allowSet.js';
+import { decideAllowSetRequest, parseAllowSetAck, manifestOfWire, manifestToWire, type AllowSetsData, type EntryContext } from './allowSet.js';
 import { planSetEntries } from './allowSetAdmin.js';
 import { formatManifestSummary, parseManifest, summarizeManifest, type Manifest } from './manifest.js';
 import type { CommandAlias } from './commandAlias.js';
@@ -236,5 +236,74 @@ describe('decideAllowSetRequest: the target reads alias entries with ITS signed 
     const d = send(m, policyOf([{ shell: 'sh', template: '<@flow> show <id:name>' }]));
     if (d.kind !== 'ack') throw new Error('expected an ack');
     expect(d.ack.entries[0]?.state).toBe('already-allowed');
+  });
+});
+
+// #377: the TARGET knows its signed alias table, so it answers what each alias entry stands for (`expanded` on the entry result), at --status too.
+describe('decideAllowSetRequest: the target answers the expansion of an alias entry (#377)', () => {
+  const ctxOf = (policy: PolicyBody | undefined): EntryContext => ({ policy, peer: PEER, now: NOW, usage: () => 0 });
+  const send = (manifest: Manifest, policy: PolicyBody | undefined, mode: 'submit' | 'status' = 'submit', data: AllowSetsData = { v: 1, sets: [] }) =>
+    decideAllowSetRequest({ data, peer: { id: PEER, name: 'caller' }, mode, ttl: 3600, manifest, ctx: ctxOf(policy), newId: () => '0a4e28ba-2fa1-4d3b-a3f4-000000000001' });
+  const mixed = (): Manifest => manifestOf([entry({ text: '<@flow> status' }), entry({ id: 'plain', text: 'ls' }), entry({ id: 'show', text: '<@flow> show <id:name>' })]);
+
+  it('status with NO stored set answers the full expansion of each alias entry and creates nothing', () => {
+    const d = send(mixed(), policyOf([]), 'status');
+    expect(d.kind).toBe('ack');
+    if (d.kind !== 'ack') return;
+    expect(d.ack.setId).toBeUndefined();
+    expect(d.created).toBe(false);
+    expect(d.changed).toBe(false);
+    expect(d.data.sets).toHaveLength(0);
+    expect(d.ack.entries.map((e) => e.expanded)).toEqual(['/opt/bin/flow status', undefined, '/opt/bin/flow show <id:name>']);
+    expect(d.ack.entries.map((e) => e.state)).toEqual(['waiting', 'waiting', 'waiting']);
+  });
+
+  it('status of a manifest with NO alias and no stored set is still refused unknown-set (unchanged)', () => {
+    const d = send(manifestOf([entry({ text: 'ls' })]), policyOf([]), 'status');
+    expect(d.kind === 'refused' && d.reason).toBe('unknown-set');
+  });
+
+  it('status with an unknown alias is refused like the submit, with the fix, nothing stored', () => {
+    const d = send(manifestOf([entry({ text: '<@sbx> run' })]), policyOf([]), 'status');
+    expect(d.kind).toBe('refused');
+    if (d.kind !== 'refused') return;
+    expect(d.reason).toBe('unknown-alias');
+    expect(d.message).toContain('machine admin cmd-alias set');
+    expect(d.changed).toBe(false);
+  });
+
+  it('the submit answer carries the expansion too, and the stored manifest still holds the alias form only', () => {
+    const d = send(mixed(), policyOf([]));
+    if (d.kind !== 'ack') throw new Error('expected an ack');
+    expect(d.ack.entries[0]?.expanded).toBe('/opt/bin/flow status');
+    expect(JSON.stringify(d.set?.manifest)).not.toContain('/opt/bin/flow');
+  });
+
+  it('a later status of the stored set carries it, an entry already allowed too', () => {
+    const stored = send(mixed(), policyOf([]));
+    if (stored.kind !== 'ack') throw new Error('expected an ack');
+    const later = send(mixed(), policyOf([{ shell: 'sh', command: '/opt/bin/flow status' }]), 'status', stored.data);
+    if (later.kind !== 'ack') throw new Error('expected an ack');
+    expect(later.ack.entries[0]).toMatchObject({ state: 'allowed', expanded: '/opt/bin/flow status' });
+  });
+
+  it('an alias removed while a set waits: the entry carries the note and NO expansion', () => {
+    const stored = send(mixed(), policyOf([]));
+    if (stored.kind !== 'ack') throw new Error('expected an ack');
+    const later = send(mixed(), policyOf([], { v: 1, aliases: undefined }), 'status', stored.data);
+    if (later.kind !== 'ack') throw new Error('expected an ack');
+    expect(later.ack.entries[0]?.expanded).toBeUndefined();
+    expect(later.ack.entries[0]?.note).toContain('cmd-alias set');
+  });
+
+  it('the ack parser accepts a bounded printable expansion and refuses a longer or non printable one', () => {
+    const d = send(mixed(), policyOf([]), 'status');
+    if (d.kind !== 'ack') throw new Error('expected an ack');
+    expect(parseAllowSetAck(JSON.parse(JSON.stringify(d.ack))).ok).toBe(true);
+    const withExpanded = (expanded: unknown) => parseAllowSetAck({ ...d.ack, entries: [{ index: 1, state: 'waiting', expanded }] });
+    expect(withExpanded('x'.repeat(2048)).ok).toBe(true);
+    expect(withExpanded('x'.repeat(2049)).ok).toBe(false);
+    expect(withExpanded('a\u0007b').ok).toBe(false);
+    expect(withExpanded(5).ok).toBe(false);
   });
 });

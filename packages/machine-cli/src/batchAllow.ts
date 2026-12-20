@@ -119,12 +119,14 @@ interface Row {
   text?: string;
   state: string;
   note?: string;
+  /** The full line an alias entry stands for, as the TARGET computed it from its signed table (#377). */
+  expanded?: string;
 }
 
 function rowsOf(ack: AllowSetAck, manifest: Manifest | undefined): Row[] {
   return ack.entries.map((e: AllowSetEntryResult): Row => {
     const local = manifest?.entries.find((m) => m.index === e.index);
-    return { index: e.index, ...(local === undefined ? {} : { id: local.id, shell: local.shell, text: local.text }), state: e.state, ...(e.note === undefined ? {} : { note: printable(e.note, 300) }) };
+    return { index: e.index, ...(local === undefined ? {} : { id: local.id, shell: local.shell, text: local.text }), state: e.state, ...(e.note === undefined ? {} : { note: printable(e.note, 300) }), ...(e.expanded === undefined ? {} : { expanded: printable(e.expanded, 2048) }) };
   });
 }
 
@@ -224,12 +226,14 @@ async function runCheck(ctx: CommandContext, machine: string): Promise<number> {
     io.stdout(`${JSON.stringify({ v: 1, valid: true, machine, shell: { value: chosen.shell, source }, summary }, null, 2)}\n`);
     return EXIT.ok;
   }
+  const aliasCount = summary.items.filter((i) => i.aliases !== undefined).length;
+  const n = aliasCount;
   const shellWhy = source === 'flag' ? '--shell' : 'assumed: default of this machine; --shell overrides';
   io.stdout(
     [
       `[ok] manifest valid: ${summary.entries} ${summary.entries === 1 ? 'entry' : 'entries'}`,
       formatManifestSummary(summary).trimEnd(),
-      ...(summary.items.some((i) => i.aliases !== undefined) ? [`[info] ${summary.items.filter((i) => i.aliases !== undefined).length} ${summary.items.filter((i) => i.aliases !== undefined).length === 1 ? 'entry names' : 'entries name'} a command alias <@name>: only its shape was checked here, the alias table of ${machine} is not known offline. ${machine} expands it with its signed table and refuses an unknown alias when the set is sent; its owner reads the full line before signing`] : []),
+      ...(aliasCount > 0 ? [`[info] ${aliasCount} ${aliasCount === 1 ? 'entry names' : 'entries name'} a command alias <@name>: only its shape was checked here, the alias table of ${machine} is not known offline. To see what ${n === 1 ? 'it stands' : 'they stand'} for, run \`machine batch-allow ${machine} --manifest ${args.manifest === '-' ? '<file>' : args.manifest} --status\`: ${machine} answers the full line of each and creates nothing (an unknown alias is refused there with the fix). Its owner reads the full line before signing`] : []),
       `shell for the entries without one: ${chosen.shell} (${shellWhy})`,
       `checked offline: ${machine} was not resolved or contacted, nothing was sent, no key was read`,
       `to send this set to ${machine}, remove --check (the owner still decides: ${ADMIN_VIEW.replace(/<machine>/g, machine)})`,
@@ -354,8 +358,10 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     }
   }
   const rows = rowsOf(ack, manifest);
-  const step = nextStep(peer.name, ack);
-  const setLine = ack.setId === undefined ? 'no set was stored: every command was already allowed' : `set ${ack.setId}   digest ${shortDigest(ack.digest)}   state ${ack.state}${ack.reason === undefined ? '' : ` (${printable(ack.reason, 200)})`}${ack.expiresAt !== undefined ? `   until ${stamp(ack.expiresAt)}` : ''}`;
+  // --status of a manifest that is not stored: the target answered the expansion of its alias entries and created nothing.
+  const preview = !withdrawing && args.batchStatus === true && ack.setId === undefined && ack.state !== 'granted';
+  const step = preview ? `nothing is stored on ${peer.name}: send the manifest (the same command without --status) to ask its owner; the lines above are what each alias entry stands for there` : nextStep(peer.name, ack);
+  const setLine = preview ? `preview only: no set is stored for this manifest on ${peer.name}, nothing was created` : ack.setId === undefined ? 'no set was stored: every command was already allowed' : `set ${ack.setId}   digest ${shortDigest(ack.digest)}   state ${ack.state}${ack.reason === undefined ? '' : ` (${printable(ack.reason, 200)})`}${ack.expiresAt !== undefined ? `   until ${stamp(ack.expiresAt)}` : ''}`;
   if (json) {
     io.stdout(
       `${JSON.stringify(
@@ -365,6 +371,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
           machine: peer.name,
           ...(shell === undefined ? {} : { shell }),
           set: { ...(ack.setId === undefined ? {} : { id: ack.setId }), digest: ack.digest, digestShort: shortDigest(ack.digest), state: ack.state, created: ack.created, ...(ack.expiresAt === undefined ? {} : { expiresAt: ack.expiresAt }), name: ack.name, ...(ack.reason === undefined ? {} : { reason: printable(ack.reason, 200) }) },
+          ...(preview ? { preview: true } : {}),
           entries: rows,
           nextStep: step,
           adminView: { available: true, cli: true, page: false, note: ADMIN_VIEW.replace(/<machine>/g, peer.name) },
@@ -375,7 +382,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
       )}\n`,
     );
   } else {
-    io.stdout(formatHuman({ machine: peer.name, mode: withdrawing ? 'withdraw' : args.batchStatus === true ? 'status' : 'submit', ack, rows, setLine, step, manifestLabel: args.manifest }));
+    io.stdout(formatHuman({ machine: peer.name, mode: withdrawing ? 'withdraw' : args.batchStatus === true ? 'status' : 'submit', ack, rows, setLine, step, manifestLabel: args.manifest, preview }));
     if (outcome !== undefined && code !== EXIT.ok) {
       io.stderr(`[${outcome === 'partial' ? 'warn' : 'fail'}] ${waitMessage(outcome, peer.name, ack)}\n`);
     }
@@ -404,10 +411,12 @@ function waitMessage(outcome: string, machine: string, ack: AllowSetAck): string
   }
 }
 
-function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw'; ack: AllowSetAck; rows: Row[]; setLine: string; step: string; manifestLabel: string | undefined }): string {
+function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw'; ack: AllowSetAck; rows: Row[]; setLine: string; step: string; manifestLabel: string | undefined; preview: boolean }): string {
   const { ack, machine } = i;
   const head =
-    i.mode === 'withdraw'
+    i.preview
+      ? `[ok] preview from ${machine}: ${printable(ack.name, 60)}`
+      : i.mode === 'withdraw'
       ? `[ok] set answered by ${machine}: ${printable(ack.name, 60)}`
       : i.mode === 'status'
         ? `[ok] state of the set on ${machine}: ${printable(ack.name, 60)}`
@@ -420,6 +429,7 @@ function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw
   for (const r of i.rows) {
     const what = r.text === undefined ? '' : `${r.id ?? ''} [${r.shell ?? '?'}] ${r.text}  `;
     lines.push(`  ${r.index}. ${what}${r.state}${r.note === undefined ? '' : ` (${r.note})`}`);
+    if (r.expanded !== undefined) lines.push(`       expands to: ${r.expanded}`);
   }
   lines.push(`next: ${i.step}`);
   if (ack.setId !== undefined && ack.state !== 'withdrawn' && ack.state !== 'expired' && ack.state !== 'granted' && ack.state !== 'denied') {

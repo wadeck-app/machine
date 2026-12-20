@@ -4,7 +4,7 @@ import { decodeBase64urlStrict, verifyBytes } from './keys.js';
 import { MANIFEST_MAX_ENTRIES, MANIFEST_MAX_NAME, formatManifestError, parseManifest, type Manifest } from './manifest.js';
 import { checkDenyReason } from './hold.js';
 import { describeInput, inputEqual, type InputDeclaration } from './inputDeclaration.js';
-import { expandAliases } from './commandAlias.js';
+import { ALIAS_LINE_MAX, expandAliases } from './commandAlias.js';
 import { authorize, effectiveList, entryExpansion, entryKey, entryText, isTyped, type PolicyBody, type PolicyEntry } from './policy.js';
 import { unallowableCommand } from './policyEdit.js';
 import { isUuid } from './reference.js';
@@ -334,6 +334,8 @@ export interface AllowSetEntryResult {
   index: number;
   state: EntryState;
   note?: string;
+  /** Only for an entry that names a command alias the target defines: the FULL line the alias stands for, from the signed table of the target (#377; printable ASCII, at most ALIAS_LINE_MAX). Display data, never stored, never signed. */
+  expanded?: string;
 }
 
 export interface AllowSetAck {
@@ -365,7 +367,7 @@ export function buildAllowSetAck(input: Omit<AllowSetAck, 'type'>): AllowSetAck 
     ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
     name: input.name,
     ...(input.reason === undefined ? {} : { reason: input.reason }),
-    entries: input.entries.map((e) => ({ index: e.index, state: e.state, ...(e.note === undefined ? {} : { note: e.note }) })),
+    entries: input.entries.map((e) => ({ index: e.index, state: e.state, ...(e.note === undefined ? {} : { note: e.note }), ...(e.expanded === undefined ? {} : { expanded: e.expanded }) })),
   };
 }
 
@@ -404,10 +406,11 @@ export function parseAllowSetAck(message: unknown): { ok: true; ack: AllowSetAck
   if (!Array.isArray(entries) || entries.length < 1 || entries.length > MANIFEST_MAX_ENTRIES) return no(`allow-set-ack: entries must hold 1 to ${MANIFEST_MAX_ENTRIES} items`);
   for (const item of entries as unknown[]) {
     if (!isObject(item)) return no('allow-set-ack: an entry must be an object');
-    const p = keysProblem(item, ['index', 'state'], ['note'], 'allow-set-ack entry');
+    const p = keysProblem(item, ['index', 'state'], ['note', 'expanded'], 'allow-set-ack entry');
     if (p !== undefined) return no(p);
     if (!Number.isSafeInteger(item.index) || (item.index as number) < 1 || (item.index as number) > MANIFEST_MAX_ENTRIES) return no('allow-set-ack: an entry index is out of range');
     if (typeof item.state !== 'string' || !(ENTRY_STATES as readonly string[]).includes(item.state)) return no(`allow-set-ack: an entry state must be one of ${ENTRY_STATES.join(', ')}`);
+    if ('expanded' in item && (typeof item.expanded !== 'string' || item.expanded.length === 0 || item.expanded.length > ALIAS_LINE_MAX || !PRINTABLE.test(item.expanded))) return no(`allow-set-ack: an entry expansion must be printable ASCII of 1 to ${ALIAS_LINE_MAX} characters`);
     if ('note' in item && (typeof item.note !== 'string' || item.note.length > MAX_ENTRY_NOTE || (item.note.length > 0 && !PRINTABLE.test(item.note)))) return no(`allow-set-ack: an entry note must be printable ASCII of at most ${MAX_ENTRY_NOTE} characters`);
   }
   return { ok: true, ack: message as unknown as AllowSetAck };
@@ -675,16 +678,25 @@ const alreadyKeysOf = (set: StoredAllowSet | undefined): AlreadyKeys =>
   set === undefined ? 'all' : set.already === undefined || set.already.length === 0 ? NO_ALREADY : new Set(itemsOfStored(set).filter((i) => (set.already as number[]).includes(i.index)).map(keyOf));
 
 function resultsOf(items: Item[], closed: StoredAllowSet['closed'], declined: DeclinedKeys, already: AlreadyKeys, ctx: EntryContext): AllowSetEntryResult[] {
-  return items.map((item): AllowSetEntryResult => {
-    const p = policyState(item, ctx);
-    if (p.state === 'in-force') return { index: item.index, state: already === 'all' || already.has(keyOf(item)) ? 'already-allowed' : 'allowed' };
-    const note = p.note === undefined ? {} : { note: p.note };
-    if (p.state === 'refused') return { index: item.index, state: 'refused', ...note };
-    if (closed !== undefined) return { index: item.index, state: closed.state === 'denied' ? 'declined' : closed.state, ...note };
-    if (declined.has(keyOf(item))) return { index: item.index, state: 'declined' };
-    if (p.state === 'renew-needed' || p.state === 'different') return { index: item.index, state: p.state, ...note };
-    return { index: item.index, state: 'waiting', ...note };
-  });
+  return items.map((item): AllowSetEntryResult => withExpansion(item, ctx, entryResult(item, ctx, closed, declined, already)));
+}
+
+/** #377: an entry that names an alias the target defines carries the FULL line it stands for, from the signed table of the target (the one read, never a text of the caller). */
+function withExpansion(item: Item, ctx: EntryContext, result: AllowSetEntryResult): AllowSetEntryResult {
+  if (item.uses === undefined) return result;
+  const r = expandAliases(item.text, ctx.policy?.aliases ?? []);
+  return r.ok ? { ...result, expanded: ascii(r.text, ALIAS_LINE_MAX) } : result;
+}
+
+function entryResult(item: Item, ctx: EntryContext, closed: StoredAllowSet['closed'], declined: DeclinedKeys, already: AlreadyKeys): AllowSetEntryResult {
+  const p = policyState(item, ctx);
+  if (p.state === 'in-force') return { index: item.index, state: already === 'all' || already.has(keyOf(item)) ? 'already-allowed' : 'allowed' };
+  const note = p.note === undefined ? {} : { note: p.note };
+  if (p.state === 'refused') return { index: item.index, state: 'refused', ...note };
+  if (closed !== undefined) return { index: item.index, state: closed.state === 'denied' ? 'declined' : closed.state, ...note };
+  if (declined.has(keyOf(item))) return { index: item.index, state: 'declined' };
+  if (p.state === 'renew-needed' || p.state === 'different') return { index: item.index, state: p.state, ...note };
+  return { index: item.index, state: 'waiting', ...note };
 }
 
 /** Entries that still wait for the owner: the set is not decided while one of them is left. */
@@ -781,8 +793,9 @@ export function decideAllowSetRequest(input: DecideRequestInput): AllowSetDecisi
     return { kind: 'ack', ack: ackOf(open, false), created: false, set: open, ...base() };
   }
   const newest = [...own].sort((a, b) => b.createdAt - a.createdAt)[0];
-  // A NEW set that names a command alias this machine does not define is refused at once with the fix, and not stored (command-aliases.md section 7).
-  if (input.mode === 'submit') {
+  // A set (or a question about one that is not stored) that names a command alias this machine does not define is refused at once with the fix, and not stored
+  // (command-aliases.md section 7). A stored set answers with the note on its entry instead (its state is worth reading).
+  if (input.mode === 'submit' || newest === undefined) {
     for (const item of items) {
       if (item.uses === undefined) continue;
       const r = expandAliases(item.text, ctx.policy?.aliases ?? []);
@@ -794,6 +807,10 @@ export function decideAllowSetRequest(input: DecideRequestInput): AllowSetDecisi
   }
   const everyAllowed = resultsOf(items, undefined, NO_DECLINED, 'all', ctx).every((e) => e.state === 'already-allowed');
   if (input.mode === 'status') {
+    // #377: a manifest with alias entries is answered even with no stored set: the target tells what each alias stands for, nothing is created.
+    if (newest === undefined && !everyAllowed && items.some((i) => i.uses !== undefined)) {
+      return { kind: 'ack', ack: ackOf(undefined, false), created: false, ...base() };
+    }
     if (newest === undefined && !everyAllowed) {
       return { kind: 'refused', reason: 'unknown-set', message: `this machine holds no set from you for this manifest (it was never sent, it ended and aged out, or its manifest changed): send it with \`machine batch-allow <machine> --manifest <file|->\` (without --status)`, ...base() };
     }

@@ -534,7 +534,7 @@ export function formatManifestSummary(s: ManifestSummary): string {
     if (i.expanded !== undefined) {
       lines.push(`       expands to: ${i.expanded}`);
     } else if (i.aliases !== undefined) {
-      lines.push(`       not expanded: the alias table of the target is not known here (${[...new Set(i.aliases)].map((n) => `<@${n}>`).join(', ')}); its owner reads the full line before signing`);
+      lines.push(`       not expanded here (${[...new Set(i.aliases)].map((n) => `<@${n}>`).join(', ')}): only the target knows its alias table; \`machine batch-allow <machine> --manifest <file> --status\` shows the expansion and creates nothing`);
     }
     if (i.stdin !== undefined) {
       lines.push(`       ${i.stdin}`);

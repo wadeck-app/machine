@@ -70,6 +70,10 @@ describe('machine batch-allow --check with an alias entry (offline)', () => {
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('<@flow> show <id:name>');
     expect(r.out).toMatch(/not expanded/);
+    // #377: the exact next step, with the machine, that shows the expansion and creates nothing.
+    expect(r.out).toContain('machine batch-allow laptop --manifest');
+    expect(r.out).toMatch(/--status/);
+    expect(r.out).toMatch(/creates nothing/);
     expect(r.out).toMatch(/\[info\] 2 entries name a command alias/);
     const json = await cli(root, ['batch-allow', 'laptop', '--manifest', file('m.json', ALIASED), '--check', '--shell', SHELL, '--json']);
     expect(JSON.parse(json.out)).toMatchObject({ valid: true, summary: { items: [{ aliases: ['flow'], kind: 'exact' }, { aliases: ['flow'], kind: 'typed' }] } });
@@ -134,5 +138,46 @@ describe('the target and the admin read alias entries with the signed table', ()
     const r = await cli(a, ['admin', 'allow-set', 'laptop', id.slice(0, 8), '--address', address, '--all-entries', '--for', '2d', '--out', out], pass, { ask: yes, allowLoopbackPeers: true });
     expect(r.code).not.toBe(0);
     expect(r.err + r.out).toContain('machine admin cmd-alias set');
+  });
+});
+
+describe('batch-allow --status and the submit answer print what each alias entry stands for (#377)', () => {
+  const statusOf = (m: unknown, ...more: string[]) => cli(a, ['batch-allow', 'laptop', '--manifest', file('manifest.json', m), '--status', '--address', address, '--no-wake', '--shell', SHELL, ...more], undefined, { allowLoopbackPeers: true });
+
+  it('--status with NO stored set shows "expands to:" under each alias entry (computed by the target), says it is a preview, and stores nothing', async () => {
+    await startTarget();
+    await defineFlow();
+    const r = await statusOf(ALIASED);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('expands to: echo flow status');
+    expect(r.out).toContain('expands to: echo flow show <id:name>');
+    expect(r.out).toMatch(/preview/i);
+    expect(r.out).not.toMatch(/already allowed/);
+    expect(readAllowSets(b).sets).toHaveLength(0);
+  });
+
+  it('--status --json carries the expansion on the entry', async () => {
+    await startTarget();
+    await defineFlow();
+    const r = await statusOf(ALIASED, '--json');
+    expect(r.code, r.err).toBe(0);
+    expect((JSON.parse(r.out) as { entries: Array<{ expanded?: string }> }).entries.map((e) => e.expanded)).toEqual(['echo flow status', 'echo flow show <id:name>']);
+  });
+
+  it('the submit answer prints it too', async () => {
+    await startTarget();
+    await defineFlow();
+    const r = await cli(a, ['batch-allow', 'laptop', '--manifest', file('manifest.json', ALIASED), '--address', address, '--no-wake', '--shell', SHELL], undefined, { allowLoopbackPeers: true });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('expands to: echo flow status');
+    expect(readAllowSets(b).sets).toHaveLength(1);
+  });
+
+  it('--status with an unknown alias is refused with the fix, nothing stored', async () => {
+    await startTarget();
+    const r = await statusOf(ALIASED);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain('machine admin cmd-alias set');
+    expect(readAllowSets(b).sets).toHaveLength(0);
   });
 });
