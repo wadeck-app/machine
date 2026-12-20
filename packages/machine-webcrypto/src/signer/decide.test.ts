@@ -70,6 +70,11 @@ describe('decide: the rule data', () => {
     expect(d.reasons.join(' ')).toMatch(/sealed/);
   });
 
+  it('the FIRST reason is always the widening line (the popup does not draw it again: the headline and the [WIDENS] marks say it; it draws the next ones)', () => {
+    expect(decide(summarize('machine/document/v2', documentBody('policy'), { now: NOW })).reasons[0]).toMatch(/^This signature (widens rights|grants no right)/);
+    expect(decide(summarize('machine/revocation/v1', revocationBody(), { now: NOW })).reasons[0]).toMatch(/^This signature (widens rights|grants no right)/);
+  });
+
   it('the schema has no batch: the timer pull is not offered to the extension route (open question 12)', () => {
     expect(DOMAIN_RULES['machine/requests-list/v1'].timerPull).toBe(false);
   });

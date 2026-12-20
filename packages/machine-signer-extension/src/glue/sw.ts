@@ -26,6 +26,36 @@ async function showLock(unlocked: boolean): Promise<void> {
   }
 }
 
+// A request from a page must reach the human by itself. In order: the popup window is already open (it reads the new request within a second: open nothing), the
+// toolbar popup, a small window with the same page (when Chrome refuses the popup: no focused browser window, no toolbar room), and only then the badge "1" with the
+// reason on the console. The badge is cleared as soon as the request is answered (offscreen -> 'clear').
+async function showSigningWindow(): Promise<void> {
+  const url = api.runtime.getURL('popup.html');
+  const open = (await api.runtime.getContexts({ contextTypes: ['POPUP', 'TAB'] })).filter(c => c.documentUrl?.startsWith(url) === true);
+  if (open.length > 0) {
+    const windowId = open[0]?.windowId;
+    // Bring a window that sits behind the browser to the front; a failure here changes nothing (the window is open).
+    if (typeof windowId === 'number') await api.windows.update(windowId, { focused: true }).catch(() => {});
+    await api.action.setBadgeText({ text: '' });
+    return;
+  }
+  let popupError: Error;
+  try {
+    await api.action.openPopup();
+    await api.action.setBadgeText({ text: '' });
+    return;
+  } catch (e) {
+    popupError = e as Error;
+  }
+  try {
+    await api.windows.create({ url, type: 'popup', width: 420, height: 640, focused: true });
+    await api.action.setBadgeText({ text: '' });
+  } catch (e) {
+    console.error(`machine signer: cannot open the signing window (toolbar popup: ${popupError.message}; window: ${(e as Error).message}). A request waits: click the Machine signer icon in the toolbar (the badge 1 says so), or reload the extension at chrome://extensions`);
+    await api.action.setBadgeText({ text: '1' });
+  }
+}
+
 // Worker start (browser start, or Chrome restarted the idle worker): the key holder knows the truth, ask it. A lock state message that arrives meanwhile wins.
 async function showLockAtStart(): Promise<void> {
   let unlocked = false;
@@ -89,13 +119,8 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await api.storage.local.set({ [STORAGE_KEY]: state });
         sendResponse({ ok: true });
       } else if (m.target === ATTENTION_TARGET) {
-        // Opening the popup may be refused (it may need a user gesture: UNVERIFIED). Then the badge says a request waits: never silent.
-        try {
-          await api.action.openPopup();
-          await api.action.setBadgeText({ text: '' });
-        } catch {
-          await api.action.setBadgeText({ text: '1' });
-        }
+        if (m.op === 'clear') await api.action.setBadgeText({ text: '' });
+        else await showSigningWindow();
         sendResponse({ ok: true });
       } else {
         sendResponse({ ok: false, message: 'unknown worker operation' });

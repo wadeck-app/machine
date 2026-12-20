@@ -57,4 +57,4 @@ async function refresh(): Promise<void> {
 }
 popup.onRefresh(refresh);
 void refresh();
-setInterval(() => void refresh(), 1000);
+setInterval(() => void refresh(), 250);

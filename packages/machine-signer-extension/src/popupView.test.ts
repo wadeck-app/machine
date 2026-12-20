@@ -165,9 +165,9 @@ describe('the timing section: the same choices plus the durations of the user', 
 });
 
 describe('a signature request', () => {
-  it('shows the origin line written by the extension, the page label apart, the summary and the reasons', () => {
+  it('shows the origin line, the page label apart, the summary and the reasons', () => {
     const { root } = mount(base({ pending: signPending({ pageLabel: 'Revoke old laptop' } as never) }));
-    expect(q(root, '.origin').textContent).toMatch(/^From http:\/\/localhost:5173 \(written by the extension, not by the page/);
+    expect(q(root, '.origin').textContent).toBe('From http://localhost:5173');
     expect(q(root, '.page-label').textContent).toBe('From the page, untrusted: Revoke old laptop');
     expect(q(root, '.summary').textContent).toContain('11111111-1111-4111-8111-111111111111');
     expect(root.querySelector('#sign-passphrase')).toBeNull();

@@ -489,3 +489,29 @@ BUILT (user go 2026-12-19, reversible): a baseline so the summary says what chan
 - Residual, NOT closed: a list signed here but never applied, then a CLI edit that takes the same version number (different content), makes "unchanged" understate. The headline names the compared version and the full text is one click away. Only the display is affected; the signed body is always complete.
 - Not checked: whether the daemon resets a `maxCalls` counter when an identical entry is re-signed (the summary treats it as unchanged).
 - Proven in headless Chrome 158 with a throwaway key (`.claude/scratch/p385/probe.mjs`, shots in Temp/p385-shots): unlocked = no passphrase field; first policy (124 commands) = "no baseline" headline; the next with 3 more = "Adds 3 commands ... 124 unchanged"; locked = passphrase field. Not verified: real toolbar Chrome, user's real daemon.
+
+### 18.1 Gestures of the signing flow (task 376, user order 2026-12-20)
+
+Rule kept (decision 184): a signature needs ONE click or key press in the extension window (the only confirmation a page cannot forge); the passphrase is typed only there, and never asked while the key is unlocked.
+
+Built:
+- Locked: passphrase and Sign are on the SAME card (no unlock screen first). The field has the focus on arrival; Enter signs (ignored while the 600 ms read delay runs; what was typed stays).
+- Unlocked: Sign gets the focus once it can be pressed; Enter or Space signs. An auto-repeated Enter or Space (key still held from the page) never presses Sign.
+- After Sign or Refuse: the window says "Signed. Nothing else to do." (or "Refused. Nothing was signed."), then closes itself after 1.5 s. A new request meanwhile keeps it open and drops the old message. A refusal of the core keeps it open with its error.
+- Card keeps: kind, origin, label (untrusted), headline, full text, [WIDENS] marks, reasons that ask for an action (sealed part, hidden items). Removed: "(written by the extension, not by the page)", "This signature grants no right" and the widening reminder (the first reason of `decide`, pinned by a test), and the Keep/Sign-only/Unpair folds while a request is on screen.
+- Pairing form: passphrase focused, Enter pairs (when no key file is asked).
+- The window reads the core every 250 ms (was 1 s): a second request shows at once.
+- Window opening (worker, `showSigningWindow`): popup already open -> nothing more (focus its window); else `action.openPopup`; else a small `windows.create` popup window with the same page; else badge "1" plus a console error with the causes and the fix. The badge is cleared when the request is answered (offscreen -> worker `clear`). Before: only `openPopup`, then the badge "1", which was never cleared.
+
+Gestures from the page click to the signature (headless Chrome 158, real input events, throwaway key; page click counted):
+
+| Case | Before | After |
+|---|---|---|
+| a. locked | page click, click field, type, click Sign (4) | page click, type, Enter (3) |
+| b. unlocked | page click, click Sign (2) | page click, Enter (2, no mouse) |
+| c. two in a row | 2 + 2 | 2 + 2, no mouse |
+| d. batch, N awaited signs | 2 per item | 2 per item |
+| d. batch, N concurrent signs | 1 signed, N-1 refused `busy` | same |
+
+Not built: one confirmation for N signatures (needs a `sign-many` message that shows N summaries, a page change and a decision on T-63; the page batch dialog is another work stream); a queue of concurrent requests (they are refused `busy`, the page must await).
+Not verified: a visible Chrome (the real toolbar popup: whether `openPopup` is accepted without a focused window; in headless it resolved, and once rejected "Failed to open popup."), the fallback window without a forced refusal, Chrome later than 158.

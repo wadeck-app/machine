@@ -36,6 +36,8 @@ interface PairDraft {
 const MAX_KEY_FILE_CHARS = 64 * 1024;
 
 const SUMMARY_OPEN_MAX = 8;
+/** How long "Signed" stays readable before the window closes itself (spec 18.1). A request that arrives meanwhile keeps the window open. */
+export const CLOSE_AFTER_MS = 1500;
 const WHERE_IS_THE_KEY_FILE = 'choose `admin.key.json` in the `_secrets_` folder of your machine config folder (`machine status` prints it as `config:`)';
 
 /** A first look at a chosen or pasted file, before the passphrase is involved: null when it looks like an encrypted admin key. Never repeats the content. */
@@ -87,7 +89,8 @@ function structureKey(view: PopupView): string {
   return JSON.stringify({ ...rest, pending });
 }
 
-export function createPopup(doc: Document, root: HTMLElement, actions: PopupActions, options: { version?: string } = {}) {
+export function createPopup(doc: Document, root: HTMLElement, actions: PopupActions, options: { version?: string; close?: () => void } = {}) {
+  const closeWindow = options.close ?? ((): void => doc.defaultView?.close());
   const versionText = options.version ?? '(version unknown)';
   const reloadHint = options.version === undefined ? 'reload the extension from chrome://extensions' : `reload the extension from chrome://extensions (this window is version ${options.version})`;
   // The version is in the header, next to the title: the first thing seen, in every state (the popup is long, a footer is scrolled out of sight).
@@ -113,12 +116,20 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   let draft: PairDraft | null = null;
   // The reset the human is being asked to confirm, if any (the popup asks before it sends anything).
   let confirming: 'unpair' | 'erase' | null = null;
+  // Where the keyboard goes when a request is drawn: the passphrase field (locked key), else Sign as soon as it can be pressed (unlocked key).
+  let focusField: HTMLElement | null = null;
+  let focusSignWhenEnabled = false;
+  // The request this window last drew: a message about an answered request is dropped when ANOTHER request arrives.
+  let drawnRequestId: string | null = null;
+  // The request the human just answered, and the pending close of the window that follows (cancelled by a different request).
+  let answeredId: string | null = null;
+  let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
   const say = (result: CallResult): void => {
     message = result.ok ? (result.message === undefined ? null : { ok: true, text: result.message }) : { ok: false, text: result.message };
   };
 
-  async function run(action: () => Promise<CallResult>, refresh: () => Promise<void>): Promise<void> {
+  async function run(action: () => Promise<CallResult>, refresh: () => Promise<void>, answered?: { id: string; text: string }): Promise<void> {
     let result: CallResult;
     try {
       result = await action();
@@ -126,6 +137,16 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       result = { ok: false, code: 'internal', message: `the extension did not answer: ${(e as Error).message}. Close and reopen this window; if it persists, ${reloadHint}` };
     }
     say(result);
+    if (result.ok && answered !== undefined) {
+      // The request is answered: say it, and close the window by itself (nothing else is to be done). Only a refusal of the core keeps it open, with its error.
+      message = { ok: true, text: answered.text };
+      answeredId = answered.id;
+      if (closeTimer !== null) clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => {
+        closeTimer = null;
+        closeWindow();
+      }, CLOSE_AFTER_MS);
+    }
     await refresh();
   }
 
@@ -184,28 +205,44 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     return section;
   }
 
+  /** A key still held down from the page (auto-repeat) must never press Sign: only a deliberate, new press does. */
+  function holdAgainstKeyRepeat(b: HTMLButtonElement): void {
+    b.addEventListener('keydown', e => {
+      if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+    });
+  }
+
   function drawPending(view: PopupView): HTMLElement | null {
     const p = view.pending;
     if (p === null) return null;
     const box = el(doc, 'section', { class: 'pending', id: 'pending' });
     signEnabledAt = p.enabledAt;
     box.append(el(doc, 'h2', {}, p.kind === 'sign' ? 'A page asks to sign' : p.kind === 'pair' ? 'A page asks to pair this extension' : 'A page asks to keep the key unlocked longer'));
-    box.append(el(doc, 'p', { class: 'origin' }, `From ${p.origin} (written by the extension, not by the page)`));
-    const refuse = button('Refuse', () => void run(() => actions.refuse(p.id), refreshHook), { id: 'refuse' });
+    box.append(el(doc, 'p', { class: 'origin' }, `From ${p.origin}`));
+    const refuse = button('Refuse', () => void run(() => actions.refuse(p.id), refreshHook, { id: p.id, text: 'Refused. Nothing was signed.' }), { id: 'refuse' });
     if (p.kind === 'sign') {
       if (p.pageLabel !== null) box.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
       box.append(drawSummaryBlock(view));
-      for (const reason of p.decision.reasons) box.append(el(doc, 'p', { class: 'reason' }, reason));
+      // `decide` writes the widening line first: the headline and the [WIDENS] marks already say it, so only what asks for an action is drawn (sealed part, hidden items).
+      for (const reason of p.decision.reasons.slice(1)) box.append(el(doc, 'p', { class: 'reason' }, reason));
       if (p.decision.requireFullView) box.append(button('Show the full list', () => void run(() => actions.showFull(p.id), refreshHook), { id: 'show-full' }));
       const pass = p.needsPassphrase ? passphraseField(view, 'sign-passphrase') : null;
       if (pass !== null) {
         box.append(el(doc, 'label', {}, 'Passphrase ', pass), hintUnder(view, pass));
-      }
+        focusField = pass;
+        // Enter signs, exactly as the click does (and is ignored while the read delay of Sign runs: what was typed stays).
+        pass.addEventListener('keydown', e => {
+          if (e.key !== 'Enter' || e.isComposing) return;
+          e.preventDefault();
+          if (signButton !== null && !signButton.hasAttribute('disabled')) signButton.click();
+        });
+      } else focusSignWhenEnabled = true;
       signButton = button('Sign', () => {
         const passphrase = pass?.value;
         if (pass !== null) pass.value = '';
-        void run(() => actions.approve({ id: p.id, digest: p.digest, ...(passphrase !== undefined && passphrase !== '' ? { passphrase } : {}) }), refreshHook);
+        void run(() => actions.approve({ id: p.id, digest: p.digest, ...(passphrase !== undefined && passphrase !== '' ? { passphrase } : {}) }), refreshHook, { id: p.id, text: 'Signed. Nothing else to do.' });
       }, { id: 'sign' });
+      holdAgainstKeyRepeat(signButton);
       box.append(signButton, refuse);
     } else if (p.kind === 'pair') {
       if (draft === null || draft.id !== p.id) draft = { id: p.id, typed: '', fileText: '', fileName: '', paste: '', signOnly: false, errors: {} };
@@ -282,6 +319,12 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       }
 
       const pass = passphraseField(view, 'pair-passphrase');
+      if (!p.needsKeyFile) focusField = pass;
+      pass.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        if (signButton !== null && !signButton.hasAttribute('disabled')) signButton.click();
+      });
       box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { for: 'pair-passphrase' }, 'Passphrase of the admin key'), pass, hintUnder(view, pass), errorLine('pair-passphrase-error', d.errors.passphrase)));
 
       const sign = el(doc, 'input', { type: 'checkbox', id: 'sign-only' });
@@ -335,7 +378,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       box.append(el(doc, 'div', { class: 'actions' }, signButton, refuse));
     } else {
       box.append(el(doc, 'p', {}, `The page asks for a longer window than the current one (${p.from} to ${p.to}). A page cannot lengthen it by itself.`));
-      signButton = button('Allow', () => void run(() => actions.approve({ id: p.id, digest: p.digest }), refreshHook), { id: 'sign' });
+      signButton = button('Allow', () => void run(() => actions.approve({ id: p.id, digest: p.digest }), refreshHook, { id: p.id, text: 'Done. Nothing else to do.' }), { id: 'sign' });
+      holdAgainstKeyRepeat(signButton);
+      focusSignWhenEnabled = true;
       box.append(signButton, refuse);
     }
     return box;
@@ -459,6 +504,8 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   function build(view: PopupView): void {
     countdownEl = null;
     signButton = null;
+    focusField = null;
+    focusSignWhenEnabled = false;
     const parts: Child[] = [
       drawHeader(),
       view.baselineProblem === null ? null : el(doc, 'p', { class: 'error', role: 'alert', id: 'baseline-problem' }, view.baselineProblem),
@@ -466,10 +513,12 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       drawPending(view),
       drawKey(view),
       drawTiming(view),
-      drawSettings(view),
-      drawUnpair(view),
+      // While a request is on screen the page is waiting for ONE decision: nothing else is offered next to it.
+      view.pending === null ? drawSettings(view) : null,
+      view.pending === null ? drawUnpair(view) : null,
     ];
     root.replaceChildren(...parts.filter((p): p is Node => p !== null && p !== undefined && p !== false && typeof p !== 'string'));
+    (focusField as HTMLElement | null)?.focus();
   }
 
   function tick(view: PopupView): void {
@@ -477,7 +526,14 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     if (signButton !== null) {
       // Sign stays disabled for a short time after the request was first shown (review H3).
       if (view.now < signEnabledAt) signButton.setAttribute('disabled', '');
-      else signButton.removeAttribute('disabled');
+      else {
+        signButton.removeAttribute('disabled');
+        // Unlocked: Enter or Space signs, no mouse needed (focused once, when the button can be pressed).
+        if (focusSignWhenEnabled) {
+          focusSignWhenEnabled = false;
+          signButton.focus();
+        }
+      }
     }
   }
 
@@ -486,6 +542,15 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     update(view: PopupView): void {
       last = view;
       erasing = null;
+      if (view.pending !== null && view.pending.id !== drawnRequestId) {
+        // Another request: the message about the answered one ("Signed") is old news, and the window must stay open for it.
+        if (drawnRequestId !== null || answeredId !== null) message = null;
+        drawnRequestId = view.pending.id;
+        if (closeTimer !== null && view.pending.id !== answeredId) {
+          clearTimeout(closeTimer);
+          closeTimer = null;
+        }
+      }
       const key = structureKey(view) + JSON.stringify(message) + String(confirming);
       if (key !== lastKey) {
         lastKey = key;

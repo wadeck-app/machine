@@ -18,7 +18,7 @@ export interface ChromeApi {
     getManifest(): { version: string; version_name?: string };
     sendMessage(message: unknown): Promise<unknown>;
     getURL(path: string): string;
-    getContexts(filter: { contextTypes: string[] }): Promise<unknown[]>;
+    getContexts(filter: { contextTypes: string[] }): Promise<Array<{ contextType?: string; documentUrl?: string; windowId?: number }>>;
     lastError?: { message?: string };
     onMessage: ChromeEvent<(message: unknown, sender: ChromeSender, sendResponse: (reply: unknown) => void) => boolean | void>;
     onMessageExternal: ChromeEvent<(message: unknown, sender: ChromeSender, sendResponse: (reply: unknown) => void) => boolean | void>;
@@ -31,6 +31,10 @@ export interface ChromeApi {
       get(key: string): Promise<Record<string, unknown>>;
       set(items: Record<string, unknown>): Promise<void>;
     };
+  };
+  windows: {
+    create(details: { url: string; type: 'popup'; width: number; height: number; focused: boolean }): Promise<unknown>;
+    update(windowId: number, details: { focused: boolean }): Promise<unknown>;
   };
   action: {
     openPopup(): Promise<void>;

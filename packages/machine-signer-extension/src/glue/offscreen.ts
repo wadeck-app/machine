@@ -31,6 +31,9 @@ function startCore(): SignerCore {
     requestAttention: () => {
       void viaWorker(ATTENTION_TARGET, { op: 'open' }).catch(() => {});
     },
+    clearAttention: () => {
+      void viaWorker(ATTENTION_TARGET, { op: 'clear' }).catch(() => {});
+    },
     // The worker shows it on the toolbar icon. A failure is loud: the lock itself already happened, only its display is wrong.
     onLockState: unlocked => {
       void viaWorker(LOCK_STATE_TARGET, { unlocked }).catch((e: Error) => console.error(`machine signer: the toolbar icon was not updated (${e.message}). Reload the extension at chrome://extensions`));

@@ -1,0 +1,195 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { keepChoices, summarize } from '@wadeck-app/machine-webcrypto';
+import { revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
+import { CLOSE_AFTER_MS, createPopup, type PopupActions } from './popupView.js';
+import type { CallResult, PopupView } from './signerCore.js';
+
+// The gestures of the signing flow (spec 18.1): the only thing a human must do is ONE click in the popup (plus the passphrase while the key is locked).
+const NOW = 1_800_000_000_000;
+const OK: CallResult = { ok: true };
+
+function base(over: Partial<PopupView> = {}): PopupView {
+  return {
+    v: 1, now: NOW, paired: true, keyId: 'a'.repeat(32), origins: ['http://localhost:5173'], hint: 'my cat', signOnlyWithExtension: false, unlocked: false, expiresAt: null, keep: '5',
+    options: keepChoices([]), customMinutes: [], limits: { minMinutes: 1, maxMinutes: 240, maxCount: 8 }, pending: null, baselineProblem: null, ...over,
+  };
+}
+
+function signPending(over: Record<string, unknown> = {}): NonNullable<PopupView['pending']> {
+  const summary = summarize('machine/revocation/v1', revocationBody(), { now: 1_800_000_000 });
+  return {
+    kind: 'sign', id: 'req-1', origin: 'http://localhost:5173', digest: 'd'.repeat(64), domain: 'machine/revocation/v1', summary,
+    decision: { click: 'per-signature', requireFullView: false, reasons: ['This signature grants no right'] }, pageLabel: null, needsPassphrase: false, enabledAt: NOW, ...over,
+  } as never;
+}
+
+function mount(view: PopupView, over: Partial<PopupActions> = {}, options: { close?: () => void } = {}) {
+  document.body.replaceChildren();
+  const root = document.createElement('div');
+  document.body.append(root);
+  const approve = vi.fn(async (_a: unknown): Promise<CallResult> => OK);
+  const refuse = vi.fn(async (_id: string): Promise<CallResult> => OK);
+  const noop = async (): Promise<CallResult> => OK;
+  const actions = { unlock: noop, lockNow: noop, extend: noop, setKeep: noop, addCustomMinutes: noop, removeCustomMinutes: noop, setSignOnly: noop, approve, approvePair: noop, refuse, showFull: noop, reset: noop, ...over } as PopupActions;
+  const popup = createPopup(document, root, actions, options);
+  let current = view;
+  popup.onRefresh(async () => popup.update(current));
+  popup.update(view);
+  return { root, popup, approve, refuse, show: (v: PopupView) => { current = v; popup.update(v); } };
+}
+const q = <T extends HTMLElement>(root: HTMLElement, sel: string): T => {
+  const node = root.querySelector<T>(sel);
+  if (node === null) throw new Error(`no element ${sel}`);
+  return node;
+};
+const key = (target: HTMLElement, name: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+  const e = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init });
+  target.dispatchEvent(e);
+  return e;
+};
+const flush = (): Promise<void> => new Promise(r => setTimeout(r, 0));
+
+afterEach(() => vi.useRealTimers());
+
+describe('locked: the passphrase and Sign are on the same card, and the keyboard is enough', () => {
+  const locked = (over: Record<string, unknown> = {}, now = NOW + 1000) => base({ now, pending: signPending({ needsPassphrase: true, ...over }) });
+
+  it('the passphrase field has the focus as soon as the card is drawn', () => {
+    const { root } = mount(locked());
+    expect(document.activeElement).toBe(q(root, '#sign-passphrase'));
+  });
+
+  it('Enter in the field signs, with the passphrase typed, and clears the field', async () => {
+    const { root, approve } = mount(locked());
+    const field = q<HTMLInputElement>(root, '#sign-passphrase');
+    field.value = 'secret pass';
+    const e = key(field, 'Enter');
+    expect(e.defaultPrevented).toBe(true);
+    expect(field.value).toBe('');
+    await flush();
+    expect(approve).toHaveBeenCalledWith({ id: 'req-1', digest: 'd'.repeat(64), passphrase: 'secret pass' });
+  });
+
+  it('Enter before Sign is accepted (the short read delay) signs nothing and keeps what was typed', async () => {
+    const { root, approve } = mount(locked({ enabledAt: NOW + 600 }, NOW + 100));
+    const field = q<HTMLInputElement>(root, '#sign-passphrase');
+    field.value = 'secret pass';
+    key(field, 'Enter');
+    await flush();
+    expect(approve).not.toHaveBeenCalled();
+    expect(field.value).toBe('secret pass');
+  });
+
+  it('the pairing form takes the focus on its passphrase and Enter there presses Pair', async () => {
+    const pair = { kind: 'pair', id: 'p1', origin: 'http://localhost:5173', adminKeyId: 'b'.repeat(32), adminPublicKey: 'k', needsKeyFile: false, digest: 'pair:x', enabledAt: NOW } as never;
+    const approvePair = vi.fn(async (_a: unknown): Promise<CallResult> => OK);
+    const { root } = mount(base({ paired: false, now: NOW + 1000, pending: pair }), { approvePair });
+    const field = q<HTMLInputElement>(root, '#pair-passphrase');
+    expect(document.activeElement).toBe(field);
+    field.value = 'secret pass';
+    key(field, 'Enter');
+    await flush();
+    expect(approvePair).toHaveBeenCalledWith(expect.objectContaining({ passphrase: 'secret pass' }));
+  });
+});
+
+describe('unlocked: Sign has the focus once it can be pressed', () => {
+  it('disabled and unfocused while the read delay runs, focused when it ends, with no change to anything typed', () => {
+    const first = base({ unlocked: true, expiresAt: NOW + 300_000, pending: signPending({ enabledAt: NOW + 600 }) });
+    const { root, show } = mount(first);
+    expect(q<HTMLButtonElement>(root, '#sign').disabled).toBe(true);
+    show({ ...first, now: NOW + 700 });
+    expect(q<HTMLButtonElement>(root, '#sign').disabled).toBe(false);
+    expect(document.activeElement).toBe(q(root, '#sign'));
+  });
+
+  it('a held key (auto-repeat) never presses Sign: only a deliberate press does', () => {
+    const { root, approve } = mount(base({ unlocked: true, expiresAt: NOW + 300_000, now: NOW + 1000, pending: signPending() }));
+    const sign = q<HTMLButtonElement>(root, '#sign');
+    const repeated = key(sign, 'Enter', { repeat: true });
+    expect(repeated.defaultPrevented).toBe(true);
+    expect(approve).not.toHaveBeenCalled();
+    expect(key(sign, 'Enter').defaultPrevented).toBe(false);
+  });
+});
+
+describe('after Sign nothing else is to be done', () => {
+  const unlocked = (over: Partial<PopupView> = {}) => base({ unlocked: true, expiresAt: NOW + 300_000, now: NOW + 1000, pending: signPending(), ...over });
+
+  it('says Signed, then closes the window by itself', async () => {
+    vi.useFakeTimers();
+    const close = vi.fn();
+    const { root, show } = mount(unlocked(), {}, { close });
+    q<HTMLButtonElement>(root, '#sign').click();
+    await vi.advanceTimersByTimeAsync(0);
+    show(unlocked({ pending: null }));
+    expect(q(root, '#message').textContent).toBe('Signed. Nothing else to do.');
+    expect(close).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(CLOSE_AFTER_MS);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('a new request that arrives meanwhile keeps the window open and drops the old message', async () => {
+    vi.useFakeTimers();
+    const close = vi.fn();
+    const { root, show } = mount(unlocked(), {}, { close });
+    q<HTMLButtonElement>(root, '#sign').click();
+    await vi.advanceTimersByTimeAsync(0);
+    show(unlocked({ pending: null }));
+    show(unlocked({ pending: signPending({ id: 'req-2' }) }));
+    expect(root.querySelector('#message')).toBeNull();
+    await vi.advanceTimersByTimeAsync(CLOSE_AFTER_MS * 2);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('a refused signature is not "Signed": the error stays, the window stays', async () => {
+    vi.useFakeTimers();
+    const close = vi.fn();
+    const approve = vi.fn(async (): Promise<CallResult> => ({ ok: false, code: 'wrong-passphrase', message: 'wrong passphrase: type it again' }));
+    const { root } = mount(unlocked(), { approve }, { close });
+    q<HTMLButtonElement>(root, '#sign').click();
+    await vi.advanceTimersByTimeAsync(CLOSE_AFTER_MS * 2);
+    expect(q(root, '#message').textContent).toContain('wrong passphrase');
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('Refuse says Refused and closes too', async () => {
+    vi.useFakeTimers();
+    const close = vi.fn();
+    const { root, show } = mount(unlocked(), {}, { close });
+    q<HTMLButtonElement>(root, '#refuse').click();
+    await vi.advanceTimersByTimeAsync(0);
+    show(unlocked({ pending: null }));
+    expect(q(root, '#message').textContent).toBe('Refused. Nothing was signed.');
+    await vi.advanceTimersByTimeAsync(CLOSE_AFTER_MS);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the card carries only what the human decides on', () => {
+  it('the origin line is just "From <origin>"', () => {
+    const { root } = mount(base({ pending: signPending() }));
+    expect(q(root, '.origin').textContent).toBe('From http://localhost:5173');
+  });
+
+  it('the line "grants no right" and the widening reminder are not repeated (the headline and the [WIDENS] marks say it)', () => {
+    const { root } = mount(base({ pending: signPending({ decision: { click: 'per-signature', requireFullView: false, reasons: ['This signature widens rights: check what is granted before you click Sign'] } }) }));
+    expect(root.querySelector('.reason')).toBeNull();
+    expect(root.textContent).not.toContain('grants no right');
+  });
+
+  it('a reason that asks for something (sealed part, hidden items) stays', () => {
+    const { root } = mount(base({ pending: signPending({ decision: { click: 'per-signature', requireFullView: true, reasons: ['This signature widens rights: x', '2 granted items are not shown: show the full list before signing'] } }) }));
+    expect([...root.querySelectorAll('.reason')].map(n => n.textContent)).toEqual(['2 granted items are not shown: show the full list before signing']);
+  });
+
+  it('the settings and Unpair folds are out of the way while a request is on screen, back when it is answered', () => {
+    const shown = mount(base({ unlocked: true, expiresAt: NOW + 300_000, pending: signPending() }));
+    expect(shown.root.querySelector('#settings')).toBeNull();
+    expect(shown.root.querySelector('#unpair-section')).toBeNull();
+    shown.show(base({ unlocked: true, expiresAt: NOW + 300_000 }));
+    expect(shown.root.querySelector('#settings')).not.toBeNull();
+    expect(shown.root.querySelector('#unpair-section')).not.toBeNull();
+  });
+});

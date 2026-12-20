@@ -28,8 +28,9 @@ async function setup(options: { paired?: boolean; custom?: number[]; keep?: stri
       : { ...EMPTY_STATE, paired: true, keyId: kit.keyId, publicKey: kit.publicKey, origins: [ORIGIN], keyFile: kit.keyFile, signOnlyWithExtension: options.signOnly ?? false, keep: options.keep ?? '5', customMinutes: options.custom ?? [] };
   const storage = memoryStorage(options.paired === false ? undefined : state);
   const attention: string[] = [];
+  const cleared: string[] = [];
   let n = 0;
-  const core = createSignerCore({ clock, storage, unlockKey: kit.unlockKey, requestAttention: reason => attention.push(reason), extVersion: '0.1.0', newId: () => `req-${++n}` });
+  const core = createSignerCore({ clock, storage, unlockKey: kit.unlockKey, requestAttention: reason => attention.push(reason), clearAttention: () => cleared.push('cleared'), extVersion: '0.1.0', newId: () => `req-${++n}` });
   const signMessage = (domain: string, body: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ v: 1, type: 'sign', domain, body: 'adminKeyId' in body && extra.adminKeyId === undefined ? { ...body, adminKeyId: kit.keyId } : body, adminKeyId: kit.keyId, ...extra });
   /** Sends a sign request, shows it in the popup, waits the click delay and returns the pending view plus the reply promise. */
   async function ask(domain: string, body: Record<string, unknown>, extra: Record<string, unknown> = {}, origin = ORIGIN) {
@@ -39,12 +40,31 @@ async function setup(options: { paired?: boolean; custom?: number[]; keep?: stri
     clock.advance(ENABLE_DELAY_MS);
     return { reply, view, pending: view.pending };
   }
-  return { kit, clock, storage, attention, core, signMessage, ask };
+  return { kit, clock, storage, attention, cleared, core, signMessage, ask };
 }
 
 const revocation = 'machine/revocation/v1';
 const policy = 'machine/policy/v1';
 const requestsList = 'machine/requests-list/v1';
+
+describe('the attention (badge) is cleared as soon as a request is answered', () => {
+  it('Refuse, Sign and a timeout each clear it; a request still waiting does not', async () => {
+    const { core, ask, cleared, clock } = await setup();
+    const first = await ask(revocation, revocationBody());
+    expect(cleared).toEqual([]);
+    await core.refuse(first.pending!.id);
+    await first.reply;
+    expect(cleared).toHaveLength(1);
+    const second = await ask(revocation, revocationBody());
+    expect(await core.approve({ id: second.pending!.id, digest: (second.pending as { digest: string }).digest, passphrase: PASSPHRASE })).toEqual({ ok: true });
+    await second.reply;
+    expect(cleared).toHaveLength(2);
+    const third = await ask(revocation, revocationBody());
+    clock.advance(PENDING_TIMEOUT_MS);
+    await third.reply;
+    expect(cleared).toHaveLength(3);
+  });
+});
 
 describe('the gate: who may ask, and what is refused before anything is shown', () => {
   it('refuses a message that does not parse, with the same code and no echo', async () => {

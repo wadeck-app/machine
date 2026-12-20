@@ -75,6 +75,8 @@ export interface SignerCoreDeps {
   unlockKey: (keyFile: string, passphrase: string) => Promise<UnlockedAdminKey>;
   /** Make the popup visible (open it, or raise a badge when the browser refuses): the core never opens anything itself. */
   requestAttention: (reason: 'sign' | 'pair' | 'keep-change') => void;
+  /** The request on screen was answered, refused or timed out: whatever `requestAttention` raised (the badge of a window that could not open) goes away. */
+  clearAttention?: () => void;
   extVersion: string;
   newId: () => string;
   /** Called with the new state at every CHANGE of the lock (unlock, lock now, expiry, unpair): the glue shows it on the toolbar icon. */
@@ -263,6 +265,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
         resolve: reply => {
           clock.clearTimeout(entry.timer);
           if (pending === entry) pending = null;
+          deps.clearAttention?.();
           resolve(reply);
         },
         timer: clock.setTimeout(() => {
