@@ -2,7 +2,8 @@ import { askRisk } from './callerAsk.js';
 import { describeInput, inputEqual, type InputDeclaration } from './inputDeclaration.js';
 import type { LifetimeInput } from './lifetime.js';
 import type { ManifestEntry } from './manifest.js';
-import { expandAliases } from './commandAlias.js';
+import { expandAliases, type CommandAlias } from './commandAlias.js';
+import { effectiveTable, newProposals, proposalConflicts, usedProposals } from './aliasProposal.js';
 import { entryExpansion, entryMatches, entryText, isTyped, matchDeny, type PolicyBody, type Shell } from './policy.js';
 import { unallowableCommand } from './policyEdit.js';
 import { hasAngleBracket } from './template.js';
@@ -34,6 +35,8 @@ export interface SetEntryPlan {
   stdin?: InputDeclaration;
   /** The FULL line the text stands for, for a text that names command aliases, read with the table of the policy this machine signs (absent: no alias). */
   expanded?: string;
+  /** The aliases of the text that the manifest only PROPOSES (the policy does not define them): `expanded` was read with the policy table plus them; signing this entry also signs them (#388). */
+  proposed?: string[];
   status: SetEntryStatus;
   note?: string;
   /** Can be signed now: `new`, `renew`, `different`. */
@@ -45,7 +48,7 @@ export interface SetEntryPlan {
  * `already-allowed` is skipped by the signature and cannot be picked; `renew` (an entry that expired) and `different` (the same command under another shell) can.
  * Exhaustion of a counter is known to the target only, so it shows as `renew-needed` there, not here.
  */
-export function planSetEntries(entries: readonly ManifestEntry[], declined: readonly number[], current: PolicyBody | undefined, now: number, platform: Platform): SetEntryPlan[] {
+export function planSetEntries(entries: readonly ManifestEntry[], declined: readonly number[], current: PolicyBody | undefined, now: number, platform: Platform, proposals?: readonly CommandAlias[]): SetEntryPlan[] {
   return entries.map((e): SetEntryPlan => {
     const ask = { ...(e.times === undefined ? {} : { times: e.times }), ...(e.for === undefined ? {} : { for: e.for }) };
     const flag = askRisk(ask);
@@ -62,14 +65,23 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
       ...(flag === undefined ? {} : { flag }),
       ...(e.stdin === undefined ? {} : { stdin: e.stdin }),
     };
-    const table = current?.aliases ?? [];
+    const policyTable = current?.aliases ?? [];
+    // The table the entry is read with: the policy's, plus the definitions of the manifest for names it lacks. A name the policy defines with another text is a conflict.
+    let table: readonly CommandAlias[] = policyTable;
     let line = e.text;
     let unknown: string | undefined;
+    let proposed: string[] = [];
+    let conflicted: string | undefined;
     if (e.aliases !== undefined) {
+      const used = (proposals ?? []).filter((d) => e.aliases?.includes(d.name) === true);
+      conflicted = proposalConflicts(used, policyTable)[0]?.name;
+      table = effectiveTable(policyTable, proposals);
+      proposed = newProposals(used, policyTable).map((d) => d.name);
       const r = expandAliases(e.text, table);
       if (r.ok) {
         line = r.text;
         base.expanded = r.text;
+        if (proposed.length > 0) base.proposed = proposed;
       } else {
         unknown = r.alias ?? '<name>';
       }
@@ -79,15 +91,20 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
     if (unknown !== undefined) {
       return done('refused', false, `the command alias <@${unknown}> is not defined in the policy of this machine for the target (${current === undefined ? 'no policy on record' : 'the last one signed here'}): define it first with machine admin cmd-alias set <machine> ${unknown} "<text>", then send the manifest again; nothing can be signed before`);
     }
+    if (conflicted !== undefined) {
+      return done('refused', false, `the manifest defines <@${conflicted}> with another text than the policy of this machine has for the target: a changed meaning would widen every entry that uses it. Change it first with machine admin cmd-alias set <machine> ${conflicted} "<text>" (it shows every use), or ask the caller to fix its manifest; nothing can be signed before`);
+    }
     const exact = e.aliases === undefined ? !hasAngleBracket(e.text) : e.kind === 'exact';
+    // An alias that is only proposed is in no policy yet: the entry is matched and checked on the line it stands for.
+    const asked = proposed.length > 0 ? line : e.text;
     const unallowable = exact ? unallowableCommand(e.shell, e.text, table) : undefined;
     if (unallowable !== undefined) return done('refused', false, `this text can never be allowed: ${unallowable.message}`);
-    if (current !== undefined && exact && matchDeny(current, { shell: e.shell, command: e.text }, platform) !== undefined) {
+    if (current !== undefined && exact && matchDeny(current, { shell: e.shell, command: asked }, platform) !== undefined) {
       return done('refused', false, 'blocked by the deny list of this machine: allowing it is not enough, remove the block first (machine admin block --remove)');
     }
     const list = current?.defaults ?? [];
     // An exact text is covered by an exact entry or by a typed entry that accepts it (`entryMatches`, the matcher of `authorize`); a typed text only by the same template.
-    const same = list.filter((x) => (exact ? entryMatches(x, { shell: e.shell, command: e.text }, platform, current?.aliases) : x.shell === e.shell && isTyped(x) && (entryExpansion(x, table)?.text ?? entryText(x)) === line));
+    const same = list.filter((x) => (exact ? entryMatches(x, { shell: e.shell, command: asked }, platform, current?.aliases) : x.shell === e.shell && isTyped(x) && (entryExpansion(x, table)?.text ?? entryText(x)) === line));
     if (same.length > 0) {
       const live = same.find((x) => x.limits?.expiresAt === undefined || x.limits.expiresAt >= now);
       if (live !== undefined && !inputEqual(live.input, e.stdin)) {
@@ -103,6 +120,15 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
     }
     return done('new', true);
   });
+}
+
+/**
+ * The definitions to sign with the entries the owner picked (#388): the proposals that at least one picked entry uses and that the policy does not define yet,
+ * sorted by name. A definition that no picked entry uses is NEVER added; a name the policy already defines (same text) is not added twice.
+ */
+export function aliasesToSign(plan: readonly SetEntryPlan[], picked: readonly number[], proposals: readonly CommandAlias[] | undefined): CommandAlias[] {
+  const chosen = plan.filter((p) => picked.includes(p.index));
+  return usedProposals(chosen.map((p) => p.proposed), proposals, undefined);
 }
 
 type PickResult = { ok: true; indices: number[] } | { ok: false; message: string };

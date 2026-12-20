@@ -16,6 +16,8 @@ export interface SetEntryRow {
   kind: 'exact' | 'typed';
   /** The FULL line a text with a command alias stands for, read with the table of the policy this machine signs (absent: no alias, or the alias is not defined: then the entry is refused). */
   expanded?: string;
+  /** The aliases of the text that the set only PROPOSES (the policy does not define them): signing this entry also signs their definitions (#388). */
+  proposed?: string[];
   why?: string;
   /** The lifetime hint of the caller: at most one of the two. */
   times?: number;
@@ -31,6 +33,13 @@ export interface SetEntryRow {
   pickable: boolean;
   /** Ticked when the card opens: what is new. `renew` and `different` need a look and start unticked. */
   selected: boolean;
+}
+
+/** A command alias definition the set proposes, in full, with the entries (1-based) that use it. A proposal grants nothing: only the policy the owner signs defines an alias. */
+export interface ProposedAliasRow {
+  name: string;
+  text: string;
+  usedBy: number[];
 }
 
 export interface SetRow {
@@ -50,6 +59,8 @@ export interface SetRow {
   /** The machine that holds the set and that the Allow signs a policy for. */
   machine: { uuid: string; name: string };
   entries: SetEntryRow[];
+  /** The definitions the set proposes that an entry uses and the policy lacks, sorted by name (absent: none). An unused or already defined one is not listed: it would never be signed. */
+  proposedAliases?: ProposedAliasRow[];
   /** Which entries start unticked and why, in one sentence; empty when none. */
   lookNote: string;
   /** Present when the statuses were computed without the policy of the machine (no admin key here, unreadable policy record): they assume nothing is allowed yet. */
@@ -62,7 +73,7 @@ const STATUS_LABEL: Partial<Record<SetEntryStatus, string>> = { renew: 'renew ne
 /** The rows of the sets of one machine. `holderNow`: the clock of the machine that holds the sets (the times of a view are on that clock). */
 export function setRows(views: readonly AdminSetView[], current: PolicyBody | undefined, machine: { uuid: string; name: string }, holderNow: number, statusNote?: string): SetRow[] {
   return views.map((v): SetRow => {
-    const plan = v.entries.flatMap((e) => planSetEntries([e], v.declined, current, holderNow, e.shell === 'cmd' || e.shell === 'ps' ? 'windows' : 'posix'));
+    const plan = v.entries.flatMap((e) => planSetEntries([e], v.declined, current, holderNow, e.shell === 'cmd' || e.shell === 'ps' ? 'windows' : 'posix', v.aliases));
     const entries: SetEntryRow[] = plan.map((p): SetEntryRow => ({
       index: p.index,
       id: clean(p.id, 40),
@@ -70,6 +81,7 @@ export function setRows(views: readonly AdminSetView[], current: PolicyBody | un
       text: p.text,
       kind: p.kind,
       ...(p.expanded === undefined ? {} : { expanded: p.expanded }),
+      ...(p.proposed === undefined ? {} : { proposed: p.proposed }),
       ...(p.why === undefined ? {} : { why: clean(p.why, 200) }),
       ...(p.times === undefined ? {} : { times: p.times }),
       ...(p.for === undefined ? {} : { for: p.for }),
@@ -86,6 +98,10 @@ export function setRows(views: readonly AdminSetView[], current: PolicyBody | un
       look.length === 0
         ? ''
         : `Not ticked, they need a look: ${look.map((e) => `entry ${e.index} (${STATUS_LABEL[e.status] ?? e.status})`).join(', ')}. Tick one to sign it too; an entry that is neither ticked nor already allowed is marked declined for the caller.`;
+    const proposedAliases: ProposedAliasRow[] = (v.aliases ?? []).flatMap((a) => {
+      const usedBy = entries.filter((e) => e.proposed?.includes(a.name) === true).map((e) => e.index);
+      return usedBy.length === 0 ? [] : [{ name: a.name, text: a.text, usedBy }];
+    });
     return {
       id: v.id,
       name: clean(v.name, 60),
@@ -98,6 +114,7 @@ export function setRows(views: readonly AdminSetView[], current: PolicyBody | un
       askedSecondsAgo: Math.max(0, holderNow - v.createdAt),
       machine,
       entries,
+      ...(proposedAliases.length === 0 ? {} : { proposedAliases }),
       lookNote,
       ...(statusNote === undefined ? {} : { statusNote }),
     };

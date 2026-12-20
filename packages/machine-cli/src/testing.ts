@@ -29,7 +29,7 @@ export async function cliRaw(configDir: string, args: string[], prompt?: (label:
   // Everything after "--" is the remote command: options must come before it.
   const split = args.indexOf('--');
   const argv = split === -1 ? [...args, '--config-dir', configDir] : [...args.slice(0, split), '--config-dir', configDir, ...args.slice(split)];
-  const code = await runCli(argv, { stdout: (t) => (out += t), stderr: (t) => (err += t), ...(prompt ? { prompt } : {}), ...extraIo }, {});
+  const code = await runCli(argv, { stdout: (t) => (out += t), stderr: (t) => (err += t), ...(prompt ? { prompt } : {}), discoveryScan: () => Promise.reject(new Error('a test ran a real LAN scan: inject io.discoveryScan')), discoveryEnv: { platform: 'linux', interfaces: () => ({}), categories: async () => ({ kind: 'undetectable' }) }, ...extraIo }, {});
   return { code, out, err };
 }
 

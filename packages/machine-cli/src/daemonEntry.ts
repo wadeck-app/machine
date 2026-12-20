@@ -9,7 +9,12 @@ import { NotInitializedError } from './errors.js';
 import { readMachine } from './identity.js';
 import { installRevocation, loadNetwork, recordRevocationSeen, revocationState, type Network } from './network.js';
 import { startInboxLoop, type InboxLoop, type InboxTimer } from './inboxLoop.js';
-import { HoldTable } from '@wadeck-app/machine-core';
+import { HoldTable, keyId } from '@wadeck-app/machine-core';
+import { networkInterfaces } from 'node:os';
+import { createCategoryReader } from './discoveryCategories.js';
+import { createDiscoveryService, realDiscoverySocket, type DiscoveryService, type DiscoverySocketFactory } from './discoveryService.js';
+import { readDiscoveryMode, writeDiscovered } from './discoveryStore.js';
+import type { CategoryRead, NetworkInterfacesShape } from '@wadeck-app/machine-core';
 import { createHoldLimitsReader } from './holdLimitsStore.js';
 import { startPeerListener, type PeerServiceDeps, type ServicedPeerListener } from './peerService.js';
 import { createRelayClient, type RelayClient } from './relayClient.js';
@@ -62,6 +67,8 @@ export interface DaemonStart {
   notices?: { allowLocal?: boolean };
   /** Tests only: false makes this daemon behave as a build WITHOUT allow sets (`allow-set-*` frames are unknown messages), to test the "update the target" path. Default: true. */
   allowSets?: boolean;
+  /** LAN discovery. ABSENT: no discovery service at all (the in-process daemons of the tests). The `machine daemon` command passes `{}`: real UDP and the real interfaces. The fields are tests only: socket, interfaces, platform, network category, and `pollMs` 0 for no timers (the test calls `discoveryRefresh`). */
+  discovery?: { socket?: DiscoverySocketFactory; interfaces?: () => NetworkInterfacesShape; platform?: NodeJS.Platform; categories?: () => Promise<CategoryRead>; pollMs?: number };
   /** Tests only: the update manager, the bundle path and the periodic timer of the update check. */
   updates?: DaemonUpdates;
   /** Tests only: the executor of allowed commands and its limits (default: machine-exec with the limits of peerService.ts). */
@@ -108,6 +115,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let notifier: RequestNotifier | undefined;
   // The introduction window (relay-free.md): created once the audit log is open, asked through a getter by the local API.
   let introduction: IntroductionService | undefined;
+  // LAN discovery (lan-discovery.md): nothing active means no socket; created once the peer listener is up.
+  let discovery: DiscoveryService | undefined;
   // The audit log is opened after the kit daemon (it evicts the previous one first): the report of a failed admin action waits for it, and says so when it is asked too early.
   let auditLog: FileAuditLog | undefined;
   // Can this machine reach each peer directly (decision 86): probes only while the page or the CLI asked recently.
@@ -127,6 +136,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         // Before the listener closes: the audit line says why the held requests are about to end (an update restart, a stop command, a signal).
         listener?.stopping(reason);
         introduction?.stop();
+        discovery?.stop();
         updateCheck?.stop();
         restartGate.stop();
         notifier?.close();
@@ -152,6 +162,14 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         if (introduction === undefined) throw new Error('the daemon is still starting: ask again in a moment');
         return introduction;
       },
+      ...(options.discovery === undefined
+        ? {}
+        : {
+            discovery: () => {
+              if (discovery === undefined) throw new Error('the daemon is still starting: ask again in a moment');
+              return discovery;
+            },
+          }),
       onSelfRenamed: (name) => {
         self.name = name;
       },
@@ -270,6 +288,34 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       },
       { host: options.peerHost ?? DEFAULT_PEER_HOST, port: options.peerPort ?? DEFAULT_PEER_PORT },
     );
+    if (options.discovery !== undefined) {
+      const platform = options.discovery.platform ?? process.platform;
+      const categories = options.discovery.categories ?? createCategoryReader({ platform, now: () => Date.now() });
+      discovery = createDiscoveryService({
+        selfUuid: self.uuid,
+        selfName: () => self.name,
+        keyIdPrefix: () => keyId(self.identity.publicKey).slice(0, 16),
+        peerPort: () => listener?.port ?? options.peerPort ?? DEFAULT_PEER_PORT,
+        peers: () => {
+          const directory = network().directory;
+          return directory.machines().flatMap((m) => {
+            const peer = directory.find(m.uuid);
+            return peer === undefined ? [] : [{ uuid: m.uuid, pairSecret: peer.pairSecret }];
+          });
+        },
+        peerName: (uuid) => network().directory.find(uuid)?.name ?? uuid.slice(0, 8),
+        mode: () => readDiscoveryMode(configDir),
+        windowOpen: () => introduction?.status().open === true,
+        interfaces: options.discovery.interfaces ?? (() => networkInterfaces() as never),
+        categories,
+        platform,
+        now: () => Date.now(),
+        socket: options.discovery.socket ?? realDiscoverySocket,
+        log: (line) => log(line),
+        persist: (hints) => writeDiscovered(configDir, hints),
+      });
+      if (options.discovery.pollMs !== 0) discovery.start();
+    }
     // Last step: the file means "everything is up". A failure here stops the daemon (below) instead of leaving it half alive.
     writeDaemonPortFile(configDir, { pid: process.pid, port: handle.port, peerPort: listener.port });
     // Updates: the state a previous updater left, the loop guard, a check now and every 30 minutes. A problem there is a log line, never a stop.

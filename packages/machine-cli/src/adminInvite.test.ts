@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { parseIntroductionPin } from '@wadeck-app/machine-core';
+import { formatKeyFingerprint, keyId, parseIntroductionPin } from '@wadeck-app/machine-core';
+import { readMachine } from './identity.js';
 import { startMachineDaemon, type RunningDaemon } from './daemonEntry.js';
 import { cliRaw, provision } from './testing.js';
 
@@ -64,6 +65,13 @@ describe('machine admin invite', () => {
     expect(r.out).toMatch(/machine join --via 127\.0\.0\.1:\d+/);
     expect(r.out).toMatch(/machine admin approve/);
     expect(r.out).toMatch(/5 minutes/);
+    // The SAME short fingerprint the `machine join` list shows next to this machine (one shared formatter); information only, never a step.
+    const fingerprint = formatKeyFingerprint(keyId(readMachine(a).identity.publicKey));
+    expect(r.out).toContain(`key fingerprint: ${fingerprint}`);
+    expect(r.out).toMatch(/shown next to this machine in the list of \`machine join\`/);
+    expect(r.err).not.toContain(fingerprint);
+    // `--via` stays a fully supported way to join: the exact command is still printed.
+    expect(r.out).toMatch(/machine join --via 127\.0\.0\.1:\d+/);
     expect(readFileSync(join(a, 'audit.log'), 'utf8')).not.toMatch(lonely(pin));
     expect(d.peerPort).toBeGreaterThan(0);
   });

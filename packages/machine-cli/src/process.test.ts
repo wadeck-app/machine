@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import net from 'node:net';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -67,6 +67,8 @@ afterEach(async () => {
 });
 
 async function startDaemon(configDir: string, peerPort: number): Promise<void> {
+  // A real daemon process: LAN discovery stays OFF here (it would open a real UDP socket and send datagrams on the network of the machine running the tests).
+  writeFileSync(join(configDir, 'discovery.json'), `${JSON.stringify({ v: 1, mode: 'off' })}\n`);
   const apiPort = await freePort();
   const child = spawn(process.execPath, [bundle, 'daemon', '--api-port', String(apiPort), '--peer-host', '127.0.0.1', '--peer-port', String(peerPort), '--config-dir', configDir], {
     windowsHide: true,

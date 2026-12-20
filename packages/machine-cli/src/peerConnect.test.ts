@@ -1,11 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildAddressRecord, type AddressEntry } from '@wadeck-app/machine-core';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
-import { PeerAddressError, commitRecords } from './peerAddresses.js';
+import { PeerAddressError, commitRecords, peerRecordsFile } from './peerAddresses.js';
+import { discoveredFile, writeDiscovered, type StoredHint } from './discoveryStore.js';
 import { resolvePeerTarget, type PeerToReach } from './peerConnect.js';
 import { RelayError, type RelayClient } from './relayClient.js';
 import { relayFile } from './relayStore.js';
@@ -127,5 +128,65 @@ describe('resolvePeerTarget without a relay (R-A)', () => {
     const viaPin = await resolve({ pinned: [{ host: '192.168.1.98', port: 47921 }] });
     expect(viaPin.target.source).toBe('pinned');
     expect(viaPin.warnings).toEqual([]);
+  });
+});
+
+describe('resolvePeerTarget with LAN hints (use A of lan-discovery.md)', () => {
+  const HINT = { host: '192.168.1.77', port: 47921 };
+  const hint = (host = HINT.host, ageMs = 14_000): StoredHint => ({ uuid: readMachine(b).uuid, host, port: 47921, seenAt: now * 1000 - ageMs });
+
+  it('order: --address, pinned, discovered, signed relay record, remembered: a hint comes after the pinned addresses and before the relay ones', async () => {
+    remember();
+    writeDiscovered(a, [hint()]);
+    const pinned = await resolve({ pinned: [{ host: '192.168.1.98', port: 47921 }] });
+    expect(pinned.target.source).toBe('pinned');
+    expect(pinned.target.addresses.map((x) => x.host)).toEqual(['192.168.1.98', HINT.host]);
+    const remembered = await resolve();
+    expect(remembered.target.addresses.map((x) => x.host)).toEqual([HINT.host, ADDRESSES[0]?.host]);
+    const override = await resolve({ address: '192.168.1.99:47921' });
+    expect(override.target.addresses).toEqual([{ host: '192.168.1.99', port: 47921 }]);
+  });
+
+  it('the use is told once with the age, as information (never a warning)', async () => {
+    remember();
+    writeDiscovered(a, [hint()]);
+    const infos: string[] = [];
+    const { warnings } = await resolve({ info: (l) => infos.push(l) });
+    expect(infos).toEqual([`laptop: ${HINT.host}:${HINT.port} found on the LAN 14 s ago`]);
+    expect(warnings.join('\n')).not.toMatch(/found on the LAN/);
+  });
+
+  it('no relay and nothing remembered but a fresh hint: the hint is used (source discovered) instead of failing', async () => {
+    writeDiscovered(a, [hint()]);
+    const { target } = await resolve();
+    expect(target.source).toBe('discovered');
+    expect(target.addresses).toEqual([HINT]);
+  });
+
+  it('with no hint nothing changes (no info line, same error as before)', async () => {
+    const infos: string[] = [];
+    await expect(resolve({ info: (l) => infos.push(l) })).rejects.toThrow(/no address known/);
+    expect(infos).toEqual([]);
+  });
+
+  it('at most 2 hints are tried, the newest first, and an expired or loopback line of the file is ignored', async () => {
+    remember();
+    writeDiscovered(a, [hint('192.168.1.71', 1000), hint('192.168.1.72', 2000), hint('192.168.1.73', 3000), hint('192.168.1.74', 11 * 60_000)]);
+    const { target } = await resolve();
+    expect(target.addresses.map((x) => x.host).slice(0, 2)).toEqual(['192.168.1.71', '192.168.1.72']);
+    expect(target.addresses.map((x) => x.host)).not.toContain('192.168.1.73');
+    expect(target.addresses.map((x) => x.host)).not.toContain('192.168.1.74');
+    writeFileSync(discoveredFile(a), JSON.stringify({ v: 1, hints: [{ uuid: readMachine(b).uuid, host: '127.0.0.1', port: 47921, seenAt: now * 1000 }] }));
+    const bad = await resolve();
+    expect(bad.target.addresses.map((x) => x.host)).not.toContain('127.0.0.1');
+    expect(bad.warnings.join('\n')).toMatch(/127\.0\.0\.1.*loopback/);
+  });
+
+  it('a hint is never written to peer-records.json and never replaces a signed record (rollback guard of T-33 untouched)', async () => {
+    remember(5);
+    const before = readFileSync(peerRecordsFile(a), 'utf8');
+    writeDiscovered(a, [hint()]);
+    await resolve();
+    expect(readFileSync(peerRecordsFile(a), 'utf8')).toBe(before);
   });
 });

@@ -1,5 +1,6 @@
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
-import { introductionMinutes } from '@wadeck-app/machine-core';
+import { formatKeyFingerprint, introductionMinutes, keyId } from '@wadeck-app/machine-core';
+import { exportMachineInfo } from './network.js';
 import { makeCommands } from './commands.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { clockText } from './humanTime.js';
@@ -63,12 +64,15 @@ export async function runAdminInvite(ctx: CommandContext): Promise<number> {
 
   const now = Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
   const first = opened.addresses[0];
+  // The same short form the `machine join` list shows next to this machine. Information only: it proves nothing (a rogue host announces its own key), nobody types or checks it.
+  const fingerprint = formatKeyFingerprint(keyId(exportMachineInfo(configDir).identityPublicKey));
   // The PIN goes to stderr only (never stdout, never a log, never a file): it is the one thing that lets a stranger knock.
   io.stderr(`\nIntroduction PIN (shown once; valid ${opened.minutes} minutes at most, for ONE new machine, void after 3 wrong tries; type it on the new machine when it asks):\n\n  ${opened.pin}\n\n`);
   emit(
-    { open: true, minutes: opened.minutes, expiresAt: opened.expiresAt, addresses: opened.addresses, ...(opened.addressProblem !== undefined ? { addressProblem: opened.addressProblem } : {}) },
+    { open: true, fingerprint, minutes: opened.minutes, expiresAt: opened.expiresAt, addresses: opened.addresses, ...(opened.addressProblem !== undefined ? { addressProblem: opened.addressProblem } : {}) },
     `[ok] introduction window open for ${opened.minutes} minutes (until ${clockText(opened.expiresAt, now)}); it closes at the first decision, at the end of the time, or with \`machine admin invite --close\`\n` +
       (opened.addresses.length > 0 ? `this machine can be reached at: ${opened.addresses.join(', ')}\n` : '') +
+      `key fingerprint: ${fingerprint} (shown next to this machine in the list of \`machine join\`; information only, it does NOT prove the machine, nothing to type or check)\n` +
       (opened.addressProblem !== undefined ? `[warn] ${opened.addressProblem}\n` : '') +
       `on the NEW machine run: machine join --via ${first ?? '<host:port of this machine>'}\n` +
       'then, here, run: machine admin approve (it asks the admin passphrase and shows the security code to compare)\n',

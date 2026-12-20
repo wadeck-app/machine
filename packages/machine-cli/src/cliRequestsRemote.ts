@@ -192,7 +192,7 @@ export function allowSetsLines(ctx: CommandContext, name: string, current: Polic
   }
   const out = ['', `ALLOW SETS on ${name} (${sets.length} waiting): a caller asked for a whole set of commands in one request`];
   for (const view of sets) {
-    const plan = view.entries.flatMap((e) => planSetEntries([e], view.declined, current, now, platformOfShell(e.shell)));
+    const plan = view.entries.flatMap((e) => planSetEntries([e], view.declined, current, now, platformOfShell(e.shell), view.aliases));
     out.push('', ...setBlockLines({ machine: name, view, plan, now }));
   }
   return out;

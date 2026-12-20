@@ -1,4 +1,5 @@
 import { aliasTableProblem, expandAliases, hasAliasMarker, type CommandAlias } from './commandAlias.js';
+import { effectiveTable, proposalConflictMessage, proposalConflicts } from './aliasProposal.js';
 import { parseCallerAsk, askRisk } from './callerAsk.js';
 import { INPUT_FORMATS, InputDeclarationError, describeInput, parseInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import { MAX_TIMES } from './lifetime.js';
@@ -40,7 +41,9 @@ export interface ManifestEntry {
   kind: 'exact' | 'typed';
   /** The names of the command aliases `<@name>` the text uses, once per use, in order (absent: none). The text stays in ALIAS form: it is what is signed. */
   aliases?: string[];
-  /** The FULL line the text stands for, only when the alias table of the target was given to the parser (display and check data, never on the wire, never signed). */
+  /** The names, among `aliases`, that the manifest itself DEFINES (#388): a proposal, not yet a definition of the target (absent: none). */
+  byManifest?: string[];
+  /** The FULL line the text stands for, when every alias it uses is known: from the alias table of the target given to the parser, or defined by the manifest (display and check data, never on the wire, never signed). */
   expanded?: string;
   why?: string;
   /** A lifetime hint: at most one of `times` and `for`. */
@@ -54,6 +57,8 @@ export interface Manifest {
   v: 1;
   name: string;
   tool?: string;
+  /** The definitions the manifest PROPOSES, sorted by name (absent: none). A proposal grants nothing: only an admin-signed policy body defines an alias (hard rule 4). */
+  aliases?: CommandAlias[];
   entries: ManifestEntry[];
 }
 
@@ -73,7 +78,8 @@ export type ManifestResult = { ok: true; manifest: Manifest } | { ok: false; err
 
 const PRINTABLE = /^[\x20-\x7e]+$/;
 const ID = /^[a-z0-9-]{1,40}$/;
-const TOP_KEYS = ['v', 'name', 'tool', 'entries'];
+const TOP_KEYS = ['v', 'name', 'tool', 'aliases', 'entries'];
+const ALIAS_KEYS = ['name', 'text'];
 const ENTRY_KEYS = ['id', 'shell', 'text', 'why', 'times', 'for', 'stdin'];
 const STDIN_KEYS = ['format', 'chars', 'max'];
 const UNKNOWN_KEYS_SHOWN = 5;
@@ -200,7 +206,7 @@ function standInTable(text: string): CommandAlias[] {
  * table of the target (`aliases`) that line is the real expansion (an unknown alias is refused with the fix); without it (an offline check) a stand-in word
  * replaces each alias, so that only the shape is checked and nothing is expanded.
  */
-function checkText(value: unknown, shell: Shell, out: ManifestError[], at: { id?: string; index: number }, aliases: readonly CommandAlias[] | undefined): { text: string; kind: 'exact' | 'typed'; identity: string; uses: string[]; expanded?: string } | undefined {
+function checkText(value: unknown, shell: Shell, out: ManifestError[], at: { id?: string; index: number }, aliases: readonly CommandAlias[] | undefined, defined: readonly CommandAlias[]): { text: string; kind: 'exact' | 'typed'; identity: string; uses: string[]; byManifest: string[]; expanded?: string } | undefined {
   if (typeof value !== 'string') {
     out.push(error('text', `text must be the command or the typed template as a text, got ${shown(value)}`, 'write it as it would be signed, for example "flow status"', at));
     return undefined;
@@ -216,13 +222,15 @@ function checkText(value: unknown, shell: Shell, out: ManifestError[], at: { id?
   }
   let line = value;
   let uses: string[] = [];
+  let known = true;
   if (hasAliasMarker(value)) {
-    const table = aliases ?? standInTable(value);
+    // The table of the target (when given) plus the definitions of the manifest for names it lacks; offline, the definitions of the manifest and a stand-in word for every other name.
+    const table = aliases !== undefined ? effectiveTable(aliases, defined) : [...defined, ...standInTable(value).filter((s) => !defined.some((d) => d.name === s.name))];
     const r = expandAliases(value, table);
     if (!r.ok) {
       const fix =
         r.kind === 'unknown'
-          ? `define it first on the target (machine admin cmd-alias set <machine> ${r.alias as string} "<text>"; machine admin cmd-alias list <machine> shows the defined ones), or write the full command`
+          ? `define it first on the target (machine admin cmd-alias set <machine> ${r.alias as string} "<text>"; machine admin cmd-alias list <machine> shows the defined ones), propose its definition in the "aliases" key of the manifest ({"name":"${r.alias as string}","text":"<the command>"}), or write the full command`
           : r.kind === 'reserved' || r.kind === 'stray'
             ? 'write the alias as a whole word <@name> between spaces, or write the full command'
             : 'shorten the alias text or the command, or write the full command';
@@ -231,6 +239,7 @@ function checkText(value: unknown, shell: Shell, out: ManifestError[], at: { id?
     }
     line = r.text;
     uses = r.uses;
+    known = aliases !== undefined || uses.every((n) => defined.some((d) => d.name === n));
   }
   let parsed: EntryText = { kind: 'exact', command: line };
   // A text with a placeholder shape must be a complete typed entry, never an exact one (the rule of the Allow).
@@ -241,7 +250,7 @@ function checkText(value: unknown, shell: Shell, out: ManifestError[], at: { id?
       if (!(e instanceof TemplateError)) {
         throw e;
       }
-      out.push(error('text', uses.length > 0 && aliases !== undefined ? `${e.detail} (the entry reads ${JSON.stringify(line)} after expanding ${uses.map((n) => `<@${n}>`).join(', ')})` : e.detail, textFix(e.detail), at));
+      out.push(error('text', uses.length > 0 && known ? `${e.detail} (the entry reads ${JSON.stringify(line)} after expanding ${uses.map((n) => `<@${n}>`).join(', ')})` : e.detail, textFix(e.detail), at));
       return undefined;
     }
   }
@@ -251,9 +260,10 @@ function checkText(value: unknown, shell: Shell, out: ManifestError[], at: { id?
     out.push(error('text', never.message, 'change the command, or allow the exact command from the Allow page', at));
     return undefined;
   }
-  // The identity of an entry with aliases is its expansion when the table is known; offline the alias form itself (the stand-in would make two aliases equal).
-  const identity = uses.length > 0 && aliases === undefined ? `alias\u0000${shell}\u0000${value}` : canonicalEntry(shell, parsed);
-  return { text: value, kind: parsed.kind, identity, uses, ...(uses.length > 0 && aliases !== undefined ? { expanded: line } : {}) };
+  // The identity of an entry with aliases is its expansion when every alias is known; offline the alias form itself (the stand-in would make two aliases equal).
+  const identity = uses.length > 0 && !known ? `alias\u0000${shell}\u0000${value}` : canonicalEntry(shell, parsed);
+  const byManifest = [...new Set(uses.filter((n) => defined.some((d) => d.name === n)))];
+  return { text: value, kind: parsed.kind, identity, uses, byManifest, ...(uses.length > 0 && known ? { expanded: line } : {}) };
 }
 
 function checkStdin(value: unknown, out: ManifestError[], at: { id?: string; index: number }): InputDeclaration | undefined {
@@ -302,7 +312,7 @@ function checkStdin(value: unknown, out: ManifestError[], at: { id?: string; ind
   }
 }
 
-function checkEntry(raw: unknown, index: number, defaultShell: Shell, out: ManifestError[], aliases: readonly CommandAlias[] | undefined): { entry?: ManifestEntry; identity?: string } {
+function checkEntry(raw: unknown, index: number, defaultShell: Shell, out: ManifestError[], aliases: readonly CommandAlias[] | undefined, defined: readonly CommandAlias[]): { entry?: ManifestEntry; identity?: string } {
   if (!isObject(raw)) {
     out.push(error(`entries[${index}]`, `entry ${index} must be an object {id, text, ...}, got ${shown(raw)}`, 'write {"id":"flow-status","text":"flow status"}'));
     return {};
@@ -324,8 +334,8 @@ function checkEntry(raw: unknown, index: number, defaultShell: Shell, out: Manif
       problems.push(error('shell', `shell ${shown(shellValue)} is not a shell`, `write one of ${SHELLS.join(', ')}, or leave shell out to take the one of the connection to the target`, at));
     }
   }
-  const checked = checkText(own(raw, 'text'), shell, problems, at, aliases);
-  const entry: ManifestEntry | undefined = checked === undefined || validId === undefined ? undefined : { index, id: validId, shell, shellFrom: shellValue === undefined ? 'default' : 'entry', text: checked.text, kind: checked.kind, ...(checked.uses.length > 0 ? { aliases: checked.uses } : {}), ...(checked.expanded === undefined ? {} : { expanded: checked.expanded }) };
+  const checked = checkText(own(raw, 'text'), shell, problems, at, aliases, defined);
+  const entry: ManifestEntry | undefined = checked === undefined || validId === undefined ? undefined : { index, id: validId, shell, shellFrom: shellValue === undefined ? 'default' : 'entry', text: checked.text, kind: checked.kind, ...(checked.uses.length > 0 ? { aliases: checked.uses } : {}), ...(checked.byManifest.length > 0 ? { byManifest: checked.byManifest } : {}), ...(checked.expanded === undefined ? {} : { expanded: checked.expanded }) };
   const whyValue = own(raw, 'why');
   if (whyValue !== undefined) {
     const r = parseCallerAsk({ why: whyValue });
@@ -372,6 +382,46 @@ function checkEntry(raw: unknown, index: number, defaultShell: Shell, out: Manif
  */
 export function manifestSizeError(bytes: number, atLeast = false): ManifestError {
   return error('manifest', `the manifest is ${atLeast ? 'at least ' : ''}${bytes} bytes, above the ${MANIFEST_MAX_BYTES} bytes (64 KiB) a set may hold`, `keep each manifest under ${MANIFEST_MAX_BYTES} bytes (64 KiB): split it into two manifests, or shorten the texts (at most ${MANIFEST_MAX_TEXT} characters each, ${MANIFEST_MAX_ENTRIES} entries)`);
+}
+
+const ALIAS_FIX = 'write {"name":"flow","text":"/usr/bin/flow"}: a lower case name (at most 32 characters) and a fixed text of 1 to 512 printable ASCII characters with single spaces, without <@ or <label:type>; at most 32 definitions, or omit "aliases"';
+
+/**
+ * The definitions a manifest proposes (#388). The shape is checked here (an unknown subkey is refused, as everywhere in a manifest v1); the names, the texts, the
+ * duplicates and the limit are checked by `aliasTableProblem`, the very rule of the signed policy: no second validator. With the table of the target, a definition
+ * for a name it already defines with ANOTHER text is refused (a changed meaning widens every entry that uses it: `machine admin cmd-alias set` is the way); the same text is a no-op.
+ */
+function checkAliasDefinitions(value: unknown, table: readonly CommandAlias[] | undefined, out: ManifestError[]): CommandAlias[] | undefined {
+  const before = out.length;
+  if (!Array.isArray(value)) {
+    out.push(error('aliases', `aliases must be a list of {name, text}, got ${shown(value)}`, ALIAS_FIX));
+    return undefined;
+  }
+  if (value.length === 0) {
+    out.push(error('aliases', 'aliases is empty: omit the key when the manifest defines no command alias', ALIAS_FIX));
+    return undefined;
+  }
+  const items: CommandAlias[] = [];
+  value.forEach((raw, i) => {
+    if (!isObject(raw)) {
+      out.push(error(`aliases[${i + 1}]`, `alias ${i + 1} must be an object { name, text }, got ${shown(raw)}`, ALIAS_FIX));
+      return;
+    }
+    unknownKeys(raw, ALIAS_KEYS, `aliases[${i + 1}].`, out);
+    items.push({ name: own(raw, 'name') as string, text: own(raw, 'text') as string });
+  });
+  if (out.length > before) return undefined;
+  // Sorted for the reader of the policy (a table is sorted by name); a name that is not a string is refused by the same function below.
+  const sorted = [...items].sort((a, b) => (String(a.name) < String(b.name) ? -1 : String(a.name) > String(b.name) ? 1 : 0));
+  const problem = aliasTableProblem(sorted);
+  if (problem !== undefined) {
+    out.push(error('aliases', problem, ALIAS_FIX));
+    return undefined;
+  }
+  for (const c of proposalConflicts(sorted, table)) {
+    out.push(error(`aliases.${c.name}`, proposalConflictMessage(c), 'keep the definition out of the manifest (the target already defines that name), or change the alias on the target first with machine admin cmd-alias set'));
+  }
+  return out.length > before ? undefined : sorted;
 }
 
 /**
@@ -423,6 +473,8 @@ export function parseManifest(json: string, defaultShell: Shell, aliases?: reado
   const name = displayText(own(document, 'name'), 'name', MANIFEST_MAX_NAME, errors);
   const toolValue = own(document, 'tool');
   const tool = toolValue === undefined ? undefined : displayText(toolValue, 'tool', MANIFEST_MAX_NAME, errors);
+  const proposals = own(document, 'aliases') === undefined ? undefined : checkAliasDefinitions(own(document, 'aliases'), aliases, errors);
+  const defined = proposals ?? [];
   const list = own(document, 'entries');
   const entries: ManifestEntry[] = [];
   if (!Array.isArray(list) || list.length === 0 || list.length > MANIFEST_MAX_ENTRIES) {
@@ -433,7 +485,7 @@ export function parseManifest(json: string, defaultShell: Shell, aliases?: reado
     const identities = new Map<string, string>();
     list.forEach((raw, i) => {
       const index = i + 1;
-      const { entry, identity } = checkEntry(raw, index, defaultShell, errors, aliases);
+      const { entry, identity } = checkEntry(raw, index, defaultShell, errors, aliases, defined);
       const id = isObject(raw) && typeof own(raw, 'id') === 'string' && ID.test(own(raw, 'id') as string) ? (own(raw, 'id') as string) : undefined;
       if (id !== undefined) {
         const first = ids.get(id);
@@ -457,7 +509,7 @@ export function parseManifest(json: string, defaultShell: Shell, aliases?: reado
   if (errors.length > 0 || name === undefined) {
     return { ok: false, errors };
   }
-  return { ok: true, manifest: { v: 1, name, ...(tool === undefined ? {} : { tool }), entries } };
+  return { ok: true, manifest: { v: 1, name, ...(tool === undefined ? {} : { tool }), ...(proposals === undefined ? {} : { aliases: proposals }), entries } };
 }
 
 export interface ManifestSummaryItem {
@@ -470,6 +522,8 @@ export interface ManifestSummaryItem {
   /** The names of the command aliases the text uses, and the FULL line it stands for when the table of the target was known (absent: not expanded). */
   aliases?: string[];
   expanded?: string;
+  /** The aliases of the text that this manifest defines (a proposal). */
+  byManifest?: string[];
   why?: string;
   /** `50 calls`, `30d`, `permanent` or `no hint`. */
   lifetime: string;
@@ -488,6 +542,8 @@ export interface ManifestSummary {
   typed: number;
   withStdin: number;
   suggestions: number;
+  /** The definitions the manifest proposes, sorted by name, in full. */
+  aliases?: CommandAlias[];
   items: ManifestSummaryItem[];
 }
 
@@ -507,6 +563,7 @@ export function summarizeManifest(manifest: Manifest): ManifestSummary {
       text: e.text,
       ...(e.aliases === undefined ? {} : { aliases: e.aliases }),
       ...(e.expanded === undefined ? {} : { expanded: e.expanded }),
+      ...(e.byManifest === undefined ? {} : { byManifest: e.byManifest }),
       ...(e.why === undefined ? {} : { why: e.why }),
       lifetime: e.times !== undefined ? plural(e.times, 'call', 'calls') : (e.for ?? 'no hint'),
       ...(flag === undefined ? {} : { flag }),
@@ -522,6 +579,7 @@ export function summarizeManifest(manifest: Manifest): ManifestSummary {
     typed: items.filter((i) => i.kind === 'typed').length,
     withStdin: items.filter((i) => i.stdin !== undefined).length,
     suggestions: items.filter((i) => i.suggestion !== undefined).length,
+    ...(manifest.aliases === undefined ? {} : { aliases: manifest.aliases }),
     items,
   };
 }
@@ -529,10 +587,18 @@ export function summarizeManifest(manifest: Manifest): ManifestSummary {
 /** The summary as text: printable ASCII, one line per entry, the typed form under an exact entry that has one. */
 export function formatManifestSummary(s: ManifestSummary): string {
   const lines = [`${s.name}${s.tool === undefined ? '' : ` (${s.tool})`}: ${plural(s.entries, 'entry', 'entries')} (${s.exact} exact, ${s.typed} typed)`];
+  if (s.aliases !== undefined) {
+    lines.push(`  command aliases this manifest proposes (${s.aliases.length}): proposed, not defined; the admin who signs reads each text in full and the entries that use it`);
+    for (const a of s.aliases) {
+      const users = s.items.filter((i) => i.byManifest?.includes(a.name));
+      lines.push(`    <@${a.name}> = ${JSON.stringify(a.text)}  ${users.length === 0 ? 'used by no entry: it is not added to the policy' : `used by ${users.map((u) => `entry ${u.index}`).join(', ')}`}`);
+    }
+  }
   for (const i of s.items) {
     lines.push(`  ${i.index}. ${i.id} [${i.shell}] ${i.text}  ${i.lifetime}${i.flag === undefined ? '' : `  FLAG: ${i.flag}`}`);
     if (i.expanded !== undefined) {
-      lines.push(`       expands to: ${i.expanded}`);
+      const by = i.byManifest === undefined ? '' : ` (${i.byManifest.map((n) => `<@${n}>`).join(', ')} defined by this manifest: proposed, not yet defined on the target)`;
+      lines.push(`       expands to: ${i.expanded}${by}`);
     } else if (i.aliases !== undefined) {
       lines.push(`       not expanded here (${[...new Set(i.aliases)].map((n) => `<@${n}>`).join(', ')}): only the target knows its alias table; \`machine batch-allow <machine> --manifest <file> --status\` shows the expansion and creates nothing`);
     }

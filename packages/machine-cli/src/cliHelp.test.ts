@@ -82,7 +82,7 @@ describe('group help: the four forms', () => {
     const bad = await run(['help', 'frobnicate']);
     expect(bad.code).toBe(2);
     expect(bad.out).toBe('');
-    expect(bad.err).toMatch(/unknown help topic "frobnicate".*admin, peer, startup, cli, policy/);
+    expect(bad.err).toMatch(/unknown help topic "frobnicate".*admin, peer, startup, discovery, cli, policy/);
   });
 
   it('a non-group command keeps the global help for --help', async () => {

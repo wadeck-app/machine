@@ -170,3 +170,51 @@ describe('setRows: command aliases (#374)', () => {
     expect(row?.entries[1]?.note).toContain('machine admin cmd-alias set');
   });
 });
+
+// #388: a set may PROPOSE command alias definitions. The row carries each one in full with the entries that use it, and each entry says which aliases it only proposes.
+describe('setRows: proposed alias definitions (#388)', () => {
+  const FLOW = '/home/wadeck/.nvm/versions/node/v24.22.2/bin/node /home/wadeck/.nvm/versions/node/v24.22.2/bin/flow';
+  const proposing = [
+    { id: 'flow-status', shell: 'sh', text: '<@flow> status', times: 5 },
+    { id: 'flow-show', shell: 'sh', text: '<@flow> show <id:name>', times: 5 },
+    { id: 'sbx-run', shell: 'sh', text: '<@sbx> run', times: 5 },
+    { id: 'plain', shell: 'sh', text: 'uptime', times: 5 },
+  ];
+  const aliases = [{ name: 'sbx', text: '/usr/bin/sbx' }, { name: 'flow', text: FLOW }, { name: 'zed', text: '/opt/zed' }];
+
+  it('lists the proposed definitions that an entry uses, in FULL, sorted, with the entries that use them; an unused one is not listed', () => {
+    const [row] = setRows([setView(proposing, { aliases })], policyOf([]), MACHINE, NOW);
+    expect(row?.proposedAliases).toEqual([
+      { name: 'flow', text: FLOW, usedBy: [1, 2] },
+      { name: 'sbx', text: '/usr/bin/sbx', usedBy: [3] },
+    ]);
+  });
+
+  it('an entry that uses a proposed alias is new, tickable, expanded and says which aliases it proposes', () => {
+    const [row] = setRows([setView(proposing, { aliases })], policyOf([]), MACHINE, NOW);
+    expect(row?.entries.map((e) => [e.status, e.pickable, e.selected, e.proposed, e.expanded])).toEqual([
+      ['new', true, true, ['flow'], `${FLOW} status`],
+      ['new', true, true, ['flow'], `${FLOW} show <id:name>`],
+      ['new', true, true, ['sbx'], '/usr/bin/sbx run'],
+      ['new', true, true, undefined, undefined],
+    ]);
+  });
+
+  it('no policy on record: the same (a first allow of a machine)', () => {
+    const [row] = setRows([setView(proposing, { aliases })], undefined, MACHINE, NOW);
+    expect(row?.entries[0]).toMatchObject({ status: 'new', pickable: true, proposed: ['flow'] });
+  });
+
+  it('a name the policy defines with ANOTHER text refuses the entry, with the fix, and drops the definition from the proposals', () => {
+    const policy = { ...policyOf([]), v: 5 as const, aliases: [{ name: 'flow', text: '/other/flow' }] };
+    const [row] = setRows([setView(proposing, { aliases })], policy, MACHINE, NOW);
+    expect(row?.entries[0]).toMatchObject({ status: 'refused', pickable: false, selected: false });
+    expect(row?.entries[0]?.note).toContain('machine admin cmd-alias set');
+    expect(row?.proposedAliases?.map((p) => p.name)).toEqual(['sbx']);
+  });
+
+  it('a set that proposes nothing has no proposedAliases field', () => {
+    const [row] = setRows([setView(entries)], undefined, MACHINE, NOW);
+    expect(row && 'proposedAliases' in row).toBe(false);
+  });
+});

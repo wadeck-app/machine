@@ -18,6 +18,7 @@ import { runWake, runWakeInfo } from './cliWake.js';
 import { runBatchAllow } from './batchAllow.js';
 import { runAuditCommand } from './cliAudit.js';
 import { runHoldLimits } from './cliHoldLimits.js';
+import { discoveryStatusInfo, runDiscovery } from './cliDiscovery.js';
 import { runDefaultsDocument, runDefaultsStatusLine, runDefaultsView, runRunDefaults } from './cliRunDefaults.js';
 import { RunDefaultsError } from './runDefaultsStore.js';
 import { getAppCoreConfigDir } from './appCoreRegistration.js';
@@ -47,9 +48,9 @@ const HELP = `machine - private network between your machines
 
 Usage: machine <command> [options]
 
-Command groups (admin, peer, startup, cli, policy, install, audit):
+Command groups (admin, peer, startup, discovery, cli, policy, install, audit):
   machine <group>                    shows the current state of the group, read-only (admin: the candidacies waiting for approval;
-                                     peer: the peers; startup: the job status; cli: the versions; policy: its help)
+                                     peer: the peers; startup: the job status; discovery: the LAN discovery state; cli: the versions; policy: its help)
   machine <group> --help             the help of that group (also \`machine help <group>\`); \`machine <group> <subcommand> --help\` for one
 
 Getting started (one command per machine; the name of a machine is the computer name, lowercase):
@@ -159,6 +160,10 @@ Commands:
                                      Strict: an unknown key, a duplicate key, a text above 512 characters or not printable ASCII, a free-text type, a type not built yet (path, host,
                                      ref), times and for together are refused; every problem names the entry, the field, the cause and the fix. A manifest GRANTS NOTHING and runs
                                      nothing: only an admin-signed allow list adds entries.
+                                     An entry text may name a COMMAND ALIAS of the target, as a whole word: {"id":"flow-show","text":"<@flow> show <id:name>"} (machine admin cmd-alias --help). The
+                                     entry holds the alias form only; the manifest may PROPOSE the definitions in a top-level key: "aliases":[{"name":"flow","text":"/usr/bin/node /usr/bin/flow"}] (at most 32, same rules as machine admin cmd-alias set; a definition for a name the target already defines with ANOTHER text is refused with the fix, the same text is a no-op; an alias used only by this manifest is "defined by this manifest" in --check). A proposal grants nothing: the owner reads each definition in full with the entries that use it, and signing those entries signs the definitions they use in the SAME policy (one signature); an unused definition is never added; an older target refuses the key: update it first. The target expands it with its
+                                     SIGNED table and refuses an unknown alias at once (nothing stored, the fix is named); the owner reads each entry in alias form AND in full, and signs it in
+                                     alias form. --check is offline: it checks the SHAPE only and says "not expanded" (only the target knows its table); \`--status\` asks the target and prints \`expands to: <full line>\` under each alias entry (also in the submit answer and as \`expanded\` with --json), creates nothing, and refuses an unknown alias with the fix.
                                      --check is OFFLINE (no connection, no daemon, no key, nothing sent, nothing written): validates and prints a summary (counts; per entry the
                                      shell, the lifetime hint, the stdin rule, the typed form when a changing value is found). Exit 0 valid, 1 invalid (--json: one document
                                      {"v":1,"valid":true,"summary":...} or {"v":1,"valid":false,"errors":[...]}), 2 usage. Entries without a shell use --shell, else the platform (printed).
@@ -208,8 +213,16 @@ Commands:
                                      with the peer port, or ONLY the --advertise ones when given (repeatable, up
                                      to 8: a NAT, a hostname, a VPN, an SSH tunnel; without a port the peer port is
                                      used). With nothing to publish it says why and publishes nothing
+  discovery [view | enable | disable | scan]
+                                     LAN discovery (lan-discovery.md): machines find each other's ip:port without typing it. Active by default on
+                                     Windows Private or Domain networks and while \`machine admin invite\` has a window open; elsewhere off until
+                                     \`machine discovery enable\`. \`disable\` turns it off whatever the network. \`scan\` lists the machines that
+                                     answer (name, address, short key fingerprint). The datagrams carry no command, no secret and no PIN
   stop                               stop the running daemon
   join [<relay-host-or-url> | <code>] [--relay <url>] [--force] [--no-wait] [--timeout <seconds>] [--yes-final-code <code>] [--prompt-timeout <s>] [--auto-startup] [--name <name>] [--policy admin|local]
+                                     With no relay named or stored and no --via, it scans the LAN, lists the machines that answered (name, address, short key
+                                     fingerprint, announced and NOT verified), you pick one (never auto-picked), then it asks the PIN. \`machine join --via <host:port>\` stays a
+                                     fully supported option: no scan, you give the address that \`machine admin invite\` prints.
                                      one command: the identity is created when there is none (--name, else the computer name). Step "Allow list": who
                                      manages what peers may run here, the admin (default) or this machine; --policy answers it (required without a terminal, else the default is admin and said). On the
                                      machine that holds the admin key it approves its own enrollment (one passphrase, nothing to compare;
@@ -993,6 +1006,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         ...(peerPort !== undefined ? { peerPort } : {}),
         ...(args.peerHost ? { peerHost: args.peerHost } : {}),
         log: (line) => io.stderr(`[machine] ${line}\n`),
+        // The real daemon runs LAN discovery (lan-discovery.md); the in-process daemons of the tests do not unless they ask (they would open a real UDP socket).
+        discovery: { ...(io.discoveryEnv ?? {}) },
       });
       const bind = peerBindNotice({ host: args.peerHost ? args.peerHost : DEFAULT_PEER_HOST, explicit: Boolean(args.peerHost) });
       io.stdout(`[ok] machine daemon: local API 127.0.0.1:${daemon.port}, peers on ${bind.host}:${daemon.peerPort} (config ${configDir})\n`);
@@ -1017,6 +1032,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     if (command === 'hold-limits') {
       return runHoldLimits(ctx);
     }
+    if (command === 'discovery') return await runDiscovery(ctx);
     if (command === 'log') return args.follow ? await runActivityFollow(ctx) : runActivityLog(ctx); // run-log
     // `machine requests` reads this machine's audit log; `requests <machine>` and `--all` ask the peers (admin machine, handled with the network commands).
     if (command === 'requests' && (rest.length === 0 || args.deny !== undefined) && args.all !== true) return await runRequests(ctx);
@@ -1099,6 +1115,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         // Whether this machine holds the encrypted admin key (never its content). Local files only.
         const adminCopy = adminKeyCopyStatus(configDir);
         const pendingCopies = pendingCopyLines(configDir);
+        const discoveryInfo = await discoveryStatusInfo(ctx);
         const lines = [
           `${r.name} (${r.uuid})`,
           `version: ${r.version}`,
@@ -1117,6 +1134,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           ...(r.peersBehind ?? []).map((p) => `[warn] ${p.name} announced revocation version ${p.revocationVersionSeen} at its last handshake, ${relativeText(p.seenAt, Math.floor((io.now?.() ?? new Date()).getTime() / 1000))} (this machine holds ${r.revocationVersion}): its lists differed from this machine's at that moment, before the exchange of that handshake, so this is a snapshot and it may be up to date since; run "machine ping ${p.name}" to check now, and if it still differs "machine admin distribute ${p.name}" on the admin machine, or make it connect to a peer that holds the lists`),
           ...(r.problems ?? []).map((p) => `[warn] ${p}`),
           ...reachLines,
+          discoveryInfo.line,
           ...(notices === undefined ? [] : [notices.line]),
           ...pendingCopies,
           ...auditView.lines,
@@ -1124,7 +1142,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           ...runLines.text,
           ...installedItems.lines,
         ];
-        emit({ ...r, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
+        emit({ ...r, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, discovery: discoveryInfo.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
         return EXIT.ok;
       }
       case 'list': {

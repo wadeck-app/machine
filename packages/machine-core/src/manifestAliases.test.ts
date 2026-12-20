@@ -101,8 +101,7 @@ describe('an alias never holds another alias nor a pattern (the table is checked
     expect(messages(doc([entry({ text: '<@a> status' })]), [{ name: 'b', text: 'y' }, { name: 'a', text: 'x' }])).toContain('sorted');
   });
 
-  it('a manifest cannot define an alias in the same set: `aliases` is an unknown key, at the top and in an entry', () => {
-    expect(messages(doc([entry({ text: '<@a> status' })], { aliases: [{ name: 'a', text: 'x' }] }))).toMatch(/unknown key "aliases"/);
+  it('a manifest may PROPOSE definitions at the top (#388, manifestProposals.test.ts) but an entry never carries one: `aliases` is an unknown key of an entry', () => {
     expect(messages(doc([entry({ text: '<@a> status', aliases: [{ name: 'a', text: 'x' }] })]))).toMatch(/unknown key "aliases"/);
   });
 

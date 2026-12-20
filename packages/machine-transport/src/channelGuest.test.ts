@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { createHmac, randomBytes } from 'node:crypto';
 import tls from 'node:tls';
 import { generateSigningKeyPair, type SigningKeyPair } from '@wadeck-app/machine-core';
@@ -29,6 +30,7 @@ async function start(
   options: {
     window?: 'closed' | 'open' | 'absent' | 'refused';
     proofTimeoutMs?: number;
+    maxPendingPerAddress?: number;
     guestMaxFrameBytes?: number;
     guestMaxSendBytes?: number;
     registered?: { key: string; secret: Buffer };
@@ -43,6 +45,7 @@ async function start(
     identity: server,
     host: '127.0.0.1',
     port: 0,
+    ...(options.maxPendingPerAddress !== undefined ? { maxPendingPerAddress: options.maxPendingPerAddress } : {}),
     resolvePeer: (publicKey) => (options.registered !== undefined && publicKey === options.registered.key ? { peerId: 'registered-1', pairSecret: options.registered.secret } : undefined),
     onSession: (session) => {
       h.sessions.push(session);
@@ -96,9 +99,10 @@ async function raw(h: Harness): Promise<{ socket: tls.TLSSocket; received: Buffe
   return { socket, received, closed: () => closed };
 }
 
-const proof = (socket: tls.TLSSocket, secret: Buffer): Buffer => {
+// The guest proof carries version 2 (introduction v3: the PIN is scrypt-stretched); 1 is what an older machine sends.
+const proof = (socket: tls.TLSSocket, secret: Buffer, version = 2): Buffer => {
   const exported = socket.exportKeyingMaterial(32, 'EXPORTER-machine-pair-proof', Buffer.from('client'));
-  return Buffer.concat([Buffer.from([1]), createHmac('sha256', secret).update(exported).digest()]);
+  return Buffer.concat([Buffer.from([version]), createHmac('sha256', secret).update(exported).digest()]);
 };
 
 const guest = (h: Harness, secret: Buffer = h.secret) => connectAsGuest({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port, introductionSecret: secret });
@@ -192,6 +196,56 @@ describe('open window', () => {
     expect(error.message).not.toMatch(/introduction key|10 minutes/);
   });
 
+  it('a joiner of the older introduction (proof version 1, PIN not stretched) is refused loudly: nothing written, counted, and the fix is to update both machines', async () => {
+    const h = await start();
+    const s = await raw(h);
+    s.socket.write(proof(s.socket, h.secret, 1));
+    await until(() => h.failures.length === 1, 'failure');
+    await until(() => s.closed(), 'close');
+    expect(Buffer.concat(s.received)).toHaveLength(0);
+    expect(h.failures[0]).toMatch(/older version.*update both machines/);
+    expect(h.rejections.join('\n')).toMatch(/older version/);
+  });
+
+  it('the client names an older or newer machine among the causes when the listener closes on its proof', async () => {
+    const h = await start();
+    const error = await guest(h, randomBytes(32)).then(() => new Error('connected'), (e: Error) => e);
+    expect(error.message).toMatch(/older version of machine.*update both machines/);
+  });
+
+  it('one address cannot hold every pending slot: past the per-address cap its connections are dropped with a reason, another address is unaffected, a slot comes back when one closes', async () => {
+    const h = await start({ maxPendingPerAddress: 2, proofTimeoutMs: 5000 });
+    const first = await raw(h);
+    const second = await raw(h);
+    const third = net.connect(h.listener.port, '127.0.0.1');
+    third.on('error', () => undefined);
+    const thirdClosed = new Promise<void>((r) => third.on('close', () => r()));
+    await until(() => h.rejections.some((r) => /too many unauthenticated connections from 127\.0\.0\.1/.test(r)), 'per-address rejection');
+    await thirdClosed;
+    first.socket.destroy();
+    second.socket.destroy();
+    await until(() => h.rejections.length > 0, 'rejection kept');
+    // After the first two closed, a real guest still gets in.
+    await new Promise((r) => setTimeout(r, 200));
+    const client = await guest(h);
+    closers.push(() => client.close());
+    await until(() => h.guests.length === 1, 'guest session after the slots came back');
+    expect(h.failures).toEqual([]);
+  });
+
+  it('the zero-byte rule is on the DECRYPTED proof stream: raw bytes that are not TLS reach no guest callback and count nothing; a finished TLS handshake with no application byte counts nothing', async () => {
+    const h = await start({ proofTimeoutMs: 150 });
+    await new Promise<void>((resolve) => {
+      const junk = net.connect(h.listener.port, '127.0.0.1', () => junk.end(Buffer.from('GET / HTTP/1.1\r\n\r\n')));
+      junk.on('close', () => resolve());
+      junk.on('error', () => undefined);
+    });
+    const handshakeOnly = await raw(h);
+    await until(() => handshakeOnly.closed(), 'close after the limit');
+    expect(h.failures).toEqual([]);
+    expect(h.rejections.join('\n')).toMatch(/TLS handshake failed/);
+  });
+
   it('a proof replayed on another session is refused (it is bound to the TLS exporter)', async () => {
     const h = await start();
     const first = await raw(h);
@@ -215,13 +269,39 @@ describe('open window', () => {
     await until(() => h.failures.length === 1, 'failure');
   });
 
-  it('a proof that comes after the limit destroys the connection and counts as a failure', async () => {
+  it('a proof that is only partly there after the limit destroys the connection and counts as a failure (at least one proof byte arrived)', async () => {
     const h = await start({ proofTimeoutMs: 150 });
     const s = await raw(h);
+    s.socket.write(proof(s.socket, h.secret).subarray(0, 5));
     await until(() => s.closed(), 'close after the limit');
     expect(Buffer.concat(s.received)).toHaveLength(0);
     expect(h.failures).toHaveLength(1);
     expect(h.failures[0]).toMatch(/^late: .*within/);
+  });
+
+  it('a connection that sends zero proof bytes counts NO failure, whether it times out or closes (a probe or a wrong address must not burn the 3 tries)', async () => {
+    const h = await start({ proofTimeoutMs: 150 });
+    const idle = await raw(h);
+    await until(() => idle.closed(), 'close after the limit');
+    const quick = await raw(h);
+    quick.socket.destroy();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(h.failures).toEqual([]);
+    expect(h.guests).toHaveLength(0);
+  });
+
+  it('three empty connections do not close the window: a real guest still gets in; a byte of a proof that closes early counts', async () => {
+    const h = await start({ proofTimeoutMs: 150 });
+    for (let i = 0; i < 3; i++) (await raw(h)).socket.destroy();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(h.failures).toEqual([]);
+    const client = await guest(h);
+    closers.push(() => client.close());
+    await until(() => h.guests.length === 1, 'guest session');
+    const partial = await raw(h);
+    partial.socket.end(Buffer.from([1]));
+    await until(() => h.failures.length === 1, 'failure of the partial proof');
+    expect(h.failures[0]).toMatch(/^closed-early/);
   });
 
   it('a guest session accepts frames up to its own limit and closes on a larger one (4 KiB for the candidacy)', async () => {

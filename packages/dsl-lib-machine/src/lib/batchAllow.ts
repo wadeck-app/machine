@@ -1,7 +1,7 @@
 // Pure part of the batch Allow (inline mode of the Requests page): the selected requests become ONE policy per target machine, signed in a single
 // unlock. Grouping only; the entries are put in the policy by machine-webcrypto `nextPolicyBodyMany`.
 
-import type { InputDeclaration } from '@wadeck-app/machine-core';
+import type { CommandAlias, InputDeclaration } from '@wadeck-app/machine-core';
 import type { AllowRenewal } from './allowFlow.js';
 
 export interface BatchRow {
@@ -15,6 +15,8 @@ export interface BatchRow {
   renewal?: AllowRenewal;
   /** The rule the caller declared for the stdin of the request: the entry carries it. */
   input?: InputDeclaration;
+  /** The definitions of the aliases this request only PROPOSES (a ticked entry of a set, #388): signed with it in the same policy. */
+  aliasDefs?: CommandAlias[];
 }
 
 export interface BatchGroup {
@@ -23,6 +25,8 @@ export interface BatchGroup {
   rows: BatchRow[];
   /** What the policy gets: one entry per distinct shell and text (two requests for the same command are one entry). */
   entries: Array<{ shell: string; command: string; typed?: boolean; renewal?: AllowRenewal; input?: InputDeclaration }>;
+  /** The alias definitions the selected rows carry, each once (same name and text), sorted by name. A name with two texts is kept twice: signing refuses it loudly. */
+  aliases: CommandAlias[];
 }
 
 /** Groups by target machine (first selected first); entries are unique by shell and text. */
@@ -31,16 +35,20 @@ export function groupSelection(rows: BatchRow[]): BatchGroup[] {
   for (const r of rows) {
     let group = groups.get(r.machine.uuid);
     if (group === undefined) {
-      group = { machine: r.machine, rows: [], entries: [] };
+      group = { machine: r.machine, rows: [], entries: [], aliases: [] };
       groups.set(r.machine.uuid, group);
     }
     group.rows.push(r);
+    for (const d of r.aliasDefs ?? []) {
+      if (!group.aliases.some((x) => x.name === d.name && x.text === d.text)) group.aliases.push(d);
+    }
     // A renewal is named by the entry it renews: two requests answered by one entry are ONE entry (it is renewed once).
     const text = r.renewal?.entry ?? r.command;
     if (!group.entries.some((e) => e.shell === r.shell && (e.renewal?.entry ?? e.command) === text && JSON.stringify(e.input) === JSON.stringify(r.input))) {
       group.entries.push({ shell: r.shell, command: text, ...(r.typed === true ? { typed: true } : {}), ...(r.renewal !== undefined ? { renewal: r.renewal } : {}), ...(r.input !== undefined ? { input: r.input } : {}) });
     }
   }
+  for (const g of groups.values()) g.aliases.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.text < b.text ? -1 : 1));
   return [...groups.values()];
 }
 

@@ -8,6 +8,7 @@ import { singleRowsOf, type BatchAllowItem, type BatchSetOutcome } from '../lib/
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import { AllowSetEntries } from './AllowSetEntries.js';
+import { ProposedAliases } from './ProposedAliases.js';
 import type { AllowSetItem } from './requestRows.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
@@ -62,7 +63,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
 
   // Only the machines that have something to sign get a policy: a set whose entries were all unticked adds none.
   const groups = groupSelection([...singleRows, ...setRows]);
-  const entriesOf = (contexts: ReadonlyMap<string, AllowContext>) => groups.map((g) => ({ context: contexts.get(g.machine.uuid) as AllowContext, entries: g.entries }));
+  const entriesOf = (contexts: ReadonlyMap<string, AllowContext>) => groups.map((g) => ({ context: contexts.get(g.machine.uuid) as AllowContext, entries: g.entries, addAliases: g.aliases }));
   // Every machine of the batch is read once, whatever is ticked now: ticking an entry of a set later needs the policy of its machine.
   const machines = [...new Map([...items.map((i) => i.machine), ...sets.map((i) => i.set.machine)].map((m) => [m.uuid, m])).values()];
   const machineNames = machines.map((m) => m.name).join(', ');
@@ -187,6 +188,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
       {sets.map((i) => (
         <VerticalStack key={i.set.id} gap="gap-1">
           <Text size="sm" text={`Set "${i.set.name}" from ${i.set.peerText}: ${setPicks(i).picked.length} of ${i.set.entries.length} entries ticked. The entries you do not tick are marked declined for the caller.`} />
+          <ProposedAliases aliases={i.set.proposedAliases ?? []} ticked={tickedOf(i)} />
           <AllowSetEntries
             entries={i.set.entries}
             ticked={tickedOf(i)}

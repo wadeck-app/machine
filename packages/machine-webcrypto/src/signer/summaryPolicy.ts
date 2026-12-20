@@ -171,6 +171,10 @@ function addAliasDiff(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBod
     const was = before.get(a.name);
     if (was === undefined) {
       out.add('entry', 1, `<@${a.name}> = ${esc(a.text)} (new since version ${v})`);
+      // A definition added with the entries that use it (a set signed from the Requests page, #388): the text and the entries are read together. The entries carry their own WIDENS mark.
+      const uses = aliasUses(body, a.name, oldTable, table);
+      if (uses.length === 0) out.add('detail', 2, `no entry uses <@${a.name}> in this policy: it allows nothing by itself`);
+      for (const use of uses) out.add('detail', 2, use);
     } else if (was === a.text) {
       out.add('entry', 1, `<@${a.name}> = ${esc(a.text)} (unchanged since version ${v})`);
     } else {

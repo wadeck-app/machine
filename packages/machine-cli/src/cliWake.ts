@@ -121,7 +121,7 @@ export function makeWakeEnv(ctx: CommandContext, trusted: TrustedPeer, options: 
     interfaces: io.wake?.interfaces ?? realInterfaces,
     sender: io.wake?.sender ?? createWakeSender(),
     ...options.sinks,
-    resolveTarget: () => resolvePeerTarget(configDir, peer, { ...(args.address ? { address: args.address } : {}), pinned: options.pinned, now: epochSecondsOf(ctx), allowLocal: io.allowLoopbackPeers === true, warn: options.sinks.warn }),
+    resolveTarget: () => resolvePeerTarget(configDir, peer, { ...(args.address ? { address: args.address } : {}), pinned: options.pinned, now: epochSecondsOf(ctx), allowLocal: io.allowLoopbackPeers === true, warn: options.sinks.warn, info: options.sinks.info }),
     connect: (target, { timeoutMs }) => connectToTarget(self.identity, peer, target, options.onAttempt, timeoutMs, io.wake?.simulateFailure),
   };
 }

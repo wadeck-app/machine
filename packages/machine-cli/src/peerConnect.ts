@@ -4,6 +4,7 @@ import { whenText } from './humanTime.js';
 import { connectFirst, CONNECT_TIMEOUT_MS, describeAddress, PeerAddressError, readPeerRecords, RelayUnavailableError, resolvePeerAddresses } from './peerAddresses.js';
 import { createRelayClient, type RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
+import { readDiscovered } from './discoveryStore.js';
 
 // How `machine run` and `machine ping` reach a peer: ONE code path. The addresses come from `--address` or from the signed
 // address record of the peer on the relay (verified against its registration, T-33); the connection is the mutual TLS 1.3 channel of
@@ -20,7 +21,7 @@ export interface PeerToReach {
 
 export interface PeerTarget {
   /** `override`: `--address`, the relay was not asked. `pinned`: the addresses of connections.json (`machine peer connect`), the relay was not asked either and its record is not used. `relay`: the verified address record of the peer. */
-  source: 'override' | 'pinned' | 'relay' | 'remembered';
+  source: 'override' | 'pinned' | 'relay' | 'remembered' | 'discovered';
   addresses: AddressEntry[];
   /** One line per address of the record that must not be used, with the reason (loopback, unspecified, link-local). */
   refused: string[];
@@ -45,7 +46,29 @@ export interface ResolveOptions {
   warn: (line: string) => void;
   /** Tests only: the relay client (default: the one of relay.json). */
   client?: RelayClient;
+  /** A line of information (not a warning) for the person: the use of an address heard on the LAN. */
+  info?: (line: string) => void;
 }
+
+const MAX_HINTS_TRIED = 2;
+
+/**
+ * Addresses of `peer` heard on the LAN (discovered.json, lan-discovery.md 5): fresh (10 minutes), at most 2, newest first, re-checked when read. A hint is only
+ * an address to TRY: the TLS pin and the pair proof still decide, it is never written to peer-records.json and never replaces a signed record.
+ */
+function lanHints(configDir: string, peer: PeerToReach, options: ResolveOptions): AddressEntry[] {
+  const nowMs = options.now * 1000;
+  const read = readDiscovered(configDir, nowMs);
+  for (const problem of read.problems) options.warn(problem);
+  const mine = read.hints.filter((h) => h.uuid === peer.peerId).sort((x, y) => y.seenAt - x.seenAt).slice(0, MAX_HINTS_TRIED);
+  for (const h of mine) {
+    const seconds = Math.max(0, Math.round((nowMs - h.seenAt) / 1000));
+    options.info?.(`${peer.name}: ${describeAddress(h)} found on the LAN ${seconds < 120 ? `${seconds} s` : `${Math.round(seconds / 60)} min`} ago`);
+  }
+  return mine.map((h) => ({ host: h.host, port: h.port }));
+}
+
+const withoutDuplicates = (addresses: AddressEntry[]): AddressEntry[] => addresses.filter((a, i) => addresses.findIndex((b) => b.host === a.host && b.port === a.port) === i);
 
 /** Where to reach `peer`. Throws a `PeerAddressError` whose message says what happened and what to do. */
 export async function resolvePeerTarget(configDir: string, peer: PeerToReach, options: ResolveOptions): Promise<PeerTarget> {
@@ -54,8 +77,9 @@ export async function resolvePeerTarget(configDir: string, peer: PeerToReach, op
     if (!where) throw new PeerAddressError(`invalid --address "${options.address}": expected <host>:<port>, for example 192.168.1.20:47921 or [::1]:47921`);
     return { source: 'override', addresses: [{ host: where.host, port: where.port }], refused: [] };
   }
+  const hints = lanHints(configDir, peer, options);
   if (options.pinned !== undefined && options.pinned.length > 0) {
-    return { source: 'pinned', addresses: options.pinned.map((a) => ({ host: a.host, port: a.port })), refused: [] };
+    return { source: 'pinned', addresses: withoutDuplicates([...options.pinned.map((a) => ({ host: a.host, port: a.port })), ...hints]), refused: [] };
   }
   let client = options.client;
   let noRelay: string | undefined;
@@ -71,14 +95,21 @@ export async function resolvePeerTarget(configDir: string, peer: PeerToReach, op
   } catch (e) {
     // Only an OUTAGE is covered by the memory; a record the relay gave and that does not verify is refused, never replaced (T-33, T-89).
     if (!(e instanceof RelayUnavailableError)) throw e;
-    return rememberedTarget(configDir, peer, e.message, options);
+    try {
+      const remembered = rememberedTarget(configDir, peer, e.message, options);
+      return { ...remembered, addresses: withoutDuplicates([...hints, ...remembered.addresses]) };
+    } catch (memory) {
+      // Nothing signed is known, but the peer announced itself on the LAN: that address is worth one attempt (the TLS pin decides).
+      if (hints.length > 0 && memory instanceof PeerAddressError) return { source: 'discovered', addresses: hints, refused: [] };
+      throw memory;
+    }
   }
   for (const line of found.refused) options.warn(line);
   // What the relay says about presence is information (it can lag or lie): the addresses are tried anyway.
   if (found.online === false) {
     options.warn(`the relay says "${peer.name}" is offline${typeof found.lastSeen === 'number' ? ` (last seen ${whenText(found.lastSeen, options.now)})` : ''}: trying its published addresses anyway`);
   }
-  return { source: 'relay', addresses: found.addresses, refused: found.refused, online: found.online, lastSeen: found.lastSeen, seq: found.seq, issuedAt: found.issuedAt };
+  return { source: 'relay', addresses: withoutDuplicates([...hints, ...found.addresses]), refused: found.refused, online: found.online, lastSeen: found.lastSeen, seq: found.seq, issuedAt: found.issuedAt };
 }
 
 /**

@@ -79,6 +79,7 @@ Interaction table:
 | Alias definition approval | name, old text and new text in full, then `used by` (every entry of every list and the deny list, with list, index, shell, typed or exact, and its FULL expansion before and after), and `widens: yes/no`. An unused new alias says "no entry uses it: no command is allowed by this change" |
 | `machine allowed <machine>`, Allowed page | entry as signed plus `= <expansion>` and the alias section (definitions, use counts). `allowedByShell` (`allowedView.ts`) gets a tag `alias` next to `typed` |
 | Requests (`machine requests`, page), notices | `command` as sent (alias form) AND `expanded`. Computed on the target, so `requests-list` answers and notices gain an optional field; `requestNotice.ts:99` refuses unknown fields, so an older recipient refuses the frame: update hint, as for earlier optional fields (not tested here) |
+| Notices of OTHER machines, renewal lines, history (#379) | Read time, never stored, never in the notice frame (`FIELDS` strict, an expansion asserted by a target is unverified). A notice is expanded by the recipient with the last policy it signed for `notice.machine` (the base of `admin allow`): `expanded` in `--json`, `expands to:` in the CLI block, `= <expanded>` in the page Command cell. Alias absent from that policy: `<@x> is not defined in the last policy signed for <machine> (vN): see machine requests <machine>`; no policy stored here: `cannot be expanded here`. The entry of a renewal gets `renewalExpanded` on the ROW (not a key of the renewal: an older reader would drop it). A refused row whose alias is gone: `<@x> is not defined in the policy in force`. History, `machine log`, `requests --history` and the Activity row show `= <expanded>` read from the audit `accepted` line (what ran then) |
 | Allow of a held request | the dialog tokens show a special type `alias` (chip with the expansion in the dsl-ui Tooltip) and the line `follows <@flow>: if the alias changes later this entry changes with it`. It signs the request string as sent (alias form) |
 | Audit `accepted` (`peerService.ts:1403`) | `command` as sent, `template` if typed, plus `expanded` and `aliases: [names]` when any alias was used. The line grows by at most 2048 characters; `recordStrict` unchanged |
 | Caller (`machine run`, run log) | what the caller typed; never the expansion (decision 82 stores the command as typed) |
@@ -104,7 +105,7 @@ Interaction table:
 | `machine policy cmd-alias set\|rm\|list <name> [<text>]` | the same for a machine in mode `local` (as `machine policy allow`) |
 | `machine admin allow <machine> -- '<@flow> show <id:name>'` | unchanged command; the text must be quoted for the user's shell (`<` and `>` are redirections), and the CLI prints that hint when the text holds `<@` |
 
-Allow-set manifests (#374) may carry `<@name>` in an entry text. The manifest keeps the ALIAS form only (it is what the digest covers, what the target stores and what is signed); it never holds a definition (`aliases` is an unknown key) and the table checked is always the signed one (`aliasTableProblem`: no alias in an alias, no `<label:type>` in an alias text, one pass).
+Allow-set manifests (#374) may carry `<@name>` in an entry text. The manifest keeps the ALIAS form only (it is what the digest covers, what the target stores and what is signed); it may PROPOSE definitions (#388, below) but an entry never carries one, and the table checked is the signed one (`aliasTableProblem`: no alias in an alias, no `<label:type>` in an alias text, one pass).
 
 | Where | Table used | Behaviour |
 |---|---|---|
@@ -113,6 +114,22 @@ Allow-set manifests (#374) may carry `<@name>` in an entry text. The manifest ke
 | target, when the set is sent | its installed policy | unknown alias: refused at once (`unknown-alias`, fix `machine admin cmd-alias set <machine> <name> "<text>"`), nothing stored. Later reads: an alias that vanished leaves the entry `waiting` with that note, never allowed |
 | target, entry state | same | exact: `authorize` (expansion both ways, deny list included); typed: same template compared on the expansion |
 | admin `allow-set`, `requests`, Requests page | the last policy signed for the target | each entry shown in alias form AND `expands to:` in full; an alias missing there makes the entry `refused` (not tickable, fix named); the safety checks of `allow` (path tokens, unsafe warnings) run on the expansion in the CLI; signed in alias form in ONE body that carries the same table |
+
+### Proposed definitions in a manifest (#388)
+
+The owner works only in the app-module, so a manifest may carry `aliases: [{name, text}]` (top level, at most 32, optional). Nothing is defined by it: it is display data until an admin signs a body that carries it (hard rule 4).
+
+| Where | Rule |
+|---|---|
+| parse | shape strict (unknown subkey refused); names, texts, duplicates, limit by `aliasTableProblem` (no second validator); in the digest, wire and `allow-sets.json` (strict reader re-checks the digest) |
+| conflict | a name the target defines with ANOTHER text is refused at submit and `--status` (`alias-conflict`, fix `machine admin cmd-alias set`: a changed meaning would widen existing entries silently); same text = no-op, not reported as proposed |
+| entries | may use a name defined only by the manifest; `--check` expands it and says `defined by this manifest`; names defined by neither stay "not expanded" offline |
+| target answer | entry result gains `proposed: [names]`, `expanded` is read with current table + proposals; such an entry waits and is never in force; later read: name now defined with another text = `refused` with the fix |
+| admin (CLI `allow-set`, Requests page card and batch dialog) | each proposed definition shown in FULL with its entries; picked entries add exactly the definitions they use (table = current + those, sorted, ONE v5 body, one signature); an unused definition is not added; the current table is re-read at signing: a name that now exists with another text refuses the signing; two selected sets proposing one name with different texts cannot be signed together |
+| signer | the summary lists each added definition in full as `new since version N` with `used by` lines and the `expands to` of every entry; an unknown body version is still refused |
+| older target | refuses the unknown key (`bad-manifest`): update it first |
+
+Built: core, CLI, page backend, page lib and components, webcrypto copy and summary. Not seen in a browser or the extension popup; no page scenario for it.
 
 ## 8. UI impact
 

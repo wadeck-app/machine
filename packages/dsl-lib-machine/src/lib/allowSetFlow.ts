@@ -1,5 +1,5 @@
-import { MAX_DOCUMENT_BYTES, canonicalize, nextPolicyBody, nextPolicyBodyMany, parseLifetime, type Json, type LifetimeInput, type LifetimeLimits } from '@wadeck-app/machine-webcrypto';
-import type { InputDeclaration, PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
+import { MAX_DOCUMENT_BYTES, canonicalize, effectiveTable, nextPolicyBody, nextPolicyBodyMany, parseLifetime, withAddedAliases, type Json, type LifetimeInput, type LifetimeLimits } from '@wadeck-app/machine-webcrypto';
+import type { CommandAlias, InputDeclaration, PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { stagedApi, withFailureReport } from './adminFailure.js';
 import type { BatchRow } from './batchAllow.js';
 import { assertBase, assertChange, assertPinnedKey, checkDelivery, entryOf, postSigned, prunedOf, signDocuments, trackSigning, withSignerOrKey, type AllowApi, type AllowContext, type AllowResult, type PrunedEntry } from './allowFlow.js';
@@ -26,6 +26,8 @@ export interface AllowSetEntry {
   kind: 'exact' | 'typed';
   /** The FULL line a text with a command alias stands for (absent: no alias). */
   expanded?: string;
+  /** The aliases of the text that the set only PROPOSES (the policy does not define them yet): ticking the entry also signs their definitions (#388). */
+  proposed?: string[];
   why?: string;
   times?: number;
   for?: string;
@@ -52,8 +54,16 @@ export interface AllowSet {
   askedSecondsAgo?: number;
   machine: { uuid: string; name: string };
   entries: AllowSetEntry[];
+  /** The definitions the set proposes that an entry uses, in full, with the entries (1-based) that use them. A proposal grants nothing: only the policy the owner signs defines an alias. */
+  proposedAliases?: ProposedAlias[];
   lookNote: string;
   statusNote?: string;
+}
+
+export interface ProposedAlias {
+  name: string;
+  text: string;
+  usedBy: number[];
 }
 
 /** The lifetime of the signed entries: the hint each entry carries (as the caller asked, shown on the card), or one lifetime the owner chose for all. */
@@ -90,8 +100,16 @@ export function selectionOf(entries: readonly AllowSetEntry[], ticked: ReadonlyS
   return { picked: entries.filter((e) => e.pickable && ticked.has(e.index)), toDecline: entries.filter((e) => e.pickable && !ticked.has(e.index)).map((e) => e.index) };
 }
 
+/** The definitions to sign with the ticked entries: those of the aliases they propose, sorted by name. A definition no ticked entry uses is never added. */
+export function aliasesOfSelection(set: Pick<AllowSet, 'proposedAliases'>, picked: readonly Pick<AllowSetEntry, 'proposed'>[]): CommandAlias[] {
+  const used = new Set(picked.flatMap((e) => e.proposed ?? []));
+  return (set.proposedAliases ?? []).filter((a) => used.has(a.name)).map((a) => ({ name: a.name, text: a.text })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
 export interface PreparedSet {
   body: PolicyBody;
+  /** The definitions this body adds to the table of command aliases (#388). */
+  addedAliases: CommandAlias[];
   fromVersion: number;
   toVersion: number;
   added: PolicyEntry[];
@@ -136,11 +154,13 @@ function sizeOf(body: PolicyBody, machineName: string): { line: string; warning?
  * Everything that can be refused without a key, for the WHOLE selection: nothing is signed when one entry is refused (a text the policy cannot hold, a lifetime, a base the pinned key
  * did not sign, a list over its limit, a sealed size over the cap). Throws a sentence that names the entry and the way out.
  */
-export async function prepareSetAllow(context: AllowContext, picked: readonly AllowSetEntry[], lifetime: SetLifetime, now: number): Promise<PreparedSet> {
+export async function prepareSetAllow(context: AllowContext, picked: readonly AllowSetEntry[], lifetime: SetLifetime, now: number, addAliases?: readonly CommandAlias[]): Promise<PreparedSet> {
   if (picked.length === 0) {
     throw new Error('tick at least one entry that can be signed (an entry that is already allowed, declined or refused cannot be ticked), or use Deny to refuse the whole set. Nothing was signed');
   }
   const entries: PolicyEntry[] = [];
+  // The entries are built with the table they are signed with: the one of the policy plus the definitions this body adds (#388).
+  const table = effectiveTable(context.current?.body.aliases, addAliases);
   let fromHint = 0;
   let chosen = 0;
   for (const e of picked) {
@@ -154,7 +174,7 @@ export async function prepareSetAllow(context: AllowContext, picked: readonly Al
     if (limits.source === 'hint') fromHint += 1;
     else chosen += 1;
     try {
-      entries.push(entryOf(e.shell, e.text, undefined, limits.limits === undefined ? undefined : { ...limits.limits }, e.stdin, e.kind === 'typed'));
+      entries.push(entryOf(e.shell, e.text, undefined, limits.limits === undefined ? undefined : { ...limits.limits }, e.stdin, e.kind === 'typed', table));
     } catch (err) {
       throw new Error(`${named(e)}: ${(err as Error).message}. Untick it, or ask the caller to fix its manifest. Nothing was signed`);
     }
@@ -164,12 +184,14 @@ export async function prepareSetAllow(context: AllowContext, picked: readonly Al
   const edit = ((): ReturnType<typeof nextPolicyBodyMany> => {
     const ctx = { target: context.target.uuid, adminKeyId: context.adminKeyId, now, machineName: context.target.name };
     try {
-      return nextPolicyBodyMany(current?.body, ctx, entries);
+      return nextPolicyBodyMany(current?.body, ctx, entries, addAliases);
     } catch (err) {
+      // The definitions (a conflict with the table, the limit of 32) are refused before any entry is looked at: their sentence is the answer.
+      const start = withAddedAliases(current?.body, ctx, addAliases).start;
       // Name the entry that the policy refuses: the batch edit only knows the text, the owner reads entry numbers.
       for (const [i, entry] of entries.entries()) {
         try {
-          nextPolicyBody(current?.body, ctx, { kind: 'allow', entry });
+          nextPolicyBody(start, ctx, { kind: 'allow', entry });
         } catch (one) {
           const e = picked[i] as AllowSetEntry;
           throw new Error(`${named(e)}: ${(one as Error).message}. Untick it, or ask the caller to fix its manifest. Nothing was signed`);
@@ -184,6 +206,7 @@ export async function prepareSetAllow(context: AllowContext, picked: readonly Al
   const size = sizeOf(edit.body, context.target.name);
   return {
     body: edit.body,
+    addedAliases: edit.addedAliases,
     fromVersion: edit.body.baseVersion,
     toVersion: edit.body.version,
     added: edit.added,
@@ -265,6 +288,8 @@ export interface SetAllowInput {
   picked: readonly AllowSetEntry[];
   toDecline: number[];
   lifetime: SetLifetime;
+  /** The definitions the picked entries use (`aliasesOfSelection`): signed in the same body. */
+  aliases?: readonly CommandAlias[];
 }
 
 export interface SetAllowOutcome {
@@ -282,7 +307,7 @@ export function signAndSubmitSet(api: AllowApi, context: AllowContext, input: Se
   return trackSigning(() =>
     withFailureReport(api, { action: 'allow', target: { uuid: context.target.uuid, name: context.target.name } }, async (at) => {
       const staged = stagedApi(api, at);
-      const prepared = await prepareSetAllow(context, input.picked, input.lifetime, now);
+      const prepared = await prepareSetAllow(context, input.picked, input.lifetime, now, input.aliases);
       const check = await checkDelivery(context);
       at('sign');
       const body = await withSignerOrKey(staged, passphrase, context, async (key) => {
@@ -303,6 +328,7 @@ export function signAndSubmitSet(api: AllowApi, context: AllowContext, input: Se
 export const defaultTicks = (set: Pick<AllowSet, 'entries'>): ReadonlySet<number> => new Set(set.entries.filter((e) => e.selected).map((e) => e.index));
 
 /** One entry of a set as a row of a batch Allow (`groupSelection`): signed in the one policy of its machine with the singles. */
-export function entryAsBatchRow(set: Pick<AllowSet, 'id' | 'machine'> & Partial<Pick<AllowSet, 'entries'>>, e: AllowSetEntry): BatchRow {
-  return { id: `${set.id}#${e.index}`, machine: set.machine, shell: e.shell, command: e.text, ...(e.expanded === undefined ? {} : { expanded: e.expanded }), ...(e.kind === 'typed' ? { typed: true } : {}), ...(e.stdin !== undefined ? { input: e.stdin } : {}) };
+export function entryAsBatchRow(set: Pick<AllowSet, 'id' | 'machine'> & Partial<Pick<AllowSet, 'entries' | 'proposedAliases'>>, e: AllowSetEntry): BatchRow {
+  const defs = aliasesOfSelection(set, [e]);
+  return { id: `${set.id}#${e.index}`, machine: set.machine, shell: e.shell, command: e.text, ...(e.expanded === undefined ? {} : { expanded: e.expanded }), ...(e.kind === 'typed' ? { typed: true } : {}), ...(e.stdin !== undefined ? { input: e.stdin } : {}), ...(defs.length === 0 ? {} : { aliasDefs: defs }) };
 }

@@ -79,8 +79,8 @@ describe('machine batch-allow --check with an alias entry (offline)', () => {
     expect(JSON.parse(json.out)).toMatchObject({ valid: true, summary: { items: [{ aliases: ['flow'], kind: 'exact' }, { aliases: ['flow'], kind: 'typed' }] } });
   });
 
-  it('a nested alias, a glued alias and a definition inside the manifest are refused', async () => {
-    for (const bad of [{ ...ALIASED, aliases: [{ name: 'flow', text: 'x' }] }, { v: 1, name: 'n', entries: [{ id: 'a', text: 'x<@flow>' }] }, { v: 1, name: 'n', entries: [{ id: 'a', text: '<@flow:int> x' }] }]) {
+  it('a nested alias, a glued alias and a definition that nests another alias are refused', async () => {
+    for (const bad of [{ ...ALIASED, aliases: [{ name: 'flow', text: 'x <@other>' }] }, { v: 1, name: 'n', entries: [{ id: 'a', text: 'x<@flow>' }] }, { v: 1, name: 'n', entries: [{ id: 'a', text: '<@flow:int> x' }] }]) {
       const r = await cli(root, ['batch-allow', 'laptop', '--manifest', file('bad.json', bad), '--check', '--shell', SHELL]);
       expect(r.code).toBe(1);
       expect(r.err).toMatch(/Fix:/);

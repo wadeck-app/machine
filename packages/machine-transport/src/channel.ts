@@ -11,11 +11,15 @@ import { mintCertificate, publicKeyOfCertificate } from './cert.js';
 
 export const DEFAULT_MAX_FRAME_BYTES = 1024 * 1024;
 export const DEFAULT_MAX_PENDING = 16;
+/** Unauthenticated connections one remote address may hold at once: with zero-byte connections no longer counted as failures, one host must not be able to keep every slot busy. */
+export const DEFAULT_MAX_PENDING_PER_ADDRESS = 4;
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
 /** TCP keepalive on both ends: the first probe after this idle time. A router or NAT that drops a connection silently is then seen within about a minute (a held request waits up to 60 minutes with nothing sent). */
 export const KEEPALIVE_INITIAL_DELAY_MS = 30_000;
 
 const PROOF_VERSION = 1;
+// The guest (introduction) proof: version 2 = the PIN-derived secret is scrypt-stretched (introduction v3). Version 1 on this path is an older machine.
+const GUEST_PROOF_VERSION = 2;
 const PROOF_LABEL = 'EXPORTER-machine-pair-proof';
 const PROOF_BYTES = 33;
 const PAIR_SECRET_BYTES = 32;
@@ -65,9 +69,9 @@ export function classifySocketError(code: string | undefined): ConnectFailureKin
   }
 }
 
-function proofFor(socket: tls.TLSSocket, pairSecret: Buffer, role: Role): Buffer {
+function proofFor(socket: tls.TLSSocket, pairSecret: Buffer, role: Role, version: number = PROOF_VERSION): Buffer {
   const exported = socket.exportKeyingMaterial(32, PROOF_LABEL, Buffer.from(role));
-  return Buffer.concat([Buffer.from([PROOF_VERSION]), createHmac('sha256', pairSecret).update(exported).digest()]);
+  return Buffer.concat([Buffer.from([version]), createHmac('sha256', pairSecret).update(exported).digest()]);
 }
 
 function assertPairSecret(pairSecret: Buffer): void {
@@ -98,6 +102,11 @@ class ByteStream {
     });
     socket.on('close', () => this.fail(new Error('connection closed')));
     socket.on('error', (e) => this.fail(e));
+  }
+
+  /** Bytes received and not yet taken: a failed proof read that holds none is a probe, not a guess. */
+  get buffered(): number {
+    return this.buffer.length;
   }
 
   take(n: number): Promise<Buffer> {
@@ -242,12 +251,12 @@ function peerKeyOf(socket: tls.TLSSocket): string {
   return publicKeyOfCertificate(cert.raw);
 }
 
-async function exchangeProofs(socket: tls.TLSSocket, stream: ByteStream, pairSecret: Buffer, role: Role): Promise<boolean> {
+async function exchangeProofs(socket: tls.TLSSocket, stream: ByteStream, pairSecret: Buffer, role: Role, version: number = PROOF_VERSION): Promise<boolean> {
   const other: Role = role === 'client' ? 'server' : 'client';
-  socket.write(proofFor(socket, pairSecret, role));
+  socket.write(proofFor(socket, pairSecret, role, version));
   const theirs = await stream.take(PROOF_BYTES);
-  const expected = proofFor(socket, pairSecret, other);
-  return theirs[0] === PROOF_VERSION && timingSafeEqual(theirs, expected);
+  const expected = proofFor(socket, pairSecret, other, version);
+  return theirs[0] === version && timingSafeEqual(theirs, expected);
 }
 
 export interface ListenOptions {
@@ -260,6 +269,7 @@ export interface ListenOptions {
   /** Every refused connection is reported here with its cause: nothing is dropped silently. */
   onRejected: (reason: string) => void;
   maxPending?: number;
+  maxPendingPerAddress?: number;
   handshakeTimeoutMs?: number;
   maxFrameBytes?: number;
   /**
@@ -295,6 +305,8 @@ export interface PeerListener {
 
 export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
   const maxPending = options.maxPending ?? DEFAULT_MAX_PENDING;
+  const maxPendingPerAddress = options.maxPendingPerAddress ?? DEFAULT_MAX_PENDING_PER_ADDRESS;
+  const pendingByAddress = new Map<string, number>();
   const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
   const maxFrameBytes = options.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES;
   const { certificatePem, privateKeyPem } = mintCertificate(options.identity);
@@ -324,13 +336,26 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
       raw.destroy();
       return;
     }
+    const address = raw.remoteAddress ?? '?';
+    if ((pendingByAddress.get(address) ?? 0) >= maxPendingPerAddress) {
+      options.onRejected(`too many unauthenticated connections from ${address} (limit ${maxPendingPerAddress} per address): dropped ${key}`);
+      raw.destroy();
+      return;
+    }
+    pendingByAddress.set(address, (pendingByAddress.get(address) ?? 0) + 1);
     const timer = setTimeout(() => {
       options.onRejected(`authentication timed out after ${timeoutMs} ms: dropped ${key}`);
       raw.destroy();
     }, timeoutMs);
+    let released = false;
     const release = () => {
+      if (released) return;
+      released = true;
       clearTimeout(timer);
       pending.delete(key);
+      const left = (pendingByAddress.get(address) ?? 1) - 1;
+      if (left <= 0) pendingByAddress.delete(address);
+      else pendingByAddress.set(address, left);
     };
     pending.set(key, { release });
     raw.on('close', release);
@@ -361,17 +386,23 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
         theirs = await Promise.race([stream.take(PROOF_BYTES), late]);
       } catch (e) {
         const why = (e as Error).message;
-        guest.onProofFailed(/sent more than/.test(why) ? 'oversize' : /no proof within/.test(why) ? 'late' : 'closed-early', why);
+        // A connection that sent zero proof bytes counts no failure (a probe, a scan candidate, a wrong address): a guess is at least one byte.
+        if (stream.buffered > 0 || /sent more than/.test(why)) guest.onProofFailed(/sent more than/.test(why) ? 'oversize' : /no proof within/.test(why) ? 'late' : 'closed-early', why);
         return reject(`introduction: no valid proof from the guest (${why})`);
       } finally {
         clearTimeout(timer);
       }
-      const expected = proofFor(socket, guest.pairSecret, 'client');
-      if (!(theirs[0] === PROOF_VERSION && timingSafeEqual(theirs, expected))) {
+      if (theirs[0] === PROOF_VERSION) {
+        // A joiner that still stretches nothing (introduction v2): it cannot join this window, and the host says why instead of a bare wrong PIN.
+        guest.onProofFailed('bad-proof', 'the joining machine runs an older version of machine (introduction v2): update both machines');
+        return reject('introduction: the guest runs an older version of machine (update both machines)');
+      }
+      const expected = proofFor(socket, guest.pairSecret, 'client', GUEST_PROOF_VERSION);
+      if (!(theirs[0] === GUEST_PROOF_VERSION && timingSafeEqual(theirs, expected))) {
         guest.onProofFailed('bad-proof', 'the proof does not match the introduction PIN');
         return reject('introduction: the guest failed the proof (wrong PIN)');
       }
-      socket.write(proofFor(socket, guest.pairSecret, 'server'));
+      socket.write(proofFor(socket, guest.pairSecret, 'server', GUEST_PROOF_VERSION));
       pending.get(key)?.release();
       guest.onSession(new Session(socket, stream, peerPublicKey, `guest:${peerPublicKey}`, guest.maxFrameBytes, guest.maxSendBytes, 4096));
     }
@@ -525,11 +556,11 @@ function connect(options: Omit<ConnectOptions, 'expectedPeerPublicKey'>, expecte
         }
         let ok: boolean;
         try {
-          ok = await exchangeProofs(socket, stream, options.pairSecret, 'client');
+          ok = await exchangeProofs(socket, stream, options.pairSecret, 'client', guest ? GUEST_PROOF_VERSION : PROOF_VERSION);
         } catch (e) {
           return fail(
             guest
-              ? `${where} closed the connection before answering (${(e as Error).message}): the PIN is wrong (the window closes after 3 wrong PINs, and the other machine never says which), its window was closed or has run out (a PIN lives 15 minutes at most), or another machine already holds the only slot. Do not retry this PIN: on the machine of the network run \`machine admin invite\` to open a new window and type the new PIN`
+              ? `${where} closed the connection before answering (${(e as Error).message}): the PIN is wrong (the window closes after 3 wrong PINs, and the other machine never says which), its window was closed or has run out (a PIN lives 15 minutes at most), or another machine already holds the only slot, or the other machine runs an older version of machine (update both machines). Do not retry this PIN: on the machine of the network run \`machine admin invite\` to open a new window and type the new PIN`
               : `${where} closed the connection during authentication (${(e as Error).message}): this machine is probably not registered there, was revoked there, or the pair secret differs; check the peer log`,
             'auth-closed',
           );

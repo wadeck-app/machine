@@ -550,7 +550,7 @@ describe('prepareBatch (what the form checks before the passphrase is typed)', (
   it('says per machine whether anything would be signed, and reads nothing', async () => {
     const ctx = context({ current: signedBase(1, [{ shell: SHELL, command: 'ls' }]) });
     const prepared = await prepareBatch([{ context: ctx, entries: [{ shell: SHELL, command: 'ls' }] }, { context: context({ target: { uuid: PEER, name: 'laptop' } }), entries: [{ shell: SHELL, command: 'ls' }] }], {}, NOW);
-    expect(prepared).toEqual([{ machine: { uuid: SELF, name: 'desktop' }, changed: false }, { machine: { uuid: PEER, name: 'laptop' }, changed: true }]);
+    expect(prepared.map((p) => ({ machine: p.machine, changed: p.changed, addedAliases: p.addedAliases }))).toEqual([{ machine: { uuid: SELF, name: 'desktop' }, changed: false, addedAliases: [] }, { machine: { uuid: PEER, name: 'laptop' }, changed: true, addedAliases: [] }]);
   });
 
   it('refuses a command the policy cannot hold, naming the machine', async () => {

@@ -2,7 +2,7 @@ import type { Prompt } from './admin.js';
 import type { PromptTimer } from './prompt.js';
 import type { CliMetaDeps } from './cliMeta.js';
 import type { StartupContext } from './startup.js';
-import type { AddressEntry, ConnectFailureKind, LocalInterface } from '@wadeck-app/machine-core';
+import type { AddressEntry, Candidate, ConnectFailureKind, LocalInterface } from '@wadeck-app/machine-core';
 import type { WakeSender } from './wakeSender.js';
 import type { InstallEnv } from './installEnv.js';
 
@@ -50,6 +50,10 @@ export interface CliIo {
   now?: () => Date;
   /** Tests only (no command line option exists): the packet sender, the interfaces and the clock of a Wake-on-LAN. Nothing in a test sends a real packet. */
   wake?: Partial<WakeIo>;
+  /** Tests only: the LAN scan of `machine join` (default: the real UDP scan). `cliRaw` throws by default so that no test sends a datagram. */
+  /** Tests only: the platform, interfaces and network category behind `machine discovery`. */
+  discoveryEnv?: import('./cliDiscovery.js').DiscoveryEnv;
+  discoveryScan?: () => Promise<{ candidates: Candidate[]; omitted: number }>;
 }
 
 export interface WakeIo {

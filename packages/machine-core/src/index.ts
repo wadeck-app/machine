@@ -158,7 +158,8 @@ export {
   type SignedAllowSetWithdraw,
   type StoredAllowSet,
 } from './allowSet.js';
-export { describeEntryInput, parsePick, planSetEntries, setEntryLifetime, type SetEntryPlan, type SetEntryStatus, type SetLifetime } from './allowSetAdmin.js';
+export { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts, usedProposals, type ProposalConflict } from './aliasProposal.js';
+export { aliasesToSign, describeEntryInput, parsePick, planSetEntries, setEntryLifetime, type SetEntryPlan, type SetEntryStatus, type SetLifetime } from './allowSetAdmin.js';
 export { suggestPattern, type PatternParam, type PatternSuggestion, type PatternUnmatched } from './suggestPattern.js';
 export {
   MANIFEST_MAX_BYTES,
@@ -662,6 +663,8 @@ export {
   CANDIDACY_FRAME_MAX_BYTES,
   INTRODUCTION_DEFAULT_MINUTES,
   INTRODUCTION_DOMAIN,
+  INTRODUCTION_KDF,
+  type IntroductionKdf,
   INTRODUCTION_FAILURES_TOTAL,
   INTRODUCTION_MAX_MINUTES,
   INTRODUCTION_PROOF_TIMEOUT_MS,
@@ -680,3 +683,43 @@ export {
   type MinutesResult,
   type WindowCloseReason,
 } from './introduction.js';
+export {
+  DISCOVERY_GROUP,
+  DISCOVERY_PORT,
+  HintTable,
+  MAX_CANDIDATES,
+  MAX_DATAGRAM_BYTES,
+  SCAN_BYTES,
+  broadcastOf,
+  buildAnnounce,
+  buildQuery,
+  collectCandidates,
+  isUsableScanSource,
+  createDiscoveryReceiver,
+  decodeDatagram,
+  discoveryStatusLine,
+  discoveryTag,
+  encodeDatagram,
+  encodeScan,
+  encodeScanAnswer,
+  formatKeyFingerprint,
+  parseConnectionProfiles,
+  planInterfaces,
+  type Candidate,
+  type CategoryRead,
+  type Datagram,
+  type DiscoveryMode,
+  type DiscoveryPeer,
+  type DiscoveryReceiver,
+  type DiscoveryStatusInput,
+  type Hint,
+  type InterfacePlan,
+  type NetworkInterfaceLike,
+  type NetworkInterfacesShape,
+  type PlannedInterface,
+  type ReceiveOutcome,
+  type ScanAnswerDatagram,
+  type ScanAnswerInfo,
+  type SkippedInterface,
+  type Subnet,
+} from './discovery.js';

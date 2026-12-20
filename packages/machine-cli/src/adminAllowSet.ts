@@ -3,6 +3,8 @@ import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
 import {
   checkPolicySize,
   nextPolicyBodyMany,
+  aliasesToSign,
+  effectiveTable,
   parsePick,
   parseSetView,
   planSetEntries,
@@ -108,15 +110,17 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     const view = matches[0] as AdminSetView;
 
     // ----- What each entry is, against the policy this machine last signed for the target.
-    const plan: SetEntryPlan[] = view.entries.flatMap((e) => planSetEntries([e], view.declined, current, now(), platformOfShell(e.shell)));
+    const plan: SetEntryPlan[] = view.entries.flatMap((e) => planSetEntries([e], view.declined, current, now(), platformOfShell(e.shell), view.aliases));
     const picked = pickOf(action, plan);
     if (!picked.ok) return fail(`${picked.message}. Nothing was signed`, EXIT.usage);
     const chosenPlan = picked.indices.map((i) => plan[i - 1] as SetEntryPlan);
     const flags: LifetimeInput = { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) };
     const entries: PolicyEntry[] = [];
-    // The command aliases of the policy this edit starts from: the entries are built, checked and shown AFTER expansion, and signed in alias form WITH that very table
-    // (the new body carries it unchanged), so what the owner reads is what the target will expand (command-aliases.md section 7).
-    const aliases = current?.aliases ?? [];
+    // The command aliases of the policy this edit starts from, plus the definitions the picked entries use (#388: proposed by the set, never any other): the entries are
+    // built, checked and shown AFTER expansion, and signed in alias form WITH that very table in the SAME body, so what the owner reads is what the target will expand
+    // (command-aliases.md section 7). A definition no picked entry uses is not added.
+    const defined = aliasesToSign(plan, picked.indices, view.aliases);
+    const aliases = effectiveTable(current?.aliases, defined);
     let fromHint = 0;
     for (const p of chosenPlan) {
       const life = setEntryLifetime(p, flags);
@@ -128,7 +132,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
       entries.push(built);
     }
     const editContext = { target: target.uuid, adminKeyId: base.pin.adminKeyId, now: now(), machineName: target.name };
-    const edit = nextPolicyBodyMany(current, editContext, entries);
+    const edit = nextPolicyBodyMany(current, editContext, entries, defined);
     if (!edit.changed) {
       say(`every picked entry is already allowed on "${target.name}": nothing to sign\n`);
       return EXIT.ok;
@@ -142,6 +146,10 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     say(
       [
         `Policy for "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version}`,
+        ...edit.addedAliases.flatMap((d) => {
+          const by = chosenPlan.filter((p) => p.proposed?.includes(d.name) === true).map((p) => p.index);
+          return [`  + alias <@${d.name}> = ${JSON.stringify(d.text)}  (new: proposed by the set, used by ${by.length === 1 ? 'entry' : 'entries'} ${by.join(', ')}; it widens nothing by itself)`];
+        }),
         ...edit.added.flatMap((e) => [`  + ${entryLine(e, now())}`, ...expansionLines(e, aliases, '      ')]),
         ...renewalLines(edit.renewed, now()),
         ...prunedLines(edit.prunedEntries, now()),

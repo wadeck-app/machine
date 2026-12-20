@@ -103,6 +103,9 @@ describe('machine join --via: the whole flow with no relay', () => {
     expect(readNoticeRecipients(c, readAdminPin(c).adminPublicKey)).toBeDefined();
     expect(approved.out).toMatch(/Handed over to newbox on its introduction connection/);
     expect(joined.code, joined.err).toBe(0);
+    // The PIN proves only that the other end knows it: no claim of identity (a machine picked from a LAN scan may be any host); the security code decides.
+    expect(joined.out).not.toMatch(/so it is the machine that showed it/);
+    expect(joined.out).toMatch(/knows the PIN.*does not prove which machine it is.*security code/s);
     const adminCode = SECURITY_CODE.exec(approved.out)?.[1];
     const newCode = SECURITY_CODE.exec(joined.out)?.[1];
     expect(adminCode).toBeDefined();

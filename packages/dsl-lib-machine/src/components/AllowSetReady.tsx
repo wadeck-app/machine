@@ -29,6 +29,12 @@ export function AllowSetReady({ setName, pickedCount, declinedCount, context, pr
     <VerticalStack gap="gap-1.5">
       <VerticalStack gap="gap-0.5" data-testid="set-summary">
         <Text size="sm" text={`Policy for "${context.target.name}": version ${prepared.fromVersion} to ${prepared.toVersion}. Adds ${prepared.added.length}${prepared.renewed > 0 ? `, renews ${prepared.renewed}` : ''}${prepared.skipped > 0 ? `, already allowed ${prepared.skipped} (skipped)` : ''}${declinedCount > 0 ? `, declines ${declinedCount}` : ''}.`} />
+        {/* A definition that goes into the table with the entries (proposed by the set): the full text, as it is signed. It widens nothing by itself. */}
+        {prepared.addedAliases.map((a) => (
+          <VerticalStack gap="gap-0" key={a.name} data-testid={`set-added-alias-${a.name}`}>
+            <Text mono size="sm" wrap="anywhere" text={`Defines <@${a.name}> = ${a.text}`} />
+          </VerticalStack>
+        ))}
         <Text size="sm" tone="muted" text={`Lifetime: ${lifetimeSentence}.`} />
         <Text size="sm" tone="muted" text={`${prepared.defaultCount} ${prepared.defaultCount === 1 ? 'entry' : 'entries'} allowed to every trusted peer after this change; ${prepared.sizeLine}.`} />
       </VerticalStack>

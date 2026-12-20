@@ -8,6 +8,7 @@ import { assertInputDeclaration, type InputDeclaration } from './inputDeclaratio
 import { DEFAULT_PENDING_LIMIT, parseWaitingRenewal, printable, type PendingGroup, type WaitingRequest } from './requests.js';
 import { signDocument } from './signed.js';
 import { MAX_PENDING_SETS, allowSetDigest, manifestOfWire, type AllowSetView } from './allowSet.js';
+import type { CommandAlias } from './commandAlias.js';
 import type { ManifestEntry } from './manifest.js';
 
 // The `requests-list` frame pair (decision 74): the ADMIN asks a peer for the requests that peer refused because the command is not
@@ -175,6 +176,8 @@ export function buildRequestsListAnswer(data: RequestsListData, maxBytes: number
 /** A set as the admin machine reads it: the stored manifest parsed by the SAME strict parser as the target and the caller, so every entry is the text that would be signed. */
 export interface AdminSetView extends AllowSetView {
   tool?: string;
+  /** The command alias definitions the manifest PROPOSES (#388), sorted by name: display data until an admin signs them with the entries that use them. */
+  aliases?: CommandAlias[];
   entries: ManifestEntry[];
 }
 
@@ -345,6 +348,7 @@ export function parseSetView(item: unknown): AdminSetView | undefined {
     declined: declined as number[],
     manifest: o['manifest'] as AllowSetView['manifest'],
     ...(parsed.manifest.tool === undefined ? {} : { tool: parsed.manifest.tool }),
+    ...(parsed.manifest.aliases === undefined ? {} : { aliases: parsed.manifest.aliases }),
     entries: parsed.manifest.entries,
   };
 }

@@ -82,7 +82,7 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
     const random = newCandidacyRandom();
     const frame = { type: 'candidacy', name: info.name, hostname: sanitizeHostname((o.hostname ?? osHostname)()), identityPublicKey: info.identityPublicKey, random, uuid: info.uuid.toLowerCase(), ...(mode !== undefined ? { policyMode: mode } : {}) };
     session.send(frame);
-    o.say(`[ok] connected to ${where}: it knows the PIN, so it is the machine that showed it\n`);
+    o.say(`[ok] connected to ${where}: it knows the PIN. That does not prove which machine it is: the security code compared next does\n`);
     const approval = await waitForApproval(session, o, where);
     ended = true;
     // The approver may hand over documents on this same session while the human compares the code (peers, notice recipients, aliases): kept in memory, applied only after the admin key is pinned.

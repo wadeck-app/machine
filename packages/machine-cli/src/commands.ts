@@ -28,6 +28,7 @@ import { allowedAnswer, type AllowedAnswer } from './allowedAnswer.js';
 import { createAdminLoginService, type AdminLoginAnswer } from './adminLoginFromPage.js';
 import { createAdminFailureRecorder, type RecordAnswer } from './adminFailureAudit.js';
 import { createKeyCopyAuditor, type KeyCopyAuditAnswer } from './adminKeyCopyAudit.js';
+import type { DiscoveryService, DiscoveryServiceStatus } from './discoveryService.js';
 import type { IntroductionCandidacy, IntroductionDecideAnswer, IntroductionDeliverAnswer, IntroductionDecision, IntroductionOpenAnswer, IntroductionService, IntroductionStatusAnswer } from './introductionService.js';
 import { activityFromPayload, type ActivityAnswer } from './activityView.js'; // run-log
 
@@ -109,7 +110,7 @@ function stringField(payload: unknown, field: string): string {
 const epochSeconds = () => Math.floor(Date.now() / 1000);
 
 /** `version` is read only by `status`: a failure to determine it must not break the other commands. */
-export function makeCommands(configDir: string, version: string | (() => string), now: () => number = epochSeconds, holds?: HoldTable, reachability?: ReachabilityProbe, hooks: { /** The writer of the audit log of the running daemon (the chain head is in its memory): the report of a failed admin action goes through it (decision 125). Absent in-process: the report is appended to audit.log under a lock. */ audit?: (entry: Record<string, Json>) => void; /** The introduction window of the running daemon (introductionService.ts). Absent in-process: its commands answer that a daemon is needed (the window lives in the memory of the daemon). */ introduction?: () => IntroductionService; /** The admin machine was renamed from the page (decision 120): the daemon takes the name in its in-memory identity. */ onSelfRenamed?: (name: string) => void; /** The restart after an automatic update (restartGate.ts): what a restart would cut, and restart now or defer. Absent without a daemon. */ restart?: { activity: () => Activity; request: (version: string) => RestartRequest } } = {}) {
+export function makeCommands(configDir: string, version: string | (() => string), now: () => number = epochSeconds, holds?: HoldTable, reachability?: ReachabilityProbe, hooks: { /** The writer of the audit log of the running daemon (the chain head is in its memory): the report of a failed admin action goes through it (decision 125). Absent in-process: the report is appended to audit.log under a lock. */ audit?: (entry: Record<string, Json>) => void; /** The introduction window of the running daemon (introductionService.ts). Absent in-process: its commands answer that a daemon is needed (the window lives in the memory of the daemon). */ introduction?: () => IntroductionService; /** LAN discovery of the running daemon (discoveryService.ts). */ discovery?: () => DiscoveryService; /** The admin machine was renamed from the page (decision 120): the daemon takes the name in its in-memory identity. */ onSelfRenamed?: (name: string) => void; /** The restart after an automatic update (restartGate.ts): what a restart would cut, and restart now or defer. Absent without a daemon. */ restart?: { activity: () => Activity; request: (version: string) => RestartRequest } } = {}) {
   const everyone = (self: MachineIdentity): MachineEntry[] => [{ uuid: self.uuid, name: self.name }, ...loadNetwork(configDir, now()).directory.machines()];
   // ONE login service per daemon: the console login started from the page keeps its state here (the page reads it while the admin confirms in the relay console).
   const adminLogin = createAdminLoginService(configDir);
@@ -128,6 +129,19 @@ export function makeCommands(configDir: string, version: string | (() => string)
     message: 'the introduction window lives in the memory of the daemon of this machine, and no daemon answered: start it (`machine daemon`, or `machine startup enable` to start it at login), then run the command again',
   });
   return {
+    /** The state of LAN discovery in the running daemon (lan-discovery.md 7): the status line and the interfaces. Read-only. */
+    discoveryStatus(): ({ ok: true } & DiscoveryServiceStatus) | { ok: false; reason: 'no-daemon'; message: string } {
+      if (hooks.discovery === undefined) return { ok: false, reason: 'no-daemon', message: 'LAN discovery lives in the daemon of this machine, and no daemon answered: start it (`machine daemon`, or `machine startup enable`)' };
+      return { ok: true, ...hooks.discovery().status() };
+    },
+
+    /** Re-reads the mode, the interfaces and the introduction window now (the daemon also does it every 2 s), then answers the state. */
+    async discoveryRefresh(): Promise<({ ok: true } & DiscoveryServiceStatus) | { ok: false; reason: 'no-daemon'; message: string }> {
+      if (hooks.discovery === undefined) return { ok: false, reason: 'no-daemon', message: 'LAN discovery lives in the daemon of this machine, and no daemon answered: start it (`machine daemon`, or `machine startup enable`)' };
+      await hooks.discovery().refresh();
+      return { ok: true, ...hooks.discovery().status() };
+    },
+
     /** Opens the introduction window (relay-free.md 3.1): the key is in this answer and nowhere else. */
     introductionOpen(payload?: unknown): Promise<IntroductionOpenAnswer> | { ok: false; reason: 'no-daemon'; message: string } {
       if (hooks.introduction === undefined) return noDaemon();

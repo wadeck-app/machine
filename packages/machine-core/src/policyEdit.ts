@@ -1,4 +1,5 @@
-import { aliasNameProblem, aliasTextProblem, expandAliases, type CommandAlias } from './commandAlias.js';
+import { aliasNameProblem, aliasTableProblem, aliasTextProblem, expandAliases, type CommandAlias } from './commandAlias.js';
+import { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts } from './aliasProposal.js';
 import {
   MAX_DENY_ENTRIES,
   SHELLS,
@@ -362,6 +363,25 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
   return { changed: true, body, added, removed, renewed, peersWithOwnList: Object.keys(peers), seededPeerList, leftOut, prunedExpired, prunedEntries };
 }
 
+/**
+ * The policy an edit starts from when definitions are added to its alias table (#388). A name the table defines with ANOTHER text refuses the signing (the table is
+ * the one read NOW: a definition proposed earlier may be stale); the same text is no addition. The merged table is sorted and checked by `aliasTableProblem`, the
+ * rule of the signed policy (the limit of 32). No definition to add: the policy itself.
+ */
+function withAddedAliases(current: PolicyBody | undefined, ctx: EditContext, add: readonly CommandAlias[] | undefined): { start: PolicyBody | undefined; added: CommandAlias[] } {
+  const conflicts = proposalConflicts(add, current?.aliases);
+  if (conflicts.length > 0) {
+    throw new Error(`${conflicts.map((c) => proposalConflictMessage(c, ctx.machineName)).join(' | ')}. Nothing was signed`);
+  }
+  const added = newProposals(add, current?.aliases);
+  if (added.length === 0) return { start: current, added };
+  const table = effectiveTable(current?.aliases, added);
+  const problem = aliasTableProblem(table);
+  if (problem !== undefined) throw new Error(`the command aliases of "${ctx.machineName ?? 'this machine'}" cannot take these definitions: ${problem}. Nothing was signed`);
+  const seed: PolicyBody = current ?? { v: 5, target: ctx.target, version: 0, baseVersion: 0, adminKeyId: ctx.adminKeyId, issuedAt: ctx.now, notBefore: ctx.now, notAfter: ctx.now + (ctx.windowSeconds ?? DEFAULT_APPLY_WINDOW_SECONDS), defaults: [], peers: {} };
+  return { start: { ...seed, v: 5, aliases: table }, added };
+}
+
 /** The most entries one list of a policy holds (policy.ts `assertPolicyBody`): a batch that would exceed it is refused before anything is signed. */
 export const POLICY_MAX_ENTRIES_PER_LIST = 200;
 
@@ -375,6 +395,8 @@ export type PolicyEditMany =
       renewed: Array<{ before: PolicyEntry; after: PolicyEntry }>;
       /** Entries left out because the list already holds them (or an identical one given earlier in the same batch). */
       skipped: PolicyEntry[];
+      /** The definitions this body ADDS to the table of command aliases (#388: the definitions of a set that the signed entries use; a same-text definition is no addition). */
+      addedAliases: CommandAlias[];
       peersWithOwnList: string[];
       /** Expired entries dropped from the lists of this version. */
       prunedExpired: number;
@@ -387,11 +409,13 @@ export type PolicyEditMany =
  * already allowed (or a duplicate of an earlier one) is skipped; one the typed grammar refuses throws and nothing is built (no entry is signed without
  * the others). More entries than a list can hold throws with the numbers.
  */
-export function nextPolicyBodyMany(current: PolicyBody | undefined, ctx: EditContext, entries: PolicyEntry[]): PolicyEditMany {
+export function nextPolicyBodyMany(current: PolicyBody | undefined, ctx: EditContext, entries: PolicyEntry[], addAliases?: readonly CommandAlias[]): PolicyEditMany {
   if (entries.length === 0) {
     throw new Error('nothing to sign: give at least one entry');
   }
-  let working = current;
+  // #388: the definitions the entries use travel in the SAME body (one signature). The edit starts from the policy WITH them, so every entry is checked against the table it is signed with.
+  const { start, added: addedAliases } = withAddedAliases(current, ctx, addAliases);
+  let working = start;
   const added: PolicyEntry[] = [];
   const renewed: Array<{ before: PolicyEntry; after: PolicyEntry }> = [];
   const skipped: PolicyEntry[] = [];
@@ -411,14 +435,14 @@ export function nextPolicyBodyMany(current: PolicyBody | undefined, ctx: EditCon
     prunedExpired += edit.prunedExpired;
     prunedEntries.push(...edit.prunedEntries);
   }
-  if (working === undefined || working === current) {
+  if (working === undefined || working === start) {
     return { changed: false, reason: 'already-allowed' };
   }
   if (working.defaults.length > POLICY_MAX_ENTRIES_PER_LIST) {
     throw new Error(`the list would hold ${working.defaults.length} entries and a policy list holds at most ${POLICY_MAX_ENTRIES_PER_LIST}: allow fewer requests at once, or remove entries first (machine allowed lists them). Nothing was signed`);
   }
   const base = current?.version ?? 0;
-  return { changed: true, body: { ...working, version: base + 1, baseVersion: base }, added, renewed, skipped, peersWithOwnList, prunedExpired, prunedEntries };
+  return { changed: true, body: { ...working, version: base + 1, baseVersion: base }, added, renewed, skipped, addedAliases, peersWithOwnList, prunedExpired, prunedEntries };
 }
 
 /**

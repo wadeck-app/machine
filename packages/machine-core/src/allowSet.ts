@@ -4,7 +4,8 @@ import { decodeBase64urlStrict, verifyBytes } from './keys.js';
 import { MANIFEST_MAX_ENTRIES, MANIFEST_MAX_NAME, formatManifestError, parseManifest, type Manifest } from './manifest.js';
 import { checkDenyReason } from './hold.js';
 import { describeInput, inputEqual, type InputDeclaration } from './inputDeclaration.js';
-import { ALIAS_LINE_MAX, expandAliases } from './commandAlias.js';
+import { ALIAS_LINE_MAX, ALIAS_MAX_USES, aliasNameProblem, expandAliases, type CommandAlias } from './commandAlias.js';
+import { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts, type ProposalConflict } from './aliasProposal.js';
 import { authorize, effectiveList, entryExpansion, entryKey, entryText, isTyped, type PolicyBody, type PolicyEntry } from './policy.js';
 import { unallowableCommand } from './policyEdit.js';
 import { isUuid } from './reference.js';
@@ -68,6 +69,7 @@ export function manifestToWire(manifest: Manifest): Json {
     v: 1,
     name: manifest.name,
     ...(manifest.tool === undefined ? {} : { tool: manifest.tool }),
+    ...(manifest.aliases === undefined ? {} : { aliases: manifest.aliases.map((a) => ({ name: a.name, text: a.text })) }),
     entries: manifest.entries.map((e) => ({
       id: e.id,
       shell: e.shell,
@@ -94,7 +96,9 @@ export function allowSetDigest(manifest: Manifest): string {
       ...(e.stdin === undefined ? {} : { stdin: { format: e.stdin.format, maxBytes: e.stdin.maxBytes, chars: [...e.stdin.chars] } }),
     }))
     .sort((a, b) => (`${a.shell}\u0000${a.text}` < `${b.shell}\u0000${b.text}` ? -1 : 1));
-  return createHash('sha256').update(`${DIGEST_DOMAIN}\u0000${canonicalize({ v: 1, entries })}`).digest('hex');
+  // The definitions a manifest proposes are part of what is asked (another text is another set); a manifest without any keeps its digest of before.
+  const aliases: Record<string, Json> = manifest.aliases === undefined ? {} : { aliases: [...manifest.aliases].sort((a, b) => (a.name < b.name ? -1 : 1)).map((a) => ({ name: a.name, text: a.text })) };
+  return createHash('sha256').update(`${DIGEST_DOMAIN}\u0000${canonicalize({ v: 1, ...aliases, entries })}`).digest('hex');
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -336,6 +340,8 @@ export interface AllowSetEntryResult {
   note?: string;
   /** Only for an entry that names a command alias the target defines: the FULL line the alias stands for, from the signed table of the target (#377; printable ASCII, at most ALIAS_LINE_MAX). Display data, never stored, never signed. */
   expanded?: string;
+  /** The names of the aliases the entry uses that the manifest only PROPOSES (the target does not define them yet): `expanded` was read with the current table plus these definitions (#388). Display data. */
+  proposed?: string[];
 }
 
 export interface AllowSetAck {
@@ -367,7 +373,7 @@ export function buildAllowSetAck(input: Omit<AllowSetAck, 'type'>): AllowSetAck 
     ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
     name: input.name,
     ...(input.reason === undefined ? {} : { reason: input.reason }),
-    entries: input.entries.map((e) => ({ index: e.index, state: e.state, ...(e.note === undefined ? {} : { note: e.note }), ...(e.expanded === undefined ? {} : { expanded: e.expanded }) })),
+    entries: input.entries.map((e) => ({ index: e.index, state: e.state, ...(e.note === undefined ? {} : { note: e.note }), ...(e.expanded === undefined ? {} : { expanded: e.expanded }), ...(e.proposed === undefined ? {} : { proposed: [...e.proposed] }) })),
   };
 }
 
@@ -406,11 +412,15 @@ export function parseAllowSetAck(message: unknown): { ok: true; ack: AllowSetAck
   if (!Array.isArray(entries) || entries.length < 1 || entries.length > MANIFEST_MAX_ENTRIES) return no(`allow-set-ack: entries must hold 1 to ${MANIFEST_MAX_ENTRIES} items`);
   for (const item of entries as unknown[]) {
     if (!isObject(item)) return no('allow-set-ack: an entry must be an object');
-    const p = keysProblem(item, ['index', 'state'], ['note', 'expanded'], 'allow-set-ack entry');
+    const p = keysProblem(item, ['index', 'state'], ['note', 'expanded', 'proposed'], 'allow-set-ack entry');
     if (p !== undefined) return no(p);
     if (!Number.isSafeInteger(item.index) || (item.index as number) < 1 || (item.index as number) > MANIFEST_MAX_ENTRIES) return no('allow-set-ack: an entry index is out of range');
     if (typeof item.state !== 'string' || !(ENTRY_STATES as readonly string[]).includes(item.state)) return no(`allow-set-ack: an entry state must be one of ${ENTRY_STATES.join(', ')}`);
     if ('expanded' in item && (typeof item.expanded !== 'string' || item.expanded.length === 0 || item.expanded.length > ALIAS_LINE_MAX || !PRINTABLE.test(item.expanded))) return no(`allow-set-ack: an entry expansion must be printable ASCII of 1 to ${ALIAS_LINE_MAX} characters`);
+    if ('proposed' in item) {
+      const names = item.proposed;
+      if (!Array.isArray(names) || names.length < 1 || names.length > ALIAS_MAX_USES || names.some((n) => typeof n !== 'string' || aliasNameProblem(n) !== undefined)) return no(`allow-set-ack: an entry proposed must be a list of 1 to ${ALIAS_MAX_USES} alias names`);
+    }
     if ('note' in item && (typeof item.note !== 'string' || item.note.length > MAX_ENTRY_NOTE || (item.note.length > 0 && !PRINTABLE.test(item.note)))) return no(`allow-set-ack: an entry note must be printable ASCII of at most ${MAX_ENTRY_NOTE} characters`);
   }
   return { ok: true, ack: message as unknown as AllowSetAck };
@@ -572,11 +582,13 @@ interface Item {
   kind: 'exact' | 'typed';
   /** The command aliases the text uses (absent: none). */
   uses?: string[];
+  /** The definitions the manifest proposes (absent: none): read with the table of the policy, the table wins on a name both define (reported as a conflict). */
+  defs?: CommandAlias[];
   /** The stdin the caller declares for it (display data of the manifest, compared with the input rule of the entry in force). */
   input?: InputDeclaration;
 }
 
-const itemsOf = (manifest: Manifest): Item[] => manifest.entries.map((e) => ({ index: e.index, shell: e.shell, text: e.text, kind: e.kind, ...(e.aliases === undefined ? {} : { uses: e.aliases }), ...(e.stdin === undefined ? {} : { input: e.stdin }) }));
+const itemsOf = (manifest: Manifest): Item[] => manifest.entries.map((e) => ({ index: e.index, shell: e.shell, text: e.text, kind: e.kind, ...(e.aliases === undefined ? {} : { uses: e.aliases }), ...(e.aliases === undefined || manifest.aliases === undefined ? {} : { defs: manifest.aliases }), ...(e.stdin === undefined ? {} : { input: e.stdin }) }));
 
 /** The entries of a stored set, as the file validated them (every shell explicit): re-read by the strict parser, so an `input` is the one the caller declared. */
 function itemsOfStored(set: StoredAllowSet): Item[] {
@@ -590,6 +602,17 @@ const cut = (text: string): string => ascii(text, MAX_ENTRY_NOTE);
 
 /** The sentence for a command alias this machine does not define: the cause and the fix (the owner defines it on the admin machine). */
 const unknownAliasNote = (name: string | undefined): string => `the command alias <@${name ?? '?'}> is not defined on this machine: its owner defines it first (machine admin cmd-alias set <this machine> ${name ?? '<name>'} "<text>"), nothing can be allowed before`;
+
+/** What a text with command aliases reads through: the table of the policy plus the NEW proposals, the names the manifest proposes and the table lacks (used by this text), and a name the table defines with another text (a conflict). */
+function aliasReading(item: Item, table: readonly CommandAlias[]): { table: CommandAlias[]; proposed: string[]; conflict?: ProposalConflict } {
+  const used = (d: CommandAlias): boolean => item.uses?.includes(d.name) === true;
+  const defs = (item.defs ?? []).filter(used);
+  const conflict = proposalConflicts(defs, table)[0];
+  return { table: effectiveTable(table, item.defs), proposed: newProposals(defs, table).map((d) => d.name), ...(conflict === undefined ? {} : { conflict }) };
+}
+
+const proposedNote = (names: readonly string[]): string => `this set proposes ${names.map((n) => `<@${n}>`).join(', ')} (not defined on this machine yet): its owner reads the definition and the entry together, signing the entry also signs the definition; nothing is allowed before`;
+const conflictNote = (c: ProposalConflict): string => `the set proposes <@${c.name}> with another text than the one defined on this machine: a changed meaning would widen the entries that use it, its owner changes it with machine admin cmd-alias set <this machine> ${c.name} "<text>" (it shows every use); nothing is allowed before`;
 
 type PolicyReading = { state: 'in-force' | 'refused' | 'renew-needed' | 'different' | 'unknown'; note?: string };
 
@@ -613,17 +636,25 @@ const renewNote = (what: 'expired' | 'exhausted', maxCalls: number | undefined):
 function policyState(item: Item, ctx: EntryContext): PolicyReading {
   // A text that names a command alias is read through the table of the policy IN FORCE here (the ONE expansion, as `authorize` does it). An alias this machine does
   // not define (any more) waits with the fix: nothing is judged on a text that cannot be read, and nothing is ever treated as allowed.
-  const table = ctx.policy?.aliases ?? [];
+  const current = ctx.policy?.aliases ?? [];
+  let table: readonly CommandAlias[] = current;
   let line = item.text;
+  let proposed: string[] = [];
   if (item.uses !== undefined) {
-    const r = expandAliases(item.text, table);
+    const reading = aliasReading(item, current);
+    if (reading.conflict !== undefined) return { state: 'refused', note: cut(conflictNote(reading.conflict)) };
+    const r = expandAliases(item.text, reading.table);
     if (!r.ok) return { state: 'unknown', note: cut(unknownAliasNote(r.alias)) };
     line = r.text;
+    table = reading.table;
+    proposed = reading.proposed;
   }
   // A typed text was validated as a template by the manifest parser; the exact-command check applies to an exact text only.
   const exact = item.uses === undefined ? !hasAngleBracket(item.text) : item.kind === 'exact';
   const unallowable = exact ? unallowableCommand(item.shell, item.text, table) : undefined;
   if (unallowable !== undefined) return { state: 'refused', note: cut(`this text can never be allowed: ${unallowable.message}`) };
+  // An alias that is only proposed is in no policy: nothing can be in force through it, and `authorize` would refuse it as unknown. The entry waits for the owner.
+  if (proposed.length > 0) return { state: 'unknown', note: cut(proposedNote(proposed)) };
   const policy = ctx.policy;
   if (policy === undefined) return { state: 'unknown' };
   if (exact) {
@@ -684,8 +715,10 @@ function resultsOf(items: Item[], closed: StoredAllowSet['closed'], declined: De
 /** #377: an entry that names an alias the target defines carries the FULL line it stands for, from the signed table of the target (the one read, never a text of the caller). */
 function withExpansion(item: Item, ctx: EntryContext, result: AllowSetEntryResult): AllowSetEntryResult {
   if (item.uses === undefined) return result;
-  const r = expandAliases(item.text, ctx.policy?.aliases ?? []);
-  return r.ok ? { ...result, expanded: ascii(r.text, ALIAS_LINE_MAX) } : result;
+  const reading = aliasReading(item, ctx.policy?.aliases ?? []);
+  const r = expandAliases(item.text, reading.table);
+  if (!r.ok || reading.conflict !== undefined) return result;
+  return { ...result, expanded: ascii(r.text, ALIAS_LINE_MAX), ...(reading.proposed.length === 0 ? {} : { proposed: reading.proposed }) };
 }
 
 function entryResult(item: Item, ctx: EntryContext, closed: StoredAllowSet['closed'], declined: DeclinedKeys, already: AlreadyKeys): AllowSetEntryResult {
@@ -796,9 +829,14 @@ export function decideAllowSetRequest(input: DecideRequestInput): AllowSetDecisi
   // A set (or a question about one that is not stored) that names a command alias this machine does not define is refused at once with the fix, and not stored
   // (command-aliases.md section 7). A stored set answers with the note on its entry instead (its state is worth reading).
   if (input.mode === 'submit' || newest === undefined) {
+    // A definition the manifest proposes for a name this machine defines with ANOTHER text changes a meaning: refused with the fix (#388), even when no entry uses it.
+    const conflicts = proposalConflicts(input.manifest.aliases, ctx.policy?.aliases);
+    if (conflicts.length > 0) {
+      return { kind: 'refused', reason: 'alias-conflict', message: `refused: ${conflicts.map((c) => proposalConflictMessage(c)).join(' | ')}. Nothing was stored`, ...base() };
+    }
     for (const item of items) {
       if (item.uses === undefined) continue;
-      const r = expandAliases(item.text, ctx.policy?.aliases ?? []);
+      const r = expandAliases(item.text, effectiveTable(ctx.policy?.aliases, input.manifest.aliases));
       if (!r.ok) {
         const entry = input.manifest.entries.find((e) => e.index === item.index);
         return { kind: 'refused', reason: 'unknown-alias', message: `refused: entry "${entry?.id ?? item.index}" (#${item.index}): ${unknownAliasNote(r.alias)}. Nothing was stored`, ...base() };

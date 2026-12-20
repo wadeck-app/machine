@@ -63,6 +63,12 @@ export const PARITY: Record<string, Parity> = {
   'peer connect': { kind: 'planned', item: 'P1.6 (--show), P2.5 (set, --remove)', reason: 'connections.json has no daemon command and no route yet; a pinned address redirects commands, so it needs a sensitive route' },
   'peer forget-record': { kind: 'planned', item: 'P2.8 alias set/rm, forget-record', reason: 'resets anti-rollback state, needs a sensitive route; not built yet' },
 
+  // machine discovery
+  'discovery': { kind: 'cli-only', reason: 'a local owner setting of the daemon and a scan from a terminal: enable, disable and scan stay CLI, no page line (lan-discovery.md 7)' },
+  'discovery view': { kind: 'cli-only', reason: 'the same: the state is a status line of the CLI (lan-discovery.md 7)' },
+  'discovery enable': { kind: 'cli-only', reason: 'a local owner setting that opens a UDP socket: never from a page (lan-discovery.md 7)' },
+  'discovery disable': { kind: 'cli-only', reason: 'a local owner setting of the daemon, not offered by a page (lan-discovery.md 7)' },
+  'discovery scan': { kind: 'cli-only', reason: 'sends datagrams from the machine of the person at a terminal: no page use (lan-discovery.md 7)' },
   // machine startup
   'startup': { kind: 'planned', item: 'P1.7 startup status', reason: 'reading the orch job needs a backend that spawns or reads orch; not built yet' },
   'startup status': { kind: 'planned', item: 'P1.7 startup status', reason: 'reading the orch job needs a backend that spawns or reads orch; not built yet' },

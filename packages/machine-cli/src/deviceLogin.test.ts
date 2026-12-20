@@ -7,7 +7,7 @@ import { readMachine } from './identity.js';
 import { classifyJoinArgument, deviceLabel, MIN_DEVICE_POLL_MS } from './join.js';
 import { candidacyFile, readCandidacy, readRelayConfig, relayFile } from './relayStore.js';
 import { makeOrchStub, type OrchStub } from './orchStub.js';
-import { buildApproval, cli, fakeTiming, makeAdmin, ok } from './testing.js';
+import { buildApproval, cli, cliRaw, fakeTiming, makeAdmin, ok } from './testing.js';
 
 let root: string;
 let dir: string;
@@ -404,10 +404,12 @@ describe('machine join and the startup at login', () => {
 });
 
 describe('no default relay', () => {
-  it('join without argument and without stored relay: usage error naming the fix, nothing sent', async () => {
-    const r = await cli(dir, ['join']);
-    expect(r.code).toBe(2);
-    expect(r.err).toMatch(/machine join needs the relay: `machine join <host>`, for example `machine join relay.example.com`/);
+  it('join without argument and without stored relay scans the LAN (lan-discovery.md 6): with no answer it fails loudly, names the causes and the three ways on, nothing sent to the relay', async () => {
+    const r = await cliRaw(dir, ['join'], undefined, { discoveryScan: async () => ({ candidates: [], omitted: 0 }) });
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/no machine answered the scan of the LAN/);
+    expect(r.err).toMatch(/machine join --via <host:port>/);
+    expect(r.err).toMatch(/machine join <relay>/);
     expect(existsSync(relayFile(dir))).toBe(false);
   });
 

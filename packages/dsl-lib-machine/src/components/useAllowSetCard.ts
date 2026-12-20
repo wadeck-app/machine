@@ -3,7 +3,7 @@ import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFai
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { loadContext, readAdminKeyHint, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
 import { initialProgress, reduceProgress, type ProgressRecord } from '../lib/allowProgress.js';
-import { entryLimits, prepareSetAllow, selectionOf, signAndSubmitSet, type AllowSet, type PreparedSet, type SetLifetime } from '../lib/allowSetFlow.js';
+import { aliasesOfSelection, entryLimits, prepareSetAllow, selectionOf, signAndSubmitSet, type AllowSet, type PreparedSet, type SetLifetime } from '../lib/allowSetFlow.js';
 import { ONCE_CHOICE, setLifetimeSentence } from '../lib/allowSetText.js';
 import { lifetimeInput, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { cardFlags, lifetimeMemory } from '../lib/quickAllow.js';
@@ -102,7 +102,7 @@ export function useAllowSetCard({ set, machineRef, saferMode, api, onActive }: A
     const nowSeconds = Math.floor(Date.now() / 1000);
     const startedAt = Date.now();
     const target = set.machine;
-    signAndSubmitSet(api, context, { setId: set.id, machineRef, picked, toDecline, lifetime }, passphrase, nowSeconds, () => {
+    signAndSubmitSet(api, context, { setId: set.id, machineRef, picked, toDecline, lifetime, aliases: aliasesOfSelection(set, picked) }, passphrase, nowSeconds, () => {
       signed = true;
       const what = `${picked.length} ${picked.length === 1 ? 'entry' : 'entries'} of "${set.name}"`;
       setRecord(reduceProgress(initialProgress({ machineName: target.name, held: false, now: startedAt }), { type: 'signed', summary: { short: what, full: `${what} on ${target.name}: ${lifetimeSentence(prepared)}` } }, Date.now()));
@@ -144,7 +144,7 @@ export function useAllowSetCard({ set, machineRef, saferMode, api, onActive }: A
     let context: AllowContext | undefined;
     try {
       context = await loadContext(api, target.uuid);
-      const prepared = await prepareSetAllow(context, picked, lifetime, Math.floor(Date.now() / 1000));
+      const prepared = await prepareSetAllow(context, picked, lifetime, Math.floor(Date.now() / 1000), aliasesOfSelection(set, picked));
       if (!mounted.current) return;
       // The key held in this page signs at once; locked, the passphrase form shows (its hint is stored in clear: on screen before the passphrase is typed).
       if (adminKeyHolder.current() !== null) {

@@ -262,7 +262,7 @@ export interface PeerPingReport {
   /** Always false: no command goes over a ping. */
   executed: false;
   peer: { name: string; uuid: string; registrationSerial?: number; adminKeyId?: string; registrationValidTo?: number };
-  target?: { source: 'override' | 'pinned' | 'relay' | 'remembered'; addresses: string[]; refused: string[]; online?: boolean; lastSeen?: number | null; seq?: number; issuedAt?: number };
+  target?: { source: 'override' | 'pinned' | 'relay' | 'remembered' | 'discovered'; addresses: string[]; refused: string[]; online?: boolean; lastSeen?: number | null; seq?: number; issuedAt?: number };
   rounds: PingRound[];
   /** Present when this ping woke the peer (`--wake` or a configured type). */
   wake?: WakeSummary;

@@ -11,6 +11,7 @@ import { ensureMachine, machineExists, readMachine } from './identity.js';
 import { createSteps, trackedSay, type StepDef } from './steps.js';
 import { classifyJoinArgument, DEFAULT_TIMEOUT_SECONDS, realTiming, runJoin, type FlowResult } from './join.js';
 import { runJoinVia } from './joinVia.js';
+import { pickFromScan, realScan } from './joinScan.js';
 import { describeAddress } from './peerAddresses.js';
 import { parseAddress, type AddressEntry } from '@wadeck-app/machine-core';
 import { PromptTimeoutError } from './prompt.js';
@@ -116,7 +117,14 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   // No default relay, never a silent one (continued).
   if (!args.resume && viaAddress === undefined) {
     relayUrl ??= readRelayConfig(configDir)?.relayUrl;
-    if (relayUrl === undefined && !relayFreeSetup) {
+    if (relayUrl === undefined && !relayFreeSetup && !o.setup && code === undefined && rest[0] === undefined) {
+      // No relay named or stored, no code: look for the machines of the network on this LAN (lan-discovery.md 6). `--via` stays the way to give the address yourself.
+      if (args.noWait) return fail('--no-wait does not apply to the LAN join: the PIN opens a connection that must stay up until the approver answers', EXIT.usage);
+      if (args.yesFinalCode !== undefined) return fail('--yes-final-code does not apply to the LAN join: the security code appears only after the approver answered, and is compared at the prompt of this very run', EXIT.usage);
+      const picked = await pickFromScan({ scan: io.discoveryScan ?? realScan, ask: o.ask, say });
+      if (!picked.ok) return fail(picked.message);
+      viaAddress = picked.address;
+    } else if (relayUrl === undefined && !relayFreeSetup) {
       return fail(
         code !== undefined
           ? 'a pairing code needs the relay: `machine join <code> --relay <host-or-url>`, for example --relay relay.example.com (the relay is named once, then stored)'

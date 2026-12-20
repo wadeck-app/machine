@@ -8,8 +8,8 @@ export const SET_ID = '0a4e28ba-2fa1-4d3b-a3f4-0123456789ab';
 export const CALLER = '3b4e28ba-2fa1-4d3b-a3f4-0123456789ab';
 export const TARGET = '1b4e28ba-2fa1-4d3b-a3f4-0123456789ab';
 
-export function setView(entries: unknown[], over: { id?: string; name?: string; why?: string; peerName?: string; declined?: number[]; createdAt?: number; expiresAt?: number } = {}): AdminSetView {
-  const parsed = parseManifest(JSON.stringify({ v: 1, name: over.name ?? 'task remote', tool: 'task 2026.12.1', entries }), 'sh');
+export function setView(entries: unknown[], over: { id?: string; name?: string; why?: string; peerName?: string; declined?: number[]; createdAt?: number; expiresAt?: number; aliases?: unknown[] } = {}): AdminSetView {
+  const parsed = parseManifest(JSON.stringify({ v: 1, name: over.name ?? 'task remote', tool: 'task 2026.12.1', ...(over.aliases === undefined ? {} : { aliases: over.aliases }), entries }), 'sh');
   if (!parsed.ok) throw new Error(parsed.errors.map((e) => `${e.field}: ${e.message}`).join('|'));
   const wire = manifestToWire(parsed.manifest);
   const read = manifestOfWire(wire);
@@ -26,6 +26,7 @@ export function setView(entries: unknown[], over: { id?: string; name?: string; 
     declined: over.declined ?? [],
     manifest: wire,
     tool: 'task 2026.12.1',
+    ...(read.manifest.aliases === undefined ? {} : { aliases: read.manifest.aliases }),
     entries: read.manifest.entries,
   };
 }

@@ -58,6 +58,22 @@ export function entryLines(p: SetEntryPlan, indent: string): string[] {
   return lines;
 }
 
+/**
+ * The definitions a set PROPOSES that an entry uses (#388), each in FULL on one line (never cut or wrapped: it is what gets signed with the entries), with the
+ * entries that use it. Nothing is shown for a definition that no entry uses: it would never be added.
+ */
+export function proposalLines(view: AdminSetView, plan: readonly SetEntryPlan[], indent: string): string[] {
+  const used = (view.aliases ?? []).flatMap((a) => {
+    const by = plan.filter((p) => p.proposed?.includes(a.name) === true).map((p) => p.index);
+    return by.length === 0 ? [] : [{ a, by }];
+  });
+  if (used.length === 0) return [];
+  return [
+    `${indent}command aliases this set PROPOSES (not defined on the target; signing an entry that uses one also signs its definition, read it in full):`,
+    ...used.map(({ a, by }) => `${indent}  <@${a.name}> = ${JSON.stringify(printable(a.text, 512))}  (used by ${by.length === 1 ? 'entry' : 'entries'} ${by.join(', ')})`),
+  ];
+}
+
 /** The header of a set: id (8 characters), name, tool, caller, digest (12), times, the caller's reason. */
 export function setHeaderLines(view: AdminSetView, now: number, indent: string): string[] {
   const out = [`${indent}set ${short(view.id)}  "${printable(view.name, 60)}"${view.tool === undefined ? '' : ` (${printable(view.tool, 60)})`}  from ${printable(view.peerName, 100)}  digest ${shortDigest(view.digest)}`];
@@ -78,7 +94,7 @@ export interface SetBlockInput {
 /** The block of ONE set in `machine requests <machine>`: header, entries, the exact commands to decide it. */
 export function setBlockLines(i: SetBlockInput): string[] {
   const { view, machine } = i;
-  const out = [...setHeaderLines(view, i.now, '  ')];
+  const out = [...setHeaderLines(view, i.now, '  '), ...proposalLines(view, i.plan, '    ')];
   for (const p of i.plan) out.push(...entryLines(p, '    '));
   const id = short(view.id);
   out.push(`    sign:   machine admin allow-set ${machine} ${id} --entries <numbers or ids> | --all-entries`);

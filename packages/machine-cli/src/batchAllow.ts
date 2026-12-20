@@ -121,12 +121,29 @@ interface Row {
   note?: string;
   /** The full line an alias entry stands for, as the TARGET computed it from its signed table (#377). */
   expanded?: string;
+  /** The aliases of the entry that this manifest only PROPOSES: the target does not define them yet (#388). */
+  proposed?: string[];
+}
+
+/** A definition the manifest proposes that at least one entry uses on the target, with the entries that use it. */
+interface ProposedDefinition {
+  name: string;
+  text: string;
+  usedBy: number[];
+}
+
+/** The definitions the TARGET reported as proposed (an alias it lacks), in full from the manifest sent, with the entries that use them. The target decides what is proposed: a same-text definition is not. */
+function proposedOf(rows: readonly Row[], manifest: Manifest | undefined): ProposedDefinition[] {
+  return (manifest?.aliases ?? []).flatMap((a) => {
+    const usedBy = rows.filter((r) => r.proposed?.includes(a.name) === true).map((r) => r.index);
+    return usedBy.length === 0 ? [] : [{ name: a.name, text: printable(a.text, 512), usedBy }];
+  });
 }
 
 function rowsOf(ack: AllowSetAck, manifest: Manifest | undefined): Row[] {
   return ack.entries.map((e: AllowSetEntryResult): Row => {
     const local = manifest?.entries.find((m) => m.index === e.index);
-    return { index: e.index, ...(local === undefined ? {} : { id: local.id, shell: local.shell, text: local.text }), state: e.state, ...(e.note === undefined ? {} : { note: printable(e.note, 300) }), ...(e.expanded === undefined ? {} : { expanded: printable(e.expanded, 2048) }) };
+    return { index: e.index, ...(local === undefined ? {} : { id: local.id, shell: local.shell, text: local.text }), state: e.state, ...(e.note === undefined ? {} : { note: printable(e.note, 300) }), ...(e.expanded === undefined ? {} : { expanded: printable(e.expanded, 2048) }), ...(e.proposed === undefined ? {} : { proposed: e.proposed.map((n) => printable(n, 32)) }) };
   });
 }
 
@@ -358,6 +375,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     }
   }
   const rows = rowsOf(ack, manifest);
+  const proposedAliases = proposedOf(rows, manifest);
   // --status of a manifest that is not stored: the target answered the expansion of its alias entries and created nothing.
   const preview = !withdrawing && args.batchStatus === true && ack.setId === undefined && ack.state !== 'granted';
   const step = preview ? `nothing is stored on ${peer.name}: send the manifest (the same command without --status) to ask its owner; the lines above are what each alias entry stands for there` : nextStep(peer.name, ack);
@@ -373,6 +391,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
           set: { ...(ack.setId === undefined ? {} : { id: ack.setId }), digest: ack.digest, digestShort: shortDigest(ack.digest), state: ack.state, created: ack.created, ...(ack.expiresAt === undefined ? {} : { expiresAt: ack.expiresAt }), name: ack.name, ...(ack.reason === undefined ? {} : { reason: printable(ack.reason, 200) }) },
           ...(preview ? { preview: true } : {}),
           entries: rows,
+          ...(proposedAliases.length === 0 ? {} : { proposedAliases }),
           nextStep: step,
           adminView: { available: true, cli: true, page: false, note: ADMIN_VIEW.replace(/<machine>/g, peer.name) },
           ...(outcome === undefined ? {} : { wait: { outcome, exitCode: code } }),
@@ -382,7 +401,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
       )}\n`,
     );
   } else {
-    io.stdout(formatHuman({ machine: peer.name, mode: withdrawing ? 'withdraw' : args.batchStatus === true ? 'status' : 'submit', ack, rows, setLine, step, manifestLabel: args.manifest, preview }));
+    io.stdout(formatHuman({ machine: peer.name, mode: withdrawing ? 'withdraw' : args.batchStatus === true ? 'status' : 'submit', ack, rows, proposedAliases, setLine, step, manifestLabel: args.manifest, preview }));
     if (outcome !== undefined && code !== EXIT.ok) {
       io.stderr(`[${outcome === 'partial' ? 'warn' : 'fail'}] ${waitMessage(outcome, peer.name, ack)}\n`);
     }
@@ -411,7 +430,7 @@ function waitMessage(outcome: string, machine: string, ack: AllowSetAck): string
   }
 }
 
-function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw'; ack: AllowSetAck; rows: Row[]; setLine: string; step: string; manifestLabel: string | undefined; preview: boolean }): string {
+function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw'; ack: AllowSetAck; rows: Row[]; proposedAliases: ProposedDefinition[]; setLine: string; step: string; manifestLabel: string | undefined; preview: boolean }): string {
   const { ack, machine } = i;
   const head =
     i.preview
@@ -426,10 +445,14 @@ function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw
             ? `[ok] set sent to ${machine}: ${printable(ack.name, 60)}`
             : `[ok] this set was already sent and still waits on ${machine} (same manifest: nothing new was stored, the notice recipients were not told again): ${printable(ack.name, 60)}`;
   const lines = [head, `  ${i.setLine}`];
+  if (i.proposedAliases.length > 0) {
+    lines.push(`  command aliases this manifest proposes (not defined on ${machine} yet: its owner reads each definition in full with the entries that use it; signing those entries also signs the definition):`);
+    for (const d of i.proposedAliases) lines.push(`    <@${d.name}> = ${JSON.stringify(d.text)}  (used by ${d.usedBy.length === 1 ? 'entry' : 'entries'} ${d.usedBy.join(', ')})`);
+  }
   for (const r of i.rows) {
     const what = r.text === undefined ? '' : `${r.id ?? ''} [${r.shell ?? '?'}] ${r.text}  `;
     lines.push(`  ${r.index}. ${what}${r.state}${r.note === undefined ? '' : ` (${r.note})`}`);
-    if (r.expanded !== undefined) lines.push(`       expands to: ${r.expanded}`);
+    if (r.expanded !== undefined) lines.push(`       expands to: ${r.expanded}${r.proposed === undefined ? '' : `  (proposed: ${r.proposed.map((n) => `<@${n}>`).join(', ')} defined by this manifest)`}`);
   }
   lines.push(`next: ${i.step}`);
   if (ack.setId !== undefined && ack.state !== 'withdrawn' && ack.state !== 'expired' && ack.state !== 'granted' && ack.state !== 'denied') {
