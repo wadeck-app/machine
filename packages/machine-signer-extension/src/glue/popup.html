@@ -4,37 +4,49 @@
 <meta charset="utf-8">
 <title>Machine signer</title>
 <style>
+/* Same look as the machine page (dsl-ui): gray scale, blue primary, rounded controls; follows the browser theme. */
+:root { color-scheme: light dark; --bg: #fff; --surface: #f9fafb; --text: #111827; --muted: #4b5563; --border: #d1d5db; --field: #fff; --primary: #2563eb; --primary-text: #fff; --warn: #b45309; --danger: #b91c1c; --btn: #fff; --btn-hover: #f3f4f6; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111827; --surface: #1f2937; --text: #f3f4f6; --muted: #9ca3af; --border: #374151; --field: #111827; --primary: #3b82f6; --primary-text: #fff; --warn: #fbbf24; --danger: #f87171; --btn: #1f2937; --btn-hover: #374151; }
+}
 * { box-sizing: border-box; }
-body { font: 13px system-ui, sans-serif; width: 380px; margin: 8px; }
+html { background: var(--bg); }
+body { font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; width: 380px; margin: 0; padding: 12px; color: var(--text); background: var(--bg); }
 p { margin: 4px 0; }
-h1 { font-size: 15px; margin: 0; }
+h1 { font-size: 15px; font-weight: 600; margin: 0; }
 h2 { font-size: 13px; margin: 0 0 4px; }
-.top { display: flex; align-items: baseline; gap: 8px; padding-bottom: 4px; }
-.version { font-size: 11px; color: #666; font-family: ui-monospace, monospace; }
-section { border-top: 1px solid #ccc; padding: 5px 0; }
-.pending { border: 2px solid #b36b00; padding: 6px; margin: 4px 0; }
-.widens { font-weight: bold; color: #8a1c00; }
-.error { color: #8a1c00; }
-.line { font-family: ui-monospace, monospace; word-break: break-word; }
-.origin, .hint, .small, .key-line { color: #444; }
+code, .line, .version { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.top { display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px; }
+.version { font-size: 11px; color: var(--muted); }
+section { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 8px 10px; margin: 8px 0; }
+.pending { border: 2px solid var(--warn); }
+.widens { font-weight: 600; color: var(--danger); }
+.error { color: var(--danger); }
+.line { word-break: break-word; }
+.origin, .hint, .small, .key-line { color: var(--muted); }
 .key-line, .pair-line code, .proposed code { overflow-wrap: anywhere; }
 .small { font-size: 12px; }
-input[type=text], input[type=password], textarea, select { width: 100%; }
-button { margin: 4px 4px 0 0; }
+input[type=text], input[type=password], textarea, select { width: 100%; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+button { margin: 4px 4px 0 0; font: inherit; font-weight: 500; color: var(--text); background: var(--btn); border: 1px solid var(--border); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--btn-hover); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.actions button:first-child { color: var(--primary-text); background: var(--primary); border-color: var(--primary); }
+.actions button:first-child:hover:not(:disabled) { background: var(--primary); filter: brightness(1.1); }
 .row { display: flex; gap: 6px; align-items: center; margin-top: 4px; flex-wrap: wrap; }
 .row input { flex: 1; width: auto; min-width: 0; }
 .row button { margin: 0; }
 .grow { flex: 1; }
-.fold > summary { cursor: pointer; color: #333; }
+.fold > summary { cursor: pointer; color: var(--text); }
 .fold[open] > summary { margin-bottom: 4px; }
-.pair-guide { margin: 4px 0; color: #333; }
+.pair-guide { margin: 4px 0; }
 .field { margin: 6px 0; }
 .field > label:not(.checkbox) { display: block; font-weight: 600; margin-bottom: 2px; }
 .field-error { margin: 3px 0 0; }
 .field-error[hidden] { display: none; }
-.file-name { display: block; color: #444; margin-top: 3px; }
-.paste summary { cursor: pointer; margin-top: 4px; color: #444; }
-.actions { margin-top: 8px; padding-top: 6px; border-top: 1px solid #ccc; }
+.file-name { display: block; color: var(--muted); margin-top: 3px; }
+.paste summary { cursor: pointer; margin-top: 4px; color: var(--muted); }
+.actions { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .actions button { padding: 4px 14px; }
 </style>
 </head>

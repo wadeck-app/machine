@@ -65,8 +65,8 @@ export const PENDING_TIMEOUT_MS = 110_000;
 /** At most this many windows opened for one origin per RATE_WINDOW_MS (review H2). */
 export const MAX_OPENS = 5;
 export const RATE_WINDOW_MS = 60_000;
-/** What "Extend" of the popup adds, as the key chip of the page. */
-export const EXTEND_MS = 5 * 60_000;
+/** What the Extend buttons of the popup add (+5 min, +1 h); still bounded by the longest keep choice. */
+export const EXTEND_MINUTES = [5, 60] as const;
 const MAX_KEY_FILE_BYTES = 64 * 1024;
 
 export interface SignerStorage {
@@ -510,8 +510,9 @@ export function createSignerCore(deps: SignerCoreDeps) {
     return { ok: true };
   }
 
-  async function extend(): Promise<CallResult> {
-    holder.extend(EXTEND_MS);
+  async function extend(minutes: number = EXTEND_MINUTES[0]): Promise<CallResult> {
+    if (!(EXTEND_MINUTES as readonly number[]).includes(minutes)) return { ok: false, code: 'bad-duration', message: `Extend: ${String(minutes)} minutes is not offered (${EXTEND_MINUTES.join(' or ')}): update the extension` };
+    holder.extend(minutes * 60_000);
     return { ok: true };
   }
 

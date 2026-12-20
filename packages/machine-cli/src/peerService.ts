@@ -1243,7 +1243,8 @@ class PeerService {
       return this.requestsPeek(session, message, deps.requests, deps.requests.recipients);
     }
     if (typeof message !== 'object' || message === null || (message as { type?: unknown }).type !== 'run') {
-      return this.refuse(session, undefined, 'unknown-message', 'this machine only understands {"type":"run"} requests');
+      // The type of the message goes in the log (Activity shows it): without it nobody can tell what the other machine sent.
+      return this.refuse(session, undefined, 'unknown-message', 'this machine only understands {"type":"run"} requests', { detail: `message type ${typeof kind === 'string' ? `"${safe(kind, 40)}"` : 'missing'}` });
     }
     const request = (message as { request?: unknown }).request;
     const claimedId = (request as { body?: { id?: unknown } } | null)?.body?.id;

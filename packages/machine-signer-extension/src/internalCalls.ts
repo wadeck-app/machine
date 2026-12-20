@@ -17,7 +17,7 @@ export const ENSURE_TARGET = 'machine-signer-ensure';
 export type InternalCall =
   | { op: 'view' }
   | { op: 'lockNow' }
-  | { op: 'extend' }
+  | { op: 'extend'; minutes?: number }
   | { op: 'unlock'; passphrase: string }
   | { op: 'setKeep'; choice: string }
   | { op: 'addCustomMinutes'; text: string }
@@ -34,7 +34,7 @@ type Kind = 'string' | 'number' | 'boolean';
 const SPEC: Record<InternalCall['op'], { required: Record<string, Kind>; optional: Record<string, Kind> }> = {
   view: { required: {}, optional: {} },
   lockNow: { required: {}, optional: {} },
-  extend: { required: {}, optional: {} },
+  extend: { required: {}, optional: { minutes: 'number' } },
   unlock: { required: { passphrase: 'string' }, optional: {} },
   setKeep: { required: { choice: 'string' }, optional: {} },
   addCustomMinutes: { required: { text: 'string' }, optional: {} },
@@ -87,7 +87,7 @@ export async function dispatchInternal(core: SignerCore, call: InternalCall): Pr
     case 'lockNow':
       return core.lockNow();
     case 'extend':
-      return core.extend();
+      return call.minutes === undefined ? core.extend() : core.extend(call.minutes);
     case 'unlock':
       return core.unlock(call.passphrase);
     case 'setKeep':

@@ -106,8 +106,9 @@ describe('the key section', () => {
     expect(q(root, '#countdown').textContent).toBe('2:53');
     q<HTMLButtonElement>(root, '#lock-now').click();
     q<HTMLButtonElement>(root, '#extend').click();
+    q<HTMLButtonElement>(root, '#extend-60').click();
     await flush();
-    expect(calls.map(c => c[0])).toEqual(['lockNow', 'extend']);
+    expect(calls).toEqual([['lockNow', []], ['extend', 5], ['extend', 60]]);
   });
 
   it('not paired: one short line that says to press Pair on the machine page, no passphrase field, no settings', () => {

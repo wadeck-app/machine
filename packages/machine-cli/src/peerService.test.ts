@@ -206,6 +206,15 @@ describe('peer service', () => {
     expect(w.audit.entries[0]).toMatchObject({ event: 'refused', reason: 'not-listed', source: A, shell: expect.any(String), command: 'echo hello && echo more' });
   });
 
+  it('a message of an unknown type is refused and the log names the type, so Activity can say what the other machine sent', async () => {
+    const w = await world();
+    const session = await w.connect();
+    closers.push(() => session.close());
+    session.send({ type: 'future-thing' });
+    expect(await session.next()).toMatchObject({ type: 'refused', reason: 'unknown-message' });
+    expect(w.audit.entries.at(-1)).toMatchObject({ event: 'refused', reason: 'unknown-message', source: A, detail: 'message type "future-thing"' });
+  });
+
   it('refuses a replayed request and runs the command once', async () => {
     const w = await world();
     const session = await w.connect();

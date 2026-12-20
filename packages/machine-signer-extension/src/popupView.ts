@@ -7,7 +7,7 @@ import type { CallResult, PopupView } from './signerCore.js';
 export interface PopupActions {
   unlock(passphrase: string): Promise<CallResult>;
   lockNow(): Promise<CallResult>;
-  extend(): Promise<CallResult>;
+  extend(minutes: number): Promise<CallResult>;
   setKeep(choice: string): Promise<CallResult>;
   addCustomMinutes(text: string): Promise<CallResult>;
   removeCustomMinutes(minutes: number): Promise<CallResult>;
@@ -429,7 +429,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     box.append(el(doc, 'p', { class: 'key-line' }, `Key id ${view.keyId ?? ''}, paired with ${view.origins.join(', ')}`));
     if (view.unlocked) {
       countdownEl = el(doc, 'span', { id: 'countdown' });
-      box.append(el(doc, 'div', { class: 'row' }, el(doc, 'span', { class: 'grow' }, 'Unlocked, locks in ', countdownEl), button('Lock now', () => void run(() => actions.lockNow(), refreshHook), { id: 'lock-now' }), button('Extend by 5 min', () => void run(() => actions.extend(), refreshHook), { id: 'extend' })));
+      box.append(el(doc, 'div', { class: 'row' }, el(doc, 'span', { class: 'grow' }, 'Unlocked, locks in ', countdownEl), button('Lock now', () => void run(() => actions.lockNow(), refreshHook), { id: 'lock-now' }), button('+5 min', () => void run(() => actions.extend(5), refreshHook), { id: 'extend' }), button('+1 h', () => void run(() => actions.extend(60), refreshHook), { id: 'extend-60' })));
     } else if (view.pending === null || view.pending.kind !== 'sign') {
       box.append(el(doc, 'p', {}, 'Locked.'));
       const pass = passphraseField(view, 'unlock-passphrase');

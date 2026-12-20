@@ -511,6 +511,15 @@ describe('the unlock timing is the one of the page, with the user durations', ()
     expect((await s.core.view()).expiresAt).toBe(s.clock.now() + 600_000);
   });
 
+  it('Extend +1 h adds an hour, bounded by the longest choice; another duration is refused', async () => {
+    const s = await setup({ custom: [240], keep: '5' });
+    await s.core.unlock(PASSPHRASE);
+    const before = (await s.core.view()).expiresAt as number;
+    expect(await s.core.extend(60)).toEqual({ ok: true });
+    expect((await s.core.view()).expiresAt).toBe(before + 3_600_000);
+    expect(await s.core.extend(7)).toMatchObject({ ok: false });
+  });
+
   it('the user adds a duration: validated, persisted, usable; a bad one is refused with the rule', async () => {
     const s = await setup();
     expect(await s.core.addCustomMinutes('45')).toEqual({ ok: true });
