@@ -2,6 +2,8 @@
 
 **Status:** SPEC ONLY, PROPOSED, nothing built (decision 185, threat rows T-147 to T-155). Request: user, 2026-12-20 ("je veux éviter de devoir trouver les ip, donc un broad/multicast c'est ca ?"; "le but est juste de trouver des ip/port, pour faciliter le join, rien de plus"; corrected the same day: the scope is the MACHINES OF THE MACHINE NETWORK, not only open `admin invite` windows). Scope: find the `ip:port` of the network's machines, for `join`, `peer connect`, `run` and any other address, and NOTHING else (no name, no state beacon, no other feature). Reopens decision 150 (superseded: "no own LAN discovery, a UDP receive socket would be a third listener"): the reason stands, so the build needs the hard rule 1 amendment of section 8 confirmed by the owner (hard rule 10). Builds on: relay-free.md (4, 10), peer-fallback.md Part 1 (address hints), threat-model.md hard rules 1, 4, 5, 6, 7, 8 and T-33, T-34, T-85, T-86.
 
+**Revised 2026-12-20 after four challenges by the user** (cost of a UDP socket: section 8, measured; LAN-scan leak: section 6; PIN residual: section 6.1, new fingerprint check; public networks: section 7.1). The only open decision left is question 1 of section 13.
+
 ## 1. Answer
 
 Yes: LAN discovery is a UDP datagram sent to a multicast group or a broadcast address that every machine of the subnet can receive. Nothing in Node does it for us (`node:dgram` only, no mDNS API; no dependency is added). Recommended: a tiny protocol of our own (section 4), not mDNS (section 3). It yields ADDRESS HINTS only: trust stays mutual TLS with pinned keys (decision 47), so a wrong or hostile hint can only fail or slow a connection.
@@ -77,18 +79,51 @@ No secret exists on the new machine, so nothing it sends can be authenticated, a
 
 1. Every daemon of a network with discovery enabled answers a type 4 scan with a type 3 answer, whether or not an introduction window is open. The answer is `port` only; the address is its source. No name, uuid, key, PIN, window state or count. A machine without discovery enabled (default) answers nothing.
 2. `machine join` with no `--via` (and no relay named or stored), or `machine join --discover`: the CLI process itself sends the scan on every eligible interface (group and broadcast, source port ephemeral, no daemon needed) at 0, 0.5 and 1.5 s and listens 3 s. It keeps answers whose nonce matches, deduplicates by `ip:port`, at most 8.
-3. Candidates are listed by address only, never auto-picked (even with one answer), no default (Enter aborts); no TTY refuses and names `--via`. The line above them says: `Pick the machine where you ran machine admin invite; compare with the address it printed. N machines answered; any host of this network can answer.` The user types the PIN as today (hidden prompt, validated before any send), the prompt names the picked address, then the unchanged flow (PIN proof, security code, admin signature). If the picked machine has no open window the existing error says so and names the fix (run `admin invite` there).
-4. `machine admin invite` prints its address(es) and the exact `machine join --via <host:port>` as today, and one more line when discovery is off on it: `LAN discovery is off on this machine: the joiner will not find it; give --via <host:port> or run machine discovery enable`. No answer on the joiner: the error names the causes and the fix (section 7), and `--via <host:port>` stays.
+3. Candidates are listed by address only, never auto-picked (even with one answer), no default (Enter aborts); no TTY refuses and names `--via`. The line above them says: `Pick the machine where you ran machine admin invite; compare with the address it printed. N machines answered; any host of this network can answer.` After the pick, the fingerprint check of section 6.1 (no proof sent yet), then the PIN prompt (hidden, validated before any send, names the picked address), then the unchanged flow (PIN proof, security code, admin signature). If the picked machine has no open window the existing error says so and names the fix (run `admin invite` there).
+4. `machine admin invite` prints its address(es), its server key fingerprint (section 6.1) and the exact `machine join --via <host:port>` as today, and one more line when discovery is off on it: `LAN discovery is off on this machine: the joiner will not find it; give --via <host:port> or run machine discovery enable`. No answer on the joiner: the error names the causes and the fix (section 7), and `--via <host:port>` stays.
 
-What leaks: any host of the LAN can scan and learn the `ip:port` of every machine of the network that has discovery enabled, and how many (the number of answers). It learns nothing about identity or window state (the previous draft that answered only during a window would have told an attacker exactly when to burn the window: dropped). A TCP scan finds the same ports anyway (T-34).
+### The scan leak (user challenge 2: "a TCP scan finds the same ports")
 
-Residual, new (T-151): any LAN host can answer a scan with its own address, and the new machine then sends its PIN proof to it if the user picks it. Today that needs a man in the middle; with discovery it needs only a LAN position, and from one proof the host can test the 10,000 PINs offline (T-86 residual, accepted by the owner for a MITM). Consequences are bounded as in T-86 (candidacy only, no admin signature, security code), but the attacker can then post its own candidacy to the real window. Mitigations: addresses only (the user compares with the invite screen), `admin approve` shows candidate name, hostname and address (exists), 3-failure cap (T-85). A PAKE would close it and stays rejected (decision 47, 179). Owner's call: open question 2.
+Verdict: AGREE for the default port, with two small differences. Any LAN host that scans learns the `ip:port` of every machine with discovery enabled, and how many. A TCP connect to one port (47921) across a /24 is 254 connects, so on the default port the list is the same (T-34). What the UDP answer adds: (a) the port is learned in one packet whatever it is (a TCP scan of a non-default port needs up to 65,535 connects per host); (b) certainty that it is a machine daemon with discovery on, not just an open port. It adds no identity (no name, uuid, key, window state). That is why the scan is answered only when the owner enabled discovery, and why this leak is not a reason to refuse use B. Kept in T-152.
+
+### 6.1 The PIN residual and the fingerprint check (user challenge 3)
+
+The user asked: "3 tries max, no? otherwise you broke something". Reviewed in the code; the 3-try cap holds against the REAL introducer, and the design is not broken:
+
+- The joiner sends its 33-byte proof FIRST (`exchangeProofs`, `channel.ts:245`: the client writes its proof, then reads). The proof is HMAC-SHA256 over a TLS exporter value of THAT session, keyed by the PIN-derived secret (`proofFor`, `channel.ts:68`).
+- The real introducer counts every proof that does not verify (`authenticateGuest`, `channel.ts:347-372`; `proofFailed`, `introduction.ts:192`) and closes the window at the 3rd (`INTRODUCTION_FAILURES_TOTAL = 3`). A guess costs one proof, so against the real introducer an attacker has 3 guesses in 10,000.
+- The offline test exists ONLY when the joiner sends its proof to someone who is not the real introducer: a man in the middle, or a fake introducer the joiner was attracted to. That host holds one proof over its own session and tests the 10,000 PINs locally, no cap. This is T-86's accepted residual. Discovery makes the attraction cheap (any LAN host can answer a scan with its own address: T-151); before discovery it needed a MITM or a user typing a wrong address.
+- The joiner does not check who it talks to: `connectAsGuest` (`channel.ts:466`) accepts any server key, "the key of the listener is NOT checked against anything"; only the PIN proof from the server authenticates it.
+
+What the attacker gains with the PIN (code reading, not a test):
+
+| Attacker | Gets | What stops it |
+|---|---|---|
+| Fake introducer F toward the joiner N | A valid server proof, so N sends its candidacy (name, hostname, public key, random) and waits. F then sends an approval signed by an admin key of its own: N pins an admin key ONLY from the approval (`enroll`, `join.ts:541`), after the security code is shown and `[y/N]` answered | The code is compared against the REAL admin machine, which shows a code only after approving a candidate; F's candidacy never reached it, so there is nothing to match. A user who answers `y` anyway pins F's admin key: N joins F's network (the worst case, and the one the fingerprint check removes) |
+| F toward the real introducer T, as N | A candidacy at T's window with the name F chooses (T's window is still open and its failure count untouched), and the slot (the real N then gets `slot-taken`) | The admin signature after `machine admin approve`, which shows name, hostname and ADDRESS of the candidate: an address different from the joiner's is the cue. The security code does not help here (it is compared on the joining side, which F controls). A distracted admin who approves signs F into the network |
+| Either | No right: no admin signature is forged, the pinned admin key of enrolled machines is untouched, TLS pins stay | Hard rule 4 |
+
+Recommended design (smallest fix, replaces "the user compares the address"): the joiner checks the SERVER KEY before it sends any proof.
+
+1. `join` (pick or typed `--via`) connects over TLS to the candidate and reads the server key from the handshake (`peerKeyOf`, already done at `channel.ts:519` BEFORE `exchangeProofs`: feasible, no protocol change), sends NOTHING, closes. The fingerprint is `keyId(serverPublicKey)` first 16 hex characters, shown in 4 groups: `3fa9-c1d2-77be-0a41`. It comes from the handshake, never from a datagram.
+2. `admin invite` prints the same fingerprint of its own machine next to the address (`keyId` of its own identity public key; `exportMachineInfo` already yields it in `joinVia.ts`; not read in `adminInvite.ts` yet).
+3. `join` asks `Server key fingerprint of 192.168.1.20:47921: 3fa9-c1d2-77be-0a41. Does machine admin invite show the same? [y/N]`; only on `y` the PIN prompt follows. `--server-key <fp>` answers it non-interactively (a typo or mismatch aborts, nothing sent).
+4. `connectAsGuest` gets `expectedServerKey`: the second connection (the real one) compares the key it presents with the confirmed one BEFORE sending the proof; a mismatch is a loud `pin-mismatch` (nothing sent). A MITM that terminates TLS shows its own key, so the fingerprint differs from the invite screen.
+
+Why 16 hex and not 8: the attacker must find a key with the same fingerprint as the real server's, whose key any LAN host can read from a handshake and which never changes, so it can grind for days beforehand. 8 hex is 2^32 attempts: reachable by one commodity machine in hours to days (order of magnitude, NOT measured here); 16 hex is 2^64: out of reach. Cost to the user: one more comparison of 4 groups of 4 hex characters (against 8 characters it is 2 more seconds of reading, not a different task) and one extra TLS handshake (about one round trip on a LAN).
+
+Catch found in the code, and the one server change it needs: a connection that sends no proof is counted as a failed proof today (`authenticateGuest` catch: `onProofFailed('closed-early' | 'late')` then `proofFailed`), so the probe of step 1 would burn one of the 3 tries (probe plus the real knock plus one typo closes the window). The server must count a failure only when at least one proof byte arrived: a connection that closes or times out with zero bytes counts nothing (it holds a pending slot for at most 3 s, `maxPending` unchanged). Guessing is unaffected (a guess is at least one byte), and a neighbour can no longer burn a window with 3 empty connections (T-85 denial gets smaller). That is a change in `channel.ts` and its tests (`channelGuest.test.ts`) before use B ships; hard rule 1 text ("reads exactly one 33-byte proof frame") is unchanged.
+
+Zero-server-change variant, not recommended: `admin invite` prints `machine join --via <ip:port> --server-key <fp>` and the joiner types the fingerprint (16 hex) before connecting; it removes the probe and the server change but makes discovery save only the IP, not the typing.
+
+Residual after the fix: a user who answers `y` without comparing (same class as the security code, T-05), and a LAN host that holds a grinding of 2^64. A PAKE would close it fully and stays rejected (decisions 47, 179). The check also narrows the MITM residual of T-86 for typed `--via` joins, with no discovery: the same prompt applies there (one code path), mandatory for a discovered pick, offered for `--via` (decide at build, not part of decision 185).
 
 ## 7. Settings, CLI, status line
 
-- Default OFF (open question 1). `<configDir>/discovery.json` `{ v: 1, enabled, subnets? }`, local and unsigned like `hold-limits.json`: never read from a peer, a request or a policy (T-64 pattern). A same-user process can flip it (A-3): it only turns a hint channel on.
+- Default OFF (decided, section 13). `<configDir>/discovery.json` `{ v: 1, enabled, subnets? }`, local and unsigned like `hold-limits.json`: never read from a peer, a request or a policy (T-64 pattern). A same-user process can flip it (A-3): it only turns a hint channel on.
 - `machine discovery` (bare group: read-only view, decision 66): state, interfaces and subnets used, and the table of peers heard (name, address, age, via). `machine discovery enable [--on <cidr>]...` / `disable` / `scan [--json]` (sends queries, prints who answered and who did not; `--json` stable). `machine peer connect` and `run` need no new flag. Help in the four forms of decision 66.
 - Interfaces: non-internal, IPv4, not link-local, name not matching the virtual heuristic (`VIRTUAL_NAME`, `addressDiscovery.ts:24`: docker, vEthernet, tailscale, wg, tun...), and inside `--on` when given. `enable` prints the exact list ("192.168.1.20 (Ethernet), 172.22.0.1 (vEthernet skipped)") and says it cannot know whether a network is trusted: names and ranges are a heuristic, a hotel network may reuse 192.168.1.0/24. Public or hostile network: `machine discovery disable` (immediate, sockets closed).
+- Network category (section 7.1) is applied on top of this list: a non-private network is skipped and named.
 - Status, one line in `machine status` (and in `--json`), daemon log at start, same words:
   - `discovery: off (enable it: machine discovery enable)`
   - `discovery: on, UDP 47921 on 192.168.1.20; heard 2 of 3 peers in the last 10 min`
@@ -99,12 +134,52 @@ Residual, new (T-151): any LAN host can answer a scan with its own address, and 
 - Firewall: no rule is ever created (hard rule 7). `enable` prints the per-OS note (Windows: allow `node.exe` on the network profile in use, inbound UDP 47921; macOS: allow incoming connections for `node`; Linux: `ufw allow 47921/udp` or firewalld equivalent). UNVERIFIED: whether the prompt created by the TCP listener already covers UDP on Windows.
 - Parity (app-module-parity.md): enable, disable and scan stay CLI; no page line (not asked).
 
+### 7.1 Public versus private networks (user challenge 4)
+
+Verified on THIS machine (Windows 10 Pro 10.0.19045, 2026-12-20, read-only `Get-NetConnectionProfile`):
+
+| InterfaceAlias | NetworkCategory | Address | Note |
+|---|---|---|---|
+| Ethernet | Private (1) | 192.168.1.220 | IPv4Connectivity Internet, DomainAuthenticationKind None |
+| Tailscale | Private (1) | 100.100.213.82 | IPv4Connectivity LocalNetwork |
+| vEthernet (Default Switch), vEthernet (nat) | NO PROFILE returned | 172.26.32.1, 172.22.160.1 | adapters are Up and virtual, yet absent from the list |
+| Wi-Fi, Bluetooth, `Connexion au reseau local*` | no profile | link-local 169.254.x | disconnected |
+
+Observations: (1) a Windows category exists per connection and can be read without elevation; one call took 0.34 s. (2) It does NOT exclude VPNs: Tailscale is Private, so the name heuristic (`VIRTUAL_NAME`) stays. (3) A virtual adapter can have no profile at all: "no profile" must be handled, not assumed Public. (4) The profile `Name` is localized (here French, "Reseau 2"): match on `InterfaceAlias` and the numeric category, never on a name. (5) The Windows firewall has Domain, Private and Public profiles, all enabled here.
+
+How the daemon reads it (Windows): a child process `powershell -NoProfile -Command "Get-NetConnectionProfile | Select InterfaceAlias,NetworkCategory | ConvertTo-Json -Compress"`, JSON parsed by the pure core, the process spawned only when the address set changes (not every announce), no visible window (`windowsHide`). Mapping of `InterfaceAlias` to the `os.networkInterfaces()` key: expected equal (both show "Ethernet", "Tailscale"); NOT verified for `networkInterfaces()` itself (an inline script was not run), to be tested at build. Enum values 0 Public, 1 Private, 2 DomainAuthenticated: only 1 observed here, 0 and 2 from the PowerShell documentation, UNVERIFIED. A native API (`INetworkListManager`) needs a native module: not considered, no new dependency.
+
+Failure modes, none silent: `powershell` missing or blocked by policy; no profile for the interface (as for vEthernet above); "Unidentified network" (Windows treats it as Public by documentation, UNVERIFIED here); domain-joined machine on its domain (category 2, treated as private); the category changes while the daemon runs (a new Wi-Fi): re-read on the next address-set change, the status line says when an interface was dropped.
+
+macOS and Linux: NOTHING verified here. The repo only uses `nmcli device status` for Wake-on-LAN advice (`README.md:312`, `wakeInfo.ts:53`), nothing on zones. Unverified claims: macOS exposes no public/private flag for a network (the user's remark, not checked); on Linux NetworkManager may carry a firewalld zone per connection (`nmcli -f connection.zone`) and firewalld has zones such as `public` and `home`, but many distributions run neither. So no category can be assumed there.
+
+Recommended rule:
+
+1. Eligible interface = the list above AND, where the OS gives a category, category Private or DomainAuthenticated. `--on <cidr>` is the user's explicit override and wins over the category; `enable` prints that it did.
+2. Windows, category Public: skipped and named (`172.x vEthernet skipped`, `Wi-Fi "Cafe" is Public: set it to Private in Windows settings, or use --on <cidr>`).
+3. Windows, category UNKNOWN (no profile, powershell failed, output unparsable): the interface is skipped AND `enable`, `status` and the daemon log say `category unknown: <cause>`; never treated as private, never silent.
+4. macOS and Linux (no verified signal): `enable` prints the interface list with `category: not detectable on this OS` and needs one explicit confirmation (`[y/N]`; without a TTY it requires `--on`). The category adds nothing to default-off there; the explicit enable is the only control.
+5. Status line names each skipped interface and why.
+
+This narrows the exposure (hotel or cafe networks default to Public on Windows) but is not a trust proof: a home network mislabeled Private is still eligible, and the firewall prompt of `node.exe` on Windows already offers profiles separately (UNVERIFIED which are ticked by default).
+
 ## 8. Daemon design: one place
 
 - Pure, `packages/machine-core/src/discovery.ts` (no I/O): codec, tag, window and nonce rules, rate buckets, hint table, interface eligibility from an injected `networkInterfaces` shape, scan and answer, status derivation. P-7.
 - I/O, `packages/machine-cli/src/discoveryService.ts` next to `wakeSender.ts` (the only UDP code today): one `DiscoverySocket` interface (bind, join, send, close, on-message; same injected-socket pattern as `WakeSocket`), real `dgram` behind it. Created by the daemon after the peer listener, closed with it, exposes `hints(uuid)`, `status()`, `scan()`. `machine-transport` is untouched (TCP and TLS only).
 - Disabled: the factory is never called, no socket exists, behaviour byte-identical to today (tested).
 - One-shot CLI scan (`discovery scan`, `join`) uses the same service with an ephemeral source port and no group membership.
+
+Cost of listening (user challenge 1), measured ONCE on this machine, 2026-12-20 (Node v24.22.1, Windows 10, loopback only, one short run, throwaway script deleted):
+
+| Measure | Result |
+|---|---|
+| RSS before the socket / after bind + multicast membership / after 5 s idle | 60.8 / 61.2 / 61.7 MB (about +0.4 MB for the socket, +0.5 MB over 5 s idle) |
+| CPU time of 5 s idle | 0 us user, 0 us system (below the Windows accounting resolution, so "not measurable", not "exactly zero") |
+| 1000 datagrams of 256 bytes, sent from a second socket in 814 ms | 1000 received, 0 lost; RSS 63.7 MB afterwards (+2 MB, allocator, not a leak test) |
+| Handler cost per datagram: size and magic check + 7 HMAC-SHA256 tags of 40 bytes | mean 18.2 us (about 18 ms for the 1000) |
+
+Reading: an idle UDP socket is below noise. At the design limits (20 datagrams per second, 8 tag slots) the handler uses about 0.4 ms of CPU per second, 0.04 percent of one core. The cost that matters is the open port and its parser (T-147), not CPU or RAM. NOT measured: real multicast on a LAN, Wi-Fi, other OS, the HMAC cost with the real tag layout (the test used a 40-byte message), the PowerShell category read in the daemon.
 
 Hard rule 1 amendment, PROPOSED (not applied to threat-model.md section 8; rule 10: the owner confirms first). It is NEEDED and is a NEW exception, not an extension of the introduction-window one of relay-free.md 3.3: discovery runs with no window open, and the rule says "exactly two listeners". Append to rule 1: "Exception (decision 185): only while the owner has enabled LAN discovery on this machine (`discovery.json`), the daemon also holds UDP sockets on one fixed port, which receive datagrams of at most 256 bytes parsed by one pure function with a fixed layout; a tagged datagram acts only when its tag verifies against the pair secret of a registered, non-revoked peer, and then only produces an address hint or one answer no larger than the request; the one unauthenticated datagram, a 32-byte scan, is answered with 16 bytes carrying the TCP peer port and nothing else; every other unverified datagram is dropped with no answer; the sockets are never reached by the local API and never carry a command, a document or a secret. With discovery off no UDP socket exists." Reversible: delete the service. Rules 4, 5, 6, 8, 11 hold: a hint or an answer grants nothing, the relay is not involved, the TLS pin and pair proof still decide, no secret in a datagram or log, nothing sealed is sent.
 
@@ -127,6 +202,8 @@ Hard rule 1 amendment, PROPOSED (not applied to threat-model.md section 8; rule 
 3. Service with an in-memory bus of fake sockets (per-interface delivery, loss, duplication, reorder, spoofed source, injected clock): A and B hear each other; a third machine with no pair secret gets no announce or query answer (only the scan answer); replay from another source refused; flood over the rate limit answers nothing and logs once; query answered once per source per 10 s, never larger than the query; disabled factory never called (a scan then gets zero bytes); bind error gives `NOT LISTENING` with the cause; status for off, listening, silent (with and without a TCP-reachable peer).
 4. Address order: `--address`, pinned, discovered, signed, remembered; a dead pinned address then a good hint; a hint never written to `peer-records.json`; the used hint is printed.
 5. Use B: an enrolled machine answers a scan with a window closed and with one open, identically (no window state on the wire); `join` with 0, 1, 2 answers, duplicates from group and broadcast collapsed, cap of 8; never auto-picked, Enter aborts, no TTY refuses naming `--via`; the PIN prompt only after a pick and names the address; `--via` sends no datagram; error text names causes and fixes; `admin invite` prints the discovery-off line.
+5b. Fingerprint check (6.1): the probe sends zero bytes, closes, and the server counts no failure (zero-byte close and late with no byte); one proof byte then close counts; 3 empty connections do not close a window, 3 bad proofs do; `connectAsGuest` with `expectedServerKey` fails with `pin-mismatch` before any proof (assert zero bytes written); fingerprint identical on the invite side and the join side from one key; a server presenting another key on the second connection is refused; `n` or Enter at the prompt sends nothing; `--server-key` mismatch aborts.
+5c. Category (7.1), pure with injected `Get-NetConnectionProfile` JSON: Private and Domain eligible, Public skipped and named, no profile skipped with `category unknown`, malformed JSON loud, `--on` wins and is printed, no detection on macOS and Linux needs the confirmation (no TTY: `--on`).
 6. CLI: `discovery enable` prints interfaces, the skipped ones and the per-OS firewall note (platform injected); `--json`; help forms; damaged `discovery.json` is a loud error, never "off".
 7. `npm test` unchanged and sends nothing to a network. A manual `npm run test:lan` with real UDP between two real machines is NOT part of `npm test` and needs the user's approval before it runs.
 
@@ -136,7 +213,7 @@ Hard rule 1 amendment, PROPOSED (not applied to threat-model.md section 8; rule 
 |---|---|
 | D-1 | Core `discovery.ts` and tests (no I/O) |
 | D-2 | Daemon service (IPv4), `discovery` group, status line, `discovered.json`, address order for `run`, `ping`, `list`; use A. Rule 1 amendment confirmed first |
-| D-3 | CLI scan, scan answer, `join` without `--via` or with `--discover`, the `admin invite` line; use B, after the owner's answer to question 2 |
+| D-3 | Server change (zero-byte connections not counted), `expectedServerKey`, the fingerprint prompt and the `admin invite` fingerprint (6.1) FIRST; then CLI scan, scan answer, `join` without `--via` or with `--discover`, the `admin invite` line; use B |
 
 IPv6 is a later release, outside this scope. A two-real-machine rehearsal (Windows, macOS, Linux, Wi-Fi and Ethernet) gates "done": multicast delivery, IGMP, firewall prompts and interface choice are UNVERIFIED by construction here.
 
@@ -146,14 +223,14 @@ IPv6 is a later release, outside this scope. A two-real-machine rehearsal (Windo
 - Whether the user's machines resolve `<name>.local` natively.
 - Whether the group `239.255.47.21` or UDP 47921 collides with other software on his LAN.
 - Clock skew in practice (window +-1 minute).
-- Nothing was run: spec and greps only.
+- Measured only on loopback, Windows 10, Node 24 (section 8); no real LAN traffic was sent.
+- 6.1: that `peerKeyOf` can be read and the socket closed without the server logging anything else; the exact count of the server change (needs a test first); the 2^32 grinding time (order of magnitude, not measured).
+- 7.1: the numeric enum values 0 and 2, "Unidentified network" behaviour, `networkInterfaces()` names equal to `InterfaceAlias`, which profiles the `node.exe` firewall prompt ticks by default; everything about macOS and Linux categories.
 
-## 13. Open questions
+## 13. Open question (ONE security decision)
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Default: OFF until `machine discovery enable`, or ON? ON means every machine of a hostile LAN (hotel, office) sees an IP and a TCP port of a machine daemon, answers any scan, and parses UDP there; OFF means a joiner finds nothing until the introducer enabled it (`admin invite` says so); the product cannot know whether a network is trusted | OFF; `setup`, `join`, `admin invite` and `status` print one line offering `machine discovery enable`; per-network control through `--on` and `disable` |
-| 2 | Accept T-151: any LAN host can answer a scan and attract a joiner who does not compare the address (offline PIN test from one proof, T-86 extended)? Irreversible to the extent that users get used to it | Yes in D-3: addresses only, never auto-picked, the user compares with the invite address; if refused, `join --via` stays typed and use B is not built |
-| 3 | Confirm the hard rule 1 amendment of section 8 (a UDP socket while discovery is enabled, and the 16-byte answer to the unauthenticated scan) | Yes; without it nothing here ships |
+| 1 | Confirm the hard rule 1 amendment of section 8: a UDP socket while discovery is enabled (default off, private networks only on Windows, explicit confirmation elsewhere), the 16-byte answer to the unauthenticated scan, and the fingerprint check before any PIN proof (6.1) as the condition of use B | Yes, with the fingerprint check as a condition of use B; without the amendment nothing here ships (rule 10) |
 
-Decided here, not asked: custom protocol over mDNS; IPv4 first; hints in `discovered.json`; no firewall automation; `discovery` group (the `peer` group is unchanged); scan answered by every enabled daemon with address and port only, never by window state; constants as in section 4.
+Decided here, not asked: default OFF (any hostile LAN would see a daemon and parse UDP; `setup`, `join`, `admin invite` and `status` print one line offering `machine discovery enable`); the T-151 residual is reduced by the fingerprint check (6.1) instead of being accepted as is; custom protocol over mDNS; IPv4 first; hints in `discovered.json`; no firewall automation; `discovery` group (the `peer` group is unchanged); scan answered by every enabled daemon with address and port only, never by window state; category rule of 7.1; constants as in section 4.
