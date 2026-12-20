@@ -14,6 +14,8 @@ import {
   isUsableScanSource,
   encodeScan,
   planInterfaces,
+  planScanInterfaces,
+  scanPublicNote,
   type CategoryRead,
   type Candidate,
   type DiscoveryMode,
@@ -115,6 +117,8 @@ export interface DiscoveryService {
   refresh(): Promise<void>;
   /** One announce on every active interface, to the group and to the subnet broadcast. */
   announce(): Promise<void>;
+  /** What to tell the person who opened a window about the networks that are not scanned (public: `join --via`), after a fresh look at the interfaces. Undefined: nothing to say, or no window. */
+  scanNote(): Promise<string | undefined>;
   /** "I look for this peer" (a failing run or ping). */
   query(peerUuid: string): Promise<void>;
   hints(peerUuid: string): Hint[];
@@ -160,6 +164,8 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
   const hints = new HintTable();
   let socket: DiscoverySocket | undefined;
   let plan: InterfacePlan = { active: [], skipped: [] };
+  // The interfaces where the join scan (use B) is answered: only while a window is open, never Public (#399). Recomputed at every refresh; the window itself is asked live.
+  let scanPlan: InterfacePlan = { active: [], skipped: [] };
   let signature = '';
   let bindError: string | undefined;
   let windowOpen = false;
@@ -177,7 +183,9 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
     peers: deps.peers,
     localSubnets: () => plan.active,
     now: deps.now,
-    scanAnswer: () => (socket === undefined || plan.active.length === 0 ? undefined : { port: deps.peerPort(), name: deps.selfName(), keyIdPrefix: deps.keyIdPrefix() }),
+    // Live check of the window (not the copy of the last refresh, up to 2 s old): a closed window answers no scan, at once.
+    scanAnswer: () => (socket === undefined || plan.active.length === 0 || !deps.windowOpen() ? undefined : { port: deps.peerPort(), name: deps.selfName(), keyIdPrefix: deps.keyIdPrefix() }),
+    scanSubnets: () => (deps.windowOpen() ? scanPlan.active : []),
     random,
   });
 
@@ -243,7 +251,15 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
     socket = undefined;
   };
 
-  async function refresh(): Promise<void> {
+  // One refresh at a time: the 2 s tick and the look of `scanNote` must not both bind the socket.
+  let queue: Promise<void> = Promise.resolve();
+  function refresh(): Promise<void> {
+    const next = queue.then(doRefresh, doRefresh);
+    queue = next.catch(() => undefined);
+    return next;
+  }
+
+  async function doRefresh(): Promise<void> {
     windowOpen = deps.windowOpen();
     let mode: DiscoveryMode;
     try {
@@ -253,13 +269,15 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
       // A damaged setting is never read as "off" or "auto": the socket is closed (fail closed) and the state says why, in the log and the status line.
       closeSocket();
       plan = { active: [], skipped: [] };
+      scanPlan = { active: [], skipped: [] };
       signature = '';
       if (modeError !== (e as Error).message) deps.log(`discovery: ERROR ${(e as Error).message}`);
       modeError = (e as Error).message;
       return;
     }
     let categories: CategoryRead = { kind: 'undetectable' };
-    if (mode === 'auto' && deps.platform === 'win32' && !windowOpen) {
+    // The category is needed for use A in auto mode and, during a window, for the scan interfaces (never Public) in every mode but off.
+    if (deps.platform === 'win32' && ((mode === 'auto' && !windowOpen) || (mode !== 'off' && windowOpen))) {
       try {
         categories = await deps.categories();
       } catch (e) {
@@ -267,6 +285,7 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
       }
     }
     plan = planInterfaces({ mode, platform: deps.platform, interfaces: deps.interfaces(), categories, windowOpen });
+    scanPlan = planScanInterfaces({ mode, platform: deps.platform, interfaces: deps.interfaces(), categories, windowOpen });
     const next = JSON.stringify(plan.active);
     if (next === signature && (socket !== undefined || plan.active.length === 0 || bindError !== undefined)) return;
     signature = next;
@@ -306,6 +325,10 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
 
   return {
     refresh,
+    async scanNote() {
+      await refresh();
+      return deps.windowOpen() ? scanPublicNote(scanPlan) : undefined;
+    },
     async announce() {
       const peers = deps.peers();
       if (peers.length === 0) return;

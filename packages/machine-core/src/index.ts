@@ -706,6 +706,8 @@ export {
   formatFullKeyFingerprint,
   parseConnectionProfiles,
   planInterfaces,
+  planScanInterfaces,
+  scanPublicNote,
   type Candidate,
   type CategoryRead,
   type Datagram,

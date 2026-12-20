@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
   CANDIDACY_FRAME_MAX_BYTES,
+  formatFullKeyFingerprint,
+  keyId,
   INTRODUCTION_FAILURES_TOTAL,
   INTRODUCTION_FIRST_PROOF_WAIT_MS,
   IntroductionWindow,
@@ -39,7 +41,7 @@ const DEFAULT_DELIVER_TIMEOUT_MS = 5_000;
 
 export type IntroductionRefusal = 'no-daemon' | 'no-admin-key' | 'not-enrolled' | 'already-open' | 'bad-minutes';
 export type IntroductionOpenAnswer =
-  | { ok: true; pin: string; minutes: number; /** Epoch seconds. */ expiresAt: number; addresses: string[]; addressProblem?: string }
+  | { ok: true; pin: string; minutes: number; /** Epoch seconds. */ expiresAt: number; addresses: string[]; addressProblem?: string; /** What the discovery says about this window (a public network that is not scanned: use `join --via`). Absent: nothing to say. */ discoveryNote?: string }
   | { ok: false; reason: IntroductionRefusal; message: string };
 
 export interface CandidateInfo {
@@ -48,10 +50,21 @@ export interface CandidateInfo {
   hostname: string;
   address: string;
   connected: boolean;
+  /** Full fingerprint of the key of the TLS session this candidate proved (the one `machine join` prints on its side): what the approver compares before answering y. */
+  fingerprint: string;
   status: 'pending' | 'approved' | 'rejected';
 }
 
-export type IntroductionStatusAnswer = { ok: true; open: boolean; /** Epoch seconds. */ expiresAt?: number; closedBecause?: WindowCloseReason; failures?: number; candidate?: CandidateInfo };
+export type IntroductionStatusAnswer = {
+  ok: true;
+  open: boolean;
+  /** Epoch seconds. */ expiresAt?: number;
+  closedBecause?: WindowCloseReason;
+  failures?: number;
+  /** Connections that are in TLS and wait for a PIN to be typed (review L3): they hold a slot of the small guest pool. */
+  idleGuests?: number;
+  candidate?: CandidateInfo;
+};
 
 /** A candidacy in the shape of the relay entry, so that the approver reviews both the same way. */
 export interface IntroductionCandidacy {
@@ -60,6 +73,8 @@ export interface IntroductionCandidacy {
   hostname: string;
   observedIp: string;
   identityPublicKey: string;
+  /** Full fingerprint of that key (the key is the one of the TLS session: parseCandidacyFrame refuses any other). */
+  fingerprint: string;
   random: string;
   uuid: string;
   policyMode?: string;
@@ -88,6 +103,8 @@ export interface IntroductionDeps {
   log: (line: string) => void;
   /** Where peers reach this machine (the discovery of the daemon). */
   addresses: () => { addresses: AddressEntry[]; problem?: string };
+  /** What the discovery says about the window just opened (public networks are not scanned). Absent: nothing. */
+  discoveryNote?: () => Promise<string | undefined>;
   /** Tests only. */
   candidacyTimeoutMs?: number;
   deliverTimeoutMs?: number;
@@ -136,6 +153,11 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
   let closeAudited = true;
   let timer: NodeJS.Timeout | undefined;
   const sessions = new Set<PeerSession>();
+  // Guest connections in TLS that wait for a PIN (review L2, L3): destroyed when the window ends, counted for the status line.
+  const waiting = new Set<{ drop: () => void }>();
+  const dropWaiting = (): void => {
+    for (const w of [...waiting]) w.drop();
+  };
   const seconds = (ms: number) => Math.floor(ms / 1000);
 
   const write = (entry: Record<string, Json>): void => {
@@ -153,6 +175,8 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
     if (reason === undefined) return;
     closeAudited = true;
     if (timer !== undefined) clearTimeout(timer);
+    // Review L2: no connection of a closed window keeps waiting for a PIN.
+    dropWaiting();
     write({ event: 'introduction-closed', reason });
     for (const s of sessions) setTimeout(() => s.close(), reason !== 'decided' ? 0 : candidate?.status === 'approved' && candidate.session === s ? APPROVED_LINGER_MS : LINGER_MS).unref();
   }
@@ -164,13 +188,13 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
     timer.unref();
   }
 
-  const infoOf = (c: Candidate): CandidateInfo => ({ id: c.id, name: c.frame.name, hostname: c.frame.hostname, address: c.address, connected: c.session !== undefined, status: c.status });
+  const infoOf = (c: Candidate): CandidateInfo => ({ id: c.id, name: c.frame.name, hostname: c.frame.hostname, address: c.address, connected: c.session !== undefined, fingerprint: formatFullKeyFingerprint(keyId(c.frame.identityPublicKey)), status: c.status });
 
   const status = (): IntroductionStatusAnswer => {
     if (window === undefined) return { ok: true, open: false };
     const s = window.status();
     noticeClosed();
-    return { ok: true, open: s.open, expiresAt: seconds(s.expiresAtMs), ...(s.closedBecause !== undefined ? { closedBecause: s.closedBecause } : {}), failures: s.failures, ...(candidate !== undefined ? { candidate: infoOf(candidate) } : {}) };
+    return { ok: true, open: s.open, expiresAt: seconds(s.expiresAtMs), ...(s.closedBecause !== undefined ? { closedBecause: s.closedBecause } : {}), failures: s.failures, idleGuests: waiting.size, ...(candidate !== undefined ? { candidate: infoOf(candidate) } : {}) };
   };
 
   function handleGuest(session: PeerSession, address: string): void {
@@ -259,6 +283,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       schedule(minutes.minutes);
       write({ event: 'introduction-opened', minutes: minutes.minutes });
       const found = deps.addresses();
+      const note = await deps.discoveryNote?.();
       return {
         ok: true,
         pin,
@@ -266,6 +291,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         expiresAt: seconds(window.status().expiresAtMs),
         addresses: found.addresses.map(describeAddress),
         ...(found.problem !== undefined ? { addressProblem: found.problem } : {}),
+        ...(note !== undefined ? { discoveryNote: note } : {}),
       };
     },
 
@@ -291,6 +317,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
           hostname: c.frame.hostname,
           observedIp: c.address,
           identityPublicKey: c.frame.identityPublicKey,
+          fingerprint: formatFullKeyFingerprint(keyId(c.frame.identityPublicKey)),
           random: c.frame.random,
           uuid: c.frame.uuid,
           ...(c.frame.policyMode !== undefined ? { policyMode: c.frame.policyMode } : {}),
@@ -394,6 +421,16 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         maxSendBytes: GUEST_SEND_MAX_BYTES,
         // The joiner compares a fingerprint before it types the PIN: a connection may idle that long, never past the end of the window.
         proofTimeoutMs: Math.max(1, Math.min(INTRODUCTION_FIRST_PROOF_WAIT_MS, w.status().expiresAtMs - deps.nowMs())),
+        // Review L2: checked right before the server proof is written; a window that closed while the human typed gets nothing.
+        stillOpen: () => {
+          const open = w.isOpen();
+          if (!open) noticeClosed();
+          return open;
+        },
+        onWaiting: (handle) => {
+          waiting.add(handle);
+          return () => void waiting.delete(handle);
+        },
         onProofFailed: (code, detail) => {
           const counted = w.proofFailed();
           write({ event: 'introduction-failed', address: info.remoteAddress, reason: code });
@@ -417,6 +454,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
     stop() {
       window?.close('stopped');
       noticeClosed();
+      dropWaiting();
       for (const s of sessions) s.close();
       if (timer !== undefined) clearTimeout(timer);
     },

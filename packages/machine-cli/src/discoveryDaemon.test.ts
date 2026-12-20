@@ -101,6 +101,35 @@ describe('discovery in the daemon', () => {
   });
 });
 
+describe('the invite tells about the networks that are not scanned (#399)', () => {
+  const startOn = async (category: number) =>
+    (daemon = await startMachineDaemon(a, {
+      port: 0,
+      peerPort: 0,
+      peerHost: '127.0.0.1',
+      version: 'disco-test',
+      advertise: [{ host: '127.0.0.1' }],
+      discovery: { socket: lan.factory('192.168.1.10'), interfaces: () => nics, platform: 'win32', categories: async () => ({ kind: 'known', byAlias: new Map([['Ethernet', category]]) }), pollMs: 0 },
+    }));
+
+  it('a Public network: the invite prints the note with the command to use, in the text and in --json', async () => {
+    await startOn(0);
+    const invite = await cliRaw(a, ['admin', 'invite', '--no-wait']);
+    expect(invite.code, invite.err).toBe(0);
+    expect(invite.out).toMatch(/\[warn\] public network: .*Ethernet.*machine join --via <address>/);
+    await cliRaw(a, ['admin', 'invite', '--close']);
+    const json = await cliRaw(a, ['admin', 'invite', '--no-wait', '--json']);
+    expect(JSON.parse(json.out)).toMatchObject({ open: true, discoveryNote: expect.stringMatching(/public network/) });
+  });
+
+  it('a Private network: no note', async () => {
+    await startOn(1);
+    const invite = await cliRaw(a, ['admin', 'invite', '--no-wait']);
+    expect(invite.code, invite.err).toBe(0);
+    expect(invite.out).not.toMatch(/public network/);
+  });
+});
+
 describe('revoked peers at the daemon wiring', () => {
   it('a revoked peer leaves the peers of the service (announce recipients, tag trials, hints): they come from the live directory of the daemon', async () => {
     // provision() gives `a` the admin key; its passphrase signs the revocation of "laptop".

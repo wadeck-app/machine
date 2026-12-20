@@ -90,6 +90,8 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
       throw new Error(`the machine at ${where} presented a key (fingerprint ${formatKeyFingerprint(presented)}) that is not the one announced for this address in the list (${o.announcedFingerprint}): any host of the LAN can announce any key, so something else answers at this address. Nothing was sent. Run \`machine join\` again, or give the address yourself (\`machine join --via <host:port>\`, printed by \`machine admin invite\`) and compare the fingerprint it shows`);
     }
     o.say(`Connected to ${o.name !== undefined ? `${o.name} ` : ''}${where}. Its key fingerprint: ${formatFullKeyFingerprint(presented)}. Compare it with the one shown by \`machine admin invite\`. Type the PIN only if they are identical (Ctrl-C otherwise).\n`);
+    // Review M1: the other direction of the comparison. The approver reads this fingerprint next to the candidate it is asked about: a machine that is not this one shows another.
+    o.say(`The key fingerprint of THIS machine: ${formatFullKeyFingerprint(keyId(info.identityPublicKey))}. \`machine admin invite\` shows it with the new machine and asks you to compare it before answering y: it must read exactly the same there.\n`);
     // Typing the PIN is the validation. Nothing was sent so far; the other machine keeps this connection open for 5 minutes at most (or the end of its window), and so does this prompt.
     const waitMs = o.pinWaitMs ?? INTRODUCTION_FIRST_PROOF_WAIT_MS;
     let limit: NodeJS.Timeout | undefined;

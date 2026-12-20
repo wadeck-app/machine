@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { generateSigningKeyPair, introductionPairSecret, newCandidacyRandom, parseIntroductionPin, type Json } from '@wadeck-app/machine-core';
-import { connectAsGuest, listenForPeers, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
+import { formatFullKeyFingerprint, generateSigningKeyPair, introductionPairSecret, keyId, newCandidacyRandom, parseIntroductionPin, type Json } from '@wadeck-app/machine-core';
+import { connectAsGuest, listenForPeers, openGuestChannel, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
 import { provision } from './testing.js';
 
@@ -37,7 +37,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-async function boot(configDir = a, options: { candidacyTimeoutMs?: number; deliverTimeoutMs?: number; pin?: string } = {}): Promise<void> {
+async function boot(configDir = a, options: { candidacyTimeoutMs?: number; deliverTimeoutMs?: number; pin?: string; discoveryNote?: () => Promise<string | undefined> } = {}): Promise<void> {
   service = createIntroductionService({
     configDir,
     nowMs: () => t,
@@ -45,6 +45,7 @@ async function boot(configDir = a, options: { candidacyTimeoutMs?: number; deliv
     log: (line) => logs.push(line),
     addresses: () => ({ addresses: [{ host: '192.168.1.20', port: 47921 }] }),
     kdf: CHEAP_KDF,
+    ...(options.discoveryNote !== undefined ? { discoveryNote: options.discoveryNote } : {}),
     ...(options.candidacyTimeoutMs !== undefined ? { candidacyTimeoutMs: options.candidacyTimeoutMs } : {}),
     ...(options.deliverTimeoutMs !== undefined ? { deliverTimeoutMs: options.deliverTimeoutMs } : {}),
     ...(options.pin !== undefined ? { pinRandom: scriptedPin(options.pin) } : {}),
@@ -466,5 +467,76 @@ describe('how long a guest connection may idle before its first proof (decision 
     await boot(a);
     await openWindow(1);
     expect(limitOf()).toBe(60_000);
+  });
+});
+
+describe('what the approver compares: the key fingerprint proven by TLS (review M1)', () => {
+  it('the candidacy and the status carry the full fingerprint of the key of the TLS session, not a value the candidate typed', async () => {
+    await boot();
+    const pin = pinOf(await openWindow());
+    await candidate(pin);
+    const expected = formatFullKeyFingerprint(keyId(stranger.publicKey));
+    expect(service.candidacies()[0]).toMatchObject({ fingerprint: expected });
+    expect(service.status()).toMatchObject({ candidate: { fingerprint: expected } });
+  });
+});
+
+describe('guests that wait for their PIN (review L2, L3)', () => {
+  const idle = (): number | undefined => (service.status() as { idleGuests?: number }).idleGuests;
+  const connect = async () => {
+    const channel = await openGuestChannel({ identity: stranger, host: '127.0.0.1', port: listener.port });
+    closers.push(() => channel.close());
+    return channel;
+  };
+
+  it('L3: the status counts the connections that wait for a PIN, and the count goes back down once the PIN was proven', async () => {
+    await boot();
+    const pin = pinOf(await openWindow());
+    expect(idle()).toBe(0);
+    const channel = await connect();
+    await until(() => idle() === 1, 'one idle guest');
+    const session = await channel.prove(introductionPairSecret(pin, CHEAP_KDF));
+    closers.push(() => session.close());
+    await until(() => idle() === 0, 'no idle guest after the proof');
+  });
+
+  it('L2: closing the window destroys the guests that never sent a PIN, at once', async () => {
+    await boot();
+    await openWindow();
+    const channel = await connect();
+    await until(() => idle() === 1, 'one idle guest');
+    service.close();
+    await until(() => channel.closed, 'the idle connection was destroyed');
+    expect(idle()).toBe(0);
+  });
+
+  it('L2: a window that ran out destroys them too, and the daemon stopping as well', async () => {
+    await boot();
+    await openWindow(1);
+    const channel = await connect();
+    await until(() => idle() === 1, 'one idle guest');
+    t += 61_000;
+    service.status();
+    await until(() => channel.closed, 'destroyed at the end of the window');
+  });
+
+  it('L2: the RIGHT PIN typed after the window ran out is never answered (no server proof written, no session)', async () => {
+    await boot();
+    const pin = pinOf(await openWindow(1));
+    const channel = await connect();
+    await until(() => idle() === 1, 'one idle guest');
+    // The clock passes the end of the window; nobody asked the service since (no timer fired, no status call).
+    t += 61_000;
+    const error = await channel.prove(introductionPairSecret(pin, CHEAP_KDF)).then(() => new Error('answered'), (e: Error) => e);
+    expect(error.message).not.toBe('answered');
+    expect(service.candidacies()).toEqual([]);
+  });
+
+  it('the answer of open() carries the note of the discovery (public network: use --via) when there is one, nothing when there is none', async () => {
+    await boot(a, { discoveryNote: async () => 'public network "Wi-Fi": use join --via <address>' });
+    expect(await openWindow()).toMatchObject({ ok: true, discoveryNote: 'public network "Wi-Fi": use join --via <address>' });
+    service.close();
+    await boot(a, { discoveryNote: async () => undefined });
+    expect(await openWindow()).not.toHaveProperty('discoveryNote');
   });
 });

@@ -13,6 +13,9 @@ export const DEFAULT_MAX_FRAME_BYTES = 1024 * 1024;
 export const DEFAULT_MAX_PENDING = 16;
 /** Unauthenticated connections one remote address may hold at once: with zero-byte connections no longer counted as failures, one host must not be able to keep every slot busy. */
 export const DEFAULT_MAX_PENDING_PER_ADDRESS = 4;
+/** Guests (unregistered keys admitted by an open introduction window) have their OWN small pool: an idle guest never takes a slot from a registered peer (review L3). */
+export const DEFAULT_MAX_GUESTS = 4;
+export const DEFAULT_MAX_GUESTS_PER_ADDRESS = 2;
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
 /** TCP keepalive on both ends: the first probe after this idle time. A router or NAT that drops a connection silently is then seen within about a minute (a held request waits up to 60 minutes with nothing sent). */
 export const KEEPALIVE_INITIAL_DELAY_MS = 30_000;
@@ -270,6 +273,9 @@ export interface ListenOptions {
   onRejected: (reason: string) => void;
   maxPending?: number;
   maxPendingPerAddress?: number;
+  /** Guests waiting for their proof, in total and per address (own pool, see DEFAULT_MAX_GUESTS). */
+  maxGuests?: number;
+  maxGuestsPerAddress?: number;
   handshakeTimeoutMs?: number;
   maxFrameBytes?: number;
   /**
@@ -292,6 +298,10 @@ export interface GuestAdmission {
   maxSendBytes: number;
   /** The proof must be the first and only thing within this time (default INTRODUCTION_FIRST_PROOF_WAIT_MS, 5 minutes: the joiner shows the key it read and a human compares it before typing the PIN). The caller passes min(that, remaining time of its window). This timer replaces the handshake timer of the listener for the guest. */
   proofTimeoutMs?: number;
+  /** Asked right before the answer to a verified proof is written: false (the window closed meanwhile) and nothing is written, the connection ends. */
+  stillOpen: () => boolean;
+  /** The connection starts to wait for its proof: `drop` destroys it (the window closed). The returned function is called when the wait ends, whatever the cause. */
+  onWaiting: (handle: { drop: () => void }) => () => void;
   /** The proof did not verify, came late, was longer than 33 bytes or never came: counted by the caller (per address, in total). Nothing was written to the stranger. `code` is stable (audit); `detail` is for a person. */
   onProofFailed: (code: GuestFailure, detail: string) => void;
   /** The proof verified and was answered: the guest session. */
@@ -306,6 +316,10 @@ export interface PeerListener {
 export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
   const maxPending = options.maxPending ?? DEFAULT_MAX_PENDING;
   const maxPendingPerAddress = options.maxPendingPerAddress ?? DEFAULT_MAX_PENDING_PER_ADDRESS;
+  const maxGuests = options.maxGuests ?? DEFAULT_MAX_GUESTS;
+  const maxGuestsPerAddress = options.maxGuestsPerAddress ?? DEFAULT_MAX_GUESTS_PER_ADDRESS;
+  let guestsTotal = 0;
+  const guestsByAddress = new Map<string, number>();
   const pendingByAddress = new Map<string, number>();
   const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
   const maxFrameBytes = options.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES;
@@ -371,8 +385,27 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
     // The guest path: the proof is read FIRST and the answer is written only after it verified (nothing is ever written to a stranger).
     async function authenticateGuest(peerPublicKey: string, guest: GuestAdmission): Promise<void> {
       const limitMs = guest.proofTimeoutMs ?? INTRODUCTION_FIRST_PROOF_WAIT_MS;
-      // From here the guest's own limit governs (the human compares a fingerprint first); the connection still holds its pending slot, so the caps bound how many can idle.
-      pending.get(key)?.stopTimer();
+      // The guest pool (review L3): the connection leaves the shared pool of unauthenticated connections now, so that a guest idling while a human compares a fingerprint costs no registered peer a slot.
+      const address = socket.remoteAddress ?? '?';
+      if (guestsTotal >= maxGuests) return reject(`too many guest connections (limit ${maxGuests}): dropped`);
+      if ((guestsByAddress.get(address) ?? 0) >= maxGuestsPerAddress) return reject(`too many guest connections from ${address} (limit ${maxGuestsPerAddress} per address): dropped`);
+      pending.get(key)?.release();
+      guestsTotal++;
+      guestsByAddress.set(address, (guestsByAddress.get(address) ?? 0) + 1);
+      let left = false;
+      let ended: (() => void) | undefined;
+      const leave = (): void => {
+        if (left) return;
+        left = true;
+        guestsTotal--;
+        const n = (guestsByAddress.get(address) ?? 1) - 1;
+        if (n <= 0) guestsByAddress.delete(address);
+        else guestsByAddress.set(address, n);
+        ended?.();
+      };
+      socket.once('close', leave);
+      ended = guest.onWaiting({ drop: () => socket.destroy() });
+      if (left) ended();
       // Exactly the proof and nothing after it: one byte more drops the connection before it is read.
       stream.maxBuffered = PROOF_BYTES;
       let timer: NodeJS.Timeout | undefined;
@@ -404,8 +437,10 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
         guest.onProofFailed('bad-proof', 'the proof does not match the introduction PIN');
         return reject('introduction: the guest failed the proof (wrong PIN)');
       }
+      // Review L2: a window that closed while the human was typing never gets an answer written (nothing is ever written to a stranger of a closed window).
+      if (!guest.stillOpen()) return reject('introduction: the window closed before the proof was answered (nothing was written to the guest)');
+      leave();
       socket.write(proofFor(socket, guest.pairSecret, 'server', GUEST_PROOF_VERSION));
-      pending.get(key)?.release();
       guest.onSession(new Session(socket, stream, peerPublicKey, `guest:${peerPublicKey}`, guest.maxFrameBytes, guest.maxSendBytes, 4096));
     }
     const stream = new ByteStream(socket, PRE_AUTH_MAX_BUFFERED);

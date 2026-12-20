@@ -243,6 +243,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       nowMs: () => Date.now(),
       audit: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }),
       log: (line) => log(line),
+      // #399: the networks where the join scan is not answered (public) are named to the person who opens the window.
+      discoveryNote: async () => discovery?.scanNote(),
       addresses: () =>
         resolveAdvertised({
           advertise: options.advertise ?? [],

@@ -1,6 +1,6 @@
 import { adminLoginFix, capitalized, ADMIN_TOKEN_WHY } from './adminAccess.js';
 import { existsSync } from 'node:fs';
-import { finalCode, localModeApprovalNotice, printableAscii as printable, reviewCandidacy as reviewCoreCandidacy, type CandidacyProblem, type PolicyMode } from '@wadeck-app/machine-core';
+import { finalCode, formatFullKeyFingerprint, localModeApprovalNotice, tryKeyId, printableAscii as printable, reviewCandidacy as reviewCoreCandidacy, type CandidacyProblem, type PolicyMode } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { adminKeyFileForApproval } from './adminKeyCopy.js';
 import { recordCopySent } from './adminKeyCopyLedger.js';
@@ -89,6 +89,8 @@ export interface CandidacyView {
   policyModeUnusable: boolean;
   /** Where the candidacy came from: absent is the relay; `introduction`: the window of this machine's daemon (`machine admin invite`), `observedIp` is the address this machine saw. */
   source?: 'introduction';
+  /** Full fingerprint of identityPublicKey, computed here from the key as received (never a field of the answer). For a candidate of the introduction window that key is the one of the TLS session that proved the PIN. Absent: the key is unusable (a blocker says so). */
+  fingerprint: string | undefined;
   /** Recomputed here from identityPublicKey and random, never taken from the relay. */
   code: string;
   /** Why this candidacy must not be approved (reject stays possible). */
@@ -139,6 +141,7 @@ export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyView
     boundToCandidateToken: r.boundToCandidateToken,
     policyMode: r.policyMode,
     policyModeUnusable: r.policyModeUnusable,
+    fingerprint: ((kid) => (kid === undefined ? undefined : formatFullKeyFingerprint(kid)))(tryKeyId(r.identityPublicKey)),
     code: r.code ?? '(cannot be computed)',
     blockers: r.problems.map((p) => blockerText(p, nowSeconds)),
   };
@@ -171,7 +174,7 @@ function age(nowSeconds: number, createdAt: number): string {
 function formatList(views: CandidacyView[], nowSeconds: number, verbose: boolean, readOnly = false): string {
   const lines = [readOnly ? `${views.length} pending candidac${views.length === 1 ? 'y' : 'ies'} waiting for approval:` : `${views.length} pending candidacy(ies); approve one with \`machine admin approve <id>\` (a unique prefix of the id is enough):`];
   for (const v of views) {
-    lines.push('', `  ${printable(v.id)}  ${printable(v.name)}  host ${printable(v.hostname)}  from ${printable(v.observedIp)}${v.source === 'introduction' ? ' (introduction window of this machine)' : ''}  age ${age(nowSeconds, v.createdAt)}${v.policyMode !== undefined ? `  allow list ${v.policyMode}` : ''}${verbose ? `  candidacy code ${v.code}` : ''}`);
+    lines.push('', `  ${printable(v.id)}  ${printable(v.name)}  host ${printable(v.hostname)}  from ${printable(v.observedIp)}${v.source === 'introduction' ? ` (introduction window of this machine)  key fingerprint ${v.fingerprint ?? '(unusable key)'}` : ''}  age ${age(nowSeconds, v.createdAt)}${v.policyMode !== undefined ? `  allow list ${v.policyMode}` : ''}${verbose ? `  candidacy code ${v.code}` : ''}`);
     const binding = bindingWarning(v);
     if (binding !== undefined) lines.push(`    [warn] ${binding}: approving replaces that binding (the old token then no longer works for this machine)`);
     for (const b of v.blockers) lines.push(`    [warn] cannot be approved: ${b}`);
@@ -186,6 +189,7 @@ function formatDetail(v: CandidacyView, nowSeconds: number, verbose: boolean): s
     `Candidacy ${printable(v.id)}`,
     `  name       ${printable(v.name)}`,
     `  hostname   ${printable(v.hostname)} (declared by the machine, informative only)`,
+    ...(v.source === 'introduction' ? [`  key fingerprint  ${v.fingerprint ?? '(unusable key)'}`, `    the key this machine proved in TLS: compare it with the one printed on "${printable(v.name)}" (\`machine join\` shows it before the PIN). A different fingerprint means another machine knocked: answer n`] : []),
     `  seen from  ${printable(v.observedIp)} (${v.source === 'introduction' ? 'the address that knocked at the introduction window of this machine, informative only' : 'seen by the relay, informative only'})`,
     `  uuid       ${v.uuid ?? '(missing)'}`,
     ...(binding !== undefined ? [`  [warn] ${binding}: approving replaces that binding (the old token then no longer works for this machine)`] : []),
@@ -441,7 +445,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
     // Only the candidacy this process posted itself (checked above, field by field) is approved without the y/N question: the passphrase stays.
     if (joining !== undefined) answer = 'y';
     else answer = await o.ask(
-      `Approve this machine: "${printable(view.name)}", hostname ${printable(view.hostname)}, from ${printable(view.observedIp)}${selfApproval ? ' (this is the admin machine itself: the first machine of the network)' : ''}?${rebind !== undefined ? ` WARNING: ${rebind}, approving replaces it (the old token then no longer works for this machine).` : ''}${revokedBefore !== undefined ? ' WARNING: this machine was revoked here earlier, approving enrolls it again.' : ''}${keyChanged ? ' WARNING: this uuid is already trusted here with another identity key: approving replaces the old key on this machine (it is not revoked).' : ''} [y/N] `,
+      `Approve this machine: "${printable(view.name)}", hostname ${printable(view.hostname)}, from ${printable(view.observedIp)}${view.source === 'introduction' ? `, key fingerprint ${view.fingerprint ?? '(unusable key)'} (compare it with the one printed on "${printable(view.name)}": answer n if it differs)` : ''}${selfApproval ? ' (this is the admin machine itself: the first machine of the network)' : ''}?${rebind !== undefined ? ` WARNING: ${rebind}, approving replaces it (the old token then no longer works for this machine).` : ''}${revokedBefore !== undefined ? ' WARNING: this machine was revoked here earlier, approving enrolls it again.' : ''}${keyChanged ? ' WARNING: this uuid is already trusted here with another identity key: approving replaces the old key on this machine (it is not revoked).' : ''} [y/N] `,
     );
   } catch (e) {
     if (e instanceof PromptTimeoutError) throw e;

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatFullKeyFingerprint, formatKeyFingerprint, generateSigningKeyPair, introductionPairSecret, keyId, type SigningKeyPair } from '@wadeck-app/machine-core';
 import { listenForPeers, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
+import { exportMachineInfo } from './network.js';
 import { runJoinVia, type JoinViaOptions } from './joinVia.js';
 import { provision } from './testing.js';
 
@@ -51,6 +52,8 @@ beforeEach(async () => {
       maxFrameBytes: 4096,
       maxSendBytes: 65536,
       ...(proofTimeoutMs !== undefined ? { proofTimeoutMs } : {}),
+      stillOpen: () => true,
+      onWaiting: () => () => undefined,
       onProofFailed: (code) => failures.push(code),
       onSession: (session) => {
         hostGuests.push(session);
@@ -131,6 +134,18 @@ describe('the fingerprint comes BEFORE the PIN prompt, and nothing is sent befor
   it('no other question is ever asked (ask throws if it is)', async () => {
     const said: string[] = [];
     await expect(runJoinVia(c, options({ prompt: async () => PIN }, said))).rejects.toThrow(/rejected/);
+  });
+});
+
+describe('the joiner shows ITS OWN key fingerprint (review M1)', () => {
+  it('before the PIN prompt, the full fingerprint of this machine key is printed with the fact that the approver must read the same one', async () => {
+    const said: string[] = [];
+    let atPrompt = '';
+    await expect(runJoinVia(c, options({ prompt: async () => ((atPrompt = said.join('')), PIN) }, said))).rejects.toThrow(/rejected/);
+    const own = formatFullKeyFingerprint(keyId(exportMachineInfo(c).identityPublicKey));
+    expect(own).not.toBe(presentedFingerprint());
+    expect(atPrompt).toContain(`The key fingerprint of THIS machine: ${own}`);
+    expect(atPrompt).toMatch(/`machine admin invite` shows it with the new machine and asks you to compare it before answering y/);
   });
 });
 

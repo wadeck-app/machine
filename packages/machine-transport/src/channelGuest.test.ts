@@ -5,7 +5,7 @@ import { generateSigningKeyPair, type SigningKeyPair } from '@wadeck-app/machine
 import { afterEach, describe, expect, it } from 'vitest';
 import { INTRODUCTION_FIRST_PROOF_WAIT_MS } from '@wadeck-app/machine-core';
 import { mintCertificate } from './cert.js';
-import { connectAsGuest, openGuestChannel, listenForPeers, type GuestAdmission, type PeerListener, type PeerSession } from './channel.js';
+import { connectAsGuest, connectToPeer, openGuestChannel, listenForPeers, type GuestAdmission, type PeerListener, type PeerSession } from './channel.js';
 
 // The guest path of the peer listener (relay-free.md 3.2, 3.3): only while a human-opened window is open, ONE unregistered key may speak the 33-byte pair proof with
 // the introduction secret, and only after it verified does the listener answer. Closed, the listener is byte for byte what it was.
@@ -25,6 +25,11 @@ interface Harness {
   rejections: string[];
   failures: string[];
   asked: Array<{ peerPublicKey: string; remoteAddress: string }>;
+  /** The connections that wait for a proof right now (what the window may drop), and how many waits ended. */
+  waiting: Set<{ drop: () => void }>;
+  waitsEnded: number;
+  /** Tests flip it: the window is open as long as it is true. */
+  windowOpen: boolean;
 }
 
 async function start(
@@ -32,6 +37,9 @@ async function start(
     window?: 'closed' | 'open' | 'absent' | 'refused';
     proofTimeoutMs?: number;
     maxPendingPerAddress?: number;
+    maxPending?: number;
+    maxGuests?: number;
+    maxGuestsPerAddress?: number;
     handshakeTimeoutMs?: number;
     guestMaxFrameBytes?: number;
     guestMaxSendBytes?: number;
@@ -41,7 +49,7 @@ async function start(
   const server = generateSigningKeyPair();
   const stranger = generateSigningKeyPair();
   const secret = randomBytes(32);
-  const h: Harness = { server, stranger, secret, listener: undefined as unknown as PeerListener, sessions: [], guests: [], rejections: [], failures: [], asked: [] };
+  const h: Harness = { server, stranger, secret, listener: undefined as unknown as PeerListener, sessions: [], guests: [], rejections: [], failures: [], asked: [], waiting: new Set(), waitsEnded: 0, windowOpen: true };
   const mode = options.window ?? 'open';
   h.listener = await listenForPeers({
     identity: server,
@@ -49,6 +57,9 @@ async function start(
     port: 0,
     ...(options.handshakeTimeoutMs !== undefined ? { handshakeTimeoutMs: options.handshakeTimeoutMs } : {}),
     ...(options.maxPendingPerAddress !== undefined ? { maxPendingPerAddress: options.maxPendingPerAddress } : {}),
+    ...(options.maxPending !== undefined ? { maxPending: options.maxPending } : {}),
+    ...(options.maxGuests !== undefined ? { maxGuests: options.maxGuests } : {}),
+    ...(options.maxGuestsPerAddress !== undefined ? { maxGuestsPerAddress: options.maxGuestsPerAddress } : {}),
     resolvePeer: (publicKey) => (options.registered !== undefined && publicKey === options.registered.key ? { peerId: 'registered-1', pairSecret: options.registered.secret } : undefined),
     onSession: (session) => {
       h.sessions.push(session);
@@ -67,6 +78,14 @@ async function start(
               maxFrameBytes: options.guestMaxFrameBytes ?? 4096,
               maxSendBytes: options.guestMaxSendBytes ?? 65536,
               ...(options.proofTimeoutMs !== undefined ? { proofTimeoutMs: options.proofTimeoutMs } : {}),
+              stillOpen: () => h.windowOpen,
+              onWaiting: (handle) => {
+                h.waiting.add(handle);
+                return () => {
+                  h.waiting.delete(handle);
+                  h.waitsEnded++;
+                };
+              },
               onProofFailed: (code, detail) => h.failures.push(`${code}: ${detail}`),
               onSession: (session) => {
                 h.guests.push(session);
@@ -107,6 +126,8 @@ const proof = (socket: tls.TLSSocket, secret: Buffer, version = 2): Buffer => {
   const exported = socket.exportKeyingMaterial(32, 'EXPORTER-machine-pair-proof', Buffer.from('client'));
   return Buffer.concat([Buffer.from([version]), createHmac('sha256', secret).update(exported).digest()]);
 };
+
+const connectAsPeer = (h: Harness, identity: SigningKeyPair, pairSecret: Buffer) => connectToPeer({ identity, host: '127.0.0.1', port: h.listener.port, expectedPeerPublicKey: h.server.publicKey, pairSecret });
 
 const guest = (h: Harness, secret: Buffer = h.secret) => connectAsGuest({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port, introductionSecret: secret });
 
@@ -216,20 +237,18 @@ describe('open window', () => {
     expect(error.message).toMatch(/older version of machine.*update both machines/);
   });
 
-  it('one address cannot hold every pending slot: past the per-address cap its connections are dropped with a reason, another address is unaffected, a slot comes back when one closes', async () => {
-    const h = await start({ maxPendingPerAddress: 2, proofTimeoutMs: 5000 });
+  it('one address cannot hold every guest slot: past the per-address cap its connections are dropped with a reason, a slot comes back when one closes', async () => {
+    const h = await start({ maxGuestsPerAddress: 2, proofTimeoutMs: 5000 });
     const first = await raw(h);
+    await until(() => h.waiting.size === 1, 'first guest waiting');
     const second = await raw(h);
-    const third = net.connect(h.listener.port, '127.0.0.1');
-    third.on('error', () => undefined);
-    const thirdClosed = new Promise<void>((r) => third.on('close', () => r()));
-    await until(() => h.rejections.some((r) => /too many unauthenticated connections from 127\.0\.0\.1/.test(r)), 'per-address rejection');
-    await thirdClosed;
+    await until(() => h.waiting.size === 2, 'two guests waiting');
+    const third = await raw(h);
+    await until(() => h.rejections.some((r) => /too many guest connections from 127\.0\.0\.1/.test(r)), 'per-address guest rejection');
+    await until(() => third.closed(), 'third closed');
     first.socket.destroy();
     second.socket.destroy();
-    await until(() => h.rejections.length > 0, 'rejection kept');
-    // After the first two closed, a real guest still gets in.
-    await new Promise((r) => setTimeout(r, 200));
+    await until(() => h.waiting.size === 0, 'waits ended');
     const client = await guest(h);
     closers.push(() => client.close());
     await until(() => h.guests.length === 1, 'guest session after the slots came back');
@@ -402,5 +421,76 @@ describe('two steps (decision #396): the key is read first, the PIN proof is sen
     const channel = await openGuestChannel({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port });
     closers.push(() => channel.close());
     await until(() => channel.closed, 'channel noticed the close');
+  });
+});
+
+describe('guest connections have their OWN pool and end with the window (review L2, L3)', () => {
+  it('L3: idle guests do not use the pool of unauthenticated connections: with maxPending 1 and two guests waiting, a plain connection is still accepted; a guest past maxGuests is dropped with a reason', async () => {
+    const h = await start({ maxPending: 1, maxPendingPerAddress: 1, maxGuests: 2, maxGuestsPerAddress: 4, proofTimeoutMs: 5000 });
+    // One at a time: while the first is still in the shared pool (TLS not finished on the host) maxPending 1 would drop the second, which is not what this test is about.
+    await raw(h);
+    await until(() => h.waiting.size === 1, 'first guest waiting');
+    await raw(h);
+    await until(() => h.waiting.size === 2, 'two guests waiting');
+    const plain = net.connect(h.listener.port, '127.0.0.1');
+    plain.on('error', () => undefined);
+    closers.push(() => plain.destroy());
+    await new Promise((r) => setTimeout(r, 300));
+    expect(h.rejections.filter((r) => /too many unauthenticated/.test(r))).toEqual([]);
+    plain.destroy();
+    await new Promise((r) => setTimeout(r, 100));
+    const third = await raw(h);
+    await until(() => h.rejections.some((r) => /too many guest connections \(limit 2\)/.test(r)), 'guest pool full');
+    await until(() => third.closed(), 'third closed');
+    expect(h.waiting.size).toBe(2);
+    expect(h.failures).toEqual([]);
+  });
+
+  it('L3: registered peers keep their pool while guests idle: a full guest pool costs a registered peer nothing', async () => {
+    const registered = generateSigningKeyPair();
+    const pairSecret = randomBytes(32);
+    const h = await start({ maxPending: 2, maxGuests: 2, proofTimeoutMs: 5000, registered: { key: registered.publicKey, secret: pairSecret } });
+    await raw(h);
+    await until(() => h.waiting.size === 1, 'first guest waiting');
+    await raw(h);
+    await until(() => h.waiting.size === 2, 'two guests waiting');
+    const session = await connectAsPeer(h, registered, pairSecret);
+    closers.push(() => session.close());
+    await until(() => h.sessions.length === 1, 'registered session');
+  });
+
+  it('L2: the waits end with the connection (answered or closed): the count the window reports goes back to zero', async () => {
+    const h = await start({ proofTimeoutMs: 5000 });
+    const channel = await openGuestChannel({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port });
+    closers.push(() => channel.close());
+    await until(() => h.waiting.size === 1, 'waiting');
+    const session = await channel.prove(h.secret);
+    closers.push(() => session.close());
+    await until(() => h.guests.length === 1, 'guest session');
+    expect(h.waiting.size).toBe(0);
+    expect(h.waitsEnded).toBe(1);
+  });
+
+  it('L2: dropping a waiting guest (the window closed) destroys its socket: the joiner sees the close, nothing was written to it', async () => {
+    const h = await start({ proofTimeoutMs: 5000 });
+    const s = await raw(h);
+    await until(() => h.waiting.size === 1, 'waiting');
+    for (const w of [...h.waiting]) w.drop();
+    await until(() => s.closed(), 'closed');
+    expect(Buffer.concat(s.received)).toHaveLength(0);
+    expect(h.waiting.size).toBe(0);
+    expect(h.failures).toEqual([]);
+  });
+
+  it('L2: a valid proof that arrives after the window closed is NEVER answered: the server proof is not written, no session, the connection ends', async () => {
+    const h = await start({ proofTimeoutMs: 5000 });
+    const s = await raw(h);
+    await until(() => h.waiting.size === 1, 'waiting');
+    h.windowOpen = false;
+    s.socket.write(proof(s.socket, h.secret));
+    await until(() => s.closed(), 'closed');
+    expect(Buffer.concat(s.received)).toHaveLength(0);
+    expect(h.guests).toHaveLength(0);
+    expect(h.rejections.join('\n')).toMatch(/window (is )?closed.*nothing was written|closed before/);
   });
 });

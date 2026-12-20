@@ -154,8 +154,8 @@ describe('use B: the scan', () => {
   it('a stranger scanning gets the name, port and key id prefix of every active machine, after a jitter, and nothing from an inactive one', async () => {
     const lan = new FakeLan();
     const delays: number[] = [];
-    const a = machine(lan, { uuid: A, peer: B, address: '192.168.1.10', name: 'desk', delays });
-    const off = machine(lan, { uuid: B, peer: A, address: '192.168.1.11', name: 'quiet', mode: 'off' });
+    const a = machine(lan, { uuid: A, peer: B, address: '192.168.1.10', name: 'desk', delays, windowOpen: () => true });
+    const off = machine(lan, { uuid: B, peer: A, address: '192.168.1.11', name: 'quiet', mode: 'off', windowOpen: () => true });
     await a.refresh();
     await off.refresh();
     const found = await scanLan({
@@ -184,6 +184,77 @@ describe('use B: the scan', () => {
     await scanLan({ socket: lan.factory('192.168.1.50'), interfaces: () => nics('192.168.1.50'), random: (n) => Buffer.alloc(n, 9), listenMs: 5, sendAtMs: [0], sleep: async () => undefined });
     expect(lan.sent.every((s) => s.packet.length === encodeScan(Buffer.alloc(8)).length)).toBe(true);
     expect(decodeDatagram(lan.sent[0]!.packet)).toMatchObject({ ok: true, datagram: { type: 'scan' } });
+  });
+});
+
+describe('use B only while an introduction window is open, never on a Public network (#399)', () => {
+  const scanFrom = (lan: FakeLan) =>
+    scanLan({ socket: lan.factory('192.168.1.50'), interfaces: () => nics('192.168.1.50'), random: (n) => Buffer.alloc(n, 9), listenMs: 20, sendAtMs: [0], sleep: async (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 30))) });
+
+  it('no window: the machine is silent to a scan, even with discovery on (mode on), but still takes part in use A', async () => {
+    const lan = new FakeLan();
+    const a = machine(lan, { uuid: A, peer: B, address: '192.168.1.10', name: 'desk', mode: 'on' });
+    const b = machine(lan, { uuid: B, peer: A, address: '192.168.1.11', name: 'bee', mode: 'on' });
+    await a.refresh();
+    await b.refresh();
+    expect((await scanFrom(lan)).candidates).toEqual([]);
+    await a.announce();
+    await lan.settle();
+    expect(b.hints(A)).toHaveLength(1);
+  });
+
+  it('window open on a private network: answered; the answer stops AT ONCE when the window closes, before the next refresh', async () => {
+    const lan = new FakeLan();
+    let open = true;
+    const a = machine(lan, { uuid: A, peer: B, address: '192.168.1.10', name: 'desk', mode: 'auto', windowOpen: () => open });
+    await a.refresh();
+    expect((await scanFrom(lan)).candidates.map((c) => c.name)).toEqual(['desk']);
+    open = false;
+    expect((await scanFrom(lan)).candidates).toEqual([]);
+  });
+
+  it('Windows, the network is Public: the scan is NOT answered during a window (mode auto and mode on), and the note tells to use join --via', async () => {
+    for (const mode of ['auto', 'on'] as const) {
+      const lan = new FakeLan();
+      const a = machine(lan, { uuid: A, peer: B, address: '192.168.1.10', name: 'desk', mode, platform: 'win32', windowOpen: () => true, categories: { kind: 'known', byAlias: new Map([['Ethernet', 0]]) } });
+      await a.refresh();
+      expect((await scanFrom(lan)).candidates).toEqual([]);
+      expect(await a.scanNote()).toMatch(/public network.*Ethernet.*machine join --via <address>/);
+    }
+  });
+
+  it('Windows, Private network, window open: answered, no note', async () => {
+    const lan = new FakeLan();
+    const a = machine(lan, { uuid: A, peer: B, address: '192.168.1.10', name: 'desk', mode: 'auto', platform: 'win32', windowOpen: () => true, categories: { kind: 'known', byAlias: new Map([['Ethernet', 1]]) } });
+    await a.refresh();
+    expect((await scanFrom(lan)).candidates.map((c) => c.name)).toEqual(['desk']);
+    expect(await a.scanNote()).toBeUndefined();
+  });
+
+  it('Windows, category unreadable: fails closed (no answer) and the note carries the cause', async () => {
+    const lan = new FakeLan();
+    const a = machine(lan, { uuid: A, peer: B, address: '192.168.1.10', name: 'desk', mode: 'auto', platform: 'win32', windowOpen: () => true, categories: { kind: 'unknown', cause: 'powershell not found' } });
+    await a.refresh();
+    expect((await scanFrom(lan)).candidates).toEqual([]);
+    expect(await a.scanNote()).toMatch(/powershell not found/);
+  });
+
+  it('Linux with a public address: no answer and a note; with a private one: answered', async () => {
+    const lan = new FakeLan();
+    const wide: NetworkInterfacesShape = { eth0: [{ address: '8.8.4.4', netmask: '255.255.255.0', family: 'IPv4', internal: false }] };
+    const logs: string[] = [];
+    const a = createDiscoveryService({ ...baseDeps(lan, logs), socket: lan.factory('8.8.4.4'), interfaces: () => wide, windowOpen: () => true });
+    await a.refresh();
+    const found = await scanLan({ socket: lan.factory('8.8.4.50'), interfaces: () => ({ eth0: [{ address: '8.8.4.50', netmask: '255.255.255.0', family: 'IPv4', internal: false }] }), random: (n) => Buffer.alloc(n, 9), listenMs: 20, sendAtMs: [0], sleep: async (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 30))) });
+    expect(found.candidates).toEqual([]);
+    expect(await a.scanNote()).toMatch(/public network.*eth0.*join --via/);
+  });
+
+  it('without a window there is no note (nothing is scanned anyway)', async () => {
+    const lan = new FakeLan();
+    const a = machine(lan, { uuid: A, peer: B, address: '192.168.1.10', name: 'desk', mode: 'on', platform: 'win32', categories: { kind: 'known', byAlias: new Map([['Ethernet', 0]]) } });
+    await a.refresh();
+    expect(await a.scanNote()).toBeUndefined();
   });
 });
 

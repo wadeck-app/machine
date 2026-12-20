@@ -227,6 +227,11 @@ export interface DiscoveryReceiverOptions {
   now: () => number;
   /** What to tell a scan, or undefined when discovery is not active (a scan then gets nothing). */
   scanAnswer: () => ScanAnswerInfo | undefined;
+  /**
+   * The subnets a scan may come from (use B, #399): the scan interfaces of `planScanInterfaces`, a SUBSET of `localSubnets` (never Public). A scan from anywhere else is dropped: the answer to a scan
+   * is given only inside an open introduction window, on networks classified private. Empty: no scan is answered. Announces and queries (use A) are not concerned.
+   */
+  scanSubnets: () => readonly Subnet[];
   random?: Random;
 }
 
@@ -298,6 +303,7 @@ export function createDiscoveryReceiver(options: DiscoveryReceiverOptions): Disc
       if (d.type === 'scan') {
         const info = options.scanAnswer();
         if (info === undefined) return drop('discovery is not active');
+        if (!onLink(source, options.scanSubnets())) return drop(`scan from ${source}: the join scan is answered only while an introduction window is open and only on a private network of this machine`);
         const last = lastScanAnswer.get(source);
         if (last !== undefined && now - last < SCAN_ANSWER_GAP_MS) return drop(`scan from ${source} answered less than 2 s ago`);
         remember(lastScanAnswer, source, now);
@@ -446,6 +452,8 @@ export interface SkippedInterface {
   address: string;
   netmask?: string;
   reason: string;
+  /** Not worth telling a person (a virtual adapter, a link-local address, discovery off): left out of `scanPublicNote`. */
+  quiet?: boolean;
 }
 export interface InterfacePlan {
   active: PlannedInterface[];
@@ -502,6 +510,49 @@ export function planInterfaces(o: { mode: DiscoveryMode; platform: NodeJS.Platfo
   }
   if (o.mode !== 'off') refuseOverlaps(plan);
   return plan;
+}
+
+const PRIVATE_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/;
+
+/**
+ * The interfaces on which a `machine join` scan (use B) is answered (#399, D-discovery-join-invite-only): ONLY while an introduction window is open, NEVER on an interface
+ * classified Public. Windows: the category must be read and be Private or Domain (an unreadable category is not "private"). macOS and Linux have no such category: only RFC 1918
+ * addresses qualify. Virtual adapters and link-local addresses never do. Even `mode on` does not widen it: the person who chose it chose discovery between enrolled peers (use A), not
+ * to answer strangers on a public network. A scan interface whose subnet overlaps a skipped one is refused (the gate is the source address, not the interface of arrival).
+ */
+export function planScanInterfaces(o: { mode: DiscoveryMode; platform: NodeJS.Platform; interfaces: NetworkInterfacesShape; categories: CategoryRead; windowOpen: boolean }): InterfacePlan {
+  const plan: InterfacePlan = { active: [], skipped: [] };
+  if (o.mode === 'off' || !o.windowOpen) return plan;
+  const via = ': on the new machine use `machine join --via <address>`';
+  for (const [name, infos] of Object.entries(o.interfaces)) {
+    for (const info of infos ?? []) {
+      if (info.internal || (info.family !== 'IPv4' && info.family !== 4)) continue;
+      const skip = (reason: string, quiet = false): void => void plan.skipped.push({ name, address: info.address, netmask: info.netmask, reason, ...(quiet ? { quiet: true } : {}) });
+      if (info.address.startsWith('169.254.')) skip('link-local address (no network)', true);
+      else if (VIRTUAL_NAME.test(name)) skip('virtual or VPN adapter (decided by the interface name)', true);
+      else if (info.mac !== undefined && VIRTUAL_MAC.test(info.mac)) skip('virtual adapter (decided by its MAC prefix: Hyper-V, VMware, VirtualBox or Docker)', true);
+      else if (o.platform === 'win32') {
+        if (o.categories.kind === 'unknown') skip(`category unknown: ${o.categories.cause}${via}`);
+        else if (o.categories.kind === 'undetectable') skip(`category unknown: not detectable${via}`);
+        else {
+          const category = o.categories.byAlias.get(name);
+          if (category === undefined) skip(`category unknown: no profile for this interface${via}`);
+          else if (category === 1 || category === 2) plan.active.push({ name, address: info.address, netmask: info.netmask });
+          else skip(`category ${category === 0 ? 'Public' : category}: the join scan is never answered there${via}`);
+        }
+      } else if (PRIVATE_V4.test(info.address)) plan.active.push({ name, address: info.address, netmask: info.netmask });
+      else skip(`not a private address (RFC 1918): the category of this network cannot be read on this OS, so the join scan is not answered there${via}`);
+    }
+  }
+  refuseOverlaps(plan);
+  return plan;
+}
+
+/** What `machine admin invite` says when a real network of this machine is not scanned: which one, and what to do instead. Undefined: nothing worth saying. */
+export function scanPublicNote(plan: InterfacePlan): string | undefined {
+  const named = plan.skipped.filter((k) => k.quiet !== true);
+  if (named.length === 0) return undefined;
+  return `public network: this machine does not answer the join scan on ${named.map((k) => `${k.name} (${k.address}: ${k.reason.startsWith('its subnet') ? 'its subnet overlaps a network that is not scanned' : k.reason.replace(/: on the new machine use .*$/, '')})`).join('; ')}: on the new machine run \`machine join --via <address>\` with the address printed here`;
 }
 
 const prefixLength = (mask: string): number => toInt(mask).toString(2).replace(/0/g, '').length;

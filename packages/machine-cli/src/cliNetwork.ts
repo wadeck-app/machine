@@ -636,7 +636,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return fail((e as Error).message);
       }
     }
-    if (sub === 'invite') return await runAdminInvite(ctx);
+    if (sub === 'invite') return await runAdminInvite(ctx, { prompt, ask: askLine });
     if (sub === 'key') return await runAdminKeyCommand(ctx, { prompt, ask: askLine, now: epochSeconds });
     if (sub === 'share-key') return await runAdminShareKey(ctx, { prompt, ask: askLine, now: epochSeconds });
     return fail(unknownSubcommandMessage('admin', sub), EXIT.usage);

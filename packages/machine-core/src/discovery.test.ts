@@ -17,6 +17,8 @@ import {
   encodeScanAnswer,
   parseConnectionProfiles,
   planInterfaces,
+  planScanInterfaces,
+  scanPublicNote,
   type DiscoveryPeer,
   type NetworkInterfacesShape,
 } from './discovery.js';
@@ -32,12 +34,13 @@ const meSeesBob: DiscoveryPeer[] = [{ uuid: BOB, pairSecret: secret(1) }];
 const bobSeesMe: DiscoveryPeer[] = [{ uuid: ME, pairSecret: secret(1) }];
 const SUBNETS = [{ address: '192.168.1.20', netmask: '255.255.255.0' }];
 
-function receiver(opts: { peers?: DiscoveryPeer[]; now?: () => number; active?: boolean; answer?: { port: number; name: string; keyIdPrefix: string } } = {}) {
+function receiver(opts: { peers?: DiscoveryPeer[]; now?: () => number; active?: boolean; answer?: { port: number; name: string; keyIdPrefix: string }; scanSubnets?: { address: string; netmask: string }[] } = {}) {
   let t = 1_700_000_000_000;
   return createDiscoveryReceiver({
     selfUuid: ME,
     peers: () => opts.peers ?? meSeesBob,
     localSubnets: () => SUBNETS,
+    scanSubnets: () => opts.scanSubnets ?? SUBNETS,
     now: opts.now ?? (() => t),
     scanAnswer: () => (opts.active === false ? undefined : (opts.answer ?? { port: 47921, name: 'desk', keyIdPrefix: 'abcdef0123456789' })),
     random: (n) => Buffer.alloc(n, 7),
@@ -211,6 +214,25 @@ describe('receiver: scan (use B)', () => {
   });
 });
 
+describe('receiver: a scan is answered only from the subnets where the join scan is allowed (#399)', () => {
+  it('a scan from a host on-link of an active interface that is NOT a scan interface is dropped with the reason, nothing is answered', () => {
+    const r = receiver({ scanSubnets: [{ address: '10.0.0.5', netmask: '255.255.255.0' }] });
+    const outcome = r.handle(encodeScan(NONCE), '192.168.1.30');
+    expect(outcome).toMatchObject({ kind: 'dropped' });
+    expect((outcome as { reason: string }).reason).toMatch(/join scan/);
+  });
+  it('no scan subnet at all (no window open): every scan is dropped', () => {
+    expect(receiver({ scanSubnets: [] }).handle(encodeScan(NONCE), '192.168.1.30')).toMatchObject({ kind: 'dropped' });
+  });
+  it('a scan from a scan subnet is answered', () => {
+    expect(receiver().handle(encodeScan(NONCE), '192.168.1.30')).toMatchObject({ kind: 'reply' });
+  });
+  it('use A is not touched: an announce from the very host that may not scan is still heard', () => {
+    const r = receiver({ scanSubnets: [] });
+    expect(r.handle(announceFromBob(1_700_000_000_000), '192.168.1.30')).toMatchObject({ kind: 'hint' });
+  });
+});
+
 describe('hint table', () => {
   it('keeps at most 4 per peer, 10 minutes, newest first, and refuses destinations of T-33', () => {
     const h = new HintTable();
@@ -317,6 +339,89 @@ describe('interface plan (activation)', () => {
     const off = plan({ mode: 'off', windowOpen: true });
     expect(off.active).toEqual([]);
     expect(off.skipped.every((s) => /off/.test(s.reason))).toBe(true);
+  });
+});
+
+describe('scan interfaces (use B, #399): only while a window is open, never Public', () => {
+  const nics: NetworkInterfacesShape = {
+    Ethernet: [{ address: '192.168.1.20', netmask: '255.255.255.0', family: 'IPv4', internal: false }],
+    'Wi-Fi': [{ address: '10.1.2.3', netmask: '255.255.255.0', family: 'IPv4', internal: false }],
+    'vEthernet (nat)': [{ address: '172.22.160.1', netmask: '255.255.240.0', family: 'IPv4', internal: false }],
+    Wi: [{ address: '169.254.3.3', netmask: '255.255.0.0', family: 'IPv4', internal: false }],
+  };
+  const known = (entries: [string, number][]) => ({ kind: 'known' as const, byAlias: new Map(entries) });
+  const scan = (o: Partial<Parameters<typeof planScanInterfaces>[0]> = {}) =>
+    planScanInterfaces({ mode: 'auto', platform: 'win32', interfaces: nics, categories: known([['Ethernet', 1], ['Wi-Fi', 2]]), windowOpen: true, ...o });
+
+  it('no window: nothing is a scan interface, whatever the category (Private, mode on)', () => {
+    expect(scan({ windowOpen: false }).active).toEqual([]);
+    expect(scan({ windowOpen: false, mode: 'on' }).active).toEqual([]);
+  });
+  it('mode off: nothing, even with a window', () => {
+    expect(scan({ mode: 'off' }).active).toEqual([]);
+  });
+  it('Windows, window open: Private and Domain are scan interfaces; virtual and link-local never', () => {
+    const p = scan();
+    expect(p.active.map((a) => a.name)).toEqual(['Ethernet', 'Wi-Fi']);
+    expect(p.skipped.find((k) => k.name === 'vEthernet (nat)')?.reason).toMatch(/virtual/);
+    expect(p.skipped.find((k) => k.name === 'Wi')?.reason).toMatch(/link-local/);
+  });
+  it('Windows: a Public interface is never a scan interface, even with a window and even with mode on, and the reason says to use join --via', () => {
+    for (const mode of ['auto', 'on'] as const) {
+      const p = scan({ mode, categories: known([['Ethernet', 0], ['Wi-Fi', 1]]) });
+      expect(p.active.map((a) => a.name)).toEqual(['Wi-Fi']);
+      expect(p.skipped.find((k) => k.name === 'Ethernet')?.reason).toMatch(/Public.*join --via/);
+    }
+  });
+  it('Windows: an unreadable or missing category fails closed (never treated as private), with the cause', () => {
+    const unknown = scan({ categories: { kind: 'unknown', cause: 'powershell not found' } });
+    expect(unknown.active).toEqual([]);
+    expect(unknown.skipped.find((k) => k.name === 'Ethernet')?.reason).toMatch(/category unknown: powershell not found.*join --via/);
+    expect(scan({ categories: { kind: 'undetectable' } }).active).toEqual([]);
+    expect(scan({ categories: known([['Ethernet', 1]]) }).skipped.find((k) => k.name === 'Wi-Fi')?.reason).toMatch(/category unknown: no profile/);
+  });
+  it('macOS and Linux (no category exists): private (RFC 1918) addresses only; a public or CGNAT address is skipped with the fix', () => {
+    const mixed: NetworkInterfacesShape = {
+      en0: [{ address: '192.168.1.20', netmask: '255.255.255.0', family: 'IPv4', internal: false }],
+      en1: [{ address: '172.31.0.4', netmask: '255.255.0.0', family: 'IPv4', internal: false }],
+      en2: [{ address: '172.32.0.4', netmask: '255.255.0.0', family: 'IPv4', internal: false }],
+      en3: [{ address: '100.64.1.1', netmask: '255.192.0.0', family: 'IPv4', internal: false }],
+      en4: [{ address: '8.8.4.4', netmask: '255.255.255.0', family: 'IPv4', internal: false }],
+    };
+    for (const platform of ['darwin', 'linux'] as const) {
+      const p = scan({ platform, interfaces: mixed, categories: { kind: 'undetectable' } });
+      expect(p.active.map((a) => a.name)).toEqual(['en0', 'en1']);
+      for (const name of ['en2', 'en3', 'en4']) expect(p.skipped.find((k) => k.name === name)?.reason).toMatch(/not a private address.*join --via/);
+    }
+  });
+  it('the subnet of a scan interface that overlaps a skipped (Public) one is refused: datagrams are told apart by source address', () => {
+    const twin: NetworkInterfacesShape = {
+      Ethernet: [{ address: '192.168.1.20', netmask: '255.255.255.0', family: 'IPv4', internal: false }],
+      'Wi-Fi': [{ address: '192.168.1.50', netmask: '255.255.255.0', family: 'IPv4', internal: false }],
+    };
+    const p = scan({ interfaces: twin, categories: known([['Ethernet', 1], ['Wi-Fi', 0]]) });
+    expect(p.active).toEqual([]);
+    expect(p.skipped.find((k) => k.name === 'Ethernet')?.reason).toMatch(/overlaps/);
+  });
+});
+
+describe('scanPublicNote: what `machine admin invite` tells when a network is not scanned', () => {
+  const nics: NetworkInterfacesShape = {
+    Ethernet: [{ address: '192.168.1.20', netmask: '255.255.255.0', family: 'IPv4', internal: false }],
+    Cafe: [{ address: '10.9.9.9', netmask: '255.255.255.0', family: 'IPv4', internal: false }],
+    'vEthernet (nat)': [{ address: '172.22.160.1', netmask: '255.255.240.0', family: 'IPv4', internal: false }],
+  };
+  const plan = (byAlias: [string, number][]) => planScanInterfaces({ mode: 'auto', platform: 'win32', interfaces: nics, categories: { kind: 'known', byAlias: new Map(byAlias) }, windowOpen: true });
+  it('names the Public interface and the command to use instead', () => {
+    const note = scanPublicNote(plan([['Ethernet', 1], ['Cafe', 0]]));
+    expect(note).toMatch(/public network/);
+    expect(note).toMatch(/Cafe/);
+    expect(note).toMatch(/machine join --via <address>/);
+    expect(note).not.toMatch(/vEthernet/);
+    expect(note).not.toMatch(/Ethernet \(/);
+  });
+  it('nothing to say when every real interface is scanned (virtual adapters are not worth a warning)', () => {
+    expect(scanPublicNote(plan([['Ethernet', 1], ['Cafe', 2]]))).toBeUndefined();
   });
 });
 
