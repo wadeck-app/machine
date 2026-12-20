@@ -21,3 +21,15 @@ describe('waiting rows carry the stdin declaration', () => {
     expect(remoteRequestsPage(answer([held]), NOW).waiting[0]).not.toHaveProperty('inputDecl');
   });
 });
+
+describe('waiting rows carry the command alias expansion', () => {
+  it('a held request that uses an alias keeps the alias form as the command and gives the expansion; the terminal command allows the alias form', () => {
+    const row = remoteRequestsPage(answer([{ ...held, command: '<@say> world', expanded: 'echo hello world' }]), NOW).waiting[0];
+    expect(row?.command).toBe('<@say> world');
+    expect(row?.expanded).toBe('echo hello world');
+    expect(row?.nextCommand).toContain('<@say> world');
+  });
+  it('without an alias the row has no expanded key', () => {
+    expect(remoteRequestsPage(answer([held]), NOW).waiting[0]).not.toHaveProperty('expanded');
+  });
+});

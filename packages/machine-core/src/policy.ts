@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Json } from './canonical.js';
+import { aliasTableProblem, expandAliases, hasAliasMarker, type CommandAlias } from './commandAlias.js';
 import { NOT_YET_VALID_LEEWAY_SECONDS, TIME_SYNC_FIX, formatDuration } from './clockSkew.js';
 import { InputDeclarationError, assertInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import { INVALID_ADMIN_KEY_MESSAGE, tryKeyId } from './keys.js';
@@ -92,19 +93,25 @@ export interface DenyTyped {
 }
 export type DenyEntry = DenyExact | DenyTyped;
 
-/** The lowest body version that can hold these lists: 1 exact entries only, 2 a typed entry or a renewal, 3 an input declaration, 4 a non-empty deny list. Older targets keep reading what they can. */
-export function policyBodyVersion(lists: PolicyEntry[][], deny?: readonly DenyEntry[]): 1 | 2 | 3 | 4 {
+/**
+ * The lowest body version that can hold these lists: 1 exact entries only, 2 a typed entry or a renewal, 3 an input declaration, 4 a non-empty deny list,
+ * 5 a non-empty table of command aliases. Older targets keep reading what they can.
+ */
+export function policyBodyVersion(lists: PolicyEntry[][], deny?: readonly DenyEntry[], aliases?: readonly CommandAlias[]): 1 | 2 | 3 | 4 | 5 {
+  if (aliases !== undefined && aliases.length > 0) return 5;
   if (deny !== undefined && deny.length > 0) return 4;
   if (hasInputEntry(lists)) return 3;
   return hasTypedEntry(lists) || hasRenewedEntry(lists) ? 2 : 1;
 }
 
 /** The highest policy body version this build reads. */
-export const POLICY_MAX_VERSION = 4;
+export const POLICY_MAX_VERSION = 5;
 export const UPDATE_HINT = 'run `machine cli update` on this machine';
 
+export type { CommandAlias } from './commandAlias.js';
+
 export interface PolicyBody {
-  v: 1 | 2 | 3 | 4;
+  v: 1 | 2 | 3 | 4 | 5;
   /** UUID of the ONE machine this policy is written for. */
   target: string;
   version: number;
@@ -123,6 +130,11 @@ export interface PolicyBody {
    * the default list and over every own list of a peer.
    */
   deny?: DenyEntry[];
+  /**
+   * Version 5 only, omitted when empty: the command aliases of this TARGET machine (command-aliases.md), `[{ name, text }]` sorted by name. An entry, a deny entry
+   * or a request names one as a whole token `<@name>`; the text comes only from here, signed with the rest of the body, never from a request.
+   */
+  aliases?: CommandAlias[];
 }
 
 export interface SignedPolicy {
@@ -164,7 +176,7 @@ function assertCommand(command: unknown, where: string): asserts command is stri
  * The text of one entry (exact or typed) read strictly: exactly one of `command` and `template`, parsed, with the canonical form that decides what a
  * duplicate is. One reader for the allow lists and the deny list, so the two cannot disagree on what a text means.
  */
-function readEntryText(entry: Record<string, unknown>, where: string, version: number): { canonical: string; shown: string } {
+function readEntryText(entry: Record<string, unknown>, where: string, version: number, aliases: readonly CommandAlias[] = []): { canonical: string; shown: string } {
   if (('command' in entry) === ('template' in entry)) {
     throw new Error(`policy: an entry of ${where} must hold exactly one of command (exact) or template (typed)`);
   }
@@ -176,23 +188,40 @@ function readEntryText(entry: Record<string, unknown>, where: string, version: n
     if (typeof text !== 'string') {
       throw new Error(`policy: ${where} template must be a string`);
     }
+    // Command aliases (version 5) are expanded FIRST: the parse below sees only the line that would run, never pieces.
+    const line = expandedLine(text, where, version, aliases);
     let parsed: Template;
     try {
-      parsed = parseTemplate(text, entry.shell as Shell);
+      parsed = parseTemplate(line.text, entry.shell as Shell);
     } catch (e) {
       if (e instanceof TemplateError) {
-        throw new Error(`policy: ${where} template "${text}" is refused: ${e.detail}`);
+        throw new Error(`policy: ${where} template "${text}" is refused: ${e.detail}${line.uses.length === 0 ? '' : `; the entry reads "${line.text}" after expanding ${line.uses.map((n) => `<@${n}>`).join(', ')}`}`);
       }
       throw e;
     }
     return { canonical: canonicalEntry(entry.shell as Shell, { kind: 'typed', template: parsed }), shown: text };
   }
   assertCommand(entry.command, where);
+  const line = expandedLine(entry.command, where, version, aliases);
   // An exact entry that looks like a placeholder would be read differently by a reader that knows typed entries.
-  if (looksLikePlaceholder(entry.command)) {
-    throw new Error(`policy: ${where} exact command "${entry.command}" holds a <label:type> placeholder: write it as a typed entry (policy version 2) or remove the angle brackets`);
+  if (looksLikePlaceholder(line.text)) {
+    throw new Error(`policy: ${where} exact command "${entry.command}" holds a <label:type> placeholder${line.uses.length === 0 ? '' : ` (after expanding ${line.uses.map((n) => `<@${n}>`).join(', ')}: "${line.text}")`}: write it as a typed entry (policy version 2) or remove the angle brackets`);
   }
-  return { canonical: canonicalEntry(entry.shell as Shell, { kind: 'exact', command: entry.command }), shown: entry.command };
+  return { canonical: canonicalEntry(entry.shell as Shell, { kind: 'exact', command: line.text }), shown: entry.command };
+}
+
+/** The line an entry text stands for after expansion of its command aliases (the text itself when it holds none). Throws, naming the entry and the fix. */
+function expandedLine(text: string, where: string, version: number, aliases: readonly CommandAlias[]): { text: string; uses: string[] } {
+  if (!hasAliasMarker(text)) return { text, uses: [] };
+  if (version < 5) {
+    throw new Error(`policy: ${where} entry "${text}" holds <@ but the body is version ${version}: command aliases need body version 5 (an older reader would take the text literally): define the alias and write the policy at version 5, or remove the <@`);
+  }
+  const r = expandAliases(text, aliases);
+  if (!r.ok) {
+    const fix = r.kind === 'unknown' ? ' (define it first: machine admin cmd-alias set <machine> <name> "<text>")' : '';
+    throw new Error(`policy: ${where} entry "${text}" is refused: ${r.rule}${fix}`);
+  }
+  return r;
 }
 
 /** Why a deny reason is refused, or undefined: printable ASCII, 1 to MAX_DENY_REASON characters. */
@@ -204,7 +233,7 @@ export function denyReasonProblem(reason: unknown): string | undefined {
   return undefined;
 }
 
-function assertDeny(list: unknown): asserts list is DenyEntry[] {
+function assertDeny(list: unknown, version: number, aliases: readonly CommandAlias[]): asserts list is DenyEntry[] {
   if (list === undefined) throw new Error('policy: deny must be omitted, not undefined');
   if (!Array.isArray(list)) throw new Error('policy: deny must be a list (omit the field when nothing is blocked)');
   if (list.length === 0) throw new Error('policy: deny is empty: omit the field (a body without block is written without it, at its lowest version)');
@@ -222,7 +251,7 @@ function assertDeny(list: unknown): asserts list is DenyEntry[] {
       if (!['shell', 'command', 'template', 'reason'].includes(key)) throw new Error(`policy: unknown field "${key}" in an entry of ${where}`);
     }
     if (!SHELLS.includes(entry.shell as Shell)) throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
-    const { canonical, shown } = readEntryText(entry, where, 4);
+    const { canonical, shown } = readEntryText(entry, where, Math.max(version, 4), aliases);
     if ('reason' in entry) {
       const problem = denyReasonProblem(entry.reason);
       if (problem !== undefined) throw new Error(`policy: an entry of ${where} (${entry.shell as string} "${shown}"): ${problem}`);
@@ -234,7 +263,7 @@ function assertDeny(list: unknown): asserts list is DenyEntry[] {
   }
 }
 
-function assertEntries(list: unknown, where: string, version: number): asserts list is PolicyEntry[] {
+function assertEntries(list: unknown, where: string, version: number, aliases: readonly CommandAlias[]): asserts list is PolicyEntry[] {
   if (!Array.isArray(list)) throw new Error(`policy: ${where} must be a list`);
   if (list.length > MAX_ENTRIES_PER_LIST) throw new Error(`policy: ${where} has more than ${MAX_ENTRIES_PER_LIST} entries`);
   const seen = new Set<string>();
@@ -247,7 +276,7 @@ function assertEntries(list: unknown, where: string, version: number): asserts l
       }
     }
     if (!SHELLS.includes(entry.shell as Shell)) throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
-    const { canonical, shown } = readEntryText(entry, where, version);
+    const { canonical, shown } = readEntryText(entry, where, version, aliases);
     if ('input' in entry) {
       if (entry.input === undefined) throw new Error(`policy: input of an entry of ${where} must be omitted, not undefined`);
       if (version < 3) {
@@ -303,22 +332,33 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   const r = value as Record<string, unknown>;
   const fields = ['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers'];
   // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
-  const known = readsUpTo >= 4 ? [...fields, 'deny'] : fields;
+  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : [])];
   for (const key of Object.keys(r)) {
     if (!known.includes(key)) throw new Error(`policy: unknown field "${key}"`);
   }
   for (const key of fields) {
     if (!(key in r)) throw new Error(`policy: missing field "${key}"`);
   }
-  if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4) {
+  if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5) {
     throw new Error(`policy: unsupported version ${String(r.v)} (this build reads versions 1 to ${readsUpTo}): ${UPDATE_HINT}`);
   }
   if (r.v > readsUpTo) {
     throw new Error(`policy: unsupported version ${String(r.v)} (this reader knows versions 1 to ${readsUpTo}): ${UPDATE_HINT}, then apply the policy again`);
   }
   const bodyVersion = r.v;
+  let aliases: CommandAlias[] = [];
+  if ('aliases' in r) {
+    const problem = aliasTableProblem(r.aliases);
+    if (problem !== undefined) throw new Error(`policy: ${problem}`);
+    if (bodyVersion < 5) {
+      throw new Error(`policy: aliases need body version 5 but the body is version ${bodyVersion}: write the policy at version 5 (a command alias is never read by an older build: it would take <@name> literally)`);
+    }
+    aliases = r.aliases as CommandAlias[];
+  } else if (bodyVersion === 5) {
+    throw new Error('policy: a version 5 body must hold aliases (version 5 exists only for them): write the lowest version that holds the lists, or add the aliases');
+  }
   if ('deny' in r) {
-    assertDeny(r.deny);
+    assertDeny(r.deny, bodyVersion, aliases);
     if (bodyVersion < 4) {
       throw new Error(`policy: deny needs body version 4 but the body is version ${bodyVersion}: write the policy at version 4 (a block is never read by an older build)`);
     }
@@ -334,7 +374,7 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
     if (!posInt(r[key])) throw new Error(`policy: ${key} must be epoch seconds`);
   }
   if ((r.notAfter as number) <= (r.notBefore as number)) throw new Error('policy: notAfter must be after notBefore');
-  assertEntries(r.defaults, 'defaults', bodyVersion);
+  assertEntries(r.defaults, 'defaults', bodyVersion, aliases);
   if (typeof r.peers !== 'object' || r.peers === null || Array.isArray(r.peers)) throw new Error('policy: peers must be an object keyed by peer UUID');
   const peerLists = Object.entries(r.peers);
   if (peerLists.length > MAX_PEERS) {
@@ -342,7 +382,7 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   }
   for (const [id, list] of peerLists) {
     if (!UUID_V4.test(id)) throw new Error(`policy: peer key "${id}" is not a lowercase version 4 UUID`);
-    assertEntries(list, `peers.${id}`, bodyVersion);
+    assertEntries(list, `peers.${id}`, bodyVersion, aliases);
   }
 }
 
@@ -479,6 +519,13 @@ export type Decision =
       entry: PolicyEntry;
       /** The template of the typed entry that matched, as signed (absent for an exact entry): written in the audit log. */
       template?: string;
+      /**
+       * The line to RUN: the request after expansion of its command aliases (equal to the request when it holds none). The ONLY text a launcher may receive
+       * (command-aliases.md section 4): the request as sent is never run.
+       */
+      command: string;
+      /** The names of the command aliases the request used, once each, in order (absent when none). */
+      aliases?: string[];
     }
   | {
       allowed: false;
@@ -497,7 +544,7 @@ export type Decision =
     }
   | {
       allowed: false;
-      reason: 'invalid-request' | 'not-listed' | 'expired' | 'exhausted';
+      reason: 'invalid-request' | 'not-listed' | 'expired' | 'exhausted' | 'unknown-alias' | 'invalid-alias';
       message: string;
       /** `not-listed` only: the other shells under which the SAME command string is listed for this peer (the message says so). */
       allowedShells?: Shell[];
@@ -537,13 +584,25 @@ export function effectiveList(body: PolicyBody, peerUuid: string): { entries: Po
 
 const templateCache = new Map<string, Template>();
 const TEMPLATE_CACHE_MAX = 2000;
+const NO_ALIASES: readonly CommandAlias[] = [];
 
-/** The parsed template of a typed entry (cached: a policy is asserted when it is loaded, so this does not fail on a loaded policy). */
-function templateOf(entry: TypedEntry): Template {
-  const key = `${entry.shell}\u0000${entry.template}`;
+/**
+ * The line an entry (allow or deny) stands for: its text with the command aliases expanded (the text itself when it holds none), or undefined when it cannot be
+ * expanded (an alias that is not defined: a loaded policy was asserted, so this is a body built by hand; such an entry never matches, fail closed).
+ */
+export function entryExpansion(entry: { template?: string; command?: string }, aliases: readonly CommandAlias[] = NO_ALIASES): { text: string; uses: string[] } | undefined {
+  const text = entry.template !== undefined ? entry.template : (entry.command as string);
+  const r = expandAliases(text, aliases);
+  return r.ok ? { text: r.text, uses: r.uses } : undefined;
+}
+
+/** The parsed template of a typed entry, parsed on its EXPANDED text (cached: a policy is asserted when it is loaded, so this does not fail on a loaded policy). */
+function templateOf(entry: TypedEntry, aliases: readonly CommandAlias[] = NO_ALIASES): Template {
+  const text = entryExpansion(entry, aliases)?.text ?? entry.template;
+  const key = `${entry.shell}\u0000${text}`;
   let parsed = templateCache.get(key);
   if (parsed === undefined) {
-    parsed = parseTemplate(entry.template, entry.shell);
+    parsed = parseTemplate(text, entry.shell);
     if (templateCache.size >= TEMPLATE_CACHE_MAX) {
       templateCache.clear();
     }
@@ -552,23 +611,42 @@ function templateOf(entry: TypedEntry): Template {
   return parsed;
 }
 
-/** True when the entry allows exactly this shell and command line (an exact entry: same bytes; a typed one: every token valid). Limits are not looked at. */
-export function entryMatches(entry: PolicyEntry | DenyEntry, request: CommandRequest, platform: Platform): boolean {
-  if (entry.shell !== request.shell) {
+/** The matcher on a request line that is ALREADY expanded: the entry is expanded here, the two sides are compared as the executed string. */
+function matchesLine(entry: PolicyEntry | DenyEntry, shell: Shell, line: string, platform: Platform, aliases: readonly CommandAlias[]): boolean {
+  if (entry.shell !== shell) {
     return false;
   }
-  return entry.template !== undefined ? matchTemplate(templateOf(entry as TypedEntry), request.command, platform).ok : entry.command === request.command;
+  const expansion = entryExpansion(entry, aliases);
+  if (expansion === undefined) {
+    return false;
+  }
+  return entry.template !== undefined ? matchTemplate(templateOf(entry as TypedEntry, aliases), line, platform).ok : expansion.text === line;
+}
+
+/**
+ * True when the entry allows exactly this shell and command line (an exact entry: same bytes; a typed one: every token valid). Limits are not looked at.
+ * `aliases` (the table of the body): the request AND the entry are expanded first, so both are judged as the string that would run; a request that cannot be
+ * expanded matches nothing.
+ */
+export function entryMatches(entry: PolicyEntry | DenyEntry, request: CommandRequest, platform: Platform, aliases: readonly CommandAlias[] = NO_ALIASES): boolean {
+  const line = expandAliases(request.command, aliases);
+  return line.ok && matchesLine(entry, request.shell, line.text, platform, aliases);
 }
 
 /**
  * The FIRST deny entry that matches the request (same matcher as an allow entry: `entryMatches`), with its 1-based place, or undefined. The deny list is
  * machine-wide: it applies to every peer, whatever list the peer uses. A deny always beats an allow (deny-list.md, DL-6).
  */
-export function matchDeny(body: Pick<PolicyBody, 'deny'>, request: CommandRequest, platform: Platform): DenyMatch | undefined {
+export function matchDeny(body: Pick<PolicyBody, 'deny' | 'aliases'>, request: CommandRequest, platform: Platform): DenyMatch | undefined {
+  const line = expandAliases(request.command, body.aliases ?? NO_ALIASES);
+  return line.ok ? matchDenyLine(body, request.shell, line.text, platform) : undefined;
+}
+
+function matchDenyLine(body: Pick<PolicyBody, 'deny' | 'aliases'>, shell: Shell, line: string, platform: Platform): DenyMatch | undefined {
   const list = body.deny ?? [];
   for (let i = 0; i < list.length; i++) {
     const entry = list[i] as DenyEntry;
-    if (entryMatches(entry as PolicyEntry, request, platform)) return { index: i + 1, entry };
+    if (matchesLine(entry, shell, line, platform, body.aliases ?? NO_ALIASES)) return { index: i + 1, entry };
   }
   return undefined;
 }
@@ -578,14 +656,14 @@ export const denyText = (entry: DenyEntry): string => (entry.template !== undefi
 export const isTypedDeny = (entry: DenyEntry): entry is DenyTyped => entry.template !== undefined;
 
 /** The typed entry that shares the most leading words with the request (same shell), and why it fails: for the LOCAL log only. */
-function closestDetail(list: PolicyEntry[], request: CommandRequest, platform: Platform): string | undefined {
+function closestDetail(list: PolicyEntry[], request: CommandRequest, platform: Platform, aliases: readonly CommandAlias[]): string | undefined {
   const words = request.command.split(' ');
   let best: { entry: TypedEntry; shared: number } | undefined;
   for (const entry of list) {
     if (!isTyped(entry) || entry.shell !== request.shell) {
       continue;
     }
-    const template = templateOf(entry);
+    const template = templateOf(entry, aliases);
     if (template.tokens[0]?.kind === 'word' && template.tokens[0].text !== words[0]) {
       continue;
     }
@@ -598,7 +676,7 @@ function closestDetail(list: PolicyEntry[], request: CommandRequest, platform: P
   if (best === undefined) {
     return undefined;
   }
-  const result = matchTemplate(templateOf(best.entry), request.command, platform);
+  const result = matchTemplate(templateOf(best.entry, aliases), request.command, platform);
   if (result.ok) {
     return undefined;
   }
@@ -626,8 +704,23 @@ export function authorize(
   if (!SHELLS.includes(request.shell) || typeof request.command !== 'string' || request.command.length === 0 || request.command.length > MAX_COMMAND || !PRINTABLE_ASCII.test(request.command)) {
     return { allowed: false, reason: 'invalid-request', message: 'request refused: the shell must be known and the command must be 1 to 2048 printable ASCII characters' };
   }
+  // The ONE expansion point (command-aliases.md section 4): the request is expanded once, here, from the signed table of the body (an empty table when the
+  // body has none, so a text with <@x> never runs literally). Everything below judges the expanded line; the decision carries it to the launcher.
+  const aliasTable = body.aliases ?? NO_ALIASES;
+  const expansion = expandAliases(request.command, aliasTable);
+  if (!expansion.ok) {
+    const name = selfName ?? '<machine>';
+    if (expansion.kind === 'unknown') {
+      const alias = expansion.alias as string;
+      const fix = mode === 'local' ? `the owner of this machine defines it with machine policy cmd-alias set ${alias} "<text>"` : `the admin defines it with machine admin cmd-alias set ${name} ${alias} "<text>"`;
+      return { allowed: false, reason: 'unknown-alias', message: `unknown command alias <@${alias}> on ${name}: ${fix}. Nothing was held` };
+    }
+    return { allowed: false, reason: 'invalid-alias', message: `request refused: ${expansion.rule}` };
+  }
+  const line = expansion.text;
+  const aliasNames = [...new Set(expansion.uses)];
   // Step 2 (deny-list.md): a block is judged before any allow entry, for every peer, and wins over all of them.
-  const blocked = matchDeny(body, request, platform);
+  const blocked = matchDenyLine(body, request.shell, line, platform);
   if (blocked !== undefined) {
     const name = selfName ?? '<machine>';
     const text = denyText(blocked.entry);
@@ -645,12 +738,12 @@ export function authorize(
   }
   const { entries: list, own } = effectiveList(body, peerUuid);
   const scope = own ? peerUuid : 'default';
-  const matching = list.filter((e) => entryMatches(e, request, platform));
+  const matching = list.filter((e) => matchesLine(e, request.shell, line, platform, aliasTable));
   if (matching.length === 0) {
     // What this refusal reveals (T-03): only exact entries whose command string equals the one the caller just sent, in the list that applies
     // to this very caller, and only their shell names. Never another command of the list, never a template, a bound or a label: the caller
     // learns nothing it did not already write. A typed entry that did not match says nothing here (the detail stays local).
-    const otherShells = [...new Set(list.filter((e) => !isTyped(e) && e.command === request.command && e.shell !== request.shell).map((e) => e.shell))];
+    const otherShells = [...new Set(list.filter((e) => !isTyped(e) && e.shell !== request.shell && entryExpansion(e, aliasTable)?.text === line).map((e) => e.shell))];
     if (otherShells.length > 0) {
       const name = selfName ?? '<machine>';
       const first = otherShells[0] as Shell;
@@ -661,7 +754,7 @@ export function authorize(
         message: `"${request.command}" is allowed with shell ${otherShells.join(' or ')}, not with ${request.shell}: run machine run ${name} --shell ${first} -- ${commandForHint(request.command)} (or: machine peer connect ${name} --shell ${first} to make it the default)`,
       };
     }
-    const detail = closestDetail(list, request, platform);
+    const detail = closestDetail(list, { shell: request.shell, command: line }, platform, aliasTable);
     return {
       allowed: false,
       reason: 'not-listed',
@@ -691,7 +784,7 @@ export function authorize(
       };
       continue;
     }
-    return { allowed: true, entryKey: key, entry, ...(isTyped(entry) ? { template: entry.template } : {}) };
+    return { allowed: true, entryKey: key, entry, command: line, ...(aliasNames.length > 0 ? { aliases: aliasNames } : {}), ...(isTyped(entry) ? { template: entry.template } : {}) };
   }
   return firstRefusal as Decision;
 }

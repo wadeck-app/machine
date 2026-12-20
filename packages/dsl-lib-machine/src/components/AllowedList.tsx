@@ -21,6 +21,8 @@ export type AllowedEntryData = {
   shell: string;
   /** The command or template as signed: shown as text, never as HTML. */
   text: string;
+  /** What the command runs when it uses a command alias; empty otherwise. */
+  expanded?: string;
   typed: boolean;
   lifetimeText: string;
   limited: boolean;
@@ -52,6 +54,8 @@ export interface AllowedMachineData {
   signedText: string;
   signedIso: string;
   entries: AllowedEntryData[];
+  /** The command aliases of the policy (read-only here), with the number of entries that use each. */
+  aliases?: Array<{ name: string; text: string; uses: number }>;
   deliveryNote: string;
   problem: string;
   emptyText: string;

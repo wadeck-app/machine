@@ -3,6 +3,7 @@ import {
   describeInput,
   describeLimits,
   describeType,
+  entryExpansion,
   entryFromText,
   entryText,
   isTyped,
@@ -10,6 +11,7 @@ import {
   parseTemplate,
   TemplateError,
   templateExamples,
+  type CommandAlias,
   type InputDeclaration,
   type LifetimeInput,
   type Platform,
@@ -34,13 +36,25 @@ export function entryDescription(entry: PolicyEntry, now: number, used?: number)
 
 export const entryLine = (entry: PolicyEntry, now: number, used?: number): string => `${entry.shell}  ${entryDescription(entry, now, used)}`;
 
+/** The FULL line an entry (or a block) stands for after expansion of its command aliases, or undefined when it uses none (command-aliases.md section 5). */
+export function expandedText(entry: { template?: string; command?: string }, aliases: readonly CommandAlias[] | undefined): string | undefined {
+  const expansion = entryExpansion(entry, aliases ?? []);
+  return expansion === undefined || expansion.uses.length === 0 ? undefined : expansion.text;
+}
+
+/** `expands to: <full line>` under an entry that uses a command alias; no line for any other entry. Never cut: what runs is what the person signs. */
+export function expansionLines(entry: { template?: string; command?: string }, aliases: readonly CommandAlias[] | undefined, indent: string): string[] {
+  const text = expandedText(entry, aliases);
+  return text === undefined ? [] : [`${indent}expands to: ${text}`];
+}
+
 /**
  * The entry of a signing request: an exact entry, or a typed one when the text holds a placeholder, with the lifetime of --times, --for or
  * --until. Every refusal names the cause, the fix, and that nothing was signed.
  */
-export function buildAllowEntry(text: string, shell: Shell, flags: LifetimeInput, now: number, input?: InputDeclaration): PolicyEntry {
+export function buildAllowEntry(text: string, shell: Shell, flags: LifetimeInput, now: number, input?: InputDeclaration, aliases: readonly CommandAlias[] = []): PolicyEntry {
   try {
-    const entry = entryFromText(text, shell, parseLifetime(flags, now));
+    const entry = entryFromText(text, shell, parseLifetime(flags, now), aliases);
     return input === undefined ? entry : { ...entry, input: { format: input.format, maxBytes: input.maxBytes, chars: [...input.chars] } };
   } catch (e) {
     if (e instanceof TemplateError) {
@@ -56,16 +70,19 @@ export function buildAllowEntry(text: string, shell: Shell, flags: LifetimeInput
 }
 
 /** What the owner reads before the passphrase for a typed entry (R10): the template, each placeholder, the lifetime, the examples. Empty for an exact entry. */
-export function typedSummary(entry: PolicyEntry, now: number): string[] {
+export function typedSummary(entry: PolicyEntry, now: number, aliases: readonly CommandAlias[] = []): string[] {
   if (!isTyped(entry)) {
     return [];
   }
-  const template = parseTemplate(entry.template, entry.shell);
+  // The template is read AFTER expansion of its command aliases: the placeholders, the bounds and the examples are those of the line that would run.
+  const expanded = expandedText(entry, aliases);
+  const template = parseTemplate(expanded ?? entry.template, entry.shell);
   const platform = platformOfShell(entry.shell);
   const examples = templateExamples(template, platform);
   const lifetime = describeLimits(entry.limits, now);
   return [
     `Typed entry (shell ${entry.shell}): ${JSON.stringify(entry.template)}`,
+    ...(expanded === undefined ? [] : [`  expands to: ${expanded}`]),
     ...template.tokens.flatMap((t) => (t.kind === 'placeholder' ? [`  ${t.label}: ${describeType(t.spec)}`] : [])),
     `  lifetime: ${lifetime}`,
     ...examples.accepted.map((l) => `  accepted: ${l}`),

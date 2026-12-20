@@ -207,3 +207,49 @@ describe('pathSecretWarnings', () => {
     expect(unsafeTypedWarnings({ shell: 'sh', template: 'cat /home/wadeck/.ssh/<f:name>' }).join('')).toContain('.ssh');
   });
 });
+
+// Command aliases (command-aliases.md section 3, T-143): every check runs on the EXPANDED text, so `<@x>` as the program never hides a rule.
+describe('the safety checks on command aliases', () => {
+  const ALIASES = [
+    { name: 'flow', text: '/home/me/.nvm/bin/node /home/me/.nvm/bin/flow' },
+    { name: 'ls', text: '/bin/ls' },
+    { name: 'npm', text: '/usr/bin/npm' },
+    { name: 'cat', text: '/bin/cat' },
+  ];
+  const aliased = (text: string) => entryFromText(text, 'sh', undefined, ALIASES);
+
+  it('warnings give the same result for an alias entry as for the spelled-out entry (expand, then check)', () => {
+    const spelled = unsafeTypedWarnings(entryFromText('/usr/bin/npm run <s:name>', 'sh'));
+    expect(spelled.length).toBeGreaterThan(0);
+    expect(unsafeTypedWarnings(aliased('<@npm> run <s:name>'), ALIASES)).toEqual(spelled);
+  });
+
+  it('a path placeholder after an alias program is judged on the expanded program (refused for an unlisted program, accepted for ls)', () => {
+    const bad = aliased('<@flow> logs /home/me/logs/<d:date>.log');
+    expect(() => refuseUnsafePathTokens(bad, ALIASES)).toThrow(/"node" is not allowed with a path placeholder/);
+    const ok = aliased('<@ls> -l /home/me/logs/<d:date>.log');
+    expect(() => refuseUnsafePathTokens(ok, ALIASES)).not.toThrow();
+    // the same check without the table must not silently pass: the entry cannot even be read
+    expect(() => refuseUnsafePathTokens(ok)).toThrow(/unknown command alias/);
+  });
+
+  it('the path-secret warning runs on the expansion too', () => {
+    const entry = aliased('<@cat> /home/me/.ssh/<n:name>');
+    expect(() => refuseUnsafePathTokens(entry, ALIASES)).not.toThrow();
+    expect(unsafeTypedWarnings(entry, ALIASES).join('')).toContain('.ssh');
+  });
+
+  it('node <script> worker --command warns: the rules are tested on the basename of the script too', () => {
+    const entry = aliased('<@flow> worker --command=<c:name>');
+    expect(unsafeTypedWarnings(entry, ALIASES).join('')).toContain('stores the value as a shell command');
+    // without any alias: `node /x/flow worker` is the same case
+    expect(warn('/usr/bin/node /opt/flow worker --command=<c:name>').join('')).toContain('stores the value as a shell command');
+    expect(warn('bash /opt/queue sub --command <c:name>').join('')).toContain('stores the value as a shell command');
+    // a script that is not a known program stays quiet
+    expect(warn('node /opt/my-tool.js run <c:name>')).toEqual([]);
+  });
+
+  it('node -e is still the program rule (no script word before the flag)', () => {
+    expect(warn('node -e <c:name>').join('')).toContain('executes or writes');
+  });
+});

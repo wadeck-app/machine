@@ -8,13 +8,15 @@ import { PatternText } from './PatternText.js';
 export interface CommandCellProps {
   /** The command, or the name of a set of commands. */
   text: string;
+  /** The command alias expansion (what runs); shown muted under the command. */
+  expanded?: string;
   /** A set of commands: how many it holds, the tool that asked, and how many of them accept a payload on stdin. */
   set?: { count: number; tool?: string; stdinCount: number };
   /** What goes under the command: the badges, the notes, the choice of what the Allow signs. */
   children?: React.ReactNode;
 }
 
-export function CommandCell({ text, set, children }: CommandCellProps) {
+export function CommandCell({ text, expanded, set, children }: CommandCellProps) {
   return (
     <VerticalStack gap="gap-1" breakWords data-testid="command-cell">
       {set === undefined ? (
@@ -37,6 +39,7 @@ export function CommandCell({ text, set, children }: CommandCellProps) {
           {set.stdinCount > 0 && <Badge label={`${set.stdinCount} accept${set.stdinCount === 1 ? 's' : ''} stdin`} variant="warning" tone="subtle" />}
         </HorizontalStack>
       )}
+      {expanded !== undefined && expanded !== '' ? <Text mono size="xs" tone="muted" wrap="fit" data={{ testid: 'command-expanded' }} text={`= ${expanded}`} /> : null}
       {children}
     </VerticalStack>
   );

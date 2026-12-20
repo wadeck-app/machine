@@ -13,6 +13,8 @@ export interface HeldRequestRow {
   peer: string;
   shell: string;
   command: string;
+  /** What the command runs when it uses a command alias (command-aliases.md): shown under it, the alias form stays the one an Allow signs. */
+  expanded?: string;
   /** Seconds until the hold ends, by the clock of the daemon, at the time the page was fetched. */
   secondsLeft: number;
   askedText: string;
@@ -53,6 +55,8 @@ export type PendingRequestRow = {
   peer: string;
   shell: string;
   command: string;
+  /** What the command runs when it uses a command alias (command-aliases.md): shown under it, the alias form stays the one an Allow signs. */
+  expanded?: string;
   countText: string;
   firstSeenText: string;
   lastSeenText: string;

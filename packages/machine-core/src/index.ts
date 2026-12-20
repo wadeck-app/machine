@@ -48,6 +48,7 @@ export {
   commandTextProblem,
   effectiveList,
   entryKey,
+  entryExpansion,
   entryMatches,
   entryText,
   hasTypedEntry,
@@ -85,11 +86,12 @@ export {
   type SignedPolicy,
   type TypedEntry,
 } from './policy.js';
-export { DEFAULT_APPLY_WINDOW_SECONDS, POLICY_MAX_ENTRIES_PER_LIST, entryFromText, nextPolicyBody, unallowableCommand, type UnallowableCommand, nextPolicyBodyMany, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, nextPolicyBodyPruneExpired, type PolicyPrune, nextDenyBody, type DenyChange, type DenyEdit, type DenyOverlap, type EditContext, type EntryRef, type PolicyChange, type PolicyEdit, type PolicyEditEntries, type PolicyEditMany } from './policyEdit.js';
+export { ALIAS_LINE_MAX, ALIAS_MAX_COUNT, ALIAS_MAX_USES, ALIAS_TEXT_MAX, aliasNameProblem, aliasTableProblem, aliasTextProblem, expandAliases, hasAliasMarker, type AliasRefusalKind, type CommandAlias, type ExpandResult } from './commandAlias.js';
+export { DEFAULT_APPLY_WINDOW_SECONDS, POLICY_MAX_ENTRIES_PER_LIST, entryFromText, nextPolicyBody, unallowableCommand, type UnallowableCommand, nextPolicyBodyMany, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, nextPolicyBodyPruneExpired, type PolicyPrune, nextDenyBody, nextCommandAliasBody, commandAliasUses, type CommandAliasChange, type CommandAliasEdit, type CommandAliasUse, type DenyChange, type DenyEdit, type DenyOverlap, type EditContext, type EntryRef, type PolicyChange, type PolicyEdit, type PolicyEditEntries, type PolicyEditMany } from './policyEdit.js';
 export { SIZE_WARNING_PERCENT, checkPolicySize, sealedSizeEstimate, type PolicySize } from './policyBudget.js';
 export { MAX_ASK_WHY, ASK_LARGE_TIMES, askAllowFlags, askFromFlags, askRisk, askSummary, parseCallerAsk, type AskFlags, type AskResult, type CallerAsk } from './callerAsk.js';
 export { describeLimits, limitsEqual, MAX_LIFETIME_SECONDS, MAX_TIMES, parseLifetime, type LifetimeInput, type LifetimeLimits } from './lifetime.js';
-export { allowedLists, blockedList, type AllowedEntryView, type AllowedListView, type BlockedEntryView } from './allowedList.js';
+export { allowedLists, blockedList, commandAliasView, type CommandAliasView, type AllowedEntryView, type AllowedListView, type BlockedEntryView } from './allowedList.js';
 export { lastAcceptedUses, useKey, type LastUses } from './allowedUse.js';
 export { MAX_READ_ONLY_TEXT, READ_ONLY_COMMANDS, SECRET_NAME_MARKERS, classifyReadOnly, type ReadOnlyRule, type ReadOnlyVerdict } from './readOnly.js';
 export { proposeGenericEntry, type GenericParam, type GenericProposal } from './genericReadOnly.js';

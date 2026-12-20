@@ -2,7 +2,7 @@ import { askRisk } from './callerAsk.js';
 import { describeInput, inputEqual, type InputDeclaration } from './inputDeclaration.js';
 import type { LifetimeInput } from './lifetime.js';
 import type { ManifestEntry } from './manifest.js';
-import { entryMatches, entryText, isTyped, matchDeny, type PolicyBody, type Shell } from './policy.js';
+import { entryExpansion, entryMatches, entryText, isTyped, matchDeny, type PolicyBody, type Shell } from './policy.js';
 import { unallowableCommand } from './policyEdit.js';
 import { hasAngleBracket } from './template.js';
 import type { Platform } from './typedParams.js';
@@ -69,7 +69,7 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
     }
     const list = current?.defaults ?? [];
     // An exact text is covered by an exact entry or by a typed entry that accepts it (`entryMatches`, the matcher of `authorize`); a typed text only by the same template.
-    const same = list.filter((x) => (exact ? entryMatches(x, { shell: e.shell, command: e.text }, platform) : x.shell === e.shell && isTyped(x) && entryText(x) === e.text));
+    const same = list.filter((x) => (exact ? entryMatches(x, { shell: e.shell, command: e.text }, platform, current?.aliases) : x.shell === e.shell && isTyped(x) && entryText(x) === e.text));
     if (same.length > 0) {
       const live = same.find((x) => x.limits?.expiresAt === undefined || x.limits.expiresAt >= now);
       if (live !== undefined && !inputEqual(live.input, e.stdin)) {
@@ -80,7 +80,7 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
       return done('renew', true, 'an entry for this text exists but it expired: signing it again renews it');
     }
     if (exact) {
-      const shells = [...new Set(list.filter((x) => !isTyped(x) && entryText(x) === e.text && x.shell !== e.shell).map((x) => x.shell))];
+      const shells = [...new Set(list.filter((x) => !isTyped(x) && entryExpansion(x, current?.aliases)?.text === e.text && x.shell !== e.shell).map((x) => x.shell))];
       if (shells.length > 0) return done('different', true, `the same command is allowed for the shell ${shells.join(', ')}, not for "${e.shell}": picking it adds an entry for "${e.shell}"`);
     }
     return done('new', true);

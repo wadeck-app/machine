@@ -5,7 +5,8 @@ import { UnresolvedReferenceError } from './adminRevoke.js';
 import { NotInitializedError } from './errors.js';
 import { EXIT, editExit, parseIndex, type CommandContext } from './cliTypes.js';
 import { readPolicyMode } from './policyMode.js';
-import { runDelegate, runLocalAllow, runLocalBlock, runLocalEnable, type LocalIo } from './policyLocal.js';
+import { runDelegate, runLocalAllow, runLocalBlock, runLocalCmdAlias, runLocalEnable, type LocalIo } from './policyLocal.js';
+import { cmdAliasWords, CMD_ALIAS_POLICY_USAGE } from './cmdAliasFlags.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
 
 // `machine policy local enable | local | delegate | allow` (hard rule 4 as amended): the machine manages its own allow list.
@@ -63,6 +64,15 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
         ].join('\n'),
       );
       return EXIT.ok;
+    }
+
+    if (sub === 'cmd-alias') {
+      // Command aliases <@name> of THIS machine (command-aliases.md section 7): `set <name> <text>`, `rm <name>`, `list`.
+      const parsed = cmdAliasWords(rest.slice(1), args.passthrough, CMD_ALIAS_POLICY_USAGE, 'machine policy');
+      if (!parsed.ok) return fail(parsed.message, EXIT.usage);
+      const r = await runLocalCmdAlias(configDir, { ...local, mode: parsed.mode, ...(parsed.name !== undefined ? { name: parsed.name } : {}), ...(parsed.text !== undefined ? { text: parsed.text } : {}) });
+      emit(r, '');
+      return editExit(r);
     }
 
     if (sub === 'block') {

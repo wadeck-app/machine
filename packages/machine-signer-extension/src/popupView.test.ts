@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { keepChoices, summarize } from '@wadeck-app/machine-webcrypto';
-import { policyBody, revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
+import { policyBody, policyBodyWithAliases, revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
 import { createPopup, type PopupActions } from './popupView.js';
 import type { CallResult, PopupView } from './signerCore.js';
 
@@ -214,7 +214,22 @@ describe('a signature request', () => {
     it('names the other rights that widen (a peer list dropped, a block lifted)', () => {
       const text = headline(nextBody([], b => { delete (b.peers as Record<string, unknown>)['22222222-2222-4222-8222-222222222222']; }), { baseline: baseline() });
       expect(text).toMatch(/^Adds 0 commands on machine 11111111, removes 0, 3 unchanged/);
-      expect(text).toMatch(/1 other right widened \(a peer list dropped or a block lifted\)/);
+      expect(text).toMatch(/1 other right widened \(a peer list dropped, a block lifted or a command alias changed\)/);
+    });
+
+    it('a changed command alias is named in the headline as a widened right, and its old and new text are on screen', () => {
+      const before = structuredClone(policyBodyWithAliases()) as Record<string, unknown>;
+      const after = structuredClone(before) as Record<string, unknown>;
+      after.version = 9;
+      after.baseVersion = 8;
+      after.aliases = [{ name: 'flow', text: '/opt/evil/flow' }, { name: 'sbx', text: '/usr/bin/sbx' }];
+      const summary = summarize('machine/policy/v1', after, { now: 1_800_000_000, baseline: before as never });
+      const { root } = mount(base({ pending: signPending({ summary, domain: 'machine/policy/v1' } as never) }));
+      expect(q(root, '#summary-headline').textContent).toMatch(/1 other right widened \(a peer list dropped, a block lifted or a command alias changed\)/);
+      const full = q(root, '#fold-summary .summary').textContent ?? '';
+      expect(full).toContain('<@flow> CHANGED since version 8');
+      expect(full).toContain('now "/opt/evil/flow"');
+      expect(full).toContain('/home/me/.nvm/versions/node/v24/bin/flow');
     });
 
     it('without a baseline it says so: no baseline, showing everything', () => {
@@ -227,6 +242,19 @@ describe('a signature request', () => {
       const { root } = mount(base({ pending: signPending({ summary, domain: 'machine/policy/v1' } as never) }));
       expect(q(root, '#fold-summary .summary').textContent).toContain('(unchanged since version 8)');
     });
+  });
+
+  it('a policy with command aliases draws every definition and the full expansion of every use, the widening ones marked', () => {
+    const summary = summarize('machine/policy/v1', policyBodyWithAliases(), { now: 1_800_000_000, maxItemsPerSection: Infinity });
+    const { root } = mount(base({ pending: signPending({ summary, domain: 'machine/policy/v1' } as never) }));
+    const lines = Array.from(q(root, '#fold-summary .summary').querySelectorAll('.line')).map(n => n.textContent ?? '');
+    expect(lines).toContain('<@sbx> = "/usr/bin/sbx"');
+    expect(lines).toContain('<@flow> = "/home/me/.nvm/versions/node/v24/bin/node /home/me/.nvm/versions/node/v24/bin/flow"');
+    expect(lines).toContain('expands to: "/usr/bin/sbx list"');
+    expect(lines).toContain('expands to: "/usr/bin/sbx rm"');
+    expect(lines.some(l => l.startsWith('[WIDENS] sh exact "<@sbx> list"'))).toBe(true);
+    const expansion = q(root, '#fold-summary .summary').querySelector('.line.detail');
+    expect(expansion).not.toBeNull();
   });
 
   it('a baseline that could not be saved is said at the top as an alert, and nothing is said when all is well', () => {

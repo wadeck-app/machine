@@ -413,3 +413,9 @@ User, on a held `queue push ... --stdin`: "I did not even know there was a STDIN
 - Scenario `requests-two-peers`: held row `req-self-03` (`queue push remote.probe2 --stdin --cli-foreground`, json, 64 KiB, broad); the Requests count is 4.
 - Not built: the Permissions (Allowed) page badges (stdin-input.md D2), a badge on refused (pending) notice rows (they carry no declaration), the stdin in the `machine admin allow` summary (already printed by `inputSummary` when `--stdin` is typed).
 - Checked: `StdinBadge.test.tsx`, `stdinNotice.test.ts`, `requestsLayout.test.ts`, `inputCallerDeclared.test.ts`, `requestsMock.test.ts`; `npm run check:layout` at 1280 and 1024 px, plus a real browser look at the card, the batch bar and the dialog (`.claude/scratch/stdin-badge/`).
+
+## Command aliases on the pages (status: built read-only, phase 1; not checked in a real browser)
+
+- Allowed: under an entry that uses an alias, `= <expansion>`; under the table, each alias definition with its number of uses and the pointer to `machine admin cmd-alias`. Read-only: defining or changing an alias is CLI-only (parity: `admin cmd-alias` planned, phase 2 browser editor).
+- Requests: the Command cell shows the alias form and, muted under it, `= <expansion>`; the Allow signs the alias form; the signing dialog notes that the entry follows the alias and runs the expansion.
+- An alias not defined in the signed policy makes the Allow fail loudly before any key is used.

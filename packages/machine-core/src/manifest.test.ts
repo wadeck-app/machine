@@ -596,3 +596,11 @@ describe('summarizeManifest', () => {
     expect(formatManifestSummary(summarizeManifest(manifest([{ id: 'a', text: 'flow status' }])))).toMatch(/1 entry \(1 exact, 0 typed\)/);
   });
 });
+
+describe('parseManifest: command aliases are not available in an allow-set (command-aliases.md section 7)', () => {
+  it.each(['<@flow> status', 'flow <@x>', 'flow a<@x>', '<@flow> show <id:name>', '<@x:int> a'])('refuses %j with the message and the fix', (text) => {
+    const message = firstMessage(doc([entry({ text })]));
+    expect(message).toContain('aliases are not available in an allow-set');
+    expect(message).toContain('machine admin allow');
+  });
+});

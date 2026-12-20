@@ -13,7 +13,9 @@ import {
   generateSigningKeyPair,
   isTyped,
   blockedList,
+  commandAliasView,
   keyId,
+  nextCommandAliasBody,
   nextDenyBody,
   nextPolicyBody,
   parseTemplate,
@@ -22,6 +24,7 @@ import {
   templateExamples,
   type AdminKeyEnvelope,
   type BlockedEntryView,
+  type CommandAliasView,
   type DenyEntry,
   type InputDeclaration,
   type LifetimeInput,
@@ -36,7 +39,8 @@ import { UnresolvedReferenceError } from './adminRevoke.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { unchangedBlockMessage, widensLine } from './adminBlock.js';
 import { blockedSection, blocksStopLine, blockLine, buildBlockEntry, overlapLines, storedWithBlocksNote, typedBlockSummary } from './blockText.js';
-import { buildAllowEntry, entryLine, inputSummary, leftOutLines, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
+import { aliasApprovalLines, aliasChecks, aliasInUseMessage, aliasListLines } from './cmdAliasText.js';
+import { buildAllowEntry, entryLine, expandedText, expansionLines, inputSummary, leftOutLines, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { FileUsageStore } from './stores.js';
 import { join } from 'node:path';
 import { writeFileAtomic } from './fsutil.js';
@@ -332,12 +336,13 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
       o.warn(`[warn] ${(e as Error).message}; the calls left are not shown\n`);
     }
     const numbered = (entries: PolicyEntry[], scope: string, indent: string): string =>
-      entries.map((e, i) => `${indent}#${i + 1} ${entryLine(e, o.now(), e.limits?.maxCalls === undefined || counters === undefined ? undefined : counters.count(entryKey(scope, e)))}`).join('\n');
+      entries.flatMap((e, i) => [`${indent}#${i + 1} ${entryLine(e, o.now(), e.limits?.maxCalls === undefined || counters === undefined ? undefined : counters.count(entryKey(scope, e)))}`, ...expansionLines(e, current.aliases, `${indent}    `)]).join('\n');
     o.say(current.defaults.length === 0 ? '  (nothing by default)\n' : `${numbered(current.defaults, 'default', '  ')}\n`);
     for (const [peer, entries] of Object.entries(current.peers)) o.say(`  only for ${nameOf(peer)} (own list, it replaces the default):\n${numbered(entries, peer, '    ')}\n`);
     // The blocks win over every allow above: shown after them (deny-list.md, section 5).
     const blocked = blockedSection(current, '  ');
     if (blocked.length > 0) o.say(`${blocked.join('\n')}\n`);
+    if ((current.aliases ?? []).length > 0) o.say(`  Command aliases:\n${aliasListLines(commandAliasView(current), '    ').join('\n')}\n`);
     return { kind: 'listed', version: current.version, policyMode: mode.mode, blocked: blockedList(current) };
   }
 
@@ -366,8 +371,9 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
     o.say(`[info] shell "${shell}" chosen from this machine's platform (the commands run here): pass --shell cmd|ps|bash|sh to allow another\n`);
   }
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.
-  const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input) : undefined;
-  if (entry !== undefined) refuseUnsafePathTokens(entry);
+  const aliases = current?.aliases ?? [];
+  const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, aliases) : undefined;
+  if (entry !== undefined) refuseUnsafePathTokens(entry, aliases);
   const edit = nextPolicyBody(
     current,
     { target: self.uuid, adminKeyId: mode.localKeyId, now: o.now(), machineName: self.name, windowSeconds: DEFAULT_APPLY_WINDOW_SECONDS },
@@ -385,8 +391,8 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   o.say(
     [
       `Policy for this machine "${self.name}" (${self.uuid}): version ${body.baseVersion} -> ${body.version}`,
-      ...edit.added.map((e) => `  + ${entryLine(e, o.now())}  (for ${scope})`),
-      ...edit.removed.map((e) => `  - ${entryLine(e, o.now())}  (for ${scope})`),
+      ...edit.added.flatMap((e) => [`  + ${entryLine(e, o.now())}  (for ${scope})`, ...expansionLines(e, aliases, '      ')]),
+      ...edit.removed.flatMap((e) => [`  - ${entryLine(e, o.now())}  (for ${scope})`, ...expansionLines(e, aliases, '      ')]),
       ...renewalLines(edit.renewed, o.now()),
       ...prunedLines(edit.prunedEntries, o.now()),
       `  ${body.defaults.length} entr${body.defaults.length === 1 ? 'y' : 'ies'} allowed to every trusted peer after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
@@ -395,11 +401,11 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   );
   // The summary of a typed entry and the cases a type cannot make safe come BEFORE the question and the passphrase.
   if (entry !== undefined) {
-    const summary = typedSummary(entry, o.now());
+    const summary = typedSummary(entry, o.now(), aliases);
     if (summary.length > 0) {
       o.say(`${summary.join('\n')}\n\n`);
     }
-    for (const warning of unsafeTypedWarnings(entry)) o.say(warning);
+    for (const warning of unsafeTypedWarnings(entry, aliases)) o.say(warning);
     if (entry.input !== undefined) {
       o.say(`${inputSummary(entry.input, o.inputAdded ?? []).join('\n')}\n\n`);
     }
@@ -426,7 +432,7 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   // The shell is part of the exact entry and the caller may run another platform: the peer types it (decision 71).
   if (o.mode === 'allow') {
     // For a typed entry the hint shows a command the validator accepts.
-    const hintCommand = entry !== undefined && isTyped(entry) ? (templateExamples(parseTemplate(entry.template, shell), platformOfShell(shell)).accepted[0] ?? command) : command;
+    const hintCommand = entry !== undefined && isTyped(entry) ? (templateExamples(parseTemplate(expandedText(entry, aliases) ?? entry.template, shell), platformOfShell(shell)).accepted[0] ?? command) : command;
     o.say(`Then, from another machine: machine run ${self.name} --shell ${shell} -- ${commandForHint(hintCommand)} (or make ${shell} its default there: machine peer connect ${self.name} --shell ${shell})\n`);
   }
   return { kind: 'signed', version: body.version, keyId: mode.localKeyId };
@@ -469,7 +475,8 @@ export async function runLocalBlock(configDir: string, o: LocalBlockOptions): Pr
     o.say(`[info] shell "${shell}" chosen from this machine's platform (the commands run here): pass --shell cmd|ps|bash|sh to block another; a block is per shell\n`);
   }
   // The entry is built (and every refusal of its text or reason said) before anything else happens.
-  const entry: DenyEntry | undefined = o.mode === 'block' ? buildBlockEntry(command, shell, o.reason) : undefined;
+  const aliases = current?.aliases ?? [];
+  const entry: DenyEntry | undefined = o.mode === 'block' ? buildBlockEntry(command, shell, o.reason, aliases) : undefined;
   const edit = nextDenyBody(current, { target: self.uuid, adminKeyId: mode.localKeyId, now: o.now(), machineName: self.name, windowSeconds: DEFAULT_APPLY_WINDOW_SECONDS }, entry !== undefined ? { kind: 'block', entry } : { kind: 'unblock', ...(o.index !== undefined ? { index: o.index } : { command }), ...(o.shell !== undefined ? { shell: o.shell } : {}) });
   if (!edit.changed) {
     (edit.reason === 'already-blocked' ? o.say : o.warn)(unchangedBlockMessage(edit, 'this machine', o.index !== undefined ? undefined : command, o.index, 'machine policy allow --list', 'machine policy block --remove'));
@@ -481,14 +488,14 @@ export async function runLocalBlock(configDir: string, o: LocalBlockOptions): Pr
   o.say(
     [
       `Policy for this machine "${self.name}" (${self.uuid}): version ${body.baseVersion} -> ${body.version}`,
-      ...edit.added.map((e) => `  + block ${blockLine(e)}`),
-      ...edit.removed.map((e) => `  - block ${blockLine(e)}`),
+      ...edit.added.flatMap((e) => [`  + block ${blockLine(e)}`, ...expansionLines(e, aliases, '      ')]),
+      ...edit.removed.flatMap((e) => [`  - block ${blockLine(e)}`, ...expansionLines(e, aliases, '      ')]),
       `  ${(body.deny ?? []).length} block${(body.deny ?? []).length === 1 ? '' : 's'}, ${body.defaults.length} default allow entr${body.defaults.length === 1 ? 'y' : 'ies'} after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
       '',
     ].join('\n'),
   );
   if (entry !== undefined) {
-    const summary = typedBlockSummary(entry);
+    const summary = typedBlockSummary(entry, aliases);
     if (summary.length > 0) o.say(`${summary.join('\n')}\n\n`);
     o.say(`${overlapLines(edit.overlap, entry, nameOf, o.now()).join('\n')}\n`);
   } else {
@@ -509,4 +516,64 @@ export async function runLocalBlock(configDir: string, o: LocalBlockOptions): Pr
   const stored = storedWithBlocksNote(configDir, body, 'local');
   if (stored !== '') o.say(stored);
   return { kind: 'signed', version: body.version, keyId: mode.localKeyId, blocked: blockedList(body) };
+}
+
+export interface LocalCmdAliasOptions extends LocalIo {
+  mode: 'set' | 'remove' | 'list';
+  name?: string;
+  /** `set`: the text, ONE argument, taken verbatim. */
+  text?: string;
+}
+
+export type LocalCmdAliasResult =
+  | { kind: 'listed'; version: number; policyMode: 'admin' | 'local'; aliases: CommandAliasView[] }
+  | { kind: 'unchanged'; reason: 'unchanged' | 'not-defined' | 'in-use' }
+  | { kind: 'signed'; version: number; keyId: string; aliases: CommandAliasView[] };
+
+/** `machine policy cmd-alias`: the command aliases of THIS machine, signed with the local policy key and installed here (command-aliases.md section 7). Same approval as the admin form. */
+export async function runLocalCmdAlias(configDir: string, o: LocalCmdAliasOptions): Promise<LocalCmdAliasResult> {
+  const self = exportMachineInfo(configDir);
+  const mode = readPolicyMode(configDir);
+  const network = loadNetwork(configDir, o.now());
+  if (o.mode === 'list') {
+    const view = network.policy === undefined ? [] : commandAliasView(network.policy);
+    o.say(`Command aliases on this machine "${self.name}"${network.policy === undefined ? ': no policy is installed' : ` (policy version ${network.policy.version}, ${mode.mode === 'local' ? 'managed locally' : 'managed by the admin'})`}:\n${aliasListLines(view, '  ').join('\n')}\n`);
+    return { kind: 'listed', version: network.policy?.version ?? 0, policyMode: mode.mode, aliases: view };
+  }
+  if (mode.mode !== 'local') {
+    throw new Error(
+      `the allow list of this machine is managed by the admin: define the command alias on the admin machine with \`machine admin cmd-alias set ${self.name} <name> "<text>"\`, or take the list over with \`machine policy local enable\`. Nothing was signed`,
+    );
+  }
+  const state = activePolicyState(configDir);
+  const current: PolicyBody | undefined =
+    network.policy ?? (state.version > 0 ? { v: 1, target: self.uuid, version: state.version, baseVersion: state.version - 1, adminKeyId: mode.localKeyId, issuedAt: 0, notBefore: 0, notAfter: 0, defaults: [], peers: {} } : undefined);
+  const nameOf = (uuid: string): string => (uuid === self.uuid ? self.name : network.directory.machines().find((m) => m.uuid === uuid)?.name ?? uuid);
+  const name = o.name as string;
+  const edit = nextCommandAliasBody(current, { target: self.uuid, adminKeyId: mode.localKeyId, now: o.now(), machineName: self.name, windowSeconds: DEFAULT_APPLY_WINDOW_SECONDS }, o.mode === 'set' ? { kind: 'set', name, text: o.text as string } : { kind: 'remove', name });
+  if (!edit.changed) {
+    if (edit.reason === 'in-use') throw new Error(aliasInUseMessage(name, edit.uses, self.name, 'machine policy', nameOf));
+    if (edit.reason === 'not-defined') throw new Error(`<@${name}> is not defined on this machine: nothing to remove. \`machine policy cmd-alias list\` shows the definitions. Nothing was signed`);
+    o.say(`<@${name}> is already defined on this machine with this exact text: nothing to change, nothing was signed\n`);
+    return { kind: 'unchanged', reason: edit.reason };
+  }
+  const checks = aliasChecks(edit);
+  if (checks.refusals.length > 0) throw new Error(checks.refusals.join('\n'));
+  const { body } = edit;
+  o.say(`Policy for this machine "${self.name}" (${self.uuid}): version ${body.baseVersion} -> ${body.version}\n`);
+  o.say(`${aliasApprovalLines(edit, self.name, nameOf).join('\n')}\n`);
+  for (const warning of checks.warnings) o.say(warning);
+  o.say(`  may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})\n`);
+  await confirm(
+    o,
+    `${o.mode === 'remove' ? 'Remove' : edit.before === undefined ? 'Define' : 'Change'} <@${name}> on this machine: sign policy version ${body.version} with the local policy key and install it? [y/N] `,
+    'Nothing was signed or installed',
+    `machine policy cmd-alias ${o.mode === 'remove' ? 'rm' : 'set'} ...`,
+  );
+  o.say('Enter the local policy passphrase to sign this policy, Ctrl-C to cancel.\n');
+  const pair = await unlockLocalKey(configDir, mode.localPublicKey, o.prompt);
+  const signed = signPolicy(body, pair.privateKeyPkcs8, 'local');
+  installPolicy(configDir, signed, { now: o.now() });
+  o.say(`[ok] policy version ${body.version} signed with the local policy key and installed on this machine: \`machine policy cmd-alias list\` shows it, the daemon applies it within seconds\n`);
+  return { kind: 'signed', version: body.version, keyId: mode.localKeyId, aliases: commandAliasView(body) };
 }

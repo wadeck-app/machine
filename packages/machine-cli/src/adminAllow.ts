@@ -1,10 +1,11 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertPolicyBody, blockedList, checkPolicySize, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, parseTemplate, POLICY_DOMAIN, resolveMachineRef, resolveRunShell, signPolicy, templateExamples, verifyDocument, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
+import { assertPolicyBody, blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, parseTemplate, POLICY_DOMAIN, resolveMachineRef, resolveRunShell, signPolicy, templateExamples, verifyDocument, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
 import type { Json } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { blockedSection } from './blockText.js';
-import { buildAllowEntry, entryLine, inputSummary, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
+import { aliasListLines } from './cmdAliasText.js';
+import { buildAllowEntry, entryLine, expansionLines, expandedText, inputSummary, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution, policyOfflineLine } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
@@ -157,12 +158,13 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     }
     o.say(`Allowed on "${target.name}" (policy version ${current.version}, ${source}):\n`);
     // The number is the place in the list: what `--remove --index <n>` takes.
-    const numbered = (entries: PolicyEntry[], indent: string): string => entries.map((e, i) => `${indent}#${i + 1} ${entryLine(e, o.now())}`).join('\n');
+    const numbered = (entries: PolicyEntry[], indent: string): string => entries.flatMap((e, i) => [`${indent}#${i + 1} ${entryLine(e, o.now())}`, ...expansionLines(e, current.aliases, `${indent}    `)]).join('\n');
     o.say(current.defaults.length === 0 ? '  (nothing by default)\n' : `${numbered(current.defaults, '  ')}\n`);
     for (const [peer, entries] of Object.entries(current.peers)) o.say(`  only for ${nameOf(peer)} (own list, it replaces the default):\n${numbered(entries, '    ')}\n`);
     // The blocks win over every allow above: shown after them (deny-list.md, section 5), then the size of the sealed document the next change is built from (DL-13).
     const blocked = blockedSection(current, '  ');
     if (blocked.length > 0) o.say(`${blocked.join('\n')}\n`);
+    if ((current.aliases ?? []).length > 0) o.say(`  Command aliases:\n${aliasListLines(commandAliasView(current), '    ').join('\n')}\n`);
     o.say(`  ${checkPolicySize(current, target.name).line}\n`);
     return { kind: 'listed', uuid: target.uuid, version: current.version, blocked: blockedList(current) };
   }
@@ -177,10 +179,15 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     o.say(`[info] shell "${shell}" chosen from this machine's platform (the platform of "${target.name}" is not known here): pass --shell cmd|ps|bash|sh if it differs\n`);
   }
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.
-  const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input) : undefined;
-  if (entry !== undefined) refuseUnsafePathTokens(entry);
+  // Command aliases are those of the policy the entry is added to: the text is read, checked and shown AFTER expansion (command-aliases.md sections 3 and 5).
+  const aliases = current?.aliases ?? [];
+  const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, aliases) : undefined;
+  if (entry !== undefined) refuseUnsafePathTokens(entry, aliases);
+  if (o.mode === 'allow' && command.includes('<@')) {
+    o.say('[info] the text holds <@name>: in a terminal quote it as ONE argument (\'<@name> ...\'), because < and > are redirections for the shell\n');
+  }
   // For a typed entry the `machine run` hint shows a command the validator accepts.
-  const hintCommand = entry !== undefined && isTyped(entry) ? (templateExamples(parseTemplate(entry.template, shell), platformOfShell(shell)).accepted[0] ?? command) : command;
+  const hintCommand = entry !== undefined && isTyped(entry) ? (templateExamples(parseTemplate(expandedText(entry, aliases) ?? entry.template, shell), platformOfShell(shell)).accepted[0] ?? command) : command;
   const editContext = { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name };
   // `--prune-expired`: the same policy without the entries that can no longer run anything; nothing else changes (hard rule 4: nothing widens).
   const pruned = o.mode === 'prune' ? nextPolicyBodyPruneExpired(current, editContext) : undefined;
@@ -208,8 +215,8 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   o.say(
     [
       `Policy for "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version}`,
-      ...edit.added.map((e) => `  + ${entryLine(e, o.now())}`),
-      ...edit.removed.map((e) => `  - ${entryLine(e, o.now())}`),
+      ...edit.added.flatMap((e) => [`  + ${entryLine(e, o.now())}`, ...expansionLines(e, aliases, '      ')]),
+      ...edit.removed.flatMap((e) => [`  - ${entryLine(e, o.now())}`, ...expansionLines(e, aliases, '      ')]),
       ...renewalLines(edit.renewed, o.now()),
       ...prunedLines(edit.prunedEntries, o.now()),
       `  ${body.defaults.length} entr${body.defaults.length === 1 ? 'y' : 'ies'} allowed to every trusted peer after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
@@ -218,11 +225,11 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   );
   // The summary of a typed entry and the cases a type cannot make safe come BEFORE the question and the passphrase.
   if (entry !== undefined) {
-    const summary = typedSummary(entry, o.now());
+    const summary = typedSummary(entry, o.now(), aliases);
     if (summary.length > 0) {
       o.say(`${summary.join('\n')}\n\n`);
     }
-    for (const warning of unsafeTypedWarnings(entry)) o.say(warning);
+    for (const warning of unsafeTypedWarnings(entry, aliases)) o.say(warning);
     if (entry.input !== undefined) {
       o.say(`${inputSummary(entry.input, o.inputAdded ?? []).join('\n')}\n\n`);
     }
@@ -230,7 +237,9 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   // Over the old 16 KiB cap: it fits the relay, but a target on an older build refuses it (said before the passphrase).
   const sizeNote = checkPolicySize(body, target.name).olderBuildsNote;
   if (sizeNote !== undefined) o.say(`${sizeNote}\n`);
-  if (body.v === 3) {
+  if (body.v === 5) {
+    o.say(`[info] this policy is version 5 (it holds command aliases): "${target.name}" must run a build that knows them, otherwise it refuses the whole document (unknown field "aliases") and keeps its previous list: run \`machine cli update\` there first\n`);
+  } else if (body.v === 3) {
     o.say(`[info] this policy is version 3 (it holds an input declaration): "${target.name}" must run a build that knows it, otherwise it refuses it with "unsupported version 3": run \`machine cli update\` there first\n`);
   } else if (body.v === 2) {
     o.say(`[info] this policy is version 2 (it holds typed entries or a renewed entry): "${target.name}" must run a build that knows them, otherwise it refuses it with "unsupported version 2": run \`machine cli update\` there first\n`);

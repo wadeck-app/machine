@@ -1347,7 +1347,7 @@ class PeerService {
     // A command text that no Allow can ever write (decision 123) is answered at once, whatever the wait: holding it would only tell its caller after the owner tried Allow.
     // Not held, no notice to the owner (nothing for him to decide), no payload in the audit line. The check is the one of the Allow (`unallowableCommand`).
     if (!step.ok && HOLDABLE_REASONS.includes(step.reason) && (step.allowedShells === undefined || step.allowedShells.length === 0)) {
-      const never = unallowableCommand(body.shell as Shell, body.command);
+      const never = unallowableCommand(body.shell as Shell, body.command, deps.policy()?.aliases ?? []);
       if (never !== undefined) {
         return this.refuse(session, body.id, 'cannot-be-allowed', never.message, { shell: body.shell, command: body.command, ...inputLog, ...(never.word > 0 ? { detail: `word ${never.word}, character ${never.position}` } : {}) });
       }
@@ -1400,7 +1400,17 @@ class PeerService {
     // No audit, no execution: the acceptance is recorded BEFORE the command can run.
     try {
       // A typed entry that matched is named (its template as signed), so the log says which rule let this command through.
-      this.recordStrict({ event: 'accepted', source: session.peerId, id: body.id, shell: body.shell, command: body.command, ...(decision.template !== undefined ? { template: decision.template } : {}), ...inputLog });
+      // A request that used command aliases keeps both forms in the audit line (command-aliases.md section 5): what was sent, the line that runs, the names used.
+      this.recordStrict({
+        event: 'accepted',
+        source: session.peerId,
+        id: body.id,
+        shell: body.shell,
+        command: body.command,
+        ...(decision.template !== undefined ? { template: decision.template } : {}),
+        ...(decision.aliases !== undefined ? { expanded: decision.command, aliases: decision.aliases } : {}),
+        ...inputLog,
+      });
     } catch (e) {
       this.problem(`cannot write the audit log (${(e as Error).message}): commands are refused until it works again`);
       return refusedAfterAllow(this.refuse(session, body.id, 'audit-unavailable', `this machine cannot write its audit log (${(e as Error).message}); nothing was run. Fix the disk or permissions of the machine's audit log`));
@@ -1419,7 +1429,8 @@ class PeerService {
     try {
       result = await (deps.run ?? runCommand)({
         shell: body.shell,
-        command: body.command,
+        // The ONE place a command reaches a launcher: the line the decision carries (the request after expansion of its signed command aliases), never the text as sent.
+        command: decision.command,
         // Only an entry that declares an input gets a pipe (R2): its payload, or an empty stream when the caller sent none.
         ...(decision.entry.input !== undefined ? { stdin: payload ?? new Uint8Array(0) } : {}),
         timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,

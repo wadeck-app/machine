@@ -65,6 +65,8 @@ export interface PendingRow {
   peer: string;
   shell: string;
   command: string;
+  /** What the command runs when it uses a command alias (command-aliases.md): shown under it, the alias form stays the one an Allow signs. */
+  expanded?: string;
   countText: string;
   firstSeenText: string;
   lastSeenText: string;
@@ -82,6 +84,8 @@ export interface WaitingRow {
   peer: string;
   shell: string;
   command: string;
+  /** What the command runs when it uses a command alias (command-aliases.md): shown under it, the alias form stays the one an Allow signs. */
+  expanded?: string;
   /** Seconds until the hold ends, by the clock of the daemon that holds it (never negative). */
   secondsLeft: number;
   askedText: string;
@@ -173,6 +177,7 @@ function pendingRow(g: PendingGroup, machine: { name: string; policyMode: 'admin
     peer: g.peer,
     shell: g.shell,
     command: g.command,
+    ...(g.expanded !== undefined ? { expanded: g.expanded } : {}),
     countText: times(g.count),
     firstSeenText: ago(g.firstSeen, now),
     lastSeenText: ago(g.lastSeen, now),
@@ -194,6 +199,7 @@ function waitingRow(w: WaitingRequest, machine: { name: string; policyMode: 'adm
     peer: w.peer,
     shell: w.shell,
     command: w.command,
+    ...(w.expanded !== undefined ? { expanded: w.expanded } : {}),
     secondsLeft: Math.max(0, w.deadline - daemonNow),
     // `clockOffset`: the times of a peer are on ITS clock; the age is shown on this machine's clock.
     askedText: ago(w.since + clockOffset, now),

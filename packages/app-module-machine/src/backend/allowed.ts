@@ -27,6 +27,8 @@ export interface AllowedEntryRow {
   index: number;
   shell: string;
   text: string;
+  /** What the command runs when it uses a command alias (command-aliases.md); empty for a command without one. */
+  expanded: string;
   typed: boolean;
   lifetimeText: string;
   /** True when the entry has a call count or an end date. */
@@ -48,6 +50,13 @@ export interface AllowedEntryRow {
   removeCommand: string;
 }
 
+/** A command alias defined by the policy: read-only here (it is defined with `machine admin cmd-alias`). */
+export interface CommandAliasRow {
+  name: string;
+  text: string;
+  uses: number;
+}
+
 export interface AllowedMachineRow {
   uuid: string;
   name: string;
@@ -61,6 +70,8 @@ export interface AllowedMachineRow {
   signedIso: string;
   /** Every entry of every list of the machine, one row each. */
   entries: AllowedEntryRow[];
+  /** The command aliases of the policy, with how many entries use each; empty when it defines none. */
+  aliases: CommandAliasRow[];
   /** The line that says the list may differ from what is installed there (same wording as `machine allowed`); empty for an installed list. */
   deliveryNote: string;
   /** A record that could not be read, with its file and the fix. */
@@ -152,6 +163,7 @@ function entryRow(raw: unknown, seen: Map<string, number>, list: { label: string
     index,
     shell: text(raw['shell']),
     text: text(raw['text']),
+    expanded: text(raw['expanded']),
     typed: raw['typed'] === true,
     lifetimeText: text(raw['lifetime'], 'permanent'),
     limited: maxCalls !== undefined || expiresAt !== undefined,
@@ -213,6 +225,7 @@ function machineRow(raw: unknown, now: number): AllowedMachineRow {
     signedText: issuedAt === undefined ? '' : `signed ${now - issuedAt < 5 ? 'now' : `${ageText(now - issuedAt)} ago`}`,
     signedIso: issuedAt === undefined ? '' : new Date(issuedAt * 1000).toISOString(),
     entries,
+    aliases: policy !== undefined && Array.isArray(policy['aliases']) ? policy['aliases'].filter(isObject).map((a) => ({ name: text(a['name']), text: text(a['text']), uses: num(a['uses']) ?? 0 })) : [],
     deliveryNote: source === 'signed-here' && policy !== undefined ? text(raw['remoteViewLine']) : '',
     problem,
     emptyText,

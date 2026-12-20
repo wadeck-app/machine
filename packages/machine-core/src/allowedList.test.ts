@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { entryKey, type PolicyBody } from './policy.js';
-import { allowedLists } from './allowedList.js';
+import { allowedLists, blockedList, commandAliasView } from './allowedList.js';
 
 // The allow list of a policy as data (what `machine allowed` prints and the Allowed page shows): pure, no I/O.
 
@@ -43,5 +43,36 @@ describe('allowedLists', () => {
 
   it('an empty default list is still a list (the page says nothing is allowed)', () => {
     expect(allowedLists(body({}), nameOf, NOW)).toEqual([{ scope: 'default', entries: [] }]);
+  });
+});
+
+describe('command aliases in the views (command-aliases.md section 5)', () => {
+  const aliases = [{ name: 'flow', text: '/n/node /n/flow' }, { name: 'sbx', text: '/usr/bin/sbx' }];
+  const withAliases = body({
+    v: 5,
+    aliases,
+    defaults: [{ shell: 'sh', command: '<@sbx> list' }, { shell: 'sh', template: '<@flow> show <id:name>' }, { shell: 'sh', command: 'uptime' }],
+    peers: { [PEER]: [{ shell: 'sh', command: '<@sbx> ps' }] },
+    deny: [{ shell: 'sh', command: '<@sbx> rm' }],
+  });
+
+  it('an entry that uses an alias carries its FULL expansion and the names; the others add no field', () => {
+    const [def, peer] = allowedLists(withAliases, nameOf, NOW);
+    expect(def?.entries[0]).toMatchObject({ text: '<@sbx> list', expanded: '/usr/bin/sbx list', aliases: ['sbx'], typed: false });
+    expect(def?.entries[1]).toMatchObject({ text: '<@flow> show <id:name>', expanded: '/n/node /n/flow show <id:name>', aliases: ['flow'], typed: true });
+    expect('expanded' in (def?.entries[2] as object)).toBe(false);
+    expect(peer?.entries[0]).toMatchObject({ expanded: '/usr/bin/sbx ps' });
+  });
+
+  it('blocked entries carry the expansion too', () => {
+    expect(blockedList(withAliases)[0]).toMatchObject({ text: '<@sbx> rm', expanded: '/usr/bin/sbx rm', aliases: ['sbx'] });
+  });
+
+  it('commandAliasView lists every definition with its full text and where it is used (allow lists and deny list)', () => {
+    expect(commandAliasView(withAliases)).toEqual([
+      { name: 'flow', text: '/n/node /n/flow', uses: 1 },
+      { name: 'sbx', text: '/usr/bin/sbx', uses: 3 },
+    ]);
+    expect(commandAliasView(body({}))).toEqual([]);
   });
 });

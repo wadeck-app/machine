@@ -30,6 +30,32 @@ export function policyBody(): Record<string, unknown> {
   };
 }
 
+/** A version 5 policy: command aliases <@name> (decision 183), used by an exact entry, a typed entry, an own list and a block. */
+export const FLOW_TEXT = '/home/me/.nvm/versions/node/v24/bin/node /home/me/.nvm/versions/node/v24/bin/flow';
+export function policyBodyWithAliases(): Record<string, unknown> {
+  return {
+    v: 5,
+    target: U1,
+    version: 8,
+    baseVersion: 7,
+    adminKeyId: ADMIN_ID,
+    issuedAt: NOW,
+    notBefore: NOW,
+    notAfter: NOW + 30 * 86_400,
+    defaults: [
+      { shell: 'sh', command: 'uptime' },
+      { shell: 'sh', command: '<@sbx> list' },
+      { shell: 'sh', template: '<@flow> show <id:name>', limits: { maxCalls: 5 } },
+    ],
+    peers: { [U2]: [{ shell: 'sh', command: '<@sbx> ps' }] },
+    deny: [{ shell: 'sh', command: '<@sbx> rm', reason: 'never' }],
+    aliases: [
+      { name: 'flow', text: FLOW_TEXT },
+      { name: 'sbx', text: '/usr/bin/sbx' },
+    ],
+  };
+}
+
 export function registrationBody(): Record<string, unknown> {
   return { v: 1, uuid: U2, name: 'laptop', identityPublicKey: PUBLIC_KEY, serial: 3, validFrom: NOW, validTo: NOW + 365 * 86_400, adminKeyId: ADMIN_ID };
 }

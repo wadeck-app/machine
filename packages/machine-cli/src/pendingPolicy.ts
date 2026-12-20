@@ -29,7 +29,7 @@ export function pendingPolicyLine(
       issuedAt: record.body.issuedAt,
       now,
       // The platform of the target is not known here: the strict answer (reserved device names refused) is the safe one for a hint.
-      recordAllowsCommand: entries.some((e) => entryMatches(e, { shell: refusal.shell as Shell, command: refusal.command }, 'windows')),
+      recordAllowsCommand: entries.some((e) => entryMatches(e, { shell: refusal.shell as Shell, command: refusal.command }, 'windows', record.body.aliases)),
     });
   } catch (e) {
     warn(`the policy record of ${peer.name} could not be read, so the refusal cannot say whether a policy is in transit: ${(e as Error).message}`);

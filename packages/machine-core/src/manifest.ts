@@ -1,3 +1,4 @@
+import { hasAliasMarker } from './commandAlias.js';
 import { parseCallerAsk, askRisk } from './callerAsk.js';
 import { INPUT_FORMATS, InputDeclarationError, describeInput, parseInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import { MAX_TIMES } from './lifetime.js';
@@ -195,6 +196,11 @@ function checkText(value: unknown, shell: Shell, out: ManifestError[], at: { id?
   const problem = commandTextProblem(value);
   if (problem !== undefined) {
     out.push(error('text', problem, 'write the command on one line in printable ASCII, as it would be signed', at));
+    return undefined;
+  }
+  // Command aliases <@name> are defined per target machine and signed in its policy: a manifest travels between machines, so it cannot carry one (phase 1).
+  if (hasAliasMarker(value)) {
+    out.push(error('text', 'aliases are not available in an allow-set: the text holds <@ (a command alias is defined on the target machine, a manifest has no way to name its text)', 'write the full command in the manifest, or sign the entry with machine admin allow <machine> -- \'<@name> ...\' after defining the alias with machine admin cmd-alias set', at));
     return undefined;
   }
   let parsed: EntryText = { kind: 'exact', command: value };

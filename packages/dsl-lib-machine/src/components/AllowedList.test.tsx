@@ -327,3 +327,14 @@ describe('failures', () => {
     expect(await screen.findByText('usage.json is corrupt; the calls left are not shown')).toBeInTheDocument();
   });
 });
+
+describe('AllowedList, command aliases', () => {
+  it('shows the expansion under an alias entry and the read-only alias definitions with their uses', async () => {
+    answer = () => page({ machines: [{ ...installed, entries: [entry(1, { text: '<@say> world', expanded: 'echo hello world' })], aliases: [{ name: 'say', text: 'echo hello', uses: 1 }] }] });
+    render(<AllowedList data={answer()} />);
+    await ready();
+    expect(screen.getByText('= echo hello world')).toBeInTheDocument();
+    expect(screen.getByText('<@say> = echo hello (used by 1 entry)')).toBeInTheDocument();
+    expect(screen.getByText(/define them with machine admin cmd-alias/)).toBeInTheDocument();
+  });
+});

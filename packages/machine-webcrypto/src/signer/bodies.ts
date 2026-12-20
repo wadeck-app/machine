@@ -1,6 +1,6 @@
 import { assertAliasesBody } from '../aliases.js';
 import { decodeBase64urlAny, decodeBase64urlStrict } from '../base64url.js';
-import { DOCUMENT_DOMAIN_V2, POLICY_DOMAIN, REGISTRATION_DOMAIN, REVOCATION_DOMAIN, assertEnvelope, assertPolicyBody, assertRegistrationBody, assertRevocationBody } from '../documents.js';
+import { DOCUMENT_DOMAIN_V2, POLICY_DOMAIN, POLICY_MAX_VERSION, REGISTRATION_DOMAIN, REVOCATION_DOMAIN, assertEnvelope, assertPolicyBody, assertRegistrationBody, assertRevocationBody } from '../documents.js';
 import { ALIASES_DOMAIN } from '../aliases.js';
 import { NOTICE_RECIPIENTS_DOMAIN, assertNoticeRecipientsBody } from '../noticeRecipients.js';
 import { REQUESTS_LIST_DOMAIN, REQUESTS_LIST_MAX_LIMIT } from '../requestsList.js';
@@ -76,12 +76,40 @@ export function assertSealedDocumentBody(value: unknown): void {
   }
 }
 
+/**
+ * A policy this extension cannot show faithfully is refused with the cause and the fix of the EXTENSION. The shared validator (the reader of the target)
+ * answers "run machine cli update on this machine": that is the fix for a target, never for this extension, so it is not shown for these two cases.
+ * A body version above what this build reads, and a field it does not know (it would sit in the signed bytes without being on screen): "update the extension".
+ */
+function assertPolicyReadable(body: unknown): void {
+  const fix = 'update the extension, then sign again';
+  if (typeof body === 'object' && body !== null && !Array.isArray(body) && 'v' in body) {
+    const v = (body as { v: unknown }).v;
+    if (typeof v === 'number' && Number.isSafeInteger(v) && v > POLICY_MAX_VERSION) {
+      throw new BodyProblem(`this extension cannot show a policy of body version ${v} (it reads up to ${POLICY_MAX_VERSION}): ${fix}`);
+    }
+    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 1) {
+      throw new BodyProblem(`policy: ${JSON.stringify(v) ?? 'undefined'} is not a policy body version (a whole number from 1 to ${POLICY_MAX_VERSION}): the page built a wrong body`, 'body.v');
+    }
+  }
+  try {
+    assertPolicyBody(body);
+  } catch (e) {
+    const text = (e as Error).message;
+    const unknown = /^policy: (unknown (?:field|limit) .*)$/.exec(text);
+    if (unknown !== null) {
+      throw new BodyProblem(`this extension cannot show a policy with an ${unknown[1]} (it reads policy bodies up to version ${POLICY_MAX_VERSION} and knows no such field): ${fix}`);
+    }
+    throw e;
+  }
+}
+
 /** Throws a BodyProblem (or the Error of the shared validator, wrapped) when the body is not one this domain accepts. */
 export function assertBodyForDomain(domain: SignerDomain, body: unknown): void {
   try {
     switch (domain) {
       case POLICY_DOMAIN:
-        assertPolicyBody(body);
+        assertPolicyReadable(body);
         return;
       case REGISTRATION_DOMAIN:
         assertRegistrationBody(body);

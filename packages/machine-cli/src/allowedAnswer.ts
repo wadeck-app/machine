@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { allowedLists, blockedList, lastAcceptedUses, useKey, ACTIVITY_MAX_COUNT_LINES, type AllowedEntryView, type AllowedListView, type BlockedEntryView, type PolicyMode } from '@wadeck-app/machine-core';
+import { allowedLists, blockedList, lastAcceptedUses, commandAliasView, useKey, ACTIVITY_MAX_COUNT_LINES, type AllowedEntryView, type AllowedListView, type BlockedEntryView, type CommandAliasView, type PolicyMode } from '@wadeck-app/machine-core';
 import { auditLinesNewestFirst } from './activityLogs.js';
 import { historyPruned } from './auditStore.js';
 import { auditLogFile } from './requestsView.js';
@@ -41,7 +41,7 @@ export interface AllowedMachineView {
   /** Installed: who manages the list of this machine. Signed here: always the admin. */
   mode: PolicyMode;
   /** Null: nothing is known here (no policy installed, or none signed here). */
-  policy: { version: number; issuedAt: number; lists: AllowedListUseView[]; /** The deny list (deny-list.md): read-only, never part of `lists` so that no row selection or batch edit can reach it. Absent when the policy has no block. */ blocked?: BlockedEntryView[] } | null;
+  policy: { version: number; issuedAt: number; lists: AllowedListUseView[]; /** The deny list (deny-list.md): read-only, never part of `lists` so that no row selection or batch edit can reach it. Absent when the policy has no block. */ blocked?: BlockedEntryView[]; /** The command aliases (command-aliases.md) with their uses: read-only, absent when the policy defines none. */ aliases?: CommandAliasView[] } | null;
   lastUse?: AllowedLastUse;
   /** A policy that could not be read, with its file and the fix. The machine has no list shown, never an empty one. */
   problem?: string;
@@ -77,9 +77,10 @@ export type AllowedAnswer =
   | { initialized: true; ok: true; self: { uuid: string; name: string }; now: number; machines: AllowedMachineView[]; warnings: string[] };
 
 /** `{ blocked }` only when the policy has a block: a machine without one keeps the shape it had. */
-const blockedOf = (body: Parameters<typeof blockedList>[0]): { blocked?: BlockedEntryView[] } => {
+const blockedOf = (body: Parameters<typeof commandAliasView>[0]): { blocked?: BlockedEntryView[]; aliases?: CommandAliasView[] } => {
   const blocked = blockedList(body);
-  return blocked.length === 0 ? {} : { blocked };
+  const aliases = commandAliasView(body);
+  return { ...(blocked.length === 0 ? {} : { blocked }), ...(aliases.length === 0 ? {} : { aliases }) };
 };
 
 export function allowedAnswer(configDir: string, nowSeconds: number): AllowedAnswer {

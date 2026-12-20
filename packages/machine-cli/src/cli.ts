@@ -758,7 +758,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     const blockProblem = blockFlagProblem(command, args);
     if (blockProblem !== undefined) return fail(blockProblem, EXIT.usage);
   }
-  if (args.passthrough.length > 0 && command !== 'run' && !(command === 'admin' && rest[0] === 'allow') && !policyAllow && !blockCommand) {
+  if (args.passthrough.length > 0 && command !== 'run' && !(command === 'admin' && rest[0] === 'allow') && !policyAllow && !blockCommand && !((command === 'admin' || command === 'policy') && rest[0] === 'cmd-alias')) {
     return fail('"--" is only used by `machine run`, `machine admin allow`, `machine policy allow`, `machine admin block` and `machine policy block` (it introduces the command line)', EXIT.usage);
   }
   const peerConnect = command === 'peer' && rest[0] === 'connect';
@@ -939,7 +939,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       return fail(`--prompt-timeout must be a whole number of seconds from 1 to ${MAX_PROMPT_TIMEOUT_SECONDS}, got "${args.promptTimeout}"`, EXIT.usage);
     }
     // Refused rather than silently ignored: a command that never prompts has nothing to limit.
-    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'allow-set', 'approve', 'revoke', 'alias', 'sign-policy', 'distribute', 'notify-to', 'register', 'login', 'forget-relay-record', 'block', 'key', 'share-key'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'block' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
+    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'allow-set', 'approve', 'revoke', 'alias', 'sign-policy', 'distribute', 'notify-to', 'register', 'login', 'forget-relay-record', 'block', 'cmd-alias', 'key', 'share-key'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'block' || rest[0] === 'cmd-alias' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
     if (!prompts) return fail('--prompt-timeout only applies to the commands that ask a question: join, setup, admin init, admin approve, admin allow, admin revoke, admin rename, admin alias, admin sign-policy, admin distribute, admin register, admin login, admin forget-relay-record, admin block, policy allow, policy block, policy delegate, policy local enable, requests <machine>', EXIT.usage);
   }
 

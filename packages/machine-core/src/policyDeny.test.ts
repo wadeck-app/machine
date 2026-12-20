@@ -50,10 +50,10 @@ const ask = (b: PolicyBody, shell: PolicyEntry['shell'], command: string, peer =
   authorize(b, peer, { shell, command }, NOW, usage, mode, 'box', 'posix');
 
 describe('deny: the format of the body (DL-3, DL-4, DL-5, DL-13, section 2)', () => {
-  it('constants: 50 entries, reason of 120 characters, this build reads up to version 4', () => {
+  it('constants: 50 entries, reason of 120 characters, this build reads up to version 5', () => {
     expect(MAX_DENY_ENTRIES).toBe(50);
     expect(MAX_DENY_REASON).toBe(120);
-    expect(POLICY_MAX_VERSION).toBe(4);
+    expect(POLICY_MAX_VERSION).toBe(5);
   });
 
   it('reads a v4 body with exact and typed deny entries, with and without a reason', () => {
@@ -79,7 +79,7 @@ describe('deny: the format of the body (DL-3, DL-4, DL-5, DL-13, section 2)', ()
     const b = body([exact('sh', 'uptime')], [blockExact('sh', 'reboot')]);
     expect(() => assertPolicyBody(b, { readsUpTo: 3 })).toThrow();
     // v 5 is refused with the update hint
-    expect(() => assertPolicyBody({ ...b, v: 5 })).toThrow(/unsupported version 5.*machine cli update/);
+    expect(() => assertPolicyBody({ ...b, v: 6 })).toThrow(/unsupported version 6.*machine cli update/);
   });
 
   it('applyPolicy of this build accepts a signed deny document (the refusal by an old reader is the assertPolicyBody test above)', () => {

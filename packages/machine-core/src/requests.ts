@@ -34,6 +34,11 @@ export interface PendingGroup {
   lastSeen: number;
   /** Reason of the last refusal: `not-listed` or `no-policy`. */
   reason: string;
+  /**
+   * Set by the target when `command` uses command aliases (command-aliases.md section 5): the FULL line they stand for, computed from the signed table of the policy in
+   * force. `command` stays as sent; the Allow of the row signs that text. Absent when the command uses no alias.
+   */
+  expanded?: string;
 }
 
 /** The entry a held request waits to have RENEWED (exhausted or expired): the `Renewal` of the refusal, with its words. Local data, shown to the owner only. */
@@ -89,6 +94,8 @@ export interface WaitingRequest {
   peerName?: string;
   shell: string;
   command: string;
+  /** Set by the target when `command` uses command aliases: the FULL line they stand for (see PendingGroup.expanded). */
+  expanded?: string;
   /** Epoch seconds. */
   since: number;
   deadline: number;

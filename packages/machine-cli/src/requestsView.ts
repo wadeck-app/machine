@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { authorize, expiredNotices as expiredNoticesOf, isUuid, resolveMachineRef, summarizeRequests, visibleNotices, type HistoryKind, type PolicyBody, type PolicyMode, type RequestsSummary, type StoredNotice } from '@wadeck-app/machine-core';
+import { authorize, expandAliases, expiredNotices as expiredNoticesOf, isUuid, resolveMachineRef, summarizeRequests, visibleNotices, type HistoryKind, type CommandAlias, type PolicyBody, type PolicyMode, type RequestsSummary, type StoredNotice } from '@wadeck-app/machine-core';
 import { adminKeyFile, adminPinFile, readAdminPin } from './admin.js';
 import { readNoticeRecipients } from './noticeRecipientsStore.js';
 import type { RequestsListDeps } from './peerService.js';
@@ -106,7 +106,21 @@ export function isListed(policy: PolicyBody | undefined, peer: string, shell: st
   if (policy === undefined) return false;
   // Runs on the target: the platform decides the reserved device names, exactly as when the command arrives.
   const decision = authorize(policy, peer, { shell: shell as never, command }, now, () => 0, mode, undefined, process.platform === 'win32' ? 'windows' : 'posix');
-  return decision.allowed || (decision.reason !== 'not-listed' && decision.reason !== 'invalid-request');
+  // An alias that is unknown or malformed is never "listed": nothing can be allowed for it until the alias is defined (the refusal says how).
+  return decision.allowed || (decision.reason !== 'not-listed' && decision.reason !== 'invalid-request' && decision.reason !== 'unknown-alias' && decision.reason !== 'invalid-alias');
+}
+
+/**
+ * The rows that use a command alias carry the line it stands for (command-aliases.md section 5), computed HERE on the target from the signed table of the policy in force:
+ * the command stays as sent. A row without alias, or with an alias the policy does not define, gets nothing.
+ */
+export function withExpansions(summary: RequestsSummary, aliases: readonly CommandAlias[] | undefined): RequestsSummary {
+  if (aliases === undefined || aliases.length === 0) return summary;
+  const expand = <T extends { command: string }>(row: T): T => {
+    const r = expandAliases(row.command, aliases);
+    return r.ok && r.uses.length > 0 ? { ...row, expanded: r.text } : row;
+  };
+  return { ...summary, pending: summary.pending.map(expand), waiting: summary.waiting.map(expand) };
 }
 
 export function requestsAnswer(configDir: string, query: RequestsQuery, now: number): RequestsAnswer {
@@ -135,7 +149,7 @@ export function requestsAnswer(configDir: string, query: RequestsQuery, now: num
   const read = readRequestsLines(file, now, query.allSegments === true);
   const lines = read.lines;
 
-  const summary = summarizeRequests(lines, {
+  const summarized = summarizeRequests(lines, {
     now,
     ...(read.start !== undefined ? { startSeq: read.start.seq, startPrev: read.start.prev } : {}),
     isAllowed: (source, shell, command) => isListed(network.policy, source, shell, command, now, network.policyMode),
@@ -148,6 +162,7 @@ export function requestsAnswer(configDir: string, query: RequestsQuery, now: num
       ...(query.limit !== undefined ? { limit: query.limit } : {}),
     },
   });
+  const summary = withExpansions(summarized, network.policy?.aliases);
   let notices: StoredNotice[] = [];
   let expiredNotices: StoredNotice[] = [];
   let noticesError: string | undefined;

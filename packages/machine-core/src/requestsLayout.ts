@@ -187,6 +187,17 @@ function stdinFactLines(rows: Array<{ id: string; decl: InputDeclaration; where?
  * The payload a held request carries (decision 114, D1): its size and hash, and the payload itself escaped when the daemon of this machine handed it over. The owner reads
  * it BEFORE signing: the entry that allows it declares what such a payload may contain.
  */
+// A command that uses a command alias shows what it expands to, under the table (the alias form stays the one to allow).
+function expansionLines(rows: Array<{ command: string; expanded?: string }>): string[] {
+  const lines: string[] = [];
+  for (const row of rows) {
+    if (row.expanded !== undefined) {
+      lines.push(fit(`  ${ascii(row.command)}  expands to:  ${ascii(row.expanded)}`));
+    }
+  }
+  return lines;
+}
+
 function inputLines(rows: WaitingRequest[]): string[] {
   const lines: string[] = [];
   for (const row of rows) {
@@ -312,6 +323,7 @@ export function layoutRequests(raw: RequestsLayoutInput): string[] {
           lines.push(fit(`  renew: ${w.renewal.note} (${w.id.slice(0, 8)}); the Allow replaces ${ascii(w.shell)} "${ascii(w.renewal.entry)}" and its counter starts again`));
         }
       }
+      lines.push(...expansionLines(waiting));
       lines.push(...askLines(waiting.map((w) => ({ id: w.id, ask: w.ask }))));
       lines.push(...inputLines(waiting));
       lines.push(...allowLines(waiting, input));
@@ -336,6 +348,7 @@ export function layoutRequests(raw: RequestsLayoutInput): string[] {
           input.full,
         ),
       );
+      lines.push(...expansionLines(pending));
       lines.push(...allowLines(pending, input));
       if (pendingTotal > pending.length) {
         lines.push(`  [info] showing ${pending.length} of ${pendingTotal} (the newest): --limit <n> shows more`);

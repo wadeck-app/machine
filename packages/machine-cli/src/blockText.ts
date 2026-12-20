@@ -1,5 +1,5 @@
-import { blockedList, checkPolicySize, denyText, isTypedDeny, templateExamples, parseTemplate, entryFromText, unallowableCommand, type DenyEntry, type DenyOverlap, type PolicyBody, type PolicyEntry, type Shell } from '@wadeck-app/machine-core';
-import { platformOfShell, entryLine } from './allowText.js';
+import { blockedList, checkPolicySize, denyText, entryExpansion, type CommandAlias, isTypedDeny, templateExamples, parseTemplate, entryFromText, unallowableCommand, type DenyEntry, type DenyOverlap, type PolicyBody, type PolicyEntry, type Shell } from '@wadeck-app/machine-core';
+import { platformOfShell, entryLine, expansionLines } from './allowText.js';
 import { policyFiles } from './policyMode.js';
 
 // What the person reads about the deny list (deny-list.md, section 5): how a block is built from what was typed, how it is shown, the review before the passphrase.
@@ -11,27 +11,27 @@ export function blockLine(entry: DenyEntry): string {
 }
 
 /** The lines of the section "Blocked" of a list, numbered as `--remove --index` takes them; empty when the policy has no block (nothing is shown then). */
-export function blockedSection(body: Pick<PolicyBody, 'deny'>, indent: string): string[] {
+export function blockedSection(body: Pick<PolicyBody, 'deny' | 'aliases'>, indent: string): string[] {
   const blocked = body.deny ?? [];
   if (blocked.length === 0) return [];
-  return [`${indent}Blocked (wins over every allow, for every peer):`, ...blocked.map((entry, i) => `${indent}  #${i + 1} ${blockLine(entry)}`)];
+  return [`${indent}Blocked (wins over every allow, for every peer):`, ...blocked.flatMap((entry, i) => [`${indent}  #${i + 1} ${blockLine(entry)}`, ...expansionLines(entry, body.aliases, `${indent}      `)])];
 }
 
 /**
  * The entry of a block: an exact entry, or a typed one when the text holds a placeholder (same reader as an allow, `entryFromText`), with the optional reason. A block has no lifetime
  * and no input (DL-4, DL-5). Every refusal names the cause and that nothing was signed.
  */
-export function buildBlockEntry(text: string, shell: Shell, reason?: string): DenyEntry {
+export function buildBlockEntry(text: string, shell: Shell, reason?: string, aliases: readonly CommandAlias[] = []): DenyEntry {
   let built: PolicyEntry;
   try {
-    built = entryFromText(text, shell);
+    built = entryFromText(text, shell, undefined, aliases);
   } catch (e) {
     const detail = (e as { detail?: unknown }).detail;
     throw new Error(`${typeof detail === 'string' ? detail : (e as Error).message}. Nothing was signed`);
   }
   // An exact text no Allow can write can never be matched by a request either (decision 123): a block of it would be a block of nothing. A typed text was parsed above.
   if (!('template' in built)) {
-    const never = unallowableCommand(shell, text);
+    const never = unallowableCommand(shell, text, aliases);
     if (never !== undefined) throw new Error(`${never.message}. Nothing was signed`);
   }
   const base = 'template' in built ? { shell, template: built.template } : { shell, command: (built as { command: string }).command };
@@ -57,11 +57,13 @@ export function overlapLines(overlap: DenyOverlap, entry: DenyEntry, nameOf: (li
 }
 
 /** The accepted and refused examples of a typed block, for the review: what the block stops, and what it does not stop. */
-export function typedBlockSummary(entry: DenyEntry): string[] {
+export function typedBlockSummary(entry: DenyEntry, aliases: readonly CommandAlias[] = []): string[] {
   if (!isTypedDeny(entry)) return [];
-  const examples = templateExamples(parseTemplate(entry.template, entry.shell), platformOfShell(entry.shell));
+  const expanded = entryExpansion(entry, aliases);
+  const examples = templateExamples(parseTemplate(expanded?.text ?? entry.template, entry.shell), platformOfShell(entry.shell));
   return [
     `Typed block (shell ${entry.shell}): ${JSON.stringify(entry.template)}`,
+    ...(expanded === undefined || expanded.uses.length === 0 ? [] : [`  expands to: ${expanded.text}`]),
     ...examples.accepted.map((l) => `  blocked: ${l}`),
     ...examples.refused.map((l) => `  NOT blocked (outside the types): ${l}`),
     '  A typed block is a whitelist of values: a value outside the types is not matched and stays allowed if an allow entry covers it. These examples come from the validator that runs on the target; they are a sanity check, not a safeguard.',

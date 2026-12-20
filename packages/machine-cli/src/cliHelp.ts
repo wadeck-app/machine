@@ -96,6 +96,7 @@ const GROUPS: GroupHelp[] = [
           'send   sends the stored list again to every trusted machine (the retry of a failed sending); signs nothing. A machine approved later receives the stored list with its approval',
           '<alias>   lowercase letters, digits and hyphens (a typed alias is normalised, and said); refused when it equals or only differs by hyphens or case from a machine name or another alias, and for an unknown or revoked machine; repoint with rm, then set',
           '<machine>   name, uuid or unique uuid prefix of a machine this one trusts (or this machine), never another alias',
+          'command aliases (<@name> in an allowed command): machine admin cmd-alias --help (this group names MACHINES, not commands)',
         ],
         examples: ['machine admin alias set box thinkcentre', 'machine admin alias rm box', 'machine admin alias list', 'machine admin alias send'],
       },
@@ -163,6 +164,21 @@ const GROUPS: GroupHelp[] = [
           'effect   the policy becomes version 4: a machine on a build older than the deny list refuses it and keeps its previous list (the block is NOT in force there): run `machine cli update` on it. It is in force only once the machine has applied the version',
         ],
         examples: ['machine admin block laptop --shell sh --reason "never from an agent" -- "systemctl reboot"', 'machine admin block laptop --shell sh -- "kill <p:int(1,99999)>"', 'machine admin block laptop --remove --index 1'],
+      },
+      {
+        name: 'cmd-alias',
+        usage: 'cmd-alias set <machine> <name> "<text>" | rm <machine> <name> | list <machine> [--out <file>]',
+        text: 'COMMAND aliases (signed policy): a fixed text per machine that an allowed command names as <@name>, so that you sign `<@flow> show <id:name>` instead of the full path of every tool. The machine only substitutes the signed text: it keeps no folder list, no PATH, no program table',
+        options: [
+          'set <machine> <name> "<text>"   defines or CHANGES one. The text is ONE quoted argument, taken verbatim (printable ASCII, single spaces, 1 to 512 characters, no <@ and no <label:type>). The name is lower case letters, digits, _ and - (32 at most), at most 32 aliases per machine',
+          'rm <machine> <name>   removes an alias nothing uses (refused while an entry names it: the refusal lists the entries and the exact --remove lines)',
+          'list <machine>   the definitions in full and how many entries use each (no passphrase, nothing sent)',
+          'use   machine admin allow <machine> -- \'<@flow> show <id:name>\'  (quote it: < and > are redirections for your shell). A request may also say <@flow> show x: it is compared, as the entries are, after expansion',
+          'review   before the passphrase, every change shows the old text, the new text in FULL, and EVERY entry (default list, own lists, blocks) that uses the alias with its full line before and after; a changed alias WIDENS what those entries run and needs your signature',
+          'rules   an alias is a whole word <@name> (never glued to a flag, a path or a quote); <@name:...> is reserved and refused; an alias never holds another alias; an unknown alias is refused at once and never held',
+          'effect   the policy becomes version 5: a machine on a build older than command aliases refuses the whole document and keeps its previous list: run `machine cli update` on it first. An allow-set manifest cannot carry <@name>',
+        ],
+        examples: ['machine admin cmd-alias set thinkcentre flow "/home/me/.nvm/versions/node/v24.22.2/bin/node /home/me/.nvm/versions/node/v24.22.2/bin/flow"', 'machine admin cmd-alias set thinkcentre sbx "/home/me/.local/bin/sbx"', 'machine admin allow thinkcentre --shell sh -- \'<@flow> show <id:name>\'', 'machine admin cmd-alias list thinkcentre'],
       },
       {
         name: 'distribute',
@@ -337,6 +353,18 @@ const GROUPS: GroupHelp[] = [
           'a block has no --times, --for, --until, no --stdin and no --peer (machine-wide); mode delegate: use `machine admin block <this machine>` on the admin machine',
         ],
         examples: ['machine policy block --shell sh --reason "never from an agent" -- "systemctl reboot"', 'machine policy block --remove --index 1'],
+      },
+      {
+        name: 'cmd-alias',
+        usage: 'cmd-alias set <name> "<text>" | rm <name> | list',
+        text: 'mode local: COMMAND aliases of THIS machine (<@name> in an allowed command), signed with the local policy key, the approval shows every entry that uses the alias; the same rules as machine admin cmd-alias --help',
+        options: [
+          'set <name> "<text>"   defines or CHANGES one (the text is ONE quoted argument). A changed alias WIDENS what its entries run: asks the local passphrase',
+          'rm <name>   removes an alias nothing uses (refused while an entry names it)',
+          'list   the definitions in full and their use count',
+          'mode delegate: use `machine admin cmd-alias set <this machine> ...` on the admin machine',
+        ],
+        examples: ['machine policy cmd-alias set flow "/usr/bin/node /opt/flow/bin/flow"', 'machine policy allow --shell sh -- \'<@flow> status\'', 'machine policy cmd-alias list'],
       },
       {
         name: 'local',

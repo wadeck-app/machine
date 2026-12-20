@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
-import { effectiveList, entryText, type PolicyEntry, type SignedPolicy } from '@wadeck-app/machine-core';
+import { effectiveList, entryText, type CommandAlias, type PolicyEntry, type SignedPolicy } from '@wadeck-app/machine-core';
 import { readAdminPin } from './admin.js';
-import { entryDescription } from './allowText.js';
+import { entryDescription, expandedText } from './allowText.js';
 import { policyRecordFile, readPolicyRecord } from './adminAllow.js';
 
 // What the caller knows about the allow list of a machine: the last policy signed on THIS machine (adminAllow.ts writes it). Used by
@@ -24,12 +24,12 @@ export function refusalAllowedLine(machine: string, version: number, entries: Po
  * The entries grouped under their shell (the shells in the order of their first entry), each on its own line with its place in the list
  * (`#3`, what `--remove --index 3` takes), the tag `typed` for a template and its lifetime. `used`: calls already counted, when the counter is known.
  */
-export function allowedByShell(entries: PolicyEntry[], indent: string, now: number, used?: (entry: PolicyEntry) => number | undefined): string[] {
+export function allowedByShell(entries: PolicyEntry[], indent: string, now: number, used?: (entry: PolicyEntry) => number | undefined, aliases?: readonly CommandAlias[]): string[] {
   if (entries.length === 0) return [`${indent}(nothing)`];
   const shells = [...new Set(entries.map((e) => e.shell))];
   return shells.flatMap((shell) => [
     `${indent}${shell}`,
-    ...entries.flatMap((e, i) => (e.shell === shell ? [`${indent}  #${i + 1} ${entryDescription(e, now, used?.(e))}`] : [])),
+    ...entries.flatMap((e, i) => (e.shell === shell ? [`${indent}  #${i + 1} ${entryDescription(e, now, used?.(e))}`, ...(expandedText(e, aliases) === undefined ? [] : [`${indent}      = ${expandedText(e, aliases)}`])] : [])),
   ]);
 }
 

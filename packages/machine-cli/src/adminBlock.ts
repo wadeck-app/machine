@@ -2,6 +2,7 @@ import type { BlockedEntryView, DenyEdit, DenyEntry, Shell } from '@wadeck-app/m
 import { blockedList, nextDenyBody, signPolicy } from '@wadeck-app/machine-core';
 import { unlockAdminKey, type Prompt } from './admin.js';
 import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
+import { expansionLines } from './allowText.js';
 import { blockLine, buildBlockEntry, overlapLines, sizeLines, typedBlockSummary } from './blockText.js';
 import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution, policyOfflineLine } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
@@ -72,7 +73,8 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
     o.say(`[info] shell "${shell}" chosen from this machine's platform (the platform of "${target.name}" is not known here): pass --shell cmd|ps|bash|sh if it differs; a block is per shell\n`);
   }
   // The entry is built (and every refusal of its text or reason said) before anything else happens.
-  const entry: DenyEntry | undefined = o.mode === 'block' ? buildBlockEntry(command, shell, o.reason) : undefined;
+  const aliases = current?.aliases ?? [];
+  const entry: DenyEntry | undefined = o.mode === 'block' ? buildBlockEntry(command, shell, o.reason, aliases) : undefined;
   const edit = nextDenyBody(current, { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name }, entry !== undefined ? { kind: 'block', entry } : { kind: 'unblock', ...(o.index !== undefined ? { index: o.index } : { command }), ...(o.shell !== undefined ? { shell: o.shell } : {}) });
   if (!edit.changed) {
     (edit.reason === 'already-blocked' ? o.say : (o.warn ?? o.say))(unchangedBlockMessage(edit, quotedName, o.index !== undefined ? undefined : command, o.index, `machine admin allow ${o.reference} --list`, `machine admin block ${o.reference} --remove`));
@@ -88,14 +90,14 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   o.say(
     [
       `Policy for "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version} (edited from ${source})`,
-      ...edit.added.map((e) => `  + block ${blockLine(e)}`),
-      ...edit.removed.map((e) => `  - block ${blockLine(e)}`),
+      ...edit.added.flatMap((e) => [`  + block ${blockLine(e)}`, ...expansionLines(e, aliases, '      ')]),
+      ...edit.removed.flatMap((e) => [`  - block ${blockLine(e)}`, ...expansionLines(e, aliases, '      ')]),
       `  ${(body.deny ?? []).length} block${(body.deny ?? []).length === 1 ? '' : 's'}, ${body.defaults.length} default allow entr${body.defaults.length === 1 ? 'y' : 'ies'} after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
       '',
     ].join('\n'),
   );
   if (entry !== undefined) {
-    const summary = typedBlockSummary(entry);
+    const summary = typedBlockSummary(entry, aliases);
     if (summary.length > 0) o.say(`${summary.join('\n')}\n\n`);
     o.say(`${overlapLines(edit.overlap, entry, nameOf, o.now()).join('\n')}\n`);
   } else {

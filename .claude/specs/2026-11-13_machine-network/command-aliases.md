@@ -1,6 +1,6 @@
 # Command aliases `<@name>`
 
-**Status:** v0.1 DRAFT, 2026-12-19, todo #352. SPEC ONLY, nothing built; build waits for the owner's go (decision 183, proposed). Syntax chosen by the owner. Extends `typed-parameters.md` (grammar, matching, V1-V5) and `typed-params-phase2.md` section 3 (compound tokens, path-token refusal of decision 180).
+**Status:** v0.2 PHASE 1 BUILT, 2026-12-20, todo #352 (decision 183, accepted on the owner's go). Phases 2 and 3 (section 10) are not built; see section 12. Syntax chosen by the owner. Extends `typed-parameters.md` (grammar, matching, V1-V5) and `typed-params-phase2.md` section 3 (compound tokens, path-token refusal of decision 180).
 **Evidence:** code read in `policy.ts`, `template.ts`, `policyEdit.ts`, `peerService.ts` (1309-1446), `launch.ts`, `allowSafety.ts`, `adminAllow.ts`, `aliases.ts`, `cliHelp.ts` (cited as file:line or function). Nothing was run; behaviour of shells is general knowledge.
 
 ## 1. Goal, constraints
@@ -15,7 +15,7 @@ Non-goals: parameters (`<@name:...>` is reserved, section 3), nested aliases, sh
 
 - New field `aliases` of the policy body: `[{ name, text }]`, sorted by `name`, omitted when empty (same pattern as `deny`, `policy.ts:125`). Per TARGET machine, shared by every peer list and by the deny list.
 - Signed and applied with the policy: same domain (`machine/policy/v1`, or `policy-local/v1` in mode `local`), compare-and-set, `rollback` guard, `notBefore/notAfter`. No new document, no new wire frame, no new store. The expansion text never comes from the caller: a request can only SELECT a name (section 4).
-- Body version 5 whenever `aliases` is present (`policyBodyVersion`, `policy.ts:96`; `POLICY_MAX_VERSION` is 4 today). Required, not optional: a build that reads an entry `<@flow> show x` of a v1-v4 body takes it as an exact entry and could be asked to run that literal text (`sh -c '<@flow> show x'` is a redirection from `@flow` plus a file `show`). A v5 body is refused by an old build with the existing `unsupported version 5 ... run machine cli update` (`policy.ts:313-317`).
+- Body version 5 whenever `aliases` is present (`policyBodyVersion`, `policy.ts:96`; `POLICY_MAX_VERSION` is 4 today). Required, not optional: a build that reads an entry `<@flow> show x` of a v1-v4 body takes it as an exact entry and could be asked to run that literal text (`sh -c '<@flow> show x'` is a redirection from `@flow` plus a file `show`). A v5 body with `aliases` is refused by a build limited to v4 with `unknown field "aliases"` (the field check runs before the version check, as for `deny`); fail closed either way. The extension and webcrypto signer refuse a body version they cannot summarize with "update the extension".
 - Collision: draft decision 156 (`typed-params-phase2.md` section 6) also proposes version 5 for phase-2 types. Whichever ships second takes 6; both are additive.
 - Validation (`assertPolicyBody`): every `<@name>` of an allow or deny text resolves to a defined alias; every defined alias is well formed; unknown, duplicate or malformed alias refuses the whole document at signing AND at load (fail closed).
 - Body constructors: five sites rebuild a body today (`denyField(` in `policyEdit.ts:312,459,663` and `machine-webcrypto/src/policyEdit.ts:271,418`). Each must carry `aliases` through, as DL-10 requires for `deny`; a constructor that drops them makes every alias entry unresolvable, so the document is refused loudly, never widened.
@@ -143,3 +143,14 @@ Allow-set manifests (`manifest.ts:214`, `allowSet.ts:605`) refuse `<@` in phase 
 2. Allow of a held alias request: sign the alias form (recommended: readable, the dialog warns it follows the alias) or the spelled-out expansion (frozen, immune to later alias edits)?
 3. Unknown alias: loud actionable refusal naming the missing alias (recommended, P-2; a trusted peer can probe alias names, which carry no right) or the uniform `not-listed`?
 4. One text per name per machine for all shells (recommended; use `flow`, `flowps` if a Windows form is ever needed) or a text per shell?
+
+## 12. Built (phase 1, 2026-12-20)
+
+- Core: `commandAlias.ts` (validation, one-pass `expandAliases`), policy body v5 (`aliases`, `deny` optional in v5), ONE expansion point in `authorize` (request and entries, allow and deny); `Decision.command` is what runs; unknown alias refuses loudly (`unknown-alias`, not held, not notified); `invalid-alias`; `nextCommandAliasBody` (an alias in use cannot be removed, `in-use`; a changed alias in use is `widens`).
+- Safety: `allowSafety.ts`, `policyEdit.ts`, `unallowableCommand`, manifests (refuse `<@`) work on the expansion; `<@name:...>` is reserved and refused.
+- CLI: `machine admin cmd-alias set|list|remove`, `machine policy cmd-alias ...`, use in `admin allow`/`block`; every approval text shows `expands to:`; `allowed`, `requests` (text and --json `expanded`) show both forms; the audit `accepted` line adds `expanded` and `aliases` only when one was used.
+- Signing surfaces: webcrypto and extension summary show each definition in full, the uses, and flag a changed alias as widening; the Allow dialog says the entry follows the alias.
+- Pages: Allowed (read-only definitions, uses, expansion under the entry), Requests (alias form plus expansion).
+- Allow of a held alias request signs the alias form. Open questions of section 11 were decided as recommended.
+
+Not built: the `expanded` field of notices (`requestNotice.ts` FIELDS is strict, an older recipient would refuse the frame), a combined alias+entry edit, the browser alias editor, `rm --and-entries`, `<@name:...>` parameters (phases 2 and 3). Existing gap, unchanged: the path-token refusal and unsafe warnings run only in the CLI signing, not on the target, the page or a manifest. NOT verified: a real target through `sh -c` from the daemon (item 11 of the test plan), real browser rendering of the pages.

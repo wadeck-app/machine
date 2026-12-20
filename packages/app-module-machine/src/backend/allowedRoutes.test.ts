@@ -287,3 +287,16 @@ describe('GET /allowed', () => {
     expect(r.body.error).toMatch(/older than this module.*machine cli update/);
   });
 });
+
+describe('allowedPage, command aliases', () => {
+  it('an entry carries what it expands to and a machine its aliases with their uses; a policy without any gives empty values', () => {
+    const answer = daemonAnswer();
+    const machines = answer['machines'] as Array<Record<string, any>>;
+    machines[0]!['policy'].lists[0].entries = [entry(1, { text: '<@say> world', expanded: 'echo hello world' }), entry(2)];
+    machines[0]!['policy'].aliases = [{ name: 'say', text: 'echo hello', uses: 1 }];
+    const [self, peer] = allowedPage(answer, NOW).machines;
+    expect(self?.entries.map((e) => e.expanded)).toEqual(['echo hello world', '']);
+    expect(self?.aliases).toEqual([{ name: 'say', text: 'echo hello', uses: 1 }]);
+    expect(peer?.aliases).toEqual([]);
+  });
+});

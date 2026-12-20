@@ -1,9 +1,12 @@
+import { aliasNameProblem, aliasTextProblem, expandAliases, type CommandAlias } from './commandAlias.js';
 import {
   MAX_DENY_ENTRIES,
   SHELLS,
+  assertPolicyBody,
   commandTextProblem,
   denyReasonProblem,
   denyText,
+  entryExpansion,
   entryText,
   isTyped,
   isTypedDeny,
@@ -73,8 +76,25 @@ export type PolicyEdit =
       prunedEntries: PolicyEntry[];
     };
 
-const parsed = (entry: PolicyEntry): EntryText => (isTyped(entry) ? { kind: 'typed', template: parseTemplate(entry.template, entry.shell) } : { kind: 'exact', command: entry.command });
-const canonicalOf = (entry: PolicyEntry): string => canonicalEntry(entry.shell, parsed(entry));
+/**
+ * The text of an entry after expansion of its command aliases (the text itself when it holds none). A TemplateError names the alias and the fix: every parse
+ * below runs on this line, never on the pieces (command-aliases.md section 3).
+ */
+function expandOrThrow(text: string, aliases: readonly CommandAlias[]): { text: string; uses: string[] } {
+  const r = expandAliases(text, aliases);
+  if (r.ok) return r;
+  if (r.kind === 'unknown') {
+    const alias = r.alias as string;
+    throw new TemplateError(`unknown command alias <@${alias}>: define it first (machine admin cmd-alias set <machine> ${alias} "<text>"; on a machine that manages its own list: machine policy cmd-alias set ${alias} "<text>")`);
+  }
+  throw new TemplateError(r.rule);
+}
+
+const parsed = (entry: PolicyEntry, aliases: readonly CommandAlias[] = []): EntryText => {
+  const line = expandOrThrow(entryText(entry), aliases);
+  return isTyped(entry) ? { kind: 'typed', template: parseTemplate(line.text, entry.shell) } : { kind: 'exact', command: line.text };
+};
+const canonicalOf = (entry: PolicyEntry, aliases: readonly CommandAlias[] = []): string => canonicalEntry(entry.shell, parsed(entry, aliases));
 const withGeneration = (entry: PolicyEntry, renewals: number): PolicyEntry => {
   const { limits, ...rest } = entry;
   if (limits === undefined || (limits.maxCalls === undefined && limits.expiresAt === undefined)) {
@@ -100,21 +120,39 @@ const hasLimits = (entry: PolicyEntry): boolean => entry.limits !== undefined &&
  * The entry of a signing request. A text without angle bracket is an exact entry; a text with one must be a complete typed entry, otherwise
  * a TemplateError names the token (it is never kept as an exact entry).
  */
-export function entryFromText(text: string, shell: Shell, limits?: Limits): PolicyEntry {
-  const kind = parseEntryText(text, shell);
+export function entryFromText(text: string, shell: Shell, limits?: Limits, aliases: readonly CommandAlias[] = []): PolicyEntry {
+  // The kind (exact or typed) and the parse are those of the EXPANDED line; the entry keeps the text as written (the alias form is what is signed).
+  const line = expandOrThrow(text, aliases);
+  let kind: EntryText;
+  try {
+    kind = parseEntryText(line.text, shell);
+  } catch (e) {
+    // The token that fails may come from an alias text: say which one, and what the entry reads after expansion.
+    if (e instanceof TemplateError && line.uses.length > 0) {
+      throw new TemplateError(`${e.detail} (the entry reads ${JSON.stringify(line.text)} after expanding ${line.uses.map((n) => `<@${n}>`).join(', ')}: a typed entry cannot hold such text, use an exact entry or change the alias text)`);
+    }
+    throw e;
+  }
   const lifetime = limits === undefined ? {} : { limits };
-  return kind.kind === 'exact' ? { shell, command: kind.command, ...lifetime } : { shell, template: kind.template.text, ...lifetime };
+  return kind.kind === 'exact' ? { shell, command: text, ...lifetime } : { shell, template: text, ...lifetime };
 }
 
 /** Refuses an entry that is not signable: an exact entry with an angle bracket, a template that does not parse. */
-function assertSignable(entry: PolicyEntry): void {
+function assertSignable(entry: PolicyEntry, aliases: readonly CommandAlias[] = []): void {
+  const line = expandOrThrow(entryText(entry), aliases);
+  const from = line.uses.length === 0 ? '' : ` (after expanding ${line.uses.map((n) => `<@${n}>`).join(', ')}: ${JSON.stringify(line.text)})`;
   if (isTyped(entry)) {
-    parseTemplate(entry.template, entry.shell);
+    try {
+      parseTemplate(line.text, entry.shell);
+    } catch (e) {
+      if (e instanceof TemplateError && line.uses.length > 0) throw new TemplateError(`${e.detail}${from}`);
+      throw e;
+    }
     return;
   }
   // An incomplete placeholder shape throws its own plain message here; a complete placeholder would be read as typed by every reader.
-  if (parseEntryText(entry.command, entry.shell).kind === 'typed') {
-    throw new TemplateError(`an exact entry cannot hold a <label:type> placeholder (${JSON.stringify(entry.command)}): a reader would take it as a typed entry; write it as a typed entry (template)`);
+  if (parseEntryText(line.text, entry.shell).kind === 'typed') {
+    throw new TemplateError(`an exact entry cannot hold a <label:type> placeholder (${JSON.stringify(entry.command)}${from}): a reader would take it as a typed entry; write it as a typed entry (template)`);
   }
 }
 
@@ -135,19 +173,20 @@ const FRAGMENT_SHOWN = 40;
  * Why the Allow of the admin refuses this command text whatever the admin does, or undefined. It runs the very checks of an Allow of the exact command
  * (`commandTextProblem`, then `assertSignable`), so the target and the Allow cannot disagree; only the admin's state (key, passphrase) is not looked at.
  */
-export function unallowableCommand(shell: Shell, command: string): UnallowableCommand | undefined {
+export function unallowableCommand(shell: Shell, command: string, aliases: readonly CommandAlias[] = []): UnallowableCommand | undefined {
   const textProblem = commandTextProblem(command);
   if (textProblem !== undefined) {
     return { fragment: '', position: 0, word: 0, message: `this command can never be allowed (${textProblem}): nothing was held and nobody was asked; change the command` };
   }
   try {
-    assertSignable({ shell, command });
+    assertSignable({ shell, command }, aliases);
     return undefined;
   } catch (e) {
     if (!(e instanceof TemplateError)) {
       throw e;
     }
     const shape = placeholderShape(command);
+    // A shape that exists only in the expansion has no place in the text as sent: it is reported without a position.
     if (shape === undefined) {
       return { fragment: '', position: 0, word: 0, message: `this command can never be allowed (${e.detail}): nothing was held and nobody was asked; change the command` };
     }
@@ -169,22 +208,27 @@ const PLATFORMS: readonly Platform[] = ['windows', 'posix'];
 const denyCopy = (current: Pick<PolicyBody, 'deny'> | undefined): DenyEntry[] | undefined =>
   current?.deny === undefined || current.deny.length === 0 ? undefined : (JSON.parse(JSON.stringify(current.deny)) as DenyEntry[]);
 const denyField = (deny: DenyEntry[] | undefined): { deny?: DenyEntry[] } => (deny === undefined || deny.length === 0 ? {} : { deny });
+/** An independent copy of the command aliases of a policy, or undefined when it has none (the field is omitted, never an empty list). */
+const aliasCopy = (current: Pick<PolicyBody, 'aliases'> | undefined): CommandAlias[] | undefined =>
+  current?.aliases === undefined || current.aliases.length === 0 ? undefined : (JSON.parse(JSON.stringify(current.aliases)) as CommandAlias[]);
+const aliasField = (aliases: CommandAlias[] | undefined): { aliases?: CommandAlias[] } => (aliases === undefined || aliases.length === 0 ? {} : { aliases });
 
 /**
  * The deny entry that blocks this allow entry, or undefined. An exact entry is blocked when a deny matches its text; a typed entry when a deny matches one of
  * its accepted examples (a SAMPLE, not a proof: a typed allow can still allow values that no example reaches). Both platforms are tried: the stricter reading of
  * a value must not let a block be missed.
  */
-function blockerOf(deny: Pick<PolicyBody, 'deny'> | undefined, entry: PolicyEntry): { hit: DenyMatch; sample: string } | undefined {
+function blockerOf(deny: Pick<PolicyBody, 'deny' | 'aliases'> | undefined, entry: PolicyEntry): { hit: DenyMatch; sample: string } | undefined {
   if (deny?.deny === undefined || deny.deny.length === 0) return undefined;
   if (!isTyped(entry)) {
     for (const platform of PLATFORMS) {
+      // matchDeny expands the request and the block with the table of the body: an alias cannot hide an entry from its block.
       const hit = matchDeny(deny, { shell: entry.shell, command: entry.command }, platform);
       if (hit !== undefined) return { hit, sample: entry.command };
     }
     return undefined;
   }
-  const template = parseTemplate(entry.template, entry.shell);
+  const template = parseTemplate(entryExpansion(entry, deny.aliases)?.text ?? entry.template, entry.shell);
   for (const platform of PLATFORMS) {
     for (const sample of templateExamples(template, platform).accepted) {
       const hit = matchDeny(deny, { shell: entry.shell, command: sample }, platform);
@@ -195,7 +239,7 @@ function blockerOf(deny: Pick<PolicyBody, 'deny'> | undefined, entry: PolicyEntr
 }
 
 /** Refuses the allow of a command that the deny list blocks (deny-list.md, DL-7): an allow that can never run is a false sense of completion. */
-function assertNotBlocked(current: Pick<PolicyBody, 'deny'> | undefined, entry: PolicyEntry, machineName: string | undefined): void {
+function assertNotBlocked(current: Pick<PolicyBody, 'deny' | 'aliases'> | undefined, entry: PolicyEntry, machineName: string | undefined): void {
   const found = blockerOf(current, entry);
   if (found === undefined) return;
   const name = machineName ?? '<machine>';
@@ -224,8 +268,9 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
   let renewed: Array<{ before: PolicyEntry; after: PolicyEntry }> = [];
   let seededPeerList = false;
   let leftOut: PolicyEntry[] = [];
+  const aliasTable: readonly CommandAlias[] = current?.aliases ?? [];
   if (change.kind === 'allow') {
-    assertSignable(change.entry);
+    assertSignable(change.entry, aliasTable);
     // A deny always beats an allow: an allow that a block makes useless is refused here, whoever asks (CLI, page, batch, renewal).
     assertNotBlocked(current, change.entry, ctx.machineName);
     // No own list yet: the allow creates one, seeded with the PERMANENT default entries so that the peer keeps what it could run until now.
@@ -235,8 +280,8 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
     if (fromDefaults) {
       leftOut = edited.filter(hasLimits);
     }
-    const wanted = canonicalOf(change.entry);
-    const at = base.findIndex((e) => canonicalOf(e) === wanted);
+    const wanted = canonicalOf(change.entry, aliasTable);
+    const at = base.findIndex((e) => canonicalOf(e, aliasTable) === wanted);
     if (at >= 0) {
       const existing = base[at] as PolicyEntry;
       if (change.renew === true) {
@@ -297,9 +342,11 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
   const newDefaults = change.peer === undefined ? copy : (JSON.parse(JSON.stringify(pruneList(defaults))) as PolicyEntry[]);
   // Every constructor of a body keeps the deny list (DL-10): an editor that rebuilt the body without it would lift every block when the person only meant to allow or remove one entry.
   const deny = denyCopy(current);
+  // Same rule for the command aliases (command-aliases.md section 2): a constructor that dropped them would leave every alias entry unresolvable.
+  const aliases = aliasCopy(current);
   const body: PolicyBody = {
-    // The lowest version that can hold the lists (typed or renewed entry: 2, input declaration: 3, deny list: 4): an exact-only policy stays readable by an older target.
-    v: policyBodyVersion([newDefaults, ...Object.values(peers)], deny),
+    // The lowest version that can hold the lists (typed or renewed entry: 2, input declaration: 3, deny list: 4, command aliases: 5): an exact-only policy stays readable by an older target.
+    v: policyBodyVersion([newDefaults, ...Object.values(peers)], deny, aliases),
     target: ctx.target,
     version: base + 1,
     baseVersion: base,
@@ -310,6 +357,7 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
     defaults: newDefaults,
     peers,
     ...denyField(deny),
+    ...aliasField(aliases),
   };
   return { changed: true, body, added, removed, renewed, peersWithOwnList: Object.keys(peers), seededPeerList, leftOut, prunedExpired, prunedEntries };
 }
@@ -445,8 +493,9 @@ function resolveRefs(current: PolicyBody | undefined, ctx: EditContext, refs: En
 function editedBody(current: PolicyBody, ctx: EditContext, defaults: PolicyEntry[], peers: PolicyBody['peers']): PolicyBody {
   const lists = [defaults, ...Object.values(peers)];
   const deny = denyCopy(current);
+  const aliases = aliasCopy(current);
   return {
-    v: policyBodyVersion(lists, deny),
+    v: policyBodyVersion(lists, deny, aliases),
     target: ctx.target,
     version: current.version + 1,
     baseVersion: current.version,
@@ -457,6 +506,7 @@ function editedBody(current: PolicyBody, ctx: EditContext, defaults: PolicyEntry
     defaults,
     peers,
     ...denyField(deny),
+    ...aliasField(aliases),
   };
 }
 
@@ -594,7 +644,7 @@ function denyOverlap(current: PolicyBody | undefined, entry: DenyEntry): DenyOve
   const lists: Array<[string, PolicyEntry[]]> = [['defaults', current?.defaults ?? []], ...Object.entries(current?.peers ?? {})];
   const blockedAllows: DenyOverlap['blockedAllows'] = [];
   const otherShells = new Set<Shell>();
-  const alone: Pick<PolicyBody, 'deny'> = { deny: [entry] };
+  const alone: Pick<PolicyBody, 'deny' | 'aliases'> = { deny: [entry], ...aliasField(current?.aliases) };
   const text = denyText(entry);
   for (const [list, entries] of lists) {
     entries.forEach((allow, i) => {
@@ -622,13 +672,13 @@ export function nextDenyBody(current: PolicyBody | undefined, ctx: EditContext, 
   let added: DenyEntry[] = [];
   let removed: DenyEntry[] = [];
   if (change.kind === 'block') {
-    assertSignable(denyAsEntry(change.entry));
+    assertSignable(denyAsEntry(change.entry), current?.aliases ?? []);
     if (change.entry.reason !== undefined) {
       const problem = denyReasonProblem(change.entry.reason);
       if (problem !== undefined) throw new Error(`the block of ${change.entry.shell} "${denyText(change.entry)}" is refused: ${problem}. Nothing was signed`);
     }
-    const wanted = canonicalOf(denyAsEntry(change.entry));
-    if (list.some((e) => canonicalOf(denyAsEntry(e)) === wanted)) return { changed: false, reason: 'already-blocked' };
+    const wanted = canonicalOf(denyAsEntry(change.entry), current?.aliases ?? []);
+    if (list.some((e) => canonicalOf(denyAsEntry(e), current?.aliases ?? []) === wanted)) return { changed: false, reason: 'already-blocked' };
     if (list.length >= MAX_DENY_ENTRIES) {
       throw new Error(`the deny list would hold ${list.length + 1} entries and holds at most ${MAX_DENY_ENTRIES}: remove a block first (machine admin block ${name} --remove), or cover several commands with one typed entry. Nothing was signed`);
     }
@@ -649,8 +699,9 @@ export function nextDenyBody(current: PolicyBody | undefined, ctx: EditContext, 
   const defaults = current === undefined ? [] : (JSON.parse(JSON.stringify(current.defaults)) as PolicyEntry[]);
   const peers = current === undefined ? {} : (JSON.parse(JSON.stringify(current.peers)) as PolicyBody['peers']);
   const deny = JSON.parse(JSON.stringify(next)) as DenyEntry[];
+  const aliases = aliasCopy(current);
   const body: PolicyBody = {
-    v: policyBodyVersion([defaults, ...Object.values(peers)], deny),
+    v: policyBodyVersion([defaults, ...Object.values(peers)], deny, aliases),
     target: ctx.target,
     version: base + 1,
     baseVersion: base,
@@ -661,6 +712,132 @@ export function nextDenyBody(current: PolicyBody | undefined, ctx: EditContext, 
     defaults,
     peers,
     ...denyField(deny),
+    ...aliasField(aliases),
   };
   return { changed: true, body, added, removed, overlap: added.length === 0 ? { blockedAllows: [], otherShells: [] } : denyOverlap(current, added[0] as DenyEntry) };
+}
+
+/** A change of the command aliases (command-aliases.md section 6): `set` defines or redefines one, `remove` deletes an UNUSED one. */
+export type CommandAliasChange = { kind: 'set'; name: string; text: string } | { kind: 'remove'; name: string };
+
+/** One place where an alias is used: an entry of a list (`defaults`, a peer UUID) or of the deny list (`deny`), with its full expansion before and after the change. */
+export interface CommandAliasUse {
+  /** `defaults`, a machine UUID (its own list) or `deny`. */
+  list: string;
+  /** 1-based place in that list, as `machine allowed` shows it. */
+  index: number;
+  shell: Shell;
+  typed: boolean;
+  /** The entry as signed (alias form). */
+  text: string;
+  /** The full line the entry stands for under the current table. */
+  before: string;
+  /** The full line under the table of the new document (absent for a removal). */
+  after?: string;
+}
+
+export type CommandAliasEdit =
+  | { changed: false; reason: 'unchanged' | 'not-defined' }
+  | { changed: false; reason: 'in-use'; uses: CommandAliasUse[] }
+  | {
+      changed: true;
+      body: PolicyBody;
+      name: string;
+      /** The text of the alias before the change (absent for a new alias). */
+      before?: string;
+      /** The text after the change (absent for a removal). */
+      after?: string;
+      /** EVERY entry that uses the alias, all lists and the deny list: the approval shows them all. */
+      uses: CommandAliasUse[];
+      /**
+       * A different text for an alias that something uses: the entries now run other text (a block now blocks other text), so the change widens and needs the
+       * signature as any widening does. A new alias widens nothing by itself, a removal only restricts.
+       */
+      widens: boolean;
+    };
+
+/** Every entry (allow lists, then the deny list) that uses `name` under `table`, with its expansion under `table` and, when given, under `next`. */
+export function commandAliasUses(body: Pick<PolicyBody, 'defaults' | 'peers' | 'deny'> | undefined, name: string, table: readonly CommandAlias[], next?: readonly CommandAlias[]): CommandAliasUse[] {
+  const out: CommandAliasUse[] = [];
+  const lists: Array<[string, Array<PolicyEntry | DenyEntry>]> = [
+    ['defaults', body?.defaults ?? []],
+    ...Object.entries(body?.peers ?? {}),
+    ['deny', body?.deny ?? []],
+  ];
+  for (const [list, entries] of lists) {
+    entries.forEach((entry, i) => {
+      const now = entryExpansion(entry, table);
+      if (now === undefined || !now.uses.includes(name)) return;
+      const after = next === undefined ? undefined : (entryExpansion(entry, next)?.text ?? '');
+      out.push({
+        list,
+        index: i + 1,
+        shell: entry.shell,
+        typed: entry.template !== undefined,
+        text: entry.template !== undefined ? entry.template : (entry.command as string),
+        before: now.text,
+        ...(after === undefined ? {} : { after }),
+      });
+    });
+  }
+  return out;
+}
+
+/**
+ * The next version of the policy with one command alias defined, changed or removed (version + 1, edited from the current one). Every change is a body edit:
+ * the signature of the mode is needed (hard rule 4), this function only builds the body. The new body is read back with the strict reader, so an alias text that
+ * would make a typed entry unparsable (a quote, a `$`) is refused here with the entry and the alias named. A removal of a used alias is refused (no cascade).
+ */
+export function nextCommandAliasBody(current: PolicyBody | undefined, ctx: EditContext, change: CommandAliasChange): CommandAliasEdit {
+  if (current !== undefined && current.target !== ctx.target) {
+    throw new Error(`the current policy is written for another machine (${current.target}), not for ${ctx.target}: it cannot be edited here`);
+  }
+  const table = current?.aliases ?? [];
+  const existing = table.find((a) => a.name === change.name);
+  let next: CommandAlias[];
+  if (change.kind === 'set') {
+    const problem = aliasNameProblem(change.name) ?? aliasTextProblem(change.text);
+    if (problem !== undefined) throw new Error(`the command alias <@${change.name}> is refused: ${problem}. Nothing was signed`);
+    if (existing?.text === change.text) return { changed: false, reason: 'unchanged' };
+    next = [...table.filter((a) => a.name !== change.name), { name: change.name, text: change.text }].sort((a, b) => (a.name < b.name ? -1 : 1));
+  } else {
+    if (existing === undefined) return { changed: false, reason: 'not-defined' };
+    const used = commandAliasUses(current, change.name, table);
+    if (used.length > 0) return { changed: false, reason: 'in-use', uses: used };
+    next = table.filter((a) => a.name !== change.name);
+  }
+  const base = current?.version ?? 0;
+  const defaults = current === undefined ? [] : (JSON.parse(JSON.stringify(current.defaults)) as PolicyEntry[]);
+  const peers = current === undefined ? {} : (JSON.parse(JSON.stringify(current.peers)) as PolicyBody['peers']);
+  const deny = denyCopy(current);
+  const aliases = next.length === 0 ? undefined : next;
+  const body: PolicyBody = {
+    v: policyBodyVersion([defaults, ...Object.values(peers)], deny, aliases),
+    target: ctx.target,
+    version: base + 1,
+    baseVersion: base,
+    adminKeyId: ctx.adminKeyId,
+    issuedAt: ctx.now,
+    notBefore: ctx.now,
+    notAfter: ctx.now + (ctx.windowSeconds ?? DEFAULT_APPLY_WINDOW_SECONDS),
+    defaults,
+    peers,
+    ...denyField(deny),
+    ...aliasField(aliases),
+  };
+  try {
+    assertPolicyBody(body);
+  } catch (e) {
+    throw new Error(`the command alias <@${change.name}> cannot be ${change.kind === 'set' ? 'set to this text' : 'removed'}: ${(e as Error).message.replace(/^policy: /, '')}. Nothing was signed`);
+  }
+  const uses = change.kind === 'set' ? commandAliasUses(current, change.name, table, next) : [];
+  return {
+    changed: true,
+    body,
+    name: change.name,
+    ...(existing === undefined ? {} : { before: existing.text }),
+    ...(change.kind === 'set' ? { after: change.text } : {}),
+    uses,
+    widens: change.kind === 'set' && existing !== undefined && uses.length > 0,
+  };
 }

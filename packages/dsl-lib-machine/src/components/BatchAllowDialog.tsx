@@ -132,6 +132,11 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
   const exact = items.every((i) => (entryOf?.(i.row) ?? i.row.command) === i.row.command) && setRows.every((r) => r.typed !== true);
   const notes = [
     ...groups.map((g) => `${g.machine.name}: ${g.entries.length} ${g.entries.length === 1 ? 'entry' : 'entries'} in one policy.`),
+    // A command alias (command-aliases.md): the entry is signed in alias form, so it follows the alias; the full expansion is said here, never only the short form.
+    ...items.flatMap((i) => {
+      const names = [...new Set([...i.row.command.matchAll(/<@([a-z][a-z0-9_-]*)>/g)].map((m) => m[1]))];
+      return names.length === 0 ? [] : [`"${i.row.command}" follows ${names.map((n) => `<@${n}>`).join(', ')}${i.row.expanded !== undefined ? ` and runs ${i.row.expanded}` : ''}: if the alias changes later, this entry changes with it.`];
+    }),
     ...(groups.length > 1 ? [`${groups.length} machines, ${groups.length} policies, one passphrase.`] : []),
   ];
   const busy = phase.kind === 'signing';

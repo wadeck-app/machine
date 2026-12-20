@@ -20,6 +20,8 @@ import { runForgetPeerRecord } from './peerForget.js';
 import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution } from './distribute.js';
 import { storedWithBlocksNote } from './blockText.js';
 import { runBlock } from './adminBlock.js';
+import { runCmdAlias } from './adminCmdAlias.js';
+import { cmdAliasWords, CMD_ALIAS_ADMIN_USAGE } from './cmdAliasFlags.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { runRevoke, UnresolvedReferenceError } from './adminRevoke.js';
 import { runRename } from './adminRename.js';
@@ -308,6 +310,32 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           ...(index === undefined ? { command: words.join(' ') } : { index }),
           ...(args.shell !== undefined ? { shell: args.shell as Shell } : {}),
           ...(args.reason !== undefined ? { reason: args.reason } : {}),
+          ...(args.out !== undefined ? { out: args.out } : {}),
+          prompt,
+          ask: askLine,
+          say: args.json ? io.stderr : io.stdout,
+          warn: io.stderr,
+          now: epochSeconds,
+        });
+        emit(r, '');
+        return editExit(r);
+      } catch (e) {
+        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+        if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
+        throw e;
+      }
+    }
+    if (sub === 'cmd-alias') {
+      // Command aliases <@name> (command-aliases.md section 7): `set <machine> <name> <text>`, `rm <machine> <name>`, `list <machine>`. Not `machine admin alias`: that one names MACHINES.
+      const parsed = cmdAliasWords(rest.slice(1), args.passthrough, CMD_ALIAS_ADMIN_USAGE, 'machine admin');
+      if (!parsed.ok) return fail(parsed.message, EXIT.usage);
+      if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      try {
+        const r = await runCmdAlias(configDir, {
+          reference: parsed.reference as string,
+          mode: parsed.mode,
+          ...(parsed.name !== undefined ? { name: parsed.name } : {}),
+          ...(parsed.text !== undefined ? { text: parsed.text } : {}),
           ...(args.out !== undefined ? { out: args.out } : {}),
           prompt,
           ask: askLine,
@@ -655,7 +683,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
 
   if (command === 'policy') {
     const [sub, first, second] = rest;
-    if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block') return await runPolicyModeCommand(ctx, { prompt, ask: askLine });
+    if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block' || sub === 'cmd-alias') return await runPolicyModeCommand(ctx, { prompt, ask: askLine });
     if (sub !== 'install') return fail(unknownSubcommandMessage('policy', sub), EXIT.usage);
     if (first === undefined || second !== undefined) return fail('usage: machine policy install <signed-policy.json>; see `machine policy --help`', EXIT.usage);
     const body = installPolicy(configDir, readObject(first, 'policy') as never, { now });

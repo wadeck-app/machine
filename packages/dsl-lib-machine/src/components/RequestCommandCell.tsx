@@ -58,7 +58,7 @@ function RefusedRowBody({ r, c }: { r: TableRow; c: RequestsTableController }) {
   const keptKey = refusedKey(src.group.machine.uuid, p);
   const kept = c.s.undelivered[keptKey];
   return (
-    <CommandCell text={p.command}>
+    <CommandCell text={p.command} {...(p.expanded !== undefined ? { expanded: p.expanded } : {})}>
       {kept !== undefined && (
         <RowDeliveryNotice
           api={c.api}
@@ -87,7 +87,7 @@ function CommandBody({ r, c }: { r: TableRow; c: RequestsTableController }) {
   if (src.kind === 'held') {
     const h = src.row;
     return (
-      <CommandCell text={h.command}>
+      <CommandCell text={h.command} {...(h.expanded !== undefined ? { expanded: h.expanded } : {})}>
         {src.answered ? (
           <HeldProgressNotice h={h} c={c} />
         ) : (

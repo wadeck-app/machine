@@ -24,6 +24,7 @@ const COLUMNS: Array<TableColumn<AllowedEntryData>> = [
       <HorizontalStack gap="gap-2" align="items-baseline" itemSizes={['shrink', 'auto']}>
         <Text tone="inherit" wrap="anywhere" text="">
           <PatternText size="sm" text={r.text} />
+          {r.expanded !== undefined && r.expanded !== '' ? <Text block mono size="sm" tone="muted" wrap="anywhere" text={`= ${r.expanded}`} /> : null}
         </Text>
         {r.typed ? <Badge label="typed" variant="default" tone="subtle" title="A typed entry: each placeholder in it accepts only a value of its declared type" /> : null}
       </HorizontalStack>
@@ -163,6 +164,14 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
             emptyMessage={`No entry matches "${needle}" on ${machine.name}. Clear the search to see all ${total}.`}
           />
         </>
+      ) : null}
+      {machine.aliases !== undefined && machine.aliases.length > 0 ? (
+        <VerticalStack as="section" gap="gap-1" ariaLabel={`Command aliases on ${machine.name}`}>
+          <Text size="sm" tone="muted" text="Command aliases (read-only here; define them with machine admin cmd-alias). Changing an alias changes every entry that uses it." />
+          {machine.aliases.map((a) => (
+            <Text key={a.name} block mono size="sm" wrap="anywhere" text={`<@${a.name}> = ${a.text}  (used by ${a.uses} ${a.uses === 1 ? 'entry' : 'entries'})`} />
+          ))}
+        </VerticalStack>
       ) : null}
       {editing !== null && editing.rows.length > 0 ? (
         <AllowedEditDialog
