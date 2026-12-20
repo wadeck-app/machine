@@ -29,10 +29,13 @@ describe('NetworkStrip: the state of the other machines', () => {
     expect(await screen.findByText('detail of pc-wfollonier')).toBeInTheDocument();
   });
 
-  it('a chip being read turns the Badge orbit ring (loading) and says so, its icon stays the state icon, the others keep theirs; the name on the chip never changes', () => {
+  it('a chip being read turns a spinner icon (Badge loadingStyle spinner, no orbit ring) in place of its state icon and says so, the others keep theirs; the name on the chip never changes', () => {
     const { container } = render(<NetworkStrip machines={[m('thinkcentre', 'online', { loading: true }), m('mac-m2', 'online')]} nowMs={NOW} />);
     const reading = screen.getByLabelText('thinkcentre: Online, reading now');
-    expect(reading).toHaveAttribute('data-loading', 'orbit');
+    expect(reading).toHaveAttribute('data-loading', 'spinner');
+    expect(reading).toHaveAttribute('aria-busy', 'true');
+    expect(reading.querySelectorAll('[data-loading-icon]')).toHaveLength(1);
+    expect(reading.querySelectorAll('svg')).toHaveLength(1);
     expect(reading).toHaveTextContent('thinkcentre');
     expect(screen.getByLabelText('mac-m2: Online')).not.toHaveAttribute('data-loading');
     expect(container.querySelectorAll('[data-loading]')).toHaveLength(1);
