@@ -27,8 +27,8 @@ const refusedBadges = (p: PendingRequestRow): React.ReactNode[] =>
       : []),
   ].slice(0, MAX_INLINE_BADGES);
 
-// What the row says of its Allow. The word is in the State cell (RequestsTableColumns); here: the line of a failure or of a policy not delivered, with its buttons and Details, and the
-// warnings an Allow that succeeded left (the notice recipients, expired entries removed) with Dismiss.
+// What the row says of its Allow. The word is in the State cell (RequestsTableColumns); here: the line of a failure or of a policy not delivered, with its buttons and Details.
+// A succeeded Allow has no row (it leaves; what it left to say is a line above the table).
 function HeldProgressNotice({ h, c }: { h: HeldRequestRow; c: RequestsTableController }) {
   const entry = c.progress.entries[h.id];
   if (entry === undefined) return null;
@@ -41,13 +41,6 @@ function HeldProgressNotice({ h, c }: { h: HeldRequestRow; c: RequestsTableContr
   }
   if (rp.kind === 'failed') {
     return <DetailedNotice variant="danger" label={rp.line ?? rp.label} details={rp.details.join('\n')} {...(rp.retryable && rowCanAllow ? { action: { label: 'Allow again', onClick: () => c.s.setSelected(h) } } : {})} secondaryAction={dismiss} />;
-  }
-  if (rp.kind === 'done') {
-    const warning = c.s.warnings[h.id];
-    const info = c.s.infos[h.id];
-    if (warning === undefined && info === undefined) return null;
-    const details = [...(warning !== undefined && info !== undefined ? [info.text] : []), ...(info?.more?.lines ?? [])];
-    return <DetailedNotice variant={warning !== undefined ? 'warning' : 'info'} label={warning ?? (info as { text: string }).text} {...(details.length > 0 ? { details: details.join('\n') } : {})} secondaryAction={dismiss} />;
   }
   return null;
 }

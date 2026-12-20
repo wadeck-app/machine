@@ -26,7 +26,6 @@ export interface ActionsInput {
 
 // A warning about the list of notice recipients, without its "[warn]" tag (the line is a warning already).
 const warningOf = (answer: AllowResult): string => noticeRecipientsText(answer).replace(/^ \[warn\] /, '');
-const without = <T,>(record: Readonly<Record<string, T>>, id: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([key]) => key !== id));
 
 /** What the person's clicks and the ends of the Allows do to the table: the rows that leave, the lines that say it, the dialogs that open. */
 export function useRequestsTableActions({ api, state: s, progress, hiddenStore, allow, onRefresh }: ActionsInput) {
@@ -47,26 +46,30 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     s.setSelected(null);
   };
 
-  // The end of an Allow of a held request, told once: a toast of at most 8 words, and the row leaves. What the toast cannot carry (the notice recipients were not sent, expired entries
-  // removed from the policy) keeps the row as "Allowed" with that line and Dismiss: it is never lost with the row.
+  // The end of an Allow of a held request, told once: a toast of at most 8 words, and the row leaves (an allowed request is not a request to answer any more). What the toast cannot carry
+  // (the notice recipients were not sent, expired entries removed from the policy) is a line above the table, see `allowed`: it is never lost with the row.
   useEffect(() => {
     for (const [id, entry] of Object.entries(progress.entries)) {
       if (s.announced.current.has(id) || rowProgressOf(entry.record, progress.now).kind !== 'done') continue;
       s.announced.current.add(id);
       say(toastText(entry.row.command, entry.record.machineName));
-      if (s.warnings[id] === undefined && s.infos[id] === undefined) leaveRow(id);
+      leaveRow(id);
     }
     // `say` and `leaveRow` only read the latest state through setters.
   }, [progress.entries]);
 
+  // What the toast of the end cannot carry, one line above the table (the row itself leaves): the same line told twice (two requests of one command allowed in a row) shows once.
+  const tellAfterAllow = (warning: string, info: string, more: string[]) => {
+    if (warning === '' && info === '') return;
+    const text = warning !== '' ? warning : info;
+    const lines = [...(warning !== '' && info !== '' ? [info] : []), ...more];
+    s.setResult((prev) => (prev !== null && prev.text === text ? prev : { tone: warning !== '' ? 'warning' : 'success', text, ...(lines.length > 0 ? { details: lines } : {}) }));
+  };
+
   const allowed = (row: HeldRequestRow, answer: AllowResult) => {
-    const warning = warningOf(answer);
-    s.setWarnings((prev) => ({ ...without(prev, row.id), ...(warning === '' ? {} : { [row.id]: warning }) }));
-    // The expired entries the page dropped from the policy are information (nothing to do): their own neutral line, never in the warning.
-    const info = prunedText(answer);
-    const more = prunedMore(answer);
-    s.setInfos((prev) => ({ ...without(prev, row.id), ...(info === '' ? {} : { [row.id]: { text: info, ...(more !== undefined ? { more: more as { title: string; lines: string[] } } : {}) } }) }));
-    // The page's own data catches up; the progress card stays until the person dismisses it after the end.
+    // The expired entries the page dropped from the policy are information (nothing to do), the warning is what needs a look: one line, the warning first.
+    tellAfterAllow(warningOf(answer), prunedText(answer), prunedMore(answer)?.lines ?? []);
+    // The page's own data catches up; the row leaves when its Allow ended.
     refresh();
   };
 

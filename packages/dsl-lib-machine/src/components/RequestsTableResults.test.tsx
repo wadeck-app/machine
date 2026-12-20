@@ -165,18 +165,45 @@ describe('success: a toast of at most 8 words, the row leaves, no banner', () =>
     expect(await screen.findByText('Allowed free -m on thinkcentre')).toBeInTheDocument();
   });
 
-  it('an Allow whose notice recipients were not sent keeps the row as Allowed with the warning: the warning is never lost with the row', async () => {
+  // #378: the Requests table lists what needs a decision or an action. An allowed request is not one: its row leaves, what the toast cannot say is ONE line above the table.
+  it('an Allow whose notice recipients were not sent: the row leaves, the warning is a line above the table (never lost)', async () => {
     renderTable();
     await allow('df -h');
     await fire({ type: 'start' });
     await fire({ type: 'signed' });
     hold = { state: 'ended', outcome: 'allowed' };
     await done({ ...direct, noticeRecipients: 'failed', noticeRecipientsMessage: 'the list of notice recipients was NOT sent' });
-    expect(await within(rowOf('df -h')).findByText('the list of notice recipients was NOT sent')).toBeInTheDocument();
-    expect(within(rowOf('df -h')).getByText('Allowed')).toBeInTheDocument();
+    expect(await screen.findByText('the list of notice recipients was NOT sent')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('command-text')).toBeNull());
     expect(toast.success).toHaveBeenCalledWith('Allowed df -h on thinkcentre');
-    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByText('df -h')).toBeNull();
+  });
+
+  it('expired entries removed by the Allow: no "Allowed" row, the information is a line above the table', async () => {
+    renderTable();
+    await allow('df -h');
+    await fire({ type: 'start' });
+    await fire({ type: 'signed' });
+    hold = { state: 'ended', outcome: 'allowed' };
+    await done({ ...direct, prunedExpired: 1 });
+    expect(await screen.findByText('Also removed 1 expired entry from the policy.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('command-text')).toBeNull());
+    expect(screen.queryByText('Allowed')).toBeNull();
+  });
+
+  it('two requests of the same command allowed with the same information: ONE line, no row', async () => {
+    renderTable({ held: [held({ id: 'r1' }), held({ id: 'r2' })] });
+    await allow('df -h');
+    await fire({ type: 'start' });
+    await fire({ type: 'signed' });
+    hold = { state: 'ended', outcome: 'allowed' };
+    await done({ ...direct, prunedExpired: 1 });
+    await waitFor(() => expect(rows().length).toBe(1));
+    await allow('df -h');
+    await fire({ type: 'start' });
+    await fire({ type: 'signed' });
+    await done({ ...direct, prunedExpired: 1 });
+    await waitFor(() => expect(screen.queryByTestId('command-text')).toBeNull());
+    expect(screen.getAllByText('Also removed 1 expired entry from the policy.')).toHaveLength(1);
   });
 });
 

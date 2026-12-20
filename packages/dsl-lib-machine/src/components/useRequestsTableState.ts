@@ -9,8 +9,7 @@ import type { BatchAllowItem } from './BatchAllowDialog.js';
 import type { HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
 
-export type ResultLine = { tone: 'success' | 'warning' | 'danger'; text: string };
-export type InfoLine = { text: string; more?: { title: string; lines: string[] } };
+export type ResultLine = { tone: 'success' | 'warning' | 'danger'; text: string; /** One line each, in the fold of the notice. */ details?: string[] };
 
 /** What the table remembers between two renders: the filters, the open dialogs, and which rows already ended. Only state: the rules are in useRequestsTableActions. */
 export function useRequestsTableState(initialState: StateFilter) {
@@ -31,14 +30,12 @@ export function useRequestsTableState(initialState: StateFilter) {
   const announced = useRef(new Set<string>());
   const [result, setResult] = useState<ResultLine | null>(null);
   const [dismissError, setDismissError] = useState<string | null>(null);
-  const [warnings, setWarnings] = useState<Readonly<Record<string, string>>>({});
-  const [infos, setInfos] = useState<Readonly<Record<string, InfoLine>>>({});
   const [setsAnswered, setSetsAnswered] = useState<ReadonlySet<string>>(new Set());
   const [setsActive, setSetsActive] = useState<Readonly<Record<string, AllowSetItem>>>({});
   const clearSelection = useRef<(() => void) | null>(null);
   return {
     stateFilter, setStateFilter, query, setQuery, selected, setSelected, selectedRefused, setSelectedRefused, batch, setBatch, denying, setDenying, answered, setAnswered, allowedRefused, setAllowedRefused,
-    undelivered, setUndelivered, toast, announced, result, setResult, dismissError, setDismissError, warnings, setWarnings, infos, setInfos, setsAnswered, setSetsAnswered, setsActive, setSetsActive, clearSelection,
+    undelivered, setUndelivered, toast, announced, result, setResult, dismissError, setDismissError, setsAnswered, setSetsAnswered, setsActive, setSetsActive, clearSelection,
   };
 }
 

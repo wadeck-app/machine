@@ -7,6 +7,7 @@ import { refusedKey, type Capability, type RefusedGroup, type TableRow } from '.
 import type { AllowSetItem } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
+import { DetailedNotice } from './DetailedNotice.js';
 import { RequestRowDetails } from './RequestRowDetails.js';
 import { RequestsAllowDialogs } from './RequestsAllowDialogs.js';
 import { RequestsDenyCard } from './RequestsDenyCard.js';
@@ -68,7 +69,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
 
   return (
     <VerticalStack gap="gap-3">
-      {c.s.result !== null && <Notice variant={c.s.result.tone} label={c.s.result.text} />}
+      {c.s.result !== null && (c.s.result.details !== undefined ? <DetailedNotice variant={c.s.result.tone} label={c.s.result.text} details={c.s.result.details.join('\n')} /> : <Notice variant={c.s.result.tone} label={c.s.result.text} />)}
       {c.s.dismissError !== null && <Notice variant="danger" label={c.s.dismissError} />}
       {c.hiddenStore.problem !== undefined && <Notice variant="warning" label={`Hidden requests: ${c.hiddenStore.problem}`} />}
       {c.lifetime.problem !== undefined && <Notice variant="warning" label={`Allow lifetime: ${c.lifetime.problem}`} />}
