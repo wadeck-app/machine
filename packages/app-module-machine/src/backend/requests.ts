@@ -352,7 +352,6 @@ export function requestsPage(answer: unknown, nowSeconds: number, sets: LoadedSe
   const notes: string[] = [...answer.problems];
   if (summary.pendingTotal > summary.pending.length) notes.push(`Showing ${summary.pending.length} of ${summary.pendingTotal} pending requests (the newest).`);
   if (summary.historyTotal > HISTORY_PAGE_ROWS) notes.push(`Showing the ${HISTORY_PAGE_ROWS} newest of ${summary.historyTotal} entries; the whole history is on the Activity page and in \`machine log\`.`);
-  if (summary.allowedNow > 0) notes.push(`${summary.allowedNow} earlier request${summary.allowedNow === 1 ? ' is' : 's are'} allowed now and not listed.`);
   if (summary.skipped > 0) notes.push(`${summary.skipped} verified entr${summary.skipped === 1 ? 'y has' : 'ies have'} no usable time or event name and ${summary.skipped === 1 ? 'is' : 'are'} not shown.`);
   // Every machine may ask the others (D-requests-peek): without the admin key it is the unsigned peek, and the peer says why when it refuses (not a recipient: the fix).
   const remote: RemoteCapability = { available: true, note: '' };
@@ -416,7 +415,6 @@ export function remoteRequestsPage(answer: ReadRequestsListAnswer, nowSeconds: n
   const machine = { name: answer.machine.name, policyMode: answer.policyMode };
   const notes: string[] = [];
   if (answer.truncated || answer.pendingTotal > answer.pending.length) notes.push(`Showing ${answer.pending.length} of ${answer.pendingTotal} pending requests (the newest).`);
-  if (answer.allowedNow > 0) notes.push(`${answer.allowedNow} earlier request${answer.allowedNow === 1 ? ' is' : 's are'} allowed now and not listed.`);
   const skew = answer.now - nowSeconds;
   // Above 30 s (decision 88): say which clock is off, by how much, and the fix. The ages use this machine's clock.
   const clockProblem = clockSkewProblem(machine.name, answer.now, nowSeconds);

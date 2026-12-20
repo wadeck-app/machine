@@ -277,7 +277,8 @@ describe('remoteRequestsPage', () => {
     expect(page.machine.name).toBe('laptop');
     expect(page.pending[0]).toMatchObject({ countText: '1 time', nextCommand: 'machine admin allow laptop --shell sh -- ls', lastSeenText: '10 min ago', lastSeenAt: NOW - 600 });
     expect(page.notes.join(' ')).toMatch(/Showing 1 of 3/);
-    expect(page.notes.join(' ')).toMatch(/1 earlier request/);
+    // Requests already allowed are not listed and not mentioned: a line about them is noise.
+    expect(page.notes.join(' ')).not.toMatch(/earlier request/);
   });
 
   it('says which clock is off, by how much and the fix, above 30 s only', () => {
