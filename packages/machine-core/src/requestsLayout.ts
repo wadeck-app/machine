@@ -192,7 +192,14 @@ function expansionLines(rows: Array<{ command: string; expanded?: string }>): st
   const lines: string[] = [];
   for (const row of rows) {
     if (row.expanded !== undefined) {
-      lines.push(fit(`  ${ascii(row.command)}  expands to:  ${ascii(row.expanded)}`));
+      // never cut (an expansion is what the owner allows): wrapped under itself, in default and full mode
+      const one = `  ${ascii(row.command)}  expands to:  ${ascii(row.expanded)}`;
+      if (one.length <= REQUESTS_WIDTH) {
+        lines.push(one);
+        continue;
+      }
+      lines.push(...wrap(`  ${ascii(row.command)}  expands to:`, REQUESTS_WIDTH).map((l) => l.trimEnd()));
+      lines.push(...wrap(ascii(row.expanded), REQUESTS_WIDTH - 4).map((l) => `    ${l}`.trimEnd()));
     }
   }
   return lines;

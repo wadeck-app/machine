@@ -213,3 +213,14 @@ describe('summarizeRequests keeps the facts that explainHistory needs', () => {
     expect(r.history.every((h) => !('facts' in h))).toBe(true);
   });
 });
+
+describe('explainHistory: alias refusals', () => {
+  it('unknown-alias names the alias and the fix, invalid-alias says the rule', () => {
+    const u = explainHistory(entry({ kind: 'refused', event: 'refused', reason: 'unknown-alias', shell: 'sh', command: '<@nope> x', detail: 'alias <@nope>' }));
+    expect(u.text).toContain('<@nope>');
+    expect(u.text).toContain('machine admin cmd-alias set <machine> <name> "<text>"');
+    const i = explainHistory(entry({ kind: 'refused', event: 'refused', reason: 'invalid-alias', shell: 'sh', command: 'echo a<@x>', detail: 'glued' }));
+    expect(i.text).toContain('alias');
+    expect(i.text).not.toMatch(/^Refused: invalid-alias/);
+  });
+});

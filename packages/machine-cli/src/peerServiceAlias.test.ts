@@ -173,7 +173,7 @@ describe('refusals', () => {
     expect(w.helds).toHaveLength(0);
     expect(w.refusedNotices).toHaveLength(0);
     expect(w.runs).toHaveLength(0);
-    expect(w.audit.find((e) => e.event === 'refused')).toMatchObject({ reason: 'unknown-alias', command: '<@nope> listed' });
+    expect(w.audit.find((e) => e.event === 'refused')).toMatchObject({ reason: 'unknown-alias', command: '<@nope> listed', detail: expect.stringContaining('<@nope>') });
   });
 
   it('a glued <@ is refused as invalid-alias, not held', async () => {
@@ -235,7 +235,12 @@ describe('a held alias request', () => {
     const id = w.send(s, '<@say> later', 600);
     await until('the hold', () => w.table.list().length === 1);
     w.setPolicy([exact('echo plain')], [{ name: 'other', text: 'echo x' }]);
-    expect(await answerOf(s)).toMatchObject({ type: 'refused', id, reason: 'unknown-alias' });
+    const answer = (await answerOf(s)) as { message: string };
+    expect(answer).toMatchObject({ type: 'refused', id, reason: 'unknown-alias' });
+    expect(answer.message).toContain('machine admin cmd-alias set b say');
+    // the hold DID exist: "Nothing was held" would be false, and the sentence says what happened
+    expect(answer.message).not.toMatch(/Nothing was held/);
+    expect(answer.message).toMatch(/was held .*removed/i);
     expect(w.runs).toHaveLength(0);
   });
 });

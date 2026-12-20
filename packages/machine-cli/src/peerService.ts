@@ -54,6 +54,7 @@ import {
   type CallerAsk,
   type InputDeclaration,
   type WaitingRenewal,
+  NOTHING_WAS_HELD,
   newRequest,
   signRequest,
   verifyRequest,
@@ -754,10 +755,14 @@ class PeerService {
         }
         if (!HOLDABLE_REASONS.includes(again.reason)) {
           // An invalid request: refused as for a fresh request. The recipients (the page) are told the reason and its fix, not only "refused".
-          finish('refused', { reason: again.reason }, true, { reason: again.reason, message: again.message });
+          // An alias removed during the wait: the request WAS held, so the fresh-request sentence "Nothing was held" would be false.
+          // The sentence of authorize ends with NOTHING_WAS_HELD: a changed wording must fail loudly here, never leave a false sentence.
+          if (again.reason === 'unknown-alias' && !again.message.endsWith(NOTHING_WAS_HELD)) throw new Error(`authorize wording changed: the unknown-alias message no longer ends with ${JSON.stringify(NOTHING_WAS_HELD)}`);
+          const message = again.reason === 'unknown-alias' ? `${again.message.slice(0, -NOTHING_WAS_HELD.length)}. The request was held and ended when this alias was removed from the policy; nothing ran` : again.message;
+          finish('refused', { reason: again.reason }, true, { reason: again.reason, message });
           // A block installed during the wait: the audit line of the refusal names the entry and the words of the admin, as for a fresh request.
           const blocked: Record<string, Json> = again.reason === 'deny-listed' ? { entry: again.logged.entry as Json, ...(again.logged.note !== undefined ? { note: again.logged.note } : {}) } : {};
-          return refusal(again.reason, again.message, again.allowedShells, blocked);
+          return refusal(again.reason, message, again.allowedShells, blocked);
         }
         // A policy installed during the wait lists the command under ANOTHER shell: the caller used the wrong one, no Allow of this shell is coming. Answered at once, as for a fresh request (the message names the shell).
         if (again.allowedShells !== undefined && again.allowedShells.length > 0) {

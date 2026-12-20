@@ -549,7 +549,7 @@ export type Decision =
       /** `not-listed` only: the other shells under which the SAME command string is listed for this peer (the message says so). */
       allowedShells?: Shell[];
       /**
-       * `not-listed` only, LOCAL ONLY (audit log and `machine requests`, never sent to the caller): the closest typed entry, the token
+       * `not-listed`, `unknown-alias` and `invalid-alias`, LOCAL ONLY (audit log and `machine requests`, never sent to the caller): the closest typed entry, the token
        * and the rule that failed. It never holds the value.
        */
       detail?: string;
@@ -585,6 +585,8 @@ export function effectiveList(body: PolicyBody, peerUuid: string): { entries: Po
 const templateCache = new Map<string, Template>();
 const TEMPLATE_CACHE_MAX = 2000;
 const NO_ALIASES: readonly CommandAlias[] = [];
+/** The end of the refusal of a request that names an alias this machine does not define, when nothing was held (a fresh request). A request that WAS held ends with another sentence (peerService). */
+export const NOTHING_WAS_HELD = '. Nothing was held';
 
 /**
  * The line an entry (allow or deny) stands for: its text with the command aliases expanded (the text itself when it holds none), or undefined when it cannot be
@@ -713,9 +715,9 @@ export function authorize(
     if (expansion.kind === 'unknown') {
       const alias = expansion.alias as string;
       const fix = mode === 'local' ? `the owner of this machine defines it with machine policy cmd-alias set ${alias} "<text>"` : `the admin defines it with machine admin cmd-alias set ${name} ${alias} "<text>"`;
-      return { allowed: false, reason: 'unknown-alias', message: `unknown command alias <@${alias}> on ${name}: ${fix}. Nothing was held` };
+      return { allowed: false, reason: 'unknown-alias', message: `unknown command alias <@${alias}> on ${name}: ${fix}${NOTHING_WAS_HELD}`, detail: `alias <@${alias}> is not in the signed alias table of ${name}` };
     }
-    return { allowed: false, reason: 'invalid-alias', message: `request refused: ${expansion.rule}` };
+    return { allowed: false, reason: 'invalid-alias', message: `request refused: ${expansion.rule}`, detail: expansion.rule };
   }
   const line = expansion.text;
   const aliasNames = [...new Set(expansion.uses)];

@@ -277,3 +277,23 @@ describe('layoutRequests: notices of other machines (request-notices.md)', () =>
     expect(layoutRequests(input({ notices: [] }))).toEqual(layoutRequests(input()));
   });
 });
+
+describe('layoutRequests: an alias expansion is never cut', () => {
+  const long = Array.from({ length: 40 }, (_, i) => `part${i}`).join(' ');
+  for (const full of [false, true]) {
+    it(`wraps a long expansion over several lines, no "..." (full=${full}), waiting and refused`, () => {
+      const lines = layoutRequests(input({ full, waiting: [held(1, '<@big>', { expanded: long })], pending: [group('<@big>', { expanded: long })], pendingTotal: 1 }));
+      expect(lines.join('\n')).not.toContain('...');
+      expect(widest(lines.filter((l) => !/allow:|^ {2}ID|^ {2}FROM/i.test(l)))).toBeLessThanOrEqual(REQUESTS_WIDTH);
+      // every word of the expansion is still there, twice (waiting and refused)
+      const words = lines.join(' ').split(/\s+/);
+      expect(words.filter((w) => w === 'part39')).toHaveLength(2);
+      expect(words.filter((w) => w === 'part0')).toHaveLength(2);
+    });
+  }
+
+  it('a short expansion stays on one line', () => {
+    const lines = layoutRequests(input({ waiting: [held(1, '<@say>', { expanded: 'echo hi' })] }));
+    expect(lines).toContain('  <@say>  expands to:  echo hi');
+  });
+});

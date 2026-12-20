@@ -44,6 +44,7 @@ export {
   applyPolicy,
   assertPolicyBody,
   authorize,
+  NOTHING_WAS_HELD,
   commandForHint,
   commandTextProblem,
   effectiveList,
