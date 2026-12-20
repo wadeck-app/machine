@@ -378,9 +378,9 @@ describe('Dismiss of a refused notice row (#359)', () => {
   });
 });
 
-describe('a refresh that adds rows between the render and the click (#360)', () => {
-  // The cause: DataTable keys its rows by position, so the button pressed on 'free -m' is, after the refresh, the button of the row that took its place. The click then lands on that other row.
-  it('a Deny pressed on a row, released after a refresh moved another row under it, denies nobody and says so', async () => {
+describe('a refresh that adds rows between the press and the click (#360, #363)', () => {
+  // DataTable >= 607 keys its rows by rowKey: the button pressed on 'free -m' stays the button of 'free -m' when rows arrive above it, so the page needs no guard.
+  it('a Deny pressed on a row, released after a refresh added rows above it, denies that row and no other', async () => {
     const base = [refused('df -h', 300), refused('free -m', 600)];
     const { rerender } = render(<RequestsTable {...props({ refused: [{ ...OWN, rows: base }] })} />);
     const deny = within(rowOf('free -m')).getByRole('button', { name: 'Deny' });
@@ -388,20 +388,8 @@ describe('a refresh that adds rows between the render and the click (#360)', () 
     fireEvent.pointerDown(deny);
     rerender(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('uptime', 5), refused('whoami', 10), ...base] }] })} />);
     fireEvent.click(deny);
-    expect(commandsInOrder()).toEqual(['uptime', 'whoami', 'df -h', 'free -m']);
-    expect(screen.getByText(/list changed under your click.*nothing was denied.*click again/i)).toBeInTheDocument();
-  });
-
-  it('the next click, on the row it was made on, works again', async () => {
-    const base = [refused('df -h', 300), refused('free -m', 600)];
-    const { rerender } = render(<RequestsTable {...props({ refused: [{ ...OWN, rows: base }] })} />);
-    const stale = within(rowOf('free -m')).getByRole('button', { name: 'Deny' });
-    fireEvent.pointerDown(stale);
-    rerender(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('uptime', 5), ...base] }] })} />);
-    fireEvent.click(stale);
-    expect(commandsInOrder()).toHaveLength(3);
-    await userEvent.click(within(rowOf('free -m')).getByRole('button', { name: 'Deny' }));
-    expect(commandsInOrder()).toEqual(['uptime', 'df -h']);
+    expect(commandsInOrder()).toEqual(['uptime', 'whoami', 'df -h']);
+    expect(screen.queryByText(/list changed under your click/i)).toBeNull();
   });
 
   it('a click made after the refresh on the row read there denies that row', async () => {
@@ -788,6 +776,14 @@ describe('the open row (#320)', () => {
     for (const command of ['uname -a', 'journalctl -n 50', 'df -h', 'free -m', 'task remote']) {
       expect(within(rowOf(command)).getByRole('button', { name: 'Expand row' })).toHaveAttribute('aria-expanded', 'false');
     }
+  });
+
+  it('several rows stay open at once (expansionMode multiple)', async () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'make deploy', 20), held('h2', 'make test', 30)] })} />);
+    await open('make deploy');
+    await open('make test');
+    expect(detailsOf('make deploy')).toBeInTheDocument();
+    expect(detailsOf('make test')).toBeInTheDocument();
   });
 
   it('a waiting request opens on 4 to 8 lines: shell, the exact time, times, and what Allow means', async () => {

@@ -255,8 +255,8 @@ describe('AddMachinePanel: the Copy action of the join command', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     await userEvent.click(copy);
     expect(writeText).toHaveBeenCalledWith('machine join --via 192.168.1.20:47921');
-    expect(await screen.findByText('Command copied.')).toBeInTheDocument();
-    // One Copy per command: the own Copy of CodeBlock (above the text) is gone.
-    expect(screen.getAllByRole('button', { name: /^Copy/ })).toHaveLength(2);
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    // One Copy per command (CodeBlock copyPlacement end).
+    expect(screen.getAllByRole('button', { name: /^Cop/ })).toHaveLength(2);
   });
 });

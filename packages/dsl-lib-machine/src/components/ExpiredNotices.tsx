@@ -3,7 +3,6 @@ import { ButtonAction, Card, Collapsible, HorizontalStack, InfoTip, Notice, Text
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice, type DismissTarget } from '../lib/dismissNotice.js';
 import { MachineName } from './MachineName.js';
-import { BlockTitle } from './forks/BlockTitle.js';
 import { ShellMark } from './ShellMark.js';
 
 /** Above this many rows the Clear expired button is offered. */
@@ -107,7 +106,7 @@ export function ExpiredNotices({ rows, onRefresh, collapsed = false }: ExpiredNo
   return (
     <VerticalStack gap="gap-2">
       <HorizontalStack wrap align="items-baseline" justify="justify-between" gap="gap-2">
-        <BlockTitle title="Expired (no end notice received)" />
+        <Text heading={3} size="base" weight="semibold" text="Expired (no end notice received)" />
         {visible.length > CLEAR_ABOVE && <ButtonAction label="Clear expired" variant="secondary" size="sm" disabled={busy} onClick={() => run({ expired: true }, visible.map(keyOf))} />}
       </HorizontalStack>
       <Notice variant="default" label="The deadline of these held requests has passed and the machine that held them never said how they ended: nobody waits for an answer any more. Dismiss removes them from this list only." />

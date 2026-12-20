@@ -1,6 +1,6 @@
 import React from 'react';
 import { describePlaceholder, splitTypedText } from '@wadeck-app/machine-webcrypto';
-import { Badge, Text, Tooltip } from '@wadeck-app/dsl-ui';
+import { Badge, HorizontalStack, Text, Tooltip } from '@wadeck-app/dsl-ui';
 
 // A command text where each typed placeholder (`<name:type(args)>`) is a chip with a tooltip: what it accepts, an example, why a value is refused.
 // The placeholders are found by the parser of typed entries (machine-webcrypto, a copy of machine-core), never by a grammar of the UI.
@@ -13,14 +13,16 @@ export interface PatternTextProps {
   mono?: boolean;
   /** Size of the text, as the Text component. */
   size?: 'inherit' | 'xs' | 'sm';
+  /** One line, cut at the edge of the container; the caller owns the tooltip with the whole text (a Tooltip around). A text with chips keeps one line and clips what does not fit. */
+  truncate?: boolean;
 }
 
-export function PatternText({ text, mono = true, size = 'inherit' }: PatternTextProps) {
+export function PatternText({ text, mono = true, size = 'inherit', truncate = false }: PatternTextProps) {
   const segments = splitTypedText(text);
   if (!segments.some((s) => s.kind === 'placeholder')) {
-    return <Text mono={mono} size={size} text={text} />;
+    return truncate ? <Text mono={mono} size={size} text={text} truncate tooltip={false} /> : <Text mono={mono} size={size} text={text} />;
   }
-  return (
+  const parts = (
     <>
       {segments.map((segment, i) => {
         if (segment.kind === 'text') {
@@ -45,4 +47,5 @@ export function PatternText({ text, mono = true, size = 'inherit' }: PatternText
       })}
     </>
   );
+  return truncate ? <HorizontalStack oneLine align="items-baseline">{parts}</HorizontalStack> : parts;
 }

@@ -158,6 +158,7 @@ export function MachinesTable({ rows = [], emptyMessage = 'No machine', sourceEr
           columns={columns}
           emptyMessage={emptyMessage}
           expansion={EXPANSION}
+          expansionMode="single"
           renderNode={(_node, ctx) => <Markdown text={detailsText(ctx['row'] as MachineTableRow)} />}
         />
       )}

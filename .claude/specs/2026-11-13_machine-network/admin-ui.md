@@ -376,7 +376,7 @@ Checked: `npm run check:layout` (variant B cases at 1280 and 1024 px: expandRow,
 ## State of the other machines on the Requests page (the strip, 2026-12-19, only layout since 2026-12-20)
 
 Problem: the wait line ("pc-wfollonier is slow to answer.") flipped fast and said nothing, even for a machine known to be offline; failures were repeated in several lines. The user compared 4 variants (current lines, strip, table, exceptions) and kept the strip on 2026-12-20; the others, their A/B entry (`network-machines`) and the old wait and failure lines (Reading..., slow to answer, one warning line and Retry per failure cause) are DELETED. The strip is the only path, in the app and in the dev server.
-Strip: a row "Machines" with one chip per machine (icon, name, sorted by name; offline grey); the dsl-ui tooltip of each chip holds the state, the last seen time and the detail; a machine being read shows a loading icon on its chip (name and size unchanged). No other line says it: an unreachable, too-old or key-needing machine is told by its chip only (Retry is the Refresh button; Unlock stays on the page when a machine asks for the admin key). Logic is pure in `lib/networkState.ts`: state, hold, age text.
+Strip: a row "Machines" with one chip per machine (icon, name, sorted by name; offline grey); the dsl-ui tooltip of each chip holds the state, the last seen time and the detail; a machine being read turns the dsl-ui Badge `loading` orbit ring (icon, name and size unchanged). No other line says it: an unreachable, too-old or key-needing machine is told by its chip only (Retry is the Refresh button; Unlock stays on the page when a machine asks for the admin key). Logic is pure in `lib/networkState.ts`: state, hold, age text.
 
 States the data proves (the page has the probe of the daemon, the last pull and the running pull; the relay presence is NOT on the page, `presenceNote`):
 - **Offline** = probe `not-direct` (no authenticated direct connection now; NOT "powered off"). Wins over everything: an offline machine is never Reading or Slow. Last seen = `lastSeenAt` of the probe, absent when never seen.
@@ -419,3 +419,22 @@ User, on a held `queue push ... --stdin`: "I did not even know there was a STDIN
 - Allowed: under an entry that uses an alias, `= <expansion>`; under the table, each alias definition with its number of uses and the pointer to `machine admin cmd-alias`. Read-only: defining or changing an alias is CLI-only (parity: `admin cmd-alias` planned, phase 2 browser editor).
 - Requests: the Command cell shows the alias form and, muted under it, `= <expansion>`; the Allow signs the alias form; the signing dialog notes that the entry follows the alias and runs the expansion.
 - An alias not defined in the signed policy makes the Allow fail loudly before any key is used.
+
+dsl-ui >= 652 (CLI 421): Join command = `CodeBlock copyPlacement="end"` (Copy after the command, failure told by CodeBlock); Requests table `expansionMode="multiple"`, Allowed/Candidacies/Machines `single`; rows are keyed by `rowKey` (>= 607), so the press guard of #363 (`usePressedRow`) is gone.
+
+## Forks after dsl-ui 652 (CLI 421, 2026-12-20)
+
+`dsl-renderer/component-has-story` (error since 2026-12-19T20:20Z) asks a story next to every fork in `forks/`. Decisions per fork:
+
+| Fork | Decision |
+|---|---|
+| DomSlot (0 uses), EmptyNote (refused upstream), BlockTitle, CardTitle, TextRun | deleted; `Text heading/size/weight` and `Card` replace them; `PatternText truncate` replaces the TextRun around the command |
+| FocusRoot (4 sites) | kept (upstream `FocusRegion` asked), story |
+| KeyChipFace | kept: `ChipButton` has no `onFocus`/`onPointerEnter` and no pill for the time, story |
+| SecurityCodeCompare | kept: `Text` stops at `lg` and no five-column code, story |
+| LabelledStack (~70 sites) | kept: plain block, `p`, `span`, `form`, live region, `hidden`, `onKeyDown`, ref are not in the stacks; `reveal`/`group` props removed (unused); story |
+
+- Stories: `packages/dsl-lib-machine/.storybook` (own Storybook, not run in CI); stories are excluded from `tsconfig`.
+- `itemSizes`: used in RequestsControls (`end`) and the Allow card header (`auto`; duration and buttons use stack `reveal` in a `group` card). Positions must not change with conditions: a switch whose index moves is remounted and loses the click (seen in the Safer mode test).
+- `itemSizes` cannot do (to ask dsl-owner): ExtensionKeyChip and UnlockedKeyBar push a chip to the end of the shell `HeaderActions` slot (the item has no parent of ours; wanted: an `align="end"` on `HeaderActions`); StdinBadge `noShrink` (four different parents); StatusBadge keeps `live` (no live region on a stack or Badge).
+- A `Text truncate tooltip` shows only when the run is cut: the signing sentence of the lifetime keeps a `Tooltip` (`tooltip={false}`).

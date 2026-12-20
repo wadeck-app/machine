@@ -3,7 +3,7 @@ import React from 'react';
 /**
  * @fork
  * @upstream LabelledStack
- * @lacks what VerticalStack and HorizontalStack (dsl-ui 493: as div, ul, ol, li, section, nav; role; ariaLabel; id; data-*, so a test id is `data-testid`) still do not carry: a plain block element (no flex: most of the remaining uses), the elements p, span, label and form, a ref, onSubmit and onKeyDown, the extra roles (note), the cross-axis alignment of a column (align start), a column or gap on one axis, and the typed looks below (text size, muted, no-shrink, grow, sr-only, live region, reveal on hover, fixed widths, hidden...); every remaining call site needs one of them (checked one by one against 493), the ones that need only what 493 has use the standard stacks
+ * @lacks what VerticalStack and HorizontalStack (dsl-ui 493: as div, ul, ol, li, section, nav; role; ariaLabel; id; data-*, so a test id is `data-testid`) still do not carry: a plain block element (no flex: most of the remaining uses), the elements p, span, label and form, a ref, onSubmit and onKeyDown, the extra roles (note), the cross-axis alignment of a column (align start), a column or gap on one axis, and the typed looks below (text size, muted, no-shrink, grow, sr-only, live region, fixed widths, hidden...); every remaining call site needs one of them (checked one by one against 493), the ones that need only what 493 has use the standard stacks
  * @considered VerticalStack, HorizontalStack, Card, ListRow
  */
 
@@ -43,8 +43,6 @@ export interface LabelledStackProps {
   live?: boolean;
   /** Can shrink under its content (min-w-0) without taking the room left. */
   shrinkable?: boolean;
-  /** Drawn on hover or keyboard focus of the card that holds it (the card is a group); it stays in the DOM and in the tab order. */
-  reveal?: boolean;
   /** The state the element shows, read by the page and the tests (data-status). */
   status?: string;
   /** Takes the room left and wraps to its own line under 12 rem (a text next to a row of badges). */
@@ -71,8 +69,6 @@ export interface LabelledStackProps {
   spaceBelow?: boolean;
   /** A fixed width: 40 and 48 are 10 and 12 rem, `rail` is the 11 rem column (13 rem from the xl breakpoint) of a timeline beside a table. */
   width?: '40' | '48' | 'rail';
-  /** The card that holds `reveal` elements: they show when the pointer or the focus is anywhere in it. */
-  group?: boolean;
   /** Sits in the line of text around it (inline-flex) with no vertical centring of its own. */
   inline?: boolean;
   /** Takes the width of what holds it and asks for none (w-0 min-w-full): a long text that cannot break, or a truncated one, inside never widens a table cell, so never the table (the open row of a table). */
@@ -97,7 +93,7 @@ const WIDTH: Record<NonNullable<LabelledStackProps['width']>, string> = { '40': 
 // @formatter:on
 
 export const LabelledStack = React.forwardRef<HTMLElement, LabelledStackProps>(function LabelledStack(
-  { as = 'div', direction = 'column', wrap = false, align, justify, gap, gapX, gapY, label, role, id, testId, grow = false, inlineCentered = false, pushEnd = false, inset = false, noShrink = false, textXs = false, textSm = false, live = false, shrinkable = false, reveal = false, status, growBasis = false, hidden = false, muted = false, srOnly = false, breakWords, ruleAbove = false, reserve = false, spaceBelow = false, width, group = false, inline = false, contained = false, minHeightPx, data, onSubmit, onKeyDown, children },
+  { as = 'div', direction = 'column', wrap = false, align, justify, gap, gapX, gapY, label, role, id, testId, grow = false, inlineCentered = false, pushEnd = false, inset = false, noShrink = false, textXs = false, textSm = false, live = false, shrinkable = false, status, growBasis = false, hidden = false, muted = false, srOnly = false, breakWords, ruleAbove = false, reserve = false, spaceBelow = false, width, inline = false, contained = false, minHeightPx, data, onSubmit, onKeyDown, children },
   ref,
 ) {
   const Tag = as;
@@ -118,7 +114,6 @@ export const LabelledStack = React.forwardRef<HTMLElement, LabelledStackProps>(f
     noShrink ? 'shrink-0' : '',
     shrinkable ? 'min-w-0' : '',
     growBasis ? 'min-w-0 flex-1 basis-48' : '',
-    reveal ? 'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100' : '',
     textXs ? 'text-xs' : '',
     textSm ? 'text-sm' : '',
     muted ? 'text-muted' : '',
@@ -129,7 +124,6 @@ export const LabelledStack = React.forwardRef<HTMLElement, LabelledStackProps>(f
     spaceBelow ? 'mb-4' : '',
     width !== undefined ? WIDTH[width] : '',
     contained ? 'w-0 min-w-full' : '',
-    group ? 'group' : '',
   ]
     .filter((c) => c !== '')
     .join(' ');

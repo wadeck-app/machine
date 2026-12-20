@@ -13,8 +13,8 @@ export function NameChip({ machine, nowMs }: { machine: NetworkMachine; nowMs: n
   const title = `${machine.label}${seen === '' ? '' : `, ${machine.kind === 'online' ? 'checked' : 'last seen'} ${seen}`}${reading ? ', reading now' : ''}`;
   return (
     <Tooltip maxWidth="md" rows={[{ label: 'State', value: reading ? `${machine.label} (reading now)` : machine.label }, ...(seen === '' ? [] : [{ label: machine.kind === 'online' ? 'Checked' : 'Last seen', value: seen }]), { label: 'Detail', value: machine.detail }]}>
-      {/* Being read: only the icon changes (same size, the name and the colour stay), so nothing around the chip moves. */}
-      <Badge size="sm" label={machine.name} variant={VARIANT[machine.kind]} tone="subtle" icon={reading ? ICON.reading : ICON[machine.kind]} ariaLabel={`${machine.name}: ${title}`} data={{ kind: machine.kind, ...(reading ? { loading: true } : {}) }} focusable />
+      {/* Being read: the Badge turns its orbit ring (drawn over the margin, so size, icon, name and colour stay and nothing around the chip moves). */}
+      <Badge size="sm" label={machine.name} variant={VARIANT[machine.kind]} tone="subtle" icon={ICON[machine.kind]} loading={reading} ariaLabel={`${machine.name}: ${title}`} data={{ kind: machine.kind }} focusable />
     </Tooltip>
   );
 }

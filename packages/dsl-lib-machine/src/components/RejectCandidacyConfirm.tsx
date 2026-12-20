@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
 import { ButtonAction, Card, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { CardTitle } from './forks/CardTitle.js';
 import { FocusRoot } from './forks/FocusRoot.js';
 
 // The confirmation of a rejection, INLINE on the Candidacies page (a modal over the page hid the timeline): a named region under the table that NAMES the machine
@@ -27,7 +26,7 @@ export function RejectCandidacyConfirm({ name, onConfirm, onCancel }: RejectCand
     <FocusRoot ref={region} as="section" label={title}>
       <Card
         padding="md"
-        header={<CardTitle title={title} />}
+        header={<Text heading={3} size="sm" weight="medium" text={title} />}
         footer={
           <HorizontalStack gap="gap-2" justify="justify-end">
             <ButtonAction label="Cancel" variant="secondary" onClick={onCancel} />

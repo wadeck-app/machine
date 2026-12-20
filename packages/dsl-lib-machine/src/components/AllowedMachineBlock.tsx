@@ -144,6 +144,7 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
             onSortDirChange={onSortDirChange}
             refreshing={refreshing}
             expansion={{ $type: 'AllowedEntryDetails' }}
+            expansionMode="single"
             renderNode={(_node, ctx) => <AllowedEntryDetails row={ctx['row'] as AllowedEntryData} machine={machine} />}
             {...(canEdit
               ? {

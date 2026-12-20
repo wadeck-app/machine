@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Badge, ButtonAction, Collapsible, DataTable, HorizontalStack, Markdown, Notice, Text, VerticalStack, VerticalTimeline, type TableColumn, type TimelineStep } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, Card, Collapsible, DataTable, HorizontalStack, Markdown, Notice, Text, VerticalStack, VerticalTimeline, type TableColumn, type TimelineStep } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { overlayApproval, type ApprovalProgress } from '../lib/approvalTimeline.js';
 import type { ApproveRow } from '../lib/approveFlow.js';
@@ -12,8 +12,6 @@ import { SourceFailureNotice } from './SourceFailureNotice.js';
 import { RejectCandidacyConfirm } from './RejectCandidacyConfirm.js';
 import { SecurityCodeCompare } from './forks/SecurityCodeCompare.js';
 import { useFocusReturn } from './useFocusReturn.js';
-import { CardTitle } from './forks/CardTitle.js';
-import { EmptyNote } from './forks/EmptyNote.js';
 import { FocusRoot } from './forks/FocusRoot.js';
 
 /** One row of the Candidacies list, as the module backend answers it. */
@@ -190,9 +188,11 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
         {/* A failed load with nothing to show is the alert above, never the empty message (it would say "nothing pending"). */}
         {/* Nothing pending: a padded block that says it and names the next step (an empty table header says nothing, and its message is plain text: no command in monospace). */}
         {failure === undefined && rows.length === 0 && (
-          <EmptyNote testId="empty-candidacies">
-            <Text inlineCode text={emptyMessage} />
-          </EmptyNote>
+          <Card padding="lg">
+            <VerticalStack data-testid="empty-candidacies" align="items-center">
+              <Text inlineCode size="sm" text={emptyMessage} />
+            </VerticalStack>
+          </Card>
         )}
         {rows.length > 0 && (
           <DataTable<CandidacyTableRow>
@@ -200,6 +200,7 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
             columns={columns}
             emptyMessage={emptyMessage}
             expansion={EXPANSION}
+            expansionMode="single"
             renderNode={(_node, ctx) => <Markdown text={expansionText(ctx['row'] as CandidacyTableRow)} />}
           />
         )}
@@ -223,7 +224,7 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
         {approvalsProblem !== '' && <Notice variant="warning" label={approvalsProblem} />}
         {approvals.length > 0 && (
           <VerticalStack gap="gap-1">
-            <CardTitle title="Security codes of recent approvals" />
+            <Text heading={3} size="sm" weight="medium" text="Security codes of recent approvals" />
             {approvals.map((a) => (
               <Collapsible key={a.uuid} title={`Show security code: ${a.name} (approved ${a.ageText} ago)`}>
                 <SecurityCodeCompare code={a.code} name={a.name} />

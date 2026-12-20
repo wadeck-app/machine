@@ -45,8 +45,7 @@ describe('the alias tag of an entry, per variant', () => {
   it('inline replaces the token by the tag, the other variants keep the plain text', () => {
     window.localStorage.setItem('ab.alias-tag', 'inline');
     show();
-    expect(within(screen.getByRole('listitem', { name: 'Entry 3' })).queryByText('<@a>', { selector: 'span' })).toBeNull();
-    expect(tagsOf('Entry 3').map((t) => t.textContent)).toEqual(['@a', '@b']);
+    expect(tagsOf('Entry 3').map((t) => t.textContent)).toEqual(['<@a>', '<@b>']);
     cleanup();
     window.localStorage.setItem('ab.alias-tag', 'badge');
     show();

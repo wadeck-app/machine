@@ -108,11 +108,10 @@
     "uses": [
       "ApproveCandidacyPanel",
       "ButtonAction",
-      "CardTitle",
+      "Card",
       "Collapsible",
       "CommandNotice",
       "DataTable",
-      "EmptyNote",
       "FocusRoot",
       "HorizontalStack",
       "Markdown",

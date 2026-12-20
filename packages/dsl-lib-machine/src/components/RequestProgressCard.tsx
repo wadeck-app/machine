@@ -7,7 +7,6 @@ import { AllowProgress } from './AllowProgress.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { AllowProgressDetails } from './AllowProgressDetails.js';
 import { OfflineRetryPanel } from './OfflineRetryPanel.js';
-import { LabelledStack } from './forks/LabelledStack.js';
 
 /** After a success, the notes under the header (a delivery warning, the audit note) stay open this long after the end, then collapse. */
 export const COLLAPSE_AFTER_MS = 10_000;
@@ -80,7 +79,7 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
   return (
     <VerticalStack as="li" gap="gap-0" ariaLabel={label ?? `Held request ${row.command}`}>
       {/* `group`: the duration and the buttons of a succeeded card appear when the pointer or the focus is anywhere in the card. */}
-      <LabelledStack direction="block" group>
+      <VerticalStack gap="gap-0" group>
         <Card padding="sm">
           <VerticalStack gap="gap-1">
             <AllowCardHeader command={row.command} record={record} summary={summary} now={now} slim={slim} actions={actions} />
@@ -115,7 +114,7 @@ export function RequestProgressCard({ row, record, now, canRetry, label, warning
             <VerticalStack gap="gap-0" id={panelId}>{open && <AllowProgressDetails record={record} fixSaid={panelShown} />}</VerticalStack>
           </VerticalStack>
         </Card>
-      </LabelledStack>
+      </VerticalStack>
     </VerticalStack>
   );
 }

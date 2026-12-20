@@ -1,10 +1,10 @@
 import React from 'react';
-import { Badge } from '@wadeck-app/dsl-ui';
+import { Badge, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { splitAliasUse } from '../lib/aliasUse.js';
 import type { AliasTagVariant } from './aliasTagVariant.js';
 import { PatternText } from './PatternText.js';
 
-// The tag of a command alias an entry uses (A/B `alias-tag`, see aliasTagVariant). Never the blue of the pattern chips: orange, purple, dark or magenta, always with a link-like icon and the
+// The tag of a command alias an entry uses (A/B `alias-tag`, see aliasTagVariant). Never the blue of the pattern chips: orange, purple, dark or magenta, no icon, the name in the label as <@name> like the pattern chips <id:name>, and the
 // name in the label (the colour is never the only signal). Where a variant puts its tags: `lead` before the command, `inline` in place of the token, `end` with the badges of the row.
 
 export type AliasTagPlace = 'lead' | 'inline' | 'end';
@@ -33,20 +33,30 @@ export interface AliasTagProps {
 }
 
 export function AliasTag({ name, variant, place, expanded }: AliasTagProps) {
-  const title = `Command alias <@${name}>: this entry follows it, if the alias changes this entry changes with it.${expanded !== undefined ? ` The whole entry runs: ${expanded}` : ''}`;
-  const common = { data: { testid: 'alias-tag', variant, place }, title, focusable: true } as const;
-  switch (variant) {
-    case 'badge':
-      return <Badge {...common} label={`@${name}`} hue="orange" icon="link" />;
-    case 'inline':
-      return <Badge {...common} label={`@${name}`} hue="orange" icon="link" />;
-    case 'lead':
-      return <Badge {...common} label={`alias ${name}`} hue="purple" icon="plug" />;
-    case 'solid':
-      return <Badge {...common} label={`alias ${name}`} variant="primary" tone="solid" icon="git-fork" />;
-    case 'both':
-      return place === 'lead' ? <Badge {...common} label="alias" hue={320} icon="link" /> : <Badge {...common} label={`@${name}`} hue={320} icon="link" />;
-  }
+  // Short on purpose: the entry already shows what it expands to; the path, when given, is code.
+  const tip = (
+    <VerticalStack gap="gap-1">
+      <Text size="sm" text={`Alias <@${name}>: this entry changes with it.`} />
+      {expanded !== undefined && <Text mono size="xs" wrap="anywhere" text={expanded} />}
+    </VerticalStack>
+  );
+  const common = { data: { testid: 'alias-tag', variant, place }, focusable: true } as const;
+  // The name is written like the pattern chips (<id:name>): <@name>, no icon.
+  const label = `<@${name}>`;
+  const badge = (() => {
+    switch (variant) {
+      case 'badge':
+      case 'inline':
+        return <Badge {...common} label={label} hue="orange" />;
+      case 'lead':
+        return <Badge {...common} label={`alias ${label}`} hue="purple" />;
+      case 'solid':
+        return <Badge {...common} label={`alias ${label}`} variant="primary" tone="solid" />;
+      case 'both':
+        return place === 'lead' ? <Badge {...common} label="alias" hue={320} /> : <Badge {...common} label={label} hue={320} />;
+    }
+  })();
+  return <Tooltip content={tip}>{badge}</Tooltip>;
 }
 
 /** The tags of an entry in ONE place, one per alias it uses (the `both` variant has a single mark before the command, the names are inline). */

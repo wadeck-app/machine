@@ -1,0 +1,6 @@
+/* The theme tokens of dsl-ui first (an @import must precede other rules), then Tailwind with the config of this package. */
+@import '@wadeck-app/dsl-ui/theme.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

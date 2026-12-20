@@ -2,7 +2,6 @@ import React from 'react';
 import { Badge, type BadgeVariant, HorizontalStack, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { PatternText } from './PatternText.js';
-import { TextRun } from './forks/TextRun.js';
 import { elapsedText, signedHeadline, type ProgressRecord, type ProgressSummary } from '../lib/allowProgress.js';
 import { MachineName } from './MachineName.js';
 
@@ -13,7 +12,7 @@ import { MachineName } from './MachineName.js';
 const OUTCOME_VARIANT: Record<ProgressSummary['tone'], BadgeVariant> = { active: 'primary', success: 'success', warning: 'warning', danger: 'danger' };
 
 // A success is slim: what is only useful while it runs (the duration, the buttons) shows on hover, on keyboard focus anywhere in the card, or when Details is
-// open (`reveal` of LabelledStack). They stay in the DOM and in the tab order. The card carries the `group` class.
+// open (`reveal` of HorizontalStack). They stay in the DOM and in the tab order. The card carries the `group` class.
 
 export interface AllowCardHeaderParts {
   command: string;
@@ -30,9 +29,7 @@ function Command({ command }: { command: string }) {
   return (
     <HorizontalStack gap="gap-2" align="items-center">
       <Tooltip content={command} maxWidth="md" describe={false} shrinkable>
-        <TextRun wrap="truncate">
-          <PatternText size="sm" text={command} />
-        </TextRun>
+        <PatternText size="sm" text={command} truncate />
       </Tooltip>
     </HorizontalStack>
   );
@@ -47,10 +44,9 @@ function MetaLine({ record }: { record: ProgressRecord }) {
       <MachineName name={record.machineName} muted size="xs" />
       {signed !== undefined && (
         <>
+          {/* The sentence is ALWAYS reachable (the Text tooltip shows only when the run is cut): the Tooltip owns it. */}
           <Tooltip content={signed.full} maxWidth="md" shrinkable>
-            <TextRun wrap="truncate">
-              <Text tone="muted" size="xs" text={`Signed: ${signedHeadline(signed.short)}`} />
-            </TextRun>
+            <Text tone="muted" size="xs" truncate tooltip={false} text={`Signed: ${signedHeadline(signed.short)}`} />
           </Tooltip>
         </>
       )}
@@ -58,29 +54,13 @@ function MetaLine({ record }: { record: ProgressRecord }) {
   );
 }
 
-function Duration({ record, now, slim }: { record: ProgressRecord; now: number; slim: boolean }) {
-  return (
-    <LabelledStack direction="block" noShrink reveal={slim}>
-      <Text tone="muted" size="xs" text={elapsedText(record, now)} />
-    </LabelledStack>
-  );
-}
-
-/** The ONE status of the request (badge, announced to a screen reader). */
+/** The ONE status of the request (badge, announced to a screen reader). Never shrinks: its parent row gives it `auto`. */
 function StatusBadge({ summary }: { summary: ProgressSummary }) {
   return (
-    <LabelledStack direction="block" noShrink live testId="allow-status">
+    <LabelledStack direction="block" live testId="allow-status">
       <HorizontalStack gap="gap-2" align="items-center">
         <Badge label={summary.text} variant={OUTCOME_VARIANT[summary.tone]} tone="subtle" />
       </HorizontalStack>
-    </LabelledStack>
-  );
-}
-
-function Buttons({ actions, slim }: { actions: React.ReactNode; slim: boolean }) {
-  return (
-    <LabelledStack direction="block" noShrink reveal={slim}>
-      {actions}
     </LabelledStack>
   );
 }
@@ -90,13 +70,14 @@ export function AllowCardHeader({ command, record, summary, now, slim, actions }
   return (
     <>
       <HorizontalStack gap="gap-3" align="items-center" justify="justify-between" itemSizes={['flex', 'auto']}>
-        <HorizontalStack gap="gap-2" align="items-center" itemSizes={[undefined, 'shrink']}>
+        <HorizontalStack gap="gap-2" align="items-center" itemSizes={['auto', 'shrink']}>
           <StatusBadge summary={summary} />
           <Command command={command} />
         </HorizontalStack>
-        <HorizontalStack gap="gap-2" align="items-center">
-          <Duration record={record} now={now} slim={slim} />
-          <Buttons actions={actions} slim={slim} />
+        {/* A succeeded card is slim: the duration and the buttons are drawn when the card (a `group`) is hovered or holds the focus. They stay in the DOM and the tab order. */}
+        <HorizontalStack gap="gap-2" align="items-center" reveal={slim} itemSizes={['auto', 'auto']}>
+          <Text tone="muted" size="xs" text={elapsedText(record, now)} />
+          {actions}
         </HorizontalStack>
       </HorizontalStack>
       <VerticalStack gap="gap-0">

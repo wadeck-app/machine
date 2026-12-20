@@ -123,7 +123,7 @@ describe('LabelledStack noShrink, textSm and live', () => {
   });
 });
 
-describe('LabelledStack shrinkable and reveal', () => {
+describe('LabelledStack shrinkable', () => {
   it('can shrink under its content without taking the room left', () => {
     render(
       <LabelledStack direction="block" shrinkable testId="s">
@@ -131,17 +131,6 @@ describe('LabelledStack shrinkable and reveal', () => {
       </LabelledStack>,
     );
     expect(screen.getByTestId('s').className).toBe('min-w-0');
-  });
-
-  it('is drawn on hover or keyboard focus of the card only, and stays in the DOM', () => {
-    render(
-      <LabelledStack direction="block" noShrink reveal testId="r">
-        <button type="button">Go</button>
-      </LabelledStack>,
-    );
-    const el = screen.getByTestId('r');
-    expect(el.className).toBe('shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100');
-    expect(el.querySelector('button')).not.toBeNull();
   });
 });
 
@@ -228,9 +217,7 @@ describe('LabelledStack hidden, reserve, spaceBelow, width, group, inline, data,
     expect(screen.getByTestId('w40').className).toBe('w-40');
   });
 
-  it('is the group of the reveal elements and can sit inline', () => {
-    render(<LabelledStack direction="block" group testId="g">x</LabelledStack>);
-    expect(screen.getByTestId('g').className).toBe('group');
+  it('can sit inline', () => {
     render(<LabelledStack as="span" direction="row" inline align="center" gap="0.5" noShrink testId="i">x</LabelledStack>);
     expect(screen.getByTestId('i').className).toBe('inline-flex items-center gap-0.5 shrink-0');
   });

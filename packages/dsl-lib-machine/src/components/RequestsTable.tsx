@@ -14,7 +14,6 @@ import { RequestsAllowDialogs } from './RequestsAllowDialogs.js';
 import { RequestsDenyCard } from './RequestsDenyCard.js';
 import { requestsTableColumns } from './RequestsTableColumns.js';
 import { RequestsTableFilters } from './RequestsTableFilters.js';
-import { usePressedRow } from './usePressedRow.js';
 import { useRequestsTable } from './useRequestsTable.js';
 
 export type { RefusedGroup } from '../lib/requestsTableRows.js';
@@ -55,15 +54,6 @@ const EXPANSION = { $type: 'SetEntries' } as const;
 
 export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'Nothing is waiting.', initialState = 'waiting', onRefresh }: RequestsTableProps) {
   const c = useRequestsTable({ selfUuid, held, allow, refused, sets, initialState, saferMode, onRefresh });
-  const pressed = usePressedRow();
-  // A refresh moved another row under the pressed button: nothing is done (a Deny on the wrong request cannot be undone), and the person is told to click again.
-  const onRowAction = (action: string, row: TableRow) => {
-    if (!pressed.confirms(row.rowId)) {
-      c.s.setResult({ tone: 'warning', text: 'The list changed under your click: nothing was denied or allowed. Click again on the row you meant.' });
-      return;
-    }
-    c.a.onAction(action, row);
-  };
   const refusedKeys =new Set(refused.flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r))));
   const emptyText = emptyTableText({ rows: c.rows.length, hiddenCount: c.hiddenCount, stateFilter: c.s.stateFilter, query: c.s.query, shown: c.shown.length, emptyMessage });
 
@@ -84,11 +74,13 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
           { label: 'Deny', action: 'deny', variant: 'danger-outline', mode: 'some', keepSelection: true, appliesTo: 'denyable', disabledReason: 'None of the selected requests can be denied here' },
         ]}
         onBatchAction={c.a.onBatchAction}
-        onAction={onRowAction}
+        onAction={c.a.onAction}
         sortCol="asked"
         sortDir="desc"
         // The standard chevron of every row (single, refused, reported, set): its open row is the facts of the row, the entries of a set below them.
         expansion={EXPANSION}
+        // Several rows can be open at once (compare two requests, keep a set open while reading another).
+        expansionMode="multiple"
         renderNode={(_node, ctx) => <RequestRowDetails row={ctx['row'] as TableRow} c={c} reachability={reachability} />}
         filtersTop={<RequestsTableFilters c={c} machineFilter={machineFilter} />}
       />
