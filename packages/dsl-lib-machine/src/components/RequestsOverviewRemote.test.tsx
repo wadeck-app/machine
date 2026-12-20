@@ -217,7 +217,7 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     expect(screen.getByText('Reading 4 machines...')).toBeInTheDocument();
   });
 
-  it('while the person waits for the other machines, Refresh shows a visible loading state (label Refreshing... and aria-busy), not just a grey button; the first read of the page names the machines instead', async () => {
+  it('while the person waits for the other machines, Refresh shows a visible loading state (aria-busy, its label unchanged), not just a grey button; the first read of the page names the machines instead', async () => {
     peekAnswer = () => new Promise(() => undefined) as never;
     render(<RequestsOverview {...props()} />);
     expect(screen.getByText('Reading thinkcentre and laptop...')).toBeInTheDocument();
@@ -225,7 +225,7 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     await act(async () => {
       screen.getByRole('button', { name: 'Refresh' }).click();
     });
-    expect(screen.getByRole('button', { name: 'Refreshing...' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveAttribute('aria-busy', 'true');
   });
 
   it('the timer\'s own pull never disables Refresh, and Refresh starts a pull of its own while the timer\'s waits for a slow machine', async () => {
@@ -247,7 +247,7 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     });
     // The person's pull is not refused: it asks both machines again, and its button shows the wait.
     await vi.waitFor(() => expect(peeks()).toHaveLength(6));
-    expect(screen.getByRole('button', { name: 'Refreshing...' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveAttribute('aria-busy', 'true');
     await act(async () => {
       for (const release of held) release(pageOf(LAPTOP, 'laptop', []));
     });
@@ -329,7 +329,7 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: /^Sign and/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     expect(posts().length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Refreshing...' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
     // A refresh: the reading hint only (the previous result is dated in the tooltip of Refresh).
     expect(screen.getByText('Reading thinkcentre and laptop...')).toBeInTheDocument();
     release(pageOf(THINK, 'thinkcentre', []));

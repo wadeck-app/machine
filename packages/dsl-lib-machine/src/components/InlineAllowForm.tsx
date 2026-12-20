@@ -142,7 +142,7 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
       {shown !== null && localError === null && <AuditNoteLine note={errorNote} />}
       <HorizontalStack gap="gap-2" align="items-stretch" justify="justify-end">
         <ButtonAction label={cancelLabel} variant="secondary" size="sm" onClick={onCancel} disabled={busy} />
-        <ButtonAction type="submit" label={busy ? 'Signing...' : viaExtension ? 'Sign with extension' : 'Sign and allow'} variant="primary" size="sm" disabled={busy || (viaExtension && !extensionReady)} />
+        <ButtonAction type="submit" label={viaExtension ? 'Sign with extension' : 'Sign and allow'} variant="primary" size="sm" loading={busy} disabled={busy || (viaExtension && !extensionReady)} />
       </HorizontalStack>
     </LabelledStack>
   );

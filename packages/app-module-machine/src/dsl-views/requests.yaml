@@ -24,10 +24,6 @@ sections:
     title: Requests
     # The header is drawn in the breadcrumb row of the shell ("Machine > Machines"); the key chip below goes to the right end of the same row.
     placement: trail
-  # What the page is for: an InfoTip beside the title (12 words at most), no paragraph (word budget of the page).
-  - $type: machine:PageInfoTip
-    label: 'About: Requests'
-    text: Commands peers asked to run. Allow signs a policy in your browser.
   # The admin key chip (Key unlocked 59:55, Lock, how long): drawn at the right end of the breadcrumb row, nothing while the key is locked.
   - $type: machine:AdminKeyChip
   # Where the signer extension stands (badge, switch, install steps): the permanent place that says how to install it.

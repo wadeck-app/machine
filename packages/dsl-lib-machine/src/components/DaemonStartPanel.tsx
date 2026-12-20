@@ -47,7 +47,7 @@ export function DaemonStartPanel({ onRefresh, api }: { onRefresh: (() => Promise
       {state.phase !== 'started' && (
         <HorizontalStack gap="gap-2" align="items-center" wrap>
           <ButtonAction
-            label={starting('orch') ? 'Starting...' : 'Start the daemon'}
+            label="Start the daemon"
             variant="primary"
             size="sm"
             loading={starting('orch')}
@@ -56,7 +56,7 @@ export function DaemonStartPanel({ onRefresh, api }: { onRefresh: (() => Promise
           />
           {orchFailed && (
             <ButtonAction
-              label={starting('direct') ? 'Starting...' : 'Start without orch (not supervised)'}
+              label="Start without orch (not supervised)"
               variant="secondary"
               size="sm"
               loading={starting('direct')}

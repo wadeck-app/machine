@@ -22,12 +22,11 @@ describe.each(PAGES)('the %s page', (page) => {
     expect(header).toBeGreaterThan(-1);
     expect(chip).toBeGreaterThan(header);
     // Nothing but the header (its own lines and comments) between the two.
-    // (the Requests page also writes its InfoTip there, beside the title.)
-    expect(yaml.slice(header, chip)).not.toMatch(/\n  - \$type: (?!PageHeader|machine:PageInfoTip)/);
+    expect(yaml.slice(header, chip)).not.toMatch(/\n  - \$type: (?!PageHeader)/);
   });
 });
 
-// The Requests page has no sentence: its purpose is an InfoTip beside the title (word budget, #318), tested below.
+// The Requests page has no sentence and no InfoTip, tested below.
 describe.each(['machines', 'candidacies', 'allowed', 'activity'] as const)('the sentence of the %s page', (page) => {
   const yaml = read(page);
 
@@ -39,15 +38,10 @@ describe.each(['machines', 'candidacies', 'allowed', 'activity'] as const)('the 
   });
 });
 
-describe('the requests page has no intro paragraph, a short InfoTip beside the title instead', () => {
+describe('the requests page has no intro paragraph and no InfoTip (the user removed it: it said nothing useful)', () => {
   const yaml = read('requests');
-  it('writes machine:PageInfoTip once, between the header and the chip, with a text of 12 words at most', () => {
-    expect(yaml.match(/\$type: machine:PageInfoTip/g)).toHaveLength(1);
-    expect(yaml.indexOf('machine:PageInfoTip')).toBeGreaterThan(yaml.indexOf('- $type: PageHeader'));
-    expect(yaml.indexOf('machine:PageInfoTip')).toBeLessThan(yaml.indexOf('machine:AdminKeyChip'));
-    const text = /machine:PageInfoTip\n(?:\s+.*\n)*?\s+text: (.+)\n/.exec(yaml)?.[1] ?? '';
-    expect(text.split(/\s+/).length).toBeGreaterThan(0);
-    expect(text.split(/\s+/).length).toBeLessThanOrEqual(12);
+  it('writes no machine:PageInfoTip', () => {
+    expect(yaml).not.toContain('machine:PageInfoTip');
   });
   it('has no paragraph under the title', () => {
     expect(yaml).not.toContain('Commands that peers asked to run');

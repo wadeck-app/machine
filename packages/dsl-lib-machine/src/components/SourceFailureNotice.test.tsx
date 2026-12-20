@@ -339,7 +339,7 @@ describe('the Start buttons of the daemon-down notice', () => {
     expect(screen.queryByRole('button', { name: /Start the daemon|Start without orch/ })).toBeNull();
   });
 
-  it('click: asks the PIN, posts mode orch, says Starting..., then reloads the data and says the daemon started', async () => {
+  it('click: asks the PIN, posts mode orch, the button keeps its label and is busy, then reloads the data and says the daemon started', async () => {
     const user = setup();
     const api = startApi([{ started: true, pid: 9001, port: 6000, via: 'orch' }]);
     let release: () => void = () => undefined;
@@ -347,7 +347,7 @@ describe('the Start buttons of the daemon-down notice', () => {
     const slow: AllowApi = { ...api, post: (path, body) => new Promise((resolve) => { release = () => resolve(api.post(path, body)); }) };
     render(<SourceFailureNotice source="machines" error={DOWN} onRefresh={refresh} api={slow} />);
     await user.click(screen.getByRole('button', { name: 'Start the daemon' }));
-    expect(await screen.findByRole('button', { name: /Starting/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Start the daemon' })).toHaveAttribute('aria-busy', 'true');
     release();
     expect(await screen.findByText(/The daemon started/)).toBeInTheDocument();
     expect(api.elevate).toHaveBeenCalledTimes(1);

@@ -38,6 +38,8 @@ export function useNetworkMachines({ peers, reachability, remoteState, held }: N
     loadedAt: remoteState.loaded?.at ?? null,
     answered: remoteState.answered,
     pulling,
+    asked: remoteState.asked,
+    skipped: remoteState.skipped.map((p) => p.uuid),
     readingMs: pulling && startedAt.current !== null ? nowMs - startedAt.current : 0,
     held,
   });

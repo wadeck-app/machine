@@ -34,6 +34,10 @@ export interface NetworkInput {
   /** The uuids that answered (or failed) in the running pull. */
   answered: string[];
   pulling: boolean;
+  /** The running pull was asked for by the person (Refresh, Unlock): the machines being read show their loading at once, not after MIN_READING_MS. */
+  asked?: boolean;
+  /** The uuids the running pull did not ask (known offline, held back by the timer): never loading. */
+  skipped?: string[];
   /** How long the running pull lasts (0 when none runs). */
   readingMs: number;
   /** The number of requests held or refused per machine uuid. */
@@ -50,6 +54,8 @@ export interface NetworkMachine {
   /** The one detail on demand (a fold or a tooltip). */
   detail: string;
   count: number;
+  /** The machine is being read now (asked, not answered or failed yet): its chip shows the loading icon whatever its state is. Not held with the state. */
+  loading?: boolean;
 }
 
 const LABELS: Record<NetworkKind, string> = { reading: 'Reading', slow: 'Slow', online: 'Online', offline: 'Offline', unreachable: 'Unreachable', unknown: 'Not read yet' };
@@ -67,33 +73,43 @@ const make = (base: { uuid: string; name: string; count: number }, kind: Network
 
 /** One entry per peer, in the order of `peers`. */
 export function deriveNetwork(input: NetworkInput): NetworkMachine[] {
-  return input.peers.map((p) => {
-    const base = { uuid: p.uuid, name: p.name, count: input.held[p.uuid] ?? 0 };
-    const reach = input.reachability[p.uuid];
-    const outcome = input.outcomes?.find((o) => o.peer.uuid === p.uuid);
-    // Known not reachable directly: said as it is, never "slow to answer" nor "reading".
-    if (reach?.state === 'not-direct') {
-      return make(base, 'offline', reach.text, reach.seenAt);
+  return input.peers.map((p) => ({ ...deriveOne(input, p), loading: isLoading(input, p.uuid) }));
+}
+
+// Being read: asked by this pull and no answer yet. A machine known offline or skipped by the timer is not asked, so it never loads.
+function isLoading(input: NetworkInput, uuid: string): boolean {
+  if (!input.pulling || input.answered.includes(uuid) || (input.skipped ?? []).includes(uuid) || input.reachability[uuid]?.state === 'not-direct') {
+    return false;
+  }
+  return input.asked === true || input.readingMs >= MIN_READING_MS;
+}
+
+function deriveOne(input: NetworkInput, p: { uuid: string; name: string }): NetworkMachine {
+  const base = { uuid: p.uuid, name: p.name, count: input.held[p.uuid] ?? 0 };
+  const reach = input.reachability[p.uuid];
+  const outcome = input.outcomes?.find((o) => o.peer.uuid === p.uuid);
+  // Known not reachable directly: said as it is, never "slow to answer" nor "reading".
+  if (reach?.state === 'not-direct') {
+    return make(base, 'offline', reach.text, reach.seenAt);
+  }
+  if (input.pulling && !input.answered.includes(p.uuid)) {
+    if (input.readingMs >= SLOW_MS) {
+      return make(base, 'slow', `Still waiting for its answer (${Math.round(input.readingMs / 1000)} s).`);
     }
-    if (input.pulling && !input.answered.includes(p.uuid)) {
-      if (input.readingMs >= SLOW_MS) {
-        return make(base, 'slow', `Still waiting for its answer (${Math.round(input.readingMs / 1000)} s).`);
-      }
-      if (input.readingMs >= MIN_READING_MS) {
-        return make(base, 'reading', 'Waiting for its answer.');
-      }
+    if (input.readingMs >= MIN_READING_MS) {
+      return make(base, 'reading', 'Waiting for its answer.');
     }
-    if (outcome !== undefined && !outcome.ok) {
-      return { ...make(base, 'unreachable', outcome.message ?? 'It did not answer.'), label: FAILED_LABEL[peerFailureKind(outcome.message ?? '')] };
-    }
-    if (outcome?.ok === true) {
-      return make(base, 'online', 'It answered the last read.', input.loadedAt === null ? undefined : Math.floor(input.loadedAt / 1000));
-    }
-    if (reach?.state === 'direct') {
-      return make(base, 'online', reach.text, reach.seenAt);
-    }
-    return make(base, 'unknown', 'Not read yet.');
-  });
+  }
+  if (outcome !== undefined && !outcome.ok) {
+    return { ...make(base, 'unreachable', outcome.message ?? 'It did not answer.'), label: FAILED_LABEL[peerFailureKind(outcome.message ?? '')] };
+  }
+  if (outcome?.ok === true) {
+    return make(base, 'online', 'It answered the last read.', input.loadedAt === null ? undefined : Math.floor(input.loadedAt / 1000));
+  }
+  if (reach?.state === 'direct') {
+    return make(base, 'online', reach.text, reach.seenAt);
+  }
+  return make(base, 'unknown', 'Not read yet.');
 }
 
 export interface HeldEntry {
@@ -125,7 +141,8 @@ export function holdStates(prev: Record<string, HeldEntry>, next: NetworkMachine
     }
     const keptUntil = old.since + holdMs;
     recheckAt = recheckAt === null ? keptUntil : Math.min(recheckAt, keptUntil);
-    const kept = { ...old.machine, count: m.count };
+    // The loading is the live fact (read now or not), never held with the state.
+    const kept = { ...old.machine, count: m.count, ...(m.loading === undefined ? {} : { loading: m.loading }) };
     held[m.uuid] = { machine: kept, since: old.since };
     return kept;
   });

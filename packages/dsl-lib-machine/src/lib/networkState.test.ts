@@ -52,6 +52,17 @@ describe('deriveNetwork: the state of each other machine, only from what the pag
     expect(only({ pulling: true, readingMs: SLOW_MS, answered: ['u-a'], outcomes: [{ peer: peer('a'), ok: true }], loadedAt: 1000 }).kind).toBe('online');
   });
 
+  it('loading: a machine being read shows it at once when the person asked, after the minimum read for the timer, until it answers; never offline or skipped', () => {
+    expect(only({ pulling: true, asked: true, readingMs: 0 }).loading).toBe(true);
+    expect(only({ pulling: true, readingMs: MIN_READING_MS - 1 }).loading).toBe(false);
+    expect(only({ pulling: true, readingMs: MIN_READING_MS }).loading).toBe(true);
+    expect(only({ pulling: true, readingMs: SLOW_MS + 1 }).loading).toBe(true);
+    expect(only({ pulling: true, asked: true, answered: ['u-a'] }).loading).toBe(false);
+    expect(only({ pulling: true, asked: true, skipped: ['u-a'] }).loading).toBe(false);
+    expect(only({ pulling: false, asked: true }).loading).toBe(false);
+    expect(only({ pulling: true, asked: true, reachability: { 'u-a': { state: 'not-direct', text: 'off' } } }).loading).toBe(false);
+  });
+
   it('carries the number of requests held for the machine', () => {
     expect(only({ held: { 'u-a': 3 } }).count).toBe(3);
   });

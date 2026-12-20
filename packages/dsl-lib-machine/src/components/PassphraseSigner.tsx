@@ -153,7 +153,7 @@ export function PassphraseSigner({ keyFileUrl, registration, unlockSeconds, onSi
           {/* FieldSecret is uncontrolled: the passphrase lives in its input only, read at submit and cleared at once. */}
           <PassphraseRow passphrase={passphraseInput} hint={hint} busy={busy} />
           <LabelledStack direction="block">
-            <ButtonAction type="submit" label={busy ? 'Unlocking...' : 'Unlock'} variant="primary" disabled={busy} />
+            <ButtonAction type="submit" label="Unlock" variant="primary" loading={busy} disabled={busy} />
           </LabelledStack>
         </LabelledStack>
       )}

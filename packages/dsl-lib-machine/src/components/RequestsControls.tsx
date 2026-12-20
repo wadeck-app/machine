@@ -33,7 +33,7 @@ export function RequestsControls({ remoteAvailable, peerCount, remoteState, load
         {/* The time of the last read is here, not in a line of its own. */}
         {reads && (
           <Tooltip content={loaded === null ? 'Not read yet' : `Updated ${clock(loaded.at)}`}>
-            <ButtonAction label={remoteState.pulling ? 'Refreshing...' : 'Refresh'} variant="secondary" loading={remoteState.pulling} onClick={remoteState.refresh} />
+            <ButtonAction label="Refresh" variant="secondary" loading={remoteState.pulling} onClick={remoteState.refresh} />
           </Tooltip>
         )}
         {/* Locked and a machine refused the peek (not a recipient, too old): signing the list with the admin key is the way to read it. */}
