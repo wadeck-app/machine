@@ -21,13 +21,15 @@ export interface SubmitBatchInput {
   onEvent: (item: BatchAllowItem, event: AllowDialogEvent) => void;
   onDone: (item: BatchAllowItem, result: AllowResult) => void;
   onSetsDone: ((outcomes: BatchSetOutcome[]) => void) | undefined;
+  /** Every policy is signed and the key locked: the sets wait for their machine. */
+  onSetsSigned?: () => void;
   onClose: () => void;
   /** The failure came before the signature was submitted: the dialog stays, with the message and the audit note. */
   onRefused: (message: string, note: AuditNote | null) => void;
 }
 
 /** Signs and posts the batch, then tells each request and each set what became of it (one failing machine never hides another's outcome). */
-export function submitBatchAllow({ api, entries, flags, passphrase, items, sets, picks, mounted, onEvent, onDone, onSetsDone, onClose, onRefused }: SubmitBatchInput): void {
+export function submitBatchAllow({ api, entries, flags, passphrase, items, sets, picks, mounted, onEvent, onDone, onSetsDone, onSetsSigned, onClose, onRefused }: SubmitBatchInput): void {
   let signed = false;
   signAndSubmitBatch(api, entries, flags, passphrase, Math.floor(Date.now() / 1000), () => {
     signed = true;
@@ -36,6 +38,7 @@ export function submitBatchAllow({ api, entries, flags, passphrase, items, sets,
       onEvent(item, { type: 'start' });
       onEvent(item, { type: 'signed' });
     }
+    onSetsSigned?.();
     onClose();
   }).then(
     async (outcomes) => {

@@ -2,12 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AuditNote } from '../lib/adminFailure.js';
 import type { AllowApi, AllowContext, AllowResult } from '../lib/allowFlow.js';
-import { aliasTicks, aliasesOfSelection, defaultTicks, entryAsBatchRow, selectionOf as setSelection } from '../lib/allowSetFlow.js';
+import { aliasesOfSelection, entryAsBatchRow } from '../lib/allowSetFlow.js';
 import { groupSelection, inputGroups, type BatchRow } from '../lib/batchAllow.js';
 import { singleRowsOf, type BatchAllowItem, type BatchSetOutcome } from '../lib/batchAllowModel.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
-import { AllowSetEntries } from './AllowSetEntries.js';
 import type { AllowSetItem } from './requestRows.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
@@ -16,6 +15,7 @@ import { untilPhrase } from '../lib/allowDialogText.js';
 import type { AllowDialogEvent } from './allowDialogEvent.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { submitBatchAllow } from './submitBatchAllow.js';
+import type { SetSelection } from './useSetTicks.js';
 import { useBatchAllowPhase } from './useBatchAllowPhase.js';
 
 export type { BatchAllowItem, BatchSetOutcome } from '../lib/batchAllowModel.js';
@@ -28,10 +28,14 @@ export type { BatchAllowItem, BatchSetOutcome } from '../lib/batchAllowModel.js'
 
 export interface BatchAllowDialogProps {
   items: BatchAllowItem[];
-  /** The sets of commands in the batch: their entries (ticked as the page proposes, changed here) are signed in the SAME policy per machine as the single requests. */
+  /** The sets of commands in the batch: what is ticked in their open rows (`selections`, read at the click) is signed in the SAME policy per machine as the single requests. Nothing is ticked here (D-set-actions-in-bar). */
   sets?: readonly AllowSetItem[];
+  /** What is ticked in each set, by set id: its entries, its definitions, and the entries to mark declined. */
+  selections?: Readonly<Record<string, SetSelection>>;
   /** Every set of the batch, once its machine answered (the dialog has closed by then). A failed mark is in `mark`: the owner shows it, never silent. */
   onSetsDone?: (outcomes: BatchSetOutcome[]) => void;
+  /** The policies are signed (the dialog goes away): the sets whose entries were signed wait for their machine. */
+  onSetsSigned?: (sets: readonly AllowSetItem[]) => void;
   /** The entry text each request is signed as (its generic template, or its command). Absent: the command of the request. */
   entryOf?: (row: BatchAllowItem['row']) => string;
   /** The lifetime the dialog opens with (the option picked in the batch bar). Absent: the default of the selection. The owner can change it here. */
@@ -48,23 +52,20 @@ export interface BatchAllowDialogProps {
 }
 
 const NO_SETS: readonly AllowSetItem[] = [];
+const EMPTY_SELECTION: SetSelection = { ticked: new Set(), aliasPicks: new Set(), aliasSel: { signed: new Set(), lockedBy: new Map() }, picked: [], signedAliases: [], toDecline: [] };
+const NO_SELECTIONS: Readonly<Record<string, SetSelection>> = {};
 
-export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, initialChoice, autoSign = false, api, onEvent, onDone, onClose }: BatchAllowDialogProps) {
+export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECTIONS, onSetsDone, onSetsSigned, entryOf, initialChoice, autoSign = false, api, onEvent, onDone, onClose }: BatchAllowDialogProps) {
   const [error, setError] = useState<string | null>(null);
   const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
-  // The entries of every set that are ticked: the ones the page proposes (new ones), changed by the owner below.
-  const [ticks, setTicks] = useState<Readonly<Record<string, ReadonlySet<number>>>>(() => Object.fromEntries(sets.map((i) => [i.set.id, defaultTicks(i.set)])));
-  const tickedOf = (i: AllowSetItem): ReadonlySet<number> => ticks[i.set.id] ?? new Set<number>();
-  // The definitions the owner ticked by themselves (an alias is allowable alone): the ones a ticked entry uses come with it and are locked (`aliasTicks`).
-  const [aliasPicks, setAliasPicks] = useState<Readonly<Record<string, ReadonlySet<string>>>>({});
-  const explicitOf = (i: AllowSetItem): ReadonlySet<string> => aliasPicks[i.set.id] ?? new Set<string>();
-  const setPicks = (i: AllowSetItem) => setSelection(i.set.entries, tickedOf(i));
-  const setRows: BatchRow[] = sets.flatMap((i) => setPicks(i).picked.map((e) => entryAsBatchRow(i.set, e)));
+  // What the owner ticked in the open rows of the sets, as it was at the click: the dialog reads it, it changes nothing.
+  const selectionOf = (i: AllowSetItem): SetSelection => selections[i.set.id] ?? EMPTY_SELECTION;
+  const setRows: BatchRow[] = sets.flatMap((i) => selectionOf(i).picked.map((e) => entryAsBatchRow(i.set, e)));
   const singleRows: BatchRow[] = singleRowsOf(items, entryOf);
   const [choice, setChoice] = useState<LifetimeChoice>(() => initialChoice ?? ({ kind: readOnlyDefaultKind([...items.map((i) => i.row), ...setRows]), customKind: 'duration', customText: '' }));
 
   // Only the machines that have something to sign get a policy: a set whose entries were all unticked adds none.
-  const groups = groupSelection([...singleRows, ...setRows], sets.map((i) => ({ machine: i.set.machine, aliases: aliasesOfSelection(i.set, [], explicitOf(i)) })));
+  const groups = groupSelection([...singleRows, ...setRows], sets.map((i) => ({ machine: i.set.machine, aliases: aliasesOfSelection(i.set, [], selectionOf(i).aliasPicks) })));
   const entriesOf = (contexts: ReadonlyMap<string, AllowContext>) => groups.map((g) => ({ context: contexts.get(g.machine.uuid) as AllowContext, entries: g.entries, addAliases: g.aliases }));
   // Every machine of the batch is read once, whatever is ticked now: ticking an entry of a set later needs the policy of its machine.
   const machines = [...new Map([...items.map((i) => i.machine), ...sets.map((i) => i.set.machine)].map((m) => [m.uuid, m])).values()];
@@ -115,12 +116,8 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
       passphrase,
       items,
       sets,
-      // The ticks are those of this moment: the owner may have changed them since the dialog opened.
-      picks: sets.map((i) => {
-        const pick = setPicks(i);
-        // Definitions ticked alone decide no entry: nothing is marked declined (the set keeps waiting, the entries come after the alias).
-        return { item: i, ...pick, toDecline: pick.picked.length === 0 && aliasesOfSelection(i.set, [], explicitOf(i)).length > 0 ? [] : pick.toDecline };
-      }),
+      picks: sets.map((i) => ({ item: i, picked: selectionOf(i).picked, toDecline: selectionOf(i).toDecline })),
+      onSetsSigned: () => onSetsSigned?.(sets.filter((i) => selectionOf(i).picked.length > 0 || selectionOf(i).signedAliases.length > 0)),
       mounted,
       onEvent,
       onDone,
@@ -146,7 +143,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
     }),
     // The ticked entries of a set follow their alias the same way (command-aliases.md section 7).
     ...sets.flatMap((i) =>
-      setPicks(i).picked.flatMap((e) => {
+      selectionOf(i).picked.flatMap((e) => {
         const names = [...new Set([...e.text.matchAll(/<@([a-z][a-z0-9_-]*)>/g)].map((m) => m[1]))];
         return names.length === 0 ? [] : [`"${e.text}" follows ${names.map((n) => `<@${n}>`).join(', ')}${e.expanded !== undefined ? ` and runs ${e.expanded}` : ''}: if the alias changes later, this entry changes with it.`];
       }),
@@ -191,34 +188,9 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
           ))}
         </VerticalStack>
       )}
+      {/* What is signed is read, not ticked, here: the ticks are those of the open row of each set. */}
       {sets.map((i) => (
-        <VerticalStack key={i.set.id} gap="gap-1">
-          <Text size="sm" text={`Set "${i.set.name}" from ${i.set.peerText}: ${setPicks(i).picked.length} of ${i.set.entries.length} entries ticked. The entries you do not tick are marked declined for the caller.`} />
-          <AllowSetEntries
-            entries={i.set.entries}
-            ticked={tickedOf(i)}
-            aliases={i.set.proposedAliases ?? []}
-            aliasTicks={aliasTicks(i.set, tickedOf(i), explicitOf(i))}
-            canAllow
-            frozen={busy}
-            onToggleAlias={(name, on) =>
-              setAliasPicks((prev) => {
-                const next = new Set(prev[i.set.id] ?? []);
-                if (on) next.add(name);
-                else next.delete(name);
-                return { ...prev, [i.set.id]: next };
-              })
-            }
-            onToggle={(index, on) =>
-              setTicks((prev) => {
-                const next = new Set(prev[i.set.id] ?? []);
-                if (on) next.add(index);
-                else next.delete(index);
-                return { ...prev, [i.set.id]: next };
-              })
-            }
-          />
-        </VerticalStack>
+        <Text key={i.set.id} size="sm" text={`Set "${i.set.name}" from ${i.set.peerText}: ${selectionOf(i).picked.length} of ${i.set.entries.length} entries ticked${selectionOf(i).signedAliases.length > 0 ? ` and ${selectionOf(i).signedAliases.length} ${selectionOf(i).signedAliases.length === 1 ? 'definition' : 'definitions'}` : ''}. The entries you did not tick are marked declined for the caller.`} />
       ))}
       {sets.length > 0 && <Text size="xs" tone="muted" text="One lifetime for every entry: the hints of the callers are shown on the entries, they are not applied here." />}
       <LifetimePicker choice={choice} onChange={setChoice} busy={busy} label="How long?" quiet />

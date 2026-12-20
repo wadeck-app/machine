@@ -2,16 +2,13 @@ import React, { useMemo, useRef, useState } from 'react';
 import { CompactMultiSelect, VerticalStack } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
-import { inMachines } from '../lib/machineFilter.js';
 import type { NoticeData } from '../lib/noticeRows.js';
-import { remoteWaitLine } from '../lib/remoteWaitLine.js';
 import { SOURCE_SUBJECTS, type SourceError } from '../lib/loadFailure.js';
 import type { PendingRequestRow } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
 import { RemoteUnlockModal } from './RemoteUnlockModal.js';
-import { RequestsControls, clock } from './RequestsControls.js';
-import { NetworkMachines } from './NetworkMachines.js';
-import { useNetworkLayout } from './useNetworkLayout.js';
+import { RequestsControls } from './RequestsControls.js';
+import { NetworkStrip } from './NetworkStrip.js';
 import { useNetworkMachines } from './useNetworkMachines.js';
 import { RequestsHistory, type HistoryRow } from './RequestsHistory.js';
 import { RequestsLayoutB } from './RequestsLayoutB.js';
@@ -90,13 +87,9 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const options = [...(self !== undefined ? [{ value: self.uuid, label: `${self.name} (this machine)` }] : []), ...peers.map((p) => ({ value: p.uuid, label: p.name }))];
   // None chosen is every machine. In the row of the filters of the table it has the toolbar height (like the chips and the search).
   const machineFilter = <CompactMultiSelect size="sm" ariaLabel="Machine" placeholder="All machines" value={chosen} onChange={setChosen} options={options} />;
-  // The one muted line about the other machines, only while they are being read or slow; when they were read is the tooltip of Refresh. Locked or not, the page pulls by itself (D-requests-peek): there is never an unlock line.
-  // The state of the other machines (A/B test `network-machines`): `current` keeps this line and the failure lines below; the other variants say it once, in their own block.
-  const networkLayout = useNetworkLayout();
+  // The state of the other machines (reading, slow, offline, unreachable) is told once, by the strip; when they were read is the tooltip of Refresh. Locked or not, the page pulls by itself (D-requests-peek): there is never an unlock line.
   const heldPerMachine = Object.fromEntries(peers.map((p) => [p.uuid, data.rows.filter((r) => r.machine?.uuid === p.uuid).length + data.refusedGroups.filter((g) => g.machine.uuid === p.uuid).reduce((n, g) => n + g.rows.length, 0)]));
   const network = useNetworkMachines({ peers, reachability: data.reachability, remoteState, held: heldPerMachine });
-  const currentNetwork = networkLayout === 'current';
-  const remoteLine = currentNetwork ? remoteWaitLine({ peers, answered: remoteState.answered, loadedAt: loaded === null || !remoteState.readOnce ? null : clock(loaded.at), pulling: remoteState.reading, asked: remoteState.asked, slow: remoteState.slow, failed: remoteState.error !== null }) : null;
 
   // The failed sources of the page, each told by what it is. Where the requests were never read, nothing below is shown: empty lists would read as "nothing is waiting".
   const refresh = onRefresh === undefined ? undefined : () => onRefresh();
@@ -128,11 +121,10 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
         hasFailures={data.failures.length > 0}
         allowAvailable={allow?.available === true}
         saferMode={saferMode}
-        remoteLine={remoteLine}
         onUnlock={() => void unlock.start()}
       />
-      <RequestsNotices remote={remote} peerCount={peers.length} startError={unlock.startError} remoteState={remoteState} noticesError={noticesError} failures={currentNetwork ? data.failures.filter((f) => inMachines(chosen, f.peer.uuid)) : []} />
-      <NetworkMachines layout={networkLayout} machines={network.machines} nowMs={network.nowMs} />
+      <RequestsNotices remote={remote} peerCount={peers.length} startError={unlock.startError} remoteState={remoteState} noticesError={noticesError} />
+      <NetworkStrip machines={network.machines} nowMs={network.nowMs} />
 
       <RequestsLayoutB selfUuid={self?.uuid} rows={data.rows} allow={allow} refusedGroups={data.refusedGroups} setItems={data.setItems} setWarnings={data.setWarnings} pages={pages} saferMode={saferMode.on} machineFilter={machineFilter} reachability={data.reachability} expiredRows={data.expiredRows} emptyMessage={emptyMessage} onRefresh={onRefresh} />
 

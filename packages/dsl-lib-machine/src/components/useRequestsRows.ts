@@ -7,6 +7,7 @@ import type { HeldRequestRow } from './requestRows.js';
 import type { HiddenRequests } from './useHiddenRequests.js';
 import type { RequestsTableState } from './useRequestsTableState.js';
 import type { ProgressEntry } from './useAllowProgress.js';
+import type { SetTicks } from './useSetTicks.js';
 
 export interface RowsHookInput {
   held: HeldRequestRow[];
@@ -16,10 +17,12 @@ export interface RowsHookInput {
   entries: Record<string, ProgressEntry<HeldRequestRow>>;
   hiddenStore: HiddenRequests;
   state: RequestsTableState;
+  /** The ticks of the sets: a set with nothing ticked is not allowable. */
+  setTicks: SetTicks;
 }
 
 /** The rows of the table: the clock that makes the countdowns move, the rows of every source, the ones the filters keep, and how many refused rows are hidden. */
-export function useRequestsRows({ held, refused, sets, allow, entries, hiddenStore, state }: RowsHookInput) {
+export function useRequestsRows({ held, refused, sets, allow, entries, hiddenStore, state, setTicks }: RowsHookInput) {
   // The seconds left of every row are those of the moment the rows arrived: a new list (a refresh) starts the count again.
   const fetchedAt = useMemo(() => Date.now(), [held]);
   const [now, setNow] = useState(() => Date.now());
@@ -36,9 +39,9 @@ export function useRequestsRows({ held, refused, sets, allow, entries, hiddenSto
   const heldShown = [...held.filter((r) => !state.answered.has(r.id)), ...orphans];
 
   const rows = useMemo<TableRow[]>(
-    () => buildRows({ held: heldShown, refused, sets, allow, records: entries, hidden: hiddenStore.hidden, allowedRefused: state.allowedRefused, undelivered: state.undelivered, setsAnswered: state.setsAnswered, setsActive: state.setsActive, fetchedAt, elapsedSince }),
+    () => buildRows({ held: heldShown, refused, sets, allow, records: entries, hidden: hiddenStore.hidden, allowedRefused: state.allowedRefused, undelivered: state.undelivered, setsAnswered: state.setsAnswered, setsActive: state.setsActive, hasSelection: setTicks.hasSelection, fetchedAt, elapsedSince }),
     // `now` is read through `elapsedSince`: the countdowns follow the clock.
-    [heldShown.map((r) => r.id).join('|'), held, refused, sets, entries, allow, hiddenStore.hidden, state.allowedRefused, state.undelivered, state.setsAnswered, state.setsActive, now, fetchedAt],
+    [heldShown.map((r) => r.id).join('|'), held, refused, sets, entries, allow, hiddenStore.hidden, state.allowedRefused, state.undelivered, state.setsAnswered, state.setsActive, setTicks.version[0], setTicks.version[1], now, fetchedAt],
   );
   const shown = useMemo(() => filterEntries(rows, { state: state.stateFilter, query: state.query }), [rows, state.stateFilter, state.query]);
   const hiddenCount = hiddenTotal(

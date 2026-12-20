@@ -27,3 +27,19 @@ describe('buildRows', () => {
     expect(row).toMatchObject({ state: 'answered', stateRank: 1, showAllow: false, showDeny: false });
   });
 });
+
+describe('buildRows: the Allow of a set (D-set-actions-in-bar)', () => {
+  const entry = (index: number, selected: boolean) => ({ index, id: `e${index}`, shell: 'sh', text: `cmd ${index}`, kind: 'exact', hintText: '5 calls', status: 'new', pickable: true, selected });
+  const item = { set: { id: 's1', name: 'Batch', peerText: 'alice', secondsLeft: 100, machine: { uuid: 'u', name: 'laptop' }, entries: [entry(1, true), entry(2, false)] }, machineRef: 'self', canAllow: true, allowNote: '', fetchedAtMs: 0 };
+  it('has ONE Allow action (no Review) that is offered while the set waits', () => {
+    const [row] = buildRows(input({ sets: [item as never] }));
+    expect(row).toMatchObject({ isSet: true, showAllow: true, showDeny: true, allowable: true });
+    expect(row).not.toHaveProperty('showReview');
+  });
+  it('is allowable only while something is ticked (the ticks of the table, not the proposal of the page)', () => {
+    const none = buildRows(input({ sets: [item as never], hasSelection: () => false }))[0];
+    expect(none).toMatchObject({ allowable: false, denyable: true });
+    const some = buildRows(input({ sets: [item as never], hasSelection: () => true }))[0];
+    expect(some).toMatchObject({ allowable: true });
+  });
+});

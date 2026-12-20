@@ -11,7 +11,6 @@ import { DetailedNotice } from './DetailedNotice.js';
 import { RequestRowDetails } from './RequestRowDetails.js';
 import { RequestsAllowDialogs } from './RequestsAllowDialogs.js';
 import { RequestsDenyCard } from './RequestsDenyCard.js';
-import { RequestsSetCards } from './RequestsSetCards.js';
 import { requestsTableColumns } from './RequestsTableColumns.js';
 import { RequestsTableFilters } from './RequestsTableFilters.js';
 import { usePressedRow } from './usePressedRow.js';
@@ -93,7 +92,6 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         filtersTop={<RequestsTableFilters c={c} machineFilter={machineFilter} />}
       />
       <RequestsDenyCard c={c} />
-      <RequestsSetCards c={c} saferMode={saferMode} />
       <RequestsAllowDialogs c={c} saferMode={saferMode} refusedKeys={refusedKeys} />
     </VerticalStack>
   );

@@ -601,17 +601,35 @@ describe('a set of commands is a row of the same table', () => {
     expect(commandsInOrder()).toEqual(['uname -a', 'task remote', 'journalctl -n 50']);
   });
 
-  it('opens with its chevron to its entries, each with a select box, and the Allow and Deny of the set', async () => {
+  it('opens with its chevron to its entries, each with a select box, and NO button of its own: Allow and Deny of the set are the icons of the row and the bar (D-set-actions-in-bar)', async () => {
     render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
     expect(screen.queryByText('systemctl status nginx')).toBeNull();
     await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
     const entries = await screen.findAllByTestId('set-entry');
     expect(entries).toHaveLength(2);
     expect(within(entries[0] as HTMLElement).getByRole('checkbox', { name: 'Select entry 1' })).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Allow 2' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Deny set' })).toBeEnabled();
+    // Only the reading helpers (Why entry N) are buttons of the open row.
+    expect(within(screen.getByTestId('set-card')).queryByRole('button', { name: /allow|deny|confirm|cancel|close/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Allow \d+$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Deny set' })).toBeNull();
+    expect(screen.queryByLabelText('Lifetime of the entries')).toBeNull();
+    expect(within(rowOf('task remote')).getByRole('button', { name: 'Allow' })).toBeEnabled();
+    expect(within(rowOf('task remote')).getByRole('button', { name: 'Deny' })).toBeEnabled();
     // The stdin rule of an entry is read in the open row too.
     expect(within(entries[1] as HTMLElement).getByTestId('stdin-badge')).toBeInTheDocument();
+  });
+
+  it('the Allow icon of the set row follows the ticks of the open row: nothing ticked, nothing to allow (Deny stays)', async () => {
+    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
+    expect(within(rowOf('task remote')).getByRole('button', { name: 'Allow' })).toBeEnabled();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select entry 1' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select entry 2' }));
+    // The two entries are now unticked.
+    expect(within(rowOf('task remote')).getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(within(rowOf('task remote')).getByRole('button', { name: 'Deny' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select entry 2' }));
+    expect(within(rowOf('task remote')).getByRole('button', { name: 'Allow' })).toBeEnabled();
   });
 
   it('folding the row keeps the ticks of its entries', async () => {
@@ -845,8 +863,6 @@ describe('the open row (#320)', () => {
     expect(panel).not.toHaveTextContent(/Asked by the caller, not decided by you/);
     expect(panel).not.toHaveTextContent(/digest/);
     expect(panel).not.toHaveTextContent(/asked for in one request/);
-    expect(screen.getByRole('button', { name: 'Allow 2' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Deny set' })).toBeEnabled();
   });
 
   const RENEW = 'an entry for this text exists but it expired: signing it again renews it';

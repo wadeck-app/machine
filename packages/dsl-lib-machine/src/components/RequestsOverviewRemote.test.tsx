@@ -174,9 +174,9 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
   it('a peer that does not list this machine says so with the fix (from the peer), and the Unlock button then offers the signed list; the passphrase form pulls with the signature', async () => {
     peekAnswer = (machine) => (machine === LAPTOP ? new Error('laptop does not list you as a recipient of its request notices, so you may not read its requests without the admin key: add this machine with `machine admin notify-to <machines>` on the admin machine, or unlock the admin key to list them with a signed request') : remoteAnswerOf(THINK));
     render(<RequestsOverview {...props()} />);
-    expect(await screen.findByText('laptop asks for the admin key: its requests are not shown.')).toBeInTheDocument();
-    // The fix (a command) is in the Details of the alert, not in its line.
-    expect(screen.queryByText(/machine admin notify-to/)).toBeNull();
+    expect(await screen.findByLabelText(/^laptop: Needs admin key/, undefined, { timeout: 6_000 })).toBeInTheDocument();
+    // The fix (a command) is in the tooltip of the chip only.
+    expect(visibleMatches(/machine admin notify-to/)).toEqual([]);
     await findRow('hostname');
     await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     const dialog = await screen.findByRole('dialog');
@@ -189,38 +189,28 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     expect(screen.queryByText(/Unlock to see requests of other machines/)).toBeNull();
   }, 120_000);
 
-  it('the first read says what it reads and from whom, drops the peers as they answer, and names the one still awaited when it is slow', async () => {
+  it('the first read draws one chip per other machine and no wait line: the slow machine is told by its chip, and the line is gone for good', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let release: (v: unknown) => void = () => undefined;
     const slow = new Promise((resolve) => { release = resolve; });
     peekAnswer = (machine) => (machine === LAPTOP ? (slow as never) : remoteAnswerOf(THINK));
     render(<RequestsOverview {...props()} />);
-    // Both are asked: the line names both, with what is read.
-    expect(screen.getByText('Reading thinkcentre and laptop...')).toBeInTheDocument();
-    // thinkcentre answered, laptop did not: only laptop is awaited.
-    await vi.waitFor(() => expect(screen.getByText('Reading laptop...')).toBeInTheDocument());
+    expect(screen.getByRole('group', { name: 'Other machines' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^thinkcentre: /)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^laptop: /)).toBeInTheDocument();
     await act(async () => {
       vi.advanceTimersByTime(6_000);
     });
-    expect(screen.getByText('laptop is slow to answer.')).toBeInTheDocument();
-    expect(screen.queryByText(/Asking the other machines/)).toBeNull();
+    expect(visibleMatches(/slow to answer|Reading /)).toEqual([]);
     release(pageOf(LAPTOP, 'laptop', []));
-    await vi.waitFor(() => expect(visibleMatches(/slow to answer|Reading /)).toEqual([]));
-    expect(describedTip(screen.getByRole('button', { name: 'Refresh' }))).toMatch(/^Updated \d\d:\d\d:\d\d$/);
-    expect(visibleMatches(/slow to answer|Updated/)).toEqual([]);
+    await vi.waitFor(() => expect(describedTip(screen.getByRole('button', { name: 'Refresh' }))).toMatch(/^Updated \d\d:\d\d:\d\d$/));
+    expect(visibleMatches(/slow to answer|Reading |Updated/)).toEqual([]);
   });
 
-  it('beyond 3 other machines the line counts them instead of naming them', async () => {
-    const many = ['p1', 'p2', 'p3', 'p4'].map((n, i) => ({ uuid: `0000000${i}-0000-4000-8000-000000000000`, name: n }));
-    peekAnswer = () => new Promise(() => undefined) as never;
-    render(<RequestsOverview {...props({ machines: [{ uuid: SELF, name: 'midgard2', self: true }, ...many] })} />);
-    expect(screen.getByText('Reading 4 machines...')).toBeInTheDocument();
-  });
-
-  it('while the person waits for the other machines, Refresh shows a visible loading state (aria-busy, its label unchanged), not just a grey button; the first read of the page names the machines instead', async () => {
+  it('while the person waits for the other machines, Refresh shows a visible loading state (aria-busy, its label unchanged), not just a grey button; the first read of the page shows no wait line', async () => {
     peekAnswer = () => new Promise(() => undefined) as never;
     render(<RequestsOverview {...props()} />);
-    expect(screen.getByText('Reading thinkcentre and laptop...')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Other machines' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
     await act(async () => {
       screen.getByRole('button', { name: 'Refresh' }).click();
@@ -232,7 +222,6 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     render(<RequestsOverview {...props()} />);
     await vi.waitFor(() => expect(rowOf('hostname')).toBeDefined());
-    await vi.waitFor(() => expect(screen.queryByText(/Reading /)).toBeNull());
     expect(peeks()).toHaveLength(2);
     // The next tick of the timer waits on a laptop that does not answer.
     const held: Array<(v: unknown) => void> = [];
@@ -259,11 +248,11 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     peekAnswer = (machine) => (machine === LAPTOP ? (new Promise((resolve) => { release = resolve; }) as never) : remoteAnswerOf(THINK));
     render(<RequestsOverview {...props()} />);
     await findRow('hostname');
-    // Laptop is still awaited and named; the page is not blocked.
-    expect(screen.getByText('Reading laptop...')).toBeInTheDocument();
+    // Laptop is still awaited (its chip is there); the page is not blocked.
+    expect(screen.getByLabelText(/^laptop: /)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
     release(pageOf(LAPTOP, 'laptop', []));
-    await waitFor(() => expect(screen.queryByText(/Reading /)).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
   });
 
   it('the last answer of a machine is kept while a later pull does not ask it', async () => {
@@ -315,10 +304,10 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
 
-  it('the passphrase dialog closes once the key is unlocked and signed: a peer that answers slowly is waited for on the page (what is read, from whom, the previous result dated), not in the dialog', async () => {
+  it('the passphrase dialog closes once the key is unlocked and signed: a peer that answers slowly is waited for on the page (Refresh busy, the previous result dated), not in the dialog', async () => {
     peekAnswer = (machine) => (machine === LAPTOP ? new Error('laptop does not list you as a recipient of its request notices: unlock the admin key to list them with a signed request') : remoteAnswerOf(THINK));
     render(<RequestsOverview {...props()} />);
-    await screen.findByText('laptop asks for the admin key: its requests are not shown.');
+    await screen.findByLabelText(/^laptop: Needs admin key/, undefined, { timeout: 6_000 });
     await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     // The first peer never answers until released: the whole pull is then pending.
     let release: (v: unknown) => void = () => undefined;
@@ -330,18 +319,18 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     expect(posts().length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
-    // A refresh: the reading hint only (the previous result is dated in the tooltip of Refresh).
-    expect(screen.getByText('Reading thinkcentre and laptop...')).toBeInTheDocument();
+    // A refresh: no wait line (the previous result is dated in the tooltip of Refresh).
+    expect(screen.queryByText(/Reading /)).toBeNull();
     release(pageOf(THINK, 'thinkcentre', []));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
     expect(screen.queryByText(/Reading /)).toBeNull();
   }, 120_000);
 
-  it('a peer too old to know the frame is told as "update <machine>", not as an empty list', async () => {
+  it('a peer too old to know the frame is told by its chip as "Needs update", not as an empty list', async () => {
     peekAnswer = (machine) => (machine === LAPTOP ? new Error('the peer is too old to list its requests without the admin key (it does not know the requests-peek message): update it with `machine cli update` on that machine, or unlock the admin key to list them with a signed request') : remoteAnswerOf(THINK));
     render(<RequestsOverview {...props()} />);
-    expect(await screen.findByText('laptop needs an update: its requests are not shown.')).toBeInTheDocument();
-    expect(screen.queryByText(/machine cli update/)).toBeNull();
+    expect(await screen.findByLabelText(/^laptop: Needs update/, undefined, { timeout: 6_000 })).toBeInTheDocument();
+    expect(visibleMatches(/machine cli update/)).toEqual([]);
   });
 
   it('a machine that does not hold the admin key (remote available, Allow not) still lists the others with the peek, without the old "only the admin machine" note', async () => {
@@ -450,61 +439,26 @@ describe('key unlocked', () => {
 });
 
 describe('what a peer answers', () => {
-  it('an unreachable peer is one line in the same area with its cause and fix; the other peer is still listed', async () => {
+  it('an unreachable peer is told by its chip (cause in the label, the whole message in the tooltip only); the other peer is still listed and no failure line is drawn', async () => {
     remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop: cannot connect to "laptop" at its pinned address 192.168.1.212:47921 (no answer within 3 s); see: machine peer connect laptop --show') : remoteAnswerOf(THINK));
     await unlockHolder();
     render(<RequestsOverview {...props()} />);
     await findRow('hostname');
-    const line = screen.getByText('laptop is unreachable: its requests are not shown.');
-    // No address, port, timeout or command outside the Details fold of the same alert, which holds the whole message once.
-    expect(screen.queryByText(/192\.168|47921|peer connect|\b3 s\b|--show/)).toBeNull();
-    expect(screen.queryAllByText(/cannot reach/)).toHaveLength(0);
-    const group = line.closest('div.flex-col.gap-1') as HTMLElement;
-    expect(within(group).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    await userEvent.click(within(group).getByRole('button', { name: /Details/ }));
-    expect(within(group).getByText(/192\.168\.1\.212:47921.*machine peer connect laptop --show/)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/^laptop: Unreachable/, undefined, { timeout: 6_000 })).toBeInTheDocument();
+    expect(screen.queryByText(/its requests are not shown/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    // No address, port, timeout or command in the page: only in the sr-only tooltip of the chip.
+    expect(visibleMatches(/192\.168|47921|peer connect|--show/)).toEqual([]);
   }, 120_000);
 
-  it('Retry in the alert reads the machines again', async () => {
-    remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop: cannot connect to "laptop": x') : remoteAnswerOf(THINK));
-    await unlockHolder();
-    render(<RequestsOverview {...props()} />);
-    await screen.findByText('laptop is unreachable: its requests are not shown.');
-    const before = posts().length;
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(posts().length).toBeGreaterThan(before));
-  }, 120_000);
-
-  it('the same cause for several machines is ONE line naming them all; the HTTP route and body are in Details, not in the line', async () => {
+  it('the cause of each machine is the label of its chip: unreachable, needs an update, read failed', async () => {
     const http = 'POST /api/modules/machine/requests/remote answered 500 Internal Server Error with no JSON body. app-core or the module backend may be restarting or down: retry in a few seconds, and read the server log if it persists.';
-    remoteAnswer = () => new Error(http);
+    remoteAnswer = (machine) => new Error(machine === LAPTOP ? 'cannot reach laptop: cannot connect to "laptop": x' : machine === THINK ? 'the peer is too old to list its requests (it does not know the requests-list message): update it with `machine cli update` on that machine' : http);
     await unlockHolder();
     render(<RequestsOverview {...props()} />);
-    const line = await screen.findByText(/^(laptop and thinkcentre|thinkcentre and laptop) could not be read right now: their requests are not shown\.$/);
-    expect(line.textContent).not.toMatch(/POST|JSON|app-core|500/);
-    expect(screen.getAllByText(/are not shown/)).toHaveLength(1);
-    const group = line.closest('div.flex-col.gap-1') as HTMLElement;
-    await userEvent.click(within(group).getByRole('button', { name: /Details/ }));
-    expect(within(group).getByText(http)).toBeInTheDocument();
-  }, 120_000);
-
-  it('different causes stay one line each; the same cause with other addresses is one line', async () => {
-    remoteAnswer = (machine) => new Error(machine === LAPTOP ? 'cannot reach laptop: cannot connect to "laptop": x' : 'the peer is too old to list its requests (it does not know the requests-list message): update it with `machine cli update` on that machine');
-    await unlockHolder();
-    render(<RequestsOverview {...props()} />);
-    await screen.findByText('laptop is unreachable: its requests are not shown.');
-    expect(screen.getByText('thinkcentre needs an update: its requests are not shown.')).toBeInTheDocument();
-    expect(screen.getAllByText(/are not shown/)).toHaveLength(2);
-  }, 120_000);
-
-  it('a peer that is too old says so with the fix', async () => {
-    remoteAnswer = (machine) => (machine === LAPTOP ? new Error('the peer is too old to list its requests (it does not know the requests-list message): update it with `machine cli update` on that machine') : remoteAnswerOf(THINK));
-    await unlockHolder();
-    render(<RequestsOverview {...props()} />);
-    const line = await screen.findByText('laptop needs an update: its requests are not shown.');
-    expect(screen.queryByText(/machine cli update/)).toBeNull();
-    await userEvent.click(within(line.closest('div.flex-col.gap-1') as HTMLElement).getByRole('button', { name: /Details/ }));
-    expect(screen.getByText(/machine cli update/)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/^laptop: Unreachable/, undefined, { timeout: 6_000 })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^thinkcentre: Needs update/)).toBeInTheDocument();
+    expect(screen.queryAllByText(/are not shown/)).toHaveLength(0);
   }, 120_000);
 
   it('a truncated list says how many are shown, and the command text is shown as text (never interpreted)', async () => {

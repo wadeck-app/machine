@@ -412,12 +412,12 @@ const requests: RequestsScenario[] = [
   {
     id: 'requests-network-mixed',
     label: 'Requests: network states (offline, too old)',
-    hint: `Four peers, one cause each: thinkcentre online, mac-m2 offline (last seen 5 h ago), pc-wfollonier offline (never seen directly), pi-lab reachable but too old to list its requests. Switch the "Network machines" variant in the dock (Current, Strip, Table, Exceptions). ${SIGN}`,
+    hint: `Four peers, one cause each: thinkcentre online, mac-m2 offline (last seen 5 h ago), pc-wfollonier offline (never seen directly), pi-lab reachable but too old to list its requests. ${SIGN}`,
   },
   {
     id: 'requests-network-online',
     label: 'Requests: every machine online',
-    hint: `thinkcentre and mac-m2 answer and are reachable directly: the quiet case of the "Network machines" variants. ${SIGN}`,
+    hint: `thinkcentre and mac-m2 answer and are reachable directly: the quiet case of the strip of the other machines. ${SIGN}`,
   },
   {
     id: 'requests-bad-placeholder',

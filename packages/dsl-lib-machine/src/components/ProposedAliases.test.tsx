@@ -1,9 +1,8 @@
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { aliasTicks, type AllowSetEntry, type PreparedSet, type ProposedAlias } from '../lib/allowSetFlow.js';
+import { aliasTicks, type AllowSetEntry, type ProposedAlias } from '../lib/allowSetFlow.js';
 import { AllowSetEntries } from './AllowSetEntries.js';
-import { AllowSetReady } from './AllowSetReady.js';
 
 // #388 + D-alias-as-entry-row: the definitions a set PROPOSES are rows of the SAME list as the command entries (same component, checkbox, badge, text, secondary line), in FULL.
 // A proposal grants nothing: the text is a caller's, shown as text nodes only; only the signed policy defines an alias.
@@ -125,27 +124,5 @@ describe('AllowSetEntries: an entry that uses a proposed alias', () => {
   it('an entry with a defined alias has no such badge', () => {
     render(<AllowSetEntries entries={[entry(1, { expanded: `${FLOW} status` })]} ticked={new Set()} canAllow onToggle={() => undefined} />);
     expect(screen.queryByText('Proposed alias')).toBeNull();
-  });
-});
-
-describe('AllowSetReady: the confirmation lists the definitions the body adds', () => {
-  const prepared = { fromVersion: 3, toVersion: 4, added: [{ shell: 'sh', command: '<@flow> status' }], renewed: 0, skipped: 0, defaultCount: 2, sizeLine: 'policy size: 1.0 of 64 KiB sealed (2 percent)', peersWithOwnList: [], addedAliases: [{ name: 'flow', text: FLOW }] } as unknown as PreparedSet;
-  const context = { target: { uuid: 'u', name: 'desktop' }, adminKeyId: 'k', adminPublicKey: 'p' } as never;
-  const ready = (over: Partial<PreparedSet> = {}, pickedCount = 1) => <AllowSetReady setName="flow remote" pickedCount={pickedCount} declinedCount={0} context={context} prepared={{ ...prepared, ...over }} hint={undefined} lifetimeSentence="5 calls" busy={false} error={null} errorNote={null} onCancel={() => undefined} onSubmit={() => undefined} />;
-
-  it('says each added alias in full, as a definition that widens nothing by itself', () => {
-    render(ready());
-    expect(screen.getByTestId('set-added-alias-flow')).toHaveTextContent(`Defines <@flow> = ${FLOW}`);
-  });
-
-  it('says nothing about aliases when the body adds none', () => {
-    render(ready({ addedAliases: [] }));
-    expect(screen.queryByTestId('set-added-alias-flow')).toBeNull();
-  });
-
-  it('an alias signed alone is "Allow 1 alias", never "Allow 0 entries"', () => {
-    render(ready({ added: [] }, 0));
-    expect(screen.getByLabelText(/Allow 1 alias of flow remote/)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Allow 0 entries/)).toBeNull();
   });
 });

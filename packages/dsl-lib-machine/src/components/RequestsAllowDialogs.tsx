@@ -62,6 +62,8 @@ function BatchAllow({ c, refusedKeys }: { c: RequestsTableController; refusedKey
       autoSign={batch.auto === true}
       items={batch.items}
       sets={batch.sets}
+      selections={batch.selections}
+      onSetsSigned={c.a.onSetsSigned}
       onSetsDone={c.a.onSetsDone}
       entryOf={(row) => (row.id.startsWith(REFUSED_ID) ? row.command : entryTextOf(row, 'generic'))}
       api={c.api}

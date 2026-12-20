@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOLD_MS, MIN_READING_MS, SLOW_MS, deriveNetwork, holdStates, networkSummary, seenText, sortNetwork, type NetworkInput, type NetworkMachine } from './networkState.js';
+import { HOLD_MS, MIN_READING_MS, SLOW_MS, deriveNetwork, holdStates, seenText, sortNetwork, type NetworkInput, type NetworkMachine } from './networkState.js';
 
 const peer = (name: string) => ({ uuid: `u-${name}`, name });
 const input = (over: Partial<NetworkInput> = {}): NetworkInput => ({
@@ -120,28 +120,6 @@ describe('sortNetwork', () => {
   it('does not change its input', () => {
     sortNetwork(list, 'name');
     expect(list.map((m) => m.name)).toEqual(['z', 'b', 'a', 'c']);
-  });
-});
-
-describe('networkSummary: the problems only, grouped by cause', () => {
-  it('all online: one sentence', () => {
-    expect(networkSummary([machine('a', 'online'), machine('b', 'online')])).toMatchObject({ allOk: true, line: 'All 2 machines answered', groups: [] });
-    expect(networkSummary([machine('a', 'online')]).line).toBe('The machine answered');
-  });
-
-  it('groups by cause in a fixed order, the online ones are not listed', () => {
-    const s = networkSummary([machine('a', 'online'), machine('b', 'offline'), machine('c', 'unreachable'), machine('d', 'offline'), machine('e', 'slow')]);
-    expect(s.allOk).toBe(false);
-    expect(s.groups.map((g) => [g.kind, g.title, g.machines.map((m) => m.name)])).toEqual([
-      ['unreachable', 'Not answering', ['c']],
-      ['slow', 'Answering slowly', ['e']],
-      ['offline', 'Offline', ['b', 'd']],
-    ]);
-    expect(s.line).toBe('1 of 5 machines answered');
-  });
-
-  it('no machine: no line, nothing is ok', () => {
-    expect(networkSummary([])).toMatchObject({ allOk: false, line: '', groups: [] });
   });
 });
 

@@ -22,12 +22,14 @@ interface Call { url: string; body: unknown }
 let calls: Call[];
 let routes: ReturnType<typeof requestsRoutes>;
 let resolveFails: string | undefined;
+let allowFails: string | undefined;
 
 function install(): void {
   routes = requestsRoutes(requestsSetsSeed('requests-set-waiting', Date.now()));
   const compiled = compileRoutes(routes);
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
     calls.push({ url, body });
+    if (allowFails !== undefined && url === `POST ${P}/allow`) throw new Error(allowFails);
     if (resolveFails !== undefined && url === `POST ${P}/allow-sets/resolve`) throw new Error(resolveFails);
     const [method, path] = url.split(' ') as [string, string];
     const found = matchScenarioRoute(compiled, method, path);
@@ -45,6 +47,7 @@ beforeEach(() => {
   window.localStorage.clear();
   calls = [];
   resolveFails = undefined;
+  allowFails = undefined;
 });
 afterEach(async () => {
   await signingsSettled();
@@ -77,14 +80,14 @@ const rowOf = (text: string) => rows().find((r) => r.textContent?.includes(text)
 const posts = (path: string) => calls.filter((c) => c.url === `POST ${P}${path}`);
 
 describe('a set of commands in the batch Allow of the table (real crypto)', () => {
-  it('the set row has a select box, and Review and Deny in its actions', () => {
+  it('the set row has a select box, and Allow and Deny in its actions (one Allow, no Review)', () => {
     install();
     render(<RequestsTable {...propsOf()} />);
     const row = rowOf('task remote');
     expect(within(row).getAllByRole('checkbox').length).toBeGreaterThan(0);
-    expect(within(row).getByRole('button', { name: 'Review' })).toBeEnabled();
+    expect(within(row).getByRole('button', { name: 'Allow' })).toBeEnabled();
     expect(within(row).getByRole('button', { name: 'Deny' })).toBeEnabled();
-    expect(within(row).queryByRole('button', { name: 'Allow' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Review' })).toBeNull();
   });
 
   it('Allow of a ticked set and a ticked single request signs ONE policy for both, with the default-ticked entries only, then marks the unticked one declined', async () => {
@@ -95,10 +98,9 @@ describe('a set of commands in the batch Allow of the table (real crypto)', () =
     await userEvent.click(within(rowOf('task remote')).getAllByRole('checkbox')[0] as HTMLElement);
     await userEvent.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Allow: Once' }));
     const dialog = await screen.findByRole('dialog');
-    // The entries of the set are read in the dialog, each with its select box: the proposed ones ticked, the renewal not.
-    const entries = await within(dialog).findAllByTestId('set-entry');
-    expect(entries).toHaveLength(5);
-    expect(within(entries[4] as HTMLElement).getByRole('checkbox')).not.toBeChecked();
+    // The dialog only READS what is ticked in the open row (the proposed ones ticked, the renewal not): it has no entry to tick.
+    expect(await within(dialog).findByText(/Set "task remote" from .*: 4 of 5 entries ticked/)).toBeInTheDocument();
+    expect(within(dialog).queryAllByTestId('set-entry')).toHaveLength(0);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
     await waitFor(() => expect(posts('/allow-sets/resolve')).toHaveLength(1), { timeout: 20_000 });
     expect(posts('/allow')).toHaveLength(1);
@@ -116,27 +118,39 @@ describe('a set of commands in the batch Allow of the table (real crypto)', () =
     resolveFails = 'the set already ended: withdrawn by its caller';
     await unlock();
     render(<RequestsTable {...propsOf()} />);
-    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Review' }));
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Allow' }));
     const dialog = await screen.findByRole('dialog');
-    await within(dialog).findAllByTestId('set-entry');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign and allow' }));
     expect(await screen.findByText(/The policy is signed, but the entries you did not tick \(5\) could not be marked declined: the set already ended/, undefined, { timeout: 20_000 })).toBeInTheDocument();
     expect(posts('/allow')).toHaveLength(1);
   }, 40_000);
 
-  it('an entry unticked in the dialog is not signed and is marked declined with the others', async () => {
+  it('an entry unticked in the open row is not signed and is marked declined with the others', async () => {
     install();
     await unlock();
     render(<RequestsTable {...propsOf()} />);
-    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Review' }));
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select entry 1' }));
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Allow' }));
     const dialog = await screen.findByRole('dialog');
-    const entries = await within(dialog).findAllByTestId('set-entry');
-    await userEvent.click(within(entries[0] as HTMLElement).getByRole('checkbox'));
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign and allow' }));
     await waitFor(() => expect(posts('/allow-sets/resolve')).toHaveLength(1), { timeout: 20_000 });
     const body = (posts('/allow')[0] as Call).body as { policy: { body: { defaults: Array<{ command?: string; template?: string }> } } };
     expect(body.policy.body.defaults.map((d) => d.command ?? '')).not.toContain('task list --json');
     expect(posts('/allow-sets/resolve')[0]?.body).toMatchObject({ declined: [1, 5] });
+  }, 40_000);
+
+  it('a set the machine refused stays in the table with its ticks and its Allow, and the line above says why (nothing is lost)', async () => {
+    install();
+    allowFails = 'the machine is not reachable';
+    await unlock();
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Allow' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign and allow' }));
+    expect(await screen.findByText(/The set "task remote" was not allowed: .*the machine is not reachable/, undefined, { timeout: 20_000 })).toBeInTheDocument();
+    await waitFor(() => expect(within(rowOf('task remote')).getByRole('button', { name: 'Allow' })).toBeEnabled());
+    expect(posts('/allow-sets/resolve')).toHaveLength(0);
   }, 40_000);
 
   it('Deny of a set asks the reason and ends the whole set (the existing set Deny), nothing is signed', async () => {
@@ -245,13 +259,18 @@ describe('one click on a set with the signer extension (user order 2026-12-19): 
     expect(screen.queryByRole('button', { name: 'Sign with extension' })).toBeNull();
   }, 40_000);
 
-  it('Allow 4 in the open row also signs at once: no second form to confirm', async () => {
+  it('what is ticked in the open row is what the Allow icon of the row signs, through the extension, with the lifetime of the Allow for dropdown', async () => {
     install();
     const fake = await extensionOn();
     render(<RequestsTable {...propsOf()} />);
     await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
-    await userEvent.click(await screen.findByRole('button', { name: /^Allow \d+$/ }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select entry 1' }));
+    expect(screen.queryByRole('button', { name: /^Allow \d+$/ })).toBeNull();
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Allow' }));
     await waitFor(() => expect(posts('/allow-sets/resolve')).toHaveLength(1), { timeout: 20_000 });
     expect(fake.shown).toHaveLength(1);
+    const body = (posts('/allow')[0] as Call).body as { policy: { body: { defaults: Array<{ command?: string }> } } };
+    expect(body.policy.body.defaults.map((d) => d.command ?? '')).not.toContain('task list --json');
+    expect(posts('/allow-sets/resolve')[0]?.body).toMatchObject({ declined: [1, 5] });
   }, 40_000);
 });

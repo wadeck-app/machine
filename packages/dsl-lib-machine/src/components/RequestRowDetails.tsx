@@ -3,11 +3,11 @@ import { Collapsible, KeyValueList, VerticalStack } from '@wadeck-app/dsl-ui';
 import { expansionItems } from '../lib/requestExpansion.js';
 import type { TableRow } from '../lib/requestsTableRows.js';
 import { factsOf } from '../lib/requestsTableText.js';
-import { DomSlot } from './forks/DomSlot.js';
+import { AllowSetPanel } from './AllowSetPanel.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import type { RequestsTableController } from './useRequestsTable.js';
 
-/** The open row of the table: the facts of the request (or of the set), and below them the card of a set (mounted once by RequestsSetCards, shown here through its slot). */
+/** The open row of the table: the facts of the request (or of the set), and below them the entries of a set to read and tick (the ticks live in the table: a folded row keeps them). */
 export function RequestRowDetails({ row, c, reachability }: { row: TableRow; c: RequestsTableController; reachability: Record<string, { state: string; text: string }> | undefined }) {
   const items = expansionItems(factsOf(row, reachability), c.now);
   const shown = items.filter((i) => i.fold !== true);
@@ -22,7 +22,7 @@ export function RequestRowDetails({ row, c, reachability }: { row: TableRow; c: 
             <KeyValueList ariaLabel={`More details of ${row.command}`} items={folded} />
           </Collapsible>
         )}
-        {row.src.kind === 'set' && <DomSlot el={c.slotOf(row.src.item.set.id)} />}
+        {row.src.kind === 'set' && <AllowSetPanel item={row.src.item} left={row.src.left} ticks={c.setTicks} />}
       </VerticalStack>
     </LabelledStack>
   );

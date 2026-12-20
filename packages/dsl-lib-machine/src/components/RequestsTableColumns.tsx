@@ -26,6 +26,8 @@ function progressOf(r: TableRow, c: RequestsTableController): RowProgress | unde
 function StateCell({ r, c }: { r: TableRow; c: RequestsTableController }) {
   // An Allow in progress or ended on this row: its word replaces the state ("Signing", "Not delivered", "Not signed"), nothing else.
   const rp = progressOf(r, c);
+  // A set whose policy is signed and not yet installed by its machine (the line above the table says which).
+  if (r.src.kind === 'set' && r.src.answered) return <Badge label="Allowing" variant="info" tone="subtle" />;
   if (rp !== undefined) return <Badge label={rp.label} variant={rp.variant} tone="subtle" />;
   const left = r.src.kind === 'held' || r.src.kind === 'set' ? r.src.left : undefined;
   const variant = r.state === 'refused' ? 'default' : r.state === 'answered' ? 'info' : r.expired ? 'danger' : left !== undefined && left <= URGENT_SECONDS ? 'danger' : 'warning';
@@ -80,8 +82,7 @@ export function requestsTableColumns(c: RequestsTableController, reachability: R
       },
     },
     ColumnHelpers.actions<TableRow>([
-      { label: 'Allow', icon: <Icon name="check" size="sm" />, variant: 'primary', action: 'allow', condition: 'showAllow', enabledWhen: 'allowable', disabledReason: 'Allow is not offered for this request: it ended, or this machine cannot sign for the machine that holds it' },
-      { label: c.a.extensionReady ? 'Allow' : 'Review', icon: <Icon name={c.a.extensionReady ? 'check' : 'list-checks'} size="sm" />, variant: 'primary', action: 'review', condition: 'showReview', enabledWhen: 'reviewable', disabledReason: 'Review is not offered for this set: it ended, or this machine cannot sign for the machine that holds it' },
+      { label: 'Allow', icon: <Icon name="check" size="sm" />, variant: 'primary', action: 'allow', condition: 'showAllow', enabledWhen: 'allowable', disabledReason: 'Allow is not offered for this row: it ended, nothing is ticked in the set, or this machine cannot sign for the machine that holds it' },
       { label: 'Dismiss', icon: <Icon name="trash" size="sm" />, variant: 'ghost', action: 'dismiss', condition: 'showDismiss' },
       { label: 'Deny', icon: <Icon name="x" size="sm" />, variant: 'danger-outline', action: 'deny', condition: 'showDeny', enabledWhen: 'denyable', disabledReason: 'The request ended: nobody waits for an answer' },
     ]),

@@ -6,14 +6,15 @@ import { rowProgressOf, toastText } from '../lib/rowProgress.js';
 import { refusedKey, type Capability, type RefusedGroup, type TableRow } from '../lib/requestsTableRows.js';
 import { batchItemsOf, setsDoneResult } from '../lib/requestsTableText.js';
 import type { BatchSetOutcome } from './BatchAllowDialog.js';
-import type { HeldRequestRow } from './requestRows.js';
+import type { AllowSetItem, HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
 import type { AllowProgressState } from './useAllowProgress.js';
 import type { HiddenRequests } from './useHiddenRequests.js';
-import { ONCE_CHOICE } from '../lib/allowSetText.js';
+import { setAllowWhat } from '../lib/allowSetText.js';
 import { useExtensionReady } from './useExtensionReady.js';
 import { useRequestsDeny } from './useRequestsDeny.js';
 import type { RequestsTableState } from './useRequestsTableState.js';
+import type { SetTicks } from './useSetTicks.js';
 
 export interface ActionsInput {
   api: AllowApi;
@@ -22,13 +23,17 @@ export interface ActionsInput {
   hiddenStore: HiddenRequests;
   allow: Capability | undefined;
   onRefresh: ((source?: string) => Promise<void>) | undefined;
+  /** The ticks of the sets: what the Allow of a set row or of the bar signs. */
+  setTicks: SetTicks;
+  /** The id of the lifetime of the "Allow for" dropdown (the lifetime of the Allow icon of a row). */
+  lifetimeId: string;
 }
 
 // A warning about the list of notice recipients, without its "[warn]" tag (the line is a warning already).
 const warningOf = (answer: AllowResult): string => noticeRecipientsText(answer).replace(/^ \[warn\] /, '');
 
 /** What the person's clicks and the ends of the Allows do to the table: the rows that leave, the lines that say it, the dialogs that open. */
-export function useRequestsTableActions({ api, state: s, progress, hiddenStore, allow, onRefresh }: ActionsInput) {
+export function useRequestsTableActions({ api, state: s, progress, hiddenStore, allow, onRefresh, setTicks, lifetimeId }: ActionsInput) {
   const refresh = () => void onRefresh?.('requests');
   // The extension answers and is paired: Allow on a set goes straight to its window (one click on the page), the defaults being those of the open row (default-ticked entries, once).
   const extensionReady = useExtensionReady();
@@ -129,15 +134,29 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     const items = batchItemsOf(list, allow);
     const sets = list.flatMap((r) => (r.src.kind === 'set' ? [r.src.item] : []));
     // The lifetime is chosen in the bar: with the extension ready its window is the only confirmation (no "How long?" dialog in between). Without it, the dialog asks the passphrase.
-    if (items.length > 0 || sets.length > 0) s.setBatch({ items, sets, ...(optionId !== undefined ? { choice: choiceOfBatchOption(optionId), ...(extensionReady ? { auto: true as const } : {}) } : {}) });
+    // The ticks of the open rows at this moment are what the batch signs (the dialog only reads them).
+    const selections = Object.fromEntries(sets.map((i) => [i.set.id, setTicks.selectionOf(i)]));
+    if (items.length > 0 || sets.length > 0) s.setBatch({ items, sets, selections, ...(optionId !== undefined ? { choice: choiceOfBatchOption(optionId), ...(extensionReady ? { auto: true as const } : {}) } : {}) });
   };
 
   const clearedFromBatch = () => s.clearSelection.current?.();
 
+  // The sets of a batch Allow are signed (the dialog is gone, the machines have not answered): the rows stay without their actions and ONE line above the table says it (never silent).
+  const onSetsSigned = (items: readonly AllowSetItem[]) => {
+    s.setSetsActive((prev) => ({ ...prev, ...Object.fromEntries(items.map((i) => [i.set.id, i])) }));
+    const what = items.map((i) => {
+      const sel = setTicks.selectionOf(i);
+      return `${setAllowWhat(sel.picked.length, sel.signedAliases.length)} of "${i.set.name}" on ${i.set.machine.name}`;
+    });
+    s.setResult({ tone: 'info', text: `Signed: ${what.join('; ')}. Waiting for the machine${items.length === 1 ? '' : 's'} to install the policy...` });
+  };
+
   // The sets of a batch Allow once their machines answered: the set leaves the table with one line, a mark that failed is a warning that says the policy IS signed (never silent).
+  // A set the machine refused stays, with its ticks and its actions: the owner reads the reason and tries again.
   const onSetsDone = (outcomes: BatchSetOutcome[]) => {
     clearedFromBatch();
-    s.setSetsAnswered((prev) => new Set([...prev, ...outcomes.map((o) => o.item.set.id)]));
+    s.setSetsActive((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !outcomes.some((o) => o.item.set.id === id))));
+    s.setSetsAnswered((prev) => new Set([...prev, ...outcomes.filter((o) => o.status === 'posted').map((o) => o.item.set.id)]));
     s.setResult(setsDoneResult(outcomes));
     refresh();
   };
@@ -147,10 +166,10 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
   const onAction = (action: string, row: TableRow) => {
     const src = row.src;
     if (action === 'allow') {
-      if (src.kind === 'held') s.setSelected(src.row);
+      // A set: the same as the bar with this row alone, the lifetime of the "Allow for" dropdown (with the extension its window is the only confirmation).
+      if (src.kind === 'set') allowMany([row], lifetimeId);
+      else if (src.kind === 'held') s.setSelected(src.row);
       else if (src.kind === 'refused') s.setSelectedRefused({ row: src.row, group: src.group });
-    } else if (action === 'review') {
-      if (src.kind === 'set') s.setBatch({ items: [], sets: [src.item], ...(extensionReady ? { choice: ONCE_CHOICE, auto: true as const } : {}) });
     } else if (action === 'deny') {
       denyActions.deny([row]);
     } else if (action === 'dismiss') {
@@ -163,5 +182,5 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     else if (action === 'deny') denyActions.deny(list);
   };
 
-  return { extensionReady, say, refresh, leaveRow, allowed, doneRefused, alreadyAllowed, clearedFromBatch, onSetsDone, onAction, onBatchAction, ...denyActions };
+  return { extensionReady, say, refresh, leaveRow, allowed, doneRefused, alreadyAllowed, clearedFromBatch, onSetsDone, onSetsSigned, onAction, onBatchAction, ...denyActions };
 }

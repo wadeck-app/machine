@@ -2,7 +2,6 @@ import { useRef } from 'react';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { Capability, RefusedGroup } from '../lib/requestsTableRows.js';
 import type { StateFilter } from '../lib/requestsTable.js';
-import { useSlotElements } from './forks/DomSlot.js';
 import type { AllowSetItem } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
 import { useAllowLifetime } from './useAllowLifetime.js';
@@ -11,6 +10,7 @@ import { useHiddenRequests } from './useHiddenRequests.js';
 import { useRequestsRows } from './useRequestsRows.js';
 import { useRequestsTableActions } from './useRequestsTableActions.js';
 import { useRequestsTableState } from './useRequestsTableState.js';
+import { useSetTicks } from './useSetTicks.js';
 
 export interface RequestsTableInput {
   selfUuid: string | undefined;
@@ -31,10 +31,10 @@ export function useRequestsTable({ selfUuid, held, allow, refused, sets, initial
   const hiddenStore = useHiddenRequests(selfUuid);
   const lifetime = useAllowLifetime();
   const state = useRequestsTableState(initialState);
-  const slotOf = useSlotElements();
-  const table = useRequestsRows({ held, refused, sets, allow, entries: progress.entries, hiddenStore, state });
-  const actions = useRequestsTableActions({ api, state, progress, hiddenStore, allow, onRefresh });
-  return { api, progress, hiddenStore, lifetime, s: state, a: actions, slotOf, allow, onRefresh, ...table };
+  const setTicks = useSetTicks();
+  const table = useRequestsRows({ held, refused, sets, allow, entries: progress.entries, hiddenStore, state, setTicks });
+  const actions = useRequestsTableActions({ api, state, progress, hiddenStore, allow, onRefresh, setTicks, lifetimeId: lifetime.id });
+  return { api, progress, hiddenStore, lifetime, s: state, a: actions, setTicks, allow, onRefresh, ...table };
 }
 
 export type RequestsTableController = ReturnType<typeof useRequestsTable>;

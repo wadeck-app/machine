@@ -297,13 +297,14 @@ describe('loading the other machines', () => {
     expect(rowCommands().sort()).toEqual(['hostname', 'ls']);
   }, 120_000);
 
-  it('a peer that cannot answer is named with its own message; the other peers are still shown', async () => {
+  it('a peer that cannot answer is told by its chip, with no failure line; the other peers are still shown', async () => {
     remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop: no address known; run `machine peer connect laptop --address <host:port>`') : thinkPage);
     render(<RequestsOverview {...props()} />);
     await load();
-    expect(screen.getByText('laptop is unreachable: its requests are not shown.')).toBeInTheDocument();
-    // The command that fixes it is in the Details, not in the line.
-    expect(screen.queryByText(/peer connect/)).toBeNull();
+    expect(await screen.findByLabelText(/^laptop: Unreachable/, undefined, { timeout: 6_000 })).toBeInTheDocument();
+    expect(screen.queryByText(/its requests are not shown/)).toBeNull();
+    // The command that fixes it is in the tooltip of the chip only.
+    expect(screen.queryAllByText(/peer connect/).filter((e) => e.closest('[role="tooltip"]') === null)).toEqual([]);
     expect(rowOf('hostname')).toBeInTheDocument();
   }, 120_000);
 

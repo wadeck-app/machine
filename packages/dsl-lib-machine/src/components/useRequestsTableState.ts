@@ -8,8 +8,9 @@ import type { AllowSetItem } from './requestRows.js';
 import type { BatchAllowItem } from './BatchAllowDialog.js';
 import type { HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
+import type { SetSelection } from './useSetTicks.js';
 
-export type ResultLine = { tone: 'success' | 'warning' | 'danger'; text: string; /** One line each, in the fold of the notice. */ details?: string[] };
+export type ResultLine = { tone: 'success' | 'info' | 'warning' | 'danger'; text: string; /** One line each, in the fold of the notice. */ details?: string[] };
 
 /** What the table remembers between two renders: the filters, the open dialogs, and which rows already ended. Only state: the rules are in useRequestsTableActions. */
 export function useRequestsTableState(initialState: StateFilter) {
@@ -19,7 +20,7 @@ export function useRequestsTableState(initialState: StateFilter) {
   const [selected, setSelected] = useState<HeldRequestRow | null>(null);
   const [selectedRefused, setSelectedRefused] = useState<{ row: PendingRequestRow; group: RefusedGroup } | null>(null);
   // `auto`: the owner clicked Allow on a set with the extension ready: the dialog signs at once (the extension window is the confirmation).
-  const [batch, setBatch] = useState<{ items: BatchAllowItem[]; sets: AllowSetItem[]; choice?: LifetimeChoice; auto?: true } | null>(null);
+  const [batch, setBatch] = useState<{ items: BatchAllowItem[]; sets: AllowSetItem[]; /** What is ticked in each set at the click (by set id). */ selections: Readonly<Record<string, SetSelection>>; choice?: LifetimeChoice; auto?: true } | null>(null);
   const [denying, setDenying] = useState<TableRow[] | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [allowedRefused, setAllowedRefused] = useState<ReadonlySet<string>>(new Set());

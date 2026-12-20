@@ -157,38 +157,6 @@ export function sortNetwork(list: NetworkMachine[], by: 'state' | 'name'): Netwo
   return [...list].sort(by === 'name' ? byName : (a, b) => NETWORK_RANK[a.kind] - NETWORK_RANK[b.kind] || byName(a, b));
 }
 
-export interface NetworkGroup {
-  kind: Exclude<NetworkKind, 'online'>;
-  title: string;
-  machines: NetworkMachine[];
-}
-
-export interface NetworkSummary {
-  allOk: boolean;
-  /** "All 3 machines answered", "1 of 3 machines answered"; empty without machines. */
-  line: string;
-  groups: NetworkGroup[];
-}
-
-const GROUP_TITLES: Record<Exclude<NetworkKind, 'online'>, string> = { unreachable: 'Not answering', slow: 'Answering slowly', offline: 'Offline', reading: 'Reading', unknown: 'Not read yet' };
-const GROUP_ORDER: Array<Exclude<NetworkKind, 'online'>> = ['unreachable', 'slow', 'offline', 'reading', 'unknown'];
-
-/** The problems only, grouped by cause in a fixed order; the machines online are only counted. */
-export function networkSummary(list: NetworkMachine[]): NetworkSummary {
-  if (list.length === 0) {
-    return { allOk: false, line: '', groups: [] };
-  }
-  const ok = list.filter((m) => m.kind === 'online').length;
-  const groups = GROUP_ORDER.flatMap((kind) => {
-    const machines = list.filter((m) => m.kind === kind);
-    return machines.length === 0 ? [] : [{ kind, title: GROUP_TITLES[kind], machines }];
-  });
-  if (ok === list.length) {
-    return { allOk: true, line: list.length === 1 ? 'The machine answered' : `All ${list.length} machines answered`, groups };
-  }
-  return { allOk: false, line: `${ok} of ${list.length} ${list.length === 1 ? 'machine' : 'machines'} answered`, groups };
-}
-
 /** "just now", "90 s ago", "10 min ago", "5 h ago", "3 d ago"; empty when the time is not known. */
 export function seenText(seenAtSeconds: number | undefined, nowMs: number): string {
   if (seenAtSeconds === undefined) {

@@ -8,8 +8,11 @@ export interface NetworkViewProps {
   nowMs: number;
 }
 
-/** Variant "strip": one chip per machine (icon and name; the offline ones grey), the details of each one in the tooltip of its chip. */
+/** The state of the other machines: one chip per machine (icon and name; the offline ones grey), the details of each one in the tooltip of its chip. Nothing without another machine. */
 export function NetworkStrip({ machines, nowMs }: NetworkViewProps) {
+  if (machines.length === 0) {
+    return null;
+  }
   const sorted = sortNetwork(machines, 'name');
   return (
     <HorizontalStack wrap gap="gap-2" align="items-center" role="group" ariaLabel="Other machines">

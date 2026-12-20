@@ -8,8 +8,8 @@ import type { AllowSet } from '../lib/allowSetFlow.js';
 import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
 import { toggleMachines } from '../testMachineFilter.js';
 
-// The Requests page: ONE table (layout A was deleted when the user kept only B) and the A/B test `network-machines` of the state of the other machines.
-// The host of the shell (AbExperiments) owns the dock; without it the page keeps today's lines (variant current).
+// The Requests page: ONE table (layout A was deleted when the user kept only B) and the strip of the state of the other machines (the only layout).
+// The host of the shell (AbExperiments) owns the dock; the strip does not depend on it.
 
 const PASSPHRASE = 'correct horse battery staple 7391';
 const SELF = '22222222-2222-4222-8222-222222222222';
@@ -73,7 +73,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-describe('the page: the one table, and the A/B test of the state of the other machines', () => {
+describe('the page: the one table, and the strip of the other machines', () => {
   it('draws the one table with and without the host of the shell, and has no switcher for the layout', () => {
     const { unmount } = render(<RequestsOverview {...props()} />);
     expect(screen.getByRole('columnheader', { name: 'State' })).toBeInTheDocument();
@@ -83,19 +83,16 @@ describe('the page: the one table, and the A/B test of the state of the other ma
     expect(screen.queryByText('Requests layout')).toBeNull();
   });
 
-  it('puts the network-machines test in the dock of the host, and keeps today\'s lines until a variant is chosen', () => {
-    inShell(<RequestsOverview {...props()} />, true);
-    expect(screen.getByText('Network machines')).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Other machines' })).toBeNull();
-  });
-
-  it('draws the chosen variant in the dev dock only, and the strip replaces the failure lines', () => {
-    window.localStorage.setItem('ab.network-machines', 'strip');
-    const { unmount } = inShell(<RequestsOverview {...props()} />, false);
-    expect(screen.queryByRole('group', { name: 'Other machines' })).toBeNull();
+  it('always draws the strip of the other machines (no host, host off, host on) and puts no entry about it in the dock', () => {
+    const { unmount } = render(<RequestsOverview {...props()} />);
+    expect(screen.getByRole('group', { name: 'Other machines' })).toBeInTheDocument();
     unmount();
+    const off = inShell(<RequestsOverview {...props()} />, false);
+    expect(screen.getByRole('group', { name: 'Other machines' })).toBeInTheDocument();
+    off.unmount();
     inShell(<RequestsOverview {...props()} />, true);
     expect(screen.getByRole('group', { name: 'Other machines' })).toBeInTheDocument();
+    expect(screen.queryByText('Network machines')).toBeNull();
   });
 });
 

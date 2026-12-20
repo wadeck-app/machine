@@ -31,13 +31,10 @@ export type TableRow = RequestEntry & {
   expired: boolean;
   /** Fields the actions column reads (`condition`, `enabledWhen`). */
   showAllow: boolean;
-  showReview: boolean;
   showDeny: boolean;
   /** A refused row that is a notice reported by another machine: only it can be dismissed (it leaves notices.json). */
   showDismiss: boolean;
   allowable: boolean;
-  /** A set only: the entries can be reviewed and ticked (Review). */
-  reviewable?: boolean;
   denyable: boolean;
   isSet: boolean;
   src: Src;
@@ -56,7 +53,7 @@ export const refOfRow = (r: HeldRequestRow): string => r.machine?.uuid ?? 'self'
 // Short on purpose (a narrow column): whole minutes while there are many, seconds only in the last minute.
 export const leftText = (seconds: number): string => (seconds <= 0 ? 'expired' : seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min left` : seconds >= 60 ? `${Math.floor(seconds / 60)} min left` : `${seconds} s left`);
 
-const COMMON = { stateRank: 0, expired: false, showAllow: false, showReview: false, showDeny: false, showDismiss: false, allowable: false, denyable: false, isSet: false };
+const COMMON = { stateRank: 0, expired: false, showAllow: false, showDeny: false, showDismiss: false, allowable: false, denyable: false, isSet: false };
 
 export interface RowsInput {
   /** The held rows to show (the answered ones that left are already removed). */
@@ -70,7 +67,10 @@ export interface RowsInput {
   allowedRefused: ReadonlySet<string>;
   undelivered: Readonly<Record<string, unknown>>;
   setsAnswered: ReadonlySet<string>;
+  /** The sets whose Allow runs (signed, the machine has not answered yet): the row stays, its actions are gone. */
   setsActive: Readonly<Record<string, AllowSetItem>>;
+  /** Whether the owner has something ticked in a set (an entry or a definition): the Allow of the row and of the bar signs it. Absent: what the page proposes. */
+  hasSelection?: (item: AllowSetItem) => boolean;
   /** When the held rows arrived: the countdown of a row without its own start. */
   fetchedAt: number;
   elapsedSince: (from: number) => number;
@@ -181,11 +181,10 @@ function setRows(i: RowsInput): TableRow[] {
       typeLabel: typeText({ kind: 'set', commandCount: item.set.entries.length }),
       expired: !isAnswered && left <= 0,
       isSet: true,
-      showReview: !isAnswered,
+      showAllow: !isAnswered,
       showDeny: !isAnswered,
-      // Review opens the entries of the set to tick; the bulk Allow signs a set only when the page proposes at least one entry to sign.
-      reviewable: !isAnswered && item.canAllow && left > 0 && item.set.entries.some((e) => e.pickable),
-      allowable: !isAnswered && item.canAllow && left > 0 && item.set.entries.some((e) => e.selected),
+      // Allow (the row icon and the bar) signs what is ticked in the open row: nothing ticked, nothing to sign.
+      allowable: !isAnswered && item.canAllow && left > 0 && (i.hasSelection?.(item) ?? item.set.entries.some((e) => e.selected)),
       denyable: !isAnswered && left > 0,
       src: { kind: 'set', item, left, answered: isAnswered },
     };
