@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import {
   CANDIDACY_FRAME_MAX_BYTES,
   INTRODUCTION_FAILURES_TOTAL,
+  INTRODUCTION_FIRST_PROOF_WAIT_MS,
   IntroductionWindow,
   introductionMinutes,
   newIntroductionPin,
@@ -391,6 +392,8 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         pairSecret: w.pairSecret(),
         maxFrameBytes: CANDIDACY_FRAME_MAX_BYTES,
         maxSendBytes: GUEST_SEND_MAX_BYTES,
+        // The joiner compares a fingerprint before it types the PIN: a connection may idle that long, never past the end of the window.
+        proofTimeoutMs: Math.max(1, Math.min(INTRODUCTION_FIRST_PROOF_WAIT_MS, w.status().expiresAtMs - deps.nowMs())),
         onProofFailed: (code, detail) => {
           const counted = w.proofFailed();
           write({ event: 'introduction-failed', address: info.remoteAddress, reason: code });

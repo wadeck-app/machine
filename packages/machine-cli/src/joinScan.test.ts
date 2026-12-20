@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatKeyFingerprint, keyId, type Candidate } from '@wadeck-app/machine-core';
+import { formatFullKeyFingerprint, formatKeyFingerprint, keyId, type Candidate } from '@wadeck-app/machine-core';
 import { adminPinFile } from './admin.js';
 import { daemonCall } from './adminInvite.js';
 import { startMachineDaemon, type RunningDaemon } from './daemonEntry.js';
@@ -53,6 +53,7 @@ async function waiting(): Promise<IntroductionCandidacy> {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+const fullFingerprintOfA = (): string => formatFullKeyFingerprint(keyId(readMachine(a).identity.publicKey));
 const candidate = (o: Partial<Candidate> & { host: string; port: number }): Candidate => ({ name: 'desktop', fingerprint: fingerprintOfA(), ...o });
 
 function join_(pin: string, scan: () => Promise<{ candidates: Candidate[]; omitted: number }>, pick: string) {
@@ -80,12 +81,27 @@ describe('machine join with no --via: scan, list, pick, PIN', () => {
     expect(joined.code, joined.err).toBe(0);
     expect(scan).toHaveBeenCalledTimes(1);
     expect(joined.out).toMatch(new RegExp(`1\\s+desktop\\s+${host}:${port}\\s+key ${fingerprintOfA()}`));
-    expect(joined.out).toMatch(/announced by the machine itself, NOT verified: it does NOT prove which machine this is/);
+    expect(joined.out).toMatch(/announced by the machine itself, NOT verified: any host of the LAN can announce any key/);
+    // After the pick: the machine is connected to, the FULL fingerprint of the key it presented is shown (the one `admin invite` printed), and only then the PIN is asked.
+    expect(joined.out).toContain(`Connected to desktop ${host}:${port}. Its key fingerprint: ${fullFingerprintOfA()}.`);
     expect(joined.out).not.toMatch(/prints the same one/);
     // never auto-picked: one candidate, one question
     expect(joining.asked.filter((l) => /number|Which/i.test(l))).toHaveLength(1);
     expect(joining.hidden.join('\n')).toMatch(/PIN.*hidden, 4 digits/);
     expect(existsSync(adminPinFile(c))).toBe(true);
+  });
+
+  it('an announce whose fingerprint differs from the key really presented aborts before the PIN prompt, naming the cause and the fix (spoofed announce)', async () => {
+    await startDaemon();
+    const { pin, host, port } = await invite();
+    const joining = join_(pin, async () => ({ candidates: [candidate({ host, port, fingerprint: 'DEAD-BEEF' })], omitted: 0 }), '1');
+    const r = await joining.done;
+    expect(r.code).not.toBe(0);
+    expect(r.err).toMatch(/not the one announced/);
+    expect(r.err).toContain('DEAD-BEEF');
+    expect(r.err).toMatch(/machine join --via/);
+    expect(joining.hidden).toHaveLength(0);
+    expect(existsSync(adminPinFile(c))).toBe(false);
   });
 
   it('Enter at the question cancels: nothing is sent to anybody, the exit is a failure that says so', async () => {

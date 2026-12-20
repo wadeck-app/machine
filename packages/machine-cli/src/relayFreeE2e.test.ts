@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { finalCode, newCandidacyRandom } from '@wadeck-app/machine-core';
+import { finalCode, formatFullKeyFingerprint, keyId, newCandidacyRandom } from '@wadeck-app/machine-core';
 import { adminPinFile, readAdminPin } from './admin.js';
 import { daemonCall } from './adminInvite.js';
 import { startMachineDaemon, type RunningDaemon } from './daemonEntry.js';
@@ -105,7 +105,9 @@ describe('machine join --via: the whole flow with no relay', () => {
     expect(joined.code, joined.err).toBe(0);
     // The PIN proves only that the other end knows it: no claim of identity (a machine picked from a LAN scan may be any host); the security code decides.
     expect(joined.out).not.toMatch(/so it is the machine that showed it/);
-    expect(joined.out).toMatch(/knows the PIN.*does not prove which machine it is.*security code/s);
+    // The key REALLY presented is shown in full BEFORE the PIN prompt (decision #396): it is the one `admin invite` printed.
+    expect(joined.out).toContain(`Its key fingerprint: ${formatFullKeyFingerprint(keyId(readMachine(a).identity.publicKey))}.`);
+    expect(joined.out).toMatch(/Its key fingerprint.*Type the PIN only if they are identical.*knows the PIN.*security code/s);
     const adminCode = SECURITY_CODE.exec(approved.out)?.[1];
     const newCode = SECURITY_CODE.exec(joined.out)?.[1];
     expect(adminCode).toBeDefined();

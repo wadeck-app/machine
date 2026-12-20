@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type net from 'node:net';
 import tls from 'node:tls';
 import type { ConnectFailureKind, SigningKeyPair } from '@wadeck-app/machine-core';
-import { INTRODUCTION_PROOF_TIMEOUT_MS } from '@wadeck-app/machine-core';
+import { INTRODUCTION_FIRST_PROOF_WAIT_MS } from '@wadeck-app/machine-core';
 import { mintCertificate, publicKeyOfCertificate } from './cert.js';
 
 // Peer channel: mutual TLS 1.3, each end pinned to an expected Ed25519 identity key (decision 47), then a proof that
@@ -290,7 +290,7 @@ export interface GuestAdmission {
   maxFrameBytes: number;
   /** Largest frame this end may send to the guest (the sealed approval: 16 KiB and its envelope). */
   maxSendBytes: number;
-  /** The proof must be the first and only thing within this time (default 3 s). */
+  /** The proof must be the first and only thing within this time (default INTRODUCTION_FIRST_PROOF_WAIT_MS, 5 minutes: the joiner shows the key it read and a human compares it before typing the PIN). The caller passes min(that, remaining time of its window). This timer replaces the handshake timer of the listener for the guest. */
   proofTimeoutMs?: number;
   /** The proof did not verify, came late, was longer than 33 bytes or never came: counted by the caller (per address, in total). Nothing was written to the stranger. `code` is stable (audit); `detail` is for a person. */
   onProofFailed: (code: GuestFailure, detail: string) => void;
@@ -320,7 +320,7 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
     rejectUnauthorized: false,
   });
   // Connections that have not finished authenticating, keyed by remote endpoint: the raw socket and the TLS socket share it.
-  const pending = new Map<string, { release: () => void }>();
+  const pending = new Map<string, { release: () => void; stopTimer: () => void }>();
   const keyOfSocket = (s: { remoteAddress?: string; remotePort?: number }) => `${s.remoteAddress ?? '?'}:${s.remotePort ?? '?'}`;
 
   // Every raw connection, so close() ends sessions and half-open handshakes alike.
@@ -357,7 +357,7 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
       if (left <= 0) pendingByAddress.delete(address);
       else pendingByAddress.set(address, left);
     };
-    pending.set(key, { release });
+    pending.set(key, { release, stopTimer: () => clearTimeout(timer) });
     raw.on('close', release);
     raw.on('error', () => undefined);
   });
@@ -370,7 +370,9 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
     const key = keyOfSocket(socket);
     // The guest path: the proof is read FIRST and the answer is written only after it verified (nothing is ever written to a stranger).
     async function authenticateGuest(peerPublicKey: string, guest: GuestAdmission): Promise<void> {
-      const limitMs = guest.proofTimeoutMs ?? INTRODUCTION_PROOF_TIMEOUT_MS;
+      const limitMs = guest.proofTimeoutMs ?? INTRODUCTION_FIRST_PROOF_WAIT_MS;
+      // From here the guest's own limit governs (the human compares a fingerprint first); the connection still holds its pending slot, so the caps bound how many can idle.
+      pending.get(key)?.stopTimer();
       // Exactly the proof and nothing after it: one byte more drops the connection before it is read.
       stream.maxBuffered = PROOF_BYTES;
       let timer: NodeJS.Timeout | undefined;
@@ -494,11 +496,110 @@ export interface GuestConnectOptions {
  * that this is the machine that showed the key is its pair proof, computed with the introduction secret over THIS session. The caller shows the key it got (`peerPublicKey`) and,
  * after the approval, compares the security code (T-05): the introduction PIN authenticates the channel, not the answer to "did I type the key into the right machine".
  */
-export function connectAsGuest(options: GuestConnectOptions): Promise<PeerSession> {
-  return connect(
-    { identity: options.identity, host: options.host, port: options.port, pairSecret: options.introductionSecret, ...(options.handshakeTimeoutMs !== undefined ? { handshakeTimeoutMs: options.handshakeTimeoutMs } : {}), ...(options.maxFrameBytes !== undefined ? { maxFrameBytes: options.maxFrameBytes } : {}) },
-    undefined,
-  );
+export async function connectAsGuest(options: GuestConnectOptions): Promise<PeerSession> {
+  assertPairSecret(options.introductionSecret);
+  const channel = await openGuestChannel({ identity: options.identity, host: options.host, port: options.port, ...(options.handshakeTimeoutMs !== undefined ? { handshakeTimeoutMs: options.handshakeTimeoutMs } : {}), ...(options.maxFrameBytes !== undefined ? { maxFrameBytes: options.maxFrameBytes } : {}) });
+  return channel.prove(options.introductionSecret);
+}
+
+/** The joiner's end of a guest connection BEFORE any proof: TLS is up, the key the host really presented is known, NOT ONE byte was sent. */
+export interface GuestChannel {
+  /** Raw Ed25519 public key (base64url) presented by the host in the TLS handshake (not an announce, not a guess). */
+  readonly peerPublicKey: string;
+  /** True once the connection ended (the host closed it: its limit ran out, the window closed, it stopped). */
+  readonly closed: boolean;
+  /** Sends the proof computed with `introductionSecret` on THIS session (bound to its TLS exporter, so to the key shown) and resolves with the session once the host proved it knows the PIN. */
+  prove(introductionSecret: Buffer): Promise<PeerSession>;
+  close(): void;
+}
+
+export interface OpenGuestOptions {
+  identity: SigningKeyPair;
+  host: string;
+  port: number;
+  handshakeTimeoutMs?: number;
+  maxFrameBytes?: number;
+}
+
+const GUEST_CLOSED_BEFORE_ANSWER = (where: string, why: string): string =>
+  `${where} closed the connection before answering (${why}): the PIN is wrong (the window closes after 3 wrong PINs, and the other machine never says which), its window was closed or has run out (a PIN lives 15 minutes at most; a connection waits 5 minutes at most for the PIN), or another machine already holds the only slot, or the other machine runs an older version of machine (update both machines). Do not retry this PIN: on the machine of the network run \`machine admin invite\` to open a new window and type the new PIN`;
+
+/**
+ * Step one of the introduction (decision #396): connect, finish the TLS handshake, read the key the host presented, send NOTHING. The caller shows the fingerprint of `peerPublicKey`, a human compares it
+ * with the one `machine admin invite` printed, and only the PIN typed afterwards triggers `prove`: the proof goes on this same session, so it is bound to the key that was shown. The host waits for it at most
+ * INTRODUCTION_FIRST_PROOF_WAIT_MS (or the rest of its window).
+ */
+export function openGuestChannel(options: OpenGuestOptions): Promise<GuestChannel> {
+  const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+  const maxFrameBytes = options.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES;
+  const { certificatePem, privateKeyPem } = mintCertificate(options.identity);
+  const where = `${options.host}:${options.port}`;
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({ host: options.host, port: options.port, key: privateKeyPem, cert: certificatePem, minVersion: 'TLSv1.3', maxVersion: 'TLSv1.3', rejectUnauthorized: false });
+    socket.setKeepAlive(true, KEEPALIVE_INITIAL_DELAY_MS);
+    const stream = new ByteStream(socket, PRE_AUTH_MAX_BUFFERED);
+    let secure = false;
+    let settled = false;
+    let closed = false;
+    const fail = (message: string, kind: ConnectFailureKind, code?: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      reject(new ConnectError(message, kind, code));
+    };
+    const timer = setTimeout(() => fail(`no answer from ${where} within ${+(timeoutMs / 1000).toFixed(1)} s`, secure ? 'protocol' : 'timeout'), timeoutMs);
+    socket.on('close', () => (closed = true));
+    socket.on('error', (e) => {
+      const code = (e as NodeJS.ErrnoException).code;
+      fail(`cannot reach ${where}: ${e.message}`, secure ? 'protocol' : classifySocketError(code), code);
+    });
+    socket.once('secureConnect', () => {
+      secure = true;
+      let presented: string;
+      try {
+        presented = peerKeyOf(socket);
+      } catch (e) {
+        return fail(`${where} presented an unusable certificate: ${(e as Error).message}`, 'bad-certificate');
+      }
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      let proving = false;
+      resolve({
+        peerPublicKey: presented,
+        get closed() {
+          return closed;
+        },
+        async prove(introductionSecret: Buffer): Promise<PeerSession> {
+          assertPairSecret(introductionSecret);
+          if (proving) throw new Error('the PIN proof was already sent on this connection: open a new one');
+          proving = true;
+          if (closed) throw new ConnectError(GUEST_CLOSED_BEFORE_ANSWER(where, 'connection closed'), 'auth-closed');
+          let ok: boolean;
+          let answerTimer: NodeJS.Timeout | undefined;
+          const late = new Promise<never>((_, fail2) => {
+            answerTimer = setTimeout(() => fail2(new Error(`no answer within ${+(timeoutMs / 1000).toFixed(1)} s`)), timeoutMs);
+          });
+          late.catch(() => undefined);
+          try {
+            ok = await Promise.race([exchangeProofs(socket, stream, introductionSecret, 'client', GUEST_PROOF_VERSION), late]);
+          } catch (e) {
+            socket.destroy();
+            throw new ConnectError(GUEST_CLOSED_BEFORE_ANSWER(where, (e as Error).message), 'auth-closed');
+          } finally {
+            clearTimeout(answerTimer);
+          }
+          if (!ok) {
+            socket.destroy();
+            throw new ConnectError(`${where} failed the introduction proof: it does not know the PIN you typed (another machine answered, or the PIN is wrong). Check the address and the PIN, or run \`machine admin invite\` again there for a new window and a new PIN`, 'pair-proof');
+          }
+          return new Session(socket, stream, presented, presented, maxFrameBytes);
+        },
+        close: () => socket.destroy(),
+      });
+    });
+  });
 }
 
 export function connectToPeer(options: ConnectOptions): Promise<PeerSession> {

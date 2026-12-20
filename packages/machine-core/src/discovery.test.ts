@@ -11,6 +11,7 @@ import {
   decodeDatagram,
   discoveryStatusLine,
   formatKeyFingerprint,
+  formatFullKeyFingerprint,
   encodeDatagram,
   encodeScan,
   encodeScanAnswer,
@@ -382,6 +383,20 @@ describe('discoveryStatusLine', () => {
   });
   it('is loud on a bind error with the fix', () => expect(discoveryStatusLine({ ...base, mode: 'on', active: [{ name: 'E', address: '1.2.3.4' }], bindError: 'EADDRINUSE' })).toMatch(/ACTIVE BUT NOT LISTENING: EADDRINUSE.*machine discovery disable/));
   it('mentions the open window', () => expect(discoveryStatusLine({ ...base, windowOpen: true, active: [{ name: 'E', address: '1.2.3.4' }] })).toMatch(/introduction window/));
+});
+
+describe('formatFullKeyFingerprint (what the human compares before the PIN)', () => {
+  const id = '0123456789abcdef0123456789abcdef';
+  it('shows the whole key id, uppercase, in 8 groups of 4', () => {
+    expect(formatFullKeyFingerprint(id)).toBe('0123-4567-89AB-CDEF-0123-4567-89AB-CDEF');
+  });
+  it('starts with the short form of the scan list, so the two can be compared', () => {
+    expect(formatFullKeyFingerprint(id).startsWith(formatKeyFingerprint(id))).toBe(true);
+  });
+  it('refuses a key id of another length or not hexadecimal, naming the rule', () => {
+    expect(() => formatFullKeyFingerprint('abcdef01')).toThrow(/32 hexadecimal/);
+    expect(() => formatFullKeyFingerprint('z'.repeat(32))).toThrow(/32 hexadecimal/);
+  });
 });
 
 describe('formatKeyFingerprint (shared by `join` list and `admin invite`)', () => {

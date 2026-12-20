@@ -371,6 +371,16 @@ export function formatKeyFingerprint(keyId: string): string {
   return `${head.slice(0, 4)}-${head.slice(4)}`;
 }
 
+/**
+ * The FULL fingerprint of the key a host presents in TLS (decision #396), compared by a human before the PIN is typed: the whole key id (SHA-256 of the raw key, first 16 bytes = 32 hex characters = 128 bits),
+ * uppercase, 8 groups of 4. Not the 8-character form of the scan list: 32 bits can be ground in minutes by a host that wants to look like the admin machine; 64 bits is a long grind against a key that never changes;
+ * 128 bits needs no argument at all, and 8 groups of 4 is as long as a person is willing to compare. Anything that is not exactly the 32 hex characters of a key id is refused.
+ */
+export function formatFullKeyFingerprint(keyId: string): string {
+  if (!/^[0-9a-fA-F]{32}$/.test(keyId)) throw new Error(`a full key fingerprint needs the 32 hexadecimal characters of a key id, got ${JSON.stringify(keyId.slice(0, 40))}`);
+  return keyId.toUpperCase().match(/.{4}/g)!.join('-');
+}
+
 export interface Candidate {
   name: string;
   host: string;

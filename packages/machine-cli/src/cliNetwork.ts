@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { askFromFlags, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, resolveRunShell, resolveRunWait, type RunWait, type Shell } from '@wadeck-app/machine-core';
+import { askFromFlags, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, resolveRunShell, resolveRunWait, type RunWait, type Shell } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
 import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
@@ -691,7 +691,12 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     return EXIT.ok;
   }
 
-  if (command === 'join' || command === 'setup') return await runJoinCommand(ctx, { setup: command === 'setup', prompt, ask: askLine });
+  if (command === 'join' || command === 'setup') {
+    // The introduction PIN is typed after a human compared a fingerprint (decision #396): the other machine keeps the idle connection 5 minutes, so this prompt waits that long unless --prompt-timeout says otherwise.
+    const pinLimits: PromptLimits = { ...limits, timeoutSeconds: args.promptTimeout === undefined ? INTRODUCTION_FIRST_PROOF_WAIT_MS / 1000 : limits.timeoutSeconds };
+    const pinPrompt = io.prompt ? withPromptTimeout(io.prompt, pinLimits) : (label: string) => promptHidden(label, undefined, pinLimits);
+    return await runJoinCommand(ctx, { setup: command === 'setup', prompt, pinPrompt, ask: askLine });
+  }
 
   if (command === 'ping') return await runPingCommand(ctx);
 

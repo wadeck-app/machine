@@ -28,7 +28,7 @@ The address of the trusted machine is typed once on the new machine, like the re
 ### 3.1 Flow
 
 1. Trusted machine T (holds the encrypted `admin.key.json`; every enrolled machine does, decision 176, `admin-key-distribution.md`): `machine admin invite [--minutes n]` opens the window and prints the introduction PIN (4 decimal digits from a CSPRNG, uniform, leading zeros kept; valid 15 minutes at most, decision 179) and its addresses.
-2. New machine N: `machine join --via <host:port>`. The PIN is read from a hidden prompt (never a flag or an environment variable) and validated as 4 digits before anything is sent.
+2. New machine N: `machine join --via <host:port>` (or the scan of `lan-discovery.md`). N first connects and reads the key T really presents (decision #396): it prints the FULL fingerprint of that key and sends NOTHING; the connection stays open (T waits 5 minutes at most, or the rest of the window). The human compares it with the one `machine admin invite` printed and types the PIN only if they are identical; typing the PIN is the validation. The PIN is read from a hidden prompt (never a flag or an environment variable), validated as 4 digits, and the proof then goes on the SAME TLS session.
 3. Channel: TLS 1.3 as today. The daemon of T, finding an unregistered client key during an open window, treats it as the GUEST: pair secret = `HKDF-SHA256(PIN, "machine/introduction/v2")` (32 bytes), then the existing pair proof (`exchangeProofs`, `proofFor`, `channel.ts`, HMAC over the TLS exporter) runs unchanged on both sides. T reads the 33-byte client proof FIRST and answers only after it verified (a guest variant of the order today, so nothing is written to a stranger). N thereby also knows it reached the machine that shows the key.
 4. N sends one `candidacy` frame (4 KiB: `name`, `hostname`, `identityPublicKey` equal to the TLS key, `random`, `uuid`; validated by `reviewCandidacy` as the relay's POST). T answers with `candidacy-result` frames pushed on the same session: `pending`, then `approved { approval }` (at most 16 KiB) or `rejected`. Reconnecting with the same key resumes.
 5. `machine admin approve` on T lists the introduction next to relay candidacies (source "introduction from <address>"), shows the same security code, asks the passphrase, signs and seals the approval exactly as today (`sealApproval`, decision 78) and hands it to the daemon over the local API; the daemon forwards it to the waiting session.
@@ -49,7 +49,7 @@ A guest session accepts nothing but `candidacy`; every other frame is the existi
 | Measure | Value |
 |---|---|
 | Window | Opened only by a human on T (`admin invite` over the local API token, hard rule 2 intact); memory only, so a daemon restart closes it; default and maximum 15 minutes (`--minutes` only shortens it); closed at the first decision, `Ctrl-C`, timeout or the 3rd wrong proof |
-| Pre-handshake bound | Unknown key: read exactly 33 bytes (`PROOF_BYTES`) within 3 s, no JSON, no allocation proportional to input; one byte more or a late proof destroys the connection; nothing written before the proof verified |
+| Pre-handshake bound | Unknown key: read exactly 33 bytes (`PROOF_BYTES`) within 5 minutes at most (decision #396: the joiner shows the key it read and a human compares it before typing the PIN; never more than the remaining window), no JSON, no allocation proportional to input; one byte more or a late proof destroys the connection; nothing written before the proof verified |
 | One slot | One candidate key per window; it holds the slot only after its proof verified (an unauthenticated flood cannot occupy it); the same key may reconnect |
 | Failure cap | the 3rd failed proof in total (any address; a late, oversized or early-closed proof counts too) closes the window for good and audits it; the host log says so without the PIN; the guest only sees the connection close (nothing is written to a stranger) and its error names the fix: open a new window with `machine admin invite`. The per-address block of the first design is gone (3 per address equals 3 in total) |
 | Closed | The unknown-key branch is byte-identical to today (`channel.ts:339-340`: reject with the logged reason); tested |
@@ -71,9 +71,9 @@ Why a MAC and no PAKE: the proof is HMAC over the TLS exporter keyed by the PIN-
 
 - Format: 4 decimal digits, rejection-sampled from 16-bit CSPRNG draws (no modulo bias), leading zeros kept; `machine admin invite` shows it once on stderr; `--json` and the audit carry none.
 - Life: 15 minutes at most (the default; `--minutes` only shortens), single use (one slot, closes at the first decision), void after 3 wrong proofs.
-- Typed at a hidden prompt on the new machine (`join --via`); a malformed text (not 4 digits) is refused before any connection, without repeating it.
+- Typed at a hidden prompt on the new machine (`join --via` or the LAN join), AFTER the fingerprint of the key really presented was shown and compared (decision #396, `lan-discovery.md` 6.1); a malformed text (not 4 digits) is refused before any proof is sent, without repeating it. The prompt waits 5 minutes at most (the time T keeps an idle connection), then fails loudly with the fix. No terminal: refused loudly (no PIN source).
 - Order unchanged: PIN, then the candidate with its security code, then the admin signature on `machine admin approve`. The PIN creates no right.
-- Mitigations of the residual (T-86): 3 failures, 15 minutes, single use, the security code compared on the new machine, the admin signature after.
+- Mitigations of the residual (T-86): the fingerprint comparison before the PIN (closes the offline test by a host that is not the introducer, when the user compares), the scrypt stretch (when they do not), 3 failures, 15 minutes, single use, the security code compared on the new machine, the admin signature after.
 
 ### 3.4 Who signs, the security code
 

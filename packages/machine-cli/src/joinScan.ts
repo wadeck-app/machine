@@ -10,7 +10,7 @@ export type ScanFn = () => Promise<{ candidates: Candidate[]; omitted: number }>
 /** The real scan: nothing but the fixed 64-byte datagram, on every eligible interface. */
 export const realScan: ScanFn = () => scanLan({ socket: realDiscoverySocket, interfaces: () => networkInterfaces() as never });
 
-export type ScanPick = { ok: true; address: AddressEntry; name: string } | { ok: false; message: string };
+export type ScanPick = { ok: true; address: AddressEntry; name: string; /** The short fingerprint the list showed: announced, NOT verified. */ fingerprint: string } | { ok: false; message: string };
 
 const VIA = 'give the address yourself: `machine join --via <host:port>` (printed by `machine admin invite` on the machine of the network)';
 
@@ -32,7 +32,7 @@ export async function pickFromScan(o: { scan: ScanFn; ask: (label: string) => Pr
   o.say(`${found.candidates.length === 1 ? '1 machine answered' : `${found.candidates.length} machines answered`}:\n`);
   found.candidates.forEach((c, i) => o.say(`  ${i + 1}  ${c.name.padEnd(width)}  ${`${c.host}:${c.port}`.padEnd(addressWidth)}  key ${c.fingerprint}\n`));
   if (found.omitted > 0) o.say(`  ${found.omitted} more answered and are not shown (at most 2 per address, 16 in all): use --via <host:port> to reach one of them\n`);
-  o.say('The key is announced by the machine itself, NOT verified: it does NOT prove which machine this is (any host of the LAN can announce any key). Do not choose by it: pick the machine that is showing a PIN. The security code asked at the end, checked on the admin machine, is what protects this join.\n');
+  o.say('The key is announced by the machine itself, NOT verified: any host of the LAN can announce any key. Pick the machine that is showing a PIN. Next this machine connects, shows the FULL key fingerprint the machine really presented, and nothing is sent until you type the PIN: compare that fingerprint with the one printed by `machine admin invite`, type the PIN only if they are identical.\n');
   let typed: string;
   try {
     typed = (await o.ask(`Which machine is showing a PIN? Type its number (1${found.candidates.length > 1 ? ` to ${found.candidates.length}` : ''}), or Enter to cancel: `)).trim();
@@ -43,5 +43,5 @@ export async function pickFromScan(o: { scan: ScanFn; ask: (label: string) => Pr
   const index = /^\d+$/.test(typed) ? Number(typed) : Number.NaN;
   const chosen = found.candidates[index - 1];
   if (chosen === undefined) return { ok: false, message: `"${typed}" is not in the list (1 to ${found.candidates.length}): nothing was sent. Run \`machine join\` again` };
-  return { ok: true, address: { host: chosen.host, port: chosen.port }, name: chosen.name };
+  return { ok: true, address: { host: chosen.host, port: chosen.port }, name: chosen.name, fingerprint: chosen.fingerprint };
 }

@@ -60,6 +60,8 @@ export interface JoinCommandOptions {
   setup: boolean;
   /** Hidden passphrase prompt. */
   prompt: Prompt;
+  /** Hidden prompt of the introduction PIN (waits as long as the other machine keeps the idle connection). Default: `prompt`. */
+  pinPrompt?: Prompt;
   /** Visible question. */
   ask: (label: string) => Promise<string>;
 }
@@ -75,6 +77,8 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   let relayUrl = args.relay;
   // `--via <host:port>` (relay-free.md): the new machine knocks at a machine of the network instead of a relay.
   let viaAddress: AddressEntry | undefined;
+  // What the LAN scan list showed for the chosen machine (an announce, not verified): checked against the key really presented before the PIN prompt.
+  let scanned: { name: string; fingerprint: string } | undefined;
   if (args.via !== undefined) {
     if (o.setup) return fail('`machine setup` has no --via: the first machine of a network creates it (`machine setup`); every other machine joins with `machine join --via <host:port>` (or `machine join <relay>`)', EXIT.usage);
     if (rest[0] !== undefined || args.relay !== undefined) return fail('--via replaces the relay: give either `machine join <relay>` or `machine join --via <host:port>`, not both', EXIT.usage);
@@ -124,6 +128,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       const picked = await pickFromScan({ scan: io.discoveryScan ?? realScan, ask: o.ask, say });
       if (!picked.ok) return fail(picked.message);
       viaAddress = picked.address;
+      scanned = { name: picked.name, fingerprint: picked.fingerprint };
     } else if (relayUrl === undefined && !relayFreeSetup) {
       return fail(
         code !== undefined
@@ -327,7 +332,8 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   const joinThrough = async (address: AddressEntry): Promise<FlowResult> => {
     const joined = await runJoinVia(configDir, {
       address,
-      prompt: o.prompt,
+      ...(scanned !== undefined ? { name: scanned.name, announcedFingerprint: scanned.fingerprint } : {}),
+      prompt: o.pinPrompt ?? o.prompt,
       ask: o.ask,
       say,
       ...(io.now ? { now: io.now } : {}),

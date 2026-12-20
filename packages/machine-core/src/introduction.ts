@@ -18,8 +18,11 @@ export const INTRODUCTION_KDF: IntroductionKdf = { N: 2 ** 18, r: 8, p: 3 };
 const KDF_MAXMEM = 512 * 1024 * 1024;
 export const INTRODUCTION_DEFAULT_MINUTES = 15;
 export const INTRODUCTION_MAX_MINUTES = 15;
-/** A guest sends nothing but the 33-byte proof within this time, or the connection is destroyed. */
-export const INTRODUCTION_PROOF_TIMEOUT_MS = 3000;
+/**
+ * How long a guest connection may stay open with NOT ONE proof byte sent (decision #396): the joiner reads the key the host really presented, shows its fingerprint, and the human compares it
+ * before typing the PIN. The host closes at min(this, remaining time of the window); the joiner's PIN prompt waits at most this long too. Nothing but the 33-byte proof is accepted after it.
+ */
+export const INTRODUCTION_FIRST_PROOF_WAIT_MS = 5 * 60_000;
 /** Wrong proofs the window survives: the 3rd closes it (a PIN has 4 digits, so 3 guesses are all a stranger gets). */
 export const INTRODUCTION_FAILURES_TOTAL = 3;
 /** The `candidacy` frame, and any frame of a guest session, is at most this long (the relay POST is smaller). */

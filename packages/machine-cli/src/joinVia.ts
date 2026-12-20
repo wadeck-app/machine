@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { hostname as osHostname } from 'node:os';
-import { introductionPairSecret, newCandidacyRandom, parseIntroductionPin, type AddressEntry } from '@wadeck-app/machine-core';
-import { connectAsGuest, ConnectError, type PeerSession } from '@wadeck-app/machine-transport';
+import { formatFullKeyFingerprint, formatKeyFingerprint, INTRODUCTION_FIRST_PROOF_WAIT_MS, introductionPairSecret, keyId, newCandidacyRandom, parseIntroductionPin, type AddressEntry, type IntroductionKdf } from '@wadeck-app/machine-core';
+import { openGuestChannel, ConnectError, type GuestChannel, type PeerSession } from '@wadeck-app/machine-transport';
 import { adminPinFile, type Prompt } from './admin.js';
 import type { AllowListMode } from './allowListStep.js';
 import { updateConnection } from './connectionsStore.js';
@@ -9,11 +9,13 @@ import { readMachine } from './identity.js';
 import { createDocumentApplier } from './documentApply.js';
 import { enroll, sanitizeHostname, type EnrollOptions, type EnrollWords, type Enrolled } from './join.js';
 import { exportMachineInfo } from './network.js';
+import { PromptTimeoutError } from './prompt.js';
 import { describeAddress } from './peerAddresses.js';
 import type { CandidacyState } from './relayStore.js';
 
-// `machine join --via <host:port>` (relay-free.md 3.1): the new machine knocks at a machine of the network instead of a relay. The introduction PIN (4 digits) is read at a HIDDEN prompt (never a
-// flag, never an environment variable); it authenticates the channel (the pair proof with the key-derived secret) and nothing else: the approval is admin-signed and sealed to this
+// `machine join --via <host:port>` (relay-free.md 3.1) and the LAN join: the new machine knocks at a machine of the network instead of a relay. Decision #396: it first connects in TLS and reads the key the
+// host REALLY presented, shows its full fingerprint and sends NOTHING while the connection stays open; the human compares it with `machine admin invite`, and typing the PIN is the validation: only then
+// the proof goes, on the SAME session. The PIN (4 digits) is read at a HIDDEN prompt (never a flag, never an environment variable); it authenticates the channel (the pair proof with the key-derived secret) and nothing else: the approval is admin-signed and sealed to this
 // machine, the human compares the security code on THIS machine (T-05), and only then is the admin key pinned (`enroll`, the very code of the relay flow).
 
 const VIA_WORDS = (address: string): EnrollWords => {
@@ -30,6 +32,14 @@ export interface JoinViaOptions {
   address: AddressEntry;
   /** Hidden prompt: the introduction PIN is typed here. */
   prompt: Prompt;
+  /** The name the scan list showed for this address (absent with `--via`). */
+  name?: string;
+  /** The short fingerprint the scan list showed for this address (a UDP announce, NOT verified): a presented key that differs aborts before the prompt. Absent with `--via`. */
+  announcedFingerprint?: string;
+  /** How long the PIN prompt waits (default INTRODUCTION_FIRST_PROOF_WAIT_MS, the time the other machine keeps an idle connection). */
+  pinWaitMs?: number;
+  /** Tests only: a cheap PIN stretch (the real one costs about 1 s). */
+  kdf?: IntroductionKdf;
   ask: (label: string) => Promise<string>;
   say: (text: string) => void;
   /** Epoch-seconds clock of the approval age (default: the real one). */
@@ -60,16 +70,12 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
   const info = exportMachineInfo(configDir);
   const mode = o.chooseAllowList !== undefined ? await o.chooseAllowList() : undefined;
 
-  // The PIN is typed LAST, just before the knock: the window is short, and 3 wrong tries close it.
-  const typed = await o.prompt(`PIN shown by \`machine admin invite\` on the machine at ${where} (hidden, 4 digits): `);
-  const parsed = parseIntroductionPin(typed);
-  if (!parsed.ok) throw new Error(parsed.message);
-
+  const restart = `run \`machine admin invite\` again on the machine of the network if its window is gone, then \`machine join\` here again`;
   o.step?.('candidacy');
-  o.say(`Knocking at ${where}...\n`);
-  let session: PeerSession;
+  o.say(`Connecting to ${where}...\n`);
+  let channel: GuestChannel;
   try {
-    session = await connectAsGuest({ identity: me.identity, host: o.address.host, port: o.address.port, introductionSecret: introductionPairSecret(parsed.pin) });
+    channel = await openGuestChannel({ identity: me.identity, host: o.address.host, port: o.address.port });
   } catch (e) {
     // Role 9 of relay-free.md (rendezvous): without a relay the other machine must be reachable from here. Said when the failure is a network one, never silent.
     if (e instanceof ConnectError && (e.kind === 'timeout' || e.kind === 'unreachable' || e.kind === 'refused' || e.kind === 'unresolved')) {
@@ -77,12 +83,46 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
     }
     throw e;
   }
+  let session: PeerSession;
+  try {
+    const presented = keyId(channel.peerPublicKey);
+    if (o.announcedFingerprint !== undefined && o.announcedFingerprint !== formatKeyFingerprint(presented)) {
+      throw new Error(`the machine at ${where} presented a key (fingerprint ${formatKeyFingerprint(presented)}) that is not the one announced for this address in the list (${o.announcedFingerprint}): any host of the LAN can announce any key, so something else answers at this address. Nothing was sent. Run \`machine join\` again, or give the address yourself (\`machine join --via <host:port>\`, printed by \`machine admin invite\`) and compare the fingerprint it shows`);
+    }
+    o.say(`Connected to ${o.name !== undefined ? `${o.name} ` : ''}${where}. Its key fingerprint: ${formatFullKeyFingerprint(presented)}. Compare it with the one shown by \`machine admin invite\`. Type the PIN only if they are identical (Ctrl-C otherwise).\n`);
+    // Typing the PIN is the validation. Nothing was sent so far; the other machine keeps this connection open for 5 minutes at most (or the end of its window), and so does this prompt.
+    const waitMs = o.pinWaitMs ?? INTRODUCTION_FIRST_PROOF_WAIT_MS;
+    let limit: NodeJS.Timeout | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      limit = setTimeout(() => reject(new Error(`no PIN was typed within ${+(waitMs / 60_000).toFixed(1)} minutes: the other machine does not keep an idle connection longer. Nothing was sent: ${restart}`)), waitMs);
+    });
+    expired.catch(() => undefined);
+    const interrupted = new Promise<never>((_, reject) => {
+      o.signal?.addEventListener('abort', () => reject(new Error(`interrupted: nothing was sent. ${restart}`)), { once: true });
+    });
+    interrupted.catch(() => undefined);
+    let typed: string;
+    try {
+      typed = await Promise.race([o.prompt(`PIN shown by \`machine admin invite\` on the machine at ${where} (hidden, 4 digits): `), expired, interrupted]);
+    } catch (e) {
+      if (e instanceof PromptTimeoutError) throw new Error(`no PIN was typed within ${e.seconds} s: the other machine does not keep an idle connection much longer. Nothing was sent: ${restart}`);
+      throw e;
+    } finally {
+      clearTimeout(limit);
+    }
+    const parsed = parseIntroductionPin(typed);
+    if (!parsed.ok) throw new Error(parsed.message);
+    session = await channel.prove(introductionPairSecret(parsed.pin, o.kdf));
+  } catch (e) {
+    channel.close();
+    throw e;
+  }
   let ended = false;
   try {
     const random = newCandidacyRandom();
     const frame = { type: 'candidacy', name: info.name, hostname: sanitizeHostname((o.hostname ?? osHostname)()), identityPublicKey: info.identityPublicKey, random, uuid: info.uuid.toLowerCase(), ...(mode !== undefined ? { policyMode: mode } : {}) };
     session.send(frame);
-    o.say(`[ok] connected to ${where}: it knows the PIN. That does not prove which machine it is: the security code compared next does\n`);
+    o.say(`[ok] ${where} knows the PIN. Next, compare the security code shown there with the one shown here: they must read exactly the same\n`);
     const approval = await waitForApproval(session, o, where);
     ended = true;
     // The approver may hand over documents on this same session while the human compares the code (peers, notice recipients, aliases): kept in memory, applied only after the admin key is pinned.

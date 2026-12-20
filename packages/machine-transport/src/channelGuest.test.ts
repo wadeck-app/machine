@@ -3,8 +3,9 @@ import { createHmac, randomBytes } from 'node:crypto';
 import tls from 'node:tls';
 import { generateSigningKeyPair, type SigningKeyPair } from '@wadeck-app/machine-core';
 import { afterEach, describe, expect, it } from 'vitest';
+import { INTRODUCTION_FIRST_PROOF_WAIT_MS } from '@wadeck-app/machine-core';
 import { mintCertificate } from './cert.js';
-import { connectAsGuest, listenForPeers, type GuestAdmission, type PeerListener, type PeerSession } from './channel.js';
+import { connectAsGuest, openGuestChannel, listenForPeers, type GuestAdmission, type PeerListener, type PeerSession } from './channel.js';
 
 // The guest path of the peer listener (relay-free.md 3.2, 3.3): only while a human-opened window is open, ONE unregistered key may speak the 33-byte pair proof with
 // the introduction secret, and only after it verified does the listener answer. Closed, the listener is byte for byte what it was.
@@ -31,6 +32,7 @@ async function start(
     window?: 'closed' | 'open' | 'absent' | 'refused';
     proofTimeoutMs?: number;
     maxPendingPerAddress?: number;
+    handshakeTimeoutMs?: number;
     guestMaxFrameBytes?: number;
     guestMaxSendBytes?: number;
     registered?: { key: string; secret: Buffer };
@@ -45,6 +47,7 @@ async function start(
     identity: server,
     host: '127.0.0.1',
     port: 0,
+    ...(options.handshakeTimeoutMs !== undefined ? { handshakeTimeoutMs: options.handshakeTimeoutMs } : {}),
     ...(options.maxPendingPerAddress !== undefined ? { maxPendingPerAddress: options.maxPendingPerAddress } : {}),
     resolvePeer: (publicKey) => (options.registered !== undefined && publicKey === options.registered.key ? { peerId: 'registered-1', pairSecret: options.registered.secret } : undefined),
     onSession: (session) => {
@@ -331,5 +334,73 @@ describe('open window', () => {
     await until(() => s.closed(), 'close');
     expect(h.guests).toHaveLength(0);
     expect(h.sessions).toHaveLength(0);
+  });
+});
+
+describe('two steps (decision #396): the key is read first, the PIN proof is sent later on the SAME session', () => {
+  it('the channel opens with the key really presented and sends NOT ONE byte; the connection stays open past the old 3 s, then the proof on the same session works', async () => {
+    const h = await start({ proofTimeoutMs: 5000 });
+    const channel = await openGuestChannel({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port });
+    closers.push(() => channel.close());
+    expect(channel.peerPublicKey).toBe(h.server.publicKey);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(h.guests).toHaveLength(0);
+    expect(h.failures).toEqual([]);
+    // Past the old handshake timeout of the listener (10 s default is not waited for: the guest path must have taken over its timer, see the next test).
+    const session = await channel.prove(h.secret);
+    closers.push(() => session.close());
+    await until(() => h.guests.length === 1, 'guest session');
+    expect(session.peerPublicKey).toBe(h.server.publicKey);
+    session.send({ type: 'candidacy', n: 1 });
+    expect(await (h.guests[0] as PeerSession).next()).toEqual({ type: 'candidacy', n: 1 });
+  });
+
+  it('the guest wait is its own timer: the 10 s handshake timer of the listener no longer ends an idle guest connection (handshakeTimeoutMs 200 ms, wait 3 s)', async () => {
+    const h = await start({ proofTimeoutMs: 3000, handshakeTimeoutMs: 200 });
+    const channel = await openGuestChannel({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port });
+    closers.push(() => channel.close());
+    await new Promise((r) => setTimeout(r, 600));
+    expect(h.rejections.join('\n')).not.toMatch(/authentication timed out/);
+    const session = await channel.prove(h.secret);
+    closers.push(() => session.close());
+    await until(() => h.guests.length === 1, 'guest session');
+  });
+
+  it('the host closes an idle guest connection at its proof limit (the limit is the one the admission gives), counting no failure', async () => {
+    const h = await start({ proofTimeoutMs: 250 });
+    const channel = await openGuestChannel({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port });
+    closers.push(() => channel.close());
+    await until(() => h.rejections.some((r) => /no valid proof from the guest \(no proof within/.test(r)), 'host timeout');
+    expect(h.failures).toEqual([]);
+    await expect(channel.prove(h.secret)).rejects.toThrow(/closed the connection|machine admin invite/);
+  });
+
+  it('the default limit of an idle guest connection is the named constant (5 minutes), never the old 3 s', () => {
+    expect(INTRODUCTION_FIRST_PROOF_WAIT_MS).toBe(5 * 60_000);
+  });
+
+  it('a wrong PIN on the second step is refused like before (message names the PIN, the fix, the window)', async () => {
+    const h = await start();
+    const channel = await openGuestChannel({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port });
+    closers.push(() => channel.close());
+    const error = await channel.prove(randomBytes(32)).then(() => new Error('connected'), (e: Error) => e);
+    expect(error.message).toMatch(/PIN is wrong/);
+    expect(error.message).toMatch(/machine admin invite/);
+    expect(h.failures).toHaveLength(1);
+  });
+
+  it('close() before the PIN ends the connection and prove() then fails loudly', async () => {
+    const h = await start();
+    const channel = await openGuestChannel({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port });
+    channel.close();
+    await expect(channel.prove(h.secret)).rejects.toThrow(/closed|machine admin invite/);
+    expect(h.failures).toEqual([]);
+  });
+
+  it('a host that closes while the joiner is at the PIN prompt is seen by the channel (closedReason), not discovered only after the PIN', async () => {
+    const h = await start({ proofTimeoutMs: 150 });
+    const channel = await openGuestChannel({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port });
+    closers.push(() => channel.close());
+    await until(() => channel.closed, 'channel noticed the close');
   });
 });

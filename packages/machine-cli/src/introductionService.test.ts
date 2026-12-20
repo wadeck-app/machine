@@ -447,3 +447,24 @@ describe('documents for the approved machine over the same session (relay-free.m
     expect(service.status()).toMatchObject({ ok: true });
   });
 });
+
+describe('how long a guest connection may idle before its first proof (decision #396)', () => {
+  const limitOf = (): number | undefined => {
+    const admission = service.onUnknownPeer({ peerPublicKey: stranger.publicKey, remoteAddress: '127.0.0.1' });
+    return admission !== undefined && 'pairSecret' in admission ? admission.proofTimeoutMs : undefined;
+  };
+  it('is 5 minutes in a 15 minute window', async () => {
+    await boot(a);
+    await openWindow(15);
+    expect(limitOf()).toBe(5 * 60_000);
+  });
+  it('is the REMAINING time of the window when that is shorter (never longer than the window)', async () => {
+    await boot(a);
+    await openWindow(15);
+    t += 13 * 60_000;
+    expect(limitOf()).toBe(2 * 60_000);
+    await boot(a);
+    await openWindow(1);
+    expect(limitOf()).toBe(60_000);
+  });
+});

@@ -2,6 +2,7 @@ export { mintCertificate, publicKeyOfCertificate, type MintedCertificate } from 
 export {
   connectToPeer,
   connectAsGuest,
+  openGuestChannel,
   classifySocketError,
   ConnectError,
   listenForPeers,
@@ -12,6 +13,8 @@ export {
   type GuestAdmission,
   type GuestFailure,
   type GuestConnectOptions,
+  type GuestChannel,
+  type OpenGuestOptions,
   type ListenOptions,
   type PeerListener,
   type PeerSession,
