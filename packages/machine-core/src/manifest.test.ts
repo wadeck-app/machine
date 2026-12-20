@@ -597,10 +597,11 @@ describe('summarizeManifest', () => {
   });
 });
 
-describe('parseManifest: command aliases are not available in an allow-set (command-aliases.md section 7)', () => {
-  it.each(['<@flow> status', 'flow <@x>', 'flow a<@x>', '<@flow> show <id:name>', '<@x:int> a'])('refuses %j with the message and the fix', (text) => {
+// Command aliases in a manifest (#374): see manifestAliases.test.ts. A glued or reserved form is still refused, with the rule and the fix.
+describe('parseManifest: a glued or reserved alias form is refused', () => {
+  it.each(['flow a<@x>', '<@x:int> a'])('refuses %j with the rule and the fix', (text) => {
     const message = firstMessage(doc([entry({ text })]));
-    expect(message).toContain('aliases are not available in an allow-set');
-    expect(message).toContain('machine admin allow');
+    expect(message).toMatch(/whole|reserved/);
+    expect(message).toContain('Fix:');
   });
 });

@@ -137,6 +137,13 @@ export function BatchAllowDialog({ items, sets = NO_SETS, onSetsDone, entryOf, i
       const names = [...new Set([...i.row.command.matchAll(/<@([a-z][a-z0-9_-]*)>/g)].map((m) => m[1]))];
       return names.length === 0 ? [] : [`"${i.row.command}" follows ${names.map((n) => `<@${n}>`).join(', ')}${i.row.expanded !== undefined ? ` and runs ${i.row.expanded}` : ''}: if the alias changes later, this entry changes with it.`];
     }),
+    // The ticked entries of a set follow their alias the same way (command-aliases.md section 7).
+    ...sets.flatMap((i) =>
+      setPicks(i).picked.flatMap((e) => {
+        const names = [...new Set([...e.text.matchAll(/<@([a-z][a-z0-9_-]*)>/g)].map((m) => m[1]))];
+        return names.length === 0 ? [] : [`"${e.text}" follows ${names.map((n) => `<@${n}>`).join(', ')}${e.expanded !== undefined ? ` and runs ${e.expanded}` : ''}: if the alias changes later, this entry changes with it.`];
+      }),
+    ),
     ...(groups.length > 1 ? [`${groups.length} machines, ${groups.length} policies, one passphrase.`] : []),
   ];
   const busy = phase.kind === 'signing';

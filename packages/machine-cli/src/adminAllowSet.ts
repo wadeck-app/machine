@@ -17,7 +17,8 @@ import {
 import { adminKeyFile, unlockAdminKey, type Prompt } from './admin.js';
 import { writeFileAtomic } from './fsutil.js';
 import { adminEditBase, recordSignedPolicy } from './adminAllow.js';
-import { entryLine, prunedLines, platformOfShell, buildAllowEntry, renewalLines } from './allowText.js';
+import { entryLine, expansionLines, prunedLines, platformOfShell, buildAllowEntry, renewalLines } from './allowText.js';
+import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { entryLines, setHeaderLines } from './allowSetBlock.js';
 import { resolveSetRemote } from './allowSetResolveSend.js';
 import { askPeerForRequests, shiftedSets } from './cliRequestsRemote.js';
@@ -113,13 +114,18 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     const chosenPlan = picked.indices.map((i) => plan[i - 1] as SetEntryPlan);
     const flags: LifetimeInput = { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) };
     const entries: PolicyEntry[] = [];
+    // The command aliases of the policy this edit starts from: the entries are built, checked and shown AFTER expansion, and signed in alias form WITH that very table
+    // (the new body carries it unchanged), so what the owner reads is what the target will expand (command-aliases.md section 7).
+    const aliases = current?.aliases ?? [];
     let fromHint = 0;
     for (const p of chosenPlan) {
       const life = setEntryLifetime(p, flags);
       if (!life.ok) return fail(life.message, EXIT.usage);
       if (life.source === 'hint') fromHint += 1;
       const source = view.entries.find((e) => e.index === p.index);
-      entries.push(buildAllowEntry(p.text, p.shell, life.input, now(), source?.stdin));
+      const built = buildAllowEntry(p.text, p.shell, life.input, now(), source?.stdin, aliases);
+      refuseUnsafePathTokens(built, aliases);
+      entries.push(built);
     }
     const editContext = { target: target.uuid, adminKeyId: base.pin.adminKeyId, now: now(), machineName: target.name };
     const edit = nextPolicyBodyMany(current, editContext, entries);
@@ -136,7 +142,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     say(
       [
         `Policy for "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version}`,
-        ...edit.added.map((e) => `  + ${entryLine(e, now())}`),
+        ...edit.added.flatMap((e) => [`  + ${entryLine(e, now())}`, ...expansionLines(e, aliases, '      ')]),
         ...renewalLines(edit.renewed, now()),
         ...prunedLines(edit.prunedEntries, now()),
         `  ${body.defaults.length} entr${body.defaults.length === 1 ? 'y' : 'ies'} allowed to every trusted peer after this change; may be applied until ${clockText(body.notAfter, now())} (${relativeText(body.notAfter, now())})`,
@@ -147,12 +153,16 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
         '',
       ].join('\n'),
     );
+    // The cases a type cannot make safe, read on the expansion, BEFORE the question and the passphrase (as `machine admin allow` does).
+    for (const e of entries) for (const warning of unsafeTypedWarnings(e, aliases)) say(warning);
     const size = checkPolicySize(body, target.name);
     say(`  ${size.line}\n`);
     if (size.over) throw new Error(`${size.error as string}. Pick fewer entries (--entries). Nothing was signed`);
     if (size.warning !== undefined) say(`${size.warning}\n`);
     if (size.olderBuildsNote !== undefined) say(`${size.olderBuildsNote}\n`);
-    if (body.v === 3) {
+    if (body.v === 5) {
+      say(`[info] this policy is version 5 (it holds command aliases): "${target.name}" must run a build that knows them, otherwise it refuses the whole document (unknown field "aliases") and keeps its previous list: run \`machine cli update\` there first\n`);
+    } else if (body.v === 3) {
       say(`[info] this policy is version 3 (it holds an input declaration): "${target.name}" must run a build that knows it, otherwise it refuses it with "unsupported version 3": run \`machine cli update\` there first\n`);
     } else if (body.v === 2) {
       say(`[info] this policy is version 2 (it holds typed entries or a renewed entry): "${target.name}" must run a build that knows them, otherwise it refuses it with "unsupported version 2": run \`machine cli update\` there first\n`);
@@ -243,7 +253,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
 function pickOf(action: Action, plan: SetEntryPlan[]): { ok: true; indices: number[] } | { ok: false; message: string } {
   if (action.kind === 'entries') return parsePick(action.text, plan);
   const indices = plan.filter((p) => p.pickable).map((p) => p.index);
-  if (indices.length === 0) return { ok: false, message: `nothing in this set can be signed: ${plan.map((p) => `${p.index} ${p.status}`).join(', ')}` };
+  if (indices.length === 0) return { ok: false, message: `nothing in this set can be signed: ${plan.map((p) => `${p.index} ${p.status}${p.status === 'refused' && p.note !== undefined ? ` (${p.note})` : ''}`).join(', ')}` };
   return { ok: true, indices };
 }
 

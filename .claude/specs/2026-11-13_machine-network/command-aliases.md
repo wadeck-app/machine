@@ -104,7 +104,14 @@ Interaction table:
 | `machine policy cmd-alias set\|rm\|list <name> [<text>]` | the same for a machine in mode `local` (as `machine policy allow`) |
 | `machine admin allow <machine> -- '<@flow> show <id:name>'` | unchanged command; the text must be quoted for the user's shell (`<` and `>` are redirections), and the CLI prints that hint when the text holds `<@` |
 
-Allow-set manifests (`manifest.ts:214`, `allowSet.ts:605`) refuse `<@` in phase 1: `aliases are not available in an allow-set: sign it with machine admin allow`.
+Allow-set manifests (#374) may carry `<@name>` in an entry text. The manifest keeps the ALIAS form only (it is what the digest covers, what the target stores and what is signed); it never holds a definition (`aliases` is an unknown key) and the table checked is always the signed one (`aliasTableProblem`: no alias in an alias, no `<label:type>` in an alias text, one pass).
+
+| Where | Table used | Behaviour |
+|---|---|---|
+| `machine batch-allow --check` (offline) | none | shape only (kind from the line the text stands for, glued or reserved tokens refused); prints `not expanded` and an `[info]` line, never a guessed expansion |
+| target, when the set is sent | its installed policy | unknown alias: refused at once (`unknown-alias`, fix `machine admin cmd-alias set <machine> <name> "<text>"`), nothing stored. Later reads: an alias that vanished leaves the entry `waiting` with that note, never allowed |
+| target, entry state | same | exact: `authorize` (expansion both ways, deny list included); typed: same template compared on the expansion |
+| admin `allow-set`, `requests`, Requests page | the last policy signed for the target | each entry shown in alias form AND `expands to:` in full; an alias missing there makes the entry `refused` (not tickable, fix named); the safety checks of `allow` (path tokens, unsafe warnings) run on the expansion in the CLI; signed in alias form in ONE body that carries the same table |
 
 ## 8. UI impact
 
@@ -126,7 +133,7 @@ Allow-set manifests (`manifest.ts:214`, `allowSet.ts:605`) refuse `<@` in phase 
 7. Gate: nothing but `decision.command` reaches the launcher; a fake runner records the exact string; end to end per shell (`sh`, `bash` first) with the real `sh`.
 8. Disclosure: caller text for defined-but-unlisted equals the text for an ordinary not-listed; unknown alias names the fix; expansion never in a caller frame.
 9. Audit, requests, notices, allowed view: alias form and expansion both present; older-recipient notice refusal message.
-10. CLI: `cmd-alias set` shows uses, widening, expansion, asks before the passphrase; `rm` of a used alias refuses with the removal lines; multiple text arguments refused; manifest `<@` refused.
+10. CLI: `cmd-alias set` shows uses, widening, expansion, asks before the passphrase; `rm` of a used alias refuses with the removal lines; multiple text arguments refused; manifest `<@` accepted in alias form (#374, section 7), glued or reserved forms refused.
 11. Real target check before the doc quotes real paths: the owner's `node` + `flow` and `sbx` entries run through `sh -c` from the daemon (not run today).
 
 ## 10. Phasing
@@ -147,10 +154,10 @@ Allow-set manifests (`manifest.ts:214`, `allowSet.ts:605`) refuse `<@` in phase 
 ## 12. Built (phase 1, 2026-12-20)
 
 - Core: `commandAlias.ts` (validation, one-pass `expandAliases`), policy body v5 (`aliases`, `deny` optional in v5), ONE expansion point in `authorize` (request and entries, allow and deny); `Decision.command` is what runs; unknown alias refuses loudly (`unknown-alias`, not held, not notified); `invalid-alias`; `nextCommandAliasBody` (an alias in use cannot be removed, `in-use`; a changed alias in use is `widens`).
-- Safety: `allowSafety.ts`, `policyEdit.ts`, `unallowableCommand`, manifests (refuse `<@`) work on the expansion; `<@name:...>` is reserved and refused.
+- Safety: `allowSafety.ts`, `policyEdit.ts`, `unallowableCommand`, manifests (#374: accept `<@name>`, check on the expansion); `<@name:...>` is reserved and refused.
 - CLI: `machine admin cmd-alias set|list|remove`, `machine policy cmd-alias ...`, use in `admin allow`/`block`; every approval text shows `expands to:`; `allowed`, `requests` (text and --json `expanded`) show both forms; the audit `accepted` line adds `expanded` and `aliases` only when one was used.
 - Signing surfaces: webcrypto and extension summary show each definition in full, the uses, and flag a changed alias as widening; the Allow dialog says the entry follows the alias.
 - Pages: Allowed (read-only definitions, uses, expansion under the entry), Requests (alias form plus expansion).
 - Allow of a held alias request signs the alias form. Open questions of section 11 were decided as recommended.
 
-Not built: the `expanded` field of notices (`requestNotice.ts` FIELDS is strict, an older recipient would refuse the frame), a combined alias+entry edit, the browser alias editor, `rm --and-entries`, `<@name:...>` parameters (phases 2 and 3). Existing gap, unchanged: the path-token refusal and unsafe warnings run only in the CLI signing, not on the target, the page or a manifest. NOT verified: a real target through `sh -c` from the daemon (item 11 of the test plan), real browser rendering of the pages.
+Not built: the `expanded` field of notices (`requestNotice.ts` FIELDS is strict, an older recipient would refuse the frame), a combined alias+entry edit, the browser alias editor, `rm --and-entries`, `<@name:...>` parameters (phases 2 and 3). Gap, narrowed by #374: the path-token refusal and unsafe warnings now also run in `machine admin allow-set` (on the expansion); they still do not run on the target or in the browser (Requests page) signing. NOT verified: a real target through `sh -c` from the daemon (item 11 of the test plan), real browser rendering of the pages.

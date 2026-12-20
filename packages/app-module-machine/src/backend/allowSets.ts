@@ -14,6 +14,8 @@ export interface SetEntryRow {
   /** The exact command or the typed template, as it would be signed. */
   text: string;
   kind: 'exact' | 'typed';
+  /** The FULL line a text with a command alias stands for, read with the table of the policy this machine signs (absent: no alias, or the alias is not defined: then the entry is refused). */
+  expanded?: string;
   why?: string;
   /** The lifetime hint of the caller: at most one of the two. */
   times?: number;
@@ -67,6 +69,7 @@ export function setRows(views: readonly AdminSetView[], current: PolicyBody | un
       shell: p.shell as Shell,
       text: p.text,
       kind: p.kind,
+      ...(p.expanded === undefined ? {} : { expanded: p.expanded }),
       ...(p.why === undefined ? {} : { why: clean(p.why, 200) }),
       ...(p.times === undefined ? {} : { times: p.times }),
       ...(p.for === undefined ? {} : { for: p.for }),

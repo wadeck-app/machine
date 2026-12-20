@@ -156,3 +156,17 @@ describe('loadSets: the sets of the machine that holds them, read through the da
     expect(out.setsError).toMatch(/4 sets/);
   });
 });
+
+describe('setRows: command aliases (#374)', () => {
+  const aliased = [{ id: 'flow-status', shell: 'sh', text: '<@flow> status', times: 5 }, { id: 'sbx-run', shell: 'sh', text: '<@sbx> run', times: 5 }];
+  const policy = { ...policyOf([]), v: 5 as const, aliases: [{ name: 'flow', text: '/opt/bin/flow' }] };
+
+  it('an alias entry keeps its alias form and carries the FULL expansion; an alias the policy does not define is refused and cannot be ticked', () => {
+    const [row] = setRows([setView(aliased)], policy, MACHINE, NOW);
+    expect(row?.entries.map((e) => [e.text, e.expanded, e.status, e.pickable, e.selected])).toEqual([
+      ['<@flow> status', '/opt/bin/flow status', 'new', true, true],
+      ['<@sbx> run', undefined, 'refused', false, false],
+    ]);
+    expect(row?.entries[1]?.note).toContain('machine admin cmd-alias set');
+  });
+});

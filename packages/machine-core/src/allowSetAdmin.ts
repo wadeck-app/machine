@@ -2,6 +2,7 @@ import { askRisk } from './callerAsk.js';
 import { describeInput, inputEqual, type InputDeclaration } from './inputDeclaration.js';
 import type { LifetimeInput } from './lifetime.js';
 import type { ManifestEntry } from './manifest.js';
+import { expandAliases } from './commandAlias.js';
 import { entryExpansion, entryMatches, entryText, isTyped, matchDeny, type PolicyBody, type Shell } from './policy.js';
 import { unallowableCommand } from './policyEdit.js';
 import { hasAngleBracket } from './template.js';
@@ -31,6 +32,8 @@ export interface SetEntryPlan {
   /** What the owner must see flagged in the hint (permanent, many calls, a long duration): asked by the caller, not decided by the owner. */
   flag?: string;
   stdin?: InputDeclaration;
+  /** The FULL line the text stands for, for a text that names command aliases, read with the table of the policy this machine signs (absent: no alias). */
+  expanded?: string;
   status: SetEntryStatus;
   note?: string;
   /** Can be signed now: `new`, `renew`, `different`. */
@@ -46,7 +49,7 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
   return entries.map((e): SetEntryPlan => {
     const ask = { ...(e.times === undefined ? {} : { times: e.times }), ...(e.for === undefined ? {} : { for: e.for }) };
     const flag = askRisk(ask);
-    const base = {
+    const base: Omit<SetEntryPlan, 'status' | 'pickable' | 'note'> = {
       index: e.index,
       id: e.id,
       shell: e.shell,
@@ -59,17 +62,32 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
       ...(flag === undefined ? {} : { flag }),
       ...(e.stdin === undefined ? {} : { stdin: e.stdin }),
     };
+    const table = current?.aliases ?? [];
+    let line = e.text;
+    let unknown: string | undefined;
+    if (e.aliases !== undefined) {
+      const r = expandAliases(e.text, table);
+      if (r.ok) {
+        line = r.text;
+        base.expanded = r.text;
+      } else {
+        unknown = r.alias ?? '<name>';
+      }
+    }
     const done = (status: SetEntryStatus, pickable: boolean, note?: string): SetEntryPlan => ({ ...base, status, pickable, ...(note === undefined ? {} : { note }) });
     if (declined.includes(e.index)) return done('declined', false, 'the owner declined it');
-    const exact = !hasAngleBracket(e.text);
-    const unallowable = exact ? unallowableCommand(e.shell, e.text) : undefined;
+    if (unknown !== undefined) {
+      return done('refused', false, `the command alias <@${unknown}> is not defined in the policy of this machine for the target (${current === undefined ? 'no policy on record' : 'the last one signed here'}): define it first with machine admin cmd-alias set <machine> ${unknown} "<text>", then send the manifest again; nothing can be signed before`);
+    }
+    const exact = e.aliases === undefined ? !hasAngleBracket(e.text) : e.kind === 'exact';
+    const unallowable = exact ? unallowableCommand(e.shell, e.text, table) : undefined;
     if (unallowable !== undefined) return done('refused', false, `this text can never be allowed: ${unallowable.message}`);
     if (current !== undefined && exact && matchDeny(current, { shell: e.shell, command: e.text }, platform) !== undefined) {
       return done('refused', false, 'blocked by the deny list of this machine: allowing it is not enough, remove the block first (machine admin block --remove)');
     }
     const list = current?.defaults ?? [];
     // An exact text is covered by an exact entry or by a typed entry that accepts it (`entryMatches`, the matcher of `authorize`); a typed text only by the same template.
-    const same = list.filter((x) => (exact ? entryMatches(x, { shell: e.shell, command: e.text }, platform, current?.aliases) : x.shell === e.shell && isTyped(x) && entryText(x) === e.text));
+    const same = list.filter((x) => (exact ? entryMatches(x, { shell: e.shell, command: e.text }, platform, current?.aliases) : x.shell === e.shell && isTyped(x) && (entryExpansion(x, table)?.text ?? entryText(x)) === line));
     if (same.length > 0) {
       const live = same.find((x) => x.limits?.expiresAt === undefined || x.limits.expiresAt >= now);
       if (live !== undefined && !inputEqual(live.input, e.stdin)) {
@@ -80,7 +98,7 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
       return done('renew', true, 'an entry for this text exists but it expired: signing it again renews it');
     }
     if (exact) {
-      const shells = [...new Set(list.filter((x) => !isTyped(x) && entryExpansion(x, current?.aliases)?.text === e.text && x.shell !== e.shell).map((x) => x.shell))];
+      const shells = [...new Set(list.filter((x) => !isTyped(x) && entryExpansion(x, current?.aliases)?.text === line && x.shell !== e.shell).map((x) => x.shell))];
       if (shells.length > 0) return done('different', true, `the same command is allowed for the shell ${shells.join(', ')}, not for "${e.shell}": picking it adds an entry for "${e.shell}"`);
     }
     return done('new', true);

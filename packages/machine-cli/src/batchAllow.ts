@@ -229,6 +229,7 @@ async function runCheck(ctx: CommandContext, machine: string): Promise<number> {
     [
       `[ok] manifest valid: ${summary.entries} ${summary.entries === 1 ? 'entry' : 'entries'}`,
       formatManifestSummary(summary).trimEnd(),
+      ...(summary.items.some((i) => i.aliases !== undefined) ? [`[info] ${summary.items.filter((i) => i.aliases !== undefined).length} ${summary.items.filter((i) => i.aliases !== undefined).length === 1 ? 'entry names' : 'entries name'} a command alias <@name>: only its shape was checked here, the alias table of ${machine} is not known offline. ${machine} expands it with its signed table and refuses an unknown alias when the set is sent; its owner reads the full line before signing`] : []),
       `shell for the entries without one: ${chosen.shell} (${shellWhy})`,
       `checked offline: ${machine} was not resolved or contacted, nothing was sent, no key was read`,
       `to send this set to ${machine}, remove --check (the owner still decides: ${ADMIN_VIEW.replace(/<machine>/g, machine)})`,

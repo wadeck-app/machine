@@ -61,6 +61,8 @@ export function AllowSetEntries({ entries, ticked, canAllow, frozen = false, onT
                 {e.why !== undefined && <InfoTip label={`Why entry ${e.index}`} text={e.why} />}
                   </HorizontalStack>
                 </HorizontalStack>
+            {/* A command alias: the alias form is what is signed, the full line is what runs; both are always shown, never cut. */}
+            {e.expanded !== undefined && <Text mono size="xs" tone="muted" wrap="anywhere" text={`expands to: ${e.expanded}`} />}
             {badge === undefined && e.note !== undefined && <Text size="xs" tone="muted" text={e.note} />}
               </VerticalStack>
             </Card>

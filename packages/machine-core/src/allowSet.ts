@@ -4,7 +4,8 @@ import { decodeBase64urlStrict, verifyBytes } from './keys.js';
 import { MANIFEST_MAX_ENTRIES, MANIFEST_MAX_NAME, formatManifestError, parseManifest, type Manifest } from './manifest.js';
 import { checkDenyReason } from './hold.js';
 import { describeInput, inputEqual, type InputDeclaration } from './inputDeclaration.js';
-import { authorize, effectiveList, entryKey, entryText, isTyped, type PolicyBody, type PolicyEntry } from './policy.js';
+import { expandAliases } from './commandAlias.js';
+import { authorize, effectiveList, entryExpansion, entryKey, entryText, isTyped, type PolicyBody, type PolicyEntry } from './policy.js';
 import { unallowableCommand } from './policyEdit.js';
 import { isUuid } from './reference.js';
 import { signDocument } from './signed.js';
@@ -564,11 +565,15 @@ interface Item {
   index: number;
   shell: Manifest['entries'][number]['shell'];
   text: string;
+  /** Exact or typed, decided by the parser on the line the text stands for (a text with a command alias keeps its alias form in `text`). */
+  kind: 'exact' | 'typed';
+  /** The command aliases the text uses (absent: none). */
+  uses?: string[];
   /** The stdin the caller declares for it (display data of the manifest, compared with the input rule of the entry in force). */
   input?: InputDeclaration;
 }
 
-const itemsOf = (manifest: Manifest): Item[] => manifest.entries.map((e) => ({ index: e.index, shell: e.shell, text: e.text, ...(e.stdin === undefined ? {} : { input: e.stdin }) }));
+const itemsOf = (manifest: Manifest): Item[] => manifest.entries.map((e) => ({ index: e.index, shell: e.shell, text: e.text, kind: e.kind, ...(e.aliases === undefined ? {} : { uses: e.aliases }), ...(e.stdin === undefined ? {} : { input: e.stdin }) }));
 
 /** The entries of a stored set, as the file validated them (every shell explicit): re-read by the strict parser, so an `input` is the one the caller declared. */
 function itemsOfStored(set: StoredAllowSet): Item[] {
@@ -579,6 +584,9 @@ function itemsOfStored(set: StoredAllowSet): Item[] {
 }
 
 const cut = (text: string): string => ascii(text, MAX_ENTRY_NOTE);
+
+/** The sentence for a command alias this machine does not define: the cause and the fix (the owner defines it on the admin machine). */
+const unknownAliasNote = (name: string | undefined): string => `the command alias <@${name ?? '?'}> is not defined on this machine: its owner defines it first (machine admin cmd-alias set <this machine> ${name ?? '<name>'} "<text>"), nothing can be allowed before`;
 
 type PolicyReading = { state: 'in-force' | 'refused' | 'renew-needed' | 'different' | 'unknown'; note?: string };
 
@@ -600,9 +608,18 @@ const renewNote = (what: 'expired' | 'exhausted', maxCalls: number | undefined):
  * `authorize` cannot judge it: it is in force when an entry of the list that applies to the caller has the same shell and the same template; the same limits apply.
  */
 function policyState(item: Item, ctx: EntryContext): PolicyReading {
+  // A text that names a command alias is read through the table of the policy IN FORCE here (the ONE expansion, as `authorize` does it). An alias this machine does
+  // not define (any more) waits with the fix: nothing is judged on a text that cannot be read, and nothing is ever treated as allowed.
+  const table = ctx.policy?.aliases ?? [];
+  let line = item.text;
+  if (item.uses !== undefined) {
+    const r = expandAliases(item.text, table);
+    if (!r.ok) return { state: 'unknown', note: cut(unknownAliasNote(r.alias)) };
+    line = r.text;
+  }
   // A typed text was validated as a template by the manifest parser; the exact-command check applies to an exact text only.
-  const exact = !hasAngleBracket(item.text);
-  const unallowable = exact ? unallowableCommand(item.shell, item.text) : undefined;
+  const exact = item.uses === undefined ? !hasAngleBracket(item.text) : item.kind === 'exact';
+  const unallowable = exact ? unallowableCommand(item.shell, item.text, table) : undefined;
   if (unallowable !== undefined) return { state: 'refused', note: cut(`this text can never be allowed: ${unallowable.message}`) };
   const policy = ctx.policy;
   if (policy === undefined) return { state: 'unknown' };
@@ -629,7 +646,8 @@ function policyState(item: Item, ctx: EntryContext): PolicyReading {
   const scope = own ? ctx.peer : 'default';
   let renew: { what: 'expired' | 'exhausted'; maxCalls?: number } | undefined;
   for (const entry of entries) {
-    if (entry.shell !== item.shell || !isTyped(entry) || entryText(entry) !== item.text) continue;
+    // Matching on the expansion both ways: the same template written with or without the alias is the same entry.
+    if (entry.shell !== item.shell || !isTyped(entry) || (entryExpansion(entry, table)?.text ?? entryText(entry)) !== line) continue;
     if (entry.limits?.expiresAt !== undefined && ctx.now > entry.limits.expiresAt) {
       renew ??= { what: 'expired' };
       continue;
@@ -763,6 +781,17 @@ export function decideAllowSetRequest(input: DecideRequestInput): AllowSetDecisi
     return { kind: 'ack', ack: ackOf(open, false), created: false, set: open, ...base() };
   }
   const newest = [...own].sort((a, b) => b.createdAt - a.createdAt)[0];
+  // A NEW set that names a command alias this machine does not define is refused at once with the fix, and not stored (command-aliases.md section 7).
+  if (input.mode === 'submit') {
+    for (const item of items) {
+      if (item.uses === undefined) continue;
+      const r = expandAliases(item.text, ctx.policy?.aliases ?? []);
+      if (!r.ok) {
+        const entry = input.manifest.entries.find((e) => e.index === item.index);
+        return { kind: 'refused', reason: 'unknown-alias', message: `refused: entry "${entry?.id ?? item.index}" (#${item.index}): ${unknownAliasNote(r.alias)}. Nothing was stored`, ...base() };
+      }
+    }
+  }
   const everyAllowed = resultsOf(items, undefined, NO_DECLINED, 'all', ctx).every((e) => e.state === 'already-allowed');
   if (input.mode === 'status') {
     if (newest === undefined && !everyAllowed) {

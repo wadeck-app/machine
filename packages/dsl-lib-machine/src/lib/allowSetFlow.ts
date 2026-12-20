@@ -24,6 +24,8 @@ export interface AllowSetEntry {
   /** The exact command or the typed template, as it would be signed. */
   text: string;
   kind: 'exact' | 'typed';
+  /** The FULL line a text with a command alias stands for (absent: no alias). */
+  expanded?: string;
   why?: string;
   times?: number;
   for?: string;
@@ -302,5 +304,5 @@ export const defaultTicks = (set: Pick<AllowSet, 'entries'>): ReadonlySet<number
 
 /** One entry of a set as a row of a batch Allow (`groupSelection`): signed in the one policy of its machine with the singles. */
 export function entryAsBatchRow(set: Pick<AllowSet, 'id' | 'machine'> & Partial<Pick<AllowSet, 'entries'>>, e: AllowSetEntry): BatchRow {
-  return { id: `${set.id}#${e.index}`, machine: set.machine, shell: e.shell, command: e.text, ...(e.kind === 'typed' ? { typed: true } : {}), ...(e.stdin !== undefined ? { input: e.stdin } : {}) };
+  return { id: `${set.id}#${e.index}`, machine: set.machine, shell: e.shell, command: e.text, ...(e.expanded === undefined ? {} : { expanded: e.expanded }), ...(e.kind === 'typed' ? { typed: true } : {}), ...(e.stdin !== undefined ? { input: e.stdin } : {}) };
 }

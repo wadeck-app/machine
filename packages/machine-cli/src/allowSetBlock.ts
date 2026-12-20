@@ -50,6 +50,8 @@ export function entryLines(p: SetEntryPlan, indent: string): string[] {
     else lines.push(...wrapText(`${p.index}. ${p.shell}${tail}`, WIDTH, `${indent}  `));
     lines.push(...wrapText(text, WIDTH, `${indent}     `));
   }
+  // The full line the alias form stands for, read with the table of the policy the owner signs (never cut: what runs is what is signed).
+  if (p.expanded !== undefined) lines.push(...wrapText(`expands to: ${printable(p.expanded, 2048)}`, WIDTH, `${indent}     `));
   if (p.flag !== undefined) lines.push(`${indent}     ! asked by the caller, not decided by you: ${p.flag}`);
   if (p.why !== undefined) lines.push(...wrapText(`why: ${printable(p.why, 200)}`, WIDTH, `${indent}     `));
   if (p.note !== undefined) lines.push(...wrapText(`note: ${printable(p.note, 300)}`, WIDTH, `${indent}     `));
