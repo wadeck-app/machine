@@ -134,11 +134,12 @@ const GROUPS: GroupHelp[] = [
       },
       {
         name: 'allow-set',
-        usage: 'allow-set <machine> <set-id> (--entries <numbers or ids> | --all-entries) [--times <n> | --for <duration> | --until <date>] [--out <file>] | allow-set <machine> <set-id> --deny [--reason <text>]',
+        usage: 'allow-set <machine> <set-id> (--entries <numbers or ids> | --all-entries | --aliases <names>) [--aliases <names>] [--times <n> | --for <duration> | --until <date>] [--out <file>] | allow-set <machine> <set-id> --deny [--reason <text>]',
         text: 'decide a SET of commands that a caller asked for in one request (machine batch-allow): sign the entries you pick in ONE policy, or refuse the whole set; `machine requests <machine>` lists the sets',
         options: [
           '<set-id>   the first 8 or more characters of the id that `machine requests <machine>` prints; the machine is asked with a read-only request signed with the admin key (one passphrase)',
           '--entries <numbers or ids>   the entries to sign: numbers (1,3), ranges (2-4) or entry ids (flow-show), as listed; an entry that is already allowed, declined or refused cannot be picked',
+          '--aliases <names>   the proposed command aliases to sign, by name (flow,sbx or <@flow>): an alias is allowable like a command, ALONE (no entry is signed, the set keeps waiting: allow its entries after the alias is in force) or together with --entries/--all-entries. An alias that a picked entry uses is signed anyway (an entry never comes before its alias); one the policy already defines is not listed',
           '--all-entries   every entry that can be signed (new, renewed, or allowed for another shell or with another stdin rule); no per-entry review: read the table first with `machine requests <machine>`',
           '--times <n> | --for <duration> | --until <date>   the lifetime of EVERY picked entry; without it each entry uses the lifetime hint of the caller (said as asked by the caller, not decided by you); an entry with no hint and no flag is refused (--for permanent says explicitly that it never expires)',
           '--out <file>   also write the signed policy to a file (`machine admin distribute --policy <file>` sends it again)',
@@ -146,9 +147,9 @@ const GROUPS: GroupHelp[] = [
           '--reason <text>   with --deny: the words the caller reads (printable ASCII, at most 200 characters)',
           'what happens   the table, the policy difference (adds, already allowed, renews, declines), the size of the sealed policy (refused before the passphrase when over the cap), y/N, then the passphrase; the signed policy is delivered like `machine admin allow`; the entries you did not pick are then marked declined on the machine (it must list this one as a notice recipient: a failure to mark is said, the policy stays signed)',
           'a set grants nothing   only the signed policy adds an entry (hard rule 4): the text is parsed here, never taken from a field the target computed',
-          'proposed aliases   a set may propose command alias definitions; each is shown in full with the entries that use it. Picking an entry that uses one signs its definition in the SAME policy (table = current + those definitions, sorted); a definition no picked entry uses is NOT added; a name defined meanwhile with another text refuses the entry (change it with cmd-alias set)',
+          'proposed aliases   a set may propose command alias definitions; each is shown in full with the entries that use it. Picking an entry that uses one signs its definition in the SAME policy (table = current + those definitions, sorted); a definition no picked entry uses is added only when you name it in --aliases; a name defined meanwhile with another text refuses the entry (change it with cmd-alias set)',
         ],
-        examples: ['machine requests laptop', 'machine admin allow-set laptop 0a4e28ba --entries 1,3', 'machine admin allow-set laptop 0a4e28ba --all-entries --for 7d', 'machine admin allow-set laptop 0a4e28ba --deny --reason "not on this machine"'],
+        examples: ['machine requests laptop', 'machine admin allow-set laptop 0a4e28ba --entries 1,3', 'machine admin allow-set laptop 0a4e28ba --all-entries --for 7d', 'machine admin allow-set laptop 0a4e28ba --aliases flow', 'machine admin allow-set laptop 0a4e28ba --deny --reason "not on this machine"'],
       },
       {
         name: 'block',

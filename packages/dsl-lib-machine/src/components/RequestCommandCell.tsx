@@ -1,6 +1,7 @@
 import React from 'react';
 import { Badge, Text } from '@wadeck-app/dsl-ui';
 import { entryTextOf } from '../lib/genericAllow.js';
+import { entriesLeft } from '../lib/allowSetFlow.js';
 import { timesCaption, MAX_INLINE_BADGES } from '../lib/requestsTable.js';
 import { refusedKey, type TableRow } from '../lib/requestsTableRows.js';
 import { rowProgressOf, toastText } from '../lib/rowProgress.js';
@@ -75,7 +76,8 @@ function CommandBody({ r, c }: { r: TableRow; c: RequestsTableController }) {
   const src = r.src;
   if (src.kind === 'set') {
     const item = src.item;
-    return <CommandCell text={item.set.name} set={{ count: item.set.entries.length, ...(item.set.tool !== undefined ? { tool: item.set.tool } : {}), stdinCount: item.set.entries.filter((e) => e.stdin !== undefined).length }} />;
+    const left = entriesLeft(item.set.entries);
+    return <CommandCell text={item.set.name} set={{ count: left.length, total: item.set.entries.length, ...(item.set.tool !== undefined ? { tool: item.set.tool } : {}), stdinCount: left.filter((e) => e.stdin !== undefined).length }} />;
   }
   if (src.kind === 'held') {
     const h = src.row;

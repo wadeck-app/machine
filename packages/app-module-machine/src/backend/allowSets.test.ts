@@ -182,12 +182,19 @@ describe('setRows: proposed alias definitions (#388)', () => {
   ];
   const aliases = [{ name: 'sbx', text: '/usr/bin/sbx' }, { name: 'flow', text: FLOW }, { name: 'zed', text: '/opt/zed' }];
 
-  it('lists the proposed definitions that an entry uses, in FULL, sorted, with the entries that use them; an unused one is not listed', () => {
+  it('lists every proposed definition the policy lacks, in FULL, sorted, with the entries that use it; an unused one is a row too (an alias is allowable alone)', () => {
     const [row] = setRows([setView(proposing, { aliases })], policyOf([]), MACHINE, NOW);
     expect(row?.proposedAliases).toEqual([
-      { name: 'flow', text: FLOW, usedBy: [1, 2] },
-      { name: 'sbx', text: '/usr/bin/sbx', usedBy: [3] },
+      { name: 'flow', text: FLOW, usedBy: [1, 2], pickable: true },
+      { name: 'sbx', text: '/usr/bin/sbx', usedBy: [3], pickable: true },
+      { name: 'zed', text: '/opt/zed', usedBy: [], pickable: true },
     ]);
+  });
+
+  it('a name the policy defines with the SAME text is not listed (nothing to sign)', () => {
+    const policy = { ...policyOf([]), v: 5 as const, aliases: [{ name: 'zed', text: '/opt/zed' }] };
+    const [row] = setRows([setView(proposing, { aliases })], policy, MACHINE, NOW);
+    expect(row?.proposedAliases?.map((p) => p.name)).toEqual(['flow', 'sbx']);
   });
 
   it('an entry that uses a proposed alias is new, tickable, expanded and says which aliases it proposes', () => {
@@ -205,12 +212,14 @@ describe('setRows: proposed alias definitions (#388)', () => {
     expect(row?.entries[0]).toMatchObject({ status: 'new', pickable: true, proposed: ['flow'] });
   });
 
-  it('a name the policy defines with ANOTHER text refuses the entry, with the fix, and drops the definition from the proposals', () => {
+  it('a name the policy defines with ANOTHER text refuses the entry, with the fix, and is a refused row (not tickable) with the fix', () => {
     const policy = { ...policyOf([]), v: 5 as const, aliases: [{ name: 'flow', text: '/other/flow' }] };
     const [row] = setRows([setView(proposing, { aliases })], policy, MACHINE, NOW);
     expect(row?.entries[0]).toMatchObject({ status: 'refused', pickable: false, selected: false });
     expect(row?.entries[0]?.note).toContain('machine admin cmd-alias set');
-    expect(row?.proposedAliases?.map((p) => p.name)).toEqual(['sbx']);
+    expect(row?.proposedAliases?.map((p) => [p.name, p.pickable, p.usedBy])).toEqual([['flow', false, [1, 2]], ['sbx', true, [3]], ['zed', true, []]]);
+    expect(row?.proposedAliases?.[0]?.note).toContain('machine admin cmd-alias set');
+    expect(row?.proposedAliases?.[1]).not.toHaveProperty('note');
   });
 
   it('a set that proposes nothing has no proposedAliases field', () => {

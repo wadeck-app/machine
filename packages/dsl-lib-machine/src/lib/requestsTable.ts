@@ -21,6 +21,8 @@ export type RequestEntry = {
   command: string;
   /** A set: how many commands it holds. */
   commandCount?: number;
+  /** A set with entries already allowed: how many it holds in all (`commandCount` is what is left to decide). */
+  commandTotal?: number;
   /** What the text search looks at when it is more than `command` (the entries of a set). */
   searchText?: string;
   timesText: string;

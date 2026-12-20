@@ -18,7 +18,7 @@ export function useNetworkMachines({ peers, reachability, remoteState, held }: N
   const [, setTick] = useState(0);
   const startedAt = useRef<number | null>(null);
   const kept = useRef<Record<string, HeldEntry>>({});
-  const { pulling } = remoteState;
+  const pulling = remoteState.reading;
 
   useEffect(() => {
     if (!pulling) {

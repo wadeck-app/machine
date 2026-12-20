@@ -24,6 +24,10 @@ describe('nextPolicyBodyMany with definitions to add: the page builds what machi
     ['an existing policy', policy([{ shell: 'sh', command: 'uptime' }]), ['<@flow> status', '<@sbx> list'], BOTH],
     ['an existing table', policy([], { v: 5, aliases: [{ name: 'ps', text: '/bin/ps' }] }), ['<@flow> status', '<@ps> aux'], [BOTH[0] as CommandAlias]],
     ['the same text again (no-op)', policy([], { v: 5, aliases: [BOTH[0] as CommandAlias] }), ['<@flow> status'], [BOTH[0] as CommandAlias]],
+    // D-alias-as-entry-row: a ticked definition is explicit input, signed with no entry at all, or with entries that are all allowed already.
+    ['definitions alone, no entry', policy([{ shell: 'sh', command: 'uptime' }]), [], BOTH],
+    ['definitions alone, no policy yet', undefined, [], [BOTH[1] as CommandAlias]],
+    ['an entry already allowed and a new definition', policy([{ shell: 'sh', command: 'uptime' }]), ['uptime'], [BOTH[1] as CommandAlias]],
   ];
   it.each(cases)('%s', (_name, current, texts, add) => {
     const table = sorted([...(current?.aliases ?? []), ...add.filter((a) => !(current?.aliases ?? []).some((c) => c.name === a.name)), ...(texts.some((t) => t.includes('<@ps>')) ? [] : [])]);
@@ -62,5 +66,24 @@ describe('nextPolicyBodyMany with definitions to add: the page builds what machi
     const edit = nextPolicyBodyMany(policy(), ctx, [entryFromText('uptime', 'sh')]);
     if (!edit.changed) throw new Error('expected a change');
     expect(edit.addedAliases).toEqual([]);
+  });
+});
+
+// D-alias-order: an entry that uses an alias is never allowed BEFORE its alias (after it, or in the same signed body).
+describe('the page never signs an entry before its alias', () => {
+  const flow = BOTH[0] as CommandAlias;
+  it('refuses the entry when no definition is in the table or in the same body, naming the alias and the fix', () => {
+    expect(() => entryFromText('<@flow> status', 'sh')).toThrow(/unknown command alias <@flow>.*cmd-alias set/s);
+    expect(() => nextPolicyBodyMany(policy(), ctx, [{ shell: 'sh', command: '<@flow> status' }])).toThrow(/unknown command alias <@flow>/);
+  });
+  it('signs it with the definition in the same body, and after the definition', () => {
+    const same = nextPolicyBodyMany(policy(), ctx, [entryFromText('<@flow> status', 'sh', undefined, [flow])], [flow]);
+    if (!same.changed) throw new Error('expected a change');
+    expect(() => assertPolicyBody(same.body)).not.toThrow();
+    const after = nextPolicyBodyMany(policy([], { v: 5, aliases: [flow] }), ctx, [entryFromText('<@flow> status', 'sh', undefined, [flow])]);
+    expect(after.changed).toBe(true);
+  });
+  it('a body that holds the entry without its alias is refused when read', () => {
+    expect(() => assertPolicyBody(policy([{ shell: 'sh', command: '<@flow> status' }], { v: 5, aliases: [BOTH[1] as CommandAlias] }))).toThrow(/<@flow>.*never comes before its alias/s);
   });
 });

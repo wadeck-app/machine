@@ -1,4 +1,4 @@
-import { describeInput, printable, shortDigest, type AdminSetView, type SetEntryPlan, type SetEntryStatus } from '@wadeck-app/machine-core';
+import { describeInput, printable, shortDigest, type AdminSetView, type AliasPlan, type SetEntryPlan, type SetEntryStatus } from '@wadeck-app/machine-core';
 import { relativeText } from './humanTime.js';
 
 // The text of a set that waits for the owner (allow-set-request.md): the block `machine requests <machine>` prints and the table `machine admin allow-set`
@@ -59,20 +59,30 @@ export function entryLines(p: SetEntryPlan, indent: string): string[] {
 }
 
 /**
- * The definitions a set PROPOSES that an entry uses (#388), each in FULL on one line (never cut or wrapped: it is what gets signed with the entries), with the
- * entries that use it. Nothing is shown for a definition that no entry uses: it would never be added.
+ * The definitions a set PROPOSES (#388, D-alias-as-entry-row), each in FULL on one line (never cut or wrapped: it is what gets signed), with the entries that use it. With `rows`
+ * (the policy-aware list of `planSetAliases`) an alias no entry uses is listed too and a definition the policy holds otherwise says it cannot be allowed: an alias is signed
+ * alone with `--aliases <names>`, or with the entries that use it. Without `rows`: only the definitions an entry of the plan uses.
  */
-export function proposalLines(view: AdminSetView, plan: readonly SetEntryPlan[], indent: string): string[] {
-  const used = (view.aliases ?? []).flatMap((a) => {
-    const by = plan.filter((p) => p.proposed?.includes(a.name) === true).map((p) => p.index);
-    return by.length === 0 ? [] : [{ a, by }];
-  });
+export function proposalLines(view: AdminSetView, plan: readonly SetEntryPlan[], indent: string, rows?: readonly AliasPlan[]): string[] {
+  const done = new Set(plan.filter((p) => p.status === 'already-allowed').map((p) => p.index));
+  const used = (rows ?? (view.aliases ?? []).map((a): AliasPlan => ({ ...a, usedBy: plan.filter((p) => p.proposed?.includes(a.name) === true).map((p) => p.index), status: 'new', pickable: true }))).filter((r) => rows !== undefined || r.usedBy.length > 0);
   if (used.length === 0) return [];
+  const list = (n: readonly number[]): string => `${n.length === 1 ? 'entry' : 'entries'} ${n.join(', ')}`;
+  // The entries already allowed are not listed below: a definition they use says so, with their original numbers.
+  const usedBy = (all: readonly number[]): string => {
+    const by = all.filter((i) => !done.has(i));
+    const left = all.filter((i) => done.has(i));
+    if (all.length === 0) return 'no entry; tick it alone with --aliases';
+    return left.length === 0 ? list(by) : by.length === 0 ? `${list(left)} (already allowed)` : `${list(by)} (${left.join(', ')} already allowed)`;
+  };
   return [
-    `${indent}command aliases this set PROPOSES (not defined on the target; signing an entry that uses one also signs its definition, read it in full):`,
-    ...used.map(({ a, by }) => `${indent}  <@${a.name}> = ${JSON.stringify(printable(a.text, 512))}  (used by ${by.length === 1 ? 'entry' : 'entries'} ${by.join(', ')})`),
+    `${indent}command aliases this set PROPOSES (not defined on the target; signing an entry that uses one also signs its definition, an alias can also be signed alone with --aliases <names>; read each in full):`,
+    ...used.flatMap((r) => [`${indent}  <@${r.name}> = ${JSON.stringify(printable(r.text, 512))}  (used by ${usedBy(r.usedBy)})${r.pickable ? '' : '  [cannot be allowed]'}`, ...(r.note === undefined ? [] : wrapText(`note: ${printable(r.note, 300)}`, WIDTH, `${indent}      `))]),
   ];
 }
+
+/** True when every entry of the set is already allowed and no definition is left to sign: nothing to decide, it is not listed (the Requests page leaves such a set out too). */
+export const nothingLeft = (plan: readonly SetEntryPlan[], rows: readonly AliasPlan[] = []): boolean => plan.every((p) => p.status === 'already-allowed') && !rows.some((r) => r.pickable);
 
 /** The header of a set: id (8 characters), name, tool, caller, digest (12), times, the caller's reason. */
 export function setHeaderLines(view: AdminSetView, now: number, indent: string): string[] {
@@ -87,6 +97,8 @@ export interface SetBlockInput {
   machine: string;
   view: AdminSetView;
   plan: SetEntryPlan[];
+  /** The definitions the set proposes that are still a decision (`planSetAliases`): rows of the same block, tickable alone with --aliases. */
+  aliasRows?: readonly AliasPlan[];
   /** Epoch seconds on THIS machine (the times of the set were shifted onto it). */
   now: number;
 }
@@ -94,10 +106,14 @@ export interface SetBlockInput {
 /** The block of ONE set in `machine requests <machine>`: header, entries, the exact commands to decide it. */
 export function setBlockLines(i: SetBlockInput): string[] {
   const { view, machine } = i;
-  const out = [...setHeaderLines(view, i.now, '  '), ...proposalLines(view, i.plan, '    ')];
-  for (const p of i.plan) out.push(...entryLines(p, '    '));
+  const out = [...setHeaderLines(view, i.now, '  '), ...proposalLines(view, i.plan, '    ', i.aliasRows)];
+  const left = i.plan.filter((p) => p.status !== 'already-allowed');
+  // What is already allowed is not a request: one line, the numbers of the others stay the original ones.
+  if (left.length < i.plan.length) out.push(`    ${i.plan.length - left.length} of ${i.plan.length} entries already allowed, not listed`);
+  for (const p of left) out.push(...entryLines(p, '    '));
   const id = short(view.id);
   out.push(`    sign:   machine admin allow-set ${machine} ${id} --entries <numbers or ids> | --all-entries`);
+  if (i.aliasRows?.some((r) => r.pickable) === true) out.push(`            --aliases <names>: also (or only) sign the proposed aliases above`);
   out.push(`            lifetime: --for <duration> | --times <n> | --until <date>, else the hint of the entry`);
   out.push(`    refuse: machine admin allow-set ${machine} ${id} --deny [--reason <text>]`);
   out.push(`            no signature and no passphrase: it only refuses`);

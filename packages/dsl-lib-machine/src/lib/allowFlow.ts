@@ -715,7 +715,7 @@ function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: st
       prunedEntries.push(...edit.prunedEntries);
     }
   }
-  if (working === undefined || working === start) {
+  if (working === undefined || (working === start && addedAliases.length === 0)) {
     return { changed: false };
   }
   const longest = Math.max(working.defaults.length, ...Object.values(working.peers).map((l) => l.length));

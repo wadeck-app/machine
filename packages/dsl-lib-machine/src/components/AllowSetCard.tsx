@@ -7,7 +7,6 @@ import { AllowSetAnswer } from './AllowSetAnswer.js';
 import { AllowSetEntries } from './AllowSetEntries.js';
 import { AllowSetHeader } from './AllowSetHeader.js';
 import { AllowSetProgress } from './AllowSetProgress.js';
-import { ProposedAliases } from './ProposedAliases.js';
 import { AllowSetReady } from './AllowSetReady.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { DenyForm } from './DenyForm.js';
@@ -49,6 +48,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
       <AllowSetProgress
         set={set}
         pickedCount={picked.length}
+        aliasCount={flow.signedAliases.length}
         record={flow.record}
         now={flow.now}
         api={api}
@@ -82,8 +82,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
       {!panel && <Text size="xs" tone="muted" text={`${set.entries.length} ${set.entries.length === 1 ? 'command' : 'commands'} asked for in one request${set.why !== undefined ? `; reason given: ${set.why}` : ''}. Nothing is allowed until you sign: the ticked entries are signed in one policy.`} />}
       {set.statusNote !== undefined && <Notice variant="warning" label={set.statusNote} />}
       {/* What is not ticked is said ONCE, above Allow (AllowSetAnswer); why an entry needs a look is the tooltip of its badge. `set.lookNote` is no longer shown. */}
-      <ProposedAliases aliases={set.proposedAliases ?? []} ticked={flow.ticked} />
-      <AllowSetEntries entries={set.entries} ticked={flow.ticked} canAllow={canAllow && left > 0} frozen={flow.frozen} onToggle={flow.tick} />
+      <AllowSetEntries entries={set.entries} ticked={flow.ticked} aliases={set.proposedAliases ?? []} aliasTicks={flow.aliasSel} canAllow={canAllow && left > 0} frozen={flow.frozen} onToggle={flow.tick} onToggleAlias={flow.tickAlias} />
       {!canAllow && (
         <VerticalStack gap="gap-1">
           {allowNote !== undefined && allowNote !== '' && <Notice variant="default" label={allowNote} />}
@@ -95,6 +94,7 @@ export function AllowSetCard({ set, machineRef, canAllow, allowNote, fetchedAtMs
           setName={set.name}
           canAllow={canAllow}
           pickedCount={picked.length}
+          aliasCount={flow.signedAliases.length}
           toDecline={toDecline}
           confirming={phase.kind === 'confirm'}
           frozen={flow.frozen}

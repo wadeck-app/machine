@@ -29,8 +29,14 @@ export interface BatchGroup {
   aliases: CommandAlias[];
 }
 
+/** The definitions the owner ticked ALONE in the sets of a batch (an alias is allowable with no entry): signed in the policy of their machine, which exists even with no row. */
+export interface AliasPick {
+  machine: { uuid: string; name: string };
+  aliases: readonly CommandAlias[];
+}
+
 /** Groups by target machine (first selected first); entries are unique by shell and text. */
-export function groupSelection(rows: BatchRow[]): BatchGroup[] {
+export function groupSelection(rows: BatchRow[], aliasPicks: readonly AliasPick[] = []): BatchGroup[] {
   const groups = new Map<string, BatchGroup>();
   for (const r of rows) {
     let group = groups.get(r.machine.uuid);
@@ -46,6 +52,17 @@ export function groupSelection(rows: BatchRow[]): BatchGroup[] {
     const text = r.renewal?.entry ?? r.command;
     if (!group.entries.some((e) => e.shell === r.shell && (e.renewal?.entry ?? e.command) === text && JSON.stringify(e.input) === JSON.stringify(r.input))) {
       group.entries.push({ shell: r.shell, command: text, ...(r.typed === true ? { typed: true } : {}), ...(r.renewal !== undefined ? { renewal: r.renewal } : {}), ...(r.input !== undefined ? { input: r.input } : {}) });
+    }
+  }
+  for (const p of aliasPicks) {
+    if (p.aliases.length === 0) continue;
+    let group = groups.get(p.machine.uuid);
+    if (group === undefined) {
+      group = { machine: p.machine, rows: [], entries: [], aliases: [] };
+      groups.set(p.machine.uuid, group);
+    }
+    for (const d of p.aliases) {
+      if (!group.aliases.some((x) => x.name === d.name && x.text === d.text)) group.aliases.push(d);
     }
   }
   for (const g of groups.values()) g.aliases.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.text < b.text ? -1 : 1));

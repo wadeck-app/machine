@@ -5,8 +5,10 @@ import {
   nextPolicyBodyMany,
   aliasesToSign,
   effectiveTable,
+  parseAliasPick,
   parsePick,
   parseSetView,
+  planSetAliases,
   planSetEntries,
   setEntryLifetime,
   shortDigest,
@@ -43,9 +45,9 @@ import type { LocalSetsAnswer } from './allowSetLocal.js';
 // A set grants NOTHING: the entries come from the text this machine parsed itself (never a field the target computed), and only the signed policy adds a right (hard rule 4).
 
 const SET_ID = /^[0-9a-f][0-9a-f-]{7,35}$/;
-const USAGE = 'usage: machine admin allow-set <machine> <set-id> (--entries <numbers or ids> | --all-entries) [--times <n> | --for <duration> | --until <date>] [--out <file>] | machine admin allow-set <machine> <set-id> --deny [--reason <text>]';
+const USAGE = 'usage: machine admin allow-set <machine> <set-id> (--entries <numbers or ids> | --all-entries | --aliases <names>) [--aliases <names>] [--times <n> | --for <duration> | --until <date>] [--out <file>] | machine admin allow-set <machine> <set-id> --deny [--reason <text>]';
 
-type Action = { kind: 'deny' } | { kind: 'entries'; text: string } | { kind: 'all' };
+type Action = { kind: 'deny' } | { kind: 'entries'; text: string } | { kind: 'all' } | { kind: 'aliases' };
 
 export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (label: string) => Promise<string>): Promise<number> {
   const { args, rest, io, configDir, fail, emit } = ctx;
@@ -57,8 +59,10 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
   if (!SET_ID.test(setId)) return usage(`"${setId.slice(0, 40)}" is not a set id: give the first 8 or more characters of the id that \`machine requests ${reference}\` prints (0-9, a-f and -)`);
   const lifetimeGiven = [args.times, args.for, args.until].some((v) => v !== undefined);
   const chosen = [args.entries !== undefined, args.allEntries === true, args.denySet === true].filter(Boolean).length;
-  if (chosen !== 1) return usage('choose what to do with the set: --entries <numbers or ids> signs those entries, --all-entries signs every entry that can be signed, --deny refuses the whole set (`machine requests ' + reference + '` lists the entries with their numbers)');
-  const action: Action = args.denySet === true ? { kind: 'deny' } : args.allEntries === true ? { kind: 'all' } : { kind: 'entries', text: args.entries as string };
+  // `--aliases` alone signs definitions with no entry (an alias is allowable like a command); with --entries or --all-entries it adds to them.
+  if (chosen > 1 || (chosen === 0 && args.aliasPicks === undefined)) return usage('choose what to do with the set: --entries <numbers or ids> signs those entries, --all-entries signs every entry that can be signed, --aliases <names> signs proposed command aliases (alone or with the entries), --deny refuses the whole set (`machine requests ' + reference + '` lists the entries and aliases with their numbers and names)');
+  if (args.denySet === true && args.aliasPicks !== undefined) return usage('--deny refuses the whole set: it signs nothing, so it takes no --aliases');
+  const action: Action = args.denySet === true ? { kind: 'deny' } : args.allEntries === true ? { kind: 'all' } : args.entries !== undefined ? { kind: 'entries', text: args.entries } : { kind: 'aliases' };
   if (action.kind === 'deny' && (lifetimeGiven || args.out !== undefined)) return usage('--deny refuses the whole set: it signs nothing, so it takes no lifetime and no --out');
   if (args.reason !== undefined && action.kind !== 'deny') return usage('--reason is the owner\'s answer to the caller of a denied set: it belongs to --deny');
   if (args.out !== undefined && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
@@ -113,13 +117,17 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     const plan: SetEntryPlan[] = view.entries.flatMap((e) => planSetEntries([e], view.declined, current, now(), platformOfShell(e.shell), view.aliases));
     const picked = pickOf(action, plan);
     if (!picked.ok) return fail(`${picked.message}. Nothing was signed`, EXIT.usage);
+    // The aliases the owner picks by name: each must be a definition of the set that can be signed (a typo or a conflict refuses the choice).
+    const aliasRows = planSetAliases(view.entries, view.aliases, current);
+    const aliasPick = args.aliasPicks === undefined ? { ok: true as const, names: [] as string[] } : parseAliasPick(args.aliasPicks, aliasRows);
+    if (!aliasPick.ok) return fail(`${aliasPick.message}. Nothing was signed`, EXIT.usage);
     const chosenPlan = picked.indices.map((i) => plan[i - 1] as SetEntryPlan);
     const flags: LifetimeInput = { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) };
     const entries: PolicyEntry[] = [];
     // The command aliases of the policy this edit starts from, plus the definitions the picked entries use (#388: proposed by the set, never any other): the entries are
     // built, checked and shown AFTER expansion, and signed in alias form WITH that very table in the SAME body, so what the owner reads is what the target will expand
     // (command-aliases.md section 7). A definition no picked entry uses is not added.
-    const defined = aliasesToSign(plan, picked.indices, view.aliases);
+    const defined = aliasesToSign(plan, picked.indices, view.aliases, aliasPick.names);
     const aliases = effectiveTable(current?.aliases, defined);
     let fromHint = 0;
     for (const p of chosenPlan) {
@@ -140,7 +148,8 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     const { body } = edit;
 
     // ----- Show it: the set, the picked entries as signed, the difference, the size, the summary. Everything before the question and the passphrase.
-    const left = plan.filter((p) => p.pickable && !picked.indices.includes(p.index));
+    // Definitions signed alone decide nothing about the entries: the set keeps waiting (the owner allows the entries next, after the alias, never before it).
+    const left = action.kind === 'aliases' ? [] : plan.filter((p) => p.pickable && !picked.indices.includes(p.index));
     const alreadyAllowed = plan.filter((p) => p.status === 'already-allowed').length;
     say(`${[...setHeaderLines(view, now(), ''), ...plan.flatMap((p) => entryLines(p, '  '))].join('\n')}\n\n`);
     say(
@@ -148,14 +157,16 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
         `Policy for "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version}`,
         ...edit.addedAliases.flatMap((d) => {
           const by = chosenPlan.filter((p) => p.proposed?.includes(d.name) === true).map((p) => p.index);
-          return [`  + alias <@${d.name}> = ${JSON.stringify(d.text)}  (new: proposed by the set, used by ${by.length === 1 ? 'entry' : 'entries'} ${by.join(', ')}; it widens nothing by itself)`];
+          return [`  + alias <@${d.name}> = ${JSON.stringify(d.text)}  (new: proposed by the set, ${by.length === 0 ? 'ticked alone: no entry is signed with it' : `used by ${by.length === 1 ? 'entry' : 'entries'} ${by.join(', ')}`}; it widens nothing by itself)`];
         }),
         ...edit.added.flatMap((e) => [`  + ${entryLine(e, now())}`, ...expansionLines(e, aliases, '      ')]),
         ...renewalLines(edit.renewed, now()),
         ...prunedLines(edit.prunedEntries, now()),
         `  ${body.defaults.length} entr${body.defaults.length === 1 ? 'y' : 'ies'} allowed to every trusted peer after this change; may be applied until ${clockText(body.notAfter, now())} (${relativeText(body.notAfter, now())})`,
         `  from the set "${view.name}" (${shortDigest(view.digest)}) asked by ${view.peerName}: adds ${edit.added.length}, already allowed ${alreadyAllowed}, renews ${edit.renewed.length}${left.length > 0 ? `, declines ${left.length} (entries ${left.map((p) => p.index).join(', ')}, not picked)` : ''}`,
-        fromHint > 0
+        chosenPlan.length === 0
+          ? '  no entry is signed: only the alias definitions above (the entries of the set keep waiting; allow them after this policy is in force)'
+          : fromHint > 0
           ? `  lifetime from the manifest for ${fromHint} entr${fromHint === 1 ? 'y' : 'ies'}: asked by the caller, not decided by you (see each line above)${fromHint < chosenPlan.length ? `; chosen by you for the ${chosenPlan.length - fromHint} other` : ''}`
           : '  lifetime chosen by you: it applies to every picked entry',
         '',
@@ -260,6 +271,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
 /** The pick of the action over the plan: `--entries` is parsed (and refused with the cause), `--all-entries` is every entry that can be signed. */
 function pickOf(action: Action, plan: SetEntryPlan[]): { ok: true; indices: number[] } | { ok: false; message: string } {
   if (action.kind === 'entries') return parsePick(action.text, plan);
+  if (action.kind === 'aliases') return { ok: true, indices: [] };
   const indices = plan.filter((p) => p.pickable).map((p) => p.index);
   if (indices.length === 0) return { ok: false, message: `nothing in this set can be signed: ${plan.map((p) => `${p.index} ${p.status}${p.status === 'refused' && p.note !== undefined ? ` (${p.note})` : ''}`).join(', ')}` };
   return { ok: true, indices };

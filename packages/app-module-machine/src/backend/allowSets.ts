@@ -1,4 +1,4 @@
-import { parseSetView, planSetEntries, printable, shortDigest, type AdminSetView, type InputDeclaration, type PolicyBody, type SetEntryStatus, type Shell } from '@wadeck-app/machine-core';
+import { parseSetView, planSetAliases, planSetEntries, printable, shortDigest, type AdminSetView, type InputDeclaration, type PolicyBody, type SetEntryStatus, type Shell } from '@wadeck-app/machine-core';
 
 // The sets of commands that callers asked for (allow-set-request.md, slice 3), as the Requests page shows them. The daemon returns the stored manifests; this file re-reads every
 // one with the strict parser of machine-core (the admin machine never trusts a field the target computed), computes the status of each entry against the policy this machine last
@@ -35,11 +35,14 @@ export interface SetEntryRow {
   selected: boolean;
 }
 
-/** A command alias definition the set proposes, in full, with the entries (1-based) that use it. A proposal grants nothing: only the policy the owner signs defines an alias. */
+/** A command alias definition the set proposes, in full, with the entries (1-based) that use it (none: it is allowable alone). A proposal grants nothing: only the policy the owner signs defines an alias. */
 export interface ProposedAliasRow {
   name: string;
   text: string;
   usedBy: number[];
+  /** False: the policy defines the name with ANOTHER text (changing a meaning widens existing entries silently); `note` has the fix. */
+  pickable: boolean;
+  note?: string;
 }
 
 export interface SetRow {
@@ -59,7 +62,7 @@ export interface SetRow {
   /** The machine that holds the set and that the Allow signs a policy for. */
   machine: { uuid: string; name: string };
   entries: SetEntryRow[];
-  /** The definitions the set proposes that an entry uses and the policy lacks, sorted by name (absent: none). An unused or already defined one is not listed: it would never be signed. */
+  /** The definitions the set proposes that the policy lacks (or defines otherwise: not tickable), sorted by name, used by an entry or not (absent: none). One the policy already defines with the same text is not listed: nothing to sign. */
   proposedAliases?: ProposedAliasRow[];
   /** Which entries start unticked and why, in one sentence; empty when none. */
   lookNote: string;
@@ -98,10 +101,7 @@ export function setRows(views: readonly AdminSetView[], current: PolicyBody | un
       look.length === 0
         ? ''
         : `Not ticked, they need a look: ${look.map((e) => `entry ${e.index} (${STATUS_LABEL[e.status] ?? e.status})`).join(', ')}. Tick one to sign it too; an entry that is neither ticked nor already allowed is marked declined for the caller.`;
-    const proposedAliases: ProposedAliasRow[] = (v.aliases ?? []).flatMap((a) => {
-      const usedBy = entries.filter((e) => e.proposed?.includes(a.name) === true).map((e) => e.index);
-      return usedBy.length === 0 ? [] : [{ name: a.name, text: a.text, usedBy }];
-    });
+    const proposedAliases: ProposedAliasRow[] = planSetAliases(v.entries, v.aliases, current).map((a) => ({ name: a.name, text: a.text, usedBy: a.usedBy, pickable: a.pickable, ...(a.note === undefined ? {} : { note: clean(a.note, 300) }) }));
     return {
       id: v.id,
       name: clean(v.name, 60),

@@ -98,7 +98,9 @@ describe('machine requests <machine>: one block per open set', () => {
     expect(r.out).not.toContain(readAllowSets(b).sets[0]?.digest as string);
     expect(r.out).toMatch(/1\.[^\n]*"flow status"[^\n]*5 calls[^\n]*new/);
     expect(r.out).toMatch(/2\.[^\n]*"flow show <flowId:name> --json"[^\n]*\[typed\][^\n]*30d/);
-    expect(r.out).toMatch(/3\.[^\n]*"plain command"[^\n]*already allowed/);
+    // Already allowed: not listed, one line says how many (entry 4 keeps its number).
+    expect(r.out).not.toContain('"plain command"');
+    expect(r.out).toMatch(/1 of \d+ entries already allowed, not listed/);
     expect(r.out).toMatch(/4\.[^\n]*"bare command"[^\n]*no hint/);
     expect(r.out).toContain(`machine admin allow-set laptop ${id.slice(0, 8)} --entries`);
     expect(r.out).toMatch(/grants nothing/);

@@ -2,7 +2,7 @@ import { encryptAdminKey, generateSigningKeyPair, keyId, nextPolicyBodyMany as c
 import { describe, expect, it } from 'vitest';
 import type { AllowContext } from './allowFlow.js';
 import { prepareBatch } from './allowFlow.js';
-import { aliasesOfSelection, entryAsBatchRow, prepareSetAllow, type AllowSet, type AllowSetEntry } from './allowSetFlow.js';
+import { aliasesOfSelection, aliasTicks, entryAsBatchRow, prepareSetAllow, type AllowSet, type AllowSetEntry } from './allowSetFlow.js';
 import { groupSelection } from './batchAllow.js';
 
 // #388, the page: the entries of a set that use a PROPOSED alias are signed together with the definitions they use, in the SAME body (one signature): table = current + those
@@ -24,7 +24,7 @@ const entry = (index: number, text: string, over: Partial<AllowSetEntry> = {}): 
 const typedShow = entry(2, '<@flow> show <id:name>', { kind: 'typed', proposed: ['flow'], expanded: `${FLOW} show <id:name>` });
 const E = [entry(1, '<@flow> status', { proposed: ['flow'], expanded: `${FLOW} status` }), typedShow, entry(3, '<@sbx> list', { proposed: ['sbx'], expanded: `${SBX} list` }), entry(4, 'uptime')];
 const DEFS: CommandAlias[] = [{ name: 'flow', text: FLOW }, { name: 'sbx', text: SBX }];
-const set = (over: Partial<AllowSet> = {}): AllowSet => ({ id: SET_ID, name: 'flow remote', peer: SELF, peerText: 'laptop', digest: 'a'.repeat(12), secondsLeft: 3600, machine: { uuid: SELF, name: 'desktop' }, entries: E, lookNote: '', proposedAliases: [{ name: 'flow', text: FLOW, usedBy: [1, 2] }, { name: 'sbx', text: SBX, usedBy: [3] }], ...over });
+const set = (over: Partial<AllowSet> = {}): AllowSet => ({ id: SET_ID, name: 'flow remote', peer: SELF, peerText: 'laptop', digest: 'a'.repeat(12), secondsLeft: 3600, machine: { uuid: SELF, name: 'desktop' }, entries: E, lookNote: '', proposedAliases: [{ name: 'flow', text: FLOW, usedBy: [1, 2], pickable: true }, { name: 'sbx', text: SBX, usedBy: [3], pickable: true }], ...over });
 
 describe('aliasesOfSelection: the definitions the ticked entries use, and nothing else', () => {
   it('is the definitions of the aliases the picked entries propose, sorted', () => {
@@ -99,7 +99,7 @@ describe('the batch of the Requests page: set entries become rows that carry the
   });
 
   it('two sets that propose the SAME name with DIFFERENT texts cannot be signed together: refused, naming both and the fix', async () => {
-    const other = set({ id: '1a4e28ba-2fa1-4d3b-a3f4-0123456789ab', proposedAliases: [{ name: 'flow', text: '/usr/bin/flow', usedBy: [1] }] });
+    const other = set({ id: '1a4e28ba-2fa1-4d3b-a3f4-0123456789ab', proposedAliases: [{ name: 'flow', text: '/usr/bin/flow', usedBy: [1], pickable: true }] });
     const rows = [entryAsBatchRow(set(), E[0] as AllowSetEntry), entryAsBatchRow(other, E[0] as AllowSetEntry)];
     await expect(prepareBatch(groupSelection(rows).map((g) => ({ context: context({ target: A }), entries: g.entries, addAliases: g.aliases })), {}, NOW)).rejects.toThrow(/<@flow>[\s\S]*different texts[\s\S]*one set at a time/);
   });
@@ -109,5 +109,68 @@ describe('the batch of the Requests page: set entries become rows that carry the
     const current = signedBase(3, { defaults: [{ shell: 'sh', command: 'uptime', limits: { expiresAt: NOW - 10 } }] });
     const [prepared] = await prepareBatch([{ context: context({ current }), entries: group?.entries ?? [], addAliases: group?.aliases ?? [] }], {}, NOW);
     expect(prepared?.body?.aliases).toEqual([{ name: 'flow', text: FLOW }]);
+  });
+});
+
+describe('D-alias-as-entry-row: an alias is ticked like a command', () => {
+  const full = (over: Partial<AllowSet> = {}): AllowSet => set({ proposedAliases: [{ name: 'flow', text: FLOW, usedBy: [1, 2], pickable: true }, { name: 'sbx', text: SBX, usedBy: [3], pickable: true }, { name: 'solo', text: '/bin/solo', usedBy: [], pickable: true }, { name: 'bad', text: '/bin/bad', usedBy: [], pickable: false, note: 'the policy defines it otherwise' }], ...over });
+
+  it('aliasesOfSelection adds the explicitly ticked aliases to the ones the picked entries use (once, sorted), never a non pickable or unknown one', () => {
+    expect(aliasesOfSelection(full(), [], ['solo'])).toEqual([{ name: 'solo', text: '/bin/solo' }]);
+    expect(aliasesOfSelection(full(), [E[0] as AllowSetEntry], ['flow', 'solo'])).toEqual([{ name: 'flow', text: FLOW }, { name: 'solo', text: '/bin/solo' }]);
+    expect(aliasesOfSelection(full(), [], ['bad', 'nope'])).toEqual([]);
+  });
+
+  it('aliasTicks: ticking an entry that uses an alias signs it and LOCKS it while any ticked entry uses it', () => {
+    const t = aliasTicks(full(), new Set([1]), new Set());
+    expect([...t.signed]).toEqual(['flow']);
+    expect(t.lockedBy.get('flow')).toEqual([1]);
+    expect(t.lockedBy.has('sbx')).toBe(false);
+  });
+
+  it('aliasTicks: a ticked alias with no ticked entry is explicit (free), an unticked entry unlocks it; a non pickable one is never signed', () => {
+    const t = aliasTicks(full(), new Set([3]), new Set(['solo', 'bad']));
+    expect([...t.signed].sort()).toEqual(['sbx', 'solo']);
+    expect(t.lockedBy.get('sbx')).toEqual([3]);
+    expect(t.lockedBy.has('solo')).toBe(false);
+    const none = aliasTicks(full(), new Set(), new Set(['flow']));
+    expect([...none.signed]).toEqual(['flow']);
+    expect(none.lockedBy.size).toBe(0);
+  });
+
+  it('aliasTicks: the locks come from the pickable ticked entries only (an entry that is already allowed locks nothing)', () => {
+    const allowed = full({ entries: E.map((e) => (e.index === 1 ? { ...e, status: 'already-allowed' as const, pickable: false } : e)) });
+    expect(aliasTicks(allowed, new Set([1]), new Set()).signed.size).toBe(0);
+  });
+
+  it('prepareSetAllow signs ONE alias with no entry at all: version + 1, table = current + it, entries unchanged', async () => {
+    const prepared = await prepareSetAllow(context({ current: signedBase(3, { defaults: [{ shell: 'sh', command: 'uptime' }] }) }), [], { mode: 'hints' }, NOW, [{ name: 'solo', text: '/bin/solo' }]);
+    expect(prepared.addedAliases).toEqual([{ name: 'solo', text: '/bin/solo' }]);
+    expect(prepared.added).toEqual([]);
+    expect(prepared.body).toMatchObject({ v: 5, version: 4, baseVersion: 3, aliases: [{ name: 'solo', text: '/bin/solo' }] });
+    expect(prepared.body.defaults).toHaveLength(1);
+  });
+
+  it('prepareSetAllow with no entry and no alias is refused with the way out', async () => {
+    await expect(prepareSetAllow(context(), [], { mode: 'hints' }, NOW)).rejects.toThrow(/tick at least one entry or one alias.*Nothing was signed/s);
+  });
+
+  it('the batch signs an alias ticked alone for its machine (no row at all), once, with the entries of other rows', async () => {
+    const aliasOnly = [{ machine: { uuid: SELF, name: 'desktop' }, aliases: [{ name: 'solo', text: '/bin/solo' }] }];
+    const [onlyAlias] = groupSelection([], aliasOnly);
+    expect(onlyAlias).toMatchObject({ rows: [], entries: [], aliases: [{ name: 'solo', text: '/bin/solo' }] });
+    const [mixed] = groupSelection([entryAsBatchRow(set(), E[0] as AllowSetEntry)], [...aliasOnly, { machine: { uuid: SELF, name: 'desktop' }, aliases: [{ name: 'solo', text: '/bin/solo' }, { name: 'flow', text: FLOW }] }]);
+    expect(mixed?.aliases).toEqual([{ name: 'flow', text: FLOW }, { name: 'solo', text: '/bin/solo' }]);
+    const [prepared] = await prepareBatch([{ context: context(), entries: onlyAlias?.entries ?? [], addAliases: onlyAlias?.aliases ?? [] }], {}, NOW);
+    expect(prepared?.changed).toBe(true);
+    expect(prepared?.body?.aliases).toEqual([{ name: 'solo', text: '/bin/solo' }]);
+    expect(prepared?.addedAliases).toEqual([{ name: 'solo', text: '/bin/solo' }]);
+  });
+
+  it('the batch with a renewal whose entry is skipped still signs the ticked alias', async () => {
+    const current = signedBase(3, { defaults: [{ shell: 'sh', command: 'uptime' }] });
+    const [prepared] = await prepareBatch([{ context: context({ current }), entries: [{ shell: 'sh', command: 'uptime', renewal: { entry: 'uptime', own: false } as never }], addAliases: [{ name: 'solo', text: '/bin/solo' }] }], {}, NOW);
+    expect(prepared?.changed).toBe(true);
+    expect(prepared?.body?.aliases).toEqual([{ name: 'solo', text: '/bin/solo' }]);
   });
 });

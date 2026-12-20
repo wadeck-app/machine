@@ -12,8 +12,8 @@ export interface CommandCellProps {
   expanded?: string;
   /** Why there is no expansion although the command uses an alias (not defined in the policy in force, no policy known): a muted note, never shown as an expansion. */
   expansionNote?: string;
-  /** A set of commands: how many it holds, the tool that asked, and how many of them accept a payload on stdin. */
-  set?: { count: number; tool?: string; stdinCount: number };
+  /** A set of commands: how many are left to decide (`total`: how many it holds when some are already allowed), the tool that asked, and how many of them accept a payload on stdin. */
+  set?: { count: number; total?: number; tool?: string; stdinCount: number };
   /** What goes under the command: the badges, the notes, the choice of what the Allow signs. */
   children?: React.ReactNode;
 }
@@ -30,7 +30,7 @@ export function CommandCell({ text, expanded, expansionNote, set, children }: Co
         <HorizontalStack wrap align="items-baseline" gap="gap-0" gapX="gap-2">
           <Text weight="semibold" wrap="words" data={{ testid: 'command-text' }} text={text} />
           {/* Two texts, not one: a narrow cell wraps between the number and the tool, never inside the tool (check:layout at 1024 px). The space between keeps the text whole for a reader and a test. */}
-          <Text size="xs" tone="muted" text={`${set.count} ${set.count === 1 ? 'command' : 'commands'}${set.tool !== undefined ? ',' : ''}`} />
+          <Text size="xs" tone="muted" text={`${set.total !== undefined && set.total !== set.count ? `${set.count} of ${set.total} left` : `${set.count} ${set.count === 1 ? 'command' : 'commands'}`}${set.tool !== undefined ? ',' : ''}`} />
           {set.tool !== undefined && (
             <>
               {' '}

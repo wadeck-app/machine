@@ -19,3 +19,8 @@ export function setLifetimeSentence(prepared: PreparedSet, choice: LifetimeChoic
   }
   return parts.join('; ');
 }
+
+/** `1 entry`, `2 entries and 1 alias`, `3 aliases`: what one Allow of a set signs (an alias is ticked alone like an entry, D-alias-as-entry-row). Nothing: an empty text. */
+export function setAllowWhat(entries: number, aliases: number): string {
+  return [entries > 0 ? `${entries} ${entries === 1 ? 'entry' : 'entries'}` : '', aliases > 0 ? `${aliases} ${aliases === 1 ? 'alias' : 'aliases'}` : ''].filter((p) => p !== '').join(' and ');
+}

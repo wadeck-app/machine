@@ -375,8 +375,8 @@ export type PolicyEditMany =
  * the others). More entries than a list can hold throws with the numbers.
  */
 export function nextPolicyBodyMany(current: PolicyBody | undefined, ctx: EditContext, entries: PolicyEntry[], addAliases?: readonly CommandAlias[]): PolicyEditMany {
-  if (entries.length === 0) {
-    throw new Error('nothing to sign: give at least one entry');
+  if (entries.length === 0 && (addAliases === undefined || addAliases.length === 0)) {
+    throw new Error('nothing to sign: give at least one entry or one new alias definition');
   }
   // #388: the definitions the entries use travel in the SAME body (one signature). The edit starts from the policy WITH them, so every entry is checked against the table it is signed with.
   const { start, added: addedAliases } = withAddedAliases(current, ctx, addAliases);
@@ -400,7 +400,7 @@ export function nextPolicyBodyMany(current: PolicyBody | undefined, ctx: EditCon
     prunedExpired += edit.prunedExpired;
     prunedEntries.push(...edit.prunedEntries);
   }
-  if (working === undefined || working === start) {
+  if (working === undefined || (working === start && addedAliases.length === 0)) {
     return { changed: false, reason: 'already-allowed' };
   }
   if (working.defaults.length > POLICY_MAX_ENTRIES_PER_LIST) {

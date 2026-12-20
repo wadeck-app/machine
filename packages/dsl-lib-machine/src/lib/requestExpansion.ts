@@ -35,7 +35,7 @@ export interface ExpansionFacts {
   commandTruncated?: boolean;
   /** The machine an Allow signs for; absent when Allow is not offered for the row (no consent line). */
   signFor?: string;
-  set?: { count: number; tool?: string; why?: string; digest: string; stdinCount: number };
+  set?: { count: number; total?: number; tool?: string; why?: string; digest: string; stdinCount: number };
 }
 
 const TIMES = /^(\d+) times?$/;
@@ -52,7 +52,7 @@ export function expansionItems(f: ExpansionFacts, nowMs: number): ExpansionItem[
     if (f.signFor !== undefined) {
       out.push({ label: 'Allow means', value: `Widens rights: every trusted peer may run each ticked entry on ${f.signFor}, byte for byte.` });
     }
-    out.push({ label: 'Commands', value: `${s.count}${s.tool !== undefined ? `, from ${s.tool}` : ''}`, fold: true }, { ...asked, fold: true });
+    out.push({ label: 'Commands', value: `${s.total !== undefined && s.total !== s.count ? `${s.count} of ${s.total} left` : s.count}${s.tool !== undefined ? `, from ${s.tool}` : ''}`, fold: true }, { ...asked, fold: true });
     if (s.stdinCount > 0) {
       out.push({ label: 'Stdin', value: `${s.stdinCount} of ${s.count} accept stdin`, fold: true });
     }

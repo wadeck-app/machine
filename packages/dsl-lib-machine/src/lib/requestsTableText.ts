@@ -1,5 +1,6 @@
 import type { BatchAllowItem, BatchSetOutcome } from '../components/BatchAllowDialog.js';
 import { NO_REASON_TEXT } from '../components/DenyForm.js';
+import { entriesLeft } from './allowSetFlow.js';
 import type { ExpansionFacts } from './requestExpansion.js';
 import { machineOfRow, refOfRow, REFUSED_ID, type Capability, type TableRow } from './requestsTableRows.js';
 
@@ -64,7 +65,7 @@ export function factsOf(r: TableRow, reachability: Record<string, { state: strin
   const base = { askedAtMs: r.askedAtMs, askedFallback: r.askedFallback, timesText: r.timesText };
   if (src.kind === 'set') {
     const s = src.item.set;
-    return { ...base, kind: 'set', ...(src.item.canAllow ? { signFor: s.machine.name } : {}), set: { count: s.entries.length, ...(s.tool !== undefined ? { tool: s.tool } : {}), ...(s.why !== undefined ? { why: s.why } : {}), digest: s.digest, stdinCount: s.entries.filter((e) => e.stdin !== undefined).length } };
+    return { ...base, kind: 'set', ...(src.item.canAllow ? { signFor: s.machine.name } : {}), set: { count: entriesLeft(s.entries).length, total: s.entries.length, ...(s.tool !== undefined ? { tool: s.tool } : {}), ...(s.why !== undefined ? { why: s.why } : {}), digest: s.digest, stdinCount: entriesLeft(s.entries).filter((e) => e.stdin !== undefined).length } };
   }
   const p = src.row;
   const machine = src.kind === 'held' ? src.target : r.canAllow ? src.group.allow.machine : undefined;

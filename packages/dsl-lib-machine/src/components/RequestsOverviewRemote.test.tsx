@@ -205,7 +205,8 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     expect(screen.getByText('laptop is slow to answer.')).toBeInTheDocument();
     expect(screen.queryByText(/Asking the other machines/)).toBeNull();
     release(pageOf(LAPTOP, 'laptop', []));
-    await vi.waitFor(() => expect(describedTip(screen.getByRole('button', { name: 'Refresh' }))).toMatch(/^Updated \d\d:\d\d:\d\d$/));
+    await vi.waitFor(() => expect(visibleMatches(/slow to answer|Reading /)).toEqual([]));
+    expect(describedTip(screen.getByRole('button', { name: 'Refresh' }))).toMatch(/^Updated \d\d:\d\d:\d\d$/);
     expect(visibleMatches(/slow to answer|Updated/)).toEqual([]);
   });
 
@@ -214,6 +215,97 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     peekAnswer = () => new Promise(() => undefined) as never;
     render(<RequestsOverview {...props({ machines: [{ uuid: SELF, name: 'midgard2', self: true }, ...many] })} />);
     expect(screen.getByText('Reading 4 machines...')).toBeInTheDocument();
+  });
+
+  it('while the person waits for the other machines, Refresh shows a visible loading state (label Refreshing... and aria-busy), not just a grey button; the first read of the page names the machines instead', async () => {
+    peekAnswer = () => new Promise(() => undefined) as never;
+    render(<RequestsOverview {...props()} />);
+    expect(screen.getByText('Reading thinkcentre and laptop...')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Refresh' }).click();
+    });
+    expect(screen.getByRole('button', { name: 'Refreshing...' })).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('the timer\'s own pull never disables Refresh, and Refresh starts a pull of its own while the timer\'s waits for a slow machine', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    render(<RequestsOverview {...props()} />);
+    await vi.waitFor(() => expect(rowOf('hostname')).toBeDefined());
+    await vi.waitFor(() => expect(screen.queryByText(/Reading /)).toBeNull());
+    expect(peeks()).toHaveLength(2);
+    // The next tick of the timer waits on a laptop that does not answer.
+    const held: Array<(v: unknown) => void> = [];
+    peekAnswer = (machine) => (machine === LAPTOP ? (new Promise((resolve) => held.push(resolve)) as never) : remoteAnswerOf(THINK));
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    await vi.waitFor(() => expect(peeks()).toHaveLength(4));
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Refresh' }).click();
+    });
+    // The person's pull is not refused: it asks both machines again, and its button shows the wait.
+    await vi.waitFor(() => expect(peeks()).toHaveLength(6));
+    expect(screen.getByRole('button', { name: 'Refreshing...' })).toHaveAttribute('aria-busy', 'true');
+    await act(async () => {
+      for (const release of held) release(pageOf(LAPTOP, 'laptop', []));
+    });
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+  });
+
+  it('a machine that answers is listed at once: its rows do not wait for the slowest one', async () => {
+    let release: (v: unknown) => void = () => undefined;
+    peekAnswer = (machine) => (machine === LAPTOP ? (new Promise((resolve) => { release = resolve; }) as never) : remoteAnswerOf(THINK));
+    render(<RequestsOverview {...props()} />);
+    await findRow('hostname');
+    // Laptop is still awaited and named; the page is not blocked.
+    expect(screen.getByText('Reading laptop...')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    release(pageOf(LAPTOP, 'laptop', []));
+    await waitFor(() => expect(screen.queryByText(/Reading /)).toBeNull());
+  });
+
+  it('the last answer of a machine is kept while a later pull does not ask it', async () => {
+    const OFFLINE = [{ uuid: SELF, name: 'midgard2', self: true }, { uuid: THINK, name: 'thinkcentre' }, { uuid: LAPTOP, name: 'laptop', reachableState: 'not-direct', reachable: 'not reachable' }];
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    render(<RequestsOverview {...props({ machines: OFFLINE })} />);
+    await vi.waitFor(() => expect(rowOf('hostname')).toBeDefined());
+    // The timer does not dial the offline laptop (the first pull of the page may, nothing is known of its answer yet), and says so.
+    const before = peeks().filter((p) => (p.body as { machine: string }).machine === LAPTOP).length;
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    await vi.waitFor(() => expect(peeks().filter((p) => (p.body as { machine: string }).machine === THINK)).toHaveLength(2));
+    expect(peeks().filter((p) => (p.body as { machine: string }).machine === LAPTOP)).toHaveLength(before);
+    expect(screen.getByText('laptop is offline, not asked automatically: Refresh tries it.')).toBeInTheDocument();
+    // thinkcentre stays listed, and Refresh asks the offline laptop anyway.
+    expect(rowOf('hostname')).toBeDefined();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Refresh' }).click();
+    });
+    await vi.waitFor(() => expect(peeks().filter((p) => (p.body as { machine: string }).machine === LAPTOP)).toHaveLength(before + 1));
+    await vi.waitFor(() => expect(screen.queryByText(/offline, not asked/)).toBeNull());
+  });
+
+  it('the timer never opens the PIN dialog: while the PIN was not given it holds back, says "PIN needed" and the button asks it', async () => {
+    peekAnswer = () => new Error('Sensitive action cancelled: PIN not entered');
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    render(<RequestsOverview {...props()} />);
+    expect(await screen.findByText(/^PIN needed:/)).toBeInTheDocument();
+    expect(peeks()).toHaveLength(2);
+    await act(async () => {
+      vi.advanceTimersByTime(45_000);
+    });
+    expect(peeks()).toHaveLength(2);
+    expect(elevate).not.toHaveBeenCalled();
+    peekAnswer = remoteAnswerOf;
+    await act(async () => {
+      screen.getByRole('button', { name: 'Enter PIN' }).click();
+    });
+    await vi.waitFor(() => expect(peeks()).toHaveLength(4));
+    expect(elevate).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(screen.queryByText(/^PIN needed:/)).toBeNull());
   });
 
   it('a machine alone has no wait line about the others', async () => {
@@ -237,7 +329,7 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: /^Sign and/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 20_000 });
     expect(posts().length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Refreshing...' })).toBeDisabled();
     // A refresh: the reading hint only (the previous result is dated in the tooltip of Refresh).
     expect(screen.getByText('Reading thinkcentre and laptop...')).toBeInTheDocument();
     release(pageOf(THINK, 'thinkcentre', []));

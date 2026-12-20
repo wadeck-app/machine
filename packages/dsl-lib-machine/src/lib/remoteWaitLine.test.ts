@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { remoteWaitLine, type RemoteWaitInput } from './remoteWaitLine.js';
+import { remoteWaitLine, skippedLine, type RemoteWaitInput } from './remoteWaitLine.js';
 
 const peer = (name: string) => ({ uuid: `uuid-${name}`, name });
 const base = (over: Partial<RemoteWaitInput> = {}): RemoteWaitInput => ({ peers: [peer('thinkcentre'), peer('mac-m2')], answered: [], loadedAt: null, pulling: true, asked: false, slow: false, failed: false, ...over });
@@ -53,5 +53,16 @@ describe('remoteWaitLine: what the page says about the requests of the other mac
 
   it('no result yet, no pull running and the pull failed: no "Reading" that never ends (the failure is told elsewhere)', () => {
     expect(remoteWaitLine(base({ pulling: false, failed: true }))).toBeNull();
+  });
+});
+
+describe('skippedLine: the machines the timer did not ask', () => {
+  it('says nothing when none was held back', () => {
+    expect(skippedLine([])).toBeNull();
+  });
+
+  it('names the offline machine and what to do', () => {
+    expect(skippedLine([{ name: 'pc-wfollonier' }])).toBe('pc-wfollonier is offline, not asked automatically: Refresh tries it.');
+    expect(skippedLine([{ name: 'a' }, { name: 'b' }])).toBe('a and b are offline, not asked automatically: Refresh tries them.');
   });
 });

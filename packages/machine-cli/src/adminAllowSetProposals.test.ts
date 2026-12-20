@@ -234,3 +234,60 @@ describe('the admin reads and signs the definitions with the entries', () => {
     expect(() => readFileSync(out, 'utf8')).toThrow();
   });
 });
+
+// D-alias-as-entry-row: an alias is allowable like a command, ALONE; an entry never comes before its alias (it is signed with it, or after it).
+describe('allow-set --aliases: a definition signed alone', () => {
+  it('requests lists an alias no entry uses as its own row, with the --aliases hint', async () => {
+    await startTarget();
+    await send({ ...PROPOSING, aliases: [...PROPOSING.aliases, { name: 'solo', text: '/bin/solo' }] });
+    const listed = await cli(a, ['requests', 'laptop', '--address', address], pass, { allowLoopbackPeers: true });
+    expect(flat(listed.out)).toContain('<@solo> = "/bin/solo" (used by no entry; tick it alone with --aliases)');
+    expect(flat(listed.out)).toContain('--aliases <names>: also (or only) sign the proposed aliases above');
+  });
+
+  it('--aliases flow signs the definition with NO entry, in a v5 body; the entries are not declined (the set keeps waiting for the next step)', async () => {
+    await startTarget();
+    const id = setId((await send(PROPOSING, '--json')).out);
+    const out = join(root, 'alone.json');
+    const r = await cli(a, ['admin', 'allow-set', 'laptop', id.slice(0, 8), '--address', address, '--aliases', 'flow', '--out', out], pass, { ask: yes, allowLoopbackPeers: true });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain(`+ alias <@flow> = ${JSON.stringify(FLOW)}`);
+    expect(r.out).toContain('ticked alone');
+    expect(r.out).not.toContain('will be marked declined');
+    const signed = JSON.parse(readFileSync(out, 'utf8')) as SignedPolicy;
+    expect(signed.body.v).toBe(5);
+    expect(signed.body.aliases).toEqual([{ name: 'flow', text: FLOW }]);
+    expect(signed.body.defaults.some((e) => JSON.stringify(e).includes('flow'))).toBe(false);
+    expect((await cli(b, ['policy', 'install', out])).code).toBe(0);
+    // The entries still wait: they are allowed AFTER the alias.
+    const status = await statusOf(PROPOSING, '--json');
+    expect((JSON.parse(status.out) as { entries: Array<{ state: string }> }).entries.map((e) => e.state)).not.toContain('declined');
+  });
+
+  it('--entries 3 --aliases flow signs both definitions: the one the entry uses (sbx) and the one ticked alone (flow)', async () => {
+    await startTarget();
+    const id = setId((await send(PROPOSING, '--json')).out);
+    const out = join(root, 'both.json');
+    const r = await cli(a, ['admin', 'allow-set', 'laptop', id.slice(0, 8), '--address', address, '--entries', '3', '--aliases', '<@flow>', '--out', out], pass, { ask: yes, allowLoopbackPeers: true });
+    expect(r.code, r.err).toBe(0);
+    expect((JSON.parse(readFileSync(out, 'utf8')) as SignedPolicy).body.aliases?.map((x) => x.name)).toEqual(['flow', 'sbx']);
+  });
+
+  it('a name the set does not propose is refused with the list of what it proposes, nothing signed', async () => {
+    await startTarget();
+    const id = setId((await send(PROPOSING, '--json')).out);
+    const out = join(root, 'nope.json');
+    const r = await cli(a, ['admin', 'allow-set', 'laptop', id.slice(0, 8), '--address', address, '--aliases', 'nope', '--out', out], pass, { ask: yes, allowLoopbackPeers: true });
+    expect(r.code).not.toBe(0);
+    expect(r.err).toMatch(/does not propose <@nope>.*<@flow>.*<@sbx>/s);
+    expect(() => readFileSync(out, 'utf8')).toThrow();
+  });
+
+  it('--aliases with --deny is a usage error', async () => {
+    await startTarget();
+    const id = setId((await send(PROPOSING, '--json')).out);
+    const r = await cli(a, ['admin', 'allow-set', 'laptop', id.slice(0, 8), '--address', address, '--deny', '--aliases', 'flow'], pass, { ask: yes, allowLoopbackPeers: true });
+    expect(r.code).not.toBe(0);
+    expect(r.err).toMatch(/--deny.*--aliases/s);
+  });
+});

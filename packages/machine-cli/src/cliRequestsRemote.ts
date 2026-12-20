@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
-import { REQUESTS_LIST_MAX_GROUPS, clockSkewProblem, planSetEntries, type AdminSetView, type PolicyBody, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
+import { REQUESTS_LIST_MAX_GROUPS, clockSkewProblem, planSetAliases, planSetEntries, type AdminSetView, type PolicyBody, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { readPolicyRecord } from './adminAllow.js';
-import { setBlockLines } from './allowSetBlock.js';
+import { nothingLeft, setBlockLines } from './allowSetBlock.js';
 import { platformOfShell } from './allowText.js';
 import { pendingText } from './cliRequests.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, stderrSinks, targetFor, wakeSettingsFor, type TrustedPeer } from './cliWake.js';
@@ -190,10 +190,12 @@ export function allowSetsLines(ctx: CommandContext, name: string, current: Polic
   if (total > sets.length) {
     io.stderr(`[warn] ${name} holds ${total} sets that wait but only ${sets.length} are shown: decide these, then list again\n`);
   }
-  const out = ['', `ALLOW SETS on ${name} (${sets.length} waiting): a caller asked for a whole set of commands in one request`];
-  for (const view of sets) {
+  // A set whose every entry is already allowed has nothing to decide: it is not listed.
+  const blocks = sets.flatMap((view) => {
     const plan = view.entries.flatMap((e) => planSetEntries([e], view.declined, current, now, platformOfShell(e.shell), view.aliases));
-    out.push('', ...setBlockLines({ machine: name, view, plan, now }));
-  }
-  return out;
+    const aliasRows = planSetAliases(view.entries, view.aliases, current);
+    return nothingLeft(plan, aliasRows) ? [] : [setBlockLines({ machine: name, view, plan, now, aliasRows })];
+  });
+  if (blocks.length === 0) return [];
+  return ['', `ALLOW SETS on ${name} (${blocks.length} waiting): a caller asked for a whole set of commands in one request`, ...blocks.flatMap((b) => ['', ...b])];
 }

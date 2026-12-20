@@ -1,5 +1,6 @@
 import React from 'react';
 import { ButtonAction, CompactSelect, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { setAllowWhat } from '../lib/allowSetText.js';
 import type { LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { CompactLifetime } from './CompactLifetime.js';
 import { CustomLifetimeFields } from './CustomLifetimeFields.js';
@@ -14,6 +15,8 @@ export interface AllowSetAnswerProps {
   setName: string;
   canAllow: boolean;
   pickedCount: number;
+  /** The definitions that will be signed (ticked alone, or used by a ticked entry): with no entry ticked, they are what Allow signs. */
+  aliasCount?: number;
   /** The numbers of the entries that are not ticked. */
   toDecline: number[];
   /** Safer mode, key unlocked, a flagged lifetime: the second click is asked. */
@@ -40,10 +43,10 @@ function declineSentence(numbers: readonly number[]): string {
   return `Entries ${list} are not ticked: they will be declined.`;
 }
 
-export function AllowSetAnswer({ setName, canAllow, pickedCount, toDecline, confirming, frozen, mode, onMode, choice, onChoice, flags, problem, onAllow, onCancelConfirm, onDeny }: AllowSetAnswerProps) {
+export function AllowSetAnswer({ setName, canAllow, pickedCount, aliasCount = 0, toDecline, confirming, frozen, mode, onMode, choice, onChoice, flags, problem, onAllow, onCancelConfirm, onDeny }: AllowSetAnswerProps) {
   return (
     <VerticalStack gap="gap-1.5">
-      {canAllow && toDecline.length > 0 && pickedCount > 0 && (
+      {canAllow && toDecline.length > 0 && (pickedCount > 0 || aliasCount > 0) && (
         <Text size="xs" tone="muted" text={declineSentence(toDecline)} />
       )}
       <HorizontalStack wrap align="items-center" gap="gap-2" role="group" ariaLabel={`Answer set ${setName}`}>
@@ -58,7 +61,7 @@ export function AllowSetAnswer({ setName, canAllow, pickedCount, toDecline, conf
               <>
                 <CompactSelect size="sm" ariaLabel="Lifetime of the entries" tooltip="Where the lifetime of each entry comes from" value={mode} options={MODE_OPTIONS} disabled={frozen} onChange={(v) => onMode(v as 'hints' | 'chosen')} />
                 {mode === 'chosen' && <CompactLifetime choice={choice} onChange={onChoice} disabled={frozen} />}
-                <ButtonAction label={pickedCount === 0 ? 'Allow' : `Allow ${pickedCount}`} variant="primary" size="sm" disabled={frozen || pickedCount === 0} onClick={() => onAllow(false)} />
+                <ButtonAction label={pickedCount > 0 ? `Allow ${pickedCount}` : aliasCount > 0 ? `Allow ${setAllowWhat(0, aliasCount)}` : 'Allow'} variant="primary" size="sm" disabled={frozen || (pickedCount === 0 && aliasCount === 0)} onClick={() => onAllow(false)} />
               </>
             )}
             <ButtonAction label="Deny set" variant="danger-outline" size="sm" disabled={frozen} onClick={onDeny} />

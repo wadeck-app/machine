@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aliasesToSign, planSetEntries } from './allowSetAdmin.js';
+import { aliasesToSign, parseAliasPick, planSetAliases, planSetEntries } from './allowSetAdmin.js';
 import type { CommandAlias } from './commandAlias.js';
 import { parseManifest, type Manifest } from './manifest.js';
 import type { PolicyBody, PolicyEntry } from './policy.js';
@@ -84,6 +84,60 @@ describe('aliasesToSign', () => {
   it('is empty when the manifest proposes nothing', () => {
     expect(aliasesToSign(plan, [1], undefined)).toEqual([]);
   });
+
+  it('an explicitly ticked alias is signed with no entry at all, and once when an entry uses it too', () => {
+    expect(aliasesToSign(plan, [], m.aliases, ['sbx'])).toEqual([{ name: 'sbx', text: SBX }]);
+    expect(aliasesToSign(plan, [1], m.aliases, ['flow', 'sbx'])).toEqual(both);
+  });
+
+  it('an explicit name the set does not propose (or that is not new) is never invented', () => {
+    expect(aliasesToSign(plan, [], m.aliases, ['nope'])).toEqual([]);
+  });
+});
+
+describe('planSetAliases: each proposed definition is a row that can be ticked like an entry', () => {
+  const m = manifestOf([entry(), entry({ id: 'f2', text: '<@flow> show' }), entry({ id: 'plain', text: 'ls' })], [...both, { name: 'unused', text: '/bin/unused' }]);
+
+  it('lists every definition the policy lacks, used or not, with the entries that use it', () => {
+    const rows = planSetAliases(m.entries, m.aliases, policyOf([]));
+    expect(rows).toEqual([
+      { name: 'flow', text: FLOW, usedBy: [1, 2], status: 'new', pickable: true },
+      { name: 'sbx', text: SBX, usedBy: [], status: 'new', pickable: true },
+      { name: 'unused', text: '/bin/unused', usedBy: [], status: 'new', pickable: true },
+    ]);
+  });
+
+  it('omits a name the policy already defines with the same text (nothing to sign), refuses one with another text with the fix', () => {
+    const rows = planSetAliases(m.entries, m.aliases, policyOf([], { v: 5, aliases: [{ name: 'flow', text: FLOW }, { name: 'sbx', text: '/other/sbx' }] }));
+    expect(rows.map((r) => r.name)).toEqual(['sbx', 'unused']);
+    expect(rows[0]).toMatchObject({ status: 'conflict', pickable: false });
+    expect(rows[0]?.note).toContain('machine admin cmd-alias set');
+  });
+
+  it('works with no policy on record and with no proposals', () => {
+    expect(planSetAliases(m.entries, m.aliases, undefined)).toHaveLength(3);
+    expect(planSetAliases(m.entries, undefined, undefined)).toEqual([]);
+  });
+});
+
+describe('parseAliasPick: --aliases names', () => {
+  const m = manifestOf([entry()], [...both, { name: 'unused', text: '/bin/unused' }]);
+  const rows = planSetAliases(m.entries, m.aliases, policyOf([], { v: 5, aliases: [{ name: 'sbx', text: '/other/sbx' }] }));
+
+  it('takes names, with or without <@ >, separated by commas', () => {
+    expect(parseAliasPick('flow,<@unused>', rows)).toEqual({ ok: true, names: ['flow', 'unused'] });
+  });
+
+  it('refuses a name the set does not propose, listing the ones it does', () => {
+    const r = parseAliasPick('nope', rows);
+    expect(r).toMatchObject({ ok: false });
+    expect((r as { message: string }).message).toMatch(/does not propose <@nope>.*flow.*unused/);
+  });
+
+  it('refuses one that cannot be signed (conflict), naming the fix, and an empty list', () => {
+    expect((parseAliasPick('sbx', rows) as { message: string }).message).toContain('machine admin cmd-alias set');
+    expect(parseAliasPick('flow,', rows)).toMatchObject({ ok: false });
+  });
 });
 
 describe('nextPolicyBodyMany with definitions to add', () => {
@@ -128,10 +182,43 @@ describe('nextPolicyBodyMany with definitions to add', () => {
     expect(() => nextPolicyBodyMany(current, ctx, build(both, ['<@flow> status']), [both[0] as CommandAlias])).toThrow(/limit is 32/);
   });
 
-  it('nothing is signed for definitions alone: every ticked entry already allowed is `already-allowed`', () => {
+  it('a ticked definition is signed even when every ticked entry is already allowed (the definitions are explicit input)', () => {
     const current = policyOf([{ shell: 'sh', command: `${FLOW} status` }]);
     const edit = nextPolicyBodyMany(current, ctx, [entryFromText(`${FLOW} status`, 'sh')], both);
-    expect(edit.changed).toBe(false);
+    if (!edit.changed) throw new Error('expected a change');
+    expect(edit.addedAliases).toEqual(both);
+    expect(edit.added).toEqual([]);
+    expect(edit.body).toMatchObject({ v: 5, version: 4, baseVersion: 3, aliases: both });
+  });
+
+  it('a definition alone, with no entry at all, is signed (the alias is allowable like a command)', () => {
+    const current = policyOf([{ shell: 'sh', command: 'uptime' }]);
+    const edit = nextPolicyBodyMany(current, ctx, [], [both[0] as CommandAlias]);
+    if (!edit.changed) throw new Error('expected a change');
+    expect(edit.body.aliases).toEqual([{ name: 'flow', text: FLOW }]);
+    expect(edit.body.defaults).toEqual(current.defaults);
+    expect(edit.body).toMatchObject({ v: 5, version: 4, baseVersion: 3 });
+    expect(edit.added).toEqual([]);
+  });
+
+  it('a definition alone with no policy yet is version 1', () => {
+    const edit = nextPolicyBodyMany(undefined, ctx, [], [both[1] as CommandAlias]);
+    if (!edit.changed) throw new Error('expected a change');
+    expect(edit.body).toMatchObject({ version: 1, baseVersion: 0, v: 5, aliases: [{ name: 'sbx', text: SBX }], defaults: [] });
+  });
+
+  it('a definition the table already has (same text) and no entry: nothing to sign', () => {
+    const current = policyOf([], { v: 5, aliases: [both[0] as CommandAlias] });
+    expect(nextPolicyBodyMany(current, ctx, [], [both[0] as CommandAlias]).changed).toBe(false);
+  });
+
+  it('no entry and no definition: refused with the fix', () => {
+    expect(() => nextPolicyBodyMany(policyOf([]), ctx, [])).toThrow(/at least one entry or one new alias definition/);
+  });
+
+  it('a definition alone is refused when the table cannot take it (another text), like with entries', () => {
+    const current = policyOf([], { v: 5, aliases: [{ name: 'flow', text: '/other/flow' }] });
+    expect(() => nextPolicyBodyMany(current, ctx, [], [{ name: 'flow', text: FLOW }])).toThrow(/Nothing was signed/);
   });
 
   it('an entry that uses an alias neither in the table nor added is refused (never signed as a literal)', () => {

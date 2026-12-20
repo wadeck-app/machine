@@ -159,7 +159,7 @@ export {
   type StoredAllowSet,
 } from './allowSet.js';
 export { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts, usedProposals, type ProposalConflict } from './aliasProposal.js';
-export { aliasesToSign, describeEntryInput, parsePick, planSetEntries, setEntryLifetime, type SetEntryPlan, type SetEntryStatus, type SetLifetime } from './allowSetAdmin.js';
+export { aliasesToSign, describeEntryInput, parseAliasPick, parsePick, planSetAliases, planSetEntries, setEntryLifetime, type AliasPlan, type SetEntryPlan, type SetEntryStatus, type SetLifetime } from './allowSetAdmin.js';
 export { suggestPattern, type PatternParam, type PatternSuggestion, type PatternUnmatched } from './suggestPattern.js';
 export {
   MANIFEST_MAX_BYTES,

@@ -41,3 +41,15 @@ export function remoteWaitLine(input: RemoteWaitInput): string | null {
   // The same names and verbs as the failure lines (peerFailureWording.ts): the page speaks with one voice.
   return input.slow && input.pulling ? `${who(awaited)} ${awaited.length === 1 ? 'is' : 'are'} slow to answer.` : `Reading ${who(awaited)}...`;
 }
+
+/**
+ * The line about the machines the timer did not ask because the page knows them offline (asking costs about 12 s each time): says so and that Refresh tries them.
+ * Null when none was held back.
+ */
+export function skippedLine(skipped: Array<{ name: string }>): string | null {
+  if (skipped.length === 0) {
+    return null;
+  }
+  const names = who(skipped.map((p) => p.name));
+  return `${names} ${skipped.length === 1 ? 'is' : 'are'} offline, not asked automatically: Refresh tries ${skipped.length === 1 ? 'it' : 'them'}.`;
+}

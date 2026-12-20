@@ -60,10 +60,15 @@ export interface AllowSet {
   statusNote?: string;
 }
 
+/** One definition the set proposes, a row of the list like an entry (D-alias-as-entry-row): tickable alone, or with the entries that use it. */
 export interface ProposedAlias {
   name: string;
   text: string;
+  /** The entries (1-based) whose text names it, ticked or not (an already allowed one is not listed on the page, its number stays). */
   usedBy: number[];
+  /** False: the policy defines the name with another text, it cannot be signed from here (`note` has the fix). */
+  pickable: boolean;
+  note?: string;
 }
 
 /** The lifetime of the signed entries: the hint each entry carries (as the caller asked, shown on the card), or one lifetime the owner chose for all. */
@@ -89,6 +94,9 @@ export function entryLimits(entry: Pick<AllowSetEntry, 'index' | 'id' | 'text' |
   return { ok: false, message: `${named(entry)} carries no lifetime hint and you chose none: choose "Same for all" and say how long it is allowed, or untick it (a lifetime is never invented). Nothing was signed` };
 }
 
+/** The entries the owner still has something to decide on: the ones already in force are not listed in the Requests table (they belong to Allowed and the history). The numbers stay the original ones. */
+export const entriesLeft = (entries: readonly AllowSetEntry[]): AllowSetEntry[] => entries.filter((e) => e.status !== 'already-allowed');
+
 export interface SetSelection {
   /** The ticked entries that can be signed, in the order of the manifest. */
   picked: AllowSetEntry[];
@@ -100,10 +108,34 @@ export function selectionOf(entries: readonly AllowSetEntry[], ticked: ReadonlyS
   return { picked: entries.filter((e) => e.pickable && ticked.has(e.index)), toDecline: entries.filter((e) => e.pickable && !ticked.has(e.index)).map((e) => e.index) };
 }
 
-/** The definitions to sign with the ticked entries: those of the aliases they propose, sorted by name. A definition no ticked entry uses is never added. */
-export function aliasesOfSelection(set: Pick<AllowSet, 'proposedAliases'>, picked: readonly Pick<AllowSetEntry, 'proposed'>[]): CommandAlias[] {
-  const used = new Set(picked.flatMap((e) => e.proposed ?? []));
-  return (set.proposedAliases ?? []).filter((a) => used.has(a.name)).map((a) => ({ name: a.name, text: a.text })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+/**
+ * The definitions to sign: those of the aliases the ticked entries use (an entry cannot be signed without its definition) plus the ones the owner ticked itself (`explicit`: an
+ * alias is allowable alone, with no entry), sorted by name. A name the set does not propose or that cannot be signed is never added.
+ */
+export function aliasesOfSelection(set: Pick<AllowSet, 'proposedAliases'>, picked: readonly Pick<AllowSetEntry, 'proposed'>[], explicit: Iterable<string> = []): CommandAlias[] {
+  const wanted = new Set([...picked.flatMap((e) => e.proposed ?? []), ...explicit]);
+  return (set.proposedAliases ?? []).filter((a) => a.pickable && wanted.has(a.name)).map((a) => ({ name: a.name, text: a.text })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+export interface AliasTicks {
+  /** The names signed with this selection: ticked by the owner, or used by a ticked entry. */
+  signed: ReadonlySet<string>;
+  /** The ticked entries that use each locked name: it stays ticked while any of them is (the tooltip says which). */
+  lockedBy: ReadonlyMap<string, number[]>;
+}
+
+/** What the rows of the aliases show: an alias a ticked entry uses is ticked and locked; one the owner ticked alone is free; one that cannot be signed is never signed. */
+export function aliasTicks(set: Pick<AllowSet, 'proposedAliases' | 'entries'>, ticked: ReadonlySet<number>, explicit: ReadonlySet<string>): AliasTicks {
+  const pickedIndexes = new Set(selectionOf(set.entries, ticked).picked.map((e) => e.index));
+  const signed = new Set<string>();
+  const lockedBy = new Map<string, number[]>();
+  for (const a of set.proposedAliases ?? []) {
+    if (!a.pickable) continue;
+    const by = a.usedBy.filter((i) => pickedIndexes.has(i));
+    if (by.length > 0) lockedBy.set(a.name, by);
+    if (by.length > 0 || explicit.has(a.name)) signed.add(a.name);
+  }
+  return { signed, lockedBy };
 }
 
 export interface PreparedSet {
@@ -155,8 +187,8 @@ function sizeOf(body: PolicyBody, machineName: string): { line: string; warning?
  * did not sign, a list over its limit, a sealed size over the cap). Throws a sentence that names the entry and the way out.
  */
 export async function prepareSetAllow(context: AllowContext, picked: readonly AllowSetEntry[], lifetime: SetLifetime, now: number, addAliases?: readonly CommandAlias[]): Promise<PreparedSet> {
-  if (picked.length === 0) {
-    throw new Error('tick at least one entry that can be signed (an entry that is already allowed, declined or refused cannot be ticked), or use Deny to refuse the whole set. Nothing was signed');
+  if (picked.length === 0 && (addAliases ?? []).length === 0) {
+    throw new Error('tick at least one entry or one alias that can be signed (an entry that is already allowed, declined or refused cannot be ticked), or use Deny to refuse the whole set. Nothing was signed');
   }
   const entries: PolicyEntry[] = [];
   // The entries are built with the table they are signed with: the one of the policy plus the definitions this body adds (#388).
@@ -201,7 +233,7 @@ export async function prepareSetAllow(context: AllowContext, picked: readonly Al
     }
   })();
   if (!edit.changed) {
-    throw new Error(`the ticked entries are already allowed on "${context.target.name}": nothing to sign. Mark the set from the Deny button if the caller should not wait for it`);
+    throw new Error(`the ticked ${addAliases !== undefined && addAliases.length > 0 ? 'entries are already allowed and the ticked aliases already defined' : 'entries are already allowed'} on "${context.target.name}": nothing to sign. Mark the set from the Deny button if the caller should not wait for it`);
   }
   const size = sizeOf(edit.body, context.target.name);
   return {

@@ -3,7 +3,7 @@ import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFai
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { loadContext, readAdminKeyHint, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
 import { initialProgress, reduceProgress, type ProgressRecord } from '../lib/allowProgress.js';
-import { aliasesOfSelection, entryLimits, prepareSetAllow, selectionOf, signAndSubmitSet, type AllowSet, type PreparedSet, type SetLifetime } from '../lib/allowSetFlow.js';
+import { aliasTicks, aliasesOfSelection, entryLimits, prepareSetAllow, selectionOf, signAndSubmitSet, type AllowSet, type PreparedSet, type SetLifetime } from '../lib/allowSetFlow.js';
 import { ONCE_CHOICE, setLifetimeSentence } from '../lib/allowSetText.js';
 import { lifetimeInput, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { cardFlags, lifetimeMemory } from '../lib/quickAllow.js';
@@ -35,6 +35,8 @@ export interface AllowSetCardFlowOptions {
 export function useAllowSetCard({ set, machineRef, saferMode, api, onActive }: AllowSetCardFlowOptions) {
   const { unlocked } = useAdminKey();
   const [ticked, setTicked] = useState<ReadonlySet<number>>(() => new Set(set.entries.filter((e) => e.selected).map((e) => e.index)));
+  // The aliases the owner ticked itself (alone, or before the entry that uses it): the ones a ticked entry uses are ticked and locked on top of these (`aliasTicks`).
+  const [tickedAliases, setTickedAliases] = useState<ReadonlySet<string>>(() => new Set());
   // The lifetime comes from the hints of the caller when every entry that starts ticked has one (the owner reads them on the card); else the owner chooses one for all.
   const [mode, setMode] = useState<'hints' | 'chosen'>(() => (set.entries.filter((e) => e.selected).every((e) => e.times !== undefined || e.for !== undefined) ? 'hints' : 'chosen'));
   const [choice, setChoice] = useState<LifetimeChoice>(() => lifetimeMemory.get() ?? ONCE_CHOICE);
@@ -61,11 +63,24 @@ export function useAllowSetCard({ set, machineRef, saferMode, api, onActive }: A
     return () => clearInterval(timer);
   }, []);
 
-  const { picked, toDecline } = selectionOf(set.entries, ticked);
+  const selection = selectionOf(set.entries, ticked);
+  const { picked } = selection;
+  const aliasSel = aliasTicks(set, ticked, tickedAliases);
+  const signedAliases = aliasesOfSelection(set, picked, tickedAliases);
+  // Definitions signed ALONE decide nothing about the entries: none is marked declined, the set keeps waiting and the entries are allowed next, AFTER the alias (an entry never comes before its alias).
+  const toDecline = picked.length === 0 && signedAliases.length > 0 ? [] : selection.toDecline;
   const lifetime: SetLifetime = mode === 'hints' ? { mode: 'hints' } : { mode: 'chosen', flags: (() => { const r = lifetimeInput(choice); return r.ok ? r.flags : {}; })() };
   // What is flagged: the hints the caller asked for (permanent, 50 calls or more, more than 7 days) when they are the lifetime, or the lifetime the owner chose.
   const flags = mode === 'hints' ? picked.filter((e) => e.flag !== undefined).map((e) => `entry ${e.index}, asked by the caller: ${e.flag as string}`) : cardFlags(choice, undefined);
   const frozen = phase.kind !== 'idle' && phase.kind !== 'confirm';
+
+  const tickAlias = (name: string, on: boolean) =>
+    setTickedAliases((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(name);
+      else next.delete(name);
+      return next;
+    });
 
   const tick = (index: number, on: boolean) =>
     setTicked((prev) => {
@@ -77,7 +92,7 @@ export function useAllowSetCard({ set, machineRef, saferMode, api, onActive }: A
 
   // What can be said before anything is read: a lifetime that is not valid, an entry without a hint when the hints are the lifetime, nothing ticked.
   const problemOf = (): string | undefined => {
-    if (picked.length === 0) return 'Tick at least one entry to allow it, or Deny the set. Nothing was signed.';
+    if (picked.length === 0 && signedAliases.length === 0) return 'Tick at least one entry or alias to allow it, or Deny the set. Nothing was signed.';
     if (mode === 'chosen') {
       const r = lifetimeInput(choice);
       return r.ok ? undefined : r.message;
@@ -102,7 +117,7 @@ export function useAllowSetCard({ set, machineRef, saferMode, api, onActive }: A
     const nowSeconds = Math.floor(Date.now() / 1000);
     const startedAt = Date.now();
     const target = set.machine;
-    signAndSubmitSet(api, context, { setId: set.id, machineRef, picked, toDecline, lifetime, aliases: aliasesOfSelection(set, picked) }, passphrase, nowSeconds, () => {
+    signAndSubmitSet(api, context, { setId: set.id, machineRef, picked, toDecline, lifetime, aliases: signedAliases }, passphrase, nowSeconds, () => {
       signed = true;
       const what = `${picked.length} ${picked.length === 1 ? 'entry' : 'entries'} of "${set.name}"`;
       setRecord(reduceProgress(initialProgress({ machineName: target.name, held: false, now: startedAt }), { type: 'signed', summary: { short: what, full: `${what} on ${target.name}: ${lifetimeSentence(prepared)}` } }, Date.now()));
@@ -144,7 +159,7 @@ export function useAllowSetCard({ set, machineRef, saferMode, api, onActive }: A
     let context: AllowContext | undefined;
     try {
       context = await loadContext(api, target.uuid);
-      const prepared = await prepareSetAllow(context, picked, lifetime, Math.floor(Date.now() / 1000), aliasesOfSelection(set, picked));
+      const prepared = await prepareSetAllow(context, picked, lifetime, Math.floor(Date.now() / 1000), signedAliases);
       if (!mounted.current) return;
       // The key held in this page signs at once; locked, the passphrase form shows (its hint is stored in clear: on screen before the passphrase is typed).
       if (adminKeyHolder.current() !== null) {
@@ -181,5 +196,5 @@ export function useAllowSetCard({ set, machineRef, saferMode, api, onActive }: A
     void open();
   };
 
-  return { ticked, tick, mode, setMode, choice, setChoice, phase, setPhase, problem, error, errorNote, busy, record, setRecord, outcomeResult, now, marker, picked, toDecline, flags, frozen, lifetimeSentence, sign, go };
+  return { ticked, tick, tickedAliases, tickAlias, aliasSel, signedAliases, mode, setMode, choice, setChoice, phase, setPhase, problem, error, errorNote, busy, record, setRecord, outcomeResult, now, marker, picked, toDecline, flags, frozen, lifetimeSentence, sign, go };
 }

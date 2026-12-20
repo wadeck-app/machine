@@ -2,7 +2,7 @@ import { encryptAdminKey, generateSigningKeyPair, keyId, verifyRequestsList } fr
 import { describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
-import { elevateForRemote, fetchRemoteRequests, peekRemoteRequests } from './remoteRequestsFlow.js';
+import { elevateForRemote, fetchRemoteRequests, peekRemoteRequests, reachedBackend, type RemoteOutcome } from './remoteRequestsFlow.js';
 import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // The remote part of the Requests page without React: the PIN, the encrypted key, the unlock (passphrase), one read-only `requests-list` document signed
@@ -298,5 +298,34 @@ describe('with the signer extension (signOnlyWithExtension ON)', () => {
     const api = withIdentity(stubApi(() => page('thinkcentre')));
     await expect(fetchRemoteRequests(api, { selfUuid: SELF, peers, passphrase: null, now: NOW, automatic: true })).rejects.toThrow(/timer asked for a signed pull/);
     expect(fake.shown).toEqual([]);
+  });
+});
+
+describe('the answer of each peer, and the deadline per peer', () => {
+  it('peek: onPeerDone gets the peer AND its outcome as soon as that peer answered, before the others', async () => {
+    let release: (v: unknown) => void = () => undefined;
+    const slow = new Promise((resolve) => { release = resolve; });
+    const api = stubApi((_p, body) => ((body as { machine: string }).machine === LAPTOP ? slow : page('thinkcentre')));
+    const done: Array<{ name: string; ok: boolean }> = [];
+    const all = peekRemoteRequests(api, { peers, onPeerDone: (peer, outcome) => done.push({ name: peer.name, ok: outcome.ok }) });
+    await vi.waitFor(() => expect(done).toEqual([{ name: 'thinkcentre', ok: true }]));
+    release(page('laptop'));
+    await all;
+    expect(done.map((d) => d.name)).toEqual(['thinkcentre', 'laptop']);
+  });
+
+  it('peek: a peer that does not answer within the deadline is ITS failure (cause and fix), the others are kept', async () => {
+    const api = stubApi((_p, body) => ((body as { machine: string }).machine === LAPTOP ? new Promise(() => undefined) : page('thinkcentre')));
+    const out = await peekRemoteRequests(api, { peers, deadlineMs: 20 });
+    expect(out[0]).toMatchObject({ ok: true });
+    expect(out[1]).toMatchObject({ ok: false });
+    expect((out[1] as { message: string }).message).toMatch(/^no answer within \d+ s: .*laptop.*PIN.*Refresh/);
+    expect(reachedBackend(out[1] as RemoteOutcome)).toBe(false);
+  });
+
+  it('reachedBackend: an answer of the backend (even a peer failure) proves the PIN was given; a PIN refusal does not', () => {
+    const p = { uuid: THINK, name: 'thinkcentre' };
+    expect(reachedBackend({ peer: p, ok: false, message: 'cannot reach thinkcentre: no answer' })).toBe(true);
+    expect(reachedBackend({ peer: p, ok: false, message: 'Sensitive action cancelled: PIN not entered' })).toBe(false);
   });
 });

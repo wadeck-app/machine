@@ -97,7 +97,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const heldPerMachine = Object.fromEntries(peers.map((p) => [p.uuid, data.rows.filter((r) => r.machine?.uuid === p.uuid).length + data.refusedGroups.filter((g) => g.machine.uuid === p.uuid).reduce((n, g) => n + g.rows.length, 0)]));
   const network = useNetworkMachines({ peers, reachability: data.reachability, remoteState, held: heldPerMachine });
   const currentNetwork = networkLayout === 'current';
-  const remoteLine = currentNetwork ? remoteWaitLine({ peers, answered: remoteState.answered, loadedAt: loaded === null ? null : clock(loaded.at), pulling: remoteState.pulling, asked: remoteState.asked, slow: remoteState.slow, failed: remoteState.error !== null }) : null;
+  const remoteLine = currentNetwork ? remoteWaitLine({ peers, answered: remoteState.answered, loadedAt: loaded === null || !remoteState.readOnce ? null : clock(loaded.at), pulling: remoteState.reading, asked: remoteState.asked, slow: remoteState.slow, failed: remoteState.error !== null }) : null;
 
   // The failed sources of the page, each told by what it is. Where the requests were never read, nothing below is shown: empty lists would read as "nothing is waiting".
   const refresh = onRefresh === undefined ? undefined : () => onRefresh();

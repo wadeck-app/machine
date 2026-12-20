@@ -66,7 +66,7 @@ Getting started (one command per machine; the name of a machine is the computer 
     machine admin allow <machine> -- <command>      (--list shows what is allowed, --remove withdraws it; a typed template such as
                                                     "orch logs <job:name> --tail <n:int(1,500)>" allows values of a type, --times/--for/--until limit it)
     machine requests <machine>                      also lists the SETS of commands callers asked for (machine batch-allow), one block per set
-    machine admin allow-set <machine> <set-id> --entries 1,3 | --all-entries | --deny   sign the entries you pick in ONE policy, or refuse the whole set
+    machine admin allow-set <machine> <set-id> --entries 1,3 [--aliases flow] | --all-entries | --aliases flow | --deny   sign the entries and/or proposed aliases you pick in ONE policy, or refuse the whole set
     machine allowed <machine>                       what is allowed there per the policy signed here, and what is blocked (read-only)
     machine admin block <machine> -- <command>      refuse a command at once whatever the allow lists say, never held (--reason <text> tells the caller why, --remove
                                                     withdraws it and WIDENS what runs; a typed template blocks the values of a type)
@@ -612,6 +612,7 @@ function parse(argv: string[]): Parsed {
       if (out.positional[0] === 'admin' && out.positional[1] === 'allow-set') out.denySet = true;
       else out.deny = valueOf('--deny');
     } else if (a === '--entries') out.entries = valueOf('--entries');
+    else if (a === '--aliases') out.aliasPicks = valueOf('--aliases');
     else if (a === '--all-entries') out.allEntries = true;
     else if (a === '--reason') out.reason = valueOf('--reason');
     else if (a === '--timeout') out.timeout = valueOf('--timeout');
@@ -789,8 +790,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   }
   const adminAllow = command === 'admin' && rest[0] === 'allow';
   const adminAllowSet = command === 'admin' && rest[0] === 'allow-set';
-  if ((args.entries !== undefined || args.allEntries === true || args.denySet === true) && !adminAllowSet) {
-    return fail('--entries, --all-entries and --deny (of a set) only apply to `machine admin allow-set <machine> <set-id>` (`machine requests <machine>` lists the sets and their entries; `machine requests --deny <id>` takes the id of a held request)', EXIT.usage);
+  if ((args.entries !== undefined || args.aliasPicks !== undefined || args.allEntries === true || args.denySet === true) && !adminAllowSet) {
+    return fail('--entries, --aliases, --all-entries and --deny (of a set) only apply to `machine admin allow-set <machine> <set-id>` (`machine requests <machine>` lists the sets and their entries; `machine requests --deny <id>` takes the id of a held request)', EXIT.usage);
   }
   const lifetimeFlags: Array<[string, string | undefined]> = [['--times', args.times], ['--for', args.for], ['--until', args.until]];
   const lifetimeFlag = lifetimeFlags.find(([, v]) => v !== undefined);

@@ -3,7 +3,7 @@ import { Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AllowContext } from '../lib/allowFlow.js';
 import type { PreparedSet } from '../lib/allowSetFlow.js';
 import type { AuditNote } from '../lib/adminFailure.js';
-import { ONCE_CHOICE } from '../lib/allowSetText.js';
+import { ONCE_CHOICE, setAllowWhat } from '../lib/allowSetText.js';
 import { InlineAllowForm } from './InlineAllowForm.js';
 
 export interface AllowSetReadyProps {
@@ -41,7 +41,7 @@ export function AllowSetReady({ setName, pickedCount, declinedCount, context, pr
       {prepared.sizeWarning !== undefined && <Notice variant="warning" label={prepared.sizeWarning} />}
       {peers > 0 && <Notice variant="warning" label={`${peers} ${peers === 1 ? 'peer has' : 'peers have'} their own list and ${peers === 1 ? 'is' : 'are'} NOT affected by this change: the entries go to the default list.`} />}
       <InlineAllowForm
-        label={`Allow ${pickedCount} entries of ${setName}`}
+        label={`Allow ${setAllowWhat(pickedCount, prepared.addedAliases.length)} of ${setName}`}
         hint={hint}
         busy={busy}
         error={error}

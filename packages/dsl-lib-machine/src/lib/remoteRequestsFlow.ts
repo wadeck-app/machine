@@ -70,8 +70,10 @@ export interface FetchRemoteInput {
    * peer, up to MAX_CONCURRENT_PEERS at the same time): the caller can close its passphrase dialog here and show the wait on the page. Never called when the unlock or a signature fails.
    */
   onSigned?: () => void;
-  /** Called with each peer as soon as it has answered (or failed), while the others are still awaited: the page names the ones left. */
-  onPeerDone?: (peer: RemotePeer) => void;
+  /** Called with each peer and its outcome as soon as it has answered (or failed), while the others are still awaited: the page names the ones left and shows the rows at once. */
+  onPeerDone?: (peer: RemotePeer, outcome: RemoteOutcome) => void;
+  /** The longest the page waits for ONE peer (default PEER_DEADLINE_MS); beyond it that peer's outcome is a failure naming the cause and the fix. */
+  deadlineMs?: number;
 }
 
 export function fetchRemoteRequests(api: AllowApi, input: FetchRemoteInput): Promise<RemoteOutcome[]> {
@@ -116,21 +118,39 @@ async function fetchRemoteRequestsNow(api: AllowApi, input: FetchRemoteInput): P
     await withSignerOrKey(api, input.passphrase, identity, signAll);
   }
   input.onSigned?.();
-  return mapLimited(requests, async ({ peer, request }) => askPeer(peer, () => api.post('/requests/remote', { machine: peer.uuid, request }), input.onPeerDone));
+  return mapLimited(requests, async ({ peer, request }) => askPeer(peer, () => api.post('/requests/remote', { machine: peer.uuid, request }), input.onPeerDone, input.deadlineMs));
 }
 
 /** Peers asked at the same time: a 20-machine network never opens 20 calls at once (each call can wait up to 45 s on a peer that does not answer). */
 export const MAX_CONCURRENT_PEERS = 4;
 
+/** The longest the page waits for one peer: above the 45 s the module backend itself allows a peer (an offline machine costs it 12 s: 4 addresses x 3 s), so a deadline means the backend or the PIN dialog hangs. */
+export const PEER_DEADLINE_MS = 60_000;
+
+/** Starts the failure text of a peer that did not answer in time (told apart from a failure the module backend reported). */
+export const DEADLINE_FAILURE = 'no answer within';
+
+/** False when the call proves nothing about the app-core PIN: it timed out, or it was refused for the PIN. True when the module backend answered, whatever it said. */
+export function reachedBackend(outcome: RemoteOutcome): boolean {
+  return outcome.ok || (!/PIN|Sensitive action|elevat/i.test(outcome.message) && !outcome.message.startsWith(DEADLINE_FAILURE));
+}
+
 /** One outcome per peer, whatever happens: a failure is the outcome of THAT peer only (its own message), never an exception. */
-async function askPeer(peer: RemotePeer, call: () => Promise<unknown>, onDone?: (peer: RemotePeer) => void): Promise<RemoteOutcome> {
+async function askPeer(peer: RemotePeer, call: () => Promise<unknown>, onDone?: (peer: RemotePeer, outcome: RemoteOutcome) => void, deadlineMs: number = PEER_DEADLINE_MS): Promise<RemoteOutcome> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${DEADLINE_FAILURE} ${Math.round(deadlineMs / 1000)} s: the module backend did not answer for ${peer.name} (an app-core PIN dialog may be waiting, or the machine is slow): press Refresh to ask again`)), deadlineMs);
+  });
+  let outcome: RemoteOutcome;
   try {
-    return { peer, ok: true, page: asPage(await call()) };
+    outcome = { peer, ok: true, page: asPage(await Promise.race([call(), late])) };
   } catch (e) {
-    return { peer, ok: false, message: (e as Error).message };
+    outcome = { peer, ok: false, message: (e as Error).message };
   } finally {
-    onDone?.(peer);
+    clearTimeout(timer);
   }
+  onDone?.(peer, outcome);
+  return outcome;
 }
 
 /** `fn` on every item, at most MAX_CONCURRENT_PEERS at once; the results are in the order of `items`. `fn` must not reject. */
@@ -149,8 +169,9 @@ async function mapLimited<T, R>(items: T[], fn: (item: T) => Promise<R>): Promis
 
 export interface PeekRemoteInput {
   peers: RemotePeer[];
-  /** Called with each peer as soon as it has answered (or failed). */
-  onPeerDone?: (peer: RemotePeer) => void;
+  /** Called with each peer and its outcome as soon as it has answered (or failed). */
+  onPeerDone?: (peer: RemotePeer, outcome: RemoteOutcome) => void;
+  deadlineMs?: number;
 }
 
 /**
@@ -161,5 +182,5 @@ export async function peekRemoteRequests(api: AllowApi, input: PeekRemoteInput):
   if (input.peers.length === 0) {
     throw new Error('there is no other trusted machine to ask: see the Machines page, or `machine list`');
   }
-  return mapLimited(input.peers, (peer) => askPeer(peer, () => api.post('/requests/peek', { machine: peer.uuid, limit: GROUPS_ASKED }), input.onPeerDone));
+  return mapLimited(input.peers, (peer) => askPeer(peer, () => api.post('/requests/peek', { machine: peer.uuid, limit: GROUPS_ASKED }), input.onPeerDone, input.deadlineMs));
 }

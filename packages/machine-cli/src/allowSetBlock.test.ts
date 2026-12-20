@@ -1,6 +1,8 @@
-import { allowSetDigest, manifestOfWire, manifestToWire, parseManifest, planSetEntries, type AdminSetView, type PolicyBody } from '@wadeck-app/machine-core';
+import { allowSetDigest, manifestOfWire, manifestToWire, parseManifest, planSetEntries, type AdminSetView, type PolicyBody, type SetEntryPlan } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { setBlockLines } from './allowSetBlock.js';
+import { proposalLines, setBlockLines } from './allowSetBlock.js';
+import { allowSetsLines } from './cliRequestsRemote.js';
+import type { CommandContext } from './cliTypes.js';
 
 // The ALLOW SETS block of `machine requests <machine>` (allow-set-request.md): one block per set, each entry as it would be signed, 100 columns of printable ASCII.
 
@@ -57,8 +59,39 @@ describe('setBlockLines', () => {
     const v = viewOf([{ id: 'a', shell: 'sh', text: 'flow status' }, { id: 'b', shell: 'sh', text: 'flow list' }], { declined: [2] });
     const policy: PolicyBody = { v: 1, target: SELF, version: 1, baseVersion: 0, adminKeyId: 'k', issuedAt: NOW, notBefore: NOW, notAfter: NOW + 10_000, defaults: [{ shell: 'sh', command: 'flow status' }], peers: {} };
     const out = setBlockLines({ machine: 'thinkcentre', view: v, plan: planOf(v, policy), now: NOW }).join('\n');
-    expect(out).toMatch(/1\.[^\n]*already allowed/);
+    // An entry already allowed is not a request: not listed, one line says how many (the numbers stay the original ones).
+    expect(out).not.toMatch(/1\. sh/);
+    expect(out).toContain('1 of 2 entries already allowed, not listed');
     expect(out).toMatch(/2\.[^\n]*declined/);
+  });
+
+  it('keeps the original numbers of the entries left', () => {
+    const v = viewOf([{ id: 'a', shell: 'sh', text: 'flow one' }, { id: 'b', shell: 'sh', text: 'flow two' }, { id: 'c', shell: 'sh', text: 'flow three' }]);
+    const policy: PolicyBody = { v: 1, target: SELF, version: 1, baseVersion: 0, adminKeyId: 'k', issuedAt: NOW, notBefore: NOW, notAfter: NOW + 10_000, defaults: [{ shell: 'sh', command: 'flow one' }, { shell: 'sh', command: 'flow two' }], peers: {} };
+    const out = setBlockLines({ machine: 'thinkcentre', view: v, plan: planOf(v, policy), now: NOW }).join('\n');
+    expect(out).toMatch(/3\. sh  "flow three"/);
+    expect(out).toContain('2 of 3 entries already allowed, not listed');
+  });
+
+  it('a proposed alias used only by entries already allowed says so, with the original numbers', () => {
+    const v = viewOf([{ id: 'a', shell: 'sh', text: 'flow one' }]);
+    const view: AdminSetView = { ...v, aliases: [{ name: 'sbx', text: '/usr/bin/sbx' }, { name: 'mix', text: '/usr/bin/mix' }] };
+    const plan = [
+      { index: 1, proposed: ['mix'], status: 'new' },
+      { index: 5, proposed: ['sbx', 'mix'], status: 'already-allowed' },
+      { index: 6, proposed: ['sbx'], status: 'already-allowed' },
+    ] as unknown as SetEntryPlan[];
+    const out = proposalLines(view, plan, '').join('\n');
+    expect(out).toContain('(used by entries 5, 6 (already allowed))');
+    expect(out).toContain('(used by entry 1 (5 already allowed))');
+  });
+
+  it('a set whose every entry is already allowed has no block', () => {
+    const v = viewOf([{ id: 'a', shell: 'sh', text: 'flow one' }]);
+    const policy: PolicyBody = { v: 1, target: SELF, version: 1, baseVersion: 0, adminKeyId: 'k', issuedAt: NOW, notBefore: NOW, notAfter: NOW + 10_000, defaults: [{ shell: 'sh', command: 'flow one' }], peers: {} };
+    const out: string[] = [];
+    const ctx = { io: { stderr: (s: string) => out.push(s) } } as unknown as CommandContext;
+    expect(allowSetsLines(ctx, 'thinkcentre', policy, [v], 1, NOW)).toEqual([]);
   });
 
   it('shows the states of the target the same way: covered by a typed entry is already allowed, another input rule is different with the note, an expired entry is renew', () => {
@@ -86,7 +119,8 @@ describe('setBlockLines', () => {
       peers: {},
     };
     const out = setBlockLines({ machine: 'thinkcentre', view: v, plan: planOf(v, policy), now: NOW }).join('\n');
-    expect(out).toMatch(/1\. sh  "flow show abc --json"[^\n]*\[already allowed\]/);
+    expect(out).not.toContain('"flow show abc --json"');
+    expect(out).toContain('1 of 4 entries already allowed, not listed');
     // With a stdin rule the line wraps (the status is never cut), so the status may sit on the next line.
     expect(out).toMatch(/2\. sh[\s\S]*?\[different \(see\s+note\)\]/);
     expect(out).toContain('"flow in"');

@@ -2,6 +2,7 @@ import type { AllowSetItem } from '../components/requestRows.js';
 import type { PendingRequestRow } from '../components/requestRows.js';
 import type { HeldRequestRow } from '../components/requestRows.js';
 import type { ProgressRecord } from './allowProgress.js';
+import { entriesLeft } from './allowSetFlow.js';
 import { hiddenKey, isHiddenRequest, type HiddenMap } from './hiddenRequests.js';
 import { typeText, type RequestEntry } from './requestsTable.js';
 
@@ -150,7 +151,8 @@ function refusedRows(i: RowsInput): TableRow[] {
 }
 
 function setRows(i: RowsInput): TableRow[] {
-  const liveSets = i.sets.filter((s) => !i.setsAnswered.has(s.set.id));
+  // A set whose every entry is already allowed has nothing to decide: like a single request that is allowed, it is not a row (a set whose Allow runs stays: `keptSets`).
+  const liveSets = i.sets.filter((s) => !i.setsAnswered.has(s.set.id) && (entriesLeft(s.set.entries).length > 0 || (s.set.proposedAliases ?? []).some((a) => a.pickable)));
   const keptSets = Object.values(i.setsActive).filter((a) => !i.setsAnswered.has(a.set.id) && !liveSets.some((s) => s.set.id === a.set.id));
   return [...liveSets, ...keptSets].map((item): TableRow => {
     const left = Math.max(0, item.set.secondsLeft - i.elapsedSince(item.fetchedAtMs));
@@ -167,8 +169,9 @@ function setRows(i: RowsInput): TableRow[] {
       to: item.set.machine.name,
       shell: '',
       command: item.set.name,
-      commandCount: item.set.entries.length,
-      searchText: [item.set.name, item.set.tool ?? '', ...item.set.entries.map((e) => e.text)].join('\n'),
+      commandCount: entriesLeft(item.set.entries).length,
+      commandTotal: item.set.entries.length,
+      searchText: [item.set.name, item.set.tool ?? '', ...entriesLeft(item.set.entries).map((e) => e.text)].join('\n'),
       timesText: '1 time',
       askedAtMs,
       askedFallback: '',

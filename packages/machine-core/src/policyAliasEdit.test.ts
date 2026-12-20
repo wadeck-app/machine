@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateSigningKeyPair, keyId } from './keys.js';
-import { assertPolicyBody, type DenyEntry, type PolicyBody, type PolicyEntry } from './policy.js';
+import { applyPolicy, assertPolicyBody, signPolicy, type DenyEntry, type PolicyBody, type PolicyEntry } from './policy.js';
 import {
   entryFromText,
   nextCommandAliasBody,
@@ -208,5 +208,58 @@ describe('nextCommandAliasBody: set and remove', () => {
 
   it('removing a name that is not defined says so', () => {
     expect(nextCommandAliasBody(current(), ctx, { kind: 'remove', name: 'nope' })).toEqual({ changed: false, reason: 'not-defined' });
+  });
+});
+
+// D-alias-order (user constraint): an entry that uses an alias is NEVER allowed BEFORE its alias. After it (the alias is in the signed table) or at the same time (the same signed
+// body) only. Enforced where a body is built AND where it is read (signing, applying a received body), so no path can sign or install the entry first.
+describe('an entry never comes before its alias', () => {
+  const FLOW_DEF: CommandAlias = { name: 'flow', text: FLOW };
+  const base = (over: Partial<PolicyBody> = {}): PolicyBody => current({ defaults: [exact('uptime')], peers: {}, aliases: [{ name: 'sbx', text: '/usr/bin/sbx' }], ...over });
+
+  it('single allow: command before alias refused, after the alias ok', () => {
+    expect(() => nextPolicyBody(base(), ctx, { kind: 'allow', entry: exact('<@flow> status') })).toThrow(/unknown command alias <@flow>.*cmd-alias set/s);
+    const withAlias = base({ aliases: [FLOW_DEF, { name: 'sbx', text: '/usr/bin/sbx' }] });
+    expect(nextPolicyBody(withAlias, ctx, { kind: 'allow', entry: exact('<@flow> status') }).changed).toBe(true);
+  });
+
+  it('batch: command before alias refused (no definition given), at the same time in ONE body ok, after the alias ok', () => {
+    expect(() => nextPolicyBodyMany(base(), ctx, [exact('<@flow> status')])).toThrow(/unknown command alias <@flow>/);
+    expect(() => nextPolicyBodyMany(base(), ctx, [exact('<@flow> status')], [{ name: 'sbx', text: '/usr/bin/sbx' }])).toThrow(/unknown command alias <@flow>/);
+    const same = nextPolicyBodyMany(base(), ctx, [exact('<@flow> status')], [FLOW_DEF]);
+    if (!same.changed) throw new Error('expected a change');
+    expect(same.body.aliases?.map((a) => a.name)).toEqual(['flow', 'sbx']);
+    expect(same.body.defaults.map((e) => (e as { command?: string }).command)).toContain('<@flow> status');
+    expect(() => assertPolicyBody(same.body)).not.toThrow();
+    const after = nextPolicyBodyMany(base({ aliases: [FLOW_DEF, { name: 'sbx', text: '/usr/bin/sbx' }] }), ctx, [exact('<@flow> status')]);
+    expect(after.changed).toBe(true);
+  });
+
+  it('no policy yet: an alias entry with no definition is refused, with the definition in the same body it is version 1', () => {
+    expect(() => nextPolicyBodyMany(undefined, ctx, [exact('<@flow> status')])).toThrow(/unknown command alias <@flow>/);
+    const first = nextPolicyBodyMany(undefined, ctx, [exact('<@flow> status')], [FLOW_DEF]);
+    expect(first.changed && first.body.version).toBe(1);
+  });
+
+  it('a body that holds the entry without its alias is refused when signed and when read (a received body is never installed)', () => {
+    const bad = base({ defaults: [exact('<@flow> status')] });
+    expect(() => assertPolicyBody(bad)).toThrow(/<@flow>.*never comes before its alias/s);
+    expect(() => signPolicy(bad, generateSigningKeyPair().privateKeyPkcs8)).toThrow(/<@flow>/);
+  });
+
+  it('a received signed body that holds the entry without its alias is refused by applyPolicy, nothing installed', () => {
+    const pair = generateSigningKeyPair();
+    const bad = { body: { ...base({ defaults: [exact('<@flow> status')], adminKeyId: keyId(pair.publicKey), target: TARGET, version: 1, baseVersion: 0, notBefore: NOW - 10, notAfter: NOW + 1000 }) }, signature: 'AAAA' };
+    const r = applyPolicy({ version: 0, highestSeen: 0 }, bad as never, { adminPublicKey: pair.publicKey, now: NOW, targetUuid: TARGET });
+    expect(r.ok).toBe(false);
+    expect(r.ok === false && r.reason).toBe('malformed');
+    expect(r.ok === false && r.message).toMatch(/<@flow>/);
+  });
+
+  it('removing an alias while an entry uses it is refused (no cascade); once unused it is removed', () => {
+    const edit = nextCommandAliasBody(current(), ctx, { kind: 'remove', name: 'flow' });
+    expect(edit.changed === false && edit.reason).toBe('in-use');
+    const free = nextCommandAliasBody(base({ aliases: [FLOW_DEF, { name: 'sbx', text: '/usr/bin/sbx' }] }), ctx, { kind: 'remove', name: 'flow' });
+    expect(free.changed).toBe(true);
   });
 });

@@ -218,7 +218,7 @@ function expandedLine(text: string, where: string, version: number, aliases: rea
   }
   const r = expandAliases(text, aliases);
   if (!r.ok) {
-    const fix = r.kind === 'unknown' ? ' (define it first: machine admin cmd-alias set <machine> <name> "<text>")' : '';
+    const fix = r.kind === 'unknown' ? ' (an entry never comes before its alias: define it first with machine admin cmd-alias set <machine> <name> "<text>", or sign the definition in the same body)' : '';
     throw new Error(`policy: ${where} entry "${text}" is refused: ${r.rule}${fix}`);
   }
   return r;

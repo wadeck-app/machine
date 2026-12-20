@@ -38,7 +38,9 @@ export interface OverviewDataInput {
 export function useOverviewData({ api, self, machines, held, pending, allow, remoteAvailable, notices, expired, sets, setsError, sourceErrors, chosen }: OverviewDataInput) {
   const peers = useMemo(() => machines.filter((m) => m.self !== true && m.uuid !== self?.uuid).map((m) => ({ uuid: m.uuid, name: m.name })), [machines, self?.uuid]);
   // The requests of the other machines: pulled by the page itself while the admin key is unlocked (no button to press), see useRemoteRequests.
-  const remoteState = useRemoteRequests({ api, selfUuid: self?.uuid, peers, enabled: remoteAvailable });
+  // The machines the page knows offline (the probe of the Machines source failed): the timer does not dial them every 15 s, Refresh does.
+  const offline = useMemo(() => machines.filter((m) => m.self !== true && m.reachableState === 'not-direct').map((m) => m.uuid), [machines]);
+  const remoteState = useRemoteRequests({ api, selfUuid: self?.uuid, peers, enabled: remoteAvailable, offline });
   const loaded = remoteState.loaded;
   // The countdown of this machine's own rows runs from the moment the page got them, whatever else is loaded or filtered meanwhile.
   const ownFetchedAt = useMemo(() => Date.now(), [held]);
@@ -53,7 +55,7 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
       if (!o.ok || !inMachines(chosen, o.peer.uuid)) {
         return [];
       }
-      return o.page.waiting.map((w) => ({ ...w, machine: o.page.machine, canAllow: o.page.allow.available, fetchedAtMs: loaded.at }));
+      return o.page.waiting.map((w) => ({ ...w, machine: o.page.machine, canAllow: o.page.allow.available, fetchedAtMs: loaded.atByPeer[o.peer.uuid] ?? loaded.at }));
     });
   }, [loaded, chosen]);
   // The notices of a machine the page has loaded live are replaced by its live rows; a machine that did not answer keeps its notices.
@@ -70,7 +72,7 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
   const setItems = useMemo<AllowSetItem[]>(() => {
     const own: AllowSetItem[] = showSelf ? sets.map((set) => ({ set, machineRef: 'self', canAllow: allow?.available === true, allowNote: allow?.note ?? '', fetchedAtMs: setsFetchedAt })) : [];
     const others = (loaded?.outcomes ?? []).flatMap((o) =>
-      o.ok && inMachines(chosen, o.peer.uuid) ? (o.page.sets ?? NO_SETS).map((set): AllowSetItem => ({ set, machineRef: o.peer.uuid, canAllow: o.page.allow.available, allowNote: o.page.allow.note, fetchedAtMs: loaded?.at ?? Date.now() })) : [],
+      o.ok && inMachines(chosen, o.peer.uuid) ? (o.page.sets ?? NO_SETS).map((set): AllowSetItem => ({ set, machineRef: o.peer.uuid, canAllow: o.page.allow.available, allowNote: o.page.allow.note, fetchedAtMs: loaded?.atByPeer[o.peer.uuid] ?? loaded?.at ?? Date.now() })) : [],
     );
     return [...own, ...others];
   }, [sets, showSelf, allow?.available, allow?.note, setsFetchedAt, loaded, chosen]);

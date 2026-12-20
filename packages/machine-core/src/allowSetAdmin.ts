@@ -122,13 +122,60 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
   });
 }
 
+/** One definition the set proposes, as a row the owner ticks like an entry (D-alias-as-entry-row). */
+export interface AliasPlan {
+  name: string;
+  text: string;
+  /** The entries (1-based) whose text names it, ticked or not, allowed already or not. */
+  usedBy: number[];
+  /** `new`: the policy lacks it. `conflict`: the policy defines it with ANOTHER text (changing a meaning widens existing entries silently: not tickable). */
+  status: 'new' | 'conflict';
+  pickable: boolean;
+  note?: string;
+}
+
 /**
- * The definitions to sign with the entries the owner picked (#388): the proposals that at least one picked entry uses and that the policy does not define yet,
- * sorted by name. A definition that no picked entry uses is NEVER added; a name the policy already defines (same text) is not added twice.
+ * The definitions a set proposes that are still a decision: the policy lacks them (`new`, tickable alone or with the entries that use it) or defines them with another text
+ * (`conflict`, not tickable, with the fix). A name the policy already defines with the same text is omitted: nothing to sign. Sorted by name.
  */
-export function aliasesToSign(plan: readonly SetEntryPlan[], picked: readonly number[], proposals: readonly CommandAlias[] | undefined): CommandAlias[] {
+export function planSetAliases(entries: readonly ManifestEntry[], proposals: readonly CommandAlias[] | undefined, current: PolicyBody | undefined): AliasPlan[] {
+  const table = current?.aliases ?? [];
+  const conflicts = new Map(proposalConflicts(proposals, table).map((c) => [c.name, c.current]));
+  const fresh = new Set(newProposals(proposals, table).map((d) => d.name));
+  return [...(proposals ?? [])]
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .flatMap((d): AliasPlan[] => {
+      const usedBy = entries.filter((e) => e.aliases?.includes(d.name) === true).map((e) => e.index);
+      if (fresh.has(d.name)) return [{ name: d.name, text: d.text, usedBy, status: 'new', pickable: true }];
+      if (!conflicts.has(d.name)) return [];
+      return [{ name: d.name, text: d.text, usedBy, status: 'conflict', pickable: false, note: `the policy of this machine for the target defines <@${d.name}> as ${JSON.stringify(conflicts.get(d.name))}: a changed meaning would widen every entry that uses it. Change it first with machine admin cmd-alias set <machine> ${d.name} "<text>" (it shows every use), or ask the caller to fix its manifest` }];
+    });
+}
+
+/**
+ * The definitions to sign (#388, D-alias-as-entry-row): the ones the owner ticked (`explicit` names, an alias is allowable alone, with no entry) plus the ones a picked entry
+ * uses (an entry cannot be signed without its definition), sorted by name. A name the set does not propose, or the policy already defines, is never added.
+ */
+export function aliasesToSign(plan: readonly SetEntryPlan[], picked: readonly number[], proposals: readonly CommandAlias[] | undefined, explicit: readonly string[] = []): CommandAlias[] {
   const chosen = plan.filter((p) => picked.includes(p.index));
-  return usedProposals(chosen.map((p) => p.proposed), proposals, undefined);
+  return usedProposals([...chosen.map((p) => p.proposed), explicit], proposals, undefined);
+}
+
+type AliasPickResult = { ok: true; names: string[] } | { ok: false; message: string };
+
+/** `--aliases flow,sbx` (or `<@flow>`): every name must be a definition of the set that can be signed; a typo or a conflict refuses the whole choice, nothing is guessed. */
+export function parseAliasPick(text: string, rows: readonly AliasPlan[]): AliasPickResult {
+  const no = (message: string): AliasPickResult => ({ ok: false, message });
+  const tokens = text.split(',').map((t) => t.trim().replace(/^<@(.*)>$/, '$1'));
+  if (tokens.some((t) => t === '')) return no('--aliases needs alias names separated by commas, for example --aliases flow,sbx (`machine requests <machine>` lists the aliases a set proposes)');
+  const names: string[] = [];
+  for (const t of tokens) {
+    const row = rows.find((r) => r.name === t);
+    if (row === undefined) return no(`the set does not propose <@${t}>${rows.length === 0 ? ' (it proposes no alias that is left to sign)' : `: it proposes ${rows.map((r) => `<@${r.name}>`).join(', ')}`}`);
+    if (!row.pickable) return no(`<@${t}> cannot be picked${row.note === undefined ? '' : ` (${row.note})`}`);
+    if (!names.includes(t)) names.push(t);
+  }
+  return { ok: true, names };
 }
 
 type PickResult = { ok: true; indices: number[] } | { ok: false; message: string };
