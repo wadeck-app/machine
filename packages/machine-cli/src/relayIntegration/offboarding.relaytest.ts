@@ -67,7 +67,7 @@ describe('two machines, then the second leaves', () => {
 
       const revoked = await w.run('desktop', a, ['admin', 'revoke', 'laptop'], { visible: ['y'] });
       expect(revoked.code, revoked.err).toBe(0);
-      expect(revoked.out).toMatch(/\[ok\] "laptop" revoked on this machine/);
+      expect(revoked.out).toMatch(/^ {2}laptop revoked\.$/m);
 
       // The daemon of the desktop re-reads the files after at most 5 s (its network cache): then every message of the open session is refused.
       let answer = await runOnPeer(session, { identity: laptop.identity, source: laptop.uuid, target: desktop.uuid, shell: SHELL, command: 'echo hello-desktop', now: Math.floor(Date.now() / 1000) }).catch((e: Error) => ({ type: 'error', message: e.message }));

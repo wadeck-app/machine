@@ -4,7 +4,8 @@ import { adminLogin } from './adminApprove.js';
 import type { Timing } from './cliTypes.js';
 import { NotInitializedError } from './errors.js';
 import { readMachine } from './identity.js';
-import { FULL_ACCESS_WARNING, FULL_PAIRING_PARAGRAPH, fullPairingFix, MACHINE_ADMIN_CHIP, machineAdminUnsupportedAdvice } from './adminAccess.js';
+import { FULL_ACCESS_WARNING, FULL_PAIRING_PARAGRAPH, fullPairingFix, machineAdminUnsupportedAdvice } from './adminAccess.js';
+import { deviceLoginScreen } from './adminLoginScreen.js';
 import { awaitDeviceApproval, deviceLabel, MAX_DEVICE_LOGIN_SECONDS, printable } from './join.js';
 import { PromptTimeoutError } from './prompt.js';
 import { AccessLoginUnsupportedError, createRelayClient, normalizeRelayUrl, type RelayClient } from './relayClient.js';
@@ -109,25 +110,7 @@ export async function adminLoginByConsole(configDir: string, o: AdminConsoleLogi
 
   const minutes = Math.max(1, Math.round(Math.min(started.expiresIn, MAX_DEVICE_LOGIN_SECONDS) / 60));
   o.onStarted?.({ relayUrl, label, userCode: printable(started.userCode), verificationUrl: printable(started.verificationUrl), expiresInSeconds: Math.min(started.expiresIn, MAX_DEVICE_LOGIN_SECONDS) });
-  const heading =
-    access === 'full'
-      ? `Admin login on ${relayUrl} (FULL ACCESS: can also manage tokens).`
-      : o.asMachineToken === true
-        ? `Relay login on ${relayUrl} (${MACHINE_ADMIN_CHIP}): one confirmation gives this machine its relay token and the admin rights to approve machines.`
-        : `Admin login on ${relayUrl} (${MACHINE_ADMIN_CHIP}).`;
-  const marked = access === 'full' ? 'FULL ACCESS' : 'MACHINE ADMIN';
-  o.say(
-    `${heading}\n\n` +
-      `Code to ${access === 'full' ? 'type' : 'compare'} in the relay console (nothing to copy, it is not a secret):\n\n` +
-      `  ${printable(started.userCode)}\n\n` +
-      (access === 'full'
-        ? `In the relay console open Tokens: the request "${label}" is listed there, marked ${marked}. Type this code there, then approve (a full-access request has no codes to click).\n`
-        : `Compare this code with the one in the relay console (the Tokens page lists the request "${label}", marked ${marked}), check that the source address is this computer, then approve.\n`) +
-      `Relay page: ${printable(started.verificationUrl)}\n` +
-      (access === 'full' ? `Check that the address and the label match this machine before you approve.\n` : '') +
-      `\n` +
-      `Waiting for the approval in the relay console (up to ${minutes} min, Ctrl-C stops it and nothing is stored).\n`,
-  );
+  o.say(deviceLoginScreen({ relayUrl, label, userCode: printable(started.userCode), verificationUrl: printable(started.verificationUrl), minutes, access, asMachineToken: o.asMachineToken === true }));
   const restart = o.restart ?? 'run `machine admin login` again for a new code';
   const polled = await awaitDeviceApproval({ client, started, access, timing: o.timing, say: o.say, restart });
   o.say(access === 'full' ? '[ok] full access approved\n' : '[ok] machine admin access approved\n');

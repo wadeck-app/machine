@@ -232,10 +232,9 @@ describe('onboarding with the real relay', () => {
     const r = await w.run('desktop', a, ['ping', 'laptop', '--count', '3'], { allowLoopbackPeers: true });
     expect(r.err).toBe('');
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/\[ok\] address: 1 address\(es\) from the relay record of "laptop" \(seq \d+, .*the relay says online/);
-    expect(r.out).toMatch(/\[ok\] peer: "laptop" proved the identity key pinned by its registration and the pair secret/);
-    expect(r.out).toMatch(/3 attempts, 3 answered, 0 failed/);
-    expect(r.out).toMatch(/nothing was executed on it/);
+    // Three round lines (the address came from the real relay record) and the summary.
+    const round = '  laptop   \\S+:\\d+   [\\d.]+ ms   ok\\n';
+    expect(r.out).toMatch(new RegExp(`^${round}${round}${round}  3/3 answered, min/avg/max [\\d.]+/[\\d.]+/[\\d.]+ ms\\n$`));
     const auditAfter = existsSync(join(b, 'audit.log')) ? readFileSync(join(b, 'audit.log'), 'utf8') : '';
     expect(auditAfter).toBe(auditBefore);
     // And the other way round, with --json.

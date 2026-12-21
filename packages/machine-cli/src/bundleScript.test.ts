@@ -46,7 +46,7 @@ describe('the bundle script', () => {
     expect(output).toContain(packageJson.version);
     const dir = join(root, 'cfg');
     await machine('init', '--name', 'bundled', '--config-dir', dir);
-    expect((await machine('status', '--config-dir', dir)).stdout).toContain(`version: ${packageJson.version}`);
+    expect((await machine('status', '--config-dir', dir)).stdout).toMatch(new RegExp(`Version +${packageJson.version.replace(/\./g, '\\.')}`));
   });
 
   it('BUNDLE_VERSION wins over package.json and is the version the bundle reports (CI sets it, as queue does)', async () => {
@@ -57,7 +57,7 @@ describe('the bundle script', () => {
     const dir = join(root, 'cfg-ci');
     await run(process.execPath, [out, 'init', '--name', 'ci', '--config-dir', dir], { windowsHide: true, timeout: 60_000 });
     const status = await run(process.execPath, [out, 'status', '--config-dir', dir], { windowsHide: true, timeout: 60_000 });
-    expect(status.stdout).toContain(`version: ${calver}`);
+    expect(status.stdout).toMatch(new RegExp(`Version +${calver.replace(/\./g, "\\.")}`));
   });
 
   it('an empty BUNDLE_VERSION fails loudly instead of falling back to package.json', async () => {

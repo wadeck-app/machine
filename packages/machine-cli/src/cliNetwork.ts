@@ -34,6 +34,8 @@ import { EXIT, editExit, parseIndex, type CommandContext } from './cliTypes.js';
 import { runRemoteRequests } from './cliRequestsRemote.js';
 import { patternHintLine, runExplainPattern } from './runPattern.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, runPeerConnect, stderrSinks, targetFor, wakeSettingsFor } from './cliWake.js';
+import { runRefusalText } from './runRefusal.js';
+import { SELF_ADVICE } from './selfAdvice.js';
 import { connectWithWake } from './wakeConnect.js';
 import { writeFileAtomic } from './fsutil.js';
 import { NotInitializedError } from './errors.js';
@@ -580,7 +582,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       // A revocation has no validity period: refused rather than silently ignored.
       if (args.days !== undefined) return fail('--days does not apply to `machine admin revoke`: a revocation does not expire (it covers the registration serial it names)', EXIT.usage);
       try {
-        const r = await runRevoke(configDir, { reference: first, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
+        const r = await runRevoke(configDir, { reference: first, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, now: epochSeconds, verbose: args.verbose === true || args.json === true });
         emit({ revoked: r.uuid, name: r.name, serial: r.serial, distribution: r.distribution?.report ?? null }, '');
         if (r.distribution?.formatted.err) io.stderr(r.distribution.formatted.err);
         // The revocation stands; no token (the others were not told) or a distribution failure is loud and exits 1, like rename and alias.
@@ -797,7 +799,7 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     }
     payload = read.payload;
   }
-  const trusted = resolveTrustedPeer({ ...ctx, fail: (message, code) => (reporter.as(message.startsWith('that is this machine') ? 'usage' : 'unknown-machine'), ctx.fail(message, code)) }, ref, { reference: EXIT.peer, failure: EXIT.peer });
+  const trusted = resolveTrustedPeer({ ...ctx, fail: (message, code) => (reporter.as(message.startsWith('that is this machine') ? 'usage' : 'unknown-machine'), ctx.fail(message, code)) }, ref, { reference: EXIT.peer, failure: EXIT.peer }, SELF_ADVICE.allow);
   if ('exit' in trusted) return trusted.exit;
   const { self, peer } = trusted;
   // How this machine reaches the peer (decision 62): pinned addresses win over the relay record, and the type or --wake / --no-wake decides whether a peer that cannot be reached is woken.
@@ -887,22 +889,22 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     const otherShell = answer.allowedShells !== undefined && answer.allowedShells.length > 0;
     // The owner (or the deadline) already answered a held request: the fix is to ask again, with a longer wait or after the owner is ready.
     const notHeld = waitSeconds !== undefined && answer.held === undefined && (answer.reason === 'not-listed' || answer.reason === 'no-policy') && !otherShell;
-    const how = answer.reason === 'not-listed' && !otherShell ? `. To allow it, on the admin machine run: machine admin allow ${peer.name} --shell ${shell} -- ${quoted} (if ${peer.name} manages its own allow list, run \`machine policy allow --shell ${shell} -- ${quoted}\` on ${peer.name} instead)` : '';
+    const allow = answer.reason === 'not-listed' && !otherShell ? { shell, quoted, reason: answer.reason, message: answer.message } : undefined;
     // Decision 70: a policy signed here a moment ago and not installed yet explains no-policy / not-listed: say so (one line).
     const pending = pendingPolicyLine(configDir, { uuid: peer.peerId, name: peer.name }, { reason: answer.reason, shell, command, selfUuid: self.uuid }, epochSeconds(), (w) => io.stderr(`[warn] ${w}\n`));
     // What the policy signed HERE allows for this machine (local knowledge: the target never sends its list, T-03).
     const listed = answer.reason === 'not-listed' ? refusalListLine(configDir, { uuid: peer.peerId, name: peer.name }, self.uuid, (w) => io.stderr(`[warn] ${w}\n`)) : undefined;
     const notHeldText = notHeld ? notHeldWarning(peer.name, wait) : undefined;
-    const heldNote = notHeldText !== undefined ? `\n[warn] ${notHeldText}` : '';
+    const heldNote = notHeldText !== undefined ? [`[warn] ${notHeldText}`] : [];
     // A target older than the ask refuses the 10-key body as malformed (fail closed): say what to do, not just that it is malformed.
     // A target older than the input refuses the signed body with an input as malformed (fail closed): nothing was run, say what to do.
-    const inputAdvice = payload !== undefined && answer.reason === 'malformed' ? `\n[warn] ${malformedInputAdvice(peer.name)}` : '';
-    const askAdvice = asked.ask !== undefined && answer.reason === 'malformed' ? `\n[warn] ${peer.name} may be too old to read what you ask (--times, --for and --why travel in the signed request): run \`machine cli update\` ON ${peer.name}, or run without them` : '';
+    const inputAdvice = payload !== undefined && answer.reason === 'malformed' ? [`[warn] ${malformedInputAdvice(peer.name)}`] : [];
+    const askAdvice = asked.ask !== undefined && answer.reason === 'malformed' ? [`[warn] ${peer.name} may be too old to read what you ask (--times, --for and --why travel in the signed request): run \`machine cli update\` ON ${peer.name}, or run without them`] : [];
     // The hold limits of the target now apply to every default run: say what to do.
     const limitAdvice = waitSeconds !== undefined ? holdLimitAdvice(answer.reason, peer.name) : undefined;
     // A Deny: the text is the owner's (a peer's text reaches this terminal: control characters become `?`, T-42), and the fixed no-reason sentence already says "denied".
     const why = answer.reason === 'denied' ? (answer.message === NO_DENY_REASON_MESSAGE ? answer.message : `denied: ${printable(answer.message, MAX_DENY_REASON_LENGTH + 3)}`) : `${answer.reason}: ${answer.message}`;
-    const refusedText = `refused by ${peer.name}: ${why}${how}${limitAdvice !== undefined ? `. ${limitAdvice}` : ''}${heldNote}${askAdvice}${inputAdvice}${pending !== undefined ? `\n${pending}` : ''}${listed !== undefined ? `\n${listed}` : ''}`;
+    const refusedText = runRefusalText({ peerName: peer.name, why, ...(allow !== undefined ? { allow } : {}), notes: [...(limitAdvice !== undefined ? [limitAdvice] : []), ...heldNote, ...askAdvice, ...inputAdvice, ...(pending !== undefined ? [pending] : []), ...(listed !== undefined ? [listed] : [])] });
     reporter.refusal(answer, refusedText, { sentInput: payload !== undefined });
     // The hint serves the NEXT call: only for a refusal that a pattern could have avoided (not an owner-independent one such as a malformed request).
     const hintFits = answer.reason === 'not-listed' || answer.reason === 'denied' || answer.reason === 'no-policy';

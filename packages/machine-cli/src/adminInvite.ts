@@ -1,5 +1,5 @@
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
-import { formatFullKeyFingerprint, introductionMinutes, keyId } from '@wadeck-app/machine-core';
+import { formatFullKeyFingerprint, introductionMinutes, keyId, printableAscii } from '@wadeck-app/machine-core';
 import { runApprove, type IntroductionSource } from './adminApprove.js';
 import type { Prompt } from './admin.js';
 import { introductionSourceVia } from './introductionSource.js';
@@ -7,7 +7,7 @@ import { exportMachineInfo } from './network.js';
 import { makeCommands } from './commands.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { realTiming } from './join.js';
-import type { IntroductionEvent, IntroductionFailureCause, IntroductionOpenAnswer, IntroductionStatusAnswer } from './introductionService.js';
+import { REFUSAL_TEXT, type IntroductionEvent, type IntroductionFailureCause, type IntroductionOpenAnswer, type IntroductionStatusAnswer } from './introductionService.js';
 import { appVersion } from './version.js';
 
 // `machine admin invite [--minutes n] [--no-wait] | --close` (relay-free.md 3.1, 3.2): a human on a machine of the network opens the introduction window of its daemon,
@@ -76,6 +76,7 @@ export function eventLine(e: IntroductionEvent): string {
     : e.kind === 'connected' ? 'connected'
     : e.kind === 'wrong-pin' ? `wrong PIN${attempt}`
     : e.kind === 'accepted' ? `PIN accepted: ${e.name ?? 'unnamed'}`
+    : e.kind === 'refused' ? `refused: ${REFUSAL_TEXT[e.refusal ?? 'closed']}`
     : `proof failed: ${CAUSE_TEXT[e.cause ?? 'connection-closed']}${attempt}`;
   return `  ${new Date(e.atMs).toTimeString().slice(0, 8)}   ${e.address}   ${what}\n`;
 }
@@ -127,13 +128,16 @@ export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, dep
   // The candidate already offered for approval (never asked twice: a refusal, a timeout or an error is final for that candidate, `machine admin approve` stays for it).
   let offered: string | undefined;
   let distributionFailed = false;
+  // The name of the candidate that waits for a decision (cleared once decided): what Ctrl-C would lose.
+  let undecided: string | undefined;
   let cursor = 0;
   let eventsShown = false;
   try {
     for (;;) {
       if (timing.signal?.aborted) {
         await call(configDir, 'introductionClose');
-        say('\n  [ok] the window is closed (Ctrl-C)\n');
+        // A candidate that was still waiting for a decision is lost with the window: said in one line, with what to do.
+        say(undecided !== undefined ? `\n  Window closed. ${undecided} was not approved: it must run \`machine join\` again.\n` : '\n  [ok] the window is closed (Ctrl-C)\n');
         return EXIT.ok;
       }
       const status = await call<IntroductionStatusAnswer>(configDir, 'introductionStatus', { since: cursor });
@@ -145,9 +149,11 @@ export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, dep
         say(eventLine(e));
       }
       cursor = status.lastEvent ?? cursor;
+      undecided = status.open && status.candidate?.status === 'pending' ? printableAscii(status.candidate.name) : undefined;
       if (status.open && status.candidate !== undefined && status.candidate.status === 'pending' && status.candidate.connected && offered !== status.candidate.id) {
         offered = status.candidate.id;
         const outcome = await offerApproval(ctx, asking, deps, status.candidate.id, timing.signal);
+        if (outcome !== 'not-approved') undecided = undefined;
         if (outcome === 'distribution-failed') distributionFailed = true;
         continue;
       }
@@ -201,7 +207,7 @@ async function offerApproval(ctx: CommandContext, asking: InviteAsk, deps: Invit
     if (result.distribution.formatted.err) io.stderr(result.distribution.formatted.err);
     return result.distribution.formatted.failed ? 'distribution-failed' : 'approved';
   } catch (e) {
-    say(`\n  [warn] ${(e as Error).message}\n\n  The window stays open (Ctrl-C closes it). To decide later, in a terminal:\n\n      machine admin approve ${id}\n      machine admin approve ${id} --reject\n`);
+    say(`\n  [warn] ${(e as Error).message}\n\n  Ctrl-C here closes the window and the new machine must join again; to decide later run this in ANOTHER terminal:\n\n      machine admin approve ${id}\n      machine admin approve ${id} --reject\n`);
     return 'not-approved';
   }
 }

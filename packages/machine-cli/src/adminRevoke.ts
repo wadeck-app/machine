@@ -27,6 +27,8 @@ export interface RevokeOptions {
   now: () => number;
   /** Tests inject a client; the default uses the admin token of this machine. */
   client?: RelayClient;
+  /** Adds the cause of each delivery under its machine (`--verbose`, `--json`). */
+  verbose?: boolean;
 }
 
 export interface RevokeResult {
@@ -38,6 +40,79 @@ export interface RevokeResult {
 }
 
 export const retryDistribution = (uuid: string): string => `machine admin distribute ${uuid}`;
+
+export interface RevokeIntro {
+  name: string;
+  uuid: string;
+  keyId: string;
+  serial: number;
+  /** Epoch seconds a copy of the admin key was sent to the machine; absent when none was (nothing is said then). */
+  copySentAt?: number | undefined;
+}
+
+/** What is about to be revoked: three aligned facts, and the copy warning only when a copy was sent (the details live in `machine admin revoke --help`). */
+export function revokeIntro(i: RevokeIntro): string {
+  const lines = ['', `  Revoke ${i.name}`, `    Machine   ${i.uuid}`, `    Key       ${i.keyId}`, `    Serial    ${i.serial}`, ''];
+  if (i.copySentAt !== undefined) {
+    const when = new Date(i.copySentAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
+    lines.push(
+      `  [warn] ${i.name} holds an encrypted copy of the admin key (sent ${when} UTC). Revoking does not recall it.`,
+      '         Passphrase of 20+ random characters: nothing more to do. Shorter one: re-initialize the admin key.',
+      '',
+    );
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+export const revokeQuestion = (name: string): string => `  Revoke ${name}? [y/N] `;
+
+export interface RevokeResultInput {
+  name: string;
+  /** Every other machine this one trusts, in display order. */
+  recipients: Array<{ uuid: string; name: string }>;
+  report: DistributionReport;
+  retry: string;
+  verbose: boolean;
+}
+
+/** One block after the passphrase: one line per machine (told now, will be told when it is back, offline, failed); causes only when `verbose`. Failure details go to the error output. */
+export function revokeResult(i: RevokeResultInput): string {
+  const { report } = i;
+  const failed = report.failures.length > 0;
+  const lines = [`  ${i.name} revoked.`];
+  if (i.recipients.length === 0) lines.push('    no other machine to tell');
+  const width = Math.max(0, ...i.recipients.map((r) => r.name.length));
+  const inboxed = report.delivered + report.alreadyThere > 0;
+  let anyOffline = false;
+  for (const r of i.recipients) {
+    const direct = (report.direct ?? []).filter((d) => d.toUuid === r.uuid);
+    const fallback = (report.fallbacks ?? []).find((f) => f.toUuid === r.uuid);
+    const offline = (report.offline ?? []).find((o) => o.toUuid === r.uuid);
+    let status: string;
+    let detail = '';
+    if (report.failures.some((f) => f.toUuid === r.uuid)) status = 'not told: failed (details below)';
+    else if (offline !== undefined) {
+      anyOffline = true;
+      status = 'offline, not told yet';
+      detail = offline.cause;
+    } else if (direct.length > 0) {
+      status = 'told now';
+      const outcomes = [...new Set(direct.map((d) => d.outcome))].join(' and ');
+      detail = `directly, ${outcomes}, ${(direct.reduce((s, d) => s + d.ms, 0) / 1000).toFixed(1)} s`;
+    } else if (fallback !== undefined || inboxed) {
+      status = 'will be told when it is back';
+      detail = fallback === undefined ? 'stored in the relay inbox' : `stored in the relay inbox; direct: ${fallback.cause}`;
+    } else status = 'not told: see below';
+    lines.push(`    ${r.name.padEnd(width)}    ${status}${i.verbose && detail !== '' ? ` (${detail})` : ''}`);
+  }
+  if (anyOffline) lines.push('', `  Run \`${i.retry}\` when the offline machines are back (safe to run again).`);
+  const old = [...new Set((report.fallbacks ?? []).filter((f) => f.code === 'peer-too-old').map((f) => f.toName))];
+  if (old.length > 0) lines.push('', `  [info] ${old.join(', ')} ${old.length === 1 ? 'runs' : 'run'} an older build and drops what it cannot read: run \`machine cli update\` there, then \`${i.retry}\`.`);
+  // With a failure the warnings ride the error output (formatDistribution), so they are not printed twice.
+  if (!failed && (report.warnings ?? []).length > 0) lines.push('', ...(report.warnings ?? []).map((w) => `  [warn] ${w}`));
+  return `${lines.join('\n')}\n`;
+}
 
 export async function runRevoke(configDir: string, o: RevokeOptions): Promise<RevokeResult> {
   if (!existsSync(adminKeyFile(configDir))) {
@@ -51,49 +126,27 @@ export async function runRevoke(configDir: string, o: RevokeOptions): Promise<Re
   const serial = registeredSerial(configDir, resolved.uuid);
   if (peer === undefined || serial === undefined) throw new Error(`cannot find the registration of ${resolved.uuid} in this machine's peer list: nothing was revoked`);
 
-  o.say(
-    [
-      `Revoking "${peer.name}"`,
-      `  uuid          ${peer.peerId}`,
-      `  identity key  ${keyId(peer.identityPublicKey)}`,
-      `  serial        ${serial} (this registration and every older one stop being trusted here)`,
-      '',
-      '',
-    ].join('\n'),
-  );
-
-  // A copy cannot be recalled (admin-key-distribution.md section 4): say so BEFORE the question, with the remedy. Revoke never rotates the admin key by itself.
+  // A copy cannot be recalled (admin-key-distribution.md section 4): the screen says so BEFORE the question, only when one was sent.
   const held = copyHolder(configDir, peer.peerId);
-  if (held !== undefined) {
-    o.say(
-      [
-        `[warn] "${peer.name}" was sent an encrypted copy of the admin key (${new Date(held.at * 1000).toISOString()}, via ${held.via === 'approval' ? 'its approval' : 'share-key'}). Revoking it stops its peer rights; the file stays on that machine and cannot be recalled.`,
-        '  - passphrase of 20 or more random characters (or generated): nothing more to do, the file is a 100-bit guessing target',
-        '  - revoked or stolen machine and a shorter passphrase: re-initialize (a new `machine admin init`, then enroll every machine again). Changing the passphrase does NOT help: the stolen file and the old passphrase still open the same key',
-        '  revoking does not rotate the admin key by itself',
-        '',
-        '',
-      ].join('\n'),
-    );
-  }
+  o.say(revokeIntro({ name: peer.name, uuid: peer.peerId, keyId: keyId(peer.identityPublicKey), serial, copySentAt: held?.at }));
+  const recipients = network.directory.machines().filter((m) => m.uuid !== peer.peerId).map((m) => ({ uuid: m.uuid, name: m.name }));
 
   let answer: string;
   try {
-    answer = await o.ask(`Revoke "${peer.name}" (${peer.peerId})? [y/N] `);
+    answer = await o.ask(revokeQuestion(peer.name));
   } catch (e) {
     if (e instanceof PromptTimeoutError) throw e;
     throw new Error(`no terminal to confirm the revocation of "${peer.name}": run \`machine admin revoke ${o.reference}\` in a terminal window. Nothing was signed`);
   }
   if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not revoked: the revocation was not confirmed. Nothing was signed');
 
-  o.say('Enter the admin passphrase to sign the revocation, Ctrl-C to cancel.\n');
+  o.say('  Admin passphrase to sign it (Ctrl-C cancels):\n');
   const pair = await unlockAdminKey(configDir, o.prompt);
   // The union of what is installed AT THIS MOMENT (read inside the lock, after the prompt: an install that landed meanwhile is part of it), with a
   // version strictly above the held ones, signed and installed in one locked step.
   signAndInstallRevocation(configDir, ({ entries, version }) =>
     signRevocation({ v: 1, adminKeyId: pin.adminKeyId, issuedAt: Math.max(o.now(), version + 1), entries: mergeRevocations(entries, [{ uuid: peer.peerId, serial }]) }, pair.privateKeyPkcs8),
   );
-  o.say(`[ok] "${peer.name}" revoked on this machine: it no longer appears in the peers and \`machine run\` refuses it\n`);
 
   // The revocation stands whatever happens next: distribution failures are reported, never undone.
   // No admin relay token: the revocation goes straight to the machines that can be dialled, the others are named as offline (relay-free.md section 10).
@@ -107,6 +160,6 @@ export async function runRevoke(configDir: string, o: RevokeOptions): Promise<Re
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: peer.peerId, toName: peer.name, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
     formatted = formatDistribution(report, 'the revocation', retryDistribution(peer.peerId));
   }
-  if (formatted.out) o.say(formatted.out);
+  o.say(`\n${revokeResult({ name: peer.name, recipients, report, retry: retryDistribution(peer.peerId), verbose: o.verbose === true })}`);
   return { uuid: peer.peerId, name: peer.name, serial, distribution: { report, formatted } };
 }

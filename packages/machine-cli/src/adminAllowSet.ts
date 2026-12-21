@@ -27,6 +27,7 @@ import { entryLines, setHeaderLines } from './allowSetBlock.js';
 import { resolveSetRemote } from './allowSetResolveSend.js';
 import { askPeerForRequests, shiftedSets } from './cliRequestsRemote.js';
 import { resolveTrustedPeer } from './cliWake.js';
+import { SELF_ADVICE } from './selfAdvice.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { makeCommands } from './commands.js';
 import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution, policyOfflineLine } from './distribute.js';
@@ -97,7 +98,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     if (toSelf) {
       sets = await localSets(configDir);
     } else {
-      const trusted = resolveTrustedPeer(ctx, reference, { reference: EXIT.reference, failure: EXIT.failure });
+      const trusted = resolveTrustedPeer(ctx, reference, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.peerOnly);
       if ('exit' in trusted) return trusted.exit;
       io.stderr(`Signing a read-only request to read the sets that wait on ${target.name} (nothing is run, nothing is changed). Enter the admin passphrase: it also signs the policy below if you confirm it, Ctrl-C to cancel.\n`);
       pair = await unlockAdminKey(configDir, prompt);

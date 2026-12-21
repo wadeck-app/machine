@@ -257,6 +257,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       {
         self,
         onUnknownPeer: (info) => introduction?.onUnknownPeer(info),
+        onRegisteredKnock: (info) => introduction?.onRegisteredKnock(info),
         directory: { lookup: (key) => network().directory.lookup(key) },
         policy: () => network().policy,
         policyMode: () => network().policyMode,

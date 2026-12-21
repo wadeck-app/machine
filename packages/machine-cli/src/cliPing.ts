@@ -14,7 +14,7 @@ import { readRelayConfig } from './relayStore.js';
 import { catchUpRevocations } from './revocationSync.js';
 import { networkAliasMap } from './aliasesStore.js';
 
-// `machine ping [<machine>] [--count <n>] [--address <host:port>] [--json]` (decision 61). Reads and connects only: no command is sent, no
+// `machine ping [<machine>] [--count <n>] [--address <host:port>] [--verbose] [--json]` (decision 61). Reads and connects only: no command is sent, no
 // policy entry is needed, no right is widened, nothing is written to the audit log (see ping.ts).
 
 /** A finished line goes where its marker says: failures and warnings on stderr, the rest on stdout (like every other command). */
@@ -26,7 +26,7 @@ const route = (ctx: CommandContext, text: string): void => {
 export async function runPingCommand(ctx: CommandContext): Promise<number> {
   const { args, rest, io, configDir, fail, emit } = ctx;
   const ref = rest[0];
-  if (rest.length > 1) return fail(`unexpected argument "${rest[1]}" for \`machine ping\`: usage: machine ping [<machine>] [--count <n>] [--address <host:port>] [--json]`, EXIT.usage);
+  if (rest.length > 1) return fail(`unexpected argument "${rest[1]}" for \`machine ping\`: usage: machine ping [<machine>] [--count <n>] [--address <host:port>] [--verbose] [--json]`, EXIT.usage);
   const epochSeconds = (): number => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
 
   // ---- machine ping: the path to the relay ----
@@ -91,7 +91,7 @@ export async function runPingCommand(ctx: CommandContext): Promise<number> {
     clock: () => performance.now(),
     sleep: (ms) => sleep(ms),
     // The relay is asked, or --address used, by the very code `machine run` uses. The warnings of the resolution are printed by pingPeer.
-    resolveTarget: () => resolvePeerTarget(configDir, peer, { ...(args.address ? { address: args.address } : {}), pinned: pinnedOf(read.connection), now: epochSeconds(), allowLocal: io.allowLoopbackPeers === true, warn: () => undefined, info: args.json ? (line) => io.stderr(`[info] ${line}\n`) : sinks.info }),
+    resolveTarget: () => resolvePeerTarget(configDir, peer, { ...(args.address ? { address: args.address } : {}), pinned: pinnedOf(read.connection), now: epochSeconds(), allowLocal: io.allowLoopbackPeers === true, warn: () => undefined, info: args.json || args.verbose ? (line) => io.stderr(`[info] ${line}\n`) : () => undefined }),
     connect: async (target, onAttempt) => {
       if (!wakeAllowed) return await connectToTarget(self.identity, peer, target, onAttempt, undefined, io.wake?.simulateFailure);
       const env = makeWakeEnv(ctx, { self, peer }, { requestedBy: 'ping', sinks: { ...sinks, info: args.json ? (line) => io.stderr(`[info] ${line}\n`) : sinks.info }, pinned: pinnedOf(read.connection), onAttempt });
@@ -118,8 +118,12 @@ export async function runPingCommand(ctx: CommandContext): Promise<number> {
         peerLabel: peer.name,
         peerTrusted: () => loadNetwork(configDir, epochSeconds()).directory.find(peer.peerId) !== undefined,
       }),
+    verbose: args.verbose === true,
     say: (text) => {
       if (!args.json) route(ctx, text);
+    },
+    fail: (text) => {
+      if (!args.json) io.stderr(`${text}\n`);
     },
     warn: (text) => {
       if (!args.json) io.stderr(`[warn] ${text}\n`);

@@ -338,10 +338,10 @@ describe('machine policy delegate', () => {
 describe('machine status and machine list show the policy mode', () => {
   it('status shows the mode and the key id of the local policy key; --json carries them', async () => {
     const admin = await cli(b, ['status']);
-    expect(admin.out).toMatch(/policy mode: admin \(allow list signed by the admin\)/);
+    expect(admin.out).toMatch(/Allow list +admin \(signed by the admin\)/);
     await enable();
     const local = await cli(b, ['status']);
-    expect(local.out).toMatch(/policy mode: local \(this machine manages its own allow list, policy key [0-9a-f]{32}\)/);
+    expect(local.out).toMatch(/Allow list +local \(this machine manages its own list, policy key [0-9a-f]{32}\)/);
     expect(local.out).toMatch(/no policy \(every command is refused\)/);
     const json = JSON.parse((await cli(b, ['status', '--json'])).out) as { policyMode: string; localPolicyKeyId: string };
     expect(json.policyMode).toBe('local');

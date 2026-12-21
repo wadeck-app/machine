@@ -34,6 +34,7 @@ import {
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import { allowSetOnPeer, type AllowSetCall } from './allowSetSend.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, stderrSinks, targetFor, wakeSettingsFor } from './cliWake.js';
+import { SELF_ADVICE } from './selfAdvice.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { describeAddress } from './peerAddresses.js';
 import { readProcessStdin } from './stdinSource.js';
@@ -44,8 +45,8 @@ export const BATCH_EXIT = { partial: 4, denied: 5, expired: 6, withdrawn: 7, wai
 export const BATCH_POLL_MS = 5000;
 export const BATCH_PROGRESS_MS = 30_000;
 
-/** Said by every output that leaves a set waiting: where the owner decides it, and what does not exist yet. */
-export const ADMIN_VIEW = 'the owner decides it on the admin machine: `machine requests <machine>` lists the set and `machine admin allow-set <machine> <set-id> --entries <numbers> | --all-entries | --deny` signs the chosen entries in ONE policy or refuses the set (the Requests page does not show sets yet)';
+/** Said by every output that leaves a set waiting: where the owner decides it. */
+export const ADMIN_VIEW = 'the owner decides it on the Requests page of the admin machine, or with `machine requests <machine>` (lists the set) and `machine admin allow-set <machine> <set-id> --entries <numbers> | --all-entries | --deny`';
 
 type ManifestText = { ok: true; text: string } | { ok: false; kind: 'usage' | 'invalid'; message: string; errors?: ManifestError[] };
 
@@ -147,7 +148,7 @@ function rowsOf(ack: AllowSetAck, manifest: Manifest | undefined): Row[] {
   });
 }
 
-/** Everything a person needs to read next, in one place: also the sentence about the admin side that does not exist yet. */
+/** Everything a person needs to read next, in one place. */
 export function nextStep(machine: string, ack: AllowSetAck): string {
   if (ack.state === 'granted') return 'every command is allowed: nothing more to do';
   if (ack.state === 'denied') return `the owner of ${machine} denied the set${ack.reason === undefined ? ' (no reason given)' : `: ${printable(ack.reason, 200)}`}; nothing was allowed by it. Change what you ask, then send the manifest again`;
@@ -160,7 +161,7 @@ export function nextStep(machine: string, ack: AllowSetAck): string {
     const declined = ack.entries.filter((e) => e.state === 'declined').length;
     return `the owner of ${machine} decided: ${ack.entries.filter((e) => isInForce(e.state)).length} allowed, ${declined} declined${ack.entries.some((e) => e.state === 'refused') ? ', some can never be allowed (see the notes)' : ''}. Nothing more will change; send the manifest again to ask for the declined ones`;
   }
-  return `ask the owner of ${machine} to decide the ${waiting} waiting ${waiting === 1 ? 'command' : 'commands'}: ${ADMIN_VIEW.replace(/<machine>/g, machine)}. A set grants nothing by itself`;
+  return `ask the owner of ${machine} to decide the ${waiting} waiting ${waiting === 1 ? 'command' : 'commands'}: ${ADMIN_VIEW.replace(/<machine>/g, machine)}`;
 }
 
 export async function runBatchAllow(ctx: CommandContext): Promise<number> {
@@ -286,7 +287,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     }
     manifestSource = { text: read.text };
   }
-  const trusted = resolveTrustedPeer(ctx, machine, { reference: EXIT.reference, failure: EXIT.peer });
+  const trusted = resolveTrustedPeer(ctx, machine, { reference: EXIT.reference, failure: EXIT.peer }, SELF_ADVICE.allow);
   if ('exit' in trusted) return trusted.exit;
   const { self, peer } = trusted;
   const connection = connectionOf(ctx, peer);
@@ -395,7 +396,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
           entries: rows,
           ...(proposedAliases.length === 0 ? {} : { proposedAliases }),
           nextStep: step,
-          adminView: { available: true, cli: true, page: false, note: ADMIN_VIEW.replace(/<machine>/g, peer.name) },
+          adminView: { available: true, cli: true, page: true, note: ADMIN_VIEW.replace(/<machine>/g, peer.name) },
           ...(outcome === undefined ? {} : { wait: { outcome, exitCode: code } }),
         },
         null,
@@ -432,7 +433,7 @@ function waitMessage(outcome: string, machine: string, ack: AllowSetAck): string
   }
 }
 
-function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw'; ack: AllowSetAck; rows: Row[]; proposedAliases: ProposedDefinition[]; setLine: string; step: string; manifestLabel: string | undefined; preview: boolean }): string {
+export function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw'; ack: AllowSetAck; rows: Row[]; proposedAliases: ProposedDefinition[]; setLine: string; step: string; manifestLabel: string | undefined; preview: boolean }): string {
   const { ack, machine } = i;
   const head =
     i.preview
@@ -456,10 +457,12 @@ function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw
     lines.push(`  ${r.index}. ${what}${r.state}${r.note === undefined ? '' : ` (${r.note})`}`);
     if (r.expanded !== undefined) lines.push(`       expands to: ${r.expanded}${r.proposed === undefined ? '' : `  (proposed: ${r.proposed.map((n) => `<@${n}>`).join(', ')} defined by this manifest)`}`);
   }
-  lines.push(`next: ${i.step}`);
+  // Each on its own aligned line. "A set grants nothing and runs nothing" is said by --help, not by every output.
+  const actions: Array<[label: string, value: string]> = [['Next', i.step]];
   if (ack.setId !== undefined && ack.state !== 'withdrawn' && ack.state !== 'expired' && ack.state !== 'granted' && ack.state !== 'denied') {
-    lines.push(`read it again: machine batch-allow ${machine} --manifest ${i.manifestLabel ?? '<file|->'} --status    withdraw it: machine batch-allow ${machine} --withdraw ${ack.setId}`);
+    actions.push(['Read again', `machine batch-allow ${machine} --manifest ${i.manifestLabel ?? '<file|->'} --status`], ['Withdraw', `machine batch-allow ${machine} --withdraw ${ack.setId}`]);
   }
-  lines.push('a set grants nothing and runs nothing: only an admin-signed allow list adds an entry');
+  const width = Math.max(...actions.map(([label]) => label.length)) + 3;
+  lines.push('', ...actions.map(([label, value]) => `  ${label.padEnd(width)}${value}`));
   return `${lines.join('\n')}\n`;
 }

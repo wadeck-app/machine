@@ -92,6 +92,8 @@ export interface Sender {
    * that did not happen returns its cause and the document goes to the inbox exactly as before.
    */
   direct?: DirectDelivery;
+  /** Called once, BEFORE the first delivery, with the names of the machines that will be tried: the caller prints a progress line at once (a delivery can take seconds). Absent: silent as before. */
+  onPlan?: (names: string[]) => void;
 }
 
 /**
@@ -251,6 +253,7 @@ export async function distributeMachine(configDir: string, subjectUuid: string, 
   }
   const others = registrations.filter((r) => r.body.uuid !== subjectUuid);
   report.machines = others.length;
+  sender.onPlan?.(registrations.filter((r) => r.body.uuid !== sender.adminUuid).map((r) => r.body.name));
   for (const other of others) {
     const secret = derivePairSecretV2(sender.adminPrivateKeyPkcs8, { uuid: subject.body.uuid, serial: subject.body.serial }, { uuid: other.body.uuid, serial: other.body.serial });
     // About the new machine, to the old one; then about the old one, to the new machine.
@@ -337,6 +340,7 @@ export async function distributeAdminRenewal(configDir: string, renewed: SignedR
   const directory = loadNetwork(configDir, sender.now()).directory;
   const peers = trustedRegistrations(configDir, sender.now());
   report.machines = peers.length;
+  sender.onPlan?.(peers.filter((p) => p.body.uuid !== sender.adminUuid).map((p) => p.body.name));
   for (const peer of peers) {
     const known = directory.find(peer.body.uuid);
     if (!known) continue;

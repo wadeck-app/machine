@@ -138,7 +138,7 @@ describe('machine status lists the revoked machines apart', () => {
     await revoke('laptop');
     const r = await ok(adminDir, ['status']);
     const uuid = uuidOf('laptop');
-    expect(r.out).toMatch(/enrolled, 0 peer\(s\)/);
+    expect(r.out).toMatch(/Enrolled +yes, 0 peer\(s\)/);
     // Named in its own block, not also as a warning about a broken registration.
     expect(r.out).not.toMatch(/\[warn\].*registration revoked/);
     expect(r.out).toMatch(/revoked machines \(1\)/);

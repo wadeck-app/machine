@@ -118,6 +118,14 @@ export function assertCanInitAdminKey(configDir: string): void {
 /** Decision 57: a typo at the confirmation, or a passphrase that fails the rules, is asked again; this many attempts in all. */
 export const PASSPHRASE_ATTEMPTS = 3;
 
+/** The unlock failed because the passphrase does not open a well-formed key file (same message as before): a caller that can ask again may retry; a damaged or unreadable file is a plain Error and must not be retried. */
+export class WrongPassphraseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WrongPassphraseError';
+  }
+}
+
 export interface PassphraseIo {
   /** The explanation paragraph (normal output channel). */
   say: (text: string) => void;
@@ -235,7 +243,10 @@ async function unlock(configDir: string, pin: AdminPin, prompt: Prompt) {
   try {
     pair = decryptAdminKey(envelope, passphrase);
   } catch (e) {
-    throw new Error(`${(e as Error).message} (${adminKeyFile(configDir)})`);
+    const message = `${(e as Error).message} (${adminKeyFile(configDir)})`;
+    // The only cause a new answer can fix: the key file is readable, the passphrase does not open it. Every other file problem stays a plain error.
+    if (/: wrong passphrase or damaged key file$/.test((e as Error).message)) throw new WrongPassphraseError(message);
+    throw new Error(message);
   }
   if (pair.publicKey !== pin.adminPublicKey) {
     throw new Error(`the admin key file does not match the admin key pinned on this machine (${adminPinFile(configDir)}): one of them comes from another network`);

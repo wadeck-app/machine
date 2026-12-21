@@ -54,17 +54,17 @@ describe('machine admin login (no code): a token of the machine-admin scope', ()
     const lines = r.out.split('\n');
     expect(r.out).toContain('Admin login on ');
     expect(r.out).toContain('(MACHINE ADMIN: can approve machines, cannot manage tokens).');
-    expect(lines).toContain('  ADMN-7K42');
-    expect(r.out).toContain("Compare this code with the one in the relay console (the Tokens page lists the request \"desk admin\", marked MACHINE ADMIN), check that the source address is this computer, then approve.");
+    expect(lines).toContain('  Code   ADMN-7K42');
+    expect(lines).toContain('Compare it in the relay console, then approve.');
     expect(r.out).not.toContain("several codes");
     // One click on the real code, nothing typed (decision 60).
     expect(r.out).not.toMatch(/[Tt]ype (the|it)/);
-    expect(r.out).toMatch(/Waiting for the approval in the relay console \(up to 5 min, Ctrl-C stops it and nothing is stored\)\./);
+    expect(lines).toContain('Waiting for the approval (up to 5 min, Ctrl-C stops it and nothing is stored).');
     expect(r.out).toContain('[ok] machine admin access approved');
     expect(r.out).toMatch(/\[ok\] admin token "desk admin" saved for .* \(MACHINE ADMIN: it cannot manage tokens\)/);
     expect(r.out + r.err).not.toMatch(/FULL ACCESS|WITHOUT/);
     // Blank line between the paragraphs.
-    expect(r.out).toMatch(/\n\n {2}ADMN-7K42\n\n/);
+    expect(r.out).toMatch(/\n\n {2}Code {3}ADMN-7K42\n {2}Page {3}\S+\n\n/);
 
     for (const ms of timing.sleeps) expect(ms).toBeGreaterThanOrEqual(3000);
     expect(deviceRequests('start')[0]?.body).toEqual({ label: 'desk admin', access: 'machine-admin' });
@@ -104,7 +104,7 @@ describe('machine admin login (no code): a token of the machine-admin scope', ()
     const r = await login(['--json'], { timing: approveAt(1) });
     expect(r.code, r.err).toBe(0);
     expect(JSON.parse(r.out)).toMatchObject({ relayUrl: relay.url, label: 'desk admin', scopes: ['machine-admin'] });
-    expect(r.err.split('\n')).toContain('  ADMN-7K42');
+    expect(r.err.split('\n')).toContain('  Code   ADMN-7K42');
   });
 
   it('denied in the console: exit 1, nothing stored', async () => {
@@ -189,7 +189,7 @@ describe('machine admin login with a code (scripts): the pairing path', () => {
     const r = await cli(dir, ['admin', 'login', '87654321', '--full-access', '--relay', relay.url], forbidden('a prompt'), { ask: forbidden('a question') });
     expect(r.code, r.err).toBe(0);
     expect(r.err).toContain('[warn] this admin token has FULL ACCESS: it can also manage tokens');
-    expect(r.err).toMatch(/machine admin login --force/);
+    expect(r.err).toContain('    machine admin login --force');
     expect(r.out).not.toContain('MACHINE ADMIN');
     expect(readRelayAdminConfig(dir)?.token).toBe(relay.adminToken);
   });
@@ -266,9 +266,9 @@ describe('machine admin login --full-access: the explicit opt-in', () => {
     const r = await login(['--full-access'], { timing: approveAt(1) });
     expect(r.code, r.err).toBe(0);
     expect(deviceRequests('start')[0]?.body).toEqual({ label: 'desk admin', access: 'full' });
-    expect(r.out.split('\n')).toContain('  KLMN-PQ23');
+    expect(r.out.split('\n')).toContain('  Code   KLMN-PQ23');
     expect(r.out).toContain('(FULL ACCESS: can also manage tokens)');
-    expect(r.out).toMatch(/marked FULL ACCESS/);
+    expect(r.out).toContain('Type it in the relay console, check the request is named "desk admin", then approve.');
     expect(r.out).toContain('[ok] full access approved');
     expect(r.out).toMatch(/\[warn\] this admin token has FULL ACCESS: it can also manage tokens/);
     expect(readRelayAdminConfig(dir)).toMatchObject({ token: relay.adminToken, label: 'desk admin' });
@@ -358,8 +358,8 @@ describe('the console shows six codes and the person clicks one (relay 7e0b586)'
   it('--full-access keeps the typed code wording (no choices for a full-access request)', async () => {
     const r = await login(['--full-access'], { timing: approveAt(1) });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('Code to type in the relay console');
-    expect(r.out).toMatch(/Type this code there/);
+    expect(r.out).toContain('Type it in the relay console, check the request is named "desk admin", then approve.');
+    expect(r.out).not.toMatch(/Compare it/);
     expect([...relay.deviceLogins.values()].map((d) => d.choices)).toEqual([[]]);
   });
 });

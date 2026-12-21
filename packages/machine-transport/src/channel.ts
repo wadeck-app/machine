@@ -284,9 +284,18 @@ export interface ListenOptions {
    * `GuestAdmission`. Absent, or always undefined, the listener behaves byte for byte as before.
    */
   onUnknownPeer?: (info: { peerPublicKey: string; remoteAddress: string }) => GuestAdmission | { refused: string } | undefined;
+  /**
+   * A REGISTERED machine answered the registered-peer handshake with an introduction proof (version 3): it is enrolled here already and runs `machine join --via` again. The window is never asked about a
+   * registered key (it is not a stranger), so without this the host would record nothing while the joiner reads "wrong PIN". Called once per such connection, before it is refused; the refusal is reported
+   * through `onRejected` with the cause. Nothing is written to the machine beyond the registered-peer proof the listener always writes first.
+   */
+  onRegisteredKnock?: (info: { peerId: string; peerPublicKey: string; remoteAddress: string }) => void;
 }
 
 export type GuestFailure = 'bad-proof' | 'late' | 'oversize' | 'closed-early';
+
+/** Why the listener refused a guest BEFORE any proof was judged (stable codes: audit). */
+export type GuestRefusal = 'too-many-guests' | 'too-many-guests-per-address' | 'window-closed';
 
 /** What the listener does with ONE unregistered key while a window is open: read exactly the 33-byte pair proof, answer only after it verified, then hand over a small session. */
 export interface GuestAdmission {
@@ -304,6 +313,8 @@ export interface GuestAdmission {
   onWaiting: (handle: { drop: () => void }) => () => void;
   /** The proof did not verify, came late, was longer than 33 bytes or never came: counted by the caller (per address, in total). Nothing was written to the stranger. `code` is stable (audit); `detail` is for a person. */
   onProofFailed: (code: GuestFailure, detail: string) => void;
+  /** The guest was refused before its proof was judged: the guest pool is full, the address holds its share, or the window closed while the right proof came. `code` is stable (audit), `detail` is for a person. */
+  onRefused: (code: GuestRefusal, detail: string) => void;
   /** The proof verified and was answered: the guest session. */
   onSession: (session: PeerSession) => void;
 }
@@ -387,8 +398,16 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
       const limitMs = guest.proofTimeoutMs ?? INTRODUCTION_FIRST_PROOF_WAIT_MS;
       // The guest pool (review L3): the connection leaves the shared pool of unauthenticated connections now, so that a guest idling while a human compares a fingerprint costs no registered peer a slot.
       const address = socket.remoteAddress ?? '?';
-      if (guestsTotal >= maxGuests) return reject(`too many guest connections (limit ${maxGuests}): dropped`);
-      if ((guestsByAddress.get(address) ?? 0) >= maxGuestsPerAddress) return reject(`too many guest connections from ${address} (limit ${maxGuestsPerAddress} per address): dropped`);
+      if (guestsTotal >= maxGuests) {
+        const why = `too many guest connections (limit ${maxGuests}): dropped`;
+        guest.onRefused('too-many-guests', why);
+        return reject(why);
+      }
+      if ((guestsByAddress.get(address) ?? 0) >= maxGuestsPerAddress) {
+        const why = `too many guest connections from ${address} (limit ${maxGuestsPerAddress} per address): dropped`;
+        guest.onRefused('too-many-guests-per-address', why);
+        return reject(why);
+      }
       pending.get(key)?.release();
       guestsTotal++;
       guestsByAddress.set(address, (guestsByAddress.get(address) ?? 0) + 1);
@@ -438,7 +457,11 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
         return reject('introduction: the guest failed the proof (wrong PIN)');
       }
       // Review L2: a window that closed while the human was typing never gets an answer written (nothing is ever written to a stranger of a closed window).
-      if (!guest.stillOpen()) return reject('introduction: the window closed before the proof was answered (nothing was written to the guest)');
+      if (!guest.stillOpen()) {
+        const why = 'introduction: the window closed before the proof was answered (nothing was written to the guest)';
+        guest.onRefused('window-closed', why);
+        return reject(why);
+      }
       leave();
       socket.write(proofFor(socket, guest.pairSecret, 'server', GUEST_PROOF_VERSION));
       guest.onSession(new Session(socket, stream, peerPublicKey, `guest:${peerPublicKey}`, guest.maxFrameBytes, guest.maxSendBytes, 4096));
@@ -473,7 +496,14 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
       }
       try {
         assertPairSecret(peer.pairSecret);
-        if (!(await exchangeProofs(socket, stream, peer.pairSecret, 'server'))) {
+        socket.write(proofFor(socket, peer.pairSecret, 'server'));
+        const theirs = await stream.take(PROOF_BYTES);
+        if (!(theirs[0] === PROOF_VERSION && timingSafeEqual(theirs, proofFor(socket, peer.pairSecret, 'client')))) {
+          if (theirs[0] === GUEST_PROOF_VERSION) {
+            // An enrolled machine that joins again: not a stranger, so the window was never asked. Said here, with the cure, instead of a bare failed proof.
+            options.onRegisteredKnock?.({ peerId: peer.peerId, peerPublicKey, remoteAddress: socket.remoteAddress ?? 'unknown' });
+            return reject(`peer ${peer.peerId} is already registered on this machine and sent an introduction proof (it is trying to join again): remove its registration here first with \`machine admin revoke\`, then let it join`);
+          }
           return reject(`peer ${peer.peerId} failed the pair secret proof`);
         }
       } catch (e) {
@@ -557,7 +587,7 @@ export interface OpenGuestOptions {
 }
 
 const GUEST_CLOSED_BEFORE_ANSWER = (where: string, why: string): string =>
-  `${where} closed the connection before answering (${why}): the PIN is wrong (the window closes after 3 wrong PINs, and the other machine never says which), its window was closed or has run out (a PIN lives 15 minutes at most; a connection waits 5 minutes at most for the PIN), or another machine already holds the only slot, or the other machine runs an older version of machine (update both machines). Do not retry this PIN: on the machine of the network run \`machine admin invite\` to open a new window and type the new PIN`;
+  `${where} closed the connection before answering (${why}): the PIN is wrong (the window closes after 3 wrong PINs, and the other machine never says which), its window was closed or has run out (a PIN lives 15 minutes at most; a connection waits 5 minutes at most for the PIN), or another machine already holds the only slot, or this machine is already registered there (then it was enrolled before: on that machine run \`machine admin revoke <this machine>\`, then join again), or the other machine runs an older version of machine (update both machines). Do not retry this PIN: on the machine of the network run \`machine admin invite\` to open a new window and type the new PIN`;
 
 /**
  * Step one of the introduction (decision #396): connect, finish the TLS handshake, read the key the host presented, send NOTHING. The caller shows the fingerprint of `peerPublicKey`, a human compares it
@@ -612,18 +642,32 @@ export function openGuestChannel(options: OpenGuestOptions): Promise<GuestChanne
           proving = true;
           if (closed) throw new ConnectError(GUEST_CLOSED_BEFORE_ANSWER(where, 'connection closed'), 'auth-closed');
           let ok: boolean;
+          let answeredAsRegistered = false;
           let answerTimer: NodeJS.Timeout | undefined;
           const late = new Promise<never>((_, fail2) => {
             answerTimer = setTimeout(() => fail2(new Error(`no answer within ${+(timeoutMs / 1000).toFixed(1)} s`)), timeoutMs);
           });
           late.catch(() => undefined);
           try {
-            ok = await Promise.race([exchangeProofs(socket, stream, introductionSecret, 'client', GUEST_PROOF_VERSION), late]);
+            ok = await Promise.race([
+              (async () => {
+                socket.write(proofFor(socket, introductionSecret, 'client', GUEST_PROOF_VERSION));
+                const theirs = await stream.take(PROOF_BYTES);
+                // A host that answers with the registered-peer proof (version 1) knows this key: this machine is enrolled there already.
+                answeredAsRegistered = theirs[0] === PROOF_VERSION;
+                return theirs[0] === GUEST_PROOF_VERSION && timingSafeEqual(theirs, proofFor(socket, introductionSecret, 'server', GUEST_PROOF_VERSION));
+              })(),
+              late,
+            ]);
           } catch (e) {
             socket.destroy();
             throw new ConnectError(GUEST_CLOSED_BEFORE_ANSWER(where, (e as Error).message), 'auth-closed');
           } finally {
             clearTimeout(answerTimer);
+          }
+          if (!ok && answeredAsRegistered) {
+            socket.destroy();
+            throw new ConnectError(`${where} already knows this machine: it is registered there (it was enrolled before), so it does not take an introduction PIN from it. Your PIN is not the problem. On that machine run \`machine admin revoke <this machine>\` to forget this machine, then run \`machine admin invite\` there and join again`, 'pair-proof');
           }
           if (!ok) {
             socket.destroy();

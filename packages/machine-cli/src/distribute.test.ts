@@ -353,7 +353,8 @@ describe('machine admin revoke distributes the revocation', () => {
     expect(relay.inbox(serverUuid)).toEqual([]);
     // The old "known limit" is gone: the output says who was informed.
     expect(r.out).not.toMatch(/THIS machine only/);
-    expect(r.out).toMatch(/1 (other )?machine/);
+    expect(r.out).toMatch(/laptop +will be told when it is back/);
+    expect(r.out).not.toMatch(/relay/i);
   });
 
   it('a failure is loud with the retry command, the local revocation stands, and the retry finishes the job', async () => {
@@ -383,7 +384,7 @@ describe('machine admin revoke distributes the revocation', () => {
     expect(r.code, r.err).toBe(0);
     expect(loadNetwork(adminDir, nowSeconds()).revocations.map((e) => e.uuid)).toEqual([uuidOf('server')]);
     expect(relay.requests.length).toBe(mark);
-    expect(r.out + r.err).toMatch(/offline, not told yet: laptop/);
+    expect(r.out + r.err).toMatch(/laptop +offline, not told yet/);
     expect(r.out + r.err).not.toMatch(/NOT distributed/);
     expect(r.out + r.err).toContain(`machine admin distribute ${uuidOf('server')}`);
   });

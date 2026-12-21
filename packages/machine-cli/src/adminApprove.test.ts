@@ -647,9 +647,9 @@ describe('machine admin revoke', () => {
     expect(typed).toBe(1);
     expect(asked).toHaveLength(1);
     expect(r.out).toContain(readMachine(cand).uuid);
-    expect(r.out).toMatch(/serial\s+\d+/);
+    expect(r.out).toMatch(/Serial\s+\d+/);
     expect(r.out).not.toMatch(/KNOWN LIMIT/);
-    expect(r.out).toMatch(/no other peer to inform/);
+    expect(r.out).toMatch(/no other machine to tell/);
     expect(relay.requests.some((q) => q.method === 'DELETE' && q.path === `/api/machines/${readMachine(cand).uuid}`)).toBe(true);
     expect(trusted()).toEqual([]);
     const run = await cli(adminDir, ['run', 'laptop', '--address', '127.0.0.1:1', '--', 'echo']);
@@ -886,8 +886,8 @@ describe('approving a machine that was revoked here earlier', () => {
     const again = await cli(cand, ['join', '--resume', '--no-wait'], undefined, { timing: fakeTiming(), ask: yes });
     expect(again.code, again.err).toBe(0);
     const r = await approve([], { ask: forbidden('a confirmation') });
-    expect(r.out).toMatch(/\[warn\] this machine was REVOKED on this machine earlier \(serial \d+\)/);
-    expect(r.out).toMatch(/new registration/);
+    // Two short lines: what happens, then the one other choice with its command on its own line.
+    expect(r.out).toMatch(/^  \[warn\] this machine was REVOKED on this machine earlier \(serial \d+\): approving it enrolls it again with a new registration\.\n  To refuse it instead, run:   machine admin approve \S+ --reject\n\n/m);
     expect(r.out.indexOf('REVOKED')).toBeLessThan(r.out.indexOf('Approved:'));
   });
 });

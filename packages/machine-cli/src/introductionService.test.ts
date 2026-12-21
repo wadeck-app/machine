@@ -681,3 +681,76 @@ describe('the event feed of the window (live lines of `machine admin invite`, au
     expect(audits.find((e) => e['event'] === 'introduction-failed')).toMatchObject({ reason: 'closed-early', cause: 'connection-closed', attempt: 1 });
   });
 });
+
+// Task hl3p9sif: every refusal of the host is observable (audit introduction-refused, live line, daemon log), each naming its reason. Real listener, real window; nothing mocked but the clock.
+describe('every refusal of an open window leaves an audit line, a live line and a log line naming the reason', () => {
+  const feed = () => (service.status() as { events?: Array<Record<string, unknown>> }).events ?? [];
+  const refusedAudit = () => audits.filter((e) => e['event'] === 'introduction-refused');
+
+  it('slot taken: another key while the first candidate holds the slot', async () => {
+    await boot(a, { pin: '7316' });
+    const pin = pinOf(await openWindow());
+    await candidate(pin);
+    await expect(knock(pin, generateSigningKeyPair())).rejects.toThrow();
+    await until(() => refusedAudit().length === 1, 'refused audit');
+    expect(refusedAudit()[0]).toMatchObject({ reason: 'slot-taken', address: expect.stringMatching(/^127\.0\.0\.1/) });
+    expect(feed().find((e) => e['kind'] === 'refused')).toMatchObject({ refusal: 'slot-taken' });
+    expect(logs.join('\n')).toMatch(/introduction: connection from 127\.0\.0\.1.* refused: another machine holds the only slot/);
+    expect(JSON.stringify(audits)).not.toMatch(wholeWord(pin));
+  });
+
+  it('per-address cap: a third connection waiting for a PIN from one address is refused with its reason', async () => {
+    await boot(a, { pin: '7316' });
+    await openWindow();
+    const one = await openGuestChannel({ identity: generateSigningKeyPair(), host: '127.0.0.1', port: listener.port });
+    const two = await openGuestChannel({ identity: generateSigningKeyPair(), host: '127.0.0.1', port: listener.port });
+    closers.push(() => one.close(), () => two.close());
+    const three = await openGuestChannel({ identity: generateSigningKeyPair(), host: '127.0.0.1', port: listener.port });
+    closers.push(() => three.close());
+    await until(() => refusedAudit().length === 1, 'refused audit');
+    expect(refusedAudit()[0]).toMatchObject({ reason: 'too-many-guests-per-address' });
+    expect(feed().find((e) => e['kind'] === 'refused')).toMatchObject({ refusal: 'too-many-guests-per-address' });
+    expect(logs.join('\n')).toMatch(/refused: this address already has its share/);
+  });
+
+  it('a machine that is REGISTERED here and joins again (the real run of 2026-12-21): audited as already-registered with the cure, shown live, logged', async () => {
+    await boot(a, { pin: '7316' });
+    const pin = pinOf(await openWindow());
+    // A second listener on the same service where the knocking key is registered: the window is never asked about it.
+    const secret = Buffer.alloc(32, 7);
+    const registered = generateSigningKeyPair();
+    const second = await listenForPeers({
+      identity: generateSigningKeyPair(),
+      host: '127.0.0.1',
+      port: 0,
+      resolvePeer: (key) => (key === registered.publicKey ? { peerId: 'yoga6', pairSecret: secret } : undefined),
+      onSession: () => undefined,
+      onRejected: (reason) => logs.push(`rejected: ${reason}`),
+      onUnknownPeer: (info) => service.onUnknownPeer(info),
+      onRegisteredKnock: (info) => service.onRegisteredKnock(info),
+    });
+    closers.push(() => second.close());
+    const error = await connectAsGuest({ identity: registered, host: '127.0.0.1', port: second.port, introductionSecret: introductionPairSecret(pin) }).then(() => new Error('connected'), (e: Error) => e);
+    expect(error.message).toMatch(/already registered|already knows this machine/);
+    await until(() => refusedAudit().length === 1, 'refused audit');
+    expect(refusedAudit()[0]).toMatchObject({ reason: 'already-registered', peerId: 'yoga6' });
+    expect(feed().find((e) => e['kind'] === 'refused')).toMatchObject({ refusal: 'already-registered' });
+    expect(logs.join('\n')).toMatch(/refused: this machine is already registered here.*machine admin revoke/);
+    // Not counted as a wrong PIN: the window is still open with no failure.
+    expect(service.status()).toMatchObject({ open: true, failures: 0 });
+  });
+
+  it('the audit of refusals is bounded like the other kinds (20 lines per window), the live feed keeps counting', async () => {
+    await boot(a, { pin: '7316' });
+    await openWindow();
+    for (let i = 0; i < 25; i++) service.onRegisteredKnock({ peerId: 'yoga6', peerPublicKey: 'k', remoteAddress: '192.168.1.230' });
+    expect(refusedAudit()).toHaveLength(20);
+    expect(feed().filter((e) => e['kind'] === 'refused')).toHaveLength(25);
+  });
+
+  it('with no window open a registered machine knocking adds no audit line (nothing to show, the listener log line remains)', async () => {
+    await boot(a, { pin: '7316' });
+    service.onRegisteredKnock({ peerId: 'yoga6', peerPublicKey: 'k', remoteAddress: '192.168.1.230' });
+    expect(refusedAudit()).toHaveLength(0);
+  });
+});

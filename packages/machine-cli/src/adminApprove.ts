@@ -1,7 +1,7 @@
 import { adminLoginFix, capitalized, ADMIN_TOKEN_WHY } from './adminAccess.js';
 import { existsSync } from 'node:fs';
 import { finalCode, formatFullKeyFingerprint, localModeApprovalNotice, tryKeyId, printableAscii as printable, reviewCandidacy as reviewCoreCandidacy, type CandidacyProblem, type PolicyMode } from '@wadeck-app/machine-core';
-import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { adminKeyFile, PASSPHRASE_ATTEMPTS, readAdminPin, unlockAdminKey, WrongPassphraseError, type Prompt } from './admin.js';
 import { adminKeyFileForApproval } from './adminKeyCopy.js';
 import { recordCopySent } from './adminKeyCopyLedger.js';
 import { sealApproval, sealBundle } from './approval.js';
@@ -349,6 +349,10 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
     wanted = (views[0] as CandidacyView).id;
   }
 
+  // Without a relay the window of the daemon is the only source: an id it does not list means the window is closed (Ctrl-C, time-out, restart) and the candidate is gone.
+  if (client === undefined && intro !== undefined && !views.some((v) => v.id.startsWith(wanted as string))) {
+    throw new Error('the window is closed (Ctrl-C or timeout).\nRun `machine admin invite` again, then `machine join` on the new machine.');
+  }
   const view = pick(views, wanted);
   // This machine approving the candidacy it posted itself a moment ago: the relay's copy must be exactly that one.
   const joining = o.selfJoin;
@@ -424,7 +428,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   // A machine revoked on this machine that asks again (`join --resume` after a revoke): approving enrolls it again with a new registration.
   const revokedBefore = view.uuid === undefined ? undefined : installedRevocations(configDir).filter((entry) => entry.uuid === view.uuid).at(-1);
   if (revokedBefore !== undefined) {
-    o.say(`  [warn] this machine was REVOKED on this machine earlier (serial ${revokedBefore.serial}): approving it enrolls it again with a new registration. Approve only if that is what you want (\`machine admin approve ${printable(view.id)} --reject\` refuses it)\n\n`);
+    o.say(`  [warn] this machine was REVOKED on this machine earlier (serial ${revokedBefore.serial}): approving it enrolls it again with a new registration.\n  To refuse it instead, run:   machine admin approve ${printable(view.id)} --reject\n\n`);
   }
   if (keyChanged) {
     o.say('  [warn] this uuid is already trusted here with another identity key: approving replaces the old key on this machine (it is not revoked)\n\n');
@@ -447,7 +451,17 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   stepsOf?.begin('sign');
   // The details above end with a blank line: the passphrase prompt follows them directly. A caller that already holds the passphrase says so itself.
   if (o.signingNote !== undefined) o.say(o.signingNote);
-  const self = await registerMachine(configDir, { v: 1, uuid, name: view.name, identityPublicKey: view.identityPublicKey }, { now: o.now, prompt, validForDays: o.days });
+  // A wrong passphrase is asked again (PASSPHRASE_ATTEMPTS in all, the same hint), it never ends the command at the first typo; a damaged key file is not retried.
+  let self: PeerBundle | undefined;
+  for (let attempt = 1; self === undefined; attempt++) {
+    try {
+      self = await registerMachine(configDir, { v: 1, uuid, name: view.name, identityPublicKey: view.identityPublicKey }, { now: o.now, prompt, validForDays: o.days });
+    } catch (e) {
+      if (!(e instanceof WrongPassphraseError) || attempt >= PASSPHRASE_ATTEMPTS) throw e;
+      typed = undefined;
+      o.say(`  Wrong passphrase (attempt ${attempt} of ${PASSPHRASE_ATTEMPTS}).\n`);
+    }
+  }
 
   // The candidate also gets this machine as a peer, with the SAME pair secret, and this machine trusts the candidate with it
   // (the pairing of `machine admin register --secret-from`). The pair secrets this machine shares with its existing peers
@@ -529,6 +543,10 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   const retry = `machine admin distribute ${uuid}`;
   // The approved machine is reached over the introduction session it is still connected with (it has no address here and its key is not pinned yet); the others directly.
   const direct = directFor(configDir, o.now, view.source === 'introduction' ? { intro: intro as IntroductionSource, id: view.id, uuid } : undefined);
+  // A delivery can take seconds: say at once who is being tried, before the first result.
+  const onPlan = (names: string[]): void => {
+    if (names.length > 0) o.say(`${blankBefore(o.say)}  Delivering to ${names.map(printable).join(', ')}...\n`);
+  };
   let report: DistributionReport | undefined;
   let formatted: FormattedDistribution;
   if (selfApproval) {
@@ -541,7 +559,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
       stepsOf?.begin('distribute');
       try {
         const unlocked = await unlockAdminKey(configDir, prompt);
-        report = await distributeAdminRenewal(configDir, self.registration, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct });
+        report = await distributeAdminRenewal(configDir, self.registration, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct, onPlan });
         formatted = formatDistribution(report, 'the approval', retryRenewal);
       } catch (e) {
         formatted = {
@@ -562,7 +580,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
     stepsOf?.begin('distribute');
     try {
       const unlocked = await unlockAdminKey(configDir, prompt);
-      report = await distributeMachine(configDir, uuid, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct });
+      report = await distributeMachine(configDir, uuid, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct, onPlan });
       formatted = formatDistribution(report, 'the approval', retry);
     } catch (e) {
       formatted = {

@@ -49,14 +49,19 @@ export interface IntroductionEvent {
   /** Epoch milliseconds. */
   atMs: number;
   /** scan: the discovery answered a scan from this address; connected: a TLS connection of an unknown key reached the window; wrong-pin: a proof failed because the PIN differs; failed: another failed proof (see cause); accepted: the PIN was proven and a candidacy came. */
-  kind: 'scan' | 'connected' | 'wrong-pin' | 'failed' | 'accepted';
+  kind: 'scan' | 'connected' | 'wrong-pin' | 'failed' | 'accepted' | 'refused';
   address: string;
   /** wrong-pin: the number of failed proofs so far (the window closes at 3). */
   attempt?: number;
   cause?: IntroductionFailureCause;
   /** accepted: the name the candidate gave. */
   name?: string;
+  /** refused: why the window turned this connection away (before any proof was judged). */
+  refusal?: IntroductionRefusalCause;
 }
+
+/** Why a connection was turned away before its proof was judged (audit `introduction-refused`, live line, daemon log). */
+export type IntroductionRefusalCause = 'closed' | 'slot-taken' | 'too-many-guests' | 'too-many-guests-per-address' | 'window-closed' | 'already-registered';
 
 /** Why a proof failed, as a class (audit and live lines): the PIN never appears. */
 export type IntroductionFailureCause = 'wrong-pin' | 'old-introduction-version' | 'timeout' | 'malformed' | 'connection-closed';
@@ -159,6 +164,8 @@ export interface IntroductionService {
   deliver(id: string, document: unknown): Promise<IntroductionDeliverAnswer>;
   /** Nothing more comes for the approved machine: it is told, and its session ends shortly after. */
   finish(id: string): { ok: true } | { ok: false; reason: 'unknown' | 'not-approved' | 'not-connected'; message: string };
+  /** A machine REGISTERED here knocked with an introduction proof (it joins again): audited, shown live and logged while a window is open. */
+  onRegisteredKnock(info: { peerId: string; peerPublicKey: string; remoteAddress: string }): void;
   /** The one callback of `listenForPeers` (hard rule 1, amended). */
   onUnknownPeer(info: { peerPublicKey: string; remoteAddress: string }): GuestAdmission | { refused: string } | undefined;
   /** The daemon stops: the window closes (audited) and the guest sessions end. */
@@ -176,9 +183,13 @@ interface Candidate {
   waiting: Map<string, () => void>;
 }
 
-const REASON_TEXT: Record<'closed' | 'slot-taken', string> = {
+export const REFUSAL_TEXT: Record<IntroductionRefusalCause, string> = {
   closed: 'the window is closed',
   'slot-taken': 'another machine holds the only slot of this window',
+  'too-many-guests': 'too many connections are waiting for a PIN (the guest pool is full)',
+  'too-many-guests-per-address': 'this address already has its share of connections waiting for a PIN',
+  'window-closed': 'the window closed before the proof was answered',
+  'already-registered': 'this machine is already registered here (enrolled before): run `machine admin revoke <name>` first, then let it join again',
 };
 
 export function createIntroductionService(deps: IntroductionDeps): IntroductionService {
@@ -195,7 +206,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
   const seconds = (ms: number) => Math.floor(ms / 1000);
   let events: IntroductionEvent[] = [];
   let seq = 0;
-  const audited = { connected: 0, scanned: 0 };
+  const audited = { connected: 0, scanned: 0, refused: 0 };
   const push = (event: Omit<IntroductionEvent, 'seq' | 'atMs'>): void => {
     events.push({ ...event, seq: ++seq, atMs: deps.nowMs() });
     if (events.length > EVENTS_KEPT) events = events.slice(-EVENTS_KEPT);
@@ -220,6 +231,13 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
     dropWaiting();
     write({ event: 'introduction-closed', reason });
     for (const s of sessions) setTimeout(() => s.close(), reason !== 'decided' ? 0 : candidate?.status === 'approved' && candidate.session === s ? APPROVED_LINGER_MS : LINGER_MS).unref();
+  }
+
+  /** One turned-away connection of an open window: a live line, a daemon log line, and an audit line (the first AUDIT_EVENTS_PER_KIND of the window: a stranger cannot fill the log). */
+  function noteRefused(address: string, refusal: IntroductionRefusalCause, extra: Record<string, Json> = {}): void {
+    push({ kind: 'refused', address, refusal });
+    deps.log(`introduction: connection from ${address} refused: ${REFUSAL_TEXT[refusal]}`);
+    if (audited.refused++ < AUDIT_EVENTS_PER_KIND) write({ event: 'introduction-refused', address, reason: refusal, ...extra });
   }
 
   function schedule(minutes: number): void {
@@ -460,6 +478,12 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       return { ok: true };
     },
 
+    onRegisteredKnock(info) {
+      // Only an open window has a human waiting for this answer; with no window the listener's own refusal line (`connection refused: ...`) is all there is.
+      if (window === undefined || !window.isOpen()) return;
+      noteRefused(info.remoteAddress, 'already-registered', { peerId: info.peerId });
+    },
+
     onUnknownPeer(info) {
       const w = window;
       if (w === undefined || !w.isOpen()) {
@@ -468,7 +492,10 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         return undefined;
       }
       const admitted = w.admit(info.remoteAddress, info.peerPublicKey);
-      if (!admitted.ok) return { refused: `introduction window: ${REASON_TEXT[admitted.reason]} (${info.remoteAddress})` };
+      if (!admitted.ok) {
+        noteRefused(info.remoteAddress, admitted.reason);
+        return { refused: `introduction window: ${REFUSAL_TEXT[admitted.reason]} (${info.remoteAddress})` };
+      }
       push({ kind: 'connected', address: info.remoteAddress });
       if (audited.connected++ < AUDIT_EVENTS_PER_KIND) write({ event: 'introduction-connected', address: info.remoteAddress });
       return {
@@ -487,6 +514,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
           waiting.add(handle);
           return () => void waiting.delete(handle);
         },
+        onRefused: (code) => noteRefused(info.remoteAddress, code),
         onProofFailed: (code, detail) => {
           const counted = w.proofFailed();
           const cause = failureCause(code, detail);

@@ -71,4 +71,13 @@ describe('machine admin invite: the live lines', () => {
     expect(r.out).toContain(`  ${hms(T0 + 2000)}   10.0.0.5   proof failed: malformed data (attempt 2 of 3)\n`);
     expect(r.out).toContain(`  ${hms(T0 + 3000)}   10.0.0.5   proof failed: connection closed before the proof was complete (attempt 3 of 3)\n`);
   });
+
+  it('a refused connection is a live line naming the reason, with the cure for an already registered machine', async () => {
+    const r = await run([
+      { ok: true, open: true, events: [ev(1, { kind: 'refused', address: '10.0.0.5', refusal: 'slot-taken' }), ev(2, { kind: 'refused', address: '10.0.0.6', refusal: 'already-registered' })], lastEvent: 2 },
+      { ok: true, open: false, closedBecause: 'timeout', events: [], lastEvent: 2 },
+    ]);
+    expect(r.out).toContain(`  ${hms(T0 + 1000)}   10.0.0.5   refused: another machine holds the only slot of this window\n`);
+    expect(r.out).toMatch(/10\.0\.0\.6   refused: this machine is already registered here.*machine admin revoke/);
+  });
 });

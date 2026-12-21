@@ -6,6 +6,7 @@ import { nothingLeft, setBlockLines } from './allowSetBlock.js';
 import { platformOfShell } from './allowText.js';
 import { pendingText } from './cliRequests.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, stderrSinks, targetFor, wakeSettingsFor, type TrustedPeer } from './cliWake.js';
+import { SELF_ADVICE } from './selfAdvice.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { connectWithWake } from './wakeConnect.js';
 import { readMachine } from './identity.js';
@@ -61,7 +62,7 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
     });
     if (peers.length === 0) return fail('this machine has no trusted peer to ask: see `machine list`');
   } else {
-    const trusted = resolveTrustedPeer(ctx, rest[0] as string, { reference: EXIT.reference, failure: EXIT.failure });
+    const trusted = resolveTrustedPeer(ctx, rest[0] as string, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.requests);
     if ('exit' in trusted) return trusted.exit;
     peers = [trusted];
   }

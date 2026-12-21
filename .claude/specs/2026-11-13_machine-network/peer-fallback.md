@@ -3,6 +3,8 @@
 **Status:** Part 1 DECIDED (decisions 118, 174), except "Address hints between peers" which stays PROPOSED. Built so far: the `carry-put` receive path and the bounded store only (decision 175 lists the wire details still open: `carry-have`, `carry-ack`, hand-over replies, persistence, sender side). Part 2 is WANTED by the user (2026-12-05: "the goal is precisely to avoid the relay for EVERYTHING"), designed in [relay-free.md](relay-free.md) (decisions 144 to 149 and 152, rewritten 2026-12-06 as ONE mode), which answers the 8 questions below.
 **Idea (user, 2026-11-29):** the relay is used only when the machines already known cannot be reached. If one machine of the network is known and reachable, the network works without the relay.
 
+Signing-time storage, the hand-over wire (closes decision 175), who dials, ack and the admin report: [carriers.md](carriers.md) (decision 191).
+
 Replication algorithm study (strategies compared, measured cost, findings F1-F9, open questions): [replication-algorithm.md](replication-algorithm.md).
 
 Builds on: decision 33 (direct machine-to-machine), decision 86 (`deliver-document`), decisions 115-117 (rename, network aliases), revocation catch-up (distribution.md, "Revocation reach"), hard rules 1, 4, 5, 11 (threat-model.md).

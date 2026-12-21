@@ -4,6 +4,8 @@
 // A full-access token stays possible as an explicit opt-in (`machine admin login --full-access`), never by itself.
 // Every message that sends the admin to the relay console uses these sentences, so that the text and the click path never drift apart.
 
+import { nextLines } from './nextBlock.js';
+
 /** The relay commit that introduced the scope: named in the errors of a relay that predates it. */
 export const MACHINE_ADMIN_RELAY_COMMIT = 'poc-node 78fe5b2';
 
@@ -23,7 +25,7 @@ export const FULL_PAIRING_CLICK_PATH = 'in the relay console open Tokens, Add to
 export const FULL_PAIRING_PARAGRAPH = `Next, the relay: you asked for a FULL-ACCESS token, which can also manage tokens.\nIn the relay console open Tokens, Add token, WITHOUT "Limited to scopes": it shows an 8-digit pairing code.`;
 
 /** The warning printed whenever a full-access token is stored as the admin token. */
-export const FULL_ACCESS_WARNING = '[warn] this admin token has FULL ACCESS: it can also manage tokens, which approving machines does not need. Prefer `machine admin login --force` (a MACHINE ADMIN token, it cannot manage tokens) and revoke this one in the relay console';
+export const FULL_ACCESS_WARNING = ['[warn] this admin token has FULL ACCESS: it can also manage tokens', ...nextLines(['machine admin login --force'], 'To replace it with a MACHINE ADMIN token (then revoke this one in the relay console):')].join('\n');
 
 /** The click path at the start of a sentence. */
 export const capitalized = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;

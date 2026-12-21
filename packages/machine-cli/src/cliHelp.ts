@@ -69,8 +69,12 @@ const GROUPS: GroupHelp[] = [
         name: 'revoke',
         usage: 'revoke <machine>',
         text: 'revoke a trusted machine (y/N, passphrase), tell the other machines (directly when online, else through the relay inbox; with no admin relay token the offline ones are named with the command to run later)',
-        options: ['<machine>   name, alias, uuid or unique uuid prefix'],
-        examples: ['machine admin revoke laptop'],
+        options: [
+          '<machine>   name, alias, uuid or unique uuid prefix',
+          'a copy of the admin key   a machine that was sent one keeps the file: revoking stops its peer rights but cannot recall it, and does NOT rotate the admin key. With a passphrase of 20 or more random characters (or a generated one) nothing more is needed; with a shorter one, re-initialize (a new `machine admin init`, then enroll every machine again). Changing the passphrase does NOT help: the stolen file and the old passphrase still open the same key',
+          'the result   one line per machine: "told now" (directly), "will be told when it is back" (it takes the revocation at its next inbox check, within 60 s of coming online), "offline, not told yet" (no relay: run `machine admin distribute <uuid>` when it is back); --verbose or --json adds the cause of each',
+        ],
+        examples: ['machine admin revoke laptop', 'machine admin revoke laptop --verbose'],
       },
       {
         name: 'rename',

@@ -78,13 +78,13 @@ describe('machine batch-allow <machine> --manifest (send)', () => {
     expect(r.out).toMatch(/--withdraw/);
   });
 
-  it('names where the owner decides the set (the admin CLI), says the page does not show it yet, and never pastes the text of an entry into a command', async () => {
+  it('names where the owner decides the set (the Requests page or the admin CLI) and never pastes the text of an entry into a command', async () => {
     await startTarget();
     const r = await send();
     expect(r.out).toMatch(/machine requests laptop/);
     expect(r.out).toMatch(/machine admin allow-set laptop <set-id> --entries/);
-    expect(r.out).toMatch(/Requests page does not show sets yet/i);
-    expect(r.out).toMatch(/grants nothing/i);
+    expect(r.out).toMatch(/Requests page of the admin machine/);
+    expect(r.out).not.toMatch(/does not show sets/i);
     for (const line of r.out.split('\n').filter((l) => l.includes('machine admin allow'))) {
       expect(line).not.toMatch(/flow status|flow show|plain command/);
     }
@@ -104,7 +104,7 @@ describe('machine batch-allow <machine> --manifest (send)', () => {
     const r = await send(['--json']);
     expect(r.code, r.err).toBe(0);
     const d = doc(r.out);
-    expect(d).toMatchObject({ v: 1, ok: true, machine: 'laptop', set: { state: 'partial', created: true, name: 'task remote' }, adminView: { available: true, cli: true, page: false } });
+    expect(d).toMatchObject({ v: 1, ok: true, machine: 'laptop', set: { state: 'partial', created: true, name: 'task remote' }, adminView: { available: true, cli: true, page: true } });
     expect(d.set.digest).toMatch(/^[0-9a-f]{64}$/);
     expect(d.set.digestShort).toBe(d.set.digest.slice(0, 12));
     expect(d.entries.map((e: { state: string }) => e.state)).toEqual(['waiting', 'waiting', 'already-allowed']);

@@ -248,7 +248,7 @@ describe('machine run: the shell comes from --shell, else the default of the pee
     const address = await setUp([{ shell: ALT, command: LS }]);
     const r = await cli(a, ['run', 'laptop', '--no-wait', '--address', address, '--', 'echo', 'nope']);
     expect(r.code).toBe(255);
-    expect(r.err).toContain(`To allow it, on the admin machine run: machine admin allow laptop --shell ${SHELL} -- "echo nope"`);
+    expect(r.err).toContain(`  To allow it, on the admin machine:\n    machine admin allow laptop --shell ${SHELL} -- "echo nope"`);
     expect(r.err).not.toContain('is allowed with shell');
     expect(r.err).toContain(`commands allowed on laptop per the policy signed here (v 1): ${ALT} "${LS}" (machine allowed laptop)`);
   });

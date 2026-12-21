@@ -244,7 +244,7 @@ describe('machine status shows whether the daemon runs (read only, no network, n
     await init();
     const r = await run(['status']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('daemon: NOT running: start it with machine startup enable (at login) or machine daemon');
+    expect(r.out).toMatch(/Daemon +NOT running\n[\s\S]*Start the daemon:\n +machine startup enable +at login\n +machine daemon +now/);
     expect(stub.calls()).toEqual([]);
   });
 
@@ -252,7 +252,7 @@ describe('machine status shows whether the daemon runs (read only, no network, n
     await init();
     writeFileSync(portFile(), portFileContent());
     const r = await run(['status']);
-    expect(r.out).toContain('daemon: running (peer port 6666, pid 4242)');
+    expect(r.out).toMatch(/Daemon +running \(peer port 6666, pid 4242\)/);
   });
 
   describe('the version of the running daemon', () => {
@@ -264,7 +264,7 @@ describe('machine status shows whether the daemon runs (read only, no network, n
       writeFileSync(portFile(), portFileContent());
       const r = await withDaemonVersion(async () => '2026.12.01-600-bbbbbbbb');
       expect(r.code, r.err).toBe(0);
-      expect(r.out).toContain('daemon: running (peer port 6666, pid 4242)');
+      expect(r.out).toMatch(/Daemon +running \(peer port 6666, pid 4242\)/);
       expect(r.err).toMatch(/\[warn\].*2026\.12\.01-600-bbbbbbbb.*2026\.12\.19-700-aaaaaaaa.*machine cli post-update/s);
     });
 
@@ -280,7 +280,7 @@ describe('machine status shows whether the daemon runs (read only, no network, n
       writeFileSync(portFile(), portFileContent());
       const r = await withDaemonVersion(async () => '2026.12.19-700-aaaaaaaa');
       expect(r.err).not.toContain('[warn]');
-      expect(r.out).toContain('daemon version: 2026.12.19-700-aaaaaaaa (same as installed)');
+      expect(r.out).toMatch(/Daemon +running \(peer port 6666, pid 4242, version 2026\.12\.19-700-aaaaaaaa, same as installed\)/);
     });
 
     it('not running: the NOT running line stays and the daemon is not asked', async () => {
@@ -290,7 +290,7 @@ describe('machine status shows whether the daemon runs (read only, no network, n
         asked = true;
         return undefined;
       });
-      expect(r.out).toContain('daemon: NOT running');
+      expect(r.out).toMatch(/Daemon +NOT running/);
       expect(asked).toBe(false);
       expect(r.err).not.toContain('[warn]');
     });
@@ -307,14 +307,14 @@ describe('machine status shows whether the daemon runs (read only, no network, n
     await init();
     writeFileSync(portFile(), '{broken');
     const r = await run(['status']);
-    expect(r.out).toMatch(/daemon: NOT running.*\n.*daemon\.port\.json.*not valid/s);
+    expect(r.out).toMatch(/Daemon +NOT running[\s\S]*daemon\.port\.json.*not valid/);
   });
 
   it('a stale port file (dead pid): one line names the two checks, without stating a cause', async () => {
     await init();
     writeFileSync(portFile(), portFileContent({ ...LIVE, pid: 9999 }));
     const r = await run(['status']);
-    const hints = r.out.split('\n').filter((l) => l.startsWith('[hint]'));
+    const hints = r.out.split('\n').filter((l) => l.trim().startsWith('[hint]'));
     expect(hints).toHaveLength(1);
     expect(hints[0]).toContain('`machine startup enable`');
     expect(hints[0]).toMatch(/absolute node/);

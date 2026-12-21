@@ -184,7 +184,7 @@ describe('the one-line hint of a held or refused run', () => {
     await startTarget();
     const r = await run(['--no-wait'], ['task', 'list', '-p', 'ab6b11a2']);
     expect(r.code).toBe(255);
-    expect(r.err).toContain('refused by laptop: not-listed');
+    expect(r.err).toContain('refused by laptop (not-listed)');
     expect(hints(r.err)).toHaveLength(1);
     expect(r.err.indexOf('refused by')).toBeLessThan(r.err.indexOf('[hint]'));
   });

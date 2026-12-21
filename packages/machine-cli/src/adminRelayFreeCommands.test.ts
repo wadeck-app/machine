@@ -145,7 +145,7 @@ describe('machine family: distribute, rename, revoke', () => {
     const r = await adminCli(['admin', 'revoke', 'laptop']);
     expect(r.code, r.err).toBe(0);
     expect(loadNetwork(adminDir, nowSeconds()).directory.machines().map((m) => m.name)).toEqual(['server']);
-    offlineLine(r.out, ['server']);
+    expect(r.out).toMatch(/server +offline, not told yet/);
     expect(r.out).toContain(`machine admin distribute ${uuidOf('laptop')}`);
     expect(r.err).not.toMatch(/could not remove/);
     expect(relayWrites()).toEqual([]);

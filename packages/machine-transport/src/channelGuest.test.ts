@@ -24,6 +24,9 @@ interface Harness {
   guests: PeerSession[];
   rejections: string[];
   failures: string[];
+  /** What the guest admission reports as refused before any proof (limits, closed window), and the registered keys that knocked with an introduction proof. */
+  refusals: string[];
+  knocks: Array<{ peerId: string; peerPublicKey: string; remoteAddress: string }>;
   asked: Array<{ peerPublicKey: string; remoteAddress: string }>;
   /** The connections that wait for a proof right now (what the window may drop), and how many waits ended. */
   waiting: Set<{ drop: () => void }>;
@@ -49,7 +52,7 @@ async function start(
   const server = generateSigningKeyPair();
   const stranger = generateSigningKeyPair();
   const secret = randomBytes(32);
-  const h: Harness = { server, stranger, secret, listener: undefined as unknown as PeerListener, sessions: [], guests: [], rejections: [], failures: [], asked: [], waiting: new Set(), waitsEnded: 0, windowOpen: true };
+  const h: Harness = { server, stranger, secret, listener: undefined as unknown as PeerListener, sessions: [], guests: [], rejections: [], failures: [], refusals: [], knocks: [], asked: [], waiting: new Set(), waitsEnded: 0, windowOpen: true };
   const mode = options.window ?? 'open';
   h.listener = await listenForPeers({
     identity: server,
@@ -66,6 +69,7 @@ async function start(
       closers.push(() => session.close());
     },
     onRejected: (reason) => h.rejections.push(reason),
+    onRegisteredKnock: (info) => h.knocks.push(info),
     ...(mode === 'absent'
       ? {}
       : {
@@ -87,6 +91,7 @@ async function start(
                 };
               },
               onProofFailed: (code, detail) => h.failures.push(`${code}: ${detail}`),
+              onRefused: (code, detail) => h.refusals.push(`${code}: ${detail}`),
               onSession: (session) => {
                 h.guests.push(session);
                 closers.push(() => session.close());
@@ -495,5 +500,63 @@ describe('guest connections have their OWN pool and end with the window (review 
     expect(Buffer.concat(s.received)).toHaveLength(0);
     expect(h.guests).toHaveLength(0);
     expect(h.rejections.join('\n')).toMatch(/window (is )?closed.*nothing was written|closed before/);
+  });
+});
+
+// Real run of 2026-12-21 (task hl3p9sif): the joiner had been enrolled earlier, so its key was REGISTERED on the host. The listener never asks the window about a registered key: it ran the
+// registered-peer handshake (its own v1 proof written first, the guest proof of version 3 compared to it), the joiner read "host answered: no (pair-proof)" 19 ms after its proof and the
+// host recorded nothing the window could show.
+describe('a REGISTERED key that knocks as a guest (already enrolled machine joining again)', () => {
+  it('the host names the cause (already registered, introduction proof received), reports it to the window and the joiner is told the same', async () => {
+    const registeredKey = generateSigningKeyPair();
+    const h = await start({ registered: { key: registeredKey.publicKey, secret: randomBytes(32) } });
+    const error = await connectAsGuest({ identity: registeredKey, host: '127.0.0.1', port: h.listener.port, introductionSecret: h.secret }).then(() => new Error('connected'), (e: Error) => e);
+    expect(error.message).toMatch(/already registered/);
+    expect(error.message).toMatch(/machine admin revoke/);
+    await until(() => h.knocks.length === 1, 'knock reported');
+    expect(h.knocks[0]).toMatchObject({ peerId: 'registered-1', peerPublicKey: registeredKey.publicKey, remoteAddress: '127.0.0.1' });
+    expect(h.rejections.some((r) => /registered-1 is already registered on this machine and sent an introduction proof/.test(r))).toBe(true);
+    // The window never saw it as a guest: no admission was asked, nothing was counted as a wrong PIN.
+    expect(h.asked).toHaveLength(0);
+    expect(h.failures).toHaveLength(0);
+  });
+
+  it('a registered peer that speaks its normal proof is not reported as a knock', async () => {
+    const registeredKey = generateSigningKeyPair();
+    const pairSecret = randomBytes(32);
+    const h = await start({ registered: { key: registeredKey.publicKey, secret: pairSecret } });
+    await connectToPeer({ identity: registeredKey, host: '127.0.0.1', port: h.listener.port, expectedPeerPublicKey: h.server.publicKey, pairSecret }).then((s) => closers.push(() => s.close()));
+    expect(h.knocks).toHaveLength(0);
+  });
+});
+
+describe('every refusal of the guest path is reported to the window (nothing silent)', () => {
+  it('past the per-address cap: onRefused names the limit and the address', async () => {
+    const h = await start({ maxGuestsPerAddress: 1, proofTimeoutMs: 5000 });
+    await raw(h);
+    await until(() => h.waiting.size === 1, 'first guest waiting');
+    const second = await raw(h);
+    await until(() => second.closed(), 'second closed');
+    expect(h.refusals).toHaveLength(1);
+    expect(h.refusals[0]).toMatch(/^too-many-guests-per-address: .*127\.0\.0\.1/);
+  });
+
+  it('past the pool cap: onRefused names the limit', async () => {
+    const h = await start({ maxGuests: 1, maxGuestsPerAddress: 4, proofTimeoutMs: 5000 });
+    await raw(h);
+    await until(() => h.waiting.size === 1, 'first guest waiting');
+    const second = await raw(h);
+    await until(() => second.closed(), 'second closed');
+    expect(h.refusals).toHaveLength(1);
+    expect(h.refusals[0]).toMatch(/^too-many-guests: /);
+  });
+
+  it('a window that closed while the human typed: onRefused says the right PIN came too late', async () => {
+    const h = await start({ proofTimeoutMs: 5000 });
+    const channel = await openGuestChannel({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port });
+    h.windowOpen = false;
+    await channel.prove(h.secret).then(() => undefined, () => undefined);
+    await until(() => h.refusals.length === 1, 'window closed refusal');
+    expect(h.refusals[0]).toMatch(/^window-closed: /);
   });
 });

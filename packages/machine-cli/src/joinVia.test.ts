@@ -54,6 +54,7 @@ beforeEach(async () => {
       stillOpen: () => true,
       onWaiting: () => () => undefined,
       onProofFailed: (code) => failures.push(code),
+      onRefused: () => undefined,
       onSession: (session) => {
         hostGuests.push(session);
         closers.push(() => session.close());

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildAddressRecord, generateSigningKeyPair, type AddressEntry } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import { NotInitializedError } from './errors.js';
+import { clockText, whenText } from './humanTime.js';
 import { AllAddressesFailedError, PeerAddressError } from './peerAddresses.js';
 import type { Connected, PeerTarget } from './peerConnect.js';
 import { explainConnectFailure, pingPeer, pingRelay, type PeerPingDeps, type RelayPingDeps } from './ping.js';
@@ -243,6 +244,7 @@ interface PeerWorld {
   deps: PeerPingDeps;
   said: string[];
   warned: string[];
+  failed: string[];
   sessions: Array<PeerSession & { closed: number }>;
   sleeps: number[];
   connects: number;
@@ -250,7 +252,7 @@ interface PeerWorld {
 }
 
 function peerWorld(over: Partial<PeerPingDeps> = {}): PeerWorld {
-  const w: PeerWorld = { deps: undefined as never, said: [], warned: [], sessions: [], sleeps: [], connects: 0, catchUps: 0 };
+  const w: PeerWorld = { deps: undefined as never, said: [], warned: [], failed: [], sessions: [], sleeps: [], connects: 0, catchUps: 0 };
   let tick = 0;
   w.deps = {
     name: 'laptop',
@@ -272,25 +274,233 @@ function peerWorld(over: Partial<PeerPingDeps> = {}): PeerWorld {
     catchUp: async () => (w.catchUps += 1, report()),
     say: (line) => w.said.push(line),
     warn: (line) => w.warned.push(line),
+    fail: (line) => w.failed.push(line),
     ...over,
   };
   return w;
 }
 
-describe('machine ping <machine>', () => {
-  it('a registration without expiry is shown as "no expiry", an explicit limit keeps its date (decision 130)', async () => {
+/** `machine ping <machine> --verbose`: one line per fact. */
+const verboseWorld = (over: Partial<PeerPingDeps> = {}): PeerWorld => peerWorld({ verbose: true, ...over });
+
+/** Every line the person sees in the short form, in the order of the streams: stdout (say), then stderr (warn, fail). */
+const shown = (w: PeerWorld): { out: string; err: string } => ({ out: w.said.join('\n'), err: [...w.warned.map((x) => `[warn] ${x}`), ...w.failed].join('\n') });
+
+describe('machine ping <machine> (short form)', () => {
+  it('one round: ONE line (name, address, handshake time, status), nothing else', async () => {
+    const w = peerWorld();
+    const r = await pingPeer(w.deps);
+    expect(r.ok).toBe(true);
+    expect(shown(w)).toEqual({ out: '  laptop   192.168.1.30:47921   10 ms   ok', err: '' });
+    expect(w.sessions[0]?.closed).toBe(1);
+  });
+
+  it('the report (--json) still has every fact of the verbose form', async () => {
+    const w = peerWorld();
+    const r = await pingPeer(w.deps);
+    expect(r.peer).toMatchObject({ name: 'laptop', registrationSerial: 2, adminKeyId: 'ab5e0000000000000000000000000000' });
+    expect(r.target).toMatchObject({ source: 'relay', addresses: ['192.168.1.30:47921'], seq: 4 });
+    expect(r.rounds[0]).toMatchObject({ handshakeMs: 10, helloMs: 6.3, revocation: { peerSupportsCatchUp: true, inSync: true } });
+    expect(r.executed).toBe(false);
+  });
+
+  it('a time under 10 ms keeps its tenth', async () => {
+    let tick = 0;
+    const w = peerWorld({ clock: () => (tick += 3.4) });
+    await pingPeer(w.deps);
+    expect(w.said).toEqual(['  laptop   192.168.1.30:47921   3.4 ms   ok']);
+  });
+
+  it('--count 3: one line per round, then one summary line', async () => {
+    const w = peerWorld({ count: 3 });
+    const r = await pingPeer(w.deps);
+    expect(r.ok).toBe(true);
+    expect(shown(w)).toEqual({
+      out: [
+        '  laptop   192.168.1.30:47921   10 ms   ok',
+        '  laptop   192.168.1.30:47921   10 ms   ok',
+        '  laptop   192.168.1.30:47921   10 ms   ok',
+        '  3/3 answered, min/avg/max 10/10/10 ms',
+      ].join('\n'),
+      err: '',
+    });
+    expect(w.sleeps).toEqual([1000, 1000]);
+  });
+
+  it('--count 10: no line about the hello rounds', async () => {
+    const w = peerWorld({ count: 10 });
+    await pingPeer(w.deps);
+    expect(w.said).toHaveLength(11);
+    expect(w.catchUps).toBe(4);
+    expect(w.said.join('\n')).not.toMatch(/hello/);
+  });
+
+  it('--count 3 with one failing round: its three lines are on stderr, the summary counts the answered ones', async () => {
+    let n = 0;
+    const w = peerWorld({
+      count: 3,
+      connect: async (t, onAttempt) => {
+        n += 1;
+        onAttempt(t.addresses[0] as AddressEntry);
+        if (n === 2) throw new Error('cannot reach 192.168.1.30:47921: connect ECONNREFUSED 192.168.1.30:47921');
+        return { session: fakeSession(), address: t.addresses[0] as AddressEntry, failures: [] };
+      },
+    });
+    const r = await pingPeer(w.deps);
+    expect(r.ok).toBe(false);
+    expect(shown(w)).toEqual({
+      out: ['  laptop   192.168.1.30:47921   10 ms   ok', '  laptop   192.168.1.30:47921   10 ms   ok', '  2/3 answered, min/avg/max 10/10/10 ms'].join('\n'),
+      err: [
+        '  laptop   192.168.1.30:47921   FAILED',
+        '    cannot reach 192.168.1.30:47921: connect ECONNREFUSED 192.168.1.30:47921',
+        '    Nothing listens on that port: the daemon of "laptop" is not running or listens on another port. On "laptop" run `machine startup enable` or `machine daemon`; `machine status` there shows the peer port',
+      ].join('\n'),
+    });
+  });
+
+  it('every round failing: no time to average, the summary says 0/2', async () => {
+    const w = peerWorld({ count: 2, connect: async (t, onAttempt) => { onAttempt(t.addresses[0] as AddressEntry); throw new Error('no answer from 192.168.1.30:47921 within 10 s'); } });
+    const r = await pingPeer(w.deps);
+    expect(r.ok).toBe(false);
+    expect(w.said).toEqual(['  0/2 answered']);
+    expect(w.failed.filter((l) => l.endsWith('FAILED'))).toEqual(['  laptop   192.168.1.30:47921   FAILED', '  laptop   192.168.1.30:47921   FAILED']);
+  });
+
+  it('a failure: FAILED, ONE cause line, ONE next-action line, on stderr, no closing line', async () => {
+    const w = peerWorld({ connect: async (t, onAttempt) => { onAttempt(t.addresses[0] as AddressEntry); throw new Error('192.168.1.30:47921 failed the pair secret proof: the pair secret differs'); } });
+    const r = await pingPeer(w.deps);
+    expect(r.ok).toBe(false);
+    expect(shown(w)).toEqual({
+      out: '',
+      err: ['  laptop   192.168.1.30:47921   FAILED', '    192.168.1.30:47921 failed the pair secret proof: the pair secret differs', '    Ask the admin to send the pair secret again: `machine admin distribute laptop`'].join('\n'),
+    });
+  });
+
+  it('several addresses, none answered: one cause line per address, then each distinct next action once', async () => {
+    const attempts = [
+      { address: { host: '10.0.0.7', port: 47921 }, reason: 'cannot reach 10.0.0.7:47921: connect ECONNREFUSED 10.0.0.7:47921', kind: 'unreachable' as const },
+      { address: { host: '192.168.1.20', port: 47921 }, reason: 'cannot reach 192.168.1.20:47921: connect ECONNREFUSED 192.168.1.20:47921', kind: 'unreachable' as const },
+    ];
+    const w = peerWorld({
+      resolveTarget: async () => target({ addresses: attempts.map((a) => a.address) }),
+      connect: async () => { throw new AllAddressesFailedError('x', attempts); },
+    });
+    await pingPeer(w.deps);
+    expect(w.failed).toEqual([
+      '  laptop   FAILED   (2 addresses tried)',
+      '    10.0.0.7:47921: cannot reach 10.0.0.7:47921: connect ECONNREFUSED 10.0.0.7:47921',
+      '    192.168.1.20:47921: cannot reach 192.168.1.20:47921: connect ECONNREFUSED 192.168.1.20:47921',
+      '    Nothing listens on that port: the daemon of "laptop" is not running or listens on another port. On "laptop" run `machine startup enable` or `machine daemon`; `machine status` there shows the peer port',
+    ]);
+  });
+
+  it('a failed wake: FAILED and its own complete message, no invented cause', async () => {
+    const w = peerWorld({ connect: async () => { throw new WakeError('no answer from "laptop" after 90 s and 8 packets. Wake-on-LAN gives no acknowledgement'); } });
+    await pingPeer(w.deps);
+    expect(w.failed).toEqual(['  laptop   FAILED', '    no answer from "laptop" after 90 s and 8 packets. Wake-on-LAN gives no acknowledgement']);
+  });
+
+  it('no address: FAILED and the message of the resolver (cause and fix), nothing connected', async () => {
+    const w = peerWorld({ resolveTarget: async () => { throw new PeerAddressError('no address known for "laptop": pass --address <host:port>, or join a relay'); } });
+    const r = await pingPeer(w.deps);
+    expect(r.ok).toBe(false);
+    expect(shown(w)).toEqual({ out: '', err: ['  laptop   FAILED', '    no address known for "laptop": pass --address <host:port>, or join a relay'].join('\n') });
+    expect(w.connects).toBe(0);
+  });
+
+  it('the hello that is not answered: the round fails with the address that was reached', async () => {
+    const w = peerWorld({ catchUp: async () => { throw new Error('no answer to the revocation hello within 10000 ms: the peer may be busy or run an incompatible version'); } });
+    await pingPeer(w.deps);
+    expect(w.failed[0]).toBe('  laptop   192.168.1.30:47921   FAILED');
+    expect(w.failed[1]).toBe('    no answer to the revocation hello within 10000 ms: the peer may be busy or run an incompatible version');
+    expect(w.failed).toHaveLength(3);
+    expect(w.sessions[0]?.closed).toBe(1);
+  });
+
+  it('a registration that ends within 7 days is the one warning the person needs', async () => {
+    const w = peerWorld({ registration: { serial: 2, adminKeyId: 'ab5e0000000000000000000000000000', validTo: NOW + 3 * 86_400 } });
+    const r = await pingPeer(w.deps);
+    expect(r.ok).toBe(true);
+    expect(w.said).toEqual(['  laptop   192.168.1.30:47921   10 ms   ok']);
+    expect(w.warned).toHaveLength(1);
+    expect(w.warned[0]).toMatch(/^the registration of "laptop" ends in 3 days \(.*\): ask the admin to approve it again before then, or the machines stop trusting it$/);
+    expect(r.warnings).toEqual(w.warned);
+  });
+
+  it('a registration with no expiry, or ending in more than 7 days, warns about nothing', async () => {
     const open = peerWorld({ registration: { serial: 2, adminKeyId: 'ab5e0000000000000000000000000000', validTo: NOW + 100 * 365 * 86_400 } });
+    await pingPeer(open.deps);
+    expect(open.warned).toEqual([]);
+    const later = peerWorld({ registration: { serial: 2, adminKeyId: 'ab5e0000000000000000000000000000', validTo: NOW + 8 * 86_400 } });
+    await pingPeer(later.deps);
+    expect(later.warned).toEqual([]);
+  });
+
+  it('lists that differed and were exchanged: nothing to tell (verbose says it)', async () => {
+    const w = peerWorld({ catchUp: async () => report({ inSync: false, installed: true, sent: true }) });
+    await pingPeer(w.deps);
+    expect(shown(w)).toEqual({ out: '  laptop   192.168.1.30:47921   10 ms   ok', err: '' });
+  });
+
+  it('a revocation list that could not be compared stays on screen as a warning, with its cause', async () => {
+    const limited = report({ inSync: undefined, peerDigest: undefined, peerVersion: undefined, warnings: ['laptop refused the revocation exchange: too many revocation exchanges from this machine: try again in a minute'] });
+    const w = peerWorld({ catchUp: async () => limited });
+    const r = await pingPeer(w.deps);
+    expect(r.ok).toBe(true);
+    expect(w.said).toEqual(['[warn] revocation lists: not compared (laptop refused the revocation exchange: too many revocation exchanges from this machine: try again in a minute)', '  laptop   192.168.1.30:47921   10 ms   ok']);
+  });
+
+  it('an older peer build: its warning (update it) is shown, not the "not supported" fact line', async () => {
+    const w = peerWorld({ catchUp: async () => report({ peerSupportsCatchUp: false, inSync: undefined, peerDigest: undefined, warnings: ['laptop does not support revocation catch-up (older machine build): update it'] }) });
+    await pingPeer(w.deps);
+    expect(shown(w)).toEqual({ out: '  laptop   192.168.1.30:47921   10 ms   ok', err: '[warn] laptop does not support revocation catch-up (older machine build): update it' });
+  });
+
+  it('an address the relay refused and an earlier address that failed are still warnings', async () => {
+    const w = peerWorld({ resolveTarget: async () => target({ refused: ['127.0.0.1:47921 refused: loopback'] }) });
+    await pingPeer(w.deps);
+    expect(w.warned).toEqual(['127.0.0.1:47921 refused: loopback']);
+  });
+});
+
+describe('machine ping <machine> --verbose', () => {
+  it('prints every fact on its own line, exactly as before the short form (one round)', async () => {
+    const w = verboseWorld();
+    await pingPeer(w.deps);
+    expect(w.said).toEqual([
+      '[ok] machine: "laptop" (' + PEER_UUID + '), registration serial 2 signed by admin key ab5e0000..., valid until ' + clockText(NOW + 86_400 * 30, NOW),
+      '[ok] address: 1 address(es) from the relay record of "laptop" (seq 4, published ' + whenText(NOW - 7200, NOW) + '; the relay says online, last seen ' + whenText(NOW - 20, NOW) + '): 192.168.1.30:47921',
+      '[ok] peer: "laptop" proved the identity key pinned by its registration and the pair secret (mutual TLS 1.3)',
+      '[ok] revocation lists: same on both machines (version 7)',
+      '[ok] ping 1/1: 192.168.1.30:47921 handshake 10 ms, hello 6.3 ms',
+      '[ok] ping: "laptop" answered 1/1; nothing was executed on it (no command was sent)',
+    ]);
+    expect(w.failed).toEqual([]);
+  });
+
+  it('a failure keeps the [fail] lines of before', async () => {
+    const w = verboseWorld({ connect: async () => { throw new Error('no answer from 192.168.1.30:47921 within 10 s'); } });
+    await pingPeer(w.deps);
+    expect(w.said.at(-2)).toMatch(/^\[fail\] ping 1\/1: no answer from 192\.168\.1\.30:47921 within 10 s\. The address may be wrong/);
+    expect(w.said.at(-1)).toBe('[fail] ping: "laptop" answered 0/1; nothing was executed on it');
+    expect(w.failed).toEqual([]);
+  });
+});
+
+describe('machine ping <machine> (verbose facts, one by one)', () => {
+  it('a registration without expiry is shown as "no expiry", an explicit limit keeps its date (decision 130)', async () => {
+    const open = verboseWorld({ registration: { serial: 2, adminKeyId: 'ab5e0000000000000000000000000000', validTo: NOW + 100 * 365 * 86_400 } });
     await pingPeer(open.deps);
     const line = open.said.find((l) => l.includes('registration serial')) as string;
     expect(line).toContain('no expiry');
     expect(line).not.toMatch(/valid until|36500/);
-    const limited = peerWorld();
+    const limited = verboseWorld();
     await pingPeer(limited.deps);
     expect(limited.said.find((l) => l.includes('registration serial'))).toMatch(/valid until /);
   });
 
   it('one round: resolves, connects, shows handshake and hello times, the registration and the revocation state, executes nothing', async () => {
-    const w = peerWorld();
+    const w = verboseWorld();
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(true);
     expect(r.executed).toBe(false);
@@ -310,7 +520,7 @@ describe('machine ping <machine>', () => {
   });
 
   it('pinned addresses: says they come from connections.json and that the relay record was not used', async () => {
-    const w = peerWorld({ resolveTarget: async () => ({ source: 'pinned', addresses: [{ host: '192.168.1.40', port: 47921 }], refused: [] }) });
+    const w = verboseWorld({ resolveTarget: async () => ({ source: 'pinned', addresses: [{ host: '192.168.1.40', port: 47921 }], refused: [] }) });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(true);
     expect(r.target?.source).toBe('pinned');
@@ -318,7 +528,7 @@ describe('machine ping <machine>', () => {
   });
 
   it('a failed wake is told in its own words, not explained as a connection failure', async () => {
-    const w = peerWorld({
+    const w = verboseWorld({
       connect: async () => {
         throw new WakeError('no answer from "laptop" after 90 s and 8 packets (4 unicast, 4 broadcast). Wake-on-LAN gives no acknowledgement');
       },
@@ -330,27 +540,27 @@ describe('machine ping <machine>', () => {
   });
 
   it('--address: says the relay was not asked', async () => {
-    const w = peerWorld({ resolveTarget: async () => ({ source: 'override', addresses: [{ host: '127.0.0.1', port: 5555 }], refused: [] }) });
+    const w = verboseWorld({ resolveTarget: async () => ({ source: 'override', addresses: [{ host: '127.0.0.1', port: 5555 }], refused: [] }) });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(true);
     expect(w.said.join('\n')).toMatch(/--address 127\.0\.0\.1:5555.*relay was not asked/);
   });
 
   it('addresses the relay refused (loopback in a record) are reported as warnings, the rest is tried', async () => {
-    const w = peerWorld({ resolveTarget: async () => target({ refused: ['127.0.0.1:47921 refused: loopback'] }) });
+    const w = verboseWorld({ resolveTarget: async () => target({ refused: ['127.0.0.1:47921 refused: loopback'] }) });
     await pingPeer(w.deps);
     expect(w.warned.join('\n')).toContain('127.0.0.1:47921 refused: loopback');
   });
 
   it('the relay says the peer is offline: a warning, the addresses are tried anyway', async () => {
-    const w = peerWorld({ resolveTarget: async () => target({ online: false, lastSeen: NOW - 7200 }) });
+    const w = verboseWorld({ resolveTarget: async () => target({ online: false, lastSeen: NOW - 7200 }) });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(true);
     expect(w.warned.join('\n')).toMatch(/relay says "laptop" is offline.*trying/);
   });
 
   it('no record on the relay: the failure is the message of the resolver (the machine startup enable hint), nothing was connected', async () => {
-    const w = peerWorld({ resolveTarget: async () => { throw new PeerAddressError('the relay has no address record for "laptop" (u): no record published yet. On "laptop" run `machine startup enable`'); } });
+    const w = verboseWorld({ resolveTarget: async () => { throw new PeerAddressError('the relay has no address record for "laptop" (u): no record published yet. On "laptop" run `machine startup enable`'); } });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(false);
     expect(w.said.join('\n')).toMatch(/\[fail\] address: the relay has no address record.*machine startup enable/);
@@ -358,14 +568,14 @@ describe('machine ping <machine>', () => {
   });
 
   it('the relay is not configured and no --address: the resolver message is the failure', async () => {
-    const w = peerWorld({ resolveTarget: async () => { throw new PeerAddressError('no address known for "laptop": pass --address <host:port>, or join a relay'); } });
+    const w = verboseWorld({ resolveTarget: async () => { throw new PeerAddressError('no address known for "laptop": pass --address <host:port>, or join a relay'); } });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(false);
     expect(w.said.join('\n')).toMatch(/pass --address/);
   });
 
   it('a relay error while fetching the record (not a PeerAddressError) is also reported, never thrown', async () => {
-    const w = peerWorld({ resolveTarget: async () => { throw relayError(0, 'cannot reach the relay https://relay.example (x): check your connection'); } });
+    const w = verboseWorld({ resolveTarget: async () => { throw relayError(0, 'cannot reach the relay https://relay.example (x): check your connection'); } });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(false);
     expect(w.said.join('\n')).toMatch(/\[fail\] address: cannot reach the relay/);
@@ -376,7 +586,7 @@ describe('machine ping <machine>', () => {
       { address: { host: '10.0.0.7', port: 47921 }, reason: 'cannot reach 10.0.0.7:47921: connect ECONNREFUSED 10.0.0.7:47921', kind: 'unreachable' as const },
       { address: { host: '192.168.1.20', port: 47921 }, reason: 'no answer from 192.168.1.20:47921 within 3 s', kind: 'timeout' as const },
     ];
-    const w = peerWorld({
+    const w = verboseWorld({
       resolveTarget: async () => target({ addresses: attempts.map((a) => a.address) }),
       connect: async () => { throw new AllAddressesFailedError('cannot connect to the peer: 10.0.0.7:47921 refused, 192.168.1.20:47921 no answer (each 3 s)', attempts); },
     });
@@ -390,7 +600,7 @@ describe('machine ping <machine>', () => {
   });
 
   it('a handshake the peer refused (it closed the connection during authentication): not registered, revoked, clock, pair secret', async () => {
-    const w = peerWorld({ connect: async () => { throw new Error('192.168.1.30:47921 closed the connection during authentication (connection closed): this machine is probably not registered there, was revoked there, or the pair secret differs; check the peer log'); } });
+    const w = verboseWorld({ connect: async () => { throw new Error('192.168.1.30:47921 closed the connection during authentication (connection closed): this machine is probably not registered there, was revoked there, or the pair secret differs; check the peer log'); } });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(false);
     const out = w.said.join('\n');
@@ -399,25 +609,25 @@ describe('machine ping <machine>', () => {
   });
 
   it('another machine answers at that address (the key presented is not the pinned one)', async () => {
-    const w = peerWorld({ connect: async () => { throw new Error('192.168.1.30:47921 presented key AAA but the pinned registration says BBB: refusing to talk to an unregistered machine'); } });
+    const w = verboseWorld({ connect: async () => { throw new Error('192.168.1.30:47921 presented key AAA but the pinned registration says BBB: refusing to talk to an unregistered machine'); } });
     await pingPeer(w.deps);
     expect(w.said.join('\n')).toMatch(/another machine.*answers at this address.*--address/is);
   });
 
   it('a wrong pair secret says who sends it again', async () => {
-    const w = peerWorld({ connect: async () => { throw new Error('192.168.1.30:47921 failed the pair secret proof: the pair secret differs, re-run the pairing from the admin console'); } });
+    const w = verboseWorld({ connect: async () => { throw new Error('192.168.1.30:47921 failed the pair secret proof: the pair secret differs, re-run the pairing from the admin console'); } });
     await pingPeer(w.deps);
     expect(w.said.join('\n')).toMatch(/machine admin distribute laptop/);
   });
 
   it('a timeout of the handshake is explained (firewall, wrong address, peer off)', async () => {
-    const w = peerWorld({ connect: async () => { throw new Error('no answer from 192.168.1.30:47921 within 10 s'); } });
+    const w = verboseWorld({ connect: async () => { throw new Error('no answer from 192.168.1.30:47921 within 10 s'); } });
     await pingPeer(w.deps);
     expect(w.said.join('\n')).toMatch(/firewall/);
   });
 
   it('the hello is not answered (timeout): the round fails, the session is closed', async () => {
-    const w = peerWorld({ catchUp: async () => { throw new Error('no answer to the revocation hello within 10000 ms: the peer may be busy or run an incompatible version'); } });
+    const w = verboseWorld({ catchUp: async () => { throw new Error('no answer to the revocation hello within 10000 ms: the peer may be busy or run an incompatible version'); } });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(false);
     expect(w.said.join('\n')).toMatch(/no answer to the revocation hello/);
@@ -425,14 +635,14 @@ describe('machine ping <machine>', () => {
   });
 
   it('the peer turns out revoked: the round fails with the message, nothing else is claimed', async () => {
-    const w = peerWorld({ catchUp: async () => { throw new Error('laptop (u) is revoked: the admin\'s revocation lists cover it, so nothing was sent to it. Ask the admin which machine replaces it'); } });
+    const w = verboseWorld({ catchUp: async () => { throw new Error('laptop (u) is revoked: the admin\'s revocation lists cover it, so nothing was sent to it. Ask the admin which machine replaces it'); } });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(false);
     expect(w.said.join('\n')).toMatch(/is revoked/);
   });
 
   it('an older peer build (no catch-up): the handshake is still a success, the hello answer is its refusal and the warning says to update it', async () => {
-    const w = peerWorld({ catchUp: async () => report({ peerSupportsCatchUp: false, inSync: undefined, peerDigest: undefined, warnings: ['laptop does not support revocation catch-up (older machine build): update it'] }) });
+    const w = verboseWorld({ catchUp: async () => report({ peerSupportsCatchUp: false, inSync: undefined, peerDigest: undefined, warnings: ['laptop does not support revocation catch-up (older machine build): update it'] }) });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(true);
     expect(w.warned.join('\n')).toMatch(/older machine build/);
@@ -441,7 +651,7 @@ describe('machine ping <machine>', () => {
 
   it('a rate-limited hello: [warn] not compared (with the cause), never "differed", and its time stays out of the hello statistics', async () => {
     const limited = report({ inSync: undefined, peerDigest: undefined, peerVersion: undefined, warnings: ['laptop refused the revocation exchange: too many revocation exchanges from this machine: try again in a minute'] });
-    const w = peerWorld({ catchUp: async () => limited });
+    const w = verboseWorld({ catchUp: async () => limited });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(true);
     const out = w.said.join('\n');
@@ -457,7 +667,7 @@ describe('machine ping <machine>', () => {
   });
 
   it('the lists differed: says what was installed here and what was sent there', async () => {
-    const w = peerWorld({ catchUp: async () => report({ inSync: false, installed: true, sent: true }) });
+    const w = verboseWorld({ catchUp: async () => report({ inSync: false, installed: true, sent: true }) });
     await pingPeer(w.deps);
     const out = w.said.join('\n');
     expect(out).toMatch(/differed/);
@@ -466,7 +676,7 @@ describe('machine ping <machine>', () => {
   });
 
   it('--count 3: three connections one second apart (no wait after the last), statistics like ping', async () => {
-    const w = peerWorld({ count: 3 });
+    const w = verboseWorld({ count: 3 });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(true);
     expect(w.connects).toBe(3);
@@ -480,7 +690,7 @@ describe('machine ping <machine>', () => {
   });
 
   it('--count 10: the hello is sent in the first 4 rounds only (the peer rate-limits revocation exchanges), the other rounds measure the handshake', async () => {
-    const w = peerWorld({ count: 10 });
+    const w = verboseWorld({ count: 10 });
     const r = await pingPeer(w.deps);
     expect(r.ok).toBe(true);
     expect(w.catchUps).toBe(4);
@@ -492,7 +702,7 @@ describe('machine ping <machine>', () => {
 
   it('--count 3 with one failing round: the others still run, the report is not ok, the statistics cover the answered rounds', async () => {
     let n = 0;
-    const w = peerWorld({
+    const w = verboseWorld({
       count: 3,
       connect: async (t, onAttempt) => {
         n += 1;
@@ -508,7 +718,7 @@ describe('machine ping <machine>', () => {
   });
 
   it('every round failing prints no statistics (there is no time to average)', async () => {
-    const w = peerWorld({ count: 2, connect: async () => { throw new Error('cannot reach x: connect ECONNREFUSED'); } });
+    const w = verboseWorld({ count: 2, connect: async () => { throw new Error('cannot reach x: connect ECONNREFUSED'); } });
     const r = await pingPeer(w.deps);
     expect(r.summary.handshake).toBeUndefined();
     expect(w.said.join('\n')).not.toMatch(/min\/avg\/max/);
@@ -516,7 +726,7 @@ describe('machine ping <machine>', () => {
 
   it('an earlier address that failed before the one that answered is reported with its cause, and its time is not in the handshake time', async () => {
     let tick = 0;
-    const w = peerWorld({
+    const w = verboseWorld({
       clock: () => (tick += 1000),
       connect: async (t, onAttempt) => {
         onAttempt({ host: '10.0.0.7', port: 1 });

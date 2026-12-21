@@ -122,7 +122,7 @@ describe('machine admin invite asks the approval in the foreground', () => {
     expect(invite.state.out + invite.state.err).toMatch(/machine admin approve .*--reject|machine admin approve/);
     invite.stop();
     expect(await invite.done).toBe(0);
-    expect(invite.state.out).toMatch(/closed \(Ctrl-C\)/);
+    expect(invite.state.out).toMatch(/Window closed\. newbox was not approved/);
     expect(await daemonCall(a, 'introductionStatus')).toMatchObject({ open: false });
     expect((await joining).code).not.toBe(0);
   });

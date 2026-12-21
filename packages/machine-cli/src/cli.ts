@@ -9,6 +9,7 @@ import type { ReenrolledMachine, RevokedMachine } from './network.js';
 import { runNetworkCommand } from './cliNetwork.js';
 import { daemonControl, printUpdateNotice, runCliMeta } from './cliMeta.js';
 import { daemonStateText, runStartupCommand } from './cliStartup.js';
+import { statusHead } from './statusScreen.js';
 import { installFlagProblem, installedItemsForStatus, runInstallCommand } from './cliInstall.js';
 import { auditStatusView } from './auditStore.js';
 import { auditLogFile } from './requestsView.js';
@@ -192,7 +193,7 @@ Commands:
                                      (<config dir>/hold-limits.json). Per machine must be at least per peer. Local owner command: no peer
                                      or signed policy can raise it. The running daemon applies a change at its next held request.
                                      --reset deletes the setting
-  ping [<machine>] [--count <n>] [--address <host:port>] [--wake | --no-wake] [--json]
+  ping [<machine>] [--count <n>] [--address <host:port>] [--wake | --no-wake] [--verbose] [--json]
                                      without a machine: relay.json, the relay answers (time, version), the token is accepted and its
                                      access level (machine, machine-admin, full), the local daemon runs, this machine's address record is
                                      published (age, presence); exit 0 only when no step fails. With a machine (name, alias, uuid or
@@ -926,8 +927,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   }
   if (args.count !== undefined && command !== 'ping') return fail('--count only applies to `machine ping <machine>` (the number of rounds, 1 to 10)', EXIT.usage);
   if (args.advertise.length > 0 && command !== 'daemon') return fail('--advertise only applies to `machine daemon` (it chooses the addresses the daemon publishes in its address record)', EXIT.usage);
-  if (args.verbose && !(command === 'join' || command === 'setup' || (command === 'admin' && (rest[0] === 'approve' || rest.length === 0)))) {
-    return fail('--verbose only applies to `machine join`, `machine setup`, `machine admin` and `machine admin approve` (it also shows the candidacy code, which is internal by default)', EXIT.usage);
+  if (args.verbose && !(command === 'join' || command === 'setup' || command === 'ping' || (command === 'admin' && (rest[0] === 'approve' || rest[0] === 'revoke' || rest.length === 0)))) {
+    return fail('--verbose only applies to `machine join`, `machine setup`, `machine ping`, `machine admin`, `machine admin approve` and `machine admin revoke` (it shows the detail hidden by default)', EXIT.usage);
   }
   if (args.quiet && command !== 'cli') return fail('--quiet only applies to `machine cli self-check`', EXIT.usage);
   if (args.forceRegister && command !== 'cli') return fail('--force-register only applies to `machine cli register`', EXIT.usage);
@@ -1122,22 +1123,30 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         const pendingCopies = pendingCopyLines(configDir);
         const discoveryInfo = await discoveryStatusInfo(ctx);
         const lines = [
-          `${r.name} (${r.uuid})`,
-          `version: ${r.version}`,
-          `config: ${r.configDir}`,
-          ...daemonStateText(daemon, 'start it with machine startup enable (at login) or machine daemon').trimEnd().split('\n'),
-          ...daemonVersionText.filter((l) => !isDaemonVersionWarning(l)),
-          r.enrolled ? `enrolled, ${r.peers} peer(s), ${r.policyVersion === undefined ? 'no policy (every command is refused)' : `policy version ${r.policyVersion}`}` : (r.note ?? 'not enrolled'),
-          r.policyMode === 'local'
-            ? `policy mode: local (this machine manages its own allow list, policy key ${r.localPolicyKeyId ?? 'unknown: policy-mode.json is damaged'})`
-            : 'policy mode: admin (allow list signed by the admin)',
+          // The state rows first, then the problems with their fix (statusScreen.ts); the lines of the other modules follow.
+          ...statusHead({
+            name: r.name,
+            uuid: r.uuid,
+            version: r.version,
+            configDir: r.configDir,
+            daemon: daemon.running ? { running: true, peerPort: daemon.peerPort, pid: daemon.pid } : { running: false },
+            daemonExtra: daemonStateText(daemon, '').trimEnd().split('\n').slice(1),
+            ...(daemonVersion?.state === 'current' ? { daemonSameVersion: daemonVersion.running } : {}),
+            enrolled: r.enrolled,
+            peers: r.peers,
+            policyVersion: r.policyVersion,
+            note: r.note,
+            policyMode: r.policyMode,
+            localPolicyKeyId: r.localPolicyKeyId,
+            revocationVersion: r.revocationVersion,
+            problems: r.problems ?? [],
+            // The seen record is what the peer announced BEFORE the exchange of that handshake (revocationSync.ts: recorded at the hello, lists sent after): a snapshot, not its state now.
+            peersBehind: (r.peersBehind ?? []).map((p) => ({ name: p.name, seen: p.revocationVersionSeen, ago: relativeText(p.seenAt, Math.floor((io.now?.() ?? new Date()).getTime() / 1000)) })),
+          }),
+          '',
           ...(adminCopy === undefined ? [] : [adminCopy.text]),
-          ...(r.revocationVersion === undefined ? [] : [`revocations: version ${r.revocationVersion}`]),
           ...revokedBlock(r.revoked ?? [], Math.floor((io.now?.() ?? new Date()).getTime() / 1000)),
           ...reenrolledBlock(r.reenrolled ?? [], Math.floor((io.now?.() ?? new Date()).getTime() / 1000)),
-          // The seen record is what the peer announced BEFORE the exchange of that handshake (revocationSync.ts: recorded at the hello, lists sent after): a snapshot, not its state now.
-          ...(r.peersBehind ?? []).map((p) => `[warn] ${p.name} announced revocation version ${p.revocationVersionSeen} at its last handshake, ${relativeText(p.seenAt, Math.floor((io.now?.() ?? new Date()).getTime() / 1000))} (this machine holds ${r.revocationVersion}): its lists differed from this machine's at that moment, before the exchange of that handshake, so this is a snapshot and it may be up to date since; run "machine ping ${p.name}" to check now, and if it still differs "machine admin distribute ${p.name}" on the admin machine, or make it connect to a peer that holds the lists`),
-          ...(r.problems ?? []).map((p) => `[warn] ${p}`),
           ...reachLines,
           discoveryInfo.line,
           ...(notices === undefined ? [] : [notices.line]),

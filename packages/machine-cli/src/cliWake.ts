@@ -34,6 +34,7 @@ import { WakeStateError } from './wakeState.js';
 import { WakeAuditError } from './wakeAudit.js';
 import { connectWithWake, settingsFromConfig, WakeError, wakeEnabled, type WakeEnv, type WakeSettings } from './wakeConnect.js';
 import { createWakeSender } from './wakeSender.js';
+import { selfMachineMessage, SELF_ADVICE, type SelfAdvice } from './selfAdvice.js';
 
 // `machine peer connect` (how this machine reaches a peer), `machine wake`, and the wake plumbing of `machine run` and `machine ping`
 // (decision 62). The pure parts are in machine-core (wake.ts, wakeSequence.ts, connections.ts) and wakeConnect.ts.
@@ -55,14 +56,14 @@ export interface TrustedPeer {
 }
 
 /** The machine reference of a command as `run` and `ping` resolve it. A failure is returned as the exit code already reported. */
-export function resolveTrustedPeer(ctx: CommandContext, ref: string, codes: { reference: number; failure: number }): TrustedPeer | { exit: number } {
+export function resolveTrustedPeer(ctx: CommandContext, ref: string, codes: { reference: number; failure: number }, selfAdvice: SelfAdvice): TrustedPeer | { exit: number } {
   const { configDir, fail } = ctx;
   const self = readMachine(configDir);
   const network = loadNetwork(configDir, epochSecondsOf(ctx));
   const machines = [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()];
   const resolved = resolveMachineRef(ref, machines, networkAliasMap(configDir));
   if (!resolved.ok) return { exit: fail(resolved.message, codes.reference) };
-  if (resolved.uuid === self.uuid) return { exit: fail('that is this machine: its connection settings describe how to reach a PEER', codes.failure) };
+  if (resolved.uuid === self.uuid) return { exit: fail(selfMachineMessage(self.name, selfAdvice), codes.failure) };
   const peer = network.directory.find(resolved.uuid);
   if (!peer) return { exit: fail(`"${ref}" is not a trusted peer: see \`machine status\` for what was left out and why`, codes.failure) };
   return { self, peer };
@@ -268,7 +269,7 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
     given.tuning[field] = checked.value;
   }
 
-  const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure });
+  const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.connect);
   if ('exit' in trusted) return trusted.exit;
   const { peer } = trusted;
   const file = connectionsFile(configDir);
@@ -361,7 +362,7 @@ export async function runWake(ctx: CommandContext): Promise<number> {
   const { rest, fail, emit } = ctx;
   const ref = rest[0];
   if (ref === undefined || rest.length > 1) return fail('usage: machine wake <machine> [--address <host:port>] [--json]', EXIT.usage);
-  const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure });
+  const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.wake);
   if ('exit' in trusted) return trusted.exit;
   const { peer } = trusted;
   const read = connectionOf(ctx, peer);
@@ -398,7 +399,7 @@ export function runWakeInfo(ctx: CommandContext): number {
   const ref = rest[0];
   if (args.json) return fail('--json does not apply to `machine wake-info` (a checklist for a person: plain text)', EXIT.usage);
   if (ref === undefined || rest.length > 1) return fail('usage: machine wake-info <machine>', EXIT.usage);
-  const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure });
+  const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.wake);
   if ('exit' in trusted) return trusted.exit;
   const { peer } = trusted;
   const read = connectionOf(ctx, peer);

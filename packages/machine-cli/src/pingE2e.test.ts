@@ -62,13 +62,8 @@ describe('machine ping <machine> over a real channel', () => {
     const r = await ping(['laptop', '--address', `127.0.0.1:${daemon.peerPort}`]);
     expect(r.err).toBe('');
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/\[ok\] machine: "laptop"/);
-    expect(r.out).toMatch(/registration serial \d+ signed by admin key [0-9a-f]{8}\.\.\./);
-    expect(r.out).toContain(`--address 127.0.0.1:${daemon.peerPort} (the relay was not asked)`);
-    expect(r.out).toMatch(/\[ok\] peer: "laptop" proved the identity key pinned by its registration and the pair secret/);
-    expect(r.out).toMatch(/\[ok\] ping 1\/1: 127\.0\.0\.1:\d+ handshake [\d.]+ ms, hello [\d.]+ ms/);
-    expect(r.out).toMatch(/revocation lists: same on both machines/);
-    expect(r.out).toMatch(/nothing was executed on it/);
+    // The whole output: ONE line (the time varies).
+    expect(r.out).toMatch(new RegExp(`^  laptop   127\\.0\\.0\\.1:${daemon.peerPort}   [\\d.]+ ms   ok\\n$`));
     // The peer logged nothing in its audit log: a hello that is answered is not an event (a refusal or a command would be).
     expect(auditOfB()).toBe('');
   });
@@ -80,17 +75,16 @@ describe('machine ping <machine> over a real channel', () => {
     const run = await cli(a, ['run', 'laptop', '--no-wait', '--address', address, '--shell', SHELL, '--', 'echo', 'hi']);
     expect(run.code).toBe(255);
     // B holds a policy with no entry: the ping passed without any, the command is refused.
-    expect(run.err).toMatch(/refused by laptop: not-listed/);
+    expect(run.err).toMatch(/refused by laptop \(not-listed\)/);
   });
 
   it('--count 3: three rounds and statistics, still no audit entry', async () => {
     const daemon = await startDaemon(b, [], false);
     const r = await ping(['laptop', '--address', `127.0.0.1:${daemon.peerPort}`, '--count', '3']);
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/\[ok\] ping 3\/3:/);
-    expect(r.out).toMatch(/3 attempts, 3 answered, 0 failed/);
-    expect(r.out).toMatch(/handshake\s+min\/avg\/max = [\d.]+\/[\d.]+\/[\d.]+ ms/);
-    expect(r.out).toMatch(/hello\s+min\/avg\/max = /);
+    // Three round lines and the summary, nothing else.
+    const round = '  laptop   127\\.0\\.0\\.1:\\d+   [\\d.]+ ms   ok\\n';
+    expect(r.out).toMatch(new RegExp(`^${round}${round}${round}  3/3 answered, min/avg/max [\\d.]+/[\\d.]+/[\\d.]+ ms\\n$`));
     expect(auditOfB()).toBe('');
   });
 
@@ -119,8 +113,8 @@ describe('machine ping <machine> over a real channel', () => {
     const r = await ping(['laptop']);
     expect(r.err).toBe('');
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/\[ok\] address: 1 address\(es\) from the relay record of "laptop" \(seq \d+, published .*; the relay says online/);
-    expect(r.out).toMatch(/\[ok\] ping 1\/1: 127\.0\.0\.1:\d+ handshake/);
+    // The line shows the address of the record that answered; the source of the address is a --verbose fact.
+    expect(r.out).toMatch(/^  laptop   127\.0\.0\.1:\d+   [\d.]+ ms   ok\n$/);
     expect(auditOfB()).toBe('');
   });
 
@@ -142,9 +136,8 @@ describe('machine ping <machine> over a real channel', () => {
       joinRelay(a, relay.addMachineToken());
       const r = await ping(['laptop']);
       expect(r.code).toBe(1);
-      expect(r.err).toMatch(/\[fail\] address: the relay has no address record for "laptop"/);
-      expect(r.err).toMatch(/On "laptop" run `machine startup enable`/);
-      expect(r.err).toMatch(/--address/);
+      expect(r.out).toBe('');
+      expect(r.err).toMatch(/^  laptop   FAILED\n    the relay has no address record for "laptop"[^\n]*On "laptop" run `machine startup enable`[^\n]*--address[^\n]*\n$/);
     });
 
     it('no relay and no --address: both ways out', async () => {
@@ -156,9 +149,9 @@ describe('machine ping <machine> over a real channel', () => {
     it('an address nobody listens on: the line names the address, the cause and the fix', async () => {
       const r = await ping(['laptop', '--address', '127.0.0.1:1']);
       expect(r.code).toBe(1);
-      expect(r.err).toMatch(/\[fail\] ping 1\/1: .*127\.0\.0\.1:1.*ECONNREFUSED.*Nothing listens on that port.*machine startup enable/s);
-      expect(r.out).not.toMatch(/\[ok\] ping/);
-      expect(r.err).toMatch(/\[fail\] ping: "laptop" answered 0\/1/);
+      // FAILED, one cause line, one next-action line, nothing else.
+      expect(r.err).toMatch(/^  laptop   127\.0\.0\.1:1   FAILED\n    [^\n]*127\.0\.0\.1:1[^\n]*ECONNREFUSED[^\n]*\n    Nothing listens on that port[^\n]*machine startup enable[^\n]*\n$/);
+      expect(r.out).toBe('');
     });
 
     it('through the relay, every published address is listed with its own error', async () => {
@@ -166,9 +159,9 @@ describe('machine ping <machine> over a real channel', () => {
       joinRelay(a, relay.addMachineToken());
       const r = await ping(['laptop']);
       expect(r.code).toBe(1);
-      expect(r.err).toMatch(/no address of "laptop" answered \(2 tried\)/);
-      expect(r.err).toMatch(/127\.0\.0\.1:1: .*ECONNREFUSED/);
-      expect(r.err).toMatch(/127\.0\.0\.1:2: .*ECONNREFUSED/);
+      expect(r.err).toMatch(/^  laptop   FAILED   \(2 addresses tried\)\n/);
+      expect(r.err).toMatch(/\n    127\.0\.0\.1:1: [^\n]*ECONNREFUSED/);
+      expect(r.err).toMatch(/\n    127\.0\.0\.1:2: [^\n]*ECONNREFUSED/);
     });
 
     it('something that is not a machine listens there: it closes the connection and the line says it is not a machine channel or was dropped', async () => {
@@ -178,7 +171,7 @@ describe('machine ping <machine> over a real channel', () => {
       const port = (server.address() as { port: number }).port;
       const r = await ping(['laptop', '--address', `127.0.0.1:${port}`]);
       expect(r.code).toBe(1);
-      expect(r.err).toMatch(/\[fail\] ping 1\/1:/);
+      expect(r.err).toMatch(/^  laptop   127\.0\.0\.1:\d+   FAILED\n/);
       expect(r.err).toMatch(/machine cli logs|does not speak the machine channel|reset/);
     });
 

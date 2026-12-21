@@ -177,7 +177,7 @@ describe('machine run --wait', () => {
   it('with --no-wait the refusal is immediate, as before the wait became the default', async () => {
     const r = await cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--no-wait', '--', 'echo', 'later'], undefined, { allowLoopbackPeers: true });
     expect(r.code).toBe(255);
-    expect(r.err).toContain('refused by laptop: not-listed');
+    expect(r.err).toContain('refused by laptop (not-listed)');
   });
 
   // A shell that does not exist on the platform of the target: the Allow is valid (signed), the daemon cannot start it.

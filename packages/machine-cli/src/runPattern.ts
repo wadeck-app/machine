@@ -4,6 +4,7 @@
 
 import { resolveRunShell, suggestPattern, SHELLS, type PatternSuggestion, type Shell } from '@wadeck-app/machine-core';
 import { connectionOf, resolveTrustedPeer } from './cliWake.js';
+import { SELF_ADVICE } from './selfAdvice.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 
 type ShellSource = 'flag' | 'peer-default' | 'assumed';
@@ -98,7 +99,7 @@ export function runExplainPattern(ctx: CommandContext): number {
   let peerDefault: Shell | undefined;
   if (rest[0] !== undefined) {
     // The same local resolution as `run` (the directory of trusted machines and connections.json): no key, no connection.
-    const trusted = resolveTrustedPeer(ctx, rest[0], { reference: EXIT.reference, failure: EXIT.failure });
+    const trusted = resolveTrustedPeer(ctx, rest[0], { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.explainPattern);
     if ('exit' in trusted) {
       return trusted.exit;
     }

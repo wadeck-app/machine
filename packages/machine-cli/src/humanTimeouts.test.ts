@@ -143,7 +143,7 @@ describe('admin commands: nothing is done when the person does not answer', () =
     t.fire();
     const r = await run;
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/no answer to the prompt "Revoke "laptop".*within 120 s/s);
+    expect(r.err).toMatch(/no answer to the prompt "Revoke laptop\? \[y\/N\]" within 120 s/);
     expect(r.err).toMatch(/Nothing was signed or revoked/);
     expect(r.err).toMatch(/machine admin revoke laptop/);
     expect(r.err).toMatch(/--prompt-timeout/);
