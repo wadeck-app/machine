@@ -143,7 +143,7 @@ jobs:
     # `machine --help` and `machine cli self-check` from the installed tarball, which must bring no other package.
     # Gates publish on a REAL failure only: a packed CLI that fails on an Apple silicon or Linux runner must not ship (the 0644 shim
     # incident of task). A smoke job that never got a runner ends `cancelled` after 15 minutes (seen on macos-latest in task, after one green
-    # run): that must not block the publish, so publish runs unless the smoke result is `failure`.
+    # run): that must not block the publish, which is why the `gate` job (matrix-gate) tolerates it and only a real failure blocks.
     # Apple silicon only: macos-latest is arm64. Windows is not smoked packed: verify-install covers it from the registry, after the publish.
     packed-smoke:
         needs: build-packages
@@ -174,11 +174,25 @@ jobs:
             - name: Smoke test the packed CLI
               run: bash packages/machine-cli/ci/scripts/smoke-packed.sh dist-packages machine "${{ needs.build-packages.outputs.version }}"
 
+    # One gate for the two matrices (ci-templates matrix-gate): at least one leg per matrix succeeded and none failed; a leg that never got a
+    # runner (cancelled/skipped) is tolerated with a warning. A real failure on any leg still blocks the publish.
+    gate:
+        needs: [build-and-test, packed-smoke]
+        if: ${{ !cancelled() }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            actions: read
+        steps:
+            - uses: wadeck-app/ci-templates/.github/actions/matrix-gate@main
+              with:
+                  job: 'build-and-test,packed-smoke'
+
     publish:
-        needs: [build-and-test, build-packages, packed-smoke]
-        # Only main publishes: a pull request, or a dispatch on a branch or a tag, must not. `!cancelled()` lets this job run when packed-smoke
-        # ended `cancelled` (no runner); a failed build-and-test or build-packages still blocks it (explicit `success`).
-        if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.build-and-test.result == 'success' && needs.build-packages.result == 'success' && needs.packed-smoke.result != 'failure' }}
+        needs: [gate, build-packages]
+        # Only main publishes: a pull request, or a dispatch on a branch or a tag, must not. The explicit `if` is mandatory: the implicit
+        # success() would skip this job as soon as a matrix leg is cancelled.
+        if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.build-packages.result == 'success' }}
         runs-on: ubuntu-latest
         # TODO(user): the duration of this job is not measured yet; adjust after the first runs.
         timeout-minutes: 15
@@ -237,6 +251,7 @@ jobs:
     # app-core folder, home). Skipped when publish did not run. The scripts are the shared ones of @wadeck-app/shared-cli (ci/verify/README.md); what is specific to machine is in packages/machine-cli/ci/scripts/verify-hooks.sh (see its header to run them locally).
     verify-install:
         needs: [publish]
+        if: ${{ !cancelled() && needs.publish.result == 'success' }}
         strategy:
             fail-fast: false
             matrix:
@@ -283,6 +298,7 @@ jobs:
     # A separate job from verify-install so that one failure does not hide the other. Skipped, with a log line, on the first publication.
     verify-update:
         needs: [publish]
+        if: ${{ !cancelled() && needs.publish.result == 'success' }}
         strategy:
             fail-fast: false
             matrix:
