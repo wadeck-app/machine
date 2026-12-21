@@ -105,7 +105,7 @@
       },
       "text": {
         "out": "",
-        "err": "[error] thinkcentre (22222222-2222-4222-8222-222222222222): peer document not stored: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n[error] mac-m2 (33333333-3333-4333-8333-333333333333): peer document not stored: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n[error] the relay or the admin token cannot be used: the remaining documents were not attempted\n[warn] the approval stands: nothing was undone. The machines above do not know it yet (they learn it when the document reaches them). Run `machine admin distribute 33333333-3333-4333-8333-333333333333` to send what is missing; it is safe to run again\n"
+        "err": "  thinkcentre   failed: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n  mac-m2        failed: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n[error] the relay or the admin token cannot be used: the remaining machines were not tried\n[error] the approval stands (nothing was undone); not told: thinkcentre, mac-m2\nFix: fix the cause above, then run `machine admin distribute 33333333-3333-4333-8333-333333333333` (safe to run again)\n"
       },
       "machines": [
         {

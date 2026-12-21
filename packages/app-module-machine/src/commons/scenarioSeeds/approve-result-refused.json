@@ -114,7 +114,7 @@
         ]
       },
       "text": {
-        "out": "[ok] Delivered directly to mac-m2 (installed, 0.1 s)\n[warn] thinkcentre did not take the document directly: stored in the relay inbox, it installs it when it comes back (next poll within 60 s, or 5 s while it holds a request). Cause: thinkcentre runs a build that does not know the document kind aliases (it was sent by a newer machine): run `machine cli update` on thinkcentre\n[ok] 2 document(s) stored by the relay for 1 machine(s)\n[info] the documents are sealed to each machine (the relay cannot read them). A machine on an older build deletes them unread and counts them as failed verification: run `machine cli update` on every machine, then send what they lost with `machine admin distribute` (`machine --help` lists the forms)\n[ok] request notices list delivered directly to mac-m2\n[ok] request notices list stored by the relay for thinkcentre (each reads it at its next inbox check)\n",
+        "out": "  mac-m2        delivered\n  thinkcentre   waiting: stored by the relay, not taken directly: thinkcentre runs a build that does not know the document kind aliases (it was sent by a newer machine): run `machine cli update` on thinkcentre\n",
         "err": ""
       },
       "machines": [

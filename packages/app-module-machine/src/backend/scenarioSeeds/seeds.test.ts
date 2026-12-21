@@ -238,12 +238,12 @@ describe('the delivery answers, checked by the REAL code of the page', () => {
     if (plan === 'offline') {
       // No relay: signed and recorded here, the warning names the machine and the exact command, the exit is a success.
       expect(answer.machines[0]).toMatchObject({ name: 'thinkcentre', code: 'unreachable', reason: 'signed and recorded here, not delivered yet', next: `thinkcentre cannot be reached. It gets the documents when you press Retry delivery, or run \`${answer.retry}\`, while it is online` });
-      expect(answer.text.out).toContain('[warn] offline, not told yet: thinkcentre');
+      expect(answer.text.out).toMatch(/\[warn\] .* stands; not told yet: thinkcentre/);
       expect(answer.text.out).toContain(answer.retry);
     }
     if (plan === 'refused') expect(answer.machines[0]).toMatchObject({ code: 'peer-too-old', cause: expect.stringMatching(/does not know the document kind.*machine cli update/) });
     expect(answer.text.err).toBe(plan === 'failed' ? answer.text.err : '');
-    expect(answer.text.err === '' ? answer.text.out : answer.text.err).toContain(plan === 'failed' ? answer.retry : '[ok]');
+    expect(answer.text.err === '' ? answer.text.out : answer.text.err).toContain(plan === 'failed' ? answer.retry : 'delivered');
   });
 });
 

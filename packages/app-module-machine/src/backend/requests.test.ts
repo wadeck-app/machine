@@ -173,6 +173,8 @@ describe('requestsPage: request notices (request-notices.md, phase 2)', () => {
   it('keeps the stdin declaration of the caller on the notice row, and does not show a notice whose declaration is not valid (counted, never shown as a request that needs no input)', () => {
     const decl = { format: 'text', maxBytes: 16384, chars: ['letters', 'digits', 'slash', 'plus', 'equal'] };
     expect(requestsPage(daemonAnswer([], { notices: [stored({ inputDecl: decl })] }), NOW).notices[0]?.inputDecl).toEqual(decl);
+    // A refused notice keeps it as well (MACH-117).
+    expect(requestsPage(daemonAnswer([], { notices: [stored({ state: 'refused', deadline: null, inputDecl: decl })] }), NOW).notices[0]).toMatchObject({ state: 'refused', inputDecl: decl });
     expect(requestsPage(daemonAnswer([], { notices: [stored()] }), NOW).notices[0]).not.toHaveProperty('inputDecl');
     const bad = requestsPage(daemonAnswer([], { notices: [stored({ inputDecl: { format: 'text', maxBytes: 1, chars: ['nope'] } })] }), NOW);
     expect(bad.notices).toEqual([]);

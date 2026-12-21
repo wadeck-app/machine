@@ -233,3 +233,16 @@ describe('mergeNotices: a notice that carries what the caller asked for (decisio
     expect(merge([notice({ command: 'ls' })]).held[0]).not.toHaveProperty('ask');
   });
 });
+
+describe('stdin declaration on a notice (stdin-input.md, MACH-117)', () => {
+  const decl = { format: 'json' as const, maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] };
+  it('a refused notice keeps the declaration the caller made, to the row the Allow signs and to its allow line', () => {
+    const merged = merge([notice({ id: 'bbbb2222-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null, command: 'queue pull', inputDecl: decl })]);
+    const row = merged.refused[0]?.rows[0];
+    expect(row?.inputDecl).toEqual(decl);
+    expect(row?.nextCommand).toContain('--stdin json');
+  });
+  it('a held notice keeps it (unchanged)', () => {
+    expect(merge([notice({ inputDecl: decl })]).held[0]?.inputDecl).toEqual(decl);
+  });
+});

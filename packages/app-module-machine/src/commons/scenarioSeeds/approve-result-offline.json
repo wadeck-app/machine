@@ -109,7 +109,7 @@
         ]
       },
       "text": {
-        "out": "[ok] Delivered directly to mac-m2 (installed, 0.1 s)\n[ok] request notices list delivered directly to mac-m2\n[warn] offline, not told yet: thinkcentre (peer). No relay inbox is available (no relay is configured, or this machine has no admin relay token: `machine admin login`) and they could not be reached directly, so the approval stands and every online machine has it, but these do not know it yet. When they are online, run `machine admin distribute 33333333-3333-4333-8333-333333333333` from this machine to send what is missing (safe to run again; carriers are not built yet). Cause: thinkcentre: no connection in 3 s\n",
+        "out": "  mac-m2        delivered\n  thinkcentre   waiting: offline, not told yet\n[warn] the approval stands; not told yet: thinkcentre\nFix: when it is back online, run `machine admin distribute 33333333-3333-4333-8333-333333333333` (safe to run again)\n",
         "err": ""
       },
       "machines": [

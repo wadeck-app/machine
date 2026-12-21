@@ -88,7 +88,7 @@
         ]
       },
       "text": {
-        "out": "[ok] Delivered directly to mac-m2 (installed, 0.1 s)\n[ok] request notices list delivered directly to mac-m2\n",
+        "out": "  mac-m2   delivered\n",
         "err": ""
       },
       "machines": [

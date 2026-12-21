@@ -127,7 +127,7 @@
         ]
       },
       "text": {
-        "out": "[ok] Delivered directly to thinkcentre (installed, 0.1 s)\n[ok] Delivered directly to mac-m2 (installed, 0.1 s)\n[ok] request notices list delivered directly to thinkcentre, mac-m2\n",
+        "out": "  thinkcentre   delivered\n  mac-m2        delivered\n",
         "err": ""
       },
       "machines": [

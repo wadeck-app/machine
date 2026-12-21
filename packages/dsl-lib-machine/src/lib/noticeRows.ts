@@ -143,6 +143,8 @@ export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | 
       ...(n.expanded !== undefined ? { expanded: n.expanded } : {}),
       ...(n.expansionNote !== undefined ? { expansionNote: n.expansionNote } : {}),
       ...(n.renewalExpanded !== undefined ? { renewalExpanded: n.renewalExpanded } : {}),
+      // The caller's stdin rule: without it the Allow signs an entry that declares no input and the next run ends `input-not-allowed`.
+      ...(n.inputDecl !== undefined ? { inputDecl: n.inputDecl } : {}),
       countText: 'reported',
       firstSeenText: clock(n.receivedAt),
       lastSeenText: clock(n.receivedAt),
