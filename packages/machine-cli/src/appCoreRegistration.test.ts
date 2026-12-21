@@ -105,8 +105,10 @@ describe('getAppCoreConfigDir', () => {
     expect(getAppCoreConfigDir({ APP_CORE_CONFIG_DIR: '/x/y' })).toBe('/x/y');
   });
 
-  it('defaults to ~/.config/app-core', () => {
-    expect(getAppCoreConfigDir({})).toBe(path.join(os.homedir(), '.config', 'app-core'));
+  it('defaults to the dev app-core, ~/.config/app-core-dev (the one that runs on the desktop), and to the prod one with APP_CORE_PROFILE=prod', () => {
+    expect(getAppCoreConfigDir({})).toBe(path.join(os.homedir(), '.config', 'app-core-dev'));
+    expect(getAppCoreConfigDir({ APP_CORE_PROFILE: 'prod' })).toBe(path.join(os.homedir(), '.config', 'app-core'));
+    expect(() => getAppCoreConfigDir({ APP_CORE_PROFILE: 'prd' })).toThrow(/APP_CORE_PROFILE/);
   });
 });
 

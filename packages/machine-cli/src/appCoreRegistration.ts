@@ -44,9 +44,18 @@ export function isUnderTempDir(dir: string, tmp: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-/** app-core's config dir, which APP_CORE_CONFIG_DIR overrides the way app-core itself honours it. */
+/**
+ * app-core's config dir, resolved the way app-core and its SDK do (the SDK does not export it, so the rule is repeated here): APP_CORE_CONFIG_DIR, else the folder of the profile
+ * APP_CORE_PROFILE names: dev (the default, ~/.config/app-core-dev) or prod (~/.config/app-core). A typo in the profile is an error, never the other app.
+ */
 export function getAppCoreConfigDir(env: NodeJS.ProcessEnv = process.env): string {
-  return env['APP_CORE_CONFIG_DIR'] ?? path.join(os.homedir(), '.config', 'app-core');
+  const override = env['APP_CORE_CONFIG_DIR'];
+  if (override !== undefined) return override;
+  const profile = env['APP_CORE_PROFILE'];
+  if (profile !== undefined && profile !== '' && profile !== 'dev' && profile !== 'prod') {
+    throw new Error(`Invalid APP_CORE_PROFILE: "${profile}": it must be "dev" or "prod" (unset means dev)`);
+  }
+  return path.join(os.homedir(), '.config', profile === 'prod' ? 'app-core' : 'app-core-dev');
 }
 
 function appModuleManifestCandidates(packageRoot: string): string[] {
