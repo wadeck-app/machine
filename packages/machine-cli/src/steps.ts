@@ -1,4 +1,4 @@
-// Step headers of the multi-step commands (decision 67): one helper, one style.
+// Step headers of the multi-step commands (decision 67): one helper, one style: a blank line, then ONE line `  Step n/N   Title` (the block that follows brings its own blank line).
 //
 // Numbering rule: the plan lists every step of the path the command takes, N is the length of the plan. A step that is already done
 // (identity exists, token saved) stays in the plan and is shown as ONE line, "Step 1/5: Identity (already done)". A step that does not
@@ -7,9 +7,6 @@
 //
 // The headers go through the `say` the caller already uses for the prose of the command (stdout, or stderr with --json), so they never
 // end in the JSON document. They match no status-line pattern ("[ok]", "[warn]"...), so the command log ignores them.
-
-/** 25 plain ASCII "=" characters. */
-export const STEP_SEPARATOR = '='.repeat(25);
 
 /** An output that remembers how its text ended, so that a header adds exactly the blank line that is missing (never two). */
 export type TrackedSay = ((text: string) => void) & { tail: () => string };
@@ -54,18 +51,6 @@ export function createSteps(say: (text: string) => void, plan: StepDef[]): Steps
   }
   const total = plan.length;
   let next = 0;
-  let printed = false;
-  const write = (text: string): void => {
-    printed = true;
-    say(text);
-  };
-  // The blank line before a separator: with a tracked output, what is missing after the text said so far; else one line, except at the very start.
-  const blankBefore = (): string => {
-    const tail = (say as Partial<TrackedSay>).tail?.();
-    if (tail === undefined) return printed ? '\n' : '';
-    if (tail === '' || tail.endsWith('\n\n')) return '';
-    return tail.endsWith('\n') ? '\n' : '\n\n';
-  };
   return {
     total,
     has: (key) => keys.has(key),
@@ -79,10 +64,18 @@ export function createSteps(say: (text: string) => void, plan: StepDef[]): Steps
         const before = plan[i] as StepDef;
         if (before.skipped === undefined) throw new Error(`internal: step "${before.key}" was never begun before step "${key}"`);
         // A path of a single step has nothing to number.
-        if (total > 1) write(`Step ${i + 1}/${total}: ${before.title} (${before.skipped === true ? 'already done' : before.skipped})\n`);
+        if (total > 1) say(`${i === next ? blankBefore(say) : ''}  Step ${i + 1}/${total}   ${before.title} (${before.skipped === true ? 'already done' : before.skipped})\n`);
       }
       next = index + 1;
-      if (total > 1) write(`${blankBefore()}${STEP_SEPARATOR}\nStep ${index + 1}/${total}: ${def.title}\n\n`);
+      if (total > 1) say(`${blankBefore(say)}  Step ${index + 1}/${total}   ${def.title}\n\n`);
     },
   };
+}
+
+/** The newline(s) that make exactly one blank line before the next block: none after a header or a blank line, and one at the very start or after a raw (untracked) output. */
+export function blankBefore(say: (text: string) => void): string {
+  const tail = (say as Partial<TrackedSay>).tail?.();
+  if (tail === undefined || tail === '') return '\n';
+  if (tail.endsWith('\n\n')) return '';
+  return tail.endsWith('\n') ? '\n' : '\n\n';
 }

@@ -35,7 +35,7 @@ const approveOnFirstSleep = (approval: unknown) =>
   fakeTiming((_ms, n) => {
     if (n === 1) relay.approve(relay.pendingIds()[0] as string, approval);
   });
-const lastCodeLine = (out: string): string => [...out.matchAll(/^ {2}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
+const lastCodeLine = (out: string): string => [...out.matchAll(/^ {6}Security code {3}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
 const noToken = (...texts: string[]) => expect(texts.join('\n')).not.toContain(relay.token);
 
 beforeEach(async () => {
@@ -64,14 +64,12 @@ describe('machine join: waiting for the approval and enrolling', () => {
     const id = [...relay.candidacies.keys()][0] as string;
     const random = relay.candidacies.get(id)?.random as string;
     const expected = finalCode(readMachine(cand).identity.publicKey, admin.adminPublicKey, random);
-    expect(r.out.split('\n')).toContain(`  ${expected}`);
+    expect(r.out.split('\n')).toContain(`      Security code   ${expected}`);
     // One meaningful code, named, with the machine it concerns and where it is compared (decision 55).
-    expect(r.out).toContain('Security code of "laptop" (this machine)');
-    expect(r.out).toContain('It must read exactly the same on the admin machine');
     expect(r.out).not.toMatch(/[Vv]erification code/);
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain(admin.adminKeyId);
-    expect(asked[0]).toMatch(/security code/);
+    expect(asked[0]).toMatch(/Same code on the admin machine\?   \[y\/N\] $/);
 
     expect(readAdminPin(cand).adminKeyId).toBe(admin.adminKeyId);
     const network = loadNetwork(cand, Math.floor(Date.now() / 1000));

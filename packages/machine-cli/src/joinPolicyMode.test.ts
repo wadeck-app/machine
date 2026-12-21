@@ -41,7 +41,7 @@ const refuseHidden = async (): Promise<string> => {
   throw new Error('a hidden prompt must not be asked');
 };
 const posts = () => relay.requests.filter((r) => r.method === 'POST' && r.path === POSTS);
-const headers = (text: string): string[] => text.split('\n').filter((l) => /^Step \d+\/\d+: /.test(l));
+const headers = (text: string): string[] => text.split('\n').filter((l) => /^ {2}Step \d+\/\d+ {3}/.test(l)).map((l) => l.trim());
 
 /** Answers the allow-list question and records whether the candidacy had already been posted when it was asked. */
 function human(choice: string) {
@@ -50,7 +50,7 @@ function human(choice: string) {
     asked,
     ask: async (label: string) => {
       asked.push({ label, postedBefore: posts().length });
-      return label.startsWith('Choice') ? choice : '';
+      return label.trim().startsWith('Choice') ? choice : '';
     },
     prompt: async () => LOCAL_PASSPHRASE,
   };
@@ -68,7 +68,7 @@ describe('setup: the Allow list question comes before the candidacy', () => {
     const h = human('');
     const r = await setup([], h);
     expect(r.code, r.err).toBe(0);
-    const choice = h.asked.filter((q) => q.label.startsWith('Choice'));
+    const choice = h.asked.filter((q) => q.label.trim().startsWith('Choice'));
     expect(choice).toHaveLength(1);
     expect(choice[0]?.postedBefore).toBe(0);
     expect(posts()).toHaveLength(1);
@@ -98,7 +98,7 @@ describe('setup: the Allow list question comes before the candidacy', () => {
     const h = human('never asked');
     const r = await setup(['--policy', 'local'], h);
     expect(r.code, r.err).toBe(0);
-    expect(h.asked.filter((q) => q.label.startsWith('Choice'))).toEqual([]);
+    expect(h.asked.filter((q) => q.label.trim().startsWith('Choice'))).toEqual([]);
     expect((posts()[0]?.body as { policyMode?: string }).policyMode).toBe('local');
   });
 
@@ -183,7 +183,7 @@ describe('join --no-wait and --resume', () => {
     const h = human('2');
     const r = await cliRaw(a, ['join', '--resume', '--no-wait'], refuseHidden, { ask: h.ask });
     expect(r.code, r.err).toBe(0);
-    expect(h.asked.filter((q) => q.label.startsWith('Choice'))).toHaveLength(1);
+    expect(h.asked.filter((q) => q.label.trim().startsWith('Choice'))).toHaveLength(1);
     expect(readCandidacy(a)?.policyMode).toBe('local');
   });
 });
@@ -210,7 +210,7 @@ describe('--resume after the approval applies the answer saved with the candidac
       ask: async (label) => (asked.push(label), 'y'),
     });
     expect(r.code, r.err).toBe(0);
-    expect(asked.filter((l) => l.startsWith('Choice'))).toEqual([]);
+    expect(asked.filter((l) => l.trim().startsWith('Choice'))).toEqual([]);
     expect(r.out).toContain('(the answer saved with the pending candidacy)');
     expect(readPolicyMode(a).mode).toBe('local');
   });

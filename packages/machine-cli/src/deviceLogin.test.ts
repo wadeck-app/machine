@@ -104,10 +104,9 @@ describe('machine join by device login', () => {
 
     const lines = r.out.split('\n');
     // The relay login code: named, alone on its line, said to be typed on the relay page (decision 55).
-    expect(lines).toContain('  BCDF-GH23');
-    expect(r.out).toMatch(/Relay login code for "laptop" on [\s\S]*Compare this code with the one in the relay console/);
-    expect(lines).toContain('Relay page: https://relay.example/device?code=BCDF-GH23');
-    expect(r.out).toContain("check that the source address is this computer, then approve.");
+    expect(lines).toContain('      Code   BCDF-GH23');
+    expect(r.out).toMatch(/Relay login[\s\S]*Code   BCDF-GH23[\s\S]*check this code and the source address, then approve:/);
+    expect(lines).toContain('      https://relay.example/device?code=BCDF-GH23');
     expect(r.out).not.toContain("several codes");
     expect(timing.sleeps).toHaveLength(3);
     for (const ms of timing.sleeps) expect(ms).toBeGreaterThanOrEqual(MIN_DEVICE_POLL_MS);
@@ -144,7 +143,7 @@ describe('machine join by device login', () => {
     const r = await join_(['--no-wait', '--json'], { timing });
     expect(r.code, r.err).toBe(0);
     expect(JSON.parse(r.out)).toMatchObject({ label: 'laptop' });
-    expect(r.err.split('\n')).toContain('  BCDF-GH23');
+    expect(r.err.split('\n')).toContain('      Code   BCDF-GH23');
     noSecrets(r.out, r.err);
   });
 
@@ -461,8 +460,8 @@ describe('the wait for the approval in the relay console is announced', () => {
     const timing = fakeTiming((_ms, n) => n === 1 && relay.deviceApprove());
     const r = await cli(dir, ['join', relay.url, '--no-wait'], forbidden('a prompt'), { ...headless, timing });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/Waiting for the approval in the relay console \(up to 5 min, Ctrl-C stops it and nothing is stored\)/);
-    expect(r.out.indexOf('Waiting for the approval')).toBeGreaterThan(r.out.indexOf('type this code to approve'));
-    expect(r.out.indexOf('Waiting for the approval')).toBeLessThan(r.out.indexOf('[ok] relay access approved'));
+    expect(r.out).toMatch(/Waiting for approval, up to 5 min\.   Ctrl-C to stop\./);
+    expect(r.out.indexOf('Waiting for approval')).toBeGreaterThan(r.out.indexOf('check this code and the source address'));
+    expect(r.out.indexOf('Waiting for approval')).toBeLessThan(r.out.indexOf('[ok] relay access approved'));
   });
 });

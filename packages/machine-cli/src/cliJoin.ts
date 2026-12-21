@@ -84,7 +84,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     if (rest[0] !== undefined || args.relay !== undefined) return fail('--via replaces the relay: give either `machine join <relay>` or `machine join --via <host:port>`, not both', EXIT.usage);
     if (args.resume) return fail('--via has no --resume: the introduction window of the other machine closes at the first decision and keeps nothing; run `machine admin invite` there again, then `machine join --via <host:port>`', EXIT.usage);
     if (args.noWait) return fail('--via needs the wait: the introduction PIN opens a connection that must stay up until the approver answers (a no-wait join would leave nothing to resume)', EXIT.usage);
-    if (args.yesFinalCode !== undefined) return fail('--yes-final-code does not apply to `machine join --via`: the security code appears only after the approver answered, and is compared at the prompt of this very run', EXIT.usage);
+    if (args.yesFinalCode !== undefined) return fail('--yes-final-code does not apply to `machine join --via`: no security code is compared on this path, the PIN and the two fingerprints already authenticate both machines', EXIT.usage);
     viaAddress = parseAddress(args.via);
     if (viaAddress === undefined) return fail(`invalid --via "${args.via}": expected <host>:<port>, for example 192.168.1.20:47921 or [fe80::1]:47921 (the address \`machine admin invite\` prints)`, EXIT.usage);
   }
@@ -124,7 +124,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     if (relayUrl === undefined && !relayFreeSetup && !o.setup && code === undefined && rest[0] === undefined) {
       // No relay named or stored, no code: look for the machines of the network on this LAN (lan-discovery.md 6). `--via` stays the way to give the address yourself.
       if (args.noWait) return fail('--no-wait does not apply to the LAN join: the PIN opens a connection that must stay up until the approver answers', EXIT.usage);
-      if (args.yesFinalCode !== undefined) return fail('--yes-final-code does not apply to the LAN join: the security code appears only after the approver answered, and is compared at the prompt of this very run', EXIT.usage);
+      if (args.yesFinalCode !== undefined) return fail('--yes-final-code does not apply to the LAN join: no security code is compared on this path, the PIN and the two fingerprints already authenticate both machines', EXIT.usage);
       const picked = await pickFromScan({ scan: io.discoveryScan ?? realScan, ask: o.ask, say });
       if (!picked.ok) return fail(picked.message);
       viaAddress = picked.address;
@@ -165,7 +165,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
         { key: 'identity', title: 'Identity', ...(identityDone ? { skipped: true as const } : {}) },
         ...allowListStep,
         { key: 'candidacy', title: `Knock at ${describeAddress(viaAddress)} and wait for the approver` },
-        { key: 'compare', title: 'Security code comparison' },
+        // No security code on this path: the PIN proof and the two fingerprints authenticate both machines (T-05, decision of 2026-12-21).
         { key: 'done', title: 'Done' },
       ]
     : o.setup

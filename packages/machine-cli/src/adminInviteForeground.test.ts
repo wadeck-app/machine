@@ -73,7 +73,7 @@ function foregroundInvite(answers: { ask?: (label: string) => Promise<string>; p
     },
     {},
   );
-  return { state, done, stop: () => controller.abort(), pin: () => /^\s+(\d{4})\s*$/m.exec(state.err)?.[1], address: () => /--via (\S+)/.exec(state.out)?.[1] };
+  return { state, done, stop: () => controller.abort(), pin: () => /^ +PIN +(\d{4})\b/m.exec(state.err)?.[1], address: () => /--via (\S+)/.exec(state.out)?.[1] };
 }
 
 function joinVia(pin: string, address: string) {
@@ -81,7 +81,7 @@ function joinVia(pin: string, address: string) {
 }
 
 describe('machine admin invite asks the approval in the foreground', () => {
-  it('shows the candidate with its key fingerprint, asks y/N and the passphrase right there, prints the security code that the new machine shows; no `admin approve` was run', async () => {
+  it('shows the candidate with its key fingerprint, asks ONLY the passphrase right there (no y/N), prints no security code (none on this path); no `admin approve` was run', async () => {
     const invite = foregroundInvite();
     const pin = await until(invite.pin, 'the PIN');
     const address = await until(invite.address, 'the address');
@@ -91,34 +91,33 @@ describe('machine admin invite asks the approval in the foreground', () => {
 
     const fingerprint = formatFullKeyFingerprint(keyId(readMachine(c).identity.publicKey));
     expect(invite.state.out).toContain('"newbox"');
-    expect(invite.state.out).toContain('newbox.lan');
     expect(invite.state.out).toMatch(/127\.0\.0\.1/);
     expect(invite.state.out).toContain(fingerprint);
-    expect(invite.state.asked).toHaveLength(1);
-    expect(invite.state.asked[0]).toContain(fingerprint);
-    expect(invite.state.asked[0]).toMatch(/compare/i);
+    expect(invite.state.asked).toHaveLength(0);
+    expect(invite.state.out).toMatch(/New machine {3}newbox/);
+    expect(invite.state.out).toMatch(/Approved: "newbox"/);
+    expect(invite.state.out).not.toMatch(SECURITY_CODE);
+    expect(invite.state.out).not.toMatch(/^Step \d/m);
     expect(invite.state.prompted.join('\n')).toMatch(/passphrase/i);
     // The joiner printed ITS OWN fingerprint before the PIN: the same text the approver read.
-    expect(joined.out).toContain(`The key fingerprint of THIS machine: ${fingerprint}`);
+    expect(joined.out).toContain(`This machine   ${fingerprint}`);
     expect(ended, invite.state.err).toBe(0);
-    const adminCode = SECURITY_CODE.exec(invite.state.out)?.[1];
-    expect(adminCode).toBeDefined();
-    expect(SECURITY_CODE.exec(joined.out)?.[1]).toBe(adminCode);
+    expect(joined.out).not.toMatch(SECURITY_CODE);
     expect(joined.code, joined.err).toBe(0);
     // The old sentence that sent the person to another command is gone from the flow.
     expect(invite.state.out).not.toMatch(/knocked from [^\n]*: run `machine admin approve` here/);
     expect(await daemonCall(a, 'introductionStatus')).toMatchObject({ open: false, closedBecause: 'decided' });
   });
 
-  it('answering n signs nothing, asks only once for that candidate, keeps the window open and says how to reject or approve later; Ctrl-C then closes the window', async () => {
-    const invite = foregroundInvite({ ask: async () => 'n' });
+  it('an empty passphrase signs nothing, asks only once for that candidate, keeps the window open and says how to reject or approve later; Ctrl-C then closes the window', async () => {
+    const invite = foregroundInvite({ prompt: async () => '' });
     const pin = await until(invite.pin, 'the PIN');
     const address = await until(invite.address, 'the address');
     const joining = joinVia(pin, address);
-    await until(() => (invite.state.asked.length > 0 && /not approved/i.test(invite.state.out + invite.state.err) ? true : undefined), 'the refusal');
+    await until(() => (invite.state.prompted.length > 0 && /not approved/i.test(invite.state.out + invite.state.err) ? true : undefined), 'the refusal');
     await new Promise((r) => setTimeout(r, 300));
-    expect(invite.state.asked).toHaveLength(1);
-    expect(invite.state.prompted.filter((l) => /passphrase/i.test(l))).toEqual([]);
+    expect(invite.state.asked).toHaveLength(0);
+    expect(invite.state.prompted).toHaveLength(1);
     expect(await daemonCall(a, 'introductionStatus')).toMatchObject({ open: true });
     expect(invite.state.out + invite.state.err).toMatch(/machine admin approve .*--reject|machine admin approve/);
     invite.stop();
@@ -128,16 +127,16 @@ describe('machine admin invite asks the approval in the foreground', () => {
     expect((await joining).code).not.toBe(0);
   });
 
-  it('no terminal for the question: the cause and the fallback (`machine admin approve` in a terminal) are printed, the window stays open', async () => {
+  it('no terminal for the passphrase: the cause and the fallback (`machine admin approve` in a terminal) are printed, the window stays open', async () => {
     const invite = foregroundInvite({
-      ask: async () => {
-        throw new Error('no tty');
+      prompt: async () => {
+        throw new Error('a passphrase is only read from an interactive terminal');
       },
     });
     const pin = await until(invite.pin, 'the PIN');
     const address = await until(invite.address, 'the address');
     const joining = joinVia(pin, address);
-    await until(() => (/no terminal/i.test(invite.state.out + invite.state.err) ? true : undefined), 'the no-terminal message');
+    await until(() => (/interactive terminal/i.test(invite.state.out + invite.state.err) ? true : undefined), 'the no-terminal message');
     expect(invite.state.out + invite.state.err).toMatch(/machine admin approve/);
     expect(await daemonCall(a, 'introductionStatus')).toMatchObject({ open: true });
     invite.stop();

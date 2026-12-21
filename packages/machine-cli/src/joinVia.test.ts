@@ -59,7 +59,8 @@ beforeEach(async () => {
         closers.push(() => session.close());
         events.push('host: proof verified');
         // The first frame is the candidacy: reject it, which ends the run with a known error.
-        void session.next().then(() => session.send({ type: 'candidacy-result', status: 'rejected' }), () => undefined);
+        // `pending` first (the joiner then prints what the approver reads), then the refusal.
+        void session.next().then(() => (session.send({ type: 'candidacy-result', status: 'pending' }), session.send({ type: 'candidacy-result', status: 'rejected' })), () => undefined);
       },
     }),
   });
@@ -110,11 +111,10 @@ describe('the fingerprint comes BEFORE the PIN prompt, and nothing is sent befor
     await expect(run).rejects.toThrow(/rejected/);
     expect(atPrompt?.guests).toBe(0);
     expect(atPrompt?.failures).toBe(0);
-    expect(atPrompt?.said).toContain(`Its key fingerprint: ${presentedFingerprint()}`);
-    expect(atPrompt?.said).toMatch(/Connected to desk 127\.0\.0\.1:\d+\./);
-    expect(atPrompt?.said).toMatch(/Compare it with the one shown by `machine admin invite`\. Type the PIN only if they are identical \(Ctrl-C otherwise\)/);
-    const order = events.filter((e) => e === 'prompt' || /Its key fingerprint|Connected to/.test(e) || e === 'host: proof verified');
-    expect(order.indexOf('prompt')).toBeGreaterThan(order.findIndex((e) => /Connected to/.test(e)));
+    expect(atPrompt?.said).toContain(`      Fingerprint   ${presentedFingerprint()}`);
+    expect(atPrompt?.said).toMatch(/Connected to desk 127\.0\.0\.1:\d+/);
+    const order = events.filter((e) => e === 'prompt' || /Fingerprint |Connected to/.test(e) || e === 'host: proof verified');
+    expect(order.indexOf('prompt')).toBeGreaterThan(order.findIndex((e) => /Fingerprint /.test(e)));
     expect(order.indexOf('host: proof verified')).toBeGreaterThan(order.indexOf('prompt'));
     expect(rejections).toEqual([]);
   });
@@ -136,14 +136,15 @@ describe('the fingerprint comes BEFORE the PIN prompt, and nothing is sent befor
 });
 
 describe('the joiner shows ITS OWN key fingerprint (review M1)', () => {
-  it('before the PIN prompt, the full fingerprint of this machine key is printed with the fact that the approver must read the same one', async () => {
+  it('once the PIN is accepted, the full fingerprint of this machine key is printed with the fact that the admin machine shows it too', async () => {
     const said: string[] = [];
     let atPrompt = '';
     await expect(runJoinVia(c, options({ prompt: async () => ((atPrompt = said.join('')), PIN) }, said))).rejects.toThrow(/rejected/);
     const own = formatFullKeyFingerprint(keyId(exportMachineInfo(c).identityPublicKey));
     expect(own).not.toBe(presentedFingerprint());
-    expect(atPrompt).toContain(`The key fingerprint of THIS machine: ${own}`);
-    expect(atPrompt).toMatch(/`machine admin invite` shows it with the new machine and asks you to compare it before answering y/);
+    expect(said.join('')).toContain(`  This machine   ${own}   (the admin machine shows it too)`);
+    // Concise: connected, the fingerprint, the one question, nothing else before the prompt.
+    expect(atPrompt.split('\n').filter((l) => l.trim() !== '')).toHaveLength(3);
   });
 });
 
@@ -200,12 +201,10 @@ describe('time limits', () => {
 });
 
 describe('wording of the success line', () => {
-  it('[ok] lines of this flow start with "[ok] " and none claims the machine is identified by the PIN', async () => {
+  it('the PIN line says it was accepted and nothing claims the machine is identified by the PIN', async () => {
     const said: string[] = [];
     await expect(runJoinVia(c, options({ prompt: async () => PIN }, said))).rejects.toThrow(/rejected/);
-    const ok = said.join('').split('\n').filter((l) => l.startsWith('[ok]'));
-    expect(ok.length).toBeGreaterThan(0);
-    for (const line of ok) expect(line).toMatch(/^\[ok\] [a-z0-9]/);
+    expect(said.join('').split('\n')).toContain('  PIN accepted.');
     expect(said.join('')).not.toMatch(/so it is the machine that showed it/);
   });
 });

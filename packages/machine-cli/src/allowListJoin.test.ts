@@ -36,7 +36,7 @@ const consoleApprovesAll = (): void => {
     }
   }
 };
-const headers = (text: string): string[] => text.split('\n').filter((l) => /^Step \d+\/\d+: /.test(l));
+const headers = (text: string): string[] => text.split('\n').filter((l) => /^ {2}Step \d+\/\d+ {3}/.test(l)).map((l) => l.trim());
 const refuseHidden = async (): Promise<string> => {
   throw new Error('a hidden prompt must not be asked');
 };
@@ -50,7 +50,7 @@ function human(choice: string) {
     hidden,
     ask: async (label: string) => {
       asked.push(label);
-      return label.startsWith('Choice') ? choice : '';
+      return label.trim().startsWith('Choice') ? choice : '';
     },
     // Used only by the local passphrase (setup --generate asks no admin passphrase).
     prompt: async (label: string) => {
@@ -68,11 +68,10 @@ describe('Allow list step: the question', () => {
     const h = human('');
     const r = await setup([], h);
     expect(r.code, r.err).toBe(0);
-    expect(h.asked.filter((l) => l.startsWith('Choice'))).toEqual(['Choice [1]: ']);
+    expect(h.asked.filter((l) => l.trim().startsWith('Choice'))).toEqual(['  Choice [1]: ']);
     // Decision 135: the question comes before the candidacy is posted (step 4 of 6, the enrolment is step 5).
-    expect(headers(r.out)[3]).toBe('Step 4/6: Allow list');
-    expect(r.out).toContain('[1] the admin (default): delegated, nothing to set up here; on the admin machine run `machine admin allow desktop -- <command>`');
-    expect(r.out).toContain('[2] this machine itself: independent of any other machine');
+    expect(headers(r.out)[3]).toBe('Step 4/6   Allow list');
+    expect(r.out).toContain('  Who manages the allow list of "desktop"?   [1] the admin (default)   [2] this machine\n');
     expect(r.out).toContain('[ok] the admin manages the allow list of this machine');
     expect(r.out).toContain('allow list: managed by the admin (policy mode admin)');
     expect(readPolicyMode(a).mode).toBe('admin');
@@ -96,7 +95,7 @@ describe('Allow list step: the question', () => {
     const asked: string[] = [];
     const r = await setup([], { ask: async (l) => (asked.push(l), answers.shift() ?? '') });
     expect(r.code, r.err).toBe(0);
-    expect(asked.filter((l) => l.startsWith('Choice'))).toHaveLength(2);
+    expect(asked.filter((l) => l.trim().startsWith('Choice'))).toHaveLength(2);
     expect(r.err).toContain('"maybe" is not a choice');
   });
 });
@@ -105,17 +104,17 @@ describe('Allow list step: --policy', () => {
   it('--policy admin skips the question and says so', async () => {
     const r = await setup(['--policy', 'admin'], { ask: async () => { throw new Error('nothing must be asked'); } });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('Allow list: managed by the admin (--policy admin).');
+    expect(r.out).toContain('  Allow list: managed by the admin   (--policy admin)\n');
     expect(r.out).not.toContain('Who manages the allow list');
-    expect(headers(r.out)[3]).toBe('Step 4/6: Allow list');
+    expect(headers(r.out)[3]).toBe('Step 4/6   Allow list');
   });
 
   it('--policy local skips the question and goes straight to the local passphrase', async () => {
     const h = human('never asked');
     const r = await setup(['--policy', 'local'], h);
     expect(r.code, r.err).toBe(0);
-    expect(h.asked.filter((l) => l.startsWith('Choice'))).toEqual([]);
-    expect(r.out).toContain('Allow list: managed by this machine (--policy local).');
+    expect(h.asked.filter((l) => l.trim().startsWith('Choice'))).toEqual([]);
+    expect(r.out).toContain('  Allow list: managed by this machine   (--policy local)\n');
     expect(readPolicyMode(a).mode).toBe('local');
   });
 

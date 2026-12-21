@@ -173,7 +173,7 @@ describe('machine admin init chooses a passphrase (decision 51)', () => {
     // The prompts are short: the explanation is a separate paragraph above them (a long prompt line hides that something must be typed).
     expect(s.labels).toEqual(['Admin passphrase: ', 'Confirm passphrase: ']);
     // Under the header of the step (decision 67); the next header closes it.
-    expect(r.out).toMatch(/^={25}\nStep 1\/2: Admin passphrase\n\nThe admin passphrase[^\n]*\nAt least 12 characters[^\n]*Enter[^\n]*random[^\n]*\n\n={25}\nStep 2\/2: Done\n\n\[ok\]/);
+    expect(r.out).toMatch(/^\n {2}Step 1\/2 {3}Admin passphrase\n\nThe admin passphrase[^\n]*\nAt least 12 characters[^\n]*Enter[^\n]*random[^\n]*\n\n {2}Step 2\/2 {3}Done\n\n\[ok\]/);
     expect(r.out).toMatch(/\[ok\] admin key created/);
     // The chosen passphrase really protects the key: a registration is signed with it.
     await ok(a, ['init', '--name', 'desktop']);

@@ -19,7 +19,7 @@ const yes = async () => 'y';
 const noTty = async (): Promise<string> => {
   throw new Error('no tty');
 };
-const lastCodeLine = (out: string): string => [...out.matchAll(/^ {2}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
+const lastCodeLine = (out: string): string => [...out.matchAll(/^ {6}Security code {3}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
 
 function fakeTerminal() {
   const input = new PassThrough() as PassThrough & { isTTY: boolean; setRawMode: (mode: boolean) => void; rawModes: boolean[] };
@@ -246,27 +246,12 @@ describe('admin approve and join: the relay flow', () => {
   }
   const approveArgs = (id: string) => ['admin', 'approve', id, '--relay', relay.url];
 
-  it('admin approve, question open: after the limit nothing is signed or sent, the candidacy stays pending', async () => {
-    const id = await adminReady();
-    const t = fakePromptTimer();
-    const run = cli(adminDir, approveArgs(id), async () => admin.passphrase, { ask: hang, promptTimer: t.timer });
-    await vi.waitFor(() => expect(t.pending()).toBe(1));
-    t.fire();
-    const r = await run;
-    expect(r.code).toBe(1);
-    expect(r.err).toMatch(/Approve this machine.*within 120 s/s);
-    expect(r.err).toMatch(/Nothing was signed or sent to the relay/);
-    expect(decisions()).toHaveLength(0);
-    expect(relay.candidacies.get(id)?.status).toBe('pending');
-    expect(loadNetwork(adminDir, Math.floor(Date.now() / 1000)).directory.machines()).toHaveLength(0);
-  });
-
   it('admin approve, passphrase prompt open: after the limit nothing is sent, and a late passphrase is not used', async () => {
     const id = await adminReady();
     const t = fakePromptTimer();
     let late: (v: string) => void = () => undefined;
     const run = cli(adminDir, approveArgs(id), () => new Promise<string>((r) => (late = r)), { ask: yes, promptTimer: t.timer });
-    await vi.waitFor(() => expect(t.delays.length).toBe(2));
+    await vi.waitFor(() => expect(t.delays.length).toBe(1));
     t.fire();
     const r = await run;
     late(admin.passphrase);
@@ -283,13 +268,13 @@ describe('admin approve and join: the relay flow', () => {
     let offsetSeconds = 0;
     const now = () => new Date(Date.now() + offsetSeconds * 1000);
     // The admin takes 16 minutes to answer: the candidacy lives 15.
-    const slowYes = async () => {
+    const slowPassphrase = async () => {
       offsetSeconds = 16 * 60;
-      return 'y';
+      return admin.passphrase;
     };
-    const r = await cli(adminDir, approveArgs(id), async () => admin.passphrase, { ask: slowYes, now });
+    const r = await cli(adminDir, approveArgs(id), slowPassphrase, { ask: yes, now });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/expired .*ago \(\d\d:\d\d\), while the question was open: nothing was signed or sent/);
+    expect(r.err).toMatch(/expired .*ago \(\d\d:\d\d\), while the passphrase was typed: nothing was signed or sent/);
     expect(r.err).toMatch(/machine join --resume/);
     expect(decisions()).toHaveLength(0);
   });
@@ -309,7 +294,7 @@ describe('admin approve and join: the relay flow', () => {
     t.fire();
     const r = await run;
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/show exactly this security code.*within 120 s/s);
+    expect(r.err).toMatch(/Same code on the admin machine.*within 120 s/s);
     expect(r.err).toMatch(/NOT pinned/);
     expect(r.err).toMatch(/machine join --resume/);
     expect(existsSync(adminPinFile(cand))).toBe(false);

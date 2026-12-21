@@ -7,9 +7,9 @@ import { recordCopySent } from './adminKeyCopyLedger.js';
 import { sealApproval, sealBundle } from './approval.js';
 import { distributeAdminRenewal, distributeMachine, formatDistribution, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor, type DirectDelivery } from './directDelivery.js';
-import { clockText, expiryText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
+import { clockText, expiryText } from './humanTime.js';
 import { PromptTimeoutError } from './prompt.js';
-import { createSteps, trackedSay } from './steps.js';
+import { blankBefore, createSteps, trackedSay } from './steps.js';
 import { NotInitializedError } from './errors.js';
 import { exportMachineInfo, importPeer, installedRevocations, loadNetwork, registerMachine, trustedRegistrations, type MachineInfo, type PeerBundle } from './network.js';
 import { viaAdminToken } from './adminRelay.js';
@@ -19,7 +19,7 @@ import { readRelayAdminConfig, readRelayConfig, relayAdminFile, writeRelayAdminC
 
 // Admin side of the enrollment by candidacy (decisions 35, 35a, 37): list what machines asked to join, recompute the
 // verification code from the key and random AS RECEIVED (the relay is untrusted, a code string it sends proves
-// nothing; shown as information and checked against any code the relay sends), ask a plain "approve this machine?",
+// nothing; shown as information and checked against any code the relay sends), show who asks (name, address, key fingerprint), ask the admin passphrase (typing it is the confirmation: empty or Ctrl-C refuses, no y/N),
 // sign the registration and send the decision, then print the security code (the final code): the one human comparison (decisions 50, 55).
 // The candidacy code is recomputed and checked but shown only with --verbose. A different security code on the new machine means a swapped key: `machine admin revoke <name>`.
 
@@ -147,9 +147,6 @@ export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyView
   };
 }
 
-/** A uuid bound to the token of this very candidacy: approving it again changes nothing (a re-approval). */
-const isReapproval = (v: CandidacyView): boolean => v.uuidBound === true && v.boundToCandidateToken === true;
-
 /**
  * What approving a uuid that is already bound to ANOTHER token does, to be read before answering (relay-api.md, ownership bound at approval).
  * Only when `uuidBound && !boundToCandidateToken`: a relay that does not say whom the binding is for is read the safe way (a rebind).
@@ -158,12 +155,6 @@ function bindingWarning(v: CandidacyView): string | undefined {
   if (v.uuidBound !== true || v.boundToCandidateToken === true) return undefined;
   const which = v.boundTokenLabel !== undefined ? `the token labelled "${printable(v.boundTokenLabel)}"` : 'another token (the relay did not say which)';
   return `the uuid is already bound to ${which}`;
-}
-
-/** What the candidate chose, in words (never a silence: a candidacy that says nothing says so). */
-function declaredText(v: CandidacyView): string {
-  if (v.policyMode !== undefined) return v.policyMode;
-  return v.policyModeUnusable ? 'not declared (the relay sent an unusable value)' : 'not declared (older build or relay)';
 }
 
 function age(nowSeconds: number, createdAt: number): string {
@@ -183,29 +174,28 @@ function formatList(views: CandidacyView[], nowSeconds: number, verbose: boolean
   return `${lines.join('\n')}\n`;
 }
 
-function formatDetail(v: CandidacyView, nowSeconds: number, verbose: boolean): string {
+/**
+ * What the person reads before the passphrase: who asks and from where, the key fingerprint to compare (introduction window), and the warnings that change the decision. Nothing else.
+ * Typing the passphrase is the confirmation: there is no y/N question.
+ */
+function formatDetail(v: CandidacyView, verbose: boolean, lead: string): string {
   const binding = bindingWarning(v);
-  return [
-    `Candidacy ${printable(v.id)}`,
-    `  name       ${printable(v.name)}`,
-    `  hostname   ${printable(v.hostname)} (declared by the machine, informative only)`,
-    ...(v.source === 'introduction' ? [`  key fingerprint  ${v.fingerprint ?? '(unusable key)'}`, `    the key this machine proved in TLS: compare it with the one printed on "${printable(v.name)}" (\`machine join\` shows it before the PIN). A different fingerprint means another machine knocked: answer n`] : []),
-    `  seen from  ${printable(v.observedIp)} (${v.source === 'introduction' ? 'the address that knocked at the introduction window of this machine, informative only' : 'seen by the relay, informative only'})`,
-    `  uuid       ${v.uuid ?? '(missing)'}`,
+  const name = printable(v.name);
+  // One block per fact, a blank line between blocks: the values to compare sit alone on their line.
+  const blocks = [
+    `  New machine   ${name}   (${printable(v.observedIp)})`,
+    ...(v.source === 'introduction' ? [`      Fingerprint   ${v.fingerprint ?? '(unusable key)'}`, `  It must read the same on "${name}".`] : []),
     ...(binding !== undefined ? [`  [warn] ${binding}: approving replaces that binding (the old token then no longer works for this machine)`] : []),
-    ...(isReapproval(v) ? ['  binding    the uuid is already bound to the same token as this candidacy: a re-approval, nothing is rebound'] : []),
-    `  created    ${whenText(v.createdAt, nowSeconds)}, ${expiryText(v.expiresAt, nowSeconds)}`,
-    // Before the question and the passphrase: what the candidate chose, and what that means for the policies this machine signs.
-    `  candidate chose allow list: ${declaredText(v)}${v.policyMode !== undefined ? ' (declared by the machine, not signed)' : ''}`,
-    ...(v.policyMode === 'local' ? [`  [warn] ${localModeApprovalNotice(printable(v.name))}`] : []),
-    '',
+    // What the candidate chose changes what the policies signed for it do (policy-mode-exposure.md): said only when it is not the default.
+    ...(v.policyMode === 'local' ? [`  [warn] candidate chose allow list: local. ${localModeApprovalNotice(name)}`] : []),
     // Decision 55: the candidacy code is internal (recomputed here from the key and random received); the one comparison is the security code.
-    ...(verbose ? ['Candidacy code (--verbose; recomputed here from the key and random received, there is nothing to compare):', '', `  ${v.code}`, ''] : []),
-    `After you sign, a security code is shown here and on "${printable(v.name)}": it must read exactly the same on both.`,
-    '',
-    '',
-  ].join('\n');
+    ...(verbose ? [`  Candidacy code (--verbose; there is nothing to compare)\n\n      ${v.code}`] : []),
+  ];
+  return `${lead}${blocks.join('\n\n')}\n\n`;
 }
+
+/** The label of the passphrase prompt in the screen of the approval: the same question, said once, with the way out. */
+const approvalPromptLabel = (label: string): string => label.replace(/^Hint: /, '  Hint: ').replace(/Admin passphrase: $/, '  Admin passphrase (Enter alone cancels): ');
 
 // ---- the approval ----
 
@@ -246,8 +236,8 @@ export interface ApproveOptions {
   headers?: boolean;
   /** Replaces the line that announces the passphrase prompt (the caller already holds the passphrase and says so itself). */
   signingNote?: string;
-  /** Visible question; rejects without a terminal. */
-  ask: (label: string) => Promise<string>;
+  /** Not used by the approval any more (typing the passphrase is the confirmation, no y/N question): kept only so the callers that still pass it compile. */
+  ask?: (label: string) => Promise<string>;
   /** Human text (stdout, or stderr with --json). */
   say: (text: string) => void;
   /** Epoch seconds. */
@@ -343,8 +333,6 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
 
   // Without an id: none or several are listed; exactly ONE goes straight to its details (no id to copy).
   let wanted = o.id ?? o.selfJoin?.id;
-  // Said after the header of the first step, when there is one.
-  let autoPicked = false;
   if (wanted === undefined) {
     if (o.listOnly === true) {
       o.say(views.length === 0 ? `no pending candidacy: nothing waits for approval. A new machine asks to join with \`machine join <relay>\` (its candidacy appears here at once)${intro !== undefined ? '; without a relay, run `machine admin invite` here, then `machine join --via <host:port>` on the new machine' : ''}\n` : formatList(views, o.now(), o.verbose === true, true));
@@ -359,7 +347,6 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
       return { kind: 'list', candidacies: views };
     }
     wanted = (views[0] as CandidacyView).id;
-    autoPicked = true;
   }
 
   const view = pick(views, wanted);
@@ -390,14 +377,14 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
       ? createSteps(o.say, [
           { key: 'candidacy', title: 'Pending candidacy' },
           { key: 'sign', title: 'Passphrase and signature' },
-          { key: 'code', title: 'Security code' },
+          // An introduction has no security code (user decision 2026-12-21: the PIN proof and the fingerprints authenticate both machines).
+          ...(view.source === 'introduction' ? [] : [{ key: 'code', title: 'Security code' }]),
           ...(nobodyToTell ? [] : [{ key: 'distribute', title: 'Documents distributed' }]),
         ])
       : undefined;
   stepsOf?.begin('candidacy');
-  if (autoPicked) o.say('One pending candidacy: showing it (with several, `machine admin approve <id>` picks one).\n');
   // The details of a candidacy this very command just posted are the machine's own: not repeated.
-  if (joining === undefined) o.say(formatDetail(view, o.now(), o.verbose === true));
+  if (joining === undefined) o.say(formatDetail(view, o.verbose === true, blankBefore(o.say)));
   else {
     const binding = bindingWarning(view);
     o.say(`This machine holds the admin key: approving its own candidacy "${printable(view.name)}" (nothing to compare, nobody else to ask).\n${binding !== undefined ? `[info] ${binding}: it is this machine's own uuid, its new token replaces the old binding\n` : ''}`);
@@ -437,33 +424,30 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   // A machine revoked on this machine that asks again (`join --resume` after a revoke): approving enrolls it again with a new registration.
   const revokedBefore = view.uuid === undefined ? undefined : installedRevocations(configDir).filter((entry) => entry.uuid === view.uuid).at(-1);
   if (revokedBefore !== undefined) {
-    o.say(`[warn] this machine was REVOKED on this machine earlier (serial ${revokedBefore.serial}): approving it enrolls it again with a new registration. Approve only if that is what you want (\`machine admin approve ${printable(view.id)} --reject\` refuses it)\n`);
+    o.say(`  [warn] this machine was REVOKED on this machine earlier (serial ${revokedBefore.serial}): approving it enrolls it again with a new registration. Approve only if that is what you want (\`machine admin approve ${printable(view.id)} --reject\` refuses it)\n\n`);
   }
-  const rebind = bindingWarning(view);
-  let answer: string;
-  try {
-    // Only the candidacy this process posted itself (checked above, field by field) is approved without the y/N question: the passphrase stays.
-    if (joining !== undefined) answer = 'y';
-    else answer = await o.ask(
-      `Approve this machine: "${printable(view.name)}", hostname ${printable(view.hostname)}, from ${printable(view.observedIp)}${view.source === 'introduction' ? `, key fingerprint ${view.fingerprint ?? '(unusable key)'} (compare it with the one printed on "${printable(view.name)}": answer n if it differs)` : ''}${selfApproval ? ' (this is the admin machine itself: the first machine of the network)' : ''}?${rebind !== undefined ? ` WARNING: ${rebind}, approving replaces it (the old token then no longer works for this machine).` : ''}${revokedBefore !== undefined ? ' WARNING: this machine was revoked here earlier, approving enrolls it again.' : ''}${keyChanged ? ' WARNING: this uuid is already trusted here with another identity key: approving replaces the old key on this machine (it is not revoked).' : ''} [y/N] `,
-    );
-  } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
-    throw new Error(
-      `no terminal to confirm "${printable(view.name)}": approving always needs a person at a terminal and there is no option to skip the question. Run \`machine admin approve ${printable(view.id)}\` in a terminal window`,
-    );
+  if (keyChanged) {
+    o.say('  [warn] this uuid is already trusted here with another identity key: approving replaces the old key on this machine (it is not revoked)\n\n');
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not approved: the machine was not confirmed. Nothing was signed or sent');
-  stillPending('while the question was open');
-
+  // Typing the passphrase IS the confirmation (no y/N before it): an empty answer or Ctrl-C refuses, a wrong one fails when the key is decrypted (nothing is signed or sent either way).
   // One passphrase typed, used for both registrations of this command, then dropped with the process.
   let typed: string | undefined;
-  const prompt: Prompt = async (label) => (typed ??= await o.prompt(label));
+  const prompt: Prompt = async (label) => {
+    if (typed !== undefined) return typed;
+    let answer: string;
+    try {
+      answer = await o.prompt(approvalPromptLabel(label));
+    } catch (e) {
+      if (e instanceof PromptTimeoutError || !/^cancelled/i.test((e as Error).message)) throw e;
+      throw new Error('not approved: cancelled. Nothing was signed or sent');
+    }
+    if (answer === '') throw new Error('not approved: no passphrase typed. Nothing was signed or sent');
+    return (typed = answer);
+  };
   stepsOf?.begin('sign');
-  o.say(o.signingNote ?? `${stepsOf === undefined ? '\n' : ''}Enter the admin passphrase to sign this registration, Ctrl-C to cancel.\n`);
+  // The details above end with a blank line: the passphrase prompt follows them directly. A caller that already holds the passphrase says so itself.
+  if (o.signingNote !== undefined) o.say(o.signingNote);
   const self = await registerMachine(configDir, { v: 1, uuid, name: view.name, identityPublicKey: view.identityPublicKey }, { now: o.now, prompt, validForDays: o.days });
-  // What the admin is told the registration lasts: no expiry by default, the date when a limit was asked.
-  const validity = o.days === undefined ? `with ${NO_EXPIRY_TEXT}` : `for ${o.days} day(s), until ${clockText(self.registration.body.validTo, o.now())}: after that the machines stop trusting it until you approve it again`;
 
   // The candidate also gets this machine as a peer, with the SAME pair secret, and this machine trusts the candidate with it
   // (the pairing of `machine admin register --secret-from`). The pair secrets this machine shares with its existing peers
@@ -472,7 +456,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   let adminSelfImported = false;
   let adminUuid: string | null = null;
   if (adminInfo === undefined) {
-    o.say('[warn] this machine has no identity (`machine init`): the candidate is enrolled without this machine as a peer\n');
+    o.say('\n  [warn] this machine has no identity (`machine init`): the candidate is enrolled without this machine as a peer\n');
   } else {
     adminUuid = adminInfo.uuid;
     // The candidate is this machine: no peer entry, no pair secret with itself, nothing to import.
@@ -515,23 +499,28 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
     try {
       recordCopySent(configDir, { uuid, name: view.name, adminKeyId: pin.adminKeyId, at: o.now(), via: 'approval' });
     } catch (e) {
-      o.say(`[warn] the copy of the admin key sent to "${printable(view.name)}" could not be recorded (${(e as Error).message}): \`machine admin revoke\` will not know that this machine holds one\n`);
+      o.say(`\n  [warn] the copy of the admin key sent to "${printable(view.name)}" could not be recorded (${(e as Error).message}): \`machine admin revoke\` will not know that this machine holds one\n`);
     }
   }
   if (!selfApproval) {
-    o.say(adminKeyCopy !== undefined ? `[info] the approval carries an encrypted copy of the admin key (the passphrase is not asked for it and never travels): "${printable(view.name)}" will hold it after the security code is confirmed. A new machine on an older build refuses this approval: run \`machine cli update\` there, then \`machine join --resume\`\n` : `[warn] this machine holds no admin key file to send: "${printable(view.name)}" will NOT hold an encrypted copy of the admin key and cannot sign or introduce\n`);
+    if (adminKeyCopy === undefined) o.say(`\n  [warn] this machine holds no admin key file to send: "${printable(view.name)}" will NOT hold an encrypted copy of the admin key and cannot sign or introduce\n`);
   }
   const code = finalCode(view.identityPublicKey, pin.adminPublicKey, view.random);
-  stepsOf?.begin('code');
+  if (stepsOf?.has('code') === true) stepsOf.begin('code');
+  // Under a step header the blank line is already there; the passphrase was typed on the line above otherwise.
+  const lead = stepsOf === undefined ? '\n' : '';
+  const approvedLine = `${lead}  Approved: "${printable(view.name)}"\n` + (o.days === undefined ? '' : `\n  Valid for ${o.days} day(s), until ${clockText(self.registration.body.validTo, o.now())}. After that the machines stop trusting it until you approve it again.\n`);
   if (joining !== undefined) {
-    o.say(`\n[ok] "${printable(view.name)}" approved ${validity}, registered with admin key ${pin.adminKeyId}.\n\n`);
+    o.say(approvedLine + '\n');
+  } else if (view.source === 'introduction') {
+    o.say(approvedLine);
   } else {
     o.say(
-      `${stepsOf === undefined ? '\n' : ''}[ok] "${printable(view.name)}" approved ${validity}, registered with admin key ${pin.adminKeyId}.\n\n` +
-        `Security code of "${printable(view.name)}" (admin key ${pin.adminKeyId}):\n\n  ${code}\n\n` +
+      approvedLine +
+        `\n      Security code   ${code}\n\n` +
         (selfApproval
-          ? 'This machine is the admin machine: it created the admin key it enrolls with, so there is no other machine to compare the code with. Run `machine join --resume` here to finish.\n'
-          : `It must read exactly the same on "${printable(view.name)}". If it differs, run: machine admin revoke ${printable(view.name)}\n\n`),
+          ? '  This machine is the admin machine: it created the admin key it enrolls with, so there is no other machine to compare the code with.\n  To finish, run here:   machine join --resume\n'
+          : `  It must read the same on "${printable(view.name)}". If not, run:   machine admin revoke ${printable(view.name)}\n`),
     );
   }
 
@@ -584,10 +573,10 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
     }
   }
   if (view.source === 'introduction') await (intro as IntroductionSource).finish(view.id);
-  if (formatted.out) o.say(formatted.out);
+  if (formatted.out) o.say(`${blankBefore(o.say)}${formatted.out.replace(/^(?=.)/gm, '  ')}`);
   if (keyChanged) {
     o.say(
-      `[warn] the old key of "${printable(view.name)}" is replaced on this machine by the key of this candidacy, and the other peers were told the new registration. Nothing was revoked automatically: \`machine admin revoke ${printable(view.name)}\` revokes the machine (its uuid), not only the old key\n`,
+      `\n  [warn] the old key of "${printable(view.name)}" is replaced on this machine by the key of this candidacy, and the other peers were told the new registration. Nothing was revoked automatically: \`machine admin revoke ${printable(view.name)}\` revokes the machine (its uuid), not only the old key\n`,
     );
   }
   return {

@@ -264,8 +264,8 @@ describe('one command per machine', () => {
       const h2 = human();
       const again = await cli(a, ['setup', relay.url], h2.prompt, { timing: fakeTiming(consoleApprovesAll), ask: h2.ask, hostname: () => 'desktop' });
       expect(again.code, again.err).toBe(0);
-      // Decision 67: what exists is one "(already done)" line, the total stays 6 (the "Allow list" step of decision 69 included).
-      expect(again.out).toContain('Step 2/6: Admin passphrase (already done)');
+      // Decision 67: what exists is one "(already done)" line, the total stays 5.
+      expect(again.out).toContain('Step 2/6   Admin passphrase (already done)');
       // The key already exists: the passphrase is asked once, to sign (no choice, no confirmation).
       expect(h2.hidden).toHaveLength(1);
       expect(h2.visible).toHaveLength(0);
@@ -376,15 +376,15 @@ describe('one command per machine', () => {
       expect(r.out).toMatch(/no pending candidacy.*machine join <relay>/);
     });
 
-    it('exactly one pending goes straight to the details, the y/N, the passphrase and the final code', async () => {
+    it('exactly one pending goes straight to the details, the passphrase and the final code', async () => {
       const id = await firstMachinePosts();
       const asked: string[] = [];
       const r = await cli(a, ['admin', 'approve', '--relay', relay.url], async () => passphrase, { ask: async (l) => (asked.push(l), 'y') });
       expect(r.code, r.err).toBe(0);
-      expect(asked).toHaveLength(1);
-      expect(r.out).toContain(`Candidacy ${id}`);
-      expect(r.out).toMatch(/One pending candidacy/);
-      expect(r.out).toMatch(/Security code of /);
+      expect(asked).toHaveLength(0);
+      expect(r.out).toMatch(/^ {2}New machine {3}/m);
+      expect(r.out).not.toMatch(/One pending candidacy/);
+      expect(r.out).toMatch(/Security code {3}\d{5}/);
       expect(decisions()).toHaveLength(1);
     });
 
@@ -426,9 +426,8 @@ describe('one command per machine', () => {
       expect(readMachine(b).name).toBe('laptop');
       // At the start: what to run on the admin machine; at the end: the code to compare, asked once.
       expect(r.out.indexOf('machine admin approve')).toBeGreaterThan(-1);
-      expect(r.out).toMatch(/On the admin machine run: machine admin approve/);
-      expect(r.out).toMatch(/security code.*compare/is);
-      expect(r.out).toMatch(/Security code of "[a-z0-9-]+" \(this machine\).*must read exactly the same on /s);
+      expect(r.out).toMatch(/On the admin machine, run: {3}machine admin approve/);
+      expect(r.out).toMatch(/Security code {3}\d{5} \d{5} \d{5} \d{5} \d{5}/);
       expect(asked).toHaveLength(1);
       expect(r.out).toContain('[ok] enrolled "laptop"');
       expect(r.out).toMatch(/machine admin allow <this machine> -- <command>/);
@@ -446,7 +445,7 @@ describe('relay with ownership bound at approval', () => {
       const r = await approve(a, id, async (l) => (asked.push(l), 'y'));
       expect(r.code, r.err).toBe(0);
       expect(r.err).toBe('');
-      expect(asked).toHaveLength(1);
+      expect(asked).toHaveLength(0);
       expect(decisions()).toHaveLength(1);
       // The approval carries the registration of this machine and no peer at all (a machine is not its own peer).
       const sent = openApprovalFor(a, (decisions()[0]?.body as { approval: unknown }).approval) as { adminUuid: string; self: { registration: { body: { uuid: string } } }; peers: unknown[] };
@@ -474,7 +473,7 @@ describe('relay with ownership bound at approval', () => {
       expect(joined.out).toContain(`[ok] enrolled "desktop" (${readMachine(a).uuid})`);
       // The admin key was created here: it is already pinned, nothing to compare, and the output says so instead of staying silent.
       expect(joined.out).toMatch(/already pinned/);
-      expect(joined.out).not.toMatch(/Security code of/);
+      expect(joined.out).not.toMatch(/Security code {3}/);
       expect(readFileSync(join(a, 'admin.json'), 'utf8')).toBe(before);
       expect(joined.out).toMatch(/no other machine yet: this machine is the first of the network/);
       expect(joined.out).not.toMatch(/peers trusted: none|the admin included none/);

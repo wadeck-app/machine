@@ -8,6 +8,7 @@ import { readMachine } from './identity.js';
 import { expiryText } from './humanTime.js';
 import { exportMachineInfo, type MachineInfo } from './network.js';
 import { PromptTimeoutError } from './prompt.js';
+import { blankBefore } from './steps.js';
 import { createRelayClient, normalizeRelayUrl, RelayError, type DeviceAccess, type DeviceLoginPoll, type DeviceLoginStarted, type RelayClient } from './relayClient.js';
 import { deleteCandidacy, readCandidacy, readRelayConfig, relayFile, writeCandidacy, writeRelayConfig, candidacyFile, type CandidacyState } from './relayStore.js';
 
@@ -176,6 +177,8 @@ export interface DeviceLoginOptions {
   now?: () => Date;
   hostname?: () => string;
   policy?: CandidacyPolicy;
+  /** False when a step header already names the screen (default true: the screen prints its own title). */
+  titled?: boolean;
 }
 
 /**
@@ -192,25 +195,17 @@ export async function joinWithDeviceLogin(configDir: string, options: DeviceLogi
 
   const started = await publicClient.deviceLoginStart(deviceLabel(info.name));
   const { userCode, verificationUrl } = started;
+  // The code is the crucial value: alone on its line. The title is left to the step header when there is one.
+  const minutes = Math.max(1, Math.round(Math.min(started.expiresIn, MAX_DEVICE_LOGIN_SECONDS) / 60));
   say(
-    `Relay login code for "${deviceLabel(info.name)}" on ${relayUrl} (it only gives this machine access to the relay, it is not the security code):
-
-` +
-      `  ${printable(userCode)}
-
-` +
-      `Relay page: ${printable(verificationUrl)}
-` +
-      `Compare this code with the one in the relay console (the Tokens page lists the request "${deviceLabel(info.name)}", marked machine), check that the source address is this computer, then approve.
-
-` +
-      `Waiting for the approval in the relay console (up to ${Math.max(1, Math.round(Math.min(started.expiresIn, MAX_DEVICE_LOGIN_SECONDS) / 60))} min, Ctrl-C stops it and nothing is stored).
-`,
+    `${blankBefore(say)}${options.titled === false ? '' : '  Relay login\n\n'}      Code   ${printable(userCode)}\n\n` +
+      `  In the relay console, check this code and the source address, then approve:\n\n      ${printable(verificationUrl)}\n\n` +
+      `  Waiting for approval, up to ${minutes} min.   Ctrl-C to stop.\n`,
   );
 
   const restart = 'run `machine join <relay-host-or-url>` again for a new code';
   const polled = await awaitDeviceApproval({ client: publicClient, started, access: 'machine', timing, say, restart });
-  say('[ok] relay access approved\n');
+  say('\n  [ok] relay access approved\n');
   // The token is delivered once: a failed write loses it, which is said plainly.
   const claimed = { token: polled.token, label: polled.label };
   try {
@@ -404,9 +399,6 @@ export type FlowResult = { status: 'posted'; posted: JoinResult } | { status: 'e
 
 const normalizeCode = (code: string) => code.toUpperCase().replace(/[\s-]/g, '');
 
-/** One line above the pin question: why a person compares the code instead of trusting a message (T-05). */
-export const PIN_WHY = 'Why: the relay could have swapped the admin key; only the same code on both screens proves it did not.';
-
 export async function runJoin(configDir: string, o: FlowOptions): Promise<FlowResult> {
   const info = exportMachineInfo(configDir);
   const hostname = o.hostname ?? osHostname;
@@ -453,7 +445,7 @@ export async function runJoin(configDir: string, o: FlowOptions): Promise<FlowRe
     };
     o.step?.('login');
     // No pairing code: device login, the user approves in the relay console.
-    const joined = o.code !== undefined ? await joinRelay(configDir, { ...common, code: o.code }) : await joinWithDeviceLogin(configDir, { ...common, timing: o.timing, say: o.say });
+    const joined = o.code !== undefined ? await joinRelay(configDir, { ...common, code: o.code }) : await joinWithDeviceLogin(configDir, { ...common, timing: o.timing, say: o.say, titled: o.step === undefined });
     relayUrl = joined.relayUrl;
     label = joined.label;
     client = o.client ?? createRelayClient({ baseUrl: relayUrl, token: (readRelayConfig(configDir) as NonNullable<ReturnType<typeof readRelayConfig>>).token });
@@ -481,11 +473,7 @@ export async function runJoin(configDir: string, o: FlowOptions): Promise<FlowRe
     const cappedByExpiry = untilExpiry < o.timeoutMs;
     const timeoutMs = Math.min(o.timeoutMs, untilExpiry);
     if (!approvedHere || attempt > 0) {
-      o.say(
-        `\nWaiting for the admin (up to ${Math.max(1, Math.round(timeoutMs / 60_000))} min, Ctrl-C to stop; \`machine join --resume\` continues later).\n` +
-          `On the admin machine run: machine admin approve\n` +
-          'When the admin approves, a security code appears there and here: compare them, they must read exactly the same.\n\n',
-      );
+      o.say(`${blankBefore(o.say)}  Waiting for the admin, up to ${Math.max(1, Math.round(timeoutMs / 60_000))} min.   Ctrl-C to stop.\n  On the admin machine, run:   machine admin approve\n`);
     }
     let outcome = await waitForDecision(client, state.id, { timing: o.timing, timeoutMs, ...(o.timing.signal ? { signal: o.timing.signal } : {}), warn: (t) => o.say(`${t}\n`) });
     if (outcome.kind === 'timeout' && cappedByExpiry) outcome = { kind: 'expired' };
@@ -503,7 +491,7 @@ export async function runJoin(configDir: string, o: FlowOptions): Promise<FlowRe
         throw new Error('the candidacy expired before the admin decided (it lives 15 minutes). The token is kept: run `machine join --resume` to post a new candidacy, then ask the admin to run `machine admin approve` again');
       }
       // Resume: the old candidacy is gone, a new one with a fresh random replaces it.
-      o.say('[warn] the previous candidacy expired: posting a new one (the admin approves it again with \`machine admin approve\`)\n');
+      o.say('\n  [warn] the previous candidacy expired: posting a new one (the admin approves it again with \`machine admin approve\`)\n');
       state = await postNewCandidacy(configDir, client, info, hostname, o.policy !== undefined && state.policyMode !== undefined ? { mode: state.policyMode, warn: o.policy.warn } : undefined);
       o.onPosted({ ...resultOf(relayUrl, label, state), resumed: true });
     } else if (outcome.kind === 'timeout') {
@@ -536,7 +524,14 @@ const RELAY_WORDS = (configDir: string): EnrollWords => ({
   noTerminal: (code, adminRef) => `Compare it with the one on ${adminRef}, then run \`machine join --resume --yes-final-code "${code}"\` (keep the quotes)`,
 });
 
-export type EnrollOptions = Pick<FlowOptions, 'now' | 'step' | 'say' | 'yesFinalCode' | 'ask'> & { words?: EnrollWords };
+export type EnrollOptions = Pick<FlowOptions, 'now' | 'step' | 'say' | 'yesFinalCode' | 'ask'> & {
+  words?: EnrollWords;
+  /**
+   * The introduction path (user decision 2026-12-21, threat-model T-05): the PIN proof, the two fingerprints compared by the person and the TLS session already authenticate both machines,
+   * so no security code is shown or asked and the admin key of the approval is pinned at once. NEVER set on the relay path, where the relay could swap the admin key.
+   */
+  authenticatedIntroduction?: boolean;
+};
 
 export async function enroll(configDir: string, state: CandidacyState, info: MachineInfo, o: EnrollOptions): Promise<Enrolled> {
   const words = o.words ?? RELAY_WORDS(configDir);
@@ -570,12 +565,14 @@ export async function enroll(configDir: string, state: CandidacyState, info: Mac
   const adminRef = adminName !== undefined ? `"${printable(adminName)}"` : 'the admin machine';
   // Throws when another admin key is already pinned: before the human is asked anything.
   const alreadyPinned = isAlreadyPinned(configDir, checked);
-  o.step?.('compare');
-  if (alreadyPinned) {
+  if (o.authenticatedIntroduction !== true) o.step?.('compare');
+  if (o.authenticatedIntroduction === true) {
+    // Nothing to compare: the machine the key came from was authenticated by the PIN proof and the fingerprints.
+  } else if (alreadyPinned) {
     // Never silent: the human sees why no code is compared (the first machine of a network created this admin key itself).
-    o.say(`The admin key ${checked.admin.adminKeyId} is already pinned here (this machine created it or pinned it earlier): no security code to compare.\n\n`);
+    o.say(`${blankBefore(o.say)}  Admin key ${checked.admin.adminKeyId} is already pinned here: no security code to compare.\n\n`);
   } else {
-    o.say(`The admin approved this machine. Security code of "${printable(info.name)}" (this machine) with admin key ${checked.admin.adminKeyId}. It must read exactly the same on ${adminRef}:\n\n  ${code}\n\n`);
+    o.say(`${blankBefore(o.say)}      Security code   ${code}\n\n`);
     const keep = words.keep;
     if (o.yesFinalCode !== undefined) {
       if (normalizeCode(o.yesFinalCode) !== normalizeCode(code)) {
@@ -585,7 +582,7 @@ export async function enroll(configDir: string, state: CandidacyState, info: Mac
       let answer: string;
       try {
         // The reason is in the question itself (docs: "Why the security code is compared on the joining machine"; threat-model T-05).
-        answer = await o.ask(`${PIN_WHY}\nDoes ${adminRef} show exactly this security code? If yes, pin its admin key ${checked.admin.adminKeyId}? [y/N] `);
+        answer = await o.ask(`  This pins the admin key ${checked.admin.adminKeyId}.\n  Same code on ${adminRef}?   [y/N] `);
       } catch (e) {
         if (e instanceof PromptTimeoutError) throw e;
         throw new Error(`no terminal to confirm the security code ${code}: the admin key was NOT pinned. ${words.noTerminal(code, adminRef)}. ${keep}`);

@@ -19,7 +19,7 @@ export const nobodyAnswered = (): string =>
 
 /** Scans, prints the list and asks which machine shows the PIN. Never picks by itself. */
 export async function pickFromScan(o: { scan: ScanFn; ask: (label: string) => Promise<string>; say: (text: string) => void }): Promise<ScanPick> {
-  o.say('Looking for machines of the network on this LAN (about 3 s)...\n');
+  o.say('\n  Looking for machines on this LAN, about 3 s...\n');
   let found: Awaited<ReturnType<ScanFn>>;
   try {
     found = await o.scan();
@@ -29,13 +29,16 @@ export async function pickFromScan(o: { scan: ScanFn; ask: (label: string) => Pr
   if (found.candidates.length === 0) return { ok: false, message: nobodyAnswered() };
   const width = Math.max(...found.candidates.map((c) => c.name.length));
   const addressWidth = Math.max(...found.candidates.map((c) => `${c.host}:${c.port}`.length));
-  o.say(`${found.candidates.length === 1 ? '1 machine answered' : `${found.candidates.length} machines answered`}:\n`);
-  found.candidates.forEach((c, i) => o.say(`  ${i + 1}  ${c.name.padEnd(width)}  ${`${c.host}:${c.port}`.padEnd(addressWidth)}  key ${c.fingerprint}\n`));
-  if (found.omitted > 0) o.say(`  ${found.omitted} more answered and are not shown (at most 2 per address, 16 in all): use --via <host:port> to reach one of them\n`);
-  o.say('The key is announced by the machine itself, NOT verified: any host of the LAN can announce any key. Pick the machine that is showing a PIN. Next this machine connects, shows the FULL key fingerprint the machine really presented, and nothing is sent until you type the PIN: compare that fingerprint with the one printed by `machine admin invite`, type the PIN only if they are identical.\n');
+  // One machine per line, the number to type first, the columns aligned.
+  o.say(`\n  ${found.candidates.length === 1 ? '1 machine answered' : `${found.candidates.length} machines answered`}:\n\n`);
+  // The fingerprint of the list is announced by the machine, not verified (the next screen shows the real one): the column says so and the value ends with `-...` (it is cut).
+  o.say(`      #   ${'Machine'.padEnd(width)}   ${'Address'.padEnd(addressWidth)}   Announced\n`);
+  found.candidates.forEach((c, i) => o.say(`      ${i + 1}   ${c.name.padEnd(width)}   ${`${c.host}:${c.port}`.padEnd(addressWidth)}   ${c.fingerprint}-...\n`));
+  if (found.omitted > 0) o.say(`\n  [info] ${found.omitted} more answered and are not shown (at most 2 per address, 16 in all). To reach one, run:   machine join --via <host:port>\n`);
+  o.say('\n');
   let typed: string;
   try {
-    typed = (await o.ask(`Which machine is showing a PIN? Type its number (1${found.candidates.length > 1 ? ` to ${found.candidates.length}` : ''}), or Enter to cancel: `)).trim();
+    typed = (await o.ask(`  Machine to join${found.candidates.length > 1 ? `, 1-${found.candidates.length}` : ''} (Enter cancels): `)).trim();
   } catch (e) {
     return { ok: false, message: `cannot ask which machine to join (${(e as Error).message}): run \`machine join\` in a terminal, or ${VIA}` };
   }

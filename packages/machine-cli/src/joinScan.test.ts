@@ -42,7 +42,7 @@ async function invite(): Promise<{ pin: string; host: string; port: number }> {
   const r = await cliRaw(a, ['admin', 'invite', '--no-wait']);
   expect(r.code, r.err).toBe(0);
   const m = /--via (127\.0\.0\.1):(\d+)/.exec(r.out);
-  return { pin: /^\s+(\d{4})\s*$/m.exec(r.err)?.[1] ?? '', host: m?.[1] ?? '', port: Number(m?.[2]) };
+  return { pin: /^ +PIN +(\d{4})\b/m.exec(r.err)?.[1] ?? '', host: m?.[1] ?? '', port: Number(m?.[2]) };
 }
 async function waiting(): Promise<IntroductionCandidacy> {
   const deadline = Date.now() + 15_000;
@@ -60,7 +60,7 @@ function join_(pin: string, scan: () => Promise<{ candidates: Candidate[]; omitt
   const asked: string[] = [];
   const hidden: string[] = [];
   const done = cliRaw(c, ['join', '--name', 'newbox', '--policy', 'admin'], async (label) => (hidden.push(label), pin), {
-    ask: async (label) => (asked.push(label), /number|Which/i.test(label) ? pick : 'y'),
+    ask: async (label) => (asked.push(label), /Machine to join/.test(label) ? pick : 'y'),
     hostname: () => 'newbox.lan',
     discoveryScan: scan,
   });
@@ -80,14 +80,16 @@ describe('machine join with no --via: scan, list, pick, PIN', () => {
     const joined = await joining.done;
     expect(joined.code, joined.err).toBe(0);
     expect(scan).toHaveBeenCalledTimes(1);
-    expect(joined.out).toMatch(new RegExp(`1\\s+desktop\\s+${host}:${port}\\s+key ${fingerprintOfA()}`));
-    expect(joined.out).toMatch(/announced by the machine itself, NOT verified: any host of the LAN can announce any key/);
+    expect(joined.out).toMatch(new RegExp(`1\\s+desktop\\s+${host}:${port}\\s+${fingerprintOfA()}`));
+    expect(joined.out).toMatch(/Announced/);
     // After the pick: the machine is connected to, the FULL fingerprint of the key it presented is shown (the one `admin invite` printed), and only then the PIN is asked.
-    expect(joined.out).toContain(`Connected to desktop ${host}:${port}. Its key fingerprint: ${fullFingerprintOfA()}.`);
+    expect(joined.out).toContain(`Connected to desktop ${host}:${port}`);
+    expect(joined.out).toContain(`      Fingerprint   ${fullFingerprintOfA()}`);
+    expect(joined.out).toContain('Does it read the same on the admin machine? If not, press Ctrl-C.');
     expect(joined.out).not.toMatch(/prints the same one/);
     // never auto-picked: one candidate, one question
-    expect(joining.asked.filter((l) => /number|Which/i.test(l))).toHaveLength(1);
-    expect(joining.hidden.join('\n')).toMatch(/PIN.*hidden, 4 digits/);
+    expect(joining.asked.filter((l) => /Machine to join/.test(l))).toHaveLength(1);
+    expect(joining.hidden.join('\n')).toMatch(/PIN \(4 digits, hidden\)/);
     expect(existsSync(adminPinFile(c))).toBe(true);
   });
 

@@ -34,40 +34,45 @@ Security code: 25 digits, 83 bits. `--yes-final-code` takes it quoted or as five
 
 ## What the new machine and the admin see
 
-New machine (`machine join <relay>`):
+New machine (`machine join <relay>`); the exact text is in `stepHeaders.test.ts`:
 
 ```
-Relay login code for "laptop" on <relay> (it only gives this machine access to the relay, it is not the security code):
 
-  TH9B-3MHH
+  Step 2/6   Relay login
 
-Relay page: <relay page>
-Compare this code with the one in the relay console (the Tokens page lists the request "laptop", marked machine), check that the source address is this computer, then approve.
+      Code   TH9B-3MHH
+
+  In the relay console, check this code and the source address, then approve:
+
+      <relay page>
+
+  Waiting for approval, up to 5 min.   Ctrl-C to stop.
 ...
-Candidacy LLADk3BpEqJkNFQuHZT_cA posted: it expires in 15 min (16:07).
-On the admin machine run: machine admin approve
-When the admin approves, a security code appears there and here: compare them, they must read exactly the same.
-The admin approved this machine. Security code of "laptop" (this machine) with admin key ab5e... It must read exactly the same on "desktop":
+  Waiting for the admin, up to 15 min.   Ctrl-C to stop.
+  On the admin machine, run:   machine admin approve
 
-  31447 56532 70010 53274 49389
+      Security code   31447 56532 70010 53274 49389
+
+  This pins the admin key ab5e...
+  Same code on "desktop"?   [y/N]
 ```
 
 Admin machine (`machine admin approve`):
 
 ```
-Candidacy LLADk3BpEqJkNFQuHZT_cA
-  name       laptop
-  ...
-  created    now (15:52), expires in 15 min (16:07)
 
-After you sign, a security code is shown here and on "laptop": it must read exactly the same on both.
-...
-Security code of "laptop" (admin key ab5e...):
+  New machine   laptop   (192.168.1.9)
 
-  31447 56532 70010 53274 49389
+  Admin passphrase (Enter alone cancels):
 
-It must read exactly the same on "laptop". If it differs, run: machine admin revoke laptop
+  Approved: "laptop"
+
+      Security code   31447 56532 70010 53274 49389
+
+  It must read the same on "laptop". If not, run:   machine admin revoke laptop
 ```
+
+Through an introduction (`admin invite` / `join --via`) there is no security code on either side (decision 188).
 
 ## Why the security code is compared on the joining machine
 
@@ -85,24 +90,24 @@ It must read exactly the same on "laptop". If it differs, run: machine admin rev
 
 **`y/N` versus `--yes-final-code`.** At the `[y/N]` question the machine cannot know that you compared. With `--yes-final-code "<code>"` (for a script or a run without terminal, on `join` or `join --resume`) you type the code read on the admin machine and the new machine checks it against its own: a mistyped code, or a code of another key, stops the pin. It still cannot know where the typed code came from: copying it from a message that crossed the relay brings the forgery back.
 
-**What is not protected if you answer `y` without reading.** The admin key you pin is the relay's. A pinned admin key signs the policies and registrations this machine accepts (threat model T-05, hard rule 4), so the relay becomes the administrator of this machine. No other check on the new machine can detect it: they verify against the admin key the approval itself carries. The prompt says it in one line: `Why: the relay could have swapped the admin key; only the same code on both screens proves it did not.` The first machine of a network (`setup`) created the admin key itself: there is no code to compare.
+**What is not protected if you answer `y` without reading.** The admin key you pin is the relay's. A pinned admin key signs the policies and registrations this machine accepts (threat model T-05, hard rule 4), so the relay becomes the administrator of this machine. No other check on the new machine can detect it: they verify against the admin key the approval itself carries. The prompt names the key on the line before: `This pins the admin key <id>.` then `Same code on <admin>?   [y/N]`. The first machine of a network (`setup`) created the admin key itself: there is no code to compare.
 
 Technical side: threat-model.md, T-05 and "Security code on the joining machine".
 
 ## Step headers (decision 67)
 
-The multi-step commands print `Step n/N: <title>` between their steps, after a blank line and a line of 25 `=`. They go to the same stream as the text around them (stderr with `--json`), are plain ASCII and never reach the command log. There is no `--quiet` for these commands.
+The multi-step commands print `  Step n/N   <title>` between their steps, after a blank line, with no separator line. They go to the same stream as the text around them (stderr with `--json`), are plain ASCII and never reach the command log. There is no `--quiet` for these commands.
 
 Numbering rule, the same everywhere: N counts the steps of the path this run takes.
 
-- A step that is already done (identity, admin key, relay token or received approval already there) is counted and printed as one line, `Step 1/5: Identity (already done)`, with no separator.
+- A step that is already done (identity, admin key, relay token or received approval already there) is counted and printed as one line, `  Step 1/5   Identity (already done)`.
 - A step that does not exist on this path is not counted: no code comparison when this machine approves itself or with `--no-wait`; no distribution when nobody is there to tell.
 - A path of one step prints no header: listing, `--reject`, `admin login <code>`, a usage error.
 
 | Command | Steps (full path) |
 |---|---|
 | `setup` | Identity, Admin passphrase, Relay login, Enrolment of this machine, Allow list, Summary and next steps (6) |
-| `join` | Identity, Relay login, Candidacy posted (waiting for the admin, or approved by this machine), Security code comparison, Allow list, Done (6; 5 without the comparison; `--no-wait` has no Allow list and ends with Next steps, 4) |
+| `join` | Identity, Relay login, Allow list, Candidacy posted (waiting for the admin, or approved by this machine), Security code comparison, Done (6; 5 without the comparison; `--no-wait` ends with Next steps; `join --via` has no comparison, decision 188) |
 | `admin approve` | Pending candidacy, Passphrase and signature, Security code, Documents distributed (4; 3 when nobody is left to tell) |
 | `admin init` | Admin passphrase, Done (2) |
 | `admin login` (console) | Relay login, Done (2) |
@@ -158,16 +163,15 @@ machine run <machine> --wake|--no-wake ...   force or forbid the wake for this c
 
 ## Who manages the allow list of a machine (decision 68, asked at join: decision 70)
 
-`machine join` and `machine setup` ask it in the step "Allow list", once the machine is enrolled:
+`machine join` and `machine setup` ask it in the step "Allow list", before the candidacy is posted (decision 135), on one line:
 
 ```
-Who manages the allow list of this machine (the commands its peers may run here)?
-  [1] the admin (default): delegated, nothing to set up here; on the admin machine run `machine admin allow laptop -- <command>`
-  [2] this machine itself: independent of any other machine; you choose a local passphrase now (`machine policy local enable`)
-Choice [1]:
+  Who manages the allow list of "laptop"?   [1] the admin (default)   [2] this machine
+
+  Choice [1]:
 ```
 
-`--policy admin|local` answers it (scripts). Without a terminal and without the flag the default is `admin` and a `[warn]` says so. The summary shows `allow list: managed by the admin (policy mode admin)` (or local); `machine status` shows it later. No admin signature is involved: the choice is local to this machine.
+`--policy admin|local` answers it (scripts). Without a terminal and without the flag the default is `admin` and a `[warn]` says so. Choosing 2 asks the local passphrase once the machine is enrolled. The summary shows `allow list: managed by the admin (policy mode admin)` (or local); `machine status` shows it later. No admin signature is involved: the choice is local to this machine.
 
 | Mode | Who signs the list | Edit with | Use for |
 |---|---|---|---|

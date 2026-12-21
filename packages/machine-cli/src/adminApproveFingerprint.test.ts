@@ -48,14 +48,14 @@ function source(): IntroductionSource {
   };
 }
 
-const run = async (extra: { listOnly?: boolean; ask?: (label: string) => Promise<string> } = {}) => {
+const run = async (extra: { listOnly?: boolean; passphrase?: string; ask?: (label: string) => Promise<string> } = {}) => {
   const said: string[] = [];
   const asked: string[] = [];
   const outcome = await runApprove(adminDir, {
     introduction: source(),
     reject: false,
-    prompt: async () => admin.passphrase,
-    ask: extra.ask ?? (async (label) => (asked.push(label), 'n')),
+    prompt: async () => extra.passphrase ?? admin.passphrase,
+    ask: extra.ask ?? (async (label) => (asked.push(label), 'y')),
     say: (t) => said.push(t),
     now,
     ...(extra.listOnly === true ? { listOnly: true } : {}),
@@ -70,17 +70,16 @@ describe('the candidate of an introduction window shows its key fingerprint', ()
   it('the details carry the full fingerprint and say what to compare it with, before any question', async () => {
     const { said } = await run();
     expect(said).toContain(fingerprint());
-    expect(said).toMatch(/key fingerprint/);
-    expect(said).toMatch(/compare it with the one printed on "newbox"/);
+    expect(said).toMatch(/Fingerprint {3}/);
+    expect(said).toMatch(/must read the same on "newbox"/);
   });
 
-  it('the y/N question itself carries the fingerprint and asks to compare it', async () => {
-    const { asked, outcome } = await run();
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toContain(fingerprint());
-    expect(asked[0]).toMatch(/Compare/i);
+  it('there is no y/N question: an empty passphrase refuses, and the fingerprint is on screen before the passphrase prompt', async () => {
+    const { said, asked, outcome } = await run({ passphrase: '' });
+    expect(asked).toHaveLength(0);
+    expect(said.indexOf(fingerprint())).toBeGreaterThanOrEqual(0);
     expect(outcome).toBeInstanceOf(Error);
-    expect((outcome as Error).message).toMatch(/not approved/);
+    expect((outcome as Error).message).toMatch(/not approved: no passphrase typed/);
   });
 
   it('the list shows it too, so that the person can compare before choosing', async () => {

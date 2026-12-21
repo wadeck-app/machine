@@ -29,8 +29,8 @@ const forbidden = (what: string) => async (): Promise<string> => {
   throw new Error(`${what} must not be asked`);
 };
 // The candidacy code (base32, only with --verbose) and the security code (final code, 25 digits in five groups).
-const lastCodeLine = (out: string): string => [...out.matchAll(/^ {2}([0-9A-Z]{4}(?:-[0-9A-Z]{4}){3})$/gm)].at(-1)?.[1] as string;
-const lastSecurityCodeLine = (out: string): string => [...out.matchAll(/^ {2}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
+const lastCodeLine = (out: string): string => [...out.matchAll(/^ {2,6}([0-9A-Z]{4}(?:-[0-9A-Z]{4}){3})$/gm)].at(-1)?.[1] as string;
+const lastSecurityCodeLine = (out: string): string => [...out.matchAll(/^ {6}Security code {3}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
 const login = () => cli(adminDir, ['admin', 'login', ADMIN_CODE, '--full-access', '--relay', relay.url]);
 const approve = (args: string[] = [], io: { ask?: (l: string) => Promise<string>; prompt?: () => Promise<string> } = {}) =>
   cli(adminDir, ['admin', 'approve', ...args, '--relay', relay.url], io.prompt ?? (async () => admin.passphrase), { ask: io.ask ?? yes });
@@ -369,14 +369,11 @@ describe('machine admin approve: deciding', () => {
     });
     expect(approved.code, approved.err).toBe(0);
     expect(typed).toBe(1);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toContain('laptop');
-    // A plain confirmation on name, hostname and address: no code to compare before signing (decision 50).
-    expect(asked[0]).toContain('127.0.0.1');
-    expect(asked[0]).toContain('hostname');
-    expect(asked[0]).not.toMatch(/code/i);
-    // The candidacy code is no longer shown (decision 55); the details say where the one comparison happens.
-    expect(approved.out).toMatch(/After you sign, a security code .* "laptop"/s);
+    // No y/N question: typing the passphrase is the confirmation.
+    expect(asked).toHaveLength(0);
+    // The candidate: name and address, then the passphrase prompt; nothing else to read before it.
+    expect(approved.out).toMatch(/^ {2}New machine {3}laptop {3}\(127\.0\.0\.1\)$/m);
+    expect(approved.out).not.toMatch(/After you sign|uuid|hostname|created/);
     expect(approved.out).not.toContain(candidateCode);
     expect(decisions()).toHaveLength(1);
     expect(decisions()[0]?.authorization).toBe(`Bearer ${relay.adminToken}`);
@@ -390,21 +387,19 @@ describe('machine admin approve: deciding', () => {
 
     const random = (relay.candidacies.get(id) as unknown as { random: string }).random;
     const expectedFinal = finalCode(readMachine(cand).identity.publicKey, admin.adminPublicKey, random);
-    expect(approved.out.split('\n')).toContain(`  ${expectedFinal}`);
+    expect(approved.out.split('\n')).toContain(`      Security code   ${expectedFinal}`);
     expect(expectedFinal).toMatch(/^\d{5}( \d{5}){4}$/);
-    expect(approved.out).toContain('Security code of "laptop"');
-    expect(approved.out).toContain('It must read exactly the same on "laptop". If it differs, run: machine admin revoke laptop');
+    expect(approved.out).toContain('  It must read the same on "laptop". If not, run:   machine admin revoke laptop');
     // The final code comes after the decision, in the output.
-    expect(approved.out.indexOf(expectedFinal)).toBeGreaterThan(approved.out.indexOf('approved with no expiry'));
+    expect(approved.out.indexOf(expectedFinal)).toBeGreaterThan(approved.out.indexOf('Approved: "laptop"'));
 
     // The candidate side, the existing code: it shows the same final code, pins, imports the admin machine as a peer.
     const candidateAsked: string[] = [];
     const joined = await cli(cand, ['join', '--resume'], undefined, { timing: fakeTiming(), ask: async (l) => (candidateAsked.push(l), 'y') });
     expect(joined.code, joined.err).toBe(0);
     expect(lastSecurityCodeLine(joined.out.split('[ok] enrolled')[0] as string)).toBe(expectedFinal);
-    expect(joined.out).toContain('Security code of "laptop" (this machine)');
-    expect(joined.out).toContain('It must read exactly the same on "desktop"');
-    expect(candidateAsked[0]).toContain('"desktop"');
+    expect(joined.out).toContain(`      Security code   ${expectedFinal}`);
+    expect(candidateAsked[0]).toContain('Same code on "desktop"?');
     expect(readAdminPin(cand).adminKeyId).toBe(admin.adminKeyId);
     expect(loadNetwork(cand, Math.floor(Date.now() / 1000)).directory.machines().map((m) => m.name)).toEqual(['desktop']);
     // And the admin machine trusts the candidate with the same pair secret.
@@ -416,13 +411,9 @@ describe('machine admin approve: deciding', () => {
   it('without --days the registration has no expiry (decision 130): said "until you revoke it", never a number of days, never "stop trusting"', async () => {
     const r = await approve([id]);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('approved with no expiry (until you revoke it)');
-    // Only the sentence about the validity: the rest of the output holds random ids and codes, which can contain "365" by chance (flaky on windows CI of 41451a7).
-    // The same line ends with ", registered with admin key <32 hex characters>", which can contain "365" too: only the validity part is read.
-    const sentence = (r.out.split('\n').find((line) => line.includes('approved with no expiry')) ?? '').split(', registered with admin key')[0] ?? '';
-    expect(sentence).toContain('approved with no expiry');
-    expect(sentence).not.toMatch(/365|36500|stop trusting|day\(s\)/);
-    expect(r.out).not.toMatch(/stop trusting|day\(s\)/);
+    expect(r.out).toContain('  Approved: "laptop"\n');
+    // No validity sentence at all by default (the rest of the output holds random ids and codes, which can contain "365" by chance: only words are checked).
+    expect(r.out).not.toMatch(/Valid for|stop trusting|day\(s\)|until you revoke/);
     const approval = decisions()[0]?.body as unknown as { approval: unknown };
     const sent = openApprovalFor(cand, approval.approval) as { self: { registration: { body: { validFrom: number; validTo: number } } } };
     expect(sent.self.registration.body.validTo - sent.self.registration.body.validFrom).toBe(NO_EXPIRY_SECONDS);
@@ -431,7 +422,7 @@ describe('machine admin approve: deciding', () => {
   it('--days is an optional explicit limit: the answer names the date and the consequence', async () => {
     const r = await approve([id, '--days', '30']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/approved for 30 day\(s\), until \d{4}-\d{2}-\d{2} \d{2}:\d{2}: after that the machines stop trusting it until you approve it again/);
+    expect(r.out).toMatch(/\n {2}Valid for 30 day\(s\), until \d{4}-\d{2}-\d{2} \d{2}:\d{2}\. After that the machines stop trusting it until you approve it again\.\n/);
     const approval = decisions()[0]?.body as unknown as { approval: unknown };
     const sent = openApprovalFor(cand, approval.approval) as { self: { registration: { body: { validFrom: number; validTo: number } } } };
     expect(sent.self.registration.body.validTo - sent.self.registration.body.validFrom).toBe(30 * 86_400);
@@ -464,19 +455,30 @@ describe('machine admin approve: deciding', () => {
     expect(() => openSealed(readMachine(adminDir).identity.privateKeyPkcs8, sent.self.sealedPairSecret as string, context('self'))).toThrow(/cannot open/);
   });
 
-  it('an answer other than y: nothing signed, no passphrase asked, nothing sent', async () => {
-    const r = await approve([id], { ask: no, prompt: forbidden('the passphrase') });
+  it('an empty passphrase refuses: one short line, nothing signed or sent, no question was asked', async () => {
+    const r = await approve([id], { ask: forbidden('a confirmation'), prompt: async () => '' });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/not approved/);
+    expect(r.err).toMatch(/not approved: no passphrase typed\. Nothing was signed or sent/);
     expect(decisions()).toHaveLength(0);
     expect(relay.pendingIds()).toEqual([id]);
   });
 
-  it("no terminal: fails with the fix (a person must confirm, no flag skips it), nothing sent", async () => {
-    const r = await approve([id], { ask: noTty, prompt: forbidden('the passphrase') });
+  it('Ctrl-C at the passphrase refuses the same way', async () => {
+    const r = await approve([id], {
+      ask: forbidden('a confirmation'),
+      prompt: async () => {
+        throw new Error('cancelled: no passphrase was entered');
+      },
+    });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/no terminal/);
-    expect(r.err).toMatch(/needs a person at a terminal/);
+    expect(r.err).toMatch(/not approved: cancelled\. Nothing was signed or sent/);
+    expect(decisions()).toHaveLength(0);
+  });
+
+  it("no terminal: fails with the cause, nothing sent, and no flag skips the passphrase", async () => {
+    const r = await approve([id], { ask: forbidden('a confirmation'), prompt: noTty });
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/no tty/);
     expect(decisions()).toHaveLength(0);
     // No option exists to skip the comparison.
     expect((await cli(adminDir, ['admin', 'approve', id, '--yes', '--relay', relay.url])).code).toBe(2);
@@ -534,8 +536,7 @@ describe('machine admin approve: deciding', () => {
   it('a relay that swaps the key and says nothing else: the admin sees another code than the candidate', async () => {
     const other = readMachine(adminDir).identity.publicKey;
     (relay.candidacies.get(id) as Record<string, unknown>).identityPublicKey = other;
-    const asked: string[] = [];
-    const r = await approve([id, '--verbose'], { ask: async (l) => (asked.push(l), 'n') });
+    const r = await approve([id, '--verbose'], { ask: forbidden('a confirmation'), prompt: async () => '' });
     expect(r.code).toBe(1);
     expect(lastCodeLine(r.out)).not.toBe(candidateCode);
     expect(decisions()).toHaveLength(0);
@@ -608,11 +609,11 @@ describe('machine admin approve: ids', () => {
   });
 
   it('relay text is shown as printable ASCII only (no escape sequence reaches the terminal)', async () => {
-    relay.addCandidacy('esc00001', { name: 'laptop', hostname: 'evil\u001b[2Jhost', identityPublicKey: readMachine(cand).identity.publicKey, random: newCandidacyRandom(), uuid: readMachine(cand).uuid });
+    relay.addCandidacy('esc00001', { name: 'evil\u001b[2Jname', hostname: 'h', identityPublicKey: readMachine(cand).identity.publicKey, random: newCandidacyRandom(), uuid: readMachine(cand).uuid });
     const r = await approve(['esc00001', '--reject']);
     expect(r.code, r.err).toBe(0);
     expect(r.out).not.toContain('\u001b');
-    expect(r.out).toContain('evil?[2Jhost');
+    expect(r.out).toContain('evil?[2Jname');
   });
 });
 
@@ -724,12 +725,10 @@ describe('machine admin approve: a uuid already bound to a token (deployed relay
     return relay.pendingIds().at(-1) as string;
   }
 
-  it('the first approval of a uuid carries no warning: the question is the plain one', async () => {
-    const asked: string[] = [];
-    const r = await approve([firstId], { ask: async (l) => (asked.push(l), 'y') });
+  it('the first approval of a uuid carries no warning', async () => {
+    const r = await approve([firstId], { ask: forbidden('a confirmation') });
     expect(r.code, r.err).toBe(0);
-    expect(asked[0]).not.toMatch(/already bound|replaces/);
-    expect(r.out).not.toMatch(/already bound/);
+    expect(r.out).not.toMatch(/already bound|replaces/);
   });
 
   it('the list and the detail say that the uuid is bound, to which token label, and that approving replaces it', async () => {
@@ -738,15 +737,11 @@ describe('machine admin approve: a uuid already bound to a token (deployed relay
     await strayPosts();
     const list = await approve();
     expect(list.out).toMatch(/\[warn\] the uuid is already bound to the token labelled "machine-pairing": approving replaces that binding/);
-    const asked: string[] = [];
-    const r = await approve([second], { ask: async (l) => (asked.push(l), 'n') });
+    const r = await approve([second], { ask: forbidden('a confirmation'), prompt: async () => '' });
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/uuid .*already bound to the token labelled "machine-pairing"/);
-    // The y/N question itself carries the warning: the person answering reads it where the decision is taken.
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toContain('already bound to the token labelled "machine-pairing"');
-    expect(asked[0]).toMatch(/approving replaces it/);
-    expect(asked[0]).toMatch(/\[y\/N\] $/);
+    // The warning is on screen right above the passphrase prompt, where the decision is taken.
+    expect(r.out).toMatch(/\[warn\] the uuid is already bound to the token labelled "machine-pairing": approving replaces that binding/);
+    expect(r.out).not.toMatch(/Approved:/);
     // Refused: nothing signed, no second decision.
     expect(decisions()).toHaveLength(1);
   });
@@ -758,35 +753,31 @@ describe('machine admin approve: a uuid already bound to a token (deployed relay
     return posted.id;
   }
 
-  it('a uuid bound to the token of the candidacy itself (re-approval) carries NO rebind warning, in the list, the detail and the question; the detail says it quietly', async () => {
+  it('a uuid bound to the token of the candidacy itself (re-approval) carries NO rebind warning, in the list and the detail', async () => {
     expect((await approve([firstId])).code).toBe(0);
     const again = await sameTokenPosts();
     await strayPosts();
     const list = await approve();
     expect(list.out).not.toMatch(/already bound|replaces/);
-    const asked: string[] = [];
-    const r = await approve([again], { ask: async (l) => (asked.push(l), 'y') });
+    const r = await approve([again], { ask: forbidden('a confirmation') });
     expect(r.code, r.err).toBe(0);
-    expect(asked[0]).not.toMatch(/already bound|replaces|WARNING/);
-    expect(r.out).not.toMatch(/\[warn\].*bound/);
-    expect(r.out).toMatch(/same token as this candidacy: a re-approval, nothing is rebound/);
+    expect(r.out).not.toMatch(/already bound|replaces|WARNING/);
   });
 
   it('a uuid bound to another token whose label is "(revoked token)" is still a rebind warning, naming the placeholder', async () => {
     expect((await approve([firstId])).code).toBe(0);
     const second = await secondTokenPosts();
     relay.revokeMachineToken(relay.token);
-    const asked: string[] = [];
-    const r = await approve([second], { ask: async (l) => (asked.push(l), 'n') });
+    const r = await approve([second], { ask: forbidden('a confirmation'), prompt: async () => '' });
     expect(r.code).toBe(1);
-    expect(asked[0]).toContain('already bound to the token labelled "(revoked token)"');
+    expect(r.out).toContain('already bound to the token labelled "(revoked token)"');
   });
 
   it('a relay that says uuidBound without boundToCandidateToken is treated as a rebind (the safe reading)', async () => {
     expect((await approve([firstId])).code).toBe(0);
     const second = await secondTokenPosts();
     delete (relay.candidacies.get(second) as Record<string, unknown>).boundToCandidateToken;
-    const r = await approve([second], { ask: async () => 'n' });
+    const r = await approve([second], { prompt: async () => '' });
     expect(r.out).toMatch(/already bound to/);
   });
 
@@ -826,11 +817,10 @@ describe('machine admin approve: a uuid already bound to a token (deployed relay
     const second = await secondTokenPosts();
     // A tampered label: what the relay says is shown as printable ASCII.
     (relay.candidacies.get(second) as Record<string, unknown>).boundTokenLabel = 'ev\u001b[31mil';
-    const asked: string[] = [];
-    const r = await approve([second], { ask: async (l) => (asked.push(l), 'y') });
+    const r = await approve([second], { ask: forbidden('a confirmation') });
     expect(r.code, r.err).toBe(0);
-    expect(asked[0]).toContain('"ev?[31mil"');
-    expect(asked[0]).not.toContain('\u001b');
+    expect(r.out).toContain('"ev?[31mil"');
+    expect(r.out).not.toContain('\u001b');
     expect(decisions()).toHaveLength(2);
   });
 });
@@ -886,7 +876,7 @@ describe('approving a machine that was revoked here earlier', () => {
     await login();
   });
 
-  it('the detail says so, with the old serial, before the question (the machine comes back with a new registration)', async () => {
+  it('the detail says so, with the old serial, before the passphrase (the machine comes back with a new registration)', async () => {
     await candidatePosts();
     expect((await approve()).code).toBe(0);
     const enrolled = await cli(cand, ['join', '--resume'], undefined, { timing: fakeTiming(), ask: yes });
@@ -895,11 +885,10 @@ describe('approving a machine that was revoked here earlier', () => {
     expect(revoked.code, revoked.err).toBe(0);
     const again = await cli(cand, ['join', '--resume', '--no-wait'], undefined, { timing: fakeTiming(), ask: yes });
     expect(again.code, again.err).toBe(0);
-    const asked: string[] = [];
-    const r = await approve([], { ask: async (l) => (asked.push(l), 'y') });
+    const r = await approve([], { ask: forbidden('a confirmation') });
     expect(r.out).toMatch(/\[warn\] this machine was REVOKED on this machine earlier \(serial \d+\)/);
     expect(r.out).toMatch(/new registration/);
-    expect(asked[0]).toMatch(/revoked here earlier/);
+    expect(r.out.indexOf('REVOKED')).toBeLessThan(r.out.indexOf('Approved:'));
   });
 });
 
@@ -917,35 +906,35 @@ describe('machine admin approve: the allow list the candidate declared', () => {
     const id = await postsWith('local');
     const r = await approve([id]);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('candidate chose allow list: local');
+    expect(r.out).toContain('[warn] candidate chose allow list: local');
     expect(r.out).toContain('"laptop" will manage its own allow list');
     expect(r.out).toContain('Policies you sign for it will be refused there');
-    expect(r.out.indexOf('candidate chose allow list: local')).toBeLessThan(r.out.indexOf('Enter the admin passphrase'));
+    expect(r.out.indexOf('candidate chose allow list: local')).toBeLessThan(r.out.indexOf('Approved:'));
     expect(decisions()).toHaveLength(1);
   });
 
-  it('admin: the line is printed, with no warning sentence', async () => {
+  it('admin: nothing is said about it (no noise when there is nothing to decide)', async () => {
     const id = await postsWith('admin');
     const r = await approve([id]);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('candidate chose allow list: admin');
+    expect(r.out).not.toContain('allow list');
     expect(r.out).not.toContain('will manage its own allow list');
   });
 
-  it('not declared (older build or relay): says so, and why', async () => {
+  it('not declared (older build or relay): nothing is said, the approval goes on', async () => {
     const id = await postsWith('admin');
     delete (relay.candidacies.get(id) as Record<string, unknown>).policyMode;
     const r = await approve([id]);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('candidate chose allow list: not declared (older build or relay)');
+    expect(r.out).not.toContain('allow list');
   });
 
-  it('an unusable value sent by the relay is shown as not declared, with that reason, and does not block', async () => {
+  it('an unusable value sent by the relay does not block and is not shown', async () => {
     const id = await postsWith('admin');
     (relay.candidacies.get(id) as Record<string, unknown>).policyMode = 'root';
     const r = await approve([id]);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('candidate chose allow list: not declared (the relay sent an unusable value)');
+    expect(r.out).not.toContain('allow list');
   });
 
   it('--json carries policyMode, absent when not declared', async () => {

@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { finalCode, formatFullKeyFingerprint, keyId, newCandidacyRandom } from '@wadeck-app/machine-core';
+import { formatFullKeyFingerprint, keyId, newCandidacyRandom } from '@wadeck-app/machine-core';
 import { adminPinFile, readAdminPin } from './admin.js';
 import { daemonCall } from './adminInvite.js';
 import { startMachineDaemon, type RunningDaemon } from './daemonEntry.js';
@@ -53,7 +53,7 @@ const startDaemon = async (dir = a) => (daemon = await startMachineDaemon(dir, {
 async function invite(dir = a): Promise<{ pin: string; address: string; out: string; err: string }> {
   const r = await cliRaw(dir, ['admin', 'invite', '--no-wait']);
   expect(r.code, r.err).toBe(0);
-  return { pin: /^\s+(\d{4})\s*$/m.exec(r.err)?.[1] ?? '', address: /--via (\S+)/.exec(r.out)?.[1] ?? '', out: r.out, err: r.err };
+  return { pin: /^ +PIN +(\d{4})\b/m.exec(r.err)?.[1] ?? '', address: /--via (\S+)/.exec(r.out)?.[1] ?? '', out: r.out, err: r.err };
 }
 async function until<T>(read: () => Promise<T | undefined>, label: string): Promise<T> {
   const deadline = Date.now() + 8000;
@@ -82,7 +82,7 @@ function joinVia(pin: string, address: string, options: { answer?: string; extra
 const approve = (extra: string[] = [], dir = a) => cliRaw(dir, ['admin', 'approve', ...extra], async () => passphrase, { ask: async () => 'y' });
 
 describe('machine join --via: the whole flow with no relay', () => {
-  it('invite, join, approve, same security code on both screens, the admin key is pinned, the key never appears', async () => {
+  it('invite, join, approve, NO security code on either screen (user decision 2026-12-21), the admin key is pinned, the key never appears', async () => {
     await startDaemon();
     const { pin, address } = await invite();
     const joining = joinVia(pin, address);
@@ -93,7 +93,8 @@ describe('machine join --via: the whole flow with no relay', () => {
 
     // the approval stands; the other peer (b has no daemon here) is offline: named with the retry command, and the command exits 0 (nothing failed)
     expect(approved.code, approved.err).toBe(0);
-    expect(approved.out).toMatch(/Security code of "newbox"/);
+    expect(approved.out).toMatch(/Approved: "newbox"/);
+    expect(approved.out).not.toMatch(SECURITY_CODE);
     expect(approved.out).toMatch(/introduction/);
     expect(approved.out).toMatch(/offline, not told yet: \w+/);
     expect(approved.out).toMatch(/machine admin distribute/);
@@ -103,21 +104,19 @@ describe('machine join --via: the whole flow with no relay', () => {
     expect(readNoticeRecipients(c, readAdminPin(c).adminPublicKey)).toBeDefined();
     expect(approved.out).toMatch(/Handed over to newbox on its introduction connection/);
     expect(joined.code, joined.err).toBe(0);
-    // The PIN proves only that the other end knows it: no claim of identity (a machine picked from a LAN scan may be any host); the security code decides.
+    // The PIN proves only that the other end knows it: no claim of identity (a machine picked from a LAN scan may be any host); the person compares the two fingerprints.
     expect(joined.out).not.toMatch(/so it is the machine that showed it/);
     // The key REALLY presented is shown in full BEFORE the PIN prompt (decision #396): it is the one `admin invite` printed.
-    expect(joined.out).toContain(`Its key fingerprint: ${formatFullKeyFingerprint(keyId(readMachine(a).identity.publicKey))}.`);
-    expect(joined.out).toMatch(/Its key fingerprint.*Type the PIN only if they are identical.*knows the PIN.*security code/s);
-    const adminCode = SECURITY_CODE.exec(approved.out)?.[1];
-    const newCode = SECURITY_CODE.exec(joined.out)?.[1];
-    expect(adminCode).toBeDefined();
-    expect(newCode).toBe(adminCode);
-    expect(newCode).toBe(finalCode(readMachine(c).identity.publicKey, readAdminPin(a).adminPublicKey, waiting.random));
+    expect(joined.out).toContain(`Fingerprint   ${formatFullKeyFingerprint(keyId(readMachine(a).identity.publicKey))}`);
+    expect(joined.out).toMatch(/Fingerprint .*PIN accepted/s);
+    // No security code is shown or asked on this path: the admin key is pinned at once.
+    expect(joined.out).not.toMatch(SECURITY_CODE);
+    expect(joining.labels.visible.join('\n')).not.toMatch(/security code|Same code/i);
 
     // pinned, and the hidden prompt (never a flag or the visible question) took the PIN
     expect(existsSync(adminPinFile(c))).toBe(true);
     expect(readAdminPin(c).adminKeyId).toBe(readAdminPin(a).adminKeyId);
-    expect(joining.labels.hidden.join('\n')).toMatch(/PIN.*hidden, 4 digits/);
+    expect(joining.labels.hidden.join('\n')).toMatch(/PIN \(4 digits, hidden\)/);
     expect(joining.labels.visible.join('\n')).not.toMatch(lonely(pin));
     expect(pin).toMatch(/^\d{4}$/);
     expect(loadNetwork(c, Math.floor(Date.now() / 1000)).directory.find(readMachine(a).uuid)?.name).toBeDefined();
@@ -203,12 +202,12 @@ describe('machine join --via: the whole flow with no relay', () => {
     expect(joined.err).toMatch(/machine admin invite/);
   });
 
-  it('an admin key swapped by a hostile introducer: the codes differ, answering no pins nothing', async () => {
+  it('KNOWN RESIDUAL RISK (T-05, decision of 2026-12-21): an approval signed by another admin key, sent by the machine that proved the PIN, is pinned without a question', async () => {
     await startDaemon();
     const { pin, address } = await invite();
-    const joining = joinVia(pin, address, { answer: 'n' });
+    const joining = joinVia(pin, address);
     const waiting = await waitingCandidacy();
-    // The hostile machine answers with an approval signed by ANOTHER admin key, sealed to the real candidate.
+    // The introducer answers with an approval signed by ANOTHER admin key, sealed to the real candidate: on the relay path the code comparison catches it, here the two fingerprints and the PIN are the only checks.
     const evilDir = join(root, 'evil');
     mkdirSync(evilDir);
     await cliRaw(evilDir, ['init', '--name', 'evil']);
@@ -217,13 +216,9 @@ describe('machine join --via: the whole flow with no relay', () => {
     const sealed = completeDraft(draft, waiting.random);
     expect(await daemonCall(a, 'introductionDecide', { id: waiting.id, approval: sealed })).toEqual({ ok: true });
     const joined = await joining.done;
-    expect(joined.code).toBe(1);
-    expect(joined.err).toMatch(/security code not confirmed|NOT pinned/);
-    const shown = SECURITY_CODE.exec(joined.out)?.[1];
-    expect(shown).toBeDefined();
-    // not the code the honest admin machine would show for this candidate
-    expect(shown).not.toBe(finalCode(readMachine(c).identity.publicKey, readAdminPin(a).adminPublicKey, waiting.random));
-    expect(existsSync(adminPinFile(c))).toBe(false);
+    expect(joined.code, joined.err).toBe(0);
+    expect(joining.labels.visible.join('\n')).not.toMatch(/security code|Same code/i);
+    expect(readAdminPin(c).adminKeyId).toBe(evil.adminKeyId);
   });
 
   it('a machine that is already part of a network refuses, naming the fix', async () => {
@@ -284,8 +279,8 @@ describe('machine join --via: the whole flow with no relay', () => {
     const approved = await approve([], b);
     const joined = await joining.done;
     expect(joined.code, joined.err).toBe(0);
-    expect(SECURITY_CODE.exec(joined.out)?.[1]).toBe(SECURITY_CODE.exec(approved.out)?.[1]);
-    expect(SECURITY_CODE.exec(joined.out)?.[1]).toBe(finalCode(readMachine(c).identity.publicKey, readAdminPin(b).adminPublicKey, waiting.random));
+    expect(joined.out + approved.out).not.toMatch(SECURITY_CODE);
+    expect(waiting.random).toBeDefined();
     expect(readAdminPin(c).adminKeyId).toBe(readAdminPin(a).adminKeyId);
   });
 
@@ -319,7 +314,7 @@ describe('machine join --via: the whole flow with no relay', () => {
     expect(approved.err).toBe('');
     expect(readNoticeRecipients(c, readAdminPin(c).adminPublicKey)).toBeDefined();
     expect(joined.code, joined.err).toBe(0);
-    expect(SECURITY_CODE.exec(joined.out)?.[1]).toBe(SECURITY_CODE.exec(approved.out)?.[1]);
+    expect(joined.out + approved.out).not.toMatch(SECURITY_CODE);
     expect(readAdminPin(c).adminKeyId).toBe(readAdminPin(first).adminKeyId);
   });
 

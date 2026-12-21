@@ -506,7 +506,7 @@ Options:
   --hint <text>          hint shown at every passphrase prompt, for admin init, setup and policy local enable (optional, max 80 printable ASCII characters, stored in clear in the key file: never write the passphrase in it)
   --config-dir <path>    configuration directory (default: MACHINE_CONFIG_DIR or ~/.config/machine)
   --help, -h             this help
-  --version              print the version of this build (stamped in a release bundle) and exit
+  --version, -v          print the version of this build (stamped in a release bundle) and exit
 
 A reference is a machine name, a network alias, a UUID or a unique UUID prefix of 4+ hex characters.
 Everything after "--" in \`run\` is the command, sent exactly as written.
@@ -561,7 +561,7 @@ function parse(argv: string[]): Parsed {
     };
     if (a === '--json') out.json = true;
     else if (a === '--help' || a === '-h') out.help = true;
-    else if (a === '--version') out.version = true;
+    else if (a === '--version' || a === '-v') out.version = true;
     else if (a === '--force') out.force = true;
     else if (a === '--resume') out.resume = true;
     else if (a === '--no-wait') out.noWait = true;

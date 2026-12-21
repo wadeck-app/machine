@@ -150,7 +150,7 @@ describe('machine admin approve distributes the new machine to the existing peer
     expect(result.err).toMatch(/approval (stands|is kept|was not undone)/i);
     // The approval stands and the final code was printed.
     expect(relay.candidacies.get(id)?.status).toBe('approved');
-    expect(result.out).toMatch(/Security code of /);
+    expect(result.out).toMatch(/Security code {3}\d{5}/);
     // The other direction was delivered, this one was not.
     expect(inboxOf('server')).toHaveLength(1);
     expect(inboxOf('laptop')).toHaveLength(0);
@@ -297,7 +297,7 @@ describe('re-approving a machine that is already known', () => {
   });
 
   describe('on a relay that reports the binding', () => {
-    it('a different identity key with uuidBound: allowed after the explicit question, replaced locally, peers told, nothing revoked, and the output says so', async () => {
+    it('a different identity key with uuidBound: warned before the passphrase, replaced locally, peers told, nothing revoked, and the output says so', async () => {
       await enroll('laptop');
       await enroll('server');
       relay.setOwner(uuidOf('laptop'), relay.token);
@@ -305,8 +305,10 @@ describe('re-approving a machine that is already known', () => {
       const newKey = generateSigningKeyPair().publicKey;
       const { result } = await enroll('laptop', { again: 1, identityPublicKey: newKey, ask: async (l) => (asked.push(l), 'y') });
       expect(result.code, result.err).toBe(0);
-      expect(asked.join('\n')).toMatch(/already bound/);
-      expect(asked.join('\n')).toMatch(/another identity key/);
+      // The risk is told BEFORE the passphrase prompt (one confirmation: the passphrase), never as a separate y/N question.
+      expect(asked).toEqual([]);
+      expect(result.out + result.err).toMatch(/already bound/);
+      expect(result.out + result.err).toMatch(/another identity key|different identity key|other identity key/);
       expect(result.out).toMatch(/old key of "laptop" is replaced on this machine/);
       expect(result.out).toContain('machine admin revoke');
       expect(loadNetwork(adminDir, nowSeconds()).revocations).toEqual([]);

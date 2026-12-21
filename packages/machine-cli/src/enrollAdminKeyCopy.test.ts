@@ -168,8 +168,6 @@ describe('machine admin approve: what the approver sends', () => {
     // What the candidate opens: the file, verbatim.
     const inner = openApprovalFor(cand, decision.approval) as { adminKeyFile: unknown };
     expect(inner.adminKeyFile).toEqual(JSON.parse(adminFileText()));
-    expect(approved.out).toMatch(/\[info\] the approval carries an encrypted copy of the admin key/);
-    expect(approved.out).toMatch(/older build.*machine cli update/s);
     // The passphrase of the admin is never in what was sent or printed.
     expect(stored + approved.out + approved.err).not.toContain(admin.passphrase);
   });

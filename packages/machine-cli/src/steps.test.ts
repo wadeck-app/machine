@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSteps, STEP_SEPARATOR, trackedSay } from './steps.js';
+import { blankBefore, createSteps, trackedSay } from './steps.js';
 
 // Step headers of the multi-step commands: one helper, one style (decision 67).
 
@@ -9,14 +9,9 @@ function collect() {
 }
 
 describe('step headers', () => {
-  it('the separator is 25 plain "=" characters', () => {
-    expect(STEP_SEPARATOR).toBe('='.repeat(25));
-    expect(STEP_SEPARATOR).toHaveLength(25);
-  });
-
-  it('prints a blank line, the separator, "Step n/N: title" and a blank line, numbered over the whole plan', () => {
+  it('prints a blank line, then ONE line "  Step n/N   Title" and a blank line, numbered over the whole plan', () => {
     const out = collect();
-    const steps = createSteps(out.say, [
+    const steps = createSteps(trackedSay(out.say), [
       { key: 'a', title: 'First' },
       { key: 'b', title: 'Second' },
       { key: 'c', title: 'Third' },
@@ -24,15 +19,12 @@ describe('step headers', () => {
     steps.begin('a');
     steps.begin('b');
     steps.begin('c');
-    // The very first header has no blank line before it (nothing was printed by the helper yet).
-    expect(out.text()).toBe(
-      `${STEP_SEPARATOR}\nStep 1/3: First\n\n` + `\n${STEP_SEPARATOR}\nStep 2/3: Second\n\n` + `\n${STEP_SEPARATOR}\nStep 3/3: Third\n\n`,
-    );
+    expect(out.text()).toBe('\n  Step 1/3   First\n\n  Step 2/3   Second\n\n  Step 3/3   Third\n\n');
   });
 
   it('a step already done is counted and shown as one line, printed when the next real step begins', () => {
     const out = collect();
-    const steps = createSteps(out.say, [
+    const steps = createSteps(trackedSay(out.say), [
       { key: 'identity', title: 'Identity', skipped: true },
       { key: 'login', title: 'Relay login', skipped: true },
       { key: 'candidacy', title: 'Candidacy' },
@@ -41,22 +33,20 @@ describe('step headers', () => {
     expect(steps.total).toBe(4);
     steps.begin('candidacy');
     steps.begin('done');
-    expect(out.text()).toBe(
-      'Step 1/4: Identity (already done)\nStep 2/4: Relay login (already done)\n' + `\n${STEP_SEPARATOR}\nStep 3/4: Candidacy\n\n` + `\n${STEP_SEPARATOR}\nStep 4/4: Done\n\n`,
-    );
+    expect(out.text()).toBe('\n  Step 1/4   Identity (already done)\n  Step 2/4   Relay login (already done)\n\n  Step 3/4   Candidacy\n\n  Step 4/4   Done\n\n');
   });
 
   it('a skipped step can say why in its own words', () => {
     const out = collect();
-    const steps = createSteps(out.say, [
+    const steps = createSteps(trackedSay(out.say), [
       { key: 'a', title: 'Admin key', skipped: 'kept: this machine already holds it' },
       { key: 'b', title: 'Next' },
     ]);
     steps.begin('b');
-    expect(out.text()).toContain('Step 1/2: Admin key (kept: this machine already holds it)\n');
+    expect(out.text()).toContain('  Step 1/2   Admin key (kept: this machine already holds it)\n');
   });
 
-  it('with a tracked output there is exactly one blank line before the separator, whatever the prose before ended with', () => {
+  it('with a tracked output there is exactly one blank line before a header, whatever the prose before ended with', () => {
     for (const before of ['prose\n\n', 'prose\n', 'prose']) {
       const out = collect();
       const say = trackedSay(out.say);
@@ -67,20 +57,19 @@ describe('step headers', () => {
       steps.begin('a');
       say(before);
       steps.begin('b');
-      // What the helper adds: the blank line that is still missing.
       const missing = before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
-      expect(out.text()).toBe(`${STEP_SEPARATOR}\nStep 1/2: A\n\n${before}${missing}${STEP_SEPARATOR}\nStep 2/2: B\n\n`);
+      expect(out.text()).toBe(`\n  Step 1/2   A\n\n${before}${missing}  Step 2/2   B\n\n`);
     }
   });
 
-  it('with a tracked output nothing printed yet means no blank line before the first header', () => {
-    const out = collect();
-    const say = trackedSay(out.say);
-    createSteps(say, [
-      { key: 'a', title: 'A' },
-      { key: 'b', title: 'B' },
-    ]).begin('a');
-    expect(out.text()).toBe(`${STEP_SEPARATOR}\nStep 1/2: A\n\n`);
+  it('blankBefore: one blank line at the start and after a raw output, none after a blank line', () => {
+    expect(blankBefore(() => undefined)).toBe('\n');
+    const say = trackedSay(() => undefined);
+    expect(blankBefore(say)).toBe('\n');
+    say('x\n\n');
+    expect(blankBefore(say)).toBe('');
+    say('y\n');
+    expect(blankBefore(say)).toBe('\n');
   });
 
   it('a header followed by prose that ends with a blank line, then a skipped line, then the next header: still one blank line each time', () => {
@@ -94,7 +83,7 @@ describe('step headers', () => {
     steps.begin('a');
     say('body\n\n');
     steps.begin('c');
-    expect(out.text()).toBe(`${STEP_SEPARATOR}\nStep 1/3: A\n\nbody\n\nStep 2/3: B (already done)\n\n${STEP_SEPARATOR}\nStep 3/3: C\n\n`);
+    expect(out.text()).toBe('\n  Step 1/3   A\n\nbody\n\n  Step 2/3   B (already done)\n\n  Step 3/3   C\n\n');
   });
 
   it('a path of one step prints nothing (a header would announce steps that do not exist)', () => {

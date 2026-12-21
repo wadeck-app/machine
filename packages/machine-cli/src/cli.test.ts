@@ -172,7 +172,15 @@ describe('machine usage', () => {
   });
 
   it('--version is in the help', async () => {
-    expect((await run('--help')).out).toMatch(/--version\s+print the version/);
+    expect((await run('--help')).out).toMatch(/--version, -v\s+print the version/);
+  });
+
+  it('-v behaves as --version and the help lists it', async () => {
+    const r = await run('-v');
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(`${appVersion()}\n`);
+    expect(r.err).toBe('');
+    expect((await run('--help')).out).toMatch(/--version, -v\s+print the version/);
   });
 
   it('an unknown command exits 2 and points to --help', async () => {

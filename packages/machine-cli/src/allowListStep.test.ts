@@ -33,13 +33,8 @@ describe('parseAllowListAnswer', () => {
 });
 
 describe('the question', () => {
-  it('offers both, names the admin command with this machine, marks the default', () => {
-    const q = allowListQuestion('laptop');
-    expect(q).toContain('[1] the admin (default)');
-    expect(q).toContain('`machine admin allow laptop -- <command>`');
-    expect(q).toContain('[2] this machine itself');
-    expect(q).toContain('`machine policy local enable`');
-    expect(q).toMatch(/^[\x0a\x20-\x7e]*$/);
+  it('one line with both choices, the default marked, then a blank line (exact text)', () => {
+    expect(allowListQuestion('laptop')).toBe('  Who manages the allow list of "laptop"?   [1] the admin (default)   [2] this machine\n\n');
   });
 });
 
@@ -47,7 +42,8 @@ describe('chooseAllowList', () => {
   it('Enter: the admin (default)', async () => {
     const t = io(['']);
     expect(await chooseAllowList({ selfName: 'laptop', ...t })).toEqual({ mode: 'admin', how: 'answer' });
-    expect(t.said.join('')).toContain('[1] the admin (default)');
+    expect(t.said.join('')).toBe('\n  Who manages the allow list of "laptop"?   [1] the admin (default)   [2] this machine\n\n');
+    expect(t.asked).toEqual(['  Choice [1]: ']);
   });
 
   it('2: this machine', async () => {
@@ -59,7 +55,7 @@ describe('chooseAllowList', () => {
     const t = io([]);
     expect(await chooseAllowList({ selfName: 'laptop', flag: 'local', ...t })).toEqual({ mode: 'local', how: 'flag' });
     expect(t.asked).toEqual([]);
-    expect(t.said.join('')).toContain('Allow list: managed by this machine (--policy local).');
+    expect(t.said.join('')).toBe('\n  Allow list: managed by this machine   (--policy local)\n');
   });
 
   it('no terminal: the default is admin and it is said (a warning with the way to local)', async () => {
@@ -79,7 +75,7 @@ describe('chooseAllowList', () => {
   });
 
   it('a prompt timeout is never turned into an answer', async () => {
-    const t = io([new PromptTimeoutError('Choice [1]: ', 120)]);
+    const t = io([new PromptTimeoutError('  Choice [1]: ', 120)]);
     await expect(chooseAllowList({ selfName: 'laptop', ...t })).rejects.toBeInstanceOf(PromptTimeoutError);
   });
 });
