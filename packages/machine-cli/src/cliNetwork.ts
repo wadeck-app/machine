@@ -18,7 +18,7 @@ import { runDistribute } from './adminDistribute.js';
 import { runNotifyTo } from './adminNotifyTo.js';
 import { runForgetRelayRecord } from './adminForget.js';
 import { runForgetPeerRecord } from './peerForget.js';
-import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution } from './distribute.js';
+import { adminMachineUuid, adminRelayAccess, distributePolicy, formatForCli } from './distribute.js';
 import { storedWithBlocksNote } from './blockText.js';
 import { runBlock } from './adminBlock.js';
 import { runCmdAlias } from './adminCmdAlias.js';
@@ -277,6 +277,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           ask: askLine,
           say: args.json ? io.stderr : io.stdout,
           warn: io.stderr,
+          detail: ctx.out.detail,
           now: epochSeconds,
         });
         emit(r, '');
@@ -318,6 +319,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           ask: askLine,
           say: args.json ? io.stderr : io.stdout,
           warn: io.stderr,
+          detail: ctx.out.detail,
           now: epochSeconds,
         });
         emit(r, '');
@@ -344,6 +346,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           ask: askLine,
           say: args.json ? io.stderr : io.stdout,
           warn: io.stderr,
+          detail: ctx.out.detail,
           now: epochSeconds,
         });
         emit(r, '');
@@ -388,7 +391,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       // No admin relay token: the policy goes straight to the target when it can be dialled, else it is named as offline with the command that sends it later (relay-free.md section 10).
       const access = adminRelayAccess(configDir);
       const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: epochSeconds, configDir, direct: directDeliveryFor(configDir) });
-      const formatted = formatDistribution(report, 'the signed policy', args.out ? `machine admin distribute --policy ${args.out}` : 'machine admin distribute --policy <file>');
+      const formatted = formatForCli(report, 'the signed policy', args.out ? `machine admin distribute --policy ${args.out}` : 'machine admin distribute --policy <file>', { configDir, detail: ctx.out.detail });
       if (formatted.out) io.stderr(formatted.out);
       if (formatted.failed) {
         io.stderr(formatted.err);
@@ -406,6 +409,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           ...(args.policy !== undefined ? { policyFile: args.policy } : {}),
           prompt,
           say: args.json ? io.stderr : io.stdout,
+          detail: ctx.out.detail,
           now: epochSeconds,
         });
         io.stdout(args.json ? '' : r.formatted.out);
@@ -428,7 +432,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return fail('usage: machine admin notify-to <machine> [<machine>...] | machine admin notify-to --list', EXIT.usage);
       }
       try {
-        const r = await runNotifyTo(configDir, { ...(args.list ? {} : { references: names }), prompt, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
+        const r = await runNotifyTo(configDir, { ...(args.list ? {} : { references: names }), prompt, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds });
         io.stdout(args.json ? `${JSON.stringify({ recipients: r.recipients, ...(r.report ?? {}) }, null, 2)}
 ` : r.out);
         if (r.formatted?.failed) {
@@ -554,6 +558,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           ask: askLine,
           // With --json stdout carries the final JSON only: the human text goes to stderr.
           say: args.json ? io.stderr : io.stdout,
+          detail: ctx.out.detail,
           now: epochSeconds,
         });
         if (result.kind === 'list') {
@@ -582,7 +587,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       // A revocation has no validity period: refused rather than silently ignored.
       if (args.days !== undefined) return fail('--days does not apply to `machine admin revoke`: a revocation does not expire (it covers the registration serial it names)', EXIT.usage);
       try {
-        const r = await runRevoke(configDir, { reference: first, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, now: epochSeconds, verbose: args.verbose === true || args.json === true });
+        const r = await runRevoke(configDir, { reference: first, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds, verbose: args.verbose === true || args.json === true });
         emit({ revoked: r.uuid, name: r.name, serial: r.serial, distribution: r.distribution?.report ?? null }, '');
         if (r.distribution?.formatted.err) io.stderr(r.distribution.formatted.err);
         // The revocation stands; no token (the others were not told) or a distribution failure is loud and exits 1, like rename and alias.
@@ -599,7 +604,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       // A rename keeps the expiry of the registration: refused rather than silently ignored.
       if (args.days !== undefined) return fail('--days does not apply to `machine admin rename`: a rename keeps the expiry of the registration (`machine admin approve` renews it)', EXIT.usage);
       try {
-        const r = await runRename(configDir, { reference: first, newName: second, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
+        const r = await runRename(configDir, { reference: first, newName: second, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds });
         emit({ renamed: r.uuid, oldName: r.oldName, name: r.newName, serial: r.serial, resent: r.resent, distribution: r.distribution?.report ?? null }, '');
         if (r.distribution === undefined) return EXIT.failure;
         if (r.distribution.formatted.err) io.stderr(r.distribution.formatted.err);
@@ -624,7 +629,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       else return fail(usage, EXIT.usage);
       if (args.days !== undefined) return fail('--days does not apply to `machine admin alias`: an alias does not expire', EXIT.usage);
       try {
-        const r = await runAliasAdmin(configDir, { ...options, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
+        const r = await runAliasAdmin(configDir, { ...options, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds });
         if (args.json) io.stdout(`${JSON.stringify({ serial: r.serial ?? null, aliases: r.entries, signed: r.signed, distribution: r.distribution?.report ?? null }, null, 2)}\n`);
         else io.stdout(r.out);
         if (r.distribution?.formatted.failed) {

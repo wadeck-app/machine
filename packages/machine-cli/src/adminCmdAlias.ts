@@ -3,7 +3,7 @@ import { unlockAdminKey, type Prompt } from './admin.js';
 import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
 import { sizeLines } from './blockText.js';
 import { aliasApprovalLines, aliasChecks, aliasInUseMessage, aliasListLines } from './cmdAliasText.js';
-import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution, policyOfflineLine } from './distribute.js';
+import { adminMachineUuid, adminRelayAccess, distributePolicy, formatForCli, policyOfflineLine } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { writeFileAtomic } from './fsutil.js';
 import { clockText, relativeText } from './humanTime.js';
@@ -27,6 +27,8 @@ export interface CmdAliasOptions {
   /** Visible question; rejects without a terminal. */
   ask: (label: string) => Promise<string>;
   say: (text: string) => void;
+  /** `out.detail`: where the technical facts of the distribution go (the command log). */
+  detail?: (text: string) => void;
   /** Where the cause of a change that did nothing goes (stderr); `say` when absent. */
   warn?: (text: string) => void;
   /** Epoch seconds. */
@@ -128,7 +130,7 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
     delivery = 'inbox';
     const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
     const retry = `machine admin distribute --policy ${o.out ?? policyRecordFile(configDir, target.uuid)}`;
-    const formatted = formatDistribution(report, 'the signed policy', retry, { denyPolicy: (body.deny ?? []).length > 0, machine: target.name });
+    const formatted = formatForCli(report, 'the signed policy', retry, { configDir, detail: o.detail, deny: { denyPolicy: (body.deny ?? []).length > 0, machine: target.name } });
     failed = formatted.failed;
     out += formatted.out;
     const direct = (report.direct ?? []).some((d) => d.kind === 'policy');

@@ -30,7 +30,7 @@ import { resolveTrustedPeer } from './cliWake.js';
 import { SELF_ADVICE } from './selfAdvice.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { makeCommands } from './commands.js';
-import { adminMachineUuid, adminRelayAccess, distributePolicy, formatDistribution, policyOfflineLine } from './distribute.js';
+import { adminMachineUuid, adminRelayAccess, distributePolicy, formatForCli, policyOfflineLine } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { clockText, relativeText } from './humanTime.js';
 import { readMachine } from './identity.js';
@@ -231,7 +231,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
       delivery = 'inbox';
       const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now, configDir, direct: directDeliveryFor(configDir, { now }) });
       const retry = `machine admin distribute --policy ${args.out ?? `<the policy record of ${target.name}>`}`;
-      const formatted = formatDistribution(report, 'the signed policy', retry, { denyPolicy: (body.deny ?? []).length > 0, machine: target.name });
+      const formatted = formatForCli(report, 'the signed policy', retry, { configDir, detail: ctx.out.detail, deny: { denyPolicy: (body.deny ?? []).length > 0, machine: target.name } });
       failed = formatted.failed;
       out += formatted.out;
       const direct = (report.direct ?? []).some((d) => d.kind === 'policy');

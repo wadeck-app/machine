@@ -10,7 +10,7 @@ import {
   distributeMachine,
   distributePolicy,
   distributeRevocation,
-  formatDistribution,
+  formatForCli,
   requireAdminKeyFile,
   type DistributionReport,
   type FormattedDistribution,
@@ -30,6 +30,8 @@ export interface DistributeOptions {
   policyFile?: string;
   prompt: Prompt;
   say: (text: string) => void;
+  /** `out.detail`: where the technical facts of the distribution go (the command log). */
+  detail?: (text: string) => void;
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
@@ -77,7 +79,7 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
     const key = await unlockAdminKey(configDir, o.prompt);
     const sender: Sender = { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) };
     const report = await distributePolicy(signed, sender);
-    const formatted = formatDistribution(report, 'the policy', `machine admin distribute --policy ${o.policyFile}`);
+    const formatted = formatForCli(report, 'the policy', `machine admin distribute --policy ${o.policyFile}`, { configDir, detail: o.detail });
     return { what: `policy version ${signed.body.version} for ${signed.body.target}`, report, formatted };
   }
 
@@ -97,9 +99,9 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
   const sender: Sender = { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) };
   if (revoked !== undefined) {
     const report = await distributeRevocation(configDir, revoked.uuid, gone?.ok ? (gone.machine.name ?? revoked.uuid) : revoked.uuid, sender);
-    return { what: `the revocation of ${revoked.uuid}`, report, formatted: formatDistribution(report, 'the revocation', retryDistribution(revoked.uuid)) };
+    return { what: `the revocation of ${revoked.uuid}`, report, formatted: formatForCli(report, 'the revocation', retryDistribution(revoked.uuid), { configDir, detail: o.detail }) };
   }
   const uuid = (resolved as { ok: true; uuid: string }).uuid;
   const report = await distributeMachine(configDir, uuid, sender);
-  return { what: `machine ${uuid}`, report, formatted: formatDistribution(report, 'the approval', retryDistribution(uuid)) };
+  return { what: `machine ${uuid}`, report, formatted: formatForCli(report, 'the approval', retryDistribution(uuid), { configDir, detail: o.detail }) };
 }

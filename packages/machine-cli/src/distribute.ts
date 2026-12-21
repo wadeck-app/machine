@@ -637,6 +637,15 @@ export function requireAdminKeyFile(configDir: string): void {
   }
 }
 
+/**
+ * The relay this machine joined when it has NO admin token (the offline machines then wait for `machine admin login`), else undefined (no relay joined, or the token exists).
+ * Callers pass it to `formatDistribution` so that the hint appears only in that situation.
+ */
+export function joinedRelayWithoutAdminToken(configDir: string): string | undefined {
+  if (readRelayAdminConfig(configDir) !== undefined) return undefined;
+  return readRelayConfig(configDir)?.relayUrl;
+}
+
 export interface FormattedDistribution {
   /** Goes to the normal output. */
   out: string;
@@ -649,6 +658,26 @@ export interface FormattedDistribution {
 
 const SEALED_NOTICE =
   'the documents are sealed to each machine (the relay cannot read them). A machine on an older build deletes them unread and counts them as failed verification: run `machine cli update` on every machine, then send what they lost with `machine admin distribute` (`machine --help` lists the forms)';
+
+/** What the caller knows about the relay of this machine (formatDistribution cannot read the configuration). */
+export interface DistributionRelayState {
+  /** The relay this machine joined while it holds no admin token: the offline machines get ONE Fix line naming `machine admin login --relay <it>`. */
+  joinedRelayWithoutAdminToken?: string | undefined;
+}
+
+/**
+ * formatDistribution for a command of the CLI: the relay state of this configuration directory is read here (the hint of a joined relay without admin token), and the technical
+ * facts go to `detail` (out.detail: the daily log, stderr with --verbose). The only way a CLI command formats a distribution (a test checks it); the page side has no command log.
+ */
+export function formatForCli(report: DistributionReport, what: string, retry: string, o: { configDir: string; detail: ((text: string) => void) | undefined; deny?: DenyContext }): FormattedDistribution {
+  return sendDetail(formatDistribution(report, what, retry, o.deny, { joinedRelayWithoutAdminToken: joinedRelayWithoutAdminToken(o.configDir) }), o.detail);
+}
+
+/** Sends the technical facts of a distribution to `out.detail` (daily log, stderr with --verbose); no sink (the page side has no command log): nothing. Returns `formatted` so a call can wrap it. */
+export function sendDetail(formatted: FormattedDistribution, detail: ((text: string) => void) | undefined): FormattedDistribution {
+  if (detail !== undefined) for (const line of formatted.detail ?? []) detail(line);
+  return formatted;
+}
 
 /** The policy being sent holds blocks (deny-list.md): `machine` is the target, named in the hint of a target that may predate the deny list. */
 export interface DenyContext {
@@ -680,7 +709,7 @@ const RANK: Record<MachineState, number> = { delivered: 0, 'handed-over': 1, sto
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /** `what` names what was decided ("the approval", "the revocation", "the policy"); `retry` is the exact command that finishes the job. */
-export function formatDistribution(report: DistributionReport, what: string, retry: string, deny?: DenyContext): FormattedDistribution {
+export function formatDistribution(report: DistributionReport, what: string, retry: string, deny?: DenyContext, relay: DistributionRelayState = {}): FormattedDistribution {
   const failed = report.failures.length > 0;
   const detail: string[] = [];
   const rows = new Map<string, MachineRow>();
@@ -738,7 +767,11 @@ export function formatDistribution(report: DistributionReport, what: string, ret
     detail.push('no relay inbox is available (no relay is configured, or this machine has no admin relay token: `machine admin login`) and the machines above could not be reached directly, so nothing holds the document for them (carriers are not built yet)');
     out += `[warn] ${what} stands; not told yet: ${offline.join(', ')}\n`;
     // One Fix line per command: when something failed it is the one below.
-    if (!failed) out += `Fix: when ${offline.length === 1 ? 'it is' : 'they are'} back online, run \`${retry}\` (safe to run again)\n`;
+    if (!failed) {
+      const back = offline.length === 1 ? 'it is' : 'they are';
+      // A relay was joined but this machine has no admin token: the login is the way to have the relay hold the document (still ONE Fix line).
+      out += relay.joinedRelayWithoutAdminToken === undefined ? `Fix: when ${back} back online, run \`${retry}\` (safe to run again)\n` : `Fix: run \`machine admin login --relay ${relay.joinedRelayWithoutAdminToken}\` so that the relay can hold it for them, or when ${back} back online run \`${retry}\` (safe to run again)\n`;
+    }
   }
   const warned = (report.warnings ?? []).map((w) => `[warn] ${w}\n`).join('');
   // Not every caller prints `err` when nothing failed: a warning rides `out` then, so it is never lost.

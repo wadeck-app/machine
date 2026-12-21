@@ -6,7 +6,7 @@ import { UnresolvedReferenceError } from './adminRevoke.js';
 import {
   adminMachineIdentity,
   adminRelayAccess,
-  formatDistribution,
+  formatForCli,
   putNoticeRecipients,
   requireAdminKeyFile,
   type DistributionReport,
@@ -27,6 +27,8 @@ export interface NotifyToOptions {
   references?: string[];
   prompt: Prompt;
   say: (text: string) => void;
+  /** `out.detail`: where the technical facts of the distribution go (the command log). */
+  detail?: (text: string) => void;
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
@@ -159,7 +161,7 @@ export async function runNotifyTo(configDir: string, o: NotifyToOptions): Promis
   const targets = trustedRegistrations(configDir, o.now()).map((r) => ({ uuid: r.body.uuid, name: r.body.name }));
   const report: DistributionReport = { delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: targets.length };
   await putNoticeRecipients(sender, report, signed, targets);
-  const formatted = formatDistribution(report, 'the list of notice recipients', `machine admin notify-to ${o.references.join(' ')}`);
+  const formatted = formatForCli(report, 'the list of notice recipients', `machine admin notify-to ${o.references.join(' ')}`, { configDir, detail: o.detail });
   const names = [...chosen.values()].map((n) => `"${n}"`).join(', ');
   return { out: `${formatted.out}[ok] request notices now go to ${names || 'nobody'} (list serial ${signed.body.serial})${access.relayFree ? '' : '; the other machines learn it when they read their inbox'}\n`, report, formatted, recipients: [...chosen.entries()].map(([uuid, name]) => ({ uuid, name })) };
 }

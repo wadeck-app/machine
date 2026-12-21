@@ -41,6 +41,7 @@ import { MachineNameError } from './errors.js';
 import { MAX_PROMPT_TIMEOUT_SECONDS } from './prompt.js';
 import { resolveConfigDir } from './paths.js';
 import { openCliLog, type CliLog } from './cliLog.js';
+import { createOut } from './out.js';
 import { appVersion } from './version.js';
 import { checkDaemonVersion, daemonVersionLines, isDaemonVersionWarning } from './daemonVersionCheck.js';
 
@@ -697,18 +698,18 @@ function parse(argv: string[]): Parsed {
 
 /** Runs one command and leaves its trace in the log of the configuration directory (`machine cli logs`). */
 export async function runCli(argv: string[], io: CliIo, env: Record<string, string | undefined> = process.env): Promise<number> {
-  let log: CliLog | undefined;
+  let log: CliLog | undefined = io.log;
   try {
     // A command line that does not parse has no configuration directory to write to: the command itself reports it.
     // --help and --version need no configuration directory and say nothing worth diagnosing.
     const parsed = parse(argv);
-    log = parsed.help || parsed.version || helpRequest(parsed.positional, parsed.help) !== undefined ? undefined : openCliLog(resolveConfigDir(parsed.configDir, env), argv, io.stderr);
+    if (log === undefined) log = parsed.help || parsed.version || helpRequest(parsed.positional, parsed.help) !== undefined ? undefined : openCliLog(resolveConfigDir(parsed.configDir, env), argv, io.stderr);
   } catch {
-    log = undefined;
+    log = io.log;
   }
   if (log === undefined) return runCommandLine(argv, io, env);
   const opened = log;
-  const traced: CliIo = { ...io, stdout: (t) => (opened.output(t), io.stdout(t)), stderr: (t) => (opened.output(t), io.stderr(t)) };
+  const traced: CliIo = { ...io, stdout: (t) => (opened.output(t), io.stdout(t)), stderr: (t) => (opened.output(t), io.stderr(t)), detail: opened.detail, logPath: opened.path };
   let code = 1;
   try {
     code = await runCommandLine(argv, traced, env);
@@ -762,6 +763,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   // `machine run --json`: the refusals of the command line itself (before anything is sent) are a document too; the run prints its own from there on (cliNetwork).
   const fail = command === 'run' && args.json ? (message: string, code: number = EXIT.failure): number => (io.stdout(`${JSON.stringify(failureDocument(code === EXIT.usage ? 'usage' : 'failed', message), null, 2)}\n`), failPlain(message, code)) : failPlain;
   const emit = (value: unknown, text: string): void => io.stdout(args.json ? `${JSON.stringify(value, null, 2)}\n` : text);
+  // Without a command log (help, version: nothing worth diagnosing) detail has nowhere to go and is dropped; --verbose still shows it on stderr.
+  const out = createOut({ stdout: io.stdout, stderr: io.stderr, detail: io.detail ?? (() => undefined), logPath: io.logPath, verbose: args.verbose, json: args.json });
 
   // Commands that take no positional argument refuse one instead of silently ignoring a typo.
   const maxPositional: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, log: 0, install: 1, 'batch-allow': 1 }; // run-log
@@ -968,7 +971,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
 
   try {
     const configDir = resolveConfigDir(args.configDir, env);
-    const ctx: CommandContext = { args, rest, io, configDir, env, fail: failPlain, emit };
+    const ctx: CommandContext = { args, rest, io, configDir, env, fail: failPlain, emit, out };
 
     // Offline and read-only: before the update notice and the leftover warnings, so that its stdout and stderr hold nothing else (a tool reads them in its tests).
     if (command === 'batch-allow') return await runBatchAllow(ctx);

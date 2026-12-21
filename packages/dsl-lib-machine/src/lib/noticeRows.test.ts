@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mergeExpired, mergeNotices, noticeNote, noticeNoteShort, type NoticeData } from './noticeRows.js';
+import type { InputDeclaration } from '@wadeck-app/machine-core';
 
 const SELF = '22222222-2222-4222-8222-222222222222';
 const LAPTOP = '33333333-3333-4333-8333-333333333333';
@@ -235,7 +236,7 @@ describe('mergeNotices: a notice that carries what the caller asked for (decisio
 });
 
 describe('stdin declaration on a notice (stdin-input.md, MACH-117)', () => {
-  const decl = { format: 'json' as const, maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] };
+  const decl: InputDeclaration = { format: 'json', maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] };
   it('a refused notice keeps the declaration the caller made, to the row the Allow signs and to its allow line', () => {
     const merged = merge([notice({ id: 'bbbb2222-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null, command: 'queue pull', inputDecl: decl })]);
     const row = merged.refused[0]?.rows[0];

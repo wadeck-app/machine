@@ -72,7 +72,7 @@ const GROUPS: GroupHelp[] = [
         options: [
           '<machine>   name, alias, uuid or unique uuid prefix',
           'a copy of the admin key   a machine that was sent one keeps the file: revoking stops its peer rights but cannot recall it, and does NOT rotate the admin key. With a passphrase of 20 or more random characters (or a generated one) nothing more is needed; with a shorter one, re-initialize (a new `machine admin init`, then enroll every machine again). Changing the passphrase does NOT help: the stolen file and the old passphrase still open the same key',
-          'the result   one line per machine: "told now" (directly), "will be told when it is back" (it takes the revocation at its next inbox check, within 60 s of coming online), "offline, not told yet" (no relay: run `machine admin distribute <uuid>` when it is back); --verbose or --json adds the cause of each',
+          'the result   one line per machine: "told now" (reached directly), "will be told when it is back" (the relay inbox holds it, the machine takes it at its next inbox check), "offline, not told yet" (not reachable and no relay inbox: run `machine admin distribute <uuid>` when it is back, safe to run again), "not told: failed (details below)" (the error lines below name the cause and the fix, exit 1); the revocation itself always stands. The cause of each machine is kept in the command log (`machine cli logs`); --verbose also shows it on stderr as [detail] lines and in each line, --json adds it too',
         ],
         examples: ['machine admin revoke laptop', 'machine admin revoke laptop --verbose'],
       },

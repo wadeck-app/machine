@@ -18,7 +18,7 @@ import {
   adminMachineIdentity,
   adminRelayAccess,
   emptyReport,
-  formatDistribution,
+  formatForCli,
   put,
   requireAdminKeyFile,
   type DistributionReport,
@@ -42,6 +42,8 @@ export interface ShareKeyOptions {
   /** Visible question; rejects without a terminal. */
   ask: (label: string) => Promise<string>;
   say: (text: string) => void;
+  /** `out.detail`: where the technical facts of the distribution go (the command log). */
+  detail?: (text: string) => void;
   /** Epoch seconds. */
   now: () => number;
   /** Writes one audit line (ids only). Resolves with a sentence when it could NOT be written. */
@@ -175,7 +177,7 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
       sent.push({ uuid: target.uuid, name: target.name, id });
     }
     const missing = confirmed.filter((t) => !sent.some((s) => s.uuid === t.uuid)).map((t) => t.name);
-    const formatted = formatDistribution(report, 'the key copy', retryShareKey(missing.length > 0 ? missing : confirmed.map((t) => t.name)));
+    const formatted = formatForCli(report, 'the key copy', retryShareKey(missing.length > 0 ? missing : confirmed.map((t) => t.name)), { configDir, detail: o.detail });
     if (formatted.out) o.say(formatted.out);
     for (const s of sent) {
       o.say(`[ok] the copy for "${printable(s.name)}" was delivered (id ${s.id}). On that machine: \`machine admin key\` shows it, \`machine admin key accept ${s.id}\` stores it (it asks y/N and offers to test the passphrase)\n`);

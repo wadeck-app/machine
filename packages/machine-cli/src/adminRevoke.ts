@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { keyId, mergeRevocations, resolveMachineRef, signRevocation } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { copyHolder } from './adminKeyCopyLedger.js';
-import { adminMachineUuid, adminRelayAccess, distributeRevocation, formatDistribution, type DistributionReport, type FormattedDistribution } from './distribute.js';
+import { adminMachineUuid, adminRelayAccess, distributeRevocation, formatForCli, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { PromptTimeoutError } from './prompt.js';
 import { loadNetwork, registeredSerial, signAndInstallRevocation } from './network.js';
@@ -23,6 +23,8 @@ export interface RevokeOptions {
   /** Visible question; rejects without a terminal. */
   ask: (label: string) => Promise<string>;
   say: (text: string) => void;
+  /** `out.detail`: where the technical facts of the distribution go (the command log). */
+  detail?: (text: string) => void;
   /** Epoch seconds. */
   now: () => number;
   /** Tests inject a client; the default uses the admin token of this machine. */
@@ -109,7 +111,7 @@ export function revokeResult(i: RevokeResultInput): string {
   if (anyOffline) lines.push('', `  Run \`${i.retry}\` when the offline machines are back (safe to run again).`);
   const old = [...new Set((report.fallbacks ?? []).filter((f) => f.code === 'peer-too-old').map((f) => f.toName))];
   if (old.length > 0) lines.push('', `  [info] ${old.join(', ')} ${old.length === 1 ? 'runs' : 'run'} an older build and drops what it cannot read: run \`machine cli update\` there, then \`${i.retry}\`.`);
-  // With a failure the warnings ride the error output (formatDistribution), so they are not printed twice.
+  // With a failure the warnings ride the error output (formatForCli), so they are not printed twice.
   if (!failed && (report.warnings ?? []).length > 0) lines.push('', ...(report.warnings ?? []).map((w) => `  [warn] ${w}`));
   return `${lines.join('\n')}\n`;
 }
@@ -155,10 +157,10 @@ export async function runRevoke(configDir: string, o: RevokeOptions): Promise<Re
   let formatted: FormattedDistribution;
   try {
     report = await distributeRevocation(configDir, peer.peerId, peer.name, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
-    formatted = formatDistribution(report, 'the revocation', retryDistribution(peer.peerId));
+    formatted = formatForCli(report, 'the revocation', retryDistribution(peer.peerId), { configDir, detail: o.detail });
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: peer.peerId, toName: peer.name, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
-    formatted = formatDistribution(report, 'the revocation', retryDistribution(peer.peerId));
+    formatted = formatForCli(report, 'the revocation', retryDistribution(peer.peerId), { configDir, detail: o.detail });
   }
   o.say(`\n${revokeResult({ name: peer.name, recipients, report, retry: retryDistribution(peer.peerId), verbose: o.verbose === true })}`);
   return { uuid: peer.peerId, name: peer.name, serial, distribution: { report, formatted } };

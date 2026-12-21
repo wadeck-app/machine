@@ -5,6 +5,8 @@ import type { StartupContext } from './startup.js';
 import type { AddressEntry, Candidate, ConnectFailureKind, LocalInterface } from '@wadeck-app/machine-core';
 import type { WakeSender } from './wakeSender.js';
 import type { InstallEnv } from './installEnv.js';
+import type { CliLog } from './cliLog.js';
+import type { Out } from './out.js';
 
 /** Waiting for the admin's decision. Tests inject a fake clock so that a 15 minute wait takes no time. */
 export interface Timing {
@@ -18,6 +20,12 @@ export interface Timing {
 export interface CliIo {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
+  /** Tests only: the command log (default: opened in the configuration directory by `runCli`). */
+  log?: CliLog;
+  /** Set by `runCli` when a command log is open: `out.detail` writes there. Absent (help, version): detail is dropped, there is no log to keep it in. */
+  detail?: (text: string) => void;
+  /** Set by `runCli` with `detail`: the log file that `[fail]` points to. */
+  logPath?: string;
   /** Hidden passphrase prompt; defaults to the terminal. Tests inject one. */
   prompt?: Prompt;
   /** Visible one-line question (y/N); rejects when there is no terminal. Defaults to the terminal; tests inject one. */
@@ -282,4 +290,6 @@ export interface CommandContext {
   env: Record<string, string | undefined>;
   fail: (message: string, code?: number) => number;
   emit: (value: unknown, text: string) => void;
+  /** The output API (out.ts): `out.detail` keeps diagnostic facts in the command log (stderr too with --verbose). */
+  out: Out;
 }

@@ -177,3 +177,15 @@ describe('typed parameters in the help (typed-parameters.md)', () => {
     for (const text of wanted) expect(r.out, text).toContain(text);
   });
 });
+
+describe('machine admin revoke --help', () => {
+  it('describes the current result lines, the exit code and where the causes are kept', async () => {
+    const r = await run(['admin', 'revoke', '--help']);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('"told now" (reached directly), "will be told when it is back" (the relay inbox holds it, the machine takes it at its next inbox check)');
+    expect(r.out).toContain('"offline, not told yet" (not reachable and no relay inbox: run `machine admin distribute <uuid>` when it is back, safe to run again)');
+    expect(r.out).toContain('"not told: failed (details below)" (the error lines below name the cause and the fix, exit 1)');
+    expect(r.out).toContain('The cause of each machine is kept in the command log (`machine cli logs`); --verbose also shows it on stderr as [detail] lines');
+    expect(r.out).not.toContain('within 60 s of coming online');
+  });
+});

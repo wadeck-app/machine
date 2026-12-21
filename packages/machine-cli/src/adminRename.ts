@@ -1,7 +1,7 @@
 import { buildRenamedRegistration, buildRenamedSelfRegistration, DOCUMENT_SKEW_SECONDS, normalizeMachineName, NOT_YET_VALID_LEEWAY_SECONDS, registrationReplaces, resolveMachineRef, signRegistration, verifyRegistration, type RegistrationBody, type SignedRegistration } from '@wadeck-app/machine-core';
 import { readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
-import { adminMachineIdentity, adminMachineUuid, adminRelayAccess, distributeRename, distributeSelfRename, formatDistribution, requireAdminKeyFile, type DistributionReport, type FormattedDistribution } from './distribute.js';
+import { adminMachineIdentity, adminMachineUuid, adminRelayAccess, distributeRename, distributeSelfRename, formatForCli, requireAdminKeyFile, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { NO_EXPIRY_TEXT, registrationExpiryText } from './humanTime.js';
 import { readMachine, readNameSerial, readSelfRegistration, setMachineName } from './identity.js';
@@ -23,6 +23,8 @@ export interface RenameOptions {
   /** Visible question; rejects without a terminal. */
   ask: (label: string) => Promise<string>;
   say: (text: string) => void;
+  /** `out.detail`: where the technical facts of the distribution go (the command log). */
+  detail?: (text: string) => void;
   /** Epoch seconds. */
   now: () => number;
   /** Tests inject a client; the default uses the admin token of this machine. */
@@ -149,7 +151,7 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: current.body.uuid, toName: newName, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }
-  const formatted = formatDistribution(report, 'the rename', retryRename(newName));
+  const formatted = formatForCli(report, 'the rename', retryRename(newName), { configDir, detail: o.detail });
   if (formatted.out) o.say(formatted.out);
   return { ...outcome(signed.body.serial, resent), distribution: { report, formatted } };
 }
@@ -268,7 +270,7 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: self.uuid, toName: newName, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }
-  const formatted = formatDistribution(report, 'the rename', retryRename(newName));
+  const formatted = formatForCli(report, 'the rename', retryRename(newName), { configDir, detail: o.detail });
   if (formatted.out) o.say(formatted.out);
   return { ...outcome(signed.body.serial, resent), distribution: { report, formatted } };
 }

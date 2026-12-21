@@ -5,7 +5,7 @@ import { adminKeyFile, PASSPHRASE_ATTEMPTS, readAdminPin, unlockAdminKey, WrongP
 import { adminKeyFileForApproval } from './adminKeyCopy.js';
 import { recordCopySent } from './adminKeyCopyLedger.js';
 import { sealApproval, sealBundle } from './approval.js';
-import { distributeAdminRenewal, distributeMachine, formatDistribution, type DistributionReport, type FormattedDistribution } from './distribute.js';
+import { distributeAdminRenewal, distributeMachine, formatForCli, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor, type DirectDelivery } from './directDelivery.js';
 import { clockText, expiryText } from './humanTime.js';
 import { PromptTimeoutError } from './prompt.js';
@@ -240,9 +240,20 @@ export interface ApproveOptions {
   ask?: (label: string) => Promise<string>;
   /** Human text (stdout, or stderr with --json). */
   say: (text: string) => void;
+  /** `out.detail`: where the technical facts of the distribution go (the command log). */
+  detail?: (text: string) => void;
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
+}
+
+/**
+ * The other peers could not be told (an exception, not a per-machine failure): `[fail] <cause>` then ONE `Fix:` line. The approval stands; the caller keeps `failed: true` (exit code unchanged).
+ * `about` is what was being sent ("the renewal of "x"" or ""x"").
+ */
+export function distributionFailedText(i: { about: string; cause: string; retry: string; renewal?: boolean }): string {
+  const verb = i.renewal === true ? 'to send it again' : 'to send what is missing';
+  return `[fail] the other peers could not be informed about ${i.about}: ${i.cause}\nFix: the approval stands (nothing was undone): run \`${i.retry}\` ${verb} (safe to run again)\n`;
 }
 
 export type ApproveResult =
@@ -560,11 +571,11 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
       try {
         const unlocked = await unlockAdminKey(configDir, prompt);
         report = await distributeAdminRenewal(configDir, self.registration, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct, onPlan });
-        formatted = formatDistribution(report, 'the approval', retryRenewal);
+        formatted = formatForCli(report, 'the approval', retryRenewal, { configDir, detail: o.detail });
       } catch (e) {
         formatted = {
           out: '',
-          err: `[error] the other peers could not be informed about the renewal of "${printable(view.name)}": ${(e as Error).message}\n[warn] the approval stands: nothing was undone. Run \`${retryRenewal}\` to send it again; it is safe to run again\n`,
+          err: distributionFailedText({ about: `the renewal of "${printable(view.name)}"`, cause: (e as Error).message, retry: retryRenewal, renewal: true }),
           failed: true,
         };
       }
@@ -581,11 +592,11 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
     try {
       const unlocked = await unlockAdminKey(configDir, prompt);
       report = await distributeMachine(configDir, uuid, { client: sendClient, adminPrivateKeyPkcs8: unlocked.privateKeyPkcs8, adminUuid, now: o.now, configDir, direct, onPlan });
-      formatted = formatDistribution(report, 'the approval', retry);
+      formatted = formatForCli(report, 'the approval', retry, { configDir, detail: o.detail });
     } catch (e) {
       formatted = {
         out: '',
-        err: `[error] the other peers could not be informed about "${printable(view.name)}": ${(e as Error).message}\n[warn] the approval stands: nothing was undone. Run \`${retry}\` to send what is missing; it is safe to run again\n`,
+        err: distributionFailedText({ about: `"${printable(view.name)}"`, cause: (e as Error).message, retry }),
         failed: true,
       };
     }

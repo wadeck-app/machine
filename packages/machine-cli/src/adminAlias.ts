@@ -8,7 +8,7 @@ import {
   adminMachineUuid,
   adminRelayAccess,
   distributeAliases,
-  formatDistribution,
+  formatForCli,
   requireAdminKeyFile,
   type DistributionReport,
   type FormattedDistribution,
@@ -32,6 +32,8 @@ export type AliasAdminOptions = (
   /** Visible question; rejects without a terminal. */
   ask: (label: string) => Promise<string>;
   say: (text: string) => void;
+  /** `out.detail`: where the technical facts of the distribution go (the command log). */
+  detail?: (text: string) => void;
   /** Epoch seconds. */
   now: () => number;
   /** Tests inject a client; the default uses the admin token of this machine. */
@@ -161,7 +163,7 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: adminMachineUuid(configDir) ?? '-', toName: 'the network aliases', kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }
-  const formatted = formatDistribution(report, 'the network aliases', RETRY_ALIASES);
+  const formatted = formatForCli(report, 'the network aliases', RETRY_ALIASES, { configDir, detail: o.detail });
   if (formatted.out) o.say(formatted.out);
   return { ...outcome, distribution: { report, formatted } };
 }
