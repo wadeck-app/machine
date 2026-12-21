@@ -1,4 +1,5 @@
 import { canonicalize, type Json } from './canonical.js';
+import { parseCarryAck, verifyCarryAck, type CarryAck } from './carryAck.js';
 import { DOCUMENT_SKEW_SECONDS, MAX_DOCUMENT_BYTES, verifyDocumentEnvelope, type DocumentFailure, type DocumentKind, type SignedDocument } from './document.js';
 
 // Peer carriers (peer-fallback.md Part 1, decision 174): a trusted peer keeps sealed, admin-signed documents addressed to OTHER machines and hands them
@@ -14,6 +15,13 @@ export const CARRY_MAX_PER_ADDRESSEE = 32;
 /** Documents kept in all, and their total size. */
 export const CARRY_MAX_DOCUMENTS = 256;
 export const CARRY_MAX_BYTES = 4 * 1024 * 1024;
+
+/** Signed acks kept (until their document expires plus 2 skews) and evicted ids remembered (carriers.md 3.2). */
+export const CARRY_MAX_ACKS = 256;
+export const CARRY_MAX_EVICTED = 1024;
+/** Ids a `carry-have` may list, and acks it may carry (decision 174 Q7). */
+export const CARRY_HAVE_MAX_HELD = 128;
+export const CARRY_HAVE_MAX_ACKS = 128;
 
 export interface CarryPutFrame {
   type: 'carry-put';
@@ -70,7 +78,30 @@ export function checkCarriedDocument(document: unknown, ctx: CarryContext): Carr
 export type CarryPutResult =
   | { status: 'stored'; id: string; to: string; kind: DocumentKind }
   | { status: 'duplicate'; id: string; to: string; kind: DocumentKind }
-  | { status: 'refused'; reason: DocumentFailure | 'id-conflict' | 'evicted' | 'quota'; message: string };
+  | { status: 'refused'; reason: DocumentFailure | 'id-conflict' | 'evicted' | 'quota' | 'acked'; message: string };
+
+export type CarryAckResult =
+  | { status: 'dropped'; id: string }
+  | { status: 'tombstoned'; id: string }
+  | { status: 'ignored'; reason: 'invalid' | 'unverifiable' | 'expired' | 'duplicate'; message: string };
+
+/** What `serialize` gives and `restore` reads: JSON-safe, sealed documents and signed acks only (nothing secret). */
+export interface CarrySnapshot {
+  documents: SignedDocument[];
+  acks: CarryAck[];
+  /** `[id, expiresAt]` pairs. */
+  evicted: Array<[string, number]>;
+}
+
+export interface CarryRestoreReport {
+  documents: number;
+  acks: number;
+  dropped: number;
+  /** One `cause (count)` entry per cause of a dropped entry. */
+  causes: string[];
+}
+
+const ackKey = (to: string, id: string): string => `${to}:${id}`;
 
 interface Held {
   document: SignedDocument;
@@ -86,6 +117,11 @@ interface Held {
 export interface CarryStoreOptions {
   /** True when this machine's directory knows the addressee: documents for unknown addressees are evicted first. */
   isKnownAddressee: (uuid: string) => boolean;
+  /**
+   * True when the addressee is revoked here: its documents stay held (a later re-registration needs them, F5) but are never offered, wanted or listed.
+   * Omitted = no addressee is revoked.
+   */
+  isRevokedAddressee?: (uuid: string) => boolean;
   now: () => number;
 }
 
@@ -97,6 +133,8 @@ export interface CarryStoreOptions {
 export class CarryStore {
   private readonly held = new Map<string, Held>();
   private readonly evicted = new Map<string, number>();
+  /** Tombstones: the verified acks, keyed by addressee and id (an ack of one machine never shadows another's). */
+  private readonly acked = new Map<string, CarryAck>();
   private totalBytes = 0;
 
   constructor(private readonly options: CarryStoreOptions) {}
@@ -106,6 +144,9 @@ export class CarryStore {
     if (!checked.ok) return { status: 'refused', reason: checked.reason, message: checked.message };
     const { id, to, kind } = checked;
     this.forgetExpiredEvictions();
+    if (this.acked.has(ackKey(to, id))) {
+      return { status: 'refused', reason: 'acked', message: `document ${id} was acknowledged by its addressee ${to} (installed there): it is not stored again, this is not an error` };
+    }
     if (this.evicted.has(id)) {
       return { status: 'refused', reason: 'evicted', message: `document ${id} was dropped by this machine's quota earlier and is not taken again before it expires: the carrier is full, the document is still served by other carriers or the relay inbox` };
     }
@@ -136,7 +177,7 @@ export class CarryStore {
   private evictOldest(candidates: Held[], freshId: string): boolean {
     const victim = candidates.reduce((a, b) => (b.issuedAt < a.issuedAt || (b.issuedAt === a.issuedAt && b.id < a.id) ? b : a));
     this.remove(victim.id);
-    this.evicted.set(victim.id, victim.expiresAt);
+    this.rememberEviction(victim.id, victim.expiresAt);
     return victim.id === freshId;
   }
 
@@ -145,6 +186,16 @@ export class CarryStore {
     if (!h) return;
     this.held.delete(id);
     this.totalBytes -= h.size;
+  }
+
+  private rememberEviction(id: string, expiresAt: number): void {
+    this.evicted.delete(id);
+    this.evicted.set(id, expiresAt);
+    while (this.evicted.size > CARRY_MAX_EVICTED) {
+      const oldest = this.evicted.keys().next();
+      if (oldest.done) break;
+      this.evicted.delete(oldest.value);
+    }
   }
 
   private forgetExpiredEvictions(): void {
@@ -163,7 +214,110 @@ export class CarryStore {
       }
     }
     this.forgetExpiredEvictions();
+    for (const [key, ack] of this.acked) if (limit > ack.exp + DOCUMENT_SKEW_SECONDS) this.acked.delete(key);
     return { expired };
+  }
+
+  /**
+   * Applies a signed ack (carriers.md 3.5). Verified against the registration this machine holds for the addressee (`identityKeyOf`): unknown addressee =
+   * ignored, never accepted. A verified ack drops the copy held for THAT addressee and is kept as a tombstone until the document expires plus 2 skews, so the
+   * document is not stored again. An ack never touches a document addressed to someone else.
+   */
+  applyAck(ack: unknown, identityKeyOf: (uuid: string) => string | undefined): CarryAckResult {
+    const verdict = verifyCarryAck(ack, identityKeyOf);
+    if (verdict.status !== 'verified') return { status: 'ignored', reason: verdict.status, message: verdict.message };
+    const a = verdict.ack;
+    const key = ackKey(a.to, a.id);
+    if (this.options.now() - DOCUMENT_SKEW_SECONDS > a.exp + DOCUMENT_SKEW_SECONDS) {
+      return { status: 'ignored', reason: 'expired', message: `carry-ack for document ${a.id}: the document expired at ${a.exp}, there is nothing left to drop or remember` };
+    }
+    if (this.acked.has(key)) return { status: 'ignored', reason: 'duplicate', message: `carry-ack for document ${a.id} is already known` };
+    this.acked.set(key, a);
+    while (this.acked.size > CARRY_MAX_ACKS) {
+      const oldest = this.acked.keys().next();
+      if (oldest.done) break;
+      this.acked.delete(oldest.value);
+    }
+    const held = this.held.get(a.id);
+    if (held && held.to === a.to) {
+      this.remove(a.id);
+      return { status: 'dropped', id: a.id };
+    }
+    return { status: 'tombstoned', id: a.id };
+  }
+
+  /** The signed acks kept, oldest first. */
+  acks(): CarryAck[] {
+    return [...this.acked.values()];
+  }
+
+  private isRevoked(uuid: string): boolean {
+    return this.options.isRevokedAddressee?.(uuid) ?? false;
+  }
+
+  /** What may be handed to a peer: every held document except those of a revoked addressee (held, never offered). */
+  offer(): SignedDocument[] {
+    return [...this.held.values()].filter((h) => !this.isRevoked(h.to)).map((h) => h.document);
+  }
+
+  /** One offerable document by id (`carry-want`), undefined when unknown or addressed to a revoked machine. */
+  get(id: string): SignedDocument | undefined {
+    const h = this.held.get(id);
+    return h && !this.isRevoked(h.to) ? h.document : undefined;
+  }
+
+  /** The `carry-have` content: the ids of the 128 most recent offerable documents and the 128 most recent acks. */
+  inventory(): { held: string[]; acks: CarryAck[] } {
+    const held = [...this.held.values()]
+      .filter((h) => !this.isRevoked(h.to))
+      .sort((a, b) => b.issuedAt - a.issuedAt || (a.id < b.id ? -1 : 1))
+      .slice(0, CARRY_HAVE_MAX_HELD)
+      .map((h) => h.id);
+    return { held, acks: this.acks().slice(-CARRY_HAVE_MAX_ACKS) };
+  }
+
+  /** JSON-safe state for the persistence file: sealed documents as received, signed acks, evicted ids. Nothing secret. */
+  serialize(): CarrySnapshot {
+    return { documents: this.list(), acks: this.acks(), evicted: [...this.evicted.entries()] };
+  }
+
+  /**
+   * Loads a snapshot into this (empty) store, re-verifying EVERYTHING: acks against `identityKeyOf`, documents with `checkCarriedDocument` (a file edited by
+   * a same-user process loses the edited entries). An invalid entry is dropped and counted with its cause, never silently. Throws, naming the field, when the
+   * data is not a snapshot at all (the caller moves the file aside).
+   */
+  restore(data: unknown, ctx: CarryContext, identityKeyOf: (uuid: string) => string | undefined): CarryRestoreReport {
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error('carry store: the saved state must be an object { documents, acks, evicted }');
+    const d = data as Record<string, unknown>;
+    if (!Array.isArray(d['documents'])) throw new Error('carry store: "documents" must be a list');
+    if (!Array.isArray(d['acks'])) throw new Error('carry store: "acks" must be a list');
+    if (!Array.isArray(d['evicted'])) throw new Error('carry store: "evicted" must be a list of [id, expiresAt] pairs');
+    for (const e of d['evicted']) {
+      if (!Array.isArray(e) || e.length !== 2 || typeof e[0] !== 'string' || typeof e[1] !== 'number') throw new Error('carry store: "evicted" must be a list of [id, expiresAt] pairs');
+    }
+    const causes = new Map<string, number>();
+    const drop = (cause: string): void => {
+      causes.set(cause, (causes.get(cause) ?? 0) + 1);
+    };
+    // Acks first: a document acked in the same file is not restored.
+    for (const raw of d['acks']) {
+      if (!parseCarryAck(raw).ok) {
+        drop('malformed ack');
+        continue;
+      }
+      const r = this.applyAck(raw, identityKeyOf);
+      if (r.status === 'ignored') drop(`ack ${r.reason}`);
+    }
+    for (const raw of d['documents']) {
+      const r = this.put(raw, ctx);
+      if (r.status === 'refused') drop(r.reason);
+      else if (r.status === 'duplicate') drop('duplicate');
+    }
+    for (const [id, expiresAt] of d['evicted'] as Array<[string, number]>) {
+      if (ctx.now - DOCUMENT_SKEW_SECONDS <= expiresAt && !this.evicted.has(id)) this.rememberEviction(id, expiresAt);
+    }
+    const dropped = [...causes.values()].reduce((a, b) => a + b, 0);
+    return { documents: this.held.size, acks: this.acked.size, dropped, causes: [...causes].map(([cause, n]) => `${cause} (${n})`) };
   }
 
   private countOf(to: string): number {

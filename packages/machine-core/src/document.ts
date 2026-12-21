@@ -37,8 +37,8 @@ export const LEGACY_DOCUMENT_BYTES = 16 * 1024;
 export const DOCUMENT_RETENTION_SECONDS = 30 * 86_400;
 export const DOCUMENT_SKEW_SECONDS = 30;
 
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
+export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 
 /** What the relay stores as the payload of a document: one sealed blob (`sealTo` of the canonical JSON of the real payload). */
 export interface SealedPayload {

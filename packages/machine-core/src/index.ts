@@ -593,8 +593,12 @@ export { MAX_DENY_FRAME_BYTES, buildRequestDeny, parseRequestDeny, type ParsedRe
 export { CLOCK_SKEW_WARN_SECONDS, NOT_YET_VALID_LEEWAY_SECONDS, TIME_SYNC_FIX, clockSkewProblem, describeClockSkew, formatDuration, measuredSkew } from './clockSkew.js';
 export { MAX_DELIVER_FRAME_BYTES, MAX_DELIVERS_PER_MINUTE, buildDeliverDocument, parseDeliverAck, peerClock, parseDeliverDocument, type DeliverDocumentFrame, type DeliverOutcome } from './documentDelivery.js';
 export {
+  CARRY_HAVE_MAX_ACKS,
+  CARRY_HAVE_MAX_HELD,
+  CARRY_MAX_ACKS,
   CARRY_MAX_BYTES,
   CARRY_MAX_DOCUMENTS,
+  CARRY_MAX_EVICTED,
   CARRY_MAX_PER_ADDRESSEE,
   CARRY_PUT_FRAME_BYTES,
   CarryStore,
@@ -606,7 +610,45 @@ export {
   type CarryContext,
   type CarryPutFrame,
   type CarryPutResult,
+  type CarryAckResult,
+  type CarryRestoreReport,
+  type CarrySnapshot,
 } from './carry.js';
+export { CARRY_ACK_DOMAIN, CARRY_ACK_OUTCOMES, buildCarryAck, parseCarryAck, verifyCarryAck, type CarryAck, type CarryAckBody, type CarryAckOutcome, type CarryAckVerdict, type ParsedCarryAck } from './carryAck.js';
+export {
+  CARRY_STORED_STATUSES,
+  buildCarryAckFrame,
+  buildCarryDoc,
+  buildCarryHave,
+  buildCarryStored,
+  buildCarryWant,
+  parseCarryAckFrame,
+  parseCarryDoc,
+  parseCarryHave,
+  parseCarryStored,
+  parseCarryWant,
+  type CarryAckFrame,
+  type CarryDocFrame,
+  type CarryHaveFrame,
+  type CarryStoredFrame,
+  type CarryStoredInput,
+  type CarryStoredStatus,
+  type CarryWantFrame,
+} from './carryWire.js';
+export {
+  CARRY_ROUND_MAX_PUSH,
+  CARRY_ROUND_MAX_WANT,
+  carryHaveFor,
+  planCarryRound,
+  selectPush,
+  selectWant,
+  type CarryRoundInput,
+  type CarryRoundPlan,
+  type RoundAckReport,
+  type RoundDocView,
+  type RoundPush,
+} from './carryRound.js';
+export { CARRY_MAX_CARRIERS, chooseCarriers, type CarriedDocument, type CarryCandidate, type CarryDocInput, type CarryPlan, type CarryPlanInput, type SkippedDocument } from './carryPlan.js';
 export { reachableText, type Reachable } from './reachability.js';
 export {
   INSTALLABLES,
