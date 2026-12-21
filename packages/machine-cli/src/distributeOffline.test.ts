@@ -23,7 +23,7 @@ describe('put without a relay', () => {
     const text = formatDistribution(report, 'the approval', `machine admin distribute ${nas.uuid}`);
     expect(text.failed).toBe(false);
     expect(text.err).toBe('');
-    expect(text.out).toMatch(/offline.*nas/);
+    expect(text.out).toMatch(/nas +waiting: offline, not told yet/);
     expect(text.out).toContain(`machine admin distribute ${nas.uuid}`);
     expect(text.out).not.toMatch(/in the relay inbox/);
   });
@@ -52,8 +52,8 @@ describe('put without a relay', () => {
     await put(s, report, laptop, 'aliases', () => doc('d3'));
     const text = formatDistribution(report, 'the approval', 'machine admin distribute x');
     expect(text.failed).toBe(false);
-    expect(text.out).toMatch(/Delivered directly to nas/);
-    expect(text.out.match(/laptop \(/g)).toHaveLength(1);
-    expect(text.out).toMatch(/offline.*laptop \(peer, aliases\)/);
+    expect(text.out).toMatch(/nas +delivered\n/);
+    expect(text.out.match(/^ +laptop /gm)).toHaveLength(1);
+    expect(text.out).toContain('not told yet: laptop\n');
   });
 });

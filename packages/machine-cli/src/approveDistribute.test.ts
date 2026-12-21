@@ -143,7 +143,7 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     if (!answer.ok) throw new Error(answer.message);
     expect(answer.failed).toBe(false);
     expect(answer.report.failures).toEqual([]);
-    expect(answer.text.out).toMatch(/2 document\(s\) stored by the relay for 1 machine\(s\)/);
+    expect(answer.text.out).toMatch(/laptop +waiting: stored by the relay, it reads it at its next inbox check/);
     // The structured view the page shows (one entry per machine told, the new one included): no peer channel here, so both wait in the relay inbox.
     expect(answer.machines.map((m) => [m.name, m.state, m.code, m.next])).toEqual([
       ['laptop', 'inbox', 'inbox', 'installs by itself at its next check, nothing to do'],
@@ -210,7 +210,7 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     expect(handed.length).toBeGreaterThan(0);
     expect(handed.every((h) => h.id === 'intro-id-1' && h.to === uuidOf('server'))).toBe(true);
     expect(newPuts().slice(before).every((q) => !q.path.includes(uuidOf('server')))).toBe(true);
-    expect(answer.text.out).toMatch(/Handed over to server on its introduction connection/);
+    expect(answer.text.out).toMatch(/server +handed over: it installs it once its security code is confirmed/);
     expect(finished).toEqual(['intro-id-1']);
   });
 
@@ -308,7 +308,7 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     const answer = await approveDistribute(dirOf('desk2'), secondRun.payload, nowSeconds(), { direct: async () => ({ ok: false, code: 'unreachable', cause: 'connect ECONNREFUSED', ms: 1 }) });
     if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
     expect(answer.failed).toBe(false);
-    expect(answer.text.out).toMatch(/offline, not told yet/);
+    expect(answer.text.out).toMatch(/not told yet/);
     expect(answer.machines.every((m) => m.state === 'offline' && m.code === 'unreachable')).toBe(true);
     expect(newPuts()).toHaveLength(0);
   });
@@ -369,7 +369,7 @@ describe('the stored network aliases ride the approval from the page', () => {
     const answer = await approveDistribute(adminDir, run.payload, nowSeconds());
     if (!answer.ok) throw new Error(answer.message);
     expect(answer.failed, answer.text.err).toBe(false);
-    expect(answer.text.out).toMatch(/3 document\(s\) stored by the relay/);
+    expect(answer.text.out).toMatch(/waiting: stored by the relay/);
     expect(aliasDocsOf('server')).toHaveLength(1);
     expect(aliasDocsOf('laptop')).toHaveLength(laptopBefore);
     const v = verified('server', aliasDocsOf('server')[0]);

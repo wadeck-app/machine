@@ -595,7 +595,7 @@ describe('relay with ownership bound at approval', () => {
       const third = relay.pendingIds()[0] as string;
       const approved = await approve(a, third);
       expect(approved.code, approved.err).toBe(0);
-      expect(approved.out).toContain('2 document(s) stored by the relay for 1 machine(s)');
+      expect(approved.out).toContain('waiting: not reachable, the relay holds it until it returns');
       const [ua, ub, uc] = [readMachine(a).uuid, readMachine(b).uuid, readMachine(c).uuid];
       const dirOfUuid = new Map([[ua, a], [ub, b], [uc, c]]);
       const about = (uuid: string) => relay.inbox(uuid).filter((d) => (d.document as { body: { kind: string } }).body.kind === 'peer').map((d) => (openDocumentFor(dirOfUuid.get(uuid) as string, d.document) as { registration: { body: { uuid: string } } }).registration.body.uuid);

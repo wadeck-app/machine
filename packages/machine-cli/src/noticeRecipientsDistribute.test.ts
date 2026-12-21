@@ -123,7 +123,7 @@ describe('the admin machine records what it sent, and says it', () => {
     const r = await cli(adminDir, ['admin', 'distribute', 'laptop'], pass);
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/no other peer to inform/);
-    expect(r.out).toMatch(/request notices list.*laptop/);
+    expect(r.out).toMatch(/\n  laptop +waiting: /);
   });
 });
 

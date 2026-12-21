@@ -148,7 +148,7 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
     for (const put of newPuts()) expect(put.authorization).toBe(`Bearer ${relay.adminToken}`);
     expect(newPuts().some((p) => p.path.includes(uuidOf('laptop')))).toBe(false);
     expect(answer.machines.map((m) => [m.name, m.state, m.code])).toEqual([['server', 'inbox', 'inbox']]);
-    expect(answer.text.out).toMatch(/stored by the relay for 1 machine/);
+    expect(answer.text.out).toMatch(/server +waiting: stored by the relay, it reads it at its next inbox check/);
     expect(answer.retry).toBe(`machine admin distribute ${uuidOf('laptop')}`);
     expect(JSON.stringify(answer)).not.toContain(relay.adminToken);
   });
@@ -276,7 +276,7 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
     const down = async () => ({ ok: false as const, code: 'unreachable' as const, cause: 'connect ECONNREFUSED', ms: 1 });
     const answer = applied(await revokeApply(adminDir, run.payload, nowSeconds(), { direct: down }));
     expect(answer.failed).toBe(false);
-    expect(answer.text.out).toMatch(/offline, not told yet/);
+    expect(answer.text.out).toMatch(/not told yet/);
     expect(answer.text.out).toContain(`machine admin distribute ${uuidOf('laptop')}`);
     expect(installedRevocations(adminDir)).toHaveLength(1);
     expect(answer.machines.map((m) => [m.state, m.code])).toEqual([['offline', 'unreachable']]);

@@ -234,7 +234,7 @@ describe('machine admin rename of THIS machine: what is sent', () => {
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'), { force: true });
     const r = await rename(['desktop', 'main']);
     expect(r.code, r.err).toBe(0);
-    expect(r.err + r.out).toMatch(/offline, not told yet/);
+    expect(r.err + r.out).toMatch(/not told yet/);
     expect(r.err + r.out).not.toMatch(/NOT distributed/);
     expect(r.err + r.out).toContain('machine admin rename main main');
     expect(readMachine(adminDir).name).toBe('main');

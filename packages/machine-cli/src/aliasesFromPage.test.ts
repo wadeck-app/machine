@@ -245,7 +245,7 @@ describe('aliasesApply: verify what the page signed, install it here, send it li
     const down = async () => ({ ok: false as const, code: 'unreachable' as const, cause: 'connect ECONNREFUSED', ms: 1 });
     const answer = applied(await aliasesApply(adminDir, run.payload, nowSeconds(), { direct: down }));
     expect(answer.failed).toBe(false);
-    expect(answer.text.out).toMatch(/offline, not told yet/);
+    expect(answer.text.out).toMatch(/not told yet/);
     expect(answer.text.out).toContain(RETRY);
     expect(networkAliasMap(adminDir)).toEqual({ box: uuidOf('server') });
     expect(newPuts()).toHaveLength(0);

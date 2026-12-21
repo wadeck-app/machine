@@ -162,7 +162,8 @@ describe('what the admin is told (formatDistribution)', () => {
   it('a direct delivery is one success line with the outcome and the time', () => {
     const text = formatDistribution({ ...base, direct: [{ toUuid: 'u', toName: 'thinkcentre', kind: 'policy', outcome: 'installed', ms: 412 }] }, 'the policy', 'retry');
     expect(text.failed).toBe(false);
-    expect(text.out).toContain('[ok] Delivered directly to thinkcentre (installed, 0.4 s)');
+    expect(text.out).toBe('  thinkcentre   delivered\n');
+    expect(text.detail?.join('\n')).toContain('thinkcentre: 1 document(s) taken directly (installed, 0.4 s)');
     // Nothing was stored by the relay: no claim of it, and no older-build notice about sealed documents.
     expect(text.out).not.toMatch(/stored by the relay/);
     expect(text.out).not.toMatch(/older build/);
@@ -182,19 +183,20 @@ describe('what the admin is told (formatDistribution)', () => {
       'retry',
     );
     const lines = text.out.split('\n').filter((l) => l.includes('thinkcentre'));
-    expect(lines).toEqual(['[warn] thinkcentre is not reachable directly: stored in the relay inbox, it installs it when it comes back (next poll within 60 s, or 5 s while it holds a request). Cause: connect timed out']);
-    expect(text.out).toMatch(/2 document\(s\) stored by the relay/);
+    expect(lines).toEqual(['  thinkcentre   waiting: not reachable, the relay holds it until it returns']);
+    expect(text.detail?.join('\n')).toMatch(/2 document\(s\) stored by the relay/);
+    expect(text.detail?.join('\n')).toContain('connect timed out');
   });
 
   it('an older build is told to update', () => {
     const text = formatDistribution({ ...base, delivered: 1, fallbacks: [{ toUuid: 'u', toName: 'old', kind: 'policy', code: 'peer-too-old', cause: 'old runs an older build: run `machine cli update` on old', ms: 5 }] }, 'the policy', 'retry');
-    expect(text.out).toMatch(/old did not take the document directly: stored in the relay inbox/);
+    expect(text.out).toMatch(/old +waiting: stored by the relay, not taken directly: /);
     expect(text.out).toMatch(/machine cli update/);
   });
 
   it('a list delivered directly is said as such, not as stored by the relay', () => {
     const text = formatDistribution({ ...base, noticeLists: 1, noticeDirectNames: ['thinkcentre'] }, 'the list', 'retry');
-    expect(text.out).toContain('[ok] request notices list delivered directly to thinkcentre');
+    expect(text.out).toContain('  thinkcentre   delivered\n');
     expect(text.out).not.toMatch(/stored by the relay/);
   });
 });

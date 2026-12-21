@@ -97,7 +97,7 @@ describe('machine admin approve delivers the stored network aliases to the new m
     expect(r.code, r.err).toBe(0);
     expect(aliasDocs('laptop')).toHaveLength(before);
     // peer (x2) + notice recipients (x2) + aliases (x1) were stored.
-    expect(r.out).toMatch(/\[ok\] 3 document\(s\) stored by the relay/);
+    expect(r.out).toMatch(/waiting: not reachable, the relay holds it until it returns/);
   });
 
   it('without a stored list: no aliases document, and nothing alarming is said', async () => {

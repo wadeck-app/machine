@@ -68,7 +68,7 @@ describe('no admin relay token, the target is online', () => {
     mark = relay.requests.length;
     const r = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'hi'], async () => passphrase, { ask: yes });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/Delivered directly to laptop \(installed, \d+\.\d s\)/);
+    expect(r.out).toMatch(/laptop +delivered\n/);
     expect(r.out).toMatch(/is in force on "laptop" now/);
     expect(r.out).not.toMatch(/offline|relay inbox of/);
     expect(relayWrites()).toEqual([]);
@@ -82,13 +82,13 @@ describe('no admin relay token, the target is online', () => {
     const out = join(root, 'p.json');
     const first = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--out', out, '--', 'echo', 'later'], async () => passphrase, { ask: yes });
     expect(first.code, first.err).toBe(0);
-    expect(first.out).toMatch(/offline, not told yet: laptop/);
+    expect(first.out).toMatch(/not told yet: laptop/);
     expect(first.out).toContain(`machine admin distribute --policy ${out}`);
     // The machine is back (the address is pinned again).
     await ok(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${daemon.peerPort}`]);
     const again = await cli(a, ['admin', 'distribute', '--policy', out], async () => passphrase);
     expect(again.code, again.err).toBe(0);
-    expect(again.out).toMatch(/Delivered directly to laptop/);
+    expect(again.out).toMatch(/laptop +delivered\n/);
     expect(relayWrites()).toEqual([]);
     expect((JSON.parse((await ok(b, ['status', '--json'])).out) as { policyVersion?: number }).policyVersion).toBe(1);
   });

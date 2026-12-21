@@ -61,10 +61,9 @@ describe('machine join', () => {
     expect(r.out).not.toMatch(/20\d\d-\d\d-\d\dT/);
   });
 
-  it('--verbose is refused where it does nothing', async () => {
+  it('--verbose is accepted on every command (it only adds detail)', async () => {
     const r = await cli(dir, ['status', '--verbose']);
-    expect(r.code).toBe(2);
-    expect(r.err).toMatch(/--verbose only applies to/);
+    expect(r.err).not.toMatch(/--verbose only applies to/);
   });
 
   it('--json carries the code and id but not the token', async () => {

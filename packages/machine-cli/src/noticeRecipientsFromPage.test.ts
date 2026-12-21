@@ -258,7 +258,7 @@ describe('noticeRecipientsApply: verify what the page signed, install it here, s
     const down = async () => ({ ok: false as const, code: 'unreachable' as const, cause: 'connect ECONNREFUSED', ms: 1 });
     const answer = applied(await noticeRecipientsApply(adminDir, run.payload, nowSeconds(), { direct: down }));
     expect(answer.failed).toBe(false);
-    expect(answer.text.out).toMatch(/offline, not told yet/);
+    expect(answer.text.out).toMatch(/not told yet/);
     expect(answer.text.out).toContain(retryOf('server'));
     expect(stored()).toEqual([uuidOf('server')]);
     expect(newPuts()).toHaveLength(0);

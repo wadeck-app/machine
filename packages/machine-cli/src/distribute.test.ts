@@ -95,7 +95,7 @@ describe('machine admin approve distributes the new machine to the existing peer
     const firstPut = relay.requests.findIndex((q) => q.method === 'PUT' && q.path.includes('/inbox/') && (q.body as { body?: { kind?: string } }).body?.kind === 'peer');
     expect(firstPut).toBeGreaterThan(decisionIndex);
     for (const put of inboxPuts()) expect(put.authorization).toBe(`Bearer ${relay.adminToken}`);
-    expect(result.out).toMatch(/1 machine/);
+    expect(result.out).toMatch(/waiting: not reachable, the relay holds it until it returns/);
     // Neither the secret nor a token reaches the output.
     expect(result.out + result.err).not.toContain(secretOfLaptop);
     expect(result.out + result.err).not.toContain(relay.adminToken);
@@ -144,7 +144,6 @@ describe('machine admin approve distributes the new machine to the existing peer
     const { id, result } = await enroll('server');
     expect(result.code).toBe(1);
     expect(result.err).toContain('laptop');
-    expect(result.err).toContain(uuidOf('laptop'));
     expect(result.err).toMatch(/disk full|failed \(500\)/);
     expect(result.err).toContain(`machine admin distribute ${uuidOf('server')}`);
     expect(result.err).toMatch(/approval (stands|is kept|was not undone)/i);
@@ -160,7 +159,7 @@ describe('machine admin approve distributes the new machine to the existing peer
     expect(inboxOf('laptop')).toHaveLength(1);
     expect(inboxOf('server')).toHaveLength(1);
     // The one already there is reported, not an error.
-    expect(retry.out).toMatch(/already/i);
+    expect(retry.out).toMatch(/waiting: not reachable, the relay holds it until it returns/);
   });
 
   it('a second `distribute` changes nothing: same ids, no duplicate, exit 0', async () => {
@@ -193,7 +192,7 @@ describe('machine admin distribute', () => {
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'));
     const noToken = await cli(adminDir, ['admin', 'distribute', 'laptop'], pass);
     expect(noToken.code, noToken.err).toBe(0);
-    expect(noToken.out).toMatch(/offline, not told yet/);
+    expect(noToken.out).toMatch(/not told yet/);
     expect(noToken.out).toContain(`machine admin distribute ${uuidOf('laptop')}`);
   });
 
@@ -242,7 +241,7 @@ describe('re-approving a machine that is already known', () => {
     expect(renewed).toHaveLength(2);
     expect(Math.max(...renewed)).toBeGreaterThan(before.serial);
     expect(inboxOf('laptop')).toHaveLength(2);
-    expect(result.out).toMatch(/2 document\(s\) stored by the relay for 1 machine/);
+    expect(result.out).toMatch(/waiting: not reachable, the relay holds it until it returns/);
   });
 
   it('the admin machine itself (self-approval renewal): every peer gets the new registration of the admin machine, sealed with the pair secret it already shares with it', async () => {
@@ -266,7 +265,7 @@ describe('re-approving a machine that is already known', () => {
       // The pair secret of the admin with this machine does not change: both sides keep agreeing.
       expect(openPairSecret(doc, readMachine(dirOf(name)).identity.privateKeyPkcs8)).toBe(adminNetwork.directory.find(uuidOf(name))?.pairSecret.toString('base64url'));
     }
-    expect(renewal.result.out).toMatch(/2 document\(s\) stored by the relay for 2 machine/);
+    expect(renewal.result.out).toMatch(/waiting: not reachable, the relay holds it until it returns/);
     // The admin machine is not in its own inbox.
     expect(inboxOf('desktop')).toHaveLength(0);
   });
@@ -412,7 +411,7 @@ describe('policies signed by the admin', () => {
     expect(v.policy.body.version).toBe(1);
     expect(v.body.issuedAt).toBe(v.policy.body.issuedAt);
     // One passphrase for the signature and the document.
-    expect(r.err + r.out).toMatch(/stored by the relay/);
+    expect(r.err + r.out).toMatch(/waiting: not reachable, the relay holds it until it returns/);
     expect(r.err + r.out).not.toMatch(/delivered/);
   });
 
@@ -423,10 +422,11 @@ describe('policies signed by the admin', () => {
     const r = await cli(adminDir, ['admin', 'sign-policy', draft(), '--out', out], pass);
     expect(r.code, r.err).toBe(0);
     expect(relay.requests.length).toBe(mark);
-    const lines = (r.err + r.out).split('\n').filter((l) => /offline, not told yet/i.test(l));
+    const lines = (r.err + r.out).split('\n').filter((l) => l.startsWith('Fix:'));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('machine admin login');
     expect(lines[0]).toContain(`machine admin distribute --policy ${out}`);
+    // No relay: nothing about a relay on the screen (the technical reason is detail).
+    expect(r.err + r.out).not.toMatch(/relay inbox/);
   });
 
   it('`admin distribute --policy <file>` sends a policy that was signed earlier, and the same file again is idempotent (byte for byte)', async () => {
@@ -452,7 +452,7 @@ describe('policies signed by the admin', () => {
     const r = await cli(adminDir, ['admin', 'sign-policy', draft(), '--out', out], pass);
     expect(r.code, r.err).toBe(0);
     expect(existsSync(out)).toBe(true);
-    expect(r.err).toMatch(/offline, not told yet: laptop/);
+    expect(r.err).toMatch(/not told yet: laptop/);
     expect(r.err).toContain(`machine admin distribute --policy ${out}`);
     expect(r.err).not.toMatch(/\[fail\]/);
     expect(inboxOf('laptop')).toHaveLength(0);
@@ -598,20 +598,14 @@ describe('what the admin is told', () => {
   it('says "stored by the relay", never "delivered": the relay holds the document until the machine reads it', async () => {
     await enroll('laptop');
     const { result } = await enroll('server');
-    expect(result.out).toMatch(/document\(s\) stored by the relay for 1 machine/);
+    expect(result.out).toMatch(/waiting: not reachable, the relay holds it until it returns/);
     expect(result.out).not.toMatch(/delivered/i);
   });
 
-  it('says that the documents are sealed and what a machine on an older build does with them, since the admin cannot know the version of the targets', async () => {
+  it('keeps the note about sealed documents and older builds off the screen (it is detail: see distributeFormat.test.ts)', async () => {
     await enroll('laptop');
     const { result } = await enroll('server');
-    const lines = result.out.split('\n').filter((l) => /sealed/.test(l));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/\[info\]/);
-    // The consequence for an older machine, the fix on that machine, and the retry on this one.
-    expect(lines[0]).toMatch(/older build/);
-    expect(lines[0]).toMatch(/machine cli update/);
-    expect(lines[0]).toMatch(/machine admin distribute/);
+    expect(result.out).not.toMatch(/sealed/);
   });
 
   it('prints nothing about sealing when nothing was stored (no other peer yet)', async () => {

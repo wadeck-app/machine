@@ -105,14 +105,14 @@ describe('machine join --via: the whole flow with no relay', () => {
     expect(approved.code, approved.err).toBe(0);
     expect(approved.out).toMatch(/Approved: "newbox"/);
     expect(approved.out).not.toMatch(SECURITY_CODE);
-    expect(approved.out).toMatch(/introduction/);
-    expect(approved.out).toMatch(/offline, not told yet: \w+/);
+    expect(approved.out).toMatch(/handed over/);
+    expect(approved.out).toMatch(/not told yet: \w+/);
     expect(approved.out).toMatch(/machine admin distribute/);
     expect(approved.err).toBe('');
     // the documents for the NEW machine came over the introduction session: b is known there (peer document), with the notice list
     expect(loadNetwork(c, Math.floor(Date.now() / 1000)).directory.find(readMachine(b).uuid)).toBeDefined();
     expect(readNoticeRecipients(c, readAdminPin(c).adminPublicKey)).toBeDefined();
-    expect(approved.out).toMatch(/Handed over to newbox on its introduction connection/);
+    expect(approved.out).toMatch(/newbox +handed over: it installs it once its security code is confirmed/);
     expect(joined.code, joined.err).toBe(0);
     // The PIN proves only that the other end knows it: no claim of identity (a machine picked from a LAN scan may be any host); the person compares the two fingerprints.
     expect(joined.out).not.toMatch(/so it is the machine that showed it/);

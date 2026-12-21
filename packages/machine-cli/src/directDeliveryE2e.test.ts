@@ -77,7 +77,7 @@ describe('direct delivery first, end to end', () => {
 
     const allowed = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo direct-ok'], async () => passphrase, { ask: yes });
     expect(allowed.code, allowed.err).toBe(0);
-    expect(allowed.out).toMatch(/Delivered directly to laptop \(installed, \d+\.\d s\)/);
+    expect(allowed.out).toMatch(/laptop +delivered\n/);
     expect(allowed.out).toMatch(/is in force on "laptop" now/);
     expect(allowed.out).not.toMatch(/not reachable directly|within about a minute/);
     expect(inboxPolicies(b)).toHaveLength(0);
@@ -95,7 +95,7 @@ describe('direct delivery first, end to end', () => {
     await ok(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1']);
     const allowed = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo via-inbox'], async () => passphrase, { ask: yes });
     expect(allowed.code, allowed.err).toBe(0);
-    expect(allowed.out).toMatch(/laptop is not reachable directly: stored in the relay inbox, it installs it when it comes back \(next poll within 60 s, or 5 s while it holds a request\)\. Cause: /);
+    expect(allowed.out).toMatch(/laptop +waiting: not reachable, the relay holds it until it returns/);
     expect(allowed.out).toMatch(/is in the relay inbox of "laptop"/);
     expect(inboxPolicies(b)).toHaveLength(1);
 

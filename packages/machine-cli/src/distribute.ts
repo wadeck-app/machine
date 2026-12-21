@@ -23,7 +23,7 @@ import {
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { adminRelayError } from './adminRelay.js';
-import { describeAttempt, describeDirect, type DirectCode, type DirectDelivery } from './directDelivery.js';
+import type { DirectCode, DirectDelivery } from './directDelivery.js';
 import { NotInitializedError } from './errors.js';
 import { isNoRelayClient, noRelayClient } from './noRelayClient.js';
 import { exportMachineInfo, loadNetwork, revocationState, signAndInstallRevocation, trustedRegistrations, untoldPeers } from './network.js';
@@ -643,10 +643,12 @@ export interface FormattedDistribution {
   /** Goes to the error output; empty when everything is stored. */
   err: string;
   failed: boolean;
+  /** Technical facts (per-address causes, counts, document ids): the caller sends them to `out.detail` (daily log, shown on stderr with --verbose), never to the screen. */
+  detail?: string[];
 }
 
 const SEALED_NOTICE =
-  '[info] the documents are sealed to each machine (the relay cannot read them). A machine on an older build deletes them unread and counts them as failed verification: run `machine cli update` on every machine, then send what they lost with `machine admin distribute` (`machine --help` lists the forms)';
+  'the documents are sealed to each machine (the relay cannot read them). A machine on an older build deletes them unread and counts them as failed verification: run `machine cli update` on every machine, then send what they lost with `machine admin distribute` (`machine --help` lists the forms)';
 
 /** The policy being sent holds blocks (deny-list.md): `machine` is the target, named in the hint of a target that may predate the deny list. */
 export interface DenyContext {
@@ -663,85 +665,96 @@ function predatesDenyList(causes: string[], deny: DenyContext): string {
   return `[warn] ${deny.machine} may predate the deny list: run \`machine cli update\` ON ${deny.machine}; the block is NOT in force there until then (its previous list still applies)\n`;
 }
 
+type MachineState = 'delivered' | 'handed-over' | 'stored' | 'offline' | 'failed';
+
+interface MachineRow {
+  name: string;
+  state: MachineState;
+  /** The text after the name. */
+  text: string;
+}
+
+// A machine that has several documents has several states: the one that needs the most attention wins.
+const RANK: Record<MachineState, number> = { delivered: 0, 'handed-over': 1, stored: 2, offline: 3, failed: 4 };
+
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
 /** `what` names what was decided ("the approval", "the revocation", "the policy"); `retry` is the exact command that finishes the job. */
 export function formatDistribution(report: DistributionReport, what: string, retry: string, deny?: DenyContext): FormattedDistribution {
   const failed = report.failures.length > 0;
-  const already = report.alreadyThere > 0 ? `, ${report.alreadyThere} already there` : '';
-  let out = '';
-  // Which path every machine was reached by (decision 86): directly (the success form), or through the relay inbox with the cause (the warning form).
-  const pathLines = directPathLines(report);
-  const storedMachines = report.fallbacks !== undefined && report.direct !== undefined ? new Set(report.fallbacks.map((f) => f.toUuid)).size : report.machines;
-  if (report.machines === 0 && !failed) out = '[ok] no other peer to inform\n';
-  else if (report.delivered > 0 || report.alreadyThere > 0) {
-    out = `[ok] ${report.delivered} document(s) stored by the relay for ${storedMachines} machine(s)${already}${failed ? ', but some failed (see below)' : ''}\n`;
-  }
-  out = `${pathLines}${out}${deny === undefined ? '' : predatesDenyList(report.fallbacks?.map((f) => f.cause) ?? [], deny)}`;
+  const detail: string[] = [];
+  const rows = new Map<string, MachineRow>();
+  const set = (name: string, state: MachineState, text: string): void => {
+    const known = rows.get(name);
+    if (known === undefined || RANK[state] > RANK[known.state]) rows.set(name, { name, state, text });
+    else if (known.state === state && state === 'failed' && !known.text.includes(text)) known.text = `${known.text}; ${text}`;
+  };
 
-  // The admin cannot know the build of a target: say what an older one does (distribution.md, "Rollout of sealed documents").
-  if (report.delivered > 0) {
-    out += `${SEALED_NOTICE}\n`;
+  // Which path every machine was reached by (decision 86): directly, handed over, kept by the relay, offline, or refused.
+  const direct = new Map<string, NonNullable<DistributionReport['direct']>>();
+  for (const d of report.direct ?? []) direct.set(d.toName, [...(direct.get(d.toName) ?? []), d]);
+  for (const [name, entries] of direct) {
+    const ms = entries.reduce((sum, e) => sum + e.ms, 0);
+    detail.push(`${name}: ${entries.length} document(s) taken directly (${[...new Set(entries.map((e) => e.outcome))].join(' and ')}, ${(ms / 1000).toFixed(1)} s)`);
+    if (entries.every((e) => e.handedOver === true)) set(name, 'handed-over', 'handed over: it installs it once its security code is confirmed');
+    else set(name, 'delivered', 'delivered');
   }
-  if (report.noticeDirectNames !== undefined && report.noticeDirectNames.length > 0) {
-    out += `[ok] request notices list delivered directly to ${[...new Set(report.noticeDirectNames)].join(', ')}\n`;
+  for (const n of report.noticeDirectNames ?? []) set(n, 'delivered', 'delivered');
+  for (const f of report.fallbacks ?? []) {
+    const reachable = f.code === 'unreachable' || f.code === 'unknown-peer' || f.code === 'no-answer';
+    detail.push(`${f.toName}: ${reachable ? 'not reachable directly' : 'not taken directly'} (${oneLine(f.cause)}), ${f.kind} document kept by the relay`);
+    set(f.toName, 'stored', reachable ? 'waiting: not reachable, the relay holds it until it returns' : `waiting: stored by the relay, not taken directly: ${oneLine(f.cause)}`);
   }
-  if (report.noticeNames !== undefined && report.noticeNames.length > 0) {
-    out += `[ok] request notices list stored by the relay for ${[...new Set(report.noticeNames)].join(', ')} (each reads it at its next inbox check)\n`;
+  for (const n of report.noticeNames ?? []) set(n, 'stored', 'waiting: stored by the relay, it reads it at its next inbox check');
+  for (const o of report.offline ?? []) {
+    detail.push(`${o.toName}: ${oneLine(o.cause)}`);
+    set(o.toName, 'offline', 'waiting: offline, not told yet');
+  }
+  for (const f of report.failures) {
+    detail.push(`${f.toName}: ${f.kind} document${f.id ? ` ${f.id}` : ''} not stored (${f.toUuid})`);
+    set(f.toName, 'failed', `failed: ${oneLine(f.message)}`);
+  }
+
+  const ordered = [...rows.values()];
+  const width = Math.max(0, ...ordered.map((r) => r.name.length)) + 3;
+  const line = (r: MachineRow): string => `  ${r.name.padEnd(width)}${r.text}\n`;
+
+  let out = '';
+  if (report.machines === 0 && !failed) out += '[ok] no other peer to inform\n';
+  out += ordered.filter((r) => r.state !== 'failed').map(line).join('');
+  // Documents the relay stored for machines the report does not name (no direct channel in use): one line with the count.
+  if (report.delivered > 0 || report.alreadyThere > 0) {
+    const stored = report.fallbacks !== undefined && report.direct !== undefined ? new Set(report.fallbacks.map((f) => f.toUuid)).size : report.machines;
+    const unnamed = report.fallbacks !== undefined && report.direct !== undefined ? 0 : Math.max(0, report.machines - ordered.length);
+    if (unnamed > 0) out += `  stored by the relay for ${unnamed} machine(s): each installs it at its next inbox check\n`;
+    detail.push(`${report.delivered} document(s) stored by the relay for ${stored} machine(s)${report.alreadyThere > 0 ? `, ${report.alreadyThere} already there` : ''}`);
+  }
+  out += deny === undefined ? '' : predatesDenyList(report.fallbacks?.map((f) => f.cause) ?? [], deny);
+  // The admin cannot know the build of a target: what an older one does is kept for --verbose (distribution.md, "Rollout of sealed documents"); a refusal by an older build names it on its row.
+  if (report.delivered > 0) detail.push(SEALED_NOTICE);
+
+  const offline = ordered.filter((r) => r.state === 'offline').map((r) => r.name);
+  if (offline.length > 0) {
+    detail.push('no relay inbox is available (no relay is configured, or this machine has no admin relay token: `machine admin login`) and the machines above could not be reached directly, so nothing holds the document for them (carriers are not built yet)');
+    out += `[warn] ${what} stands; not told yet: ${offline.join(', ')}\n`;
+    // One Fix line per command: when something failed it is the one below.
+    if (!failed) out += `Fix: when ${offline.length === 1 ? 'it is' : 'they are'} back online, run \`${retry}\` (safe to run again)\n`;
   }
   const warned = (report.warnings ?? []).map((w) => `[warn] ${w}\n`).join('');
-  out += offlineLines(report, what, retry);
   // Not every caller prints `err` when nothing failed: a warning rides `out` then, so it is never lost.
-  if (!failed) {
-    return { out: `${out}${warned}`, err: '', failed: false };
-  }
+  if (!failed) return { out: `${out}${warned}`, err: '', failed: false, detail };
+
   const hint = deny === undefined ? '' : predatesDenyList(report.failures.map((f) => f.message), deny);
-  const lines = report.failures.map((f) => `[error] ${f.toName} (${f.toUuid}): ${f.kind === 'machine' ? '' : `${f.kind} document${f.id ? ` ${f.id}` : ''} not stored: `}${f.message}`);
-  if (report.aborted) lines.push('[error] the relay or the admin token cannot be used: the remaining documents were not attempted');
+  const lines = ordered.filter((r) => r.state === 'failed').map((r) => line(r).trimEnd());
+  if (report.aborted) lines.push('[error] the relay or the admin token cannot be used: the remaining machines were not tried');
   if (hint !== '') lines.push(hint.trimEnd());
-  lines.push(`[warn] ${what} stands: nothing was undone. The machines above do not know it yet (they learn it when the document reaches them). Run \`${retry}\` to send what is missing; it is safe to run again`);
-  return { out, err: `${warned}${lines.join('\n')}\n`, failed: true };
+  lines.push(`[error] ${what} stands (nothing was undone); not told: ${ordered.filter((r) => r.state === 'failed').map((r) => r.name).join(', ')}`);
+  lines.push(`Fix: fix the cause above, then run \`${retry}\` (safe to run again)`);
+  return { out, err: `${warned}${lines.join('\n')}\n`, failed: true, detail };
 }
 
 /** No relay and the target of a policy could not be dialled (`report.offline`): the policy is signed and recorded, and the warning of `formatDistribution` names the command to run when it is online. */
 export function policyOfflineLine(report: DistributionReport, version: number, name: string): string | undefined {
   if (!(report.offline ?? []).some((o) => o.kind === 'policy')) return undefined;
   return `[ok] policy version ${version} is signed and recorded here; "${name}" is offline, so it does not have it yet (the warning above gives the command to run when it is online)\n`;
-}
-
-/** No relay and a machine that could not be reached: one line per machine with what it misses and the command that finishes the job (never a failure: the decision stands). */
-function offlineLines(report: DistributionReport, what: string, retry: string): string {
-  const byMachine = new Map<string, { name: string; kinds: string[]; cause: string }>();
-  for (const o of report.offline ?? []) {
-    const entry = byMachine.get(o.toUuid) ?? { name: o.toName, kinds: [], cause: o.cause };
-    if (!entry.kinds.includes(o.kind)) entry.kinds.push(o.kind);
-    byMachine.set(o.toUuid, entry);
-  }
-  if (byMachine.size === 0) return '';
-  const names = [...byMachine.values()].map((m) => `${m.name} (${m.kinds.join(', ')})`).join(', ');
-  const causes = [...byMachine.values()].map((m) => `${m.name}: ${m.cause}`).join('; ');
-  return `[warn] offline, not told yet: ${names}. No relay inbox is available (no relay is configured, or this machine has no admin relay token: \`machine admin login\`) and they could not be reached directly, so ${what} stands and every online machine has it, but these do not know it yet. When they are online, run \`${retry}\` from this machine to send what is missing (safe to run again; carriers are not built yet). Cause: ${causes}\n`;
-}
-
-/** One line per machine for the documents that were delivered directly (success form) and for those that fell back to the inbox (warning form). */
-function directPathLines(report: DistributionReport): string {
-  let out = '';
-  const direct = new Map<string, NonNullable<DistributionReport['direct']>>();
-  for (const d of report.direct ?? []) {
-    direct.set(d.toName, [...(direct.get(d.toName) ?? []), d]);
-  }
-  for (const [name, entries] of direct) {
-    const ms = entries.reduce((sum, e) => sum + e.ms, 0);
-    if (entries.every((e) => e.handedOver === true)) {
-      out += `[ok] Handed over to ${name} on its introduction connection (${entries.length} document(s), ${(ms / 1000).toFixed(1)} s): it installs them when its security code is confirmed\n`;
-      continue;
-    }
-    const outcomes = [...new Set(entries.map((e) => e.outcome))].join(' and ');
-    out += `[ok] ${describeDirect(name, entries.length === 1 ? outcomes : `${entries.length} documents, ${outcomes}`, ms)}\n`;
-  }
-  const seen = new Set<string>();
-  for (const f of report.fallbacks ?? []) {
-    if (seen.has(f.toName)) continue;
-    seen.add(f.toName);
-    out += `[warn] ${describeAttempt(f.toName, { ok: false, code: f.code, cause: f.cause, ms: f.ms })}\n`;
-  }
-  return out;
 }

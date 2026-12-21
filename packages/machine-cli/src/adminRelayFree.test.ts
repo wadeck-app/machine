@@ -78,12 +78,12 @@ describe('adminRelayAccess without an admin relay token', () => {
     expect(report.warnings?.join('\n')).toMatch(/relay may still hold the record of "nas".*machine admin login.*machine admin distribute 11111111/);
   });
 
-  it('the offline line does not claim "no relay is configured" when a relay exists but the admin token is missing: it names both fixes', () => {
+  it('the screen does not claim "no relay is configured" when a relay exists but the admin token is missing; the detail names both fixes', () => {
     const report = emptyReport();
     report.offline = [{ toUuid: nas.uuid, toName: 'nas', kind: 'peer', cause: 'refused' }];
-    const text = formatDistribution(report, 'the policy', 'machine admin distribute nas').out;
-    expect(text).toMatch(/no relay inbox is available/i);
-    expect(text).toMatch(/machine admin login/);
+    const formatted = formatDistribution(report, 'the policy', 'machine admin distribute nas');
+    expect(formatted.out).not.toMatch(/relay/i);
+    expect(formatted.detail?.join('\n')).toMatch(/no relay is configured, or this machine has no admin relay token: `machine admin login`/);
   });
 });
 

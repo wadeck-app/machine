@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** What ends in the log: the status lines a command prints. Anything else (the passphrase generated once, tables, codes) stays out. */
@@ -14,9 +14,20 @@ const SECRET_VALUE_FLAGS = new Set(['--hint', '--passphrase', '--secret-from']);
 const KEEP_DAYS = 30;
 const LOG_FILE = /^\d{4}-\d{2}-\d{2}\.ndjson$/;
 
+/** A 4-digit PIN given after PIN/pin (`PIN 1234`, `pin: 1234`, `the PIN is 1234`). */
+const PIN = /\b(pin\b(?:\s+is)?\W{0,3}?\s*)\d{4}\b/gi;
+/** A passphrase-looking field: `passphrase: x`, `password=x`, `token: x`, `--passphrase x`, `"passphrase":"x"`; the value (one word, or the quoted text) is masked. */
+const SECRET_FIELD = /\b((?:pass(?:phrase|word|wd)|secret|token)\b["']?(?:\s*[:=]\s*|\s+(?=[^\s-]))["']?)("[^"]*"|'[^']*'|[^\s"',;}]+)/gi;
+
 export function redact(text: string): string {
-  return text.replace(CODE, '<code>');
+  return text.replace(CODE, '<code>').replace(PIN, '$1<pin>').replace(SECRET_FIELD, '$1<redacted>');
 }
+
+/**
+ * Size cap of one daily log file. Simplest policy: once the file reaches the cap nothing more is appended, and each command
+ * that wants to write adds ONE marker line (so the stop is visible, and the file stays below the cap + a few lines).
+ */
+export const DAILY_LOG_CAP_BYTES = 5 * 1024 * 1024;
 
 /** Control characters (ESC, CR, newlines, other C0, DEL, C1) become a space: a message cannot forge a log line or drive the terminal. */
 export function stripControl(text: string): string {
@@ -62,6 +73,10 @@ function rotate(folder: string, nowMs: number): void {
 export interface CliLog {
   /** One log line per status line of the text, as it is printed. */
   output: (text: string) => void;
+  /** Free-form diagnostic line: the log only, never the terminal (out.detail decides about --verbose). */
+  detail: (text: string) => void;
+  /** The file of today's log (what `[fail]` points to). */
+  path: string;
   finish: (exitCode: number) => void;
 }
 
@@ -72,11 +87,21 @@ export interface CliLog {
 export function openCliLog(configDir: string, args: string[], warn: (text: string) => void, now: () => number = Date.now): CliLog {
   const started = now();
   let warned = false;
+  let capped = false;
+  const path = join(configDir, 'logs', `${new Date(started).toISOString().slice(0, 10)}.ndjson`);
+  const line = (msg: string): string => `${JSON.stringify({ ts: new Date(now()).toISOString(), level: 'info', msg: stripControl(msg) })}\n`;
   const write = (msg: string): void => {
     try {
       const day = new Date(now()).toISOString().slice(0, 10);
       mkdirSync(join(configDir, 'logs'), { recursive: true });
-      appendFileSync(join(configDir, 'logs', `${day}.ndjson`), `${JSON.stringify({ ts: new Date(now()).toISOString(), level: 'info', msg: stripControl(msg) })}\n`);
+      const file = join(configDir, 'logs', `${day}.ndjson`);
+      if (capped) return;
+      if (existsSync(file) && statSync(file).size >= DAILY_LOG_CAP_BYTES) {
+        capped = true;
+        appendFileSync(file, line(`log size cap of ${DAILY_LOG_CAP_BYTES / 1024 / 1024} MB reached: nothing more is kept today (older days are deleted after ${KEEP_DAYS} days; see \`machine cli logs\`)`));
+        return;
+      }
+      appendFileSync(file, line(msg));
     } catch (e) {
       if (!warned) {
         warned = true;
@@ -87,6 +112,8 @@ export function openCliLog(configDir: string, args: string[], warn: (text: strin
   rotate(join(configDir, 'logs'), started);
   write(`cmd: ${commandForLog(args)}`);
   return {
+    path,
+    detail: (text) => write(redact(text)),
     output: (text) => {
       for (const line of text.split('\n')) if (STATUS_LINE.test(line)) write(redact(line));
     },

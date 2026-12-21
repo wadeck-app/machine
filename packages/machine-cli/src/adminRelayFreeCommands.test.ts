@@ -63,7 +63,7 @@ afterEach(async () => {
 });
 
 const offlineLine = (text: string, names: string[]) => {
-  expect(text).toMatch(/\[warn\] offline, not told yet/);
+  expect(text).toMatch(/\[warn\] .* stands; not told yet: /);
   for (const name of names) expect(text).toContain(name);
 };
 
@@ -102,7 +102,7 @@ describe('policy family: allow, block, sign-policy, distribute --policy', () => 
     const r = await cli(adminDir, ['admin', 'sign-policy', draft, '--out', out], pass);
     expect(r.code, r.err).toBe(0);
     expect(existsSync(out)).toBe(true);
-    expect(r.err + r.out).toMatch(/offline, not told yet/);
+    expect(r.err + r.out).toMatch(/not told yet/);
     expect(r.err).not.toMatch(/\[fail\]/);
     expect(relayWrites()).toEqual([]);
   });
@@ -129,7 +129,7 @@ describe('machine family: distribute, rename, revoke', () => {
     const r = await adminCli(['admin', 'rename', 'laptop', 'notebook']);
     expect(r.code, r.err).toBe(0);
     expect(loadNetwork(adminDir, nowSeconds()).directory.machines().map((m) => m.name).sort()).toEqual(['notebook', 'server']);
-    expect(r.out + r.err).toMatch(/offline, not told yet/);
+    expect(r.out + r.err).toMatch(/not told yet/);
     expect(r.out + r.err).not.toMatch(/NOT distributed/);
     expect(relayWrites()).toEqual([]);
   });

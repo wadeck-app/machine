@@ -220,7 +220,7 @@ describe('screen: the approval (admin approve and the foreground of admin invite
     expect(r.outcome).toMatchObject({ kind: 'approved' });
     expect(r.prompts).toHaveLength(2);
     expect(r.prompts[1]).toBe(r.prompts[0]);
-    expect(r.text).toBe(DETAIL(fingerprint()) + '  Wrong passphrase (attempt 1 of 3).\n' + '\n  Approved: "newbox"\n' + '\n  Delivering to newbox...\n' + '\n  [ok] no other peer to inform\n  [ok] request notices list delivered directly to newbox\n');
+    expect(r.text).toBe(DETAIL(fingerprint()) + '  Wrong passphrase (attempt 1 of 3).\n' + '\n  Approved: "newbox"\n' + '\n  Delivering to newbox...\n' + '\n  [ok] no other peer to inform\n    newbox   delivered\n');
   });
 
   it('wrong passphrase 3 times: two retry lines, then the error (the caller prints the later instructions), nothing decided', async () => {
@@ -268,7 +268,7 @@ describe('screen: the approval (admin approve and the foreground of admin invite
         '\n  Approved: "newbox"\n' +
         // The report of what was sent to the other machines (not part of the approval prompt).
         '\n  Delivering to newbox...\n' +
-        '\n  [ok] no other peer to inform\n  [ok] request notices list delivered directly to newbox\n',
+        '\n  [ok] no other peer to inform\n    newbox   delivered\n',
     );
   });
 

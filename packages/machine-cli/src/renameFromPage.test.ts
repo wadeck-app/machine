@@ -251,7 +251,7 @@ describe('renameApply: verify what the page signed, install it here, tell the ma
     const down = async () => ({ ok: false as const, code: 'unreachable' as const, cause: 'connect ECONNREFUSED', ms: 1 });
     const answer = applied(await renameApply(adminDir, run.payload, nowSeconds(), { direct: down }));
     expect(answer.failed).toBe(false);
-    expect(answer.text.out).toMatch(/offline, not told yet/);
+    expect(answer.text.out).toMatch(/not told yet/);
     expect(answer.text.out).toContain('machine admin rename mac-m2 mac-m2');
     expect(adminNames()).toEqual(['mac-m2', 'server']);
     expect(newPuts()).toHaveLength(0);

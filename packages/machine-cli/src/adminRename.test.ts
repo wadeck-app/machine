@@ -203,7 +203,7 @@ describe('machine admin rename: what is sent', () => {
     const retry = await rename(['mac-m2', 'mac-m2']);
     expect(retry.code, retry.err).toBe(0);
     expect(retry.out).toMatch(/already named "mac-m2": sending the documents of the rename again/);
-    expect(retry.out).toMatch(/already there/);
+    expect(retry.out).toMatch(/waiting: not reachable, the relay holds it until it returns/);
     expect(inboxOf('server').some((d) => verified('server', d.document).ok)).toBe(true);
     // Nothing was signed again: the serial is still the one of the rename.
     expect(registeredSerial(adminDir, uuidOf('laptop'))).toBe(serial);
@@ -213,7 +213,7 @@ describe('machine admin rename: what is sent', () => {
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'), { force: true });
     const r = await rename(['laptop', 'mac-m2']);
     expect(r.code, r.err).toBe(0);
-    expect(r.err + r.out).toMatch(/offline, not told yet/);
+    expect(r.err + r.out).toMatch(/not told yet/);
     expect(r.err + r.out).not.toMatch(/NOT distributed/);
     expect(r.err + r.out).toContain('machine admin rename mac-m2 mac-m2');
     expect(adminNames()).toEqual(['mac-m2', 'server']);

@@ -1,0 +1,18 @@
+    const via = viaInfo as { address: AddressEntry } | undefined;
+    const screen = enrolledScreen({
+      name: e.self.name,
+      uuid: e.self.uuid,
+      adminKeyId: e.adminKeyId,
+      peers: e.peers,
+      isAdminMachine: e.isAdminMachine,
+      allowMode,
+      ...(allowKeyId !== undefined ? { allowKeyId } : {}),
+      relayUrl: result.posted.relayUrl,
+      ...(via !== undefined ? { via: describeAddress(via.address) } : {}),
+      ...(relayLacksPolicyMode ? { relayLacksPolicyMode: chosenMode ?? allowMode } : {}),
+      adminKeyCopyText: e.adminKeyCopy.text,
+      ...(e.adminKeyCopy.auditWarning !== undefined ? { adminKeyCopyWarning: e.adminKeyCopy.auditWarning } : {}),
+      startupHint,
+    });
+    emit({ ...e, ...(via !== undefined ? { via: describeAddress(via.address) } : { relayUrl: result.posted.relayUrl }), policyMode: allowMode }, screen);
+  }

@@ -113,7 +113,8 @@ describe('machine admin alias set: what the admin sees and signs', () => {
     const r = await aliasAdmin(['set', 'box', 'server']);
     expect(r.code, r.err).toBe(0);
     expect(aliasPuts()).toHaveLength(2);
-    expect(r.out).toMatch(/\[ok\] 2 document\(s\) stored by the relay for 2 machine\(s\)/);
+    expect(r.out).toMatch(/laptop +waiting: not reachable, the relay holds it until it returns/);
+    expect(r.out).toMatch(/server +waiting: not reachable, the relay holds it until it returns/);
     for (const name of ['laptop', 'server']) {
       const docs = inboxOf(name);
       expect(docs).toHaveLength(1);
@@ -260,7 +261,7 @@ describe('machine admin alias: delivery', () => {
 
     const retry = await aliasAdmin(['send']);
     expect(retry.code, retry.err).toBe(0);
-    expect(retry.out).toMatch(/already there/);
+    expect(retry.out).toMatch(/waiting: not reachable, the relay holds it until it returns/);
     expect(applyAll('server').map((x) => x.status)).toEqual(['installed']);
   });
 
@@ -275,7 +276,7 @@ describe('machine admin alias: delivery', () => {
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'), { force: true });
     const r = await aliasAdmin(['set', 'box', 'server']);
     expect(r.code, r.err).toBe(0);
-    expect(r.err + r.out).toMatch(/offline, not told yet/);
+    expect(r.err + r.out).toMatch(/not told yet/);
     expect(r.err + r.out).not.toMatch(/NOT distributed/);
     expect(r.err + r.out).toContain('machine admin alias send');
     expect((await aliasAdmin(['list'])).out).toContain('box');

@@ -927,9 +927,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   }
   if (args.count !== undefined && command !== 'ping') return fail('--count only applies to `machine ping <machine>` (the number of rounds, 1 to 10)', EXIT.usage);
   if (args.advertise.length > 0 && command !== 'daemon') return fail('--advertise only applies to `machine daemon` (it chooses the addresses the daemon publishes in its address record)', EXIT.usage);
-  if (args.verbose && !(command === 'join' || command === 'setup' || command === 'ping' || (command === 'admin' && (rest[0] === 'approve' || rest[0] === 'revoke' || rest.length === 0)))) {
-    return fail('--verbose only applies to `machine join`, `machine setup`, `machine ping`, `machine admin`, `machine admin approve` and `machine admin revoke` (it shows the detail hidden by default)', EXIT.usage);
-  }
+  // --verbose is accepted on every command: it only changes what out.detail mirrors on stderr (the candidacy code of join, setup and admin approve is shown by it too).
   if (args.quiet && command !== 'cli') return fail('--quiet only applies to `machine cli self-check`', EXIT.usage);
   if (args.forceRegister && command !== 'cli') return fail('--force-register only applies to `machine cli register`', EXIT.usage);
   if (args.width !== undefined && !(command === 'log' && args.follow)) {

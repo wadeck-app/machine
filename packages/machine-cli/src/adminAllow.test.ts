@@ -234,7 +234,7 @@ describe('machine admin allow <machine> <command>', () => {
     const out = join(root, 'signed.json');
     const written = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--out', out, '--', 'echo', 'x'], async () => passphrase, { ask: yes });
     expect(written.code, written.err).toBe(0);
-    expect(written.out).toMatch(/offline, not told yet: laptop/);
+    expect(written.out).toMatch(/not told yet: laptop/);
     expect(written.err).not.toMatch(/machine admin login <code> --relay/);
     expect(written.out + written.err).toContain(`machine admin distribute --policy ${out}`);
     expect((await cli(b, ['policy', 'install', out])).code).toBe(0);
