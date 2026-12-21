@@ -1,3 +1,4 @@
+import { nextLines } from './nextBlock.js';
 import { InputDeclarationError, SHELLS, type Shell } from '@wadeck-app/machine-core';
 import { inputOf } from './allowText.js';
 import type { Prompt } from './admin.js';
@@ -43,7 +44,9 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
           `[ok] this machine now manages its own allow list`,
           `policy key id: ${r.keyId}`,
           'the allow list is EMPTY: every command from a peer is refused until you allow one',
-          'next: `machine policy allow -- <command>` (the exact command line a peer may run here); `machine policy allow --list` shows the list',
+          '',
+          ...nextLines([['machine policy allow -- <command>', 'the exact command line a peer may run here'], ['machine policy allow --list', 'shows the list']]),
+          '',
           'back to the admin: `machine policy delegate`. The passphrase is asked each time and cannot be recovered: if it is lost the list stays as it is (getting-started.md, "Forgotten local passphrase")',
           '',
         ].join('\n'),

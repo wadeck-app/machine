@@ -8,9 +8,11 @@ import { expiryText } from './humanTime.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { NotInitializedError } from './errors.js';
 import { ensureMachine, machineExists, readMachine } from './identity.js';
+import { enrolledScreen, postedNext, setupDoneScreen } from './joinScreens.js';
 import { createSteps, trackedSay, type StepDef } from './steps.js';
 import { classifyJoinArgument, DEFAULT_TIMEOUT_SECONDS, realTiming, runJoin, type FlowResult } from './join.js';
 import { runJoinVia } from './joinVia.js';
+import { createJoinLog, readJoinLogTail } from './joinLog.js';
 import { pickFromScan, realScan } from './joinScan.js';
 import { describeAddress } from './peerAddresses.js';
 import { parseAddress, type AddressEntry } from '@wadeck-app/machine-core';
@@ -60,7 +62,7 @@ export interface JoinCommandOptions {
   setup: boolean;
   /** Hidden passphrase prompt. */
   prompt: Prompt;
-  /** Hidden prompt of the introduction PIN (waits as long as the other machine keeps the idle connection). Default: `prompt`. */
+  /** Visible prompt of the introduction PIN (waits as long as the other machine keeps the idle connection). Default: `ask`. */
   pinPrompt?: Prompt;
   /** Visible question. */
   ask: (label: string) => Promise<string>;
@@ -72,6 +74,18 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   // With --json stdout carries the final JSON only: the human progress goes to stderr.
   const say = trackedSay(args.json ? io.stderr : io.stdout);
   const verb = o.setup ? 'setup' : 'join';
+  // `machine join --log`: the last lines of the diagnostic log, nothing else.
+  if (args.log) {
+    if (rest[0] !== undefined || args.via !== undefined) return fail('--log takes no other argument: `machine join --log` prints the last lines of the join diagnostic log', EXIT.usage);
+    const tail = readJoinLogTail(configDir, 40);
+    if (!tail.ok) return fail(tail.message);
+    io.stdout(`Join log ${tail.path} (last 40 lines)\n\n${tail.text}`);
+    return EXIT.ok;
+  }
+  // One timestamped line per step in <config dir>/join.log (never a PIN, a key or a passphrase): a failure is diagnosed from the file, and every failure message ends with its path.
+  const jlog = createJoinLog({ configDir, now: () => io.now?.() ?? new Date(), onError: (m) => io.stderr(`[warn] ${m}\n`) });
+  const detailed = (message: string): string => `${message}\n  Details: ${jlog.path}`;
+  jlog.line(`${verb} started: ${args.via !== undefined ? `--via ${args.via}` : rest[0] !== undefined ? 'relay or code given' : args.resume ? '--resume' : 'no argument'}`);
 
   let code: string | undefined;
   let relayUrl = args.relay;
@@ -125,8 +139,12 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       // No relay named or stored, no code: look for the machines of the network on this LAN (lan-discovery.md 6). `--via` stays the way to give the address yourself.
       if (args.noWait) return fail('--no-wait does not apply to the LAN join: the PIN opens a connection that must stay up until the approver answers', EXIT.usage);
       if (args.yesFinalCode !== undefined) return fail('--yes-final-code does not apply to the LAN join: no security code is compared on this path, the PIN and the two fingerprints already authenticate both machines', EXIT.usage);
-      const picked = await pickFromScan({ scan: io.discoveryScan ?? realScan, ask: o.ask, say });
-      if (!picked.ok) return fail(picked.message);
+      jlog.line('join: no relay and no --via: scanning the LAN');
+      const picked = await pickFromScan({ scan: io.discoveryScan ?? realScan, ask: o.ask, say, log: jlog.line });
+      if (!picked.ok) {
+        jlog.line(`failed: ${picked.message}`);
+        return fail(detailed(picked.message));
+      }
       viaAddress = picked.address;
       scanned = { name: picked.name, fingerprint: picked.fingerprint };
     } else if (relayUrl === undefined && !relayFreeSetup) {
@@ -275,11 +293,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     const own = readMachine(configDir);
     emit(
       { relayFree: true, name: own.name, uuid: own.uuid },
-      `[ok] this machine is the first of a new network, with NO relay (relay-free): "${own.name}" (${own.uuid})\n` +
-        'next:\n' +
-        '  another machine: run `machine admin invite` here (the daemon must run: `machine startup enable` or `machine daemon`), then `machine join --via <host:port>` on it\n' +
-        '  a relay can be added later: `machine admin login <relay>` here, `machine join <relay>` elsewhere (the relay stays optional)\n' +
-        '  allow a command: `machine admin allow <machine> -- <command>`; this machine manages the allow list through the admin (`machine policy local enable` to manage it here instead)\n',
+      setupDoneScreen(own),
     );
     return EXIT.ok;
   }
@@ -311,7 +325,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     }
     enter('allow-list');
     if (policyFlag === undefined && savedChoice !== undefined) {
-      say(`Allow list: managed by ${savedChoice === 'admin' ? 'the admin' : 'this machine'} (the answer saved with the pending candidacy).\n`);
+      say(`Allow list: managed by ${savedChoice === 'admin' ? 'the network' : 'this machine'} (the answer saved with the pending candidacy).\n`);
       chosenMode = savedChoice;
       chosenHow = 'saved';
       return chosenMode;
@@ -319,7 +333,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     if (policyFlag !== undefined && savedChoice !== undefined && savedChoice !== policyFlag) {
       io.stderr(`[warn] --policy ${policyFlag} differs from the answer saved with the pending candidacy (${savedChoice}): the admin may have seen ${savedChoice} on it. ${policyFlag} applies to this machine\n`);
     }
-    const chosen = await chooseAllowList({ ...(policyFlag !== undefined ? { flag: policyFlag } : {}), selfName: readMachine(configDir).name, ask: o.ask, say, warn: io.stderr });
+    const chosen = await chooseAllowList({ ...(policyFlag !== undefined ? { flag: policyFlag } : {}), ask: o.ask, say, warn: io.stderr });
     chosenMode = chosen.mode;
     chosenHow = chosen.how;
     return chosenMode;
@@ -333,7 +347,8 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     const joined = await runJoinVia(configDir, {
       address,
       ...(scanned !== undefined ? { name: scanned.name, announcedFingerprint: scanned.fingerprint } : {}),
-      prompt: o.pinPrompt ?? o.prompt,
+      prompt: o.pinPrompt ?? o.ask,
+      log: jlog.line,
       ask: o.ask,
       say,
       ...(io.now ? { now: io.now } : {}),
@@ -425,7 +440,9 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   } catch (e) {
     // `setup` keeps the relay token it saved: say so, the re-run reuses it (no second login).
     const savedToken = o.setup && readRelayConfig(configDir) !== undefined ? '. The relay token of this machine is saved: run `machine setup` again, it is reused (no new login)' : '';
-    if (e instanceof RelayError || e instanceof NotInitializedError) return fail(`${e.message}${savedToken}`);
+    jlog.line(`failed: ${(e as Error).message}`);
+    if (e instanceof RelayError || e instanceof NotInitializedError) return fail(detailed(`${e.message}${savedToken}`));
+    if (e instanceof Error) e.message = detailed(e.message);
     throw e;
   } finally {
     process.removeListener('SIGINT', onSigint);
@@ -454,33 +471,35 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
         allowProblem = `this machine is enrolled, but its allow list could not be taken over: ${(e as Error).message}. The admin still manages it (the default); run \`machine policy local enable\` to try again`;
       }
     } else if (chosen.how !== 'default-no-terminal') {
-      say('[ok] the admin manages the allow list of this machine\n');
+      say('[ok] the network manages the allow list of this machine\n');
     }
   }
   // Said again here: the warning of a relay that did not carry the choice scrolls away.
   const relayLine = relayLacksPolicyMode ? `allow list: the relay did not carry it, so the admin sees "not declared" on the candidacy: tell them you chose ${chosenMode ?? allowMode}\n` : '';
-  const allowLine = relayLine + (allowMode === 'local' ? `allow list: managed by this machine (policy mode local${allowKeyId !== undefined ? `, key ${allowKeyId}` : ''})\n` : 'allow list: managed by the admin (policy mode admin)\n');
   enter('done');
   if (result.status === 'posted') {
     const chosenMode2 = chosenMode ?? allowMode;
     const chosenLine = `allow list chosen: ${chosenMode2} (sent with the candidacy${chosenMode2 === 'local' && !alreadyLocal ? '; the local key is created by `machine join --resume` once the admin approved' : ''})\n`;
-    emit(result.posted, relayLine + chosenLine + 'next: on the admin machine run `machine admin approve`; it prints a security code for this machine. Then run `machine join --resume` here: it shows the security code, which must read exactly the same on the admin machine\n' + startupSpaced);
+    emit(result.posted, relayLine + chosenLine + postedNext() + startupSpaced);
   } else {
     const e = result.enrolled;
-    const peerLines =
-      e.peers.length > 0
-        ? `peers trusted (${e.peers.length}):\n${e.peers.map((p) => `  ${p.name} (${p.uuid})`).join('\n')}\n`
-        : e.isAdminMachine
-          ? 'no other machine yet: this machine is the first of the network\n'
-          : 'peers trusted: none (the admin included none)\n';
-    const localAllow = '`machine policy allow -- <command>` on this machine';
     const via = viaInfo as { address: AddressEntry } | undefined;
-    const next = e.isAdminMachine
-      ? `next:\n  another machine: run \`machine join ${result.posted.relayUrl}\` on it, then \`machine admin approve\` here\n  allow a command: ${allowMode === 'local' ? `${localAllow}, or \`machine admin allow <machine> -- <command>\` for another machine` : '`machine admin allow <machine> -- <command>` (this machine or another)'}\n`
-      : allowMode === 'local'
-        ? `next: allow a command on this machine (${localAllow}), then \`machine status\`\n`
-        : 'next: the admin allows commands on this machine (`machine admin allow <this machine> -- <command>`, run on the admin machine), then `machine status`\n';
-    emit({ ...e, ...(via !== undefined ? { via: describeAddress(via.address) } : { relayUrl: result.posted.relayUrl }), policyMode: allowMode }, `[ok] enrolled "${e.self.name}" (${e.self.uuid})\nadmin key pinned: ${e.adminKeyId}\n${e.adminKeyCopy.text === '' ? '' : `${e.adminKeyCopy.text}\n`}${e.adminKeyCopy.auditWarning !== undefined ? `[warn] ${e.adminKeyCopy.auditWarning}\n` : ''}${peerLines}${via !== undefined ? `address of the machine you joined through: ${describeAddress(via.address)} (remembered in connections.json: \`machine peer connect <name> --show\`); the other machines learn this one from the admin\n` : ''}${allowLine}\n${next}${startupSpaced}`);
+    const screen = enrolledScreen({
+      name: e.self.name,
+      uuid: e.self.uuid,
+      adminKeyId: e.adminKeyId,
+      peers: e.peers,
+      isAdminMachine: e.isAdminMachine,
+      allowMode,
+      ...(allowKeyId !== undefined ? { allowKeyId } : {}),
+      relayUrl: result.posted.relayUrl,
+      ...(via !== undefined ? { via: describeAddress(via.address) } : {}),
+      ...(relayLacksPolicyMode ? { relayLacksPolicyMode: chosenMode ?? allowMode } : {}),
+      adminKeyCopyText: e.adminKeyCopy.text,
+      ...(e.adminKeyCopy.auditWarning !== undefined ? { adminKeyCopyWarning: e.adminKeyCopy.auditWarning } : {}),
+      startupHint,
+    });
+    emit({ ...e, ...(via !== undefined ? { via: describeAddress(via.address) } : { relayUrl: result.posted.relayUrl }), policyMode: allowMode }, screen);
   }
   if (args.json && startupHint) io.stderr(startupHint);
   if (args.autoStartup) {

@@ -1,3 +1,4 @@
+import { nextBlock } from './nextBlock.js';
 import {
   InstallError,
   ROOT_READ_ABSENT,
@@ -250,7 +251,7 @@ async function installFlow(def: Installable, plan: InstallPlan, env: InstallEnv,
     return { exit: 0, document: { ...base, state: 'not applied', applied: false, nextSteps: [], steps: steps.map((s) => ({ describe: s.describe, ...(s.kind === 'run' ? { command: display(s.argv, undefined) } : {}) })) } };
   }
   // No question: the plan is on the screen, and the sudo password prompt (this terminal, never read by machine) is the confirmation; Ctrl-C stops before any step.
-  io.say('\nnext: sudo asks YOUR password, that is the confirmation (Ctrl-C now stops before any step)\n');
+  io.say(nextBlock(['sudo asks YOUR password: that is the confirmation', 'Ctrl-C now stops before any step']));
   const installed: string[] = [];
   const dir = env.fs.makeTempDir();
   try {
@@ -310,7 +311,7 @@ async function removeFlow(def: Installable, plan: InstallPlan, env: InstallEnv, 
     return { exit: 0, document: { ...base, state: 'not applied', applied: false, nextSteps: [] } };
   }
   // No question: this DELETES the files listed above; the sudo password prompt is the confirmation, Ctrl-C stops before any step.
-  io.say('\nnext: this deletes the files listed above; sudo asks YOUR password, that is the confirmation (Ctrl-C now stops before any step)\n');
+  io.say(nextBlock(['this deletes the files listed above', 'sudo asks YOUR password: that is the confirmation', 'Ctrl-C now stops before any step']));
   const removed: string[] = [];
   for (const step of steps) {
     const argv = step.argv.map((a) => (typeof a === 'string' ? a : ''));

@@ -43,6 +43,36 @@ export type IntroductionOpenAnswer =
   | { ok: true; pin: string; minutes: number; /** Epoch seconds. */ expiresAt: number; addresses: string[]; addressProblem?: string; /** What the discovery says about this window (a public network that is not scanned: use `join --via`). Absent: nothing to say. */ discoveryNote?: string }
   | { ok: false; reason: IntroductionRefusal; message: string };
 
+/** One thing that happened at the window, for the live lines of `machine admin invite` (memory only, bounded; never a PIN). */
+export interface IntroductionEvent {
+  seq: number;
+  /** Epoch milliseconds. */
+  atMs: number;
+  /** scan: the discovery answered a scan from this address; connected: a TLS connection of an unknown key reached the window; wrong-pin: a proof failed because the PIN differs; failed: another failed proof (see cause); accepted: the PIN was proven and a candidacy came. */
+  kind: 'scan' | 'connected' | 'wrong-pin' | 'failed' | 'accepted';
+  address: string;
+  /** wrong-pin: the number of failed proofs so far (the window closes at 3). */
+  attempt?: number;
+  cause?: IntroductionFailureCause;
+  /** accepted: the name the candidate gave. */
+  name?: string;
+}
+
+/** Why a proof failed, as a class (audit and live lines): the PIN never appears. */
+export type IntroductionFailureCause = 'wrong-pin' | 'old-introduction-version' | 'timeout' | 'malformed' | 'connection-closed';
+
+/** The cause class of a failed proof as the transport reports it. */
+export function failureCause(code: 'bad-proof' | 'late' | 'oversize' | 'closed-early', detail: string): IntroductionFailureCause {
+  if (code === 'late') return 'timeout';
+  if (code === 'oversize') return 'malformed';
+  if (code === 'closed-early') return 'connection-closed';
+  return /older version/.test(detail) ? 'old-introduction-version' : 'wrong-pin';
+}
+
+/** Lines of one kind written to the audit log per window: a stranger on the LAN must not be able to fill the log (the live feed is bounded too). */
+const AUDIT_EVENTS_PER_KIND = 20;
+const EVENTS_KEPT = 100;
+
 export interface CandidateInfo {
   id: string;
   name: string;
@@ -63,6 +93,10 @@ export type IntroductionStatusAnswer = {
   /** Connections that are in TLS and wait for a PIN to be typed (review L3): they hold a slot of the small guest pool. */
   idleGuests?: number;
   candidate?: CandidateInfo;
+  /** The events newer than the cursor the caller gave (all kept ones without a cursor). */
+  events?: IntroductionEvent[];
+  /** The sequence number of the newest event: the cursor for the next call. */
+  lastEvent?: number;
 };
 
 /** A candidacy in the shape of the relay entry, so that the approver reviews both the same way. */
@@ -115,7 +149,10 @@ export interface IntroductionDeps {
 export interface IntroductionService {
   open(request: { minutes?: number }): Promise<IntroductionOpenAnswer>;
   close(): IntroductionStatusAnswer;
-  status(): IntroductionStatusAnswer;
+  /** `since`: the cursor (`lastEvent` of the previous answer): only newer events come back. */
+  status(since?: number): IntroductionStatusAnswer;
+  /** The discovery answered a scan from this address (only while a window is open). */
+  noteScan(address: string): void;
   candidacies(): IntroductionCandidacy[];
   decide(decision: IntroductionDecision): IntroductionDecideAnswer;
   /** After an approval: hands one sealed, admin-signed document to the approved machine over its session; resolves when the machine acknowledged it (it installs it once its human confirmed the security code). */
@@ -156,6 +193,13 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
     for (const w of [...waiting]) w.drop();
   };
   const seconds = (ms: number) => Math.floor(ms / 1000);
+  let events: IntroductionEvent[] = [];
+  let seq = 0;
+  const audited = { connected: 0, scanned: 0 };
+  const push = (event: Omit<IntroductionEvent, 'seq' | 'atMs'>): void => {
+    events.push({ ...event, seq: ++seq, atMs: deps.nowMs() });
+    if (events.length > EVENTS_KEPT) events = events.slice(-EVENTS_KEPT);
+  };
 
   const write = (entry: Record<string, Json>): void => {
     try {
@@ -187,14 +231,14 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
 
   const infoOf = (c: Candidate): CandidateInfo => ({ id: c.id, name: c.frame.name, hostname: c.frame.hostname, address: c.address, connected: c.session !== undefined, fingerprint: formatFullKeyFingerprint(keyId(c.frame.identityPublicKey)), status: c.status });
 
-  const status = (): IntroductionStatusAnswer => {
+  const status = (since = 0): IntroductionStatusAnswer => {
     if (window === undefined) return { ok: true, open: false };
     const s = window.status();
     noticeClosed();
-    return { ok: true, open: s.open, expiresAt: seconds(s.expiresAtMs), ...(s.closedBecause !== undefined ? { closedBecause: s.closedBecause } : {}), failures: s.failures, idleGuests: waiting.size, ...(candidate !== undefined ? { candidate: infoOf(candidate) } : {}) };
+    return { ok: true, open: s.open, expiresAt: seconds(s.expiresAtMs), ...(s.closedBecause !== undefined ? { closedBecause: s.closedBecause } : {}), failures: s.failures, idleGuests: waiting.size, ...(candidate !== undefined ? { candidate: infoOf(candidate) } : {}), events: events.filter((e) => e.seq > since), lastEvent: seq };
   };
 
-  function handleGuest(session: PeerSession, address: string): void {
+  function handleGuest(session: PeerSession, address: string, w: IntroductionWindow): void {
     sessions.add(session);
     void (async () => {
       const limit = deps.candidacyTimeoutMs ?? DEFAULT_CANDIDACY_TIMEOUT_MS;
@@ -213,7 +257,8 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
             }
             const parsed = parseCandidacyFrame(message, session.peerPublicKey);
             if (!parsed.ok) {
-              write({ event: 'introduction-failed', address, reason: 'candidacy-refused' });
+              write({ event: 'introduction-failed', address, reason: 'candidacy-refused', cause: 'malformed' });
+              push({ kind: 'failed', address, cause: 'malformed' });
               session.send({ type: 'candidacy-result', status: 'refused', message: parsed.message });
               setTimeout(() => session.close(), LINGER_MS).unref();
               return;
@@ -236,6 +281,8 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         clearTimeout(dropTimer);
         sessions.delete(session);
         if (candidate?.session === session) candidate.session = undefined;
+        // Gone before any decision (Ctrl-C, the network dropped): the slot is free at once. After an approval or a rejection the window is closed anyway.
+        if (candidate === undefined || candidate.status === 'pending') w.releaseSlot(session.peerPublicKey);
       }
     })();
   }
@@ -250,6 +297,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       (candidate as Candidate).session = session;
       (candidate as Candidate).address = address;
     }
+    push({ kind: 'accepted', address, name: frame.name });
     const current = candidate as Candidate;
     if (current.status === 'rejected') session.send({ type: 'candidacy-result', status: 'rejected' });
     else session.send({ type: 'candidacy-result', status: 'pending' });
@@ -276,6 +324,9 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       const pin = newIntroductionPin(deps.pinRandom);
       window = new IntroductionWindow({ pin, minutes: minutes.minutes, nowMs: deps.nowMs });
       candidate = undefined;
+      events = [];
+      audited.connected = 0;
+      audited.scanned = 0;
       closeAudited = false;
       schedule(minutes.minutes);
       write({ event: 'introduction-opened', minutes: minutes.minutes });
@@ -299,6 +350,12 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
     },
 
     status,
+
+    noteScan(address) {
+      if (window === undefined || !window.isOpen()) return;
+      push({ kind: 'scan', address });
+      if (audited.scanned++ < AUDIT_EVENTS_PER_KIND) write({ event: 'introduction-scanned', address });
+    },
 
     candidacies() {
       if (window === undefined || candidate === undefined || !window.isOpen()) {
@@ -412,6 +469,8 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       }
       const admitted = w.admit(info.remoteAddress, info.peerPublicKey);
       if (!admitted.ok) return { refused: `introduction window: ${REASON_TEXT[admitted.reason]} (${info.remoteAddress})` };
+      push({ kind: 'connected', address: info.remoteAddress });
+      if (audited.connected++ < AUDIT_EVENTS_PER_KIND) write({ event: 'introduction-connected', address: info.remoteAddress });
       return {
         pairSecret: w.pairSecret(),
         maxFrameBytes: CANDIDACY_FRAME_MAX_BYTES,
@@ -430,7 +489,9 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         },
         onProofFailed: (code, detail) => {
           const counted = w.proofFailed();
-          write({ event: 'introduction-failed', address: info.remoteAddress, reason: code });
+          const cause = failureCause(code, detail);
+          write({ event: 'introduction-failed', address: info.remoteAddress, reason: code, cause, attempt: counted.total });
+          push(cause === 'wrong-pin' ? { kind: 'wrong-pin', address: info.remoteAddress, attempt: counted.total, cause } : { kind: 'failed', address: info.remoteAddress, attempt: counted.total, cause });
           deps.log(`introduction: no valid proof from ${info.remoteAddress} (${code}: ${detail}), ${counted.total} of ${INTRODUCTION_FAILURES_TOTAL} allowed`);
           if (counted.closed) {
             deps.log(`introduction: ${INTRODUCTION_FAILURES_TOTAL} wrong proofs: the window is closed and its PIN is void (a PIN has only 4 digits). If it was not you who typed them, something on the network is guessing. Open a new window with \`machine admin invite\` when you want to enroll a machine`);
@@ -443,7 +504,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
             session.close();
             return;
           }
-          handleGuest(session, info.remoteAddress);
+          handleGuest(session, info.remoteAddress, w);
         },
       };
     },

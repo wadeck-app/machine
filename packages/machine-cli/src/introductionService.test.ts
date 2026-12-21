@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatFullKeyFingerprint, generateSigningKeyPair, introductionPairSecret, keyId, newCandidacyRandom, parseIntroductionPin, type Json } from '@wadeck-app/machine-core';
-import { connectAsGuest, listenForPeers, openGuestChannel, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
+import { connectAsGuest, listenForPeers, mintCertificate, openGuestChannel, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
 import { provision } from './testing.js';
 
@@ -536,5 +536,148 @@ describe('guests that wait for their PIN (review L2, L3)', () => {
     service.close();
     await boot(a, { discoveryNote: async () => undefined });
     expect(await openWindow()).not.toHaveProperty('discoveryNote');
+  });
+});
+
+// Item 8 of the live test (yoga6 -> midgard2): "a correct PIN is refused, and after Ctrl-C he cannot retry". In-process, the REAL channel and the real window; no terminal.
+describe('Ctrl-C and retry on the same window', () => {
+  const idle = (): number | undefined => (service.status() as { idleGuests?: number }).idleGuests;
+  const failures = (): number | undefined => (service.status() as { failures?: number }).failures;
+  const connect = async (who = stranger) => {
+    const channel = await openGuestChannel({ identity: who, host: '127.0.0.1', port: listener.port });
+    closers.push(() => channel.close());
+    return channel;
+  };
+
+  it('Ctrl-C at the PIN prompt (the connection ends, nothing sent) frees the guest at once and costs no failure: the next join with the right PIN is admitted', async () => {
+    await boot(a, { pin: '4821' });
+    const pin = pinOf(await openWindow());
+    const first = await connect();
+    await until(() => idle() === 1, 'one idle guest');
+    first.close();
+    await until(() => idle() === 0, 'the idle guest is gone after Ctrl-C');
+    expect(failures()).toBe(0);
+    const second = await connect();
+    const session = await second.prove(introductionPairSecret(pin));
+    closers.push(() => session.close());
+    expect(failures()).toBe(0);
+  });
+
+  it('three joins in a row, each Ctrl-C at once with no pause, never hit the per-address guest limit (2)', async () => {
+    await boot(a, { pin: '4821' });
+    const pin = pinOf(await openWindow());
+    for (let i = 0; i < 4; i++) (await connect()).close();
+    const channel = await connect();
+    const session = await channel.prove(introductionPairSecret(pin));
+    closers.push(() => session.close());
+  });
+
+  it('Ctrl-C AFTER the PIN was accepted (waiting for the approver): the same machine joins again at once with the right PIN, and the window shows it connected again', async () => {
+    await boot(a, { pin: '4821' });
+    const pin = pinOf(await openWindow());
+    const first = await candidate(pin);
+    first.session.close();
+    await until(() => (service.status() as { candidate?: { connected: boolean } }).candidate?.connected === false, 'disconnected');
+    const again = await candidate(pin);
+    expect(again.first).toMatchObject({ type: 'candidacy-result', status: 'pending' });
+    expect((service.status() as { candidate?: { connected: boolean } }).candidate?.connected).toBe(true);
+  });
+
+  it('Ctrl-C AFTER the PIN was accepted: the slot is freed with the connection, so another key (the machine was reinstalled, a new config dir) is not told "another machine holds the only slot"', async () => {
+    await boot(a, { pin: '4821' });
+    const pin = pinOf(await openWindow());
+    const first = await candidate(pin);
+    first.session.close();
+    await until(() => (service.status() as { candidate?: { connected: boolean } }).candidate?.connected === false, 'disconnected');
+    const other = generateSigningKeyPair();
+    const second = await knock(pin, other);
+    closers.push(() => second.close());
+  });
+
+  it('a wrong PIN, then the RIGHT one on a new connection of the same key: admitted, one failure counted (the window survives)', async () => {
+    await boot(a, { pin: '4821' });
+    const pin = pinOf(await openWindow());
+    await expect(knock('0000')).rejects.toThrow();
+    expect(failures()).toBe(1);
+    const second = await knock(pin);
+    closers.push(() => second.close());
+    expect(failures()).toBe(1);
+  });
+
+  it('what a human types is the PIN the window holds: leading zeros, spaces and a carriage return around it change nothing', async () => {
+    await boot(a, { pin: '0042' });
+    const pin = pinOf(await openWindow());
+    expect(pin).toBe('0042');
+    for (const typed of ['0042', ' 0042 ', '0042\r', '0042\r\n', '\t0042']) {
+      const parsed = parseIntroductionPin(typed);
+      expect(parsed, JSON.stringify(typed)).toEqual({ ok: true, pin: '0042' });
+      const session = await knock(parsed.ok ? parsed.pin : '');
+      closers.push(() => session.close());
+      session.close();
+      await until(() => idle() === 0, 'closed');
+    }
+    expect(failures()).toBe(0);
+    // what is NOT the PIN is refused locally, never sent: 42 loses its zeros, a space inside, a full-width digit
+    for (const typed of ['42', '00 42', '００４２', '0042x']) expect(parseIntroductionPin(typed).ok, typed).toBe(false);
+  });
+});
+
+// Item 9: what the person who ran `machine admin invite` sees while it waits, and what the audit log keeps (no PIN, no secret).
+describe('the event feed of the window (live lines of `machine admin invite`, audit)', () => {
+  const feed = (since = 0) => (service.status(since) as { events?: Array<Record<string, unknown>> }).events ?? [];
+
+  it('a connection, a wrong PIN and the accepted PIN are events with their address, in order; the PIN is in none', async () => {
+    await boot(a, { pin: '7316' });
+    const pin = pinOf(await openWindow());
+    await expect(knock('0000')).rejects.toThrow();
+    await until(() => feed().some((e) => e['kind'] === 'wrong-pin'), 'wrong pin event');
+    await candidate(pin);
+    expect(feed().map((e) => ({ kind: e['kind'], attempt: e['attempt'], name: e['name'] }))).toEqual([
+      { kind: 'connected', attempt: undefined, name: undefined },
+      { kind: 'wrong-pin', attempt: 1, name: undefined },
+      { kind: 'connected', attempt: undefined, name: undefined },
+      { kind: 'accepted', attempt: undefined, name: 'newbox' },
+    ]);
+    for (const e of feed()) expect(String(e['address'])).toMatch(/^127\.0\.0\.1/);
+    expect(JSON.stringify(feed())).not.toMatch(wholeWord(pin));
+    // reading from a cursor returns only what is newer
+    const last = (service.status(0) as { lastEvent?: number }).lastEvent as number;
+    expect(feed(last)).toEqual([]);
+    expect(feed(last - 1)).toHaveLength(1);
+  });
+
+  it('a scan answered by the discovery is an event of its own', async () => {
+    await boot(a, { pin: '7316' });
+    await openWindow();
+    service.noteScan('192.168.1.31');
+    expect(feed()).toMatchObject([{ kind: 'scan', address: '192.168.1.31' }]);
+  });
+
+  it('the audit keeps connected, scanned, and each failed proof with its CAUSE class and attempt number, never the PIN', async () => {
+    await boot(a, { pin: '7316' });
+    const pin = pinOf(await openWindow());
+    service.noteScan('192.168.1.31');
+    await expect(knock('0000')).rejects.toThrow();
+    await until(() => audits.some((e) => e['event'] === 'introduction-failed'), 'failed audit');
+    await candidate(pin);
+    expect(audits.find((e) => e['event'] === 'introduction-scanned')).toEqual({ event: 'introduction-scanned', address: '192.168.1.31' });
+    expect(audits.filter((e) => e['event'] === 'introduction-connected')).toEqual([{ event: 'introduction-connected', address: expect.stringMatching(/^127\.0\.0\.1/) }, { event: 'introduction-connected', address: expect.stringMatching(/^127\.0\.0\.1/) }]);
+    expect(audits.find((e) => e['event'] === 'introduction-failed')).toMatchObject({ reason: 'bad-proof', cause: 'wrong-pin', attempt: 1 });
+    expect(JSON.stringify(audits)).not.toMatch(wholeWord(pin));
+  });
+
+  it('a connection that closes after a partial proof is the cause connection-closed', async () => {
+    await boot(a, { pin: '7316' });
+    await openWindow();
+    // 33 bytes is a whole proof: ten bytes, then the connection ends
+    const { certificatePem, privateKeyPem } = mintCertificate(stranger);
+    const tls = await import('node:tls');
+    const socket = tls.connect({ host: '127.0.0.1', port: listener.port, rejectUnauthorized: false, minVersion: 'TLSv1.3', key: privateKeyPem, cert: certificatePem });
+    await new Promise<void>((resolve) => socket.once('secureConnect', () => resolve()));
+    socket.write(Buffer.alloc(10, 1));
+    await new Promise((r) => setTimeout(r, 50));
+    socket.destroy();
+    await until(() => audits.some((e) => e['event'] === 'introduction-failed'), 'failed audit');
+    expect(audits.find((e) => e['event'] === 'introduction-failed')).toMatchObject({ reason: 'closed-early', cause: 'connection-closed', attempt: 1 });
   });
 });

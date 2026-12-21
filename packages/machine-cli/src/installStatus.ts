@@ -1,3 +1,4 @@
+import { nextLines } from './nextBlock.js';
 import {
   IDLE_SUSPEND_SCRIPT_PATH,
   INSTALLABLES,
@@ -415,7 +416,7 @@ export function statusBlock(s: ItemStatus, options: BlockOptions): string[] {
     lines.push('  last: not readable by your user, try:', `    ${unreadable[1] as string}`);
   }
   if (s.nextSteps.length > 0) {
-    lines.push(`  next: ${s.nextSteps.join(' ; ')}`);
+    lines.push(...nextLines(s.nextSteps));
   }
   return lines;
 }

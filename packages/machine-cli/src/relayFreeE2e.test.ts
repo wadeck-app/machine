@@ -70,11 +70,21 @@ const waitingCandidacy = (dir = a): Promise<IntroductionCandidacy> =>
     return answer.ok && answer.candidacies.length > 0 ? answer.candidacies[0] : undefined;
   }, 'a candidacy in the window');
 
-/** `machine join --via` on the new machine: the hidden prompt gives the PIN, the visible one answers the code question. */
-function joinVia(pin: string, address: string, options: { answer?: string; extra?: string[]; /** The machine already has its identity (an earlier try): `--name` only applies when it is created. */ again?: boolean } = {}) {
+/** `machine join --via` on the new machine: the PIN is a VISIBLE prompt (labelled `PIN (4 digits)`), any other question is answered `y`. `pins` are typed in order (the last one repeats). */
+function joinVia(pin: string | string[], address: string, options: { answer?: string; extra?: string[]; /** The machine already has its identity (an earlier try): `--name` only applies when it is created. */ again?: boolean } = {}) {
   const labels: { hidden: string[]; visible: string[] } = { hidden: [], visible: [] };
-  const done = cliRaw(c, ['join', '--via', address, ...(options.again === true ? [] : ['--name', 'newbox']), '--policy', 'admin', ...(options.extra ?? [])], async (label) => (labels.hidden.push(label), pin), {
-    ask: async (label) => (labels.visible.push(label), options.answer ?? 'y'),
+  const done = cliRaw(c, ['join', '--via', address, ...(options.again === true ? [] : ['--name', 'newbox']), '--policy', 'admin', ...(options.extra ?? [])], undefined, {
+    ask: async (label) => {
+      if (/PIN \(4 digits\)/.test(label)) {
+        labels.hidden.push(label);
+        // a person takes a moment: the other machine may close an idle connection meanwhile (a closed window), and it is seen
+        await new Promise((r) => setTimeout(r, 60));
+        const pins = Array.isArray(pin) ? pin : [pin];
+        return pins[Math.min(labels.hidden.length - 1, pins.length - 1)] as string;
+      }
+      labels.visible.push(label);
+      return options.answer ?? 'y';
+    },
     hostname: () => 'newbox.lan',
   });
   return { done, labels };
@@ -113,11 +123,12 @@ describe('machine join --via: the whole flow with no relay', () => {
     expect(joined.out).not.toMatch(SECURITY_CODE);
     expect(joining.labels.visible.join('\n')).not.toMatch(/security code|Same code/i);
 
-    // pinned, and the hidden prompt (never a flag or the visible question) took the PIN
+    // pinned, and the PIN prompt (never a flag) took the PIN
     expect(existsSync(adminPinFile(c))).toBe(true);
     expect(readAdminPin(c).adminKeyId).toBe(readAdminPin(a).adminKeyId);
-    expect(joining.labels.hidden.join('\n')).toMatch(/PIN \(4 digits, hidden\)/);
+    expect(joining.labels.hidden.join('\n')).toMatch(/PIN \(4 digits\): /);
     expect(joining.labels.visible.join('\n')).not.toMatch(lonely(pin));
+    expect(joining.labels.hidden.join('\n')).not.toMatch(/hidden/);
     expect(pin).toMatch(/^\d{4}$/);
     expect(loadNetwork(c, Math.floor(Date.now() / 1000)).directory.find(readMachine(a).uuid)?.name).toBeDefined();
 
@@ -147,38 +158,61 @@ describe('machine join --via: the whole flow with no relay', () => {
     expect(joined.out).toMatch(/Waiting/i);
   });
 
-  it('a wrong PIN fails loudly with the cause and the fix, and nothing is pinned', async () => {
-    await startDaemon();
-    const { pin, address } = await invite();
-    const joining = joinVia(pin === '0000' ? '0001' : '0000', address);
-    const joined = await joining.done;
-    expect(joined.code).toBe(1);
-    expect(joined.err).toMatch(/PIN is wrong/);
-    expect(joined.err).toMatch(/3 wrong PINs/);
-    expect(joined.err).toMatch(/machine admin invite/);
-    expect(joined.err).not.toMatch(/introduction key/);
-    expect(existsSync(adminPinFile(c))).toBe(false);
-  });
-
-  it('the 3rd wrong PIN closes the window: the 4th attempt with the RIGHT PIN is refused, the host says so, the guest is told to open a new window', async () => {
+  it('a wrong PIN is retyped in the same command (a short message, the same window), and the right one then joins', async () => {
     await startDaemon();
     const { pin, address } = await invite();
     const wrong = pin === '0000' ? '0001' : '0000';
-    for (let i = 0; i < 3; i++) {
-      const attempt = await joinVia(wrong, address, { again: i > 0 }).done;
-      expect(attempt.code, attempt.err).toBe(1);
-    }
+    const joining = joinVia([wrong, pin], address);
+    const waiting = await waitingCandidacy();
+    expect(waiting).toMatchObject({ name: 'newbox' });
+    const approved = await approve();
+    const joined = await joining.done;
+    expect(approved.code, approved.err).toBe(0);
+    expect(joined.code, joined.err).toBe(0);
+    expect(joined.out).toContain('  Wrong PIN (attempt 1 of 3). Check the PIN shown on the other machine.\n');
+    expect(joining.labels.hidden).toHaveLength(2);
+    expect(await daemonCall(a, 'introductionStatus')).toMatchObject({ open: false, closedBecause: 'decided', failures: 1 });
+    expect(existsSync(adminPinFile(c))).toBe(true);
+    // the diagnostic log of the joiner: one line per step, the PIN length only
+    const log = readFileSync(join(c, 'join.log'), 'utf8');
+    expect(log).toMatch(/proof sent \(attempt 2 of 3\)/);
+    expect(log).not.toMatch(lonely(pin));
+    expect(log).not.toMatch(lonely(wrong));
+  });
+
+  it('three wrong PINs in one command: two short messages, then the end with the way out and the log path; the window of the host is closed (failure-cap), nothing is pinned', async () => {
+    await startDaemon();
+    const { pin, address } = await invite();
+    const wrong = pin === '0000' ? '0001' : '0000';
+    const joining = joinVia(wrong, address);
+    const joined = await joining.done;
+    expect(joined.code).toBe(1);
+    expect(joined.out).toContain('  Wrong PIN (attempt 1 of 3). Check the PIN shown on the other machine.\n');
+    expect(joined.out).toContain('  Wrong PIN (attempt 2 of 3). Check the PIN shown on the other machine.\n');
+    expect(joined.out).toContain('  Wrong PIN (attempt 3 of 3). The other machine closes its window after 3 wrong PINs.\n');
+    expect(joined.err).toMatch(/3 wrong PINs: nothing was enrolled\. Run `machine admin invite`/);
+    expect(joined.err).toContain(`Details: ${join(c, 'join.log')}`);
+    expect(joined.err).not.toMatch(lonely(wrong));
+    expect(existsSync(adminPinFile(c))).toBe(false);
     expect(await daemonCall(a, 'introductionStatus')).toMatchObject({ open: false, closedBecause: 'failure-cap', failures: 3 });
+    // the host side: audited with the cause and the attempt, the PIN (right or wrong) is in no audit line
+    const audit = readFileSync(join(a, 'audit.log'), 'utf8');
+    expect(audit.match(/introduction-failed/g)).toHaveLength(3);
+    expect(audit.match(/"cause":"wrong-pin"/g)).toHaveLength(3);
+    expect(audit).toMatch(/introduction-closed[^\n]*failure-cap/);
+    expect(audit).not.toMatch(lonely(pin));
+    expect(audit).not.toMatch(lonely(wrong));
+  });
+
+  it('after the window was closed by 3 wrong proofs, a new join with the RIGHT PIN is refused and says the window is gone, with the fix', async () => {
+    await startDaemon();
+    const { pin, address } = await invite();
+    const wrong = pin === '0000' ? '0001' : '0000';
+    await joinVia(wrong, address).done;
     const fourth = await joinVia(pin, address, { again: true }).done;
     expect(fourth.code).toBe(1);
     expect(fourth.err).toMatch(/machine admin invite/);
     expect(existsSync(adminPinFile(c))).toBe(false);
-    // the host side: audited, and the PIN (right or wrong) is in no audit line
-    const audit = readFileSync(join(a, 'audit.log'), 'utf8');
-    expect(audit.match(/introduction-failed/g)).toHaveLength(3);
-    expect(audit).toMatch(/introduction-closed[^\n]*failure-cap/);
-    expect(audit).not.toMatch(lonely(pin));
-    expect(audit).not.toMatch(lonely(wrong));
   });
 
   it('a malformed PIN is refused at once, without knocking, says it must be 4 digits and does not repeat what was typed', async () => {
@@ -321,6 +355,26 @@ describe('machine join --via: the whole flow with no relay', () => {
   it('setup with no relay refuses a relay-looking pairing code argument as before', async () => {
     const r = await cliRaw(c, ['setup', '12345678']);
     expect(r.code).toBe(2);
+  });
+
+  it('machine join --log prints the last lines of the join diagnostic log; with no log yet it says what writes it; --log elsewhere is a usage error', async () => {
+    const none = await cliRaw(c, ['join', '--log']);
+    expect(none.code).toBe(1);
+    expect(none.err).toMatch(/no join log yet: .*join\.log is written by `machine join` and `machine join --via`/);
+    await startDaemon();
+    const { address } = await invite();
+    const joined = await joinVia('4821', '127.0.0.1:1').done;
+    expect(joined.code).toBe(1);
+    expect(joined.err).toContain(`Details: ${join(c, 'join.log')}`);
+    const shown = await cliRaw(c, ['join', '--log']);
+    expect(shown.code, shown.err).toBe(0);
+    expect(shown.out).toMatch(/^Join log .*join\.log \(last 40 lines\)\n\n/);
+    expect(shown.out).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z connect 127\.0\.0\.1:1: failed \((refused|unreachable|timeout)\)/m);
+    expect(shown.out).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z failed: /m);
+    expect(address).not.toBe('');
+    const misuse = await cliRaw(c, ['status', '--log']);
+    expect(misuse.code).toBe(2);
+    expect(misuse.err).toMatch(/--log only applies to `machine join --log`/);
   });
 
   it('the unused helper stays honest: newCandidacyRandom is a 16 byte base64url', () => {

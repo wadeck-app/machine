@@ -77,7 +77,7 @@ function foregroundInvite(answers: { ask?: (label: string) => Promise<string>; p
 }
 
 function joinVia(pin: string, address: string) {
-  return cliRaw(c, ['join', '--via', address, '--name', 'newbox', '--policy', 'admin'], async () => pin, { ask: async () => 'y', hostname: () => 'newbox.lan' });
+  return cliRaw(c, ['join', '--via', address, '--name', 'newbox', '--policy', 'admin'], undefined, { ask: async (label) => (/PIN/.test(label) ? pin : 'y'), hostname: () => 'newbox.lan' });
 }
 
 describe('machine admin invite asks the approval in the foreground', () => {
@@ -145,16 +145,16 @@ describe('machine admin invite asks the approval in the foreground', () => {
   });
 });
 
-describe('idle connections of the window (review L3)', () => {
-  it('the invite prints how many connections wait for a PIN, and the line goes away from the count once they are gone', async () => {
+describe('connections of the window (review L3, item 9)', () => {
+  it('the invite prints one timestamped line when a connection reaches the window, with its address (real daemon, real channel)', async () => {
     const invite = foregroundInvite();
     await until(invite.pin, 'the PIN');
     const address = await until(invite.address, 'the address');
     const port = Number(address.split(':').at(-1));
     const channel = await openGuestChannel({ identity: generateSigningKeyPair(), host: '127.0.0.1', port });
-    await until(() => (/1 connection waiting for a PIN/.test(invite.state.out + invite.state.err) ? true : undefined), 'the idle count line');
+    await until(() => (/^ {2}\d\d:\d\d:\d\d {3}127\.0\.0\.1 {3}connected$/m.test(invite.state.out) ? true : undefined), 'the connected line');
+    expect(invite.state.out).not.toMatch(/waiting for a PIN/);
     channel.close();
-    await until(() => (/0 connections? waiting for a PIN|no connection waiting for a PIN/.test(invite.state.out + invite.state.err) ? true : undefined), 'the count back to zero');
     invite.stop();
     await invite.done;
   });

@@ -1,3 +1,4 @@
+import { nextBlock } from './nextBlock.js';
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
 import { parseAdvertise } from './addressDiscovery.js';
 import { adminKeyCopyStatus, pendingCopyLines } from './adminKeyCopy.js';
@@ -219,12 +220,13 @@ Commands:
                                      \`machine discovery enable\`. \`disable\` turns it off whatever the network. \`scan\` lists the machines that
                                      answer (name, address, short key fingerprint). The datagrams carry no command, no secret and no PIN
   stop                               stop the running daemon
-  join [<relay-host-or-url> | <code>] [--relay <url>] [--force] [--no-wait] [--timeout <seconds>] [--yes-final-code <code>] [--prompt-timeout <s>] [--auto-startup] [--name <name>] [--policy admin|local]
+  join [<relay-host-or-url> | <code>] [--relay <url>] [--force] [--no-wait] [--timeout <seconds>] [--yes-final-code <code>] [--prompt-timeout <s>] [--auto-startup] [--name <name>] [--policy admin|local] | join --log
+                                     \`join --log\` prints the last 40 lines of the join diagnostic log (<config dir>/join.log: one timestamped line per step, never a PIN: its length only); every failure of \`join\` ends with \`Details: <that file>\`.
                                      With no relay named or stored and no --via, it scans the LAN, lists the machines that answered (name, address, short key
                                      fingerprint, announced and NOT verified), you pick one (never auto-picked), then it asks the PIN. \`machine join --via <host:port>\` stays a
                                      fully supported option: no scan, you give the address that \`machine admin invite\` prints.
                                      one command: the identity is created when there is none (--name, else the computer name). Step "Allow list": who
-                                     manages what peers may run here, the admin (default) or this machine; --policy answers it (required without a terminal, else the default is admin and said). On the
+                                     manages what peers may run here, the network (default, --policy admin) or this machine (--policy local); --policy answers it (required without a terminal, else the default is the network and said). On the
                                      machine that holds the admin key it approves its own enrollment (one passphrase, nothing to compare;
                                      needs the admin relay token: \`machine admin login\`, or use \`machine setup\`). On any other machine it
                                      prints what the admin runs (\`machine admin approve\`), waits, then shows the security code, which must read exactly the same on the admin machine
@@ -548,7 +550,7 @@ function reenrolledBlock(reenrolled: ReenrolledMachine[], nowSeconds: number): s
 }
 
 function parse(argv: string[]): Parsed {
-  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, noDistribute: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, resend: false, list: false, remove: false, renew: false, follow: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, active: false, optionLike: [] };
+  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, noDistribute: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, resend: false, list: false, remove: false, renew: false, follow: false, log: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, active: false, optionLike: [] };
   const split = argv.indexOf('--');
   const own = split === -1 ? argv : argv.slice(0, split);
   if (split !== -1) out.passthrough = argv.slice(split + 1);
@@ -587,6 +589,7 @@ function parse(argv: string[]): Parsed {
     }
     else if (a === '--prune-expired') out.pruneExpired = true;
     else if (a === '--follow' || a === '-f') out.follow = true;
+    else if (a === '--log') out.log = true;
     else if (a === '--force-register') out.forceRegister = true;
     else if (a === '--history') out.history = true;
     else if (a === '--all') out.all = true;
@@ -777,6 +780,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   }
   const peerConnect = command === 'peer' && rest[0] === 'connect';
   if (args.via !== undefined && command !== 'join') return fail('--via only applies to `machine join`: `machine join --via <host:port>` enrolls through a machine of the network (see `machine join --help`)', EXIT.usage);
+  if (args.log && command !== 'join') return fail('--log only applies to `machine join --log` (the last lines of the join diagnostic log); `machine log` is the activity log of this machine', EXIT.usage);
   if (args.closeWindow === true && !(command === 'admin' && rest[0] === 'invite')) return fail('--close only applies to `machine admin invite --close`: it closes the introduction window of this machine', EXIT.usage);
   if ((args.to !== undefined || args.resend) && !(command === 'admin' && rest[0] === 'share-key')) {
     return fail(`${args.to !== undefined ? '--to' : '--resend'} only applies to \`machine admin share-key\`: see \`machine admin share-key --help\``, EXIT.usage);
@@ -980,7 +984,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       const choice = chooseMachineName(args.name, io.hostname);
       const m = initMachine(configDir, choice.name);
       if (choice.note !== undefined) io.stderr(`[info] ${choice.note}\n`);
-      emit({ uuid: m.uuid, name: m.name }, `[ok] initialized "${m.name}"\nuuid: ${m.uuid}\nnext: \`machine setup <relay>\` on the first machine of the network, \`machine join <relay>\` on the others\n`);
+      emit({ uuid: m.uuid, name: m.name }, `[ok] initialized "${m.name}"\nuuid: ${m.uuid}\n` + nextBlock([['machine setup <relay>', 'on the first machine of the network'], ['machine join <relay>', 'on the others']]));
       return EXIT.ok;
     }
 

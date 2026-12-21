@@ -10,7 +10,7 @@ const NOW = 1_700_000_000_000;
 
 const nics = (address: string): NetworkInterfacesShape => ({ Ethernet: [{ address, netmask: '255.255.255.0', family: 'IPv4', internal: false }] });
 
-function machine(lan: FakeLan, o: { uuid: string; peer: string; address: string; name: string; mode?: DiscoveryMode; platform?: NodeJS.Platform; windowOpen?: () => boolean; peers?: DiscoveryPeer[]; categories?: CategoryRead; persist?: (h: never) => void; delays?: number[]; logs?: string[] }) {
+function machine(lan: FakeLan, o: { uuid: string; peer: string; address: string; name: string; mode?: DiscoveryMode; platform?: NodeJS.Platform; windowOpen?: () => boolean; peers?: DiscoveryPeer[]; categories?: CategoryRead; persist?: (h: never) => void; delays?: number[]; logs?: string[]; scanned?: string[] }) {
   const peers = o.peers ?? [{ uuid: o.peer, pairSecret: SECRET }];
   const logs = o.logs ?? [];
   return createDiscoveryService({
@@ -27,6 +27,7 @@ function machine(lan: FakeLan, o: { uuid: string; peer: string; address: string;
     now: () => NOW,
     socket: lan.factory(o.address),
     log: (line) => logs.push(line),
+    ...(o.scanned !== undefined ? { onScanAnswered: (address: string) => void o.scanned?.push(address) } : {}),
     ...(o.persist !== undefined ? { persist: o.persist as never } : {}),
     delay: async (ms) => void o.delays?.push(ms),
     jitterMs: () => 123,
@@ -201,6 +202,19 @@ describe('use B only while an introduction window is open, never on a Public net
     await a.announce();
     await lan.settle();
     expect(b.hints(A)).toHaveLength(1);
+  });
+
+  it('a scan that is answered is told to the window (the live line "looked for this machine"), a scan that is not answered is not', async () => {
+    const lan = new FakeLan();
+    const scanned: string[] = [];
+    let open = true;
+    const a = machine(lan, { uuid: A, peer: B, address: '192.168.1.10', name: 'desk', mode: 'auto', windowOpen: () => open, scanned });
+    await a.refresh();
+    await scanFrom(lan);
+    expect(scanned).toEqual(['192.168.1.50']);
+    open = false;
+    await scanFrom(lan);
+    expect(scanned).toEqual(['192.168.1.50']);
   });
 
   it('window open on a private network: answered; the answer stops AT ONCE when the window closes, before the next refresh', async () => {

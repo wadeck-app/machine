@@ -1,3 +1,4 @@
+import { nextBlock } from './nextBlock.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { askFromFlags, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, resolveRunShell, resolveRunWait, type RunWait, type Shell } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
@@ -222,7 +223,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       steps.begin('passphrase');
       const r = await createAdminKey(ctx, prompt, askLine, say);
       steps.begin('done');
-      emit({ adminKeyId: r.adminKeyId, adminPublicKey: r.adminPublicKey }, `[ok] admin key created (id ${r.adminKeyId})\n\nnext: \`machine join <relay>\` enrolls this machine (it approves itself), \`machine setup <relay>\` does everything in one command\n`);
+      emit({ adminKeyId: r.adminKeyId, adminPublicKey: r.adminPublicKey }, `[ok] admin key created (id ${r.adminKeyId})\n` + nextBlock([['machine join <relay>', 'enrolls this machine (it approves itself)'], ['machine setup <relay>', 'does everything in one command']]));
       return EXIT.ok;
     }
     if (sub === 'allow') {
@@ -485,7 +486,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         steps?.begin('done');
         if (!existsSync(adminKeyFile(configDir))) io.stderr('[warn] this machine has no admin key yet: run `machine admin init` before `machine admin approve`\n');
         if (r.scopes === null && warnFull) io.stderr(`${FULL_ACCESS_WARNING}\n`);
-        emit({ relayUrl: r.relayUrl, label: r.label, scopes: r.scopes }, `[ok] admin token "${r.label}" saved for ${r.relayUrl}${r.scopes === null ? '' : ' (MACHINE ADMIN: it cannot manage tokens)'}; next: \`machine admin approve\` lists the pending candidacies\n`);
+        emit({ relayUrl: r.relayUrl, label: r.label, scopes: r.scopes }, `[ok] admin token "${r.label}" saved for ${r.relayUrl}${r.scopes === null ? '' : ' (MACHINE ADMIN: it cannot manage tokens)'}\n` + nextBlock([['machine admin approve', 'lists the pending candidacies']]));
         return EXIT.ok;
       };
       try {
@@ -694,7 +695,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
   if (command === 'join' || command === 'setup') {
     // The introduction PIN is typed after a human compared a fingerprint (decision #396): the other machine keeps the idle connection 5 minutes, so this prompt waits that long unless --prompt-timeout says otherwise.
     const pinLimits: PromptLimits = { ...limits, timeoutSeconds: args.promptTimeout === undefined ? INTRODUCTION_FIRST_PROOF_WAIT_MS / 1000 : limits.timeoutSeconds };
-    const pinPrompt = io.prompt ? withPromptTimeout(io.prompt, pinLimits) : (label: string) => promptHidden(label, undefined, pinLimits);
+    // The PIN is a temporary code (single use, 15 minutes, 3 tries), not a password: a VISIBLE prompt, so that a typo is seen before it costs one of the 3 tries.
+    const pinPrompt = io.ask ? withPromptTimeout(io.ask, pinLimits) : (label: string) => promptLine(label, undefined, pinLimits);
     return await runJoinCommand(ctx, { setup: command === 'setup', prompt, pinPrompt, ask: askLine });
   }
 

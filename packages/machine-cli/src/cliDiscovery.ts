@@ -5,7 +5,7 @@ import { makeCommands } from './commands.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { createCategoryReader } from './discoveryCategories.js';
 import { readDiscoveryMode, writeDiscoveryMode } from './discoveryStore.js';
-import { nobodyAnswered, realScan } from './joinScan.js';
+import { nobodyAnsweredDetailed, realScan } from './joinScan.js';
 import { loadNetwork } from './network.js';
 import { appVersion } from './version.js';
 
@@ -126,7 +126,7 @@ async function runScan(ctx: CommandContext): Promise<number> {
   } catch (e) {
     warning = `[warn] the enrolled peers could not be read (${(e as Error).message}): the list of machines that did not answer is not shown\n`;
   }
-  if (found.candidates.length === 0) return fail(`${nobodyAnswered()}${enrolled.length > 0 ? `. Enrolled peers not heard: ${enrolled.join(', ')}` : ''}`);
+  if (found.candidates.length === 0) return fail(`${nobodyAnsweredDetailed()}${enrolled.length > 0 ? `. Enrolled peers not heard: ${enrolled.join(', ')}` : ''}`);
   const answered = new Set(found.candidates.map((c) => c.name));
   const notAnswered = enrolled.filter((n) => !answered.has(n));
   const width = Math.max(...found.candidates.map((c) => c.name.length));

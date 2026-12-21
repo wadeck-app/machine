@@ -308,6 +308,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         peerName: (uuid) => network().directory.find(uuid)?.name ?? uuid.slice(0, 8),
         mode: () => readDiscoveryMode(configDir),
         windowOpen: () => introduction?.status().open === true,
+        onScanAnswered: (address) => introduction?.noteScan(address),
         interfaces: options.discovery.interfaces ?? (() => networkInterfaces() as never),
         categories,
         platform,

@@ -7,7 +7,7 @@ import { exportMachineInfo } from './network.js';
 import { makeCommands } from './commands.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { realTiming } from './join.js';
-import type { IntroductionOpenAnswer, IntroductionStatusAnswer } from './introductionService.js';
+import type { IntroductionEvent, IntroductionFailureCause, IntroductionOpenAnswer, IntroductionStatusAnswer } from './introductionService.js';
 import { appVersion } from './version.js';
 
 // `machine admin invite [--minutes n] [--no-wait] | --close` (relay-free.md 3.1, 3.2): a human on a machine of the network opens the introduction window of its daemon,
@@ -60,7 +60,25 @@ export interface InviteDeps {
   fingerprint?: () => string;
 }
 
-const connectionsText = (n: number): string => `${n} connection${n === 1 ? '' : 's'}`;
+const CAUSE_TEXT: Record<IntroductionFailureCause, string> = {
+  'wrong-pin': 'wrong PIN',
+  'old-introduction-version': 'the other machine runs an older version of machine',
+  timeout: 'no proof within the time limit',
+  malformed: 'malformed data',
+  'connection-closed': 'connection closed before the proof was complete',
+};
+
+/** One line per event of the window: the time, the address, what happened. Never a PIN: the daemon does not know the ones typed. */
+export function eventLine(e: IntroductionEvent): string {
+  const attempt = e.attempt !== undefined ? ` (attempt ${e.attempt} of 3)` : '';
+  const what =
+    e.kind === 'scan' ? 'looked for this machine on the network'
+    : e.kind === 'connected' ? 'connected'
+    : e.kind === 'wrong-pin' ? `wrong PIN${attempt}`
+    : e.kind === 'accepted' ? `PIN accepted: ${e.name ?? 'unnamed'}`
+    : `proof failed: ${CAUSE_TEXT[e.cause ?? 'connection-closed']}${attempt}`;
+  return `  ${new Date(e.atMs).toTimeString().slice(0, 8)}   ${e.address}   ${what}\n`;
+}
 
 export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, deps: InviteDeps = {}): Promise<number> {
   const call = deps.call ?? daemonCall;
@@ -109,7 +127,8 @@ export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, dep
   // The candidate already offered for approval (never asked twice: a refusal, a timeout or an error is final for that candidate, `machine admin approve` stays for it).
   let offered: string | undefined;
   let distributionFailed = false;
-  let idle = 0;
+  let cursor = 0;
+  let eventsShown = false;
   try {
     for (;;) {
       if (timing.signal?.aborted) {
@@ -117,15 +136,15 @@ export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, dep
         say('\n  [ok] the window is closed (Ctrl-C)\n');
         return EXIT.ok;
       }
-      const status = await call<IntroductionStatusAnswer>(configDir, 'introductionStatus');
+      const status = await call<IntroductionStatusAnswer>(configDir, 'introductionStatus', { since: cursor });
       if (!status.ok) return fail(`${status.message}. The window may still be open: \`machine admin invite --close\` closes it`);
-      // Review L3: connections that reached the window and wait for a PIN hold a slot of a small pool: the person sees them, and can tell a joiner that hesitates from a stranger.
-      const waiting = status.idleGuests ?? 0;
-      if (waiting !== idle) {
-        if (waiting > 0) say(`\n  [info] ${connectionsText(waiting)} waiting for a PIN (not yours? \`machine admin invite --close\`)\n`);
-        else if (status.candidate === undefined) say('\n  [info] no connection waiting for a PIN\n');
-        idle = waiting;
+      // One short line per event (a connection, a scan answered, a wrong PIN, the PIN accepted): the person sees a joiner that hesitates and tells it from a stranger.
+      for (const e of status.events ?? []) {
+        if (!eventsShown) say('\n');
+        eventsShown = true;
+        say(eventLine(e));
       }
+      cursor = status.lastEvent ?? cursor;
       if (status.open && status.candidate !== undefined && status.candidate.status === 'pending' && status.candidate.connected && offered !== status.candidate.id) {
         offered = status.candidate.id;
         const outcome = await offerApproval(ctx, asking, deps, status.candidate.id, timing.signal);

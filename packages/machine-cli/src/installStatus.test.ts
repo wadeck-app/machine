@@ -201,7 +201,8 @@ describe('statusBlock: one compact block per item', () => {
     expect(statusBlock({ ...base, id: 'suspend', state: 'not installed', nextSteps: ['machine install suspend'] }, opts)).toEqual([
       'suspend  not installed',
       '  lets `machine run` suspend this box (one sudoers rule); wake: `machine wake`',
-      '  next: machine install suspend',
+      '  Next:',
+      '    machine install suspend',
     ]);
     expect(statusBlock({ ...base, id: 'suspend', state: 'partial', missing: ['/etc/sudoers.d/machine-suspend'], nextSteps: ['machine install suspend'] }, opts)).toContain('  missing: /etc/sudoers.d/machine-suspend');
   });

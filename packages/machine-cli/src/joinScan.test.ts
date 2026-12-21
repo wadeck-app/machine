@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -59,8 +59,9 @@ const candidate = (o: Partial<Candidate> & { host: string; port: number }): Cand
 function join_(pin: string, scan: () => Promise<{ candidates: Candidate[]; omitted: number }>, pick: string) {
   const asked: string[] = [];
   const hidden: string[] = [];
-  const done = cliRaw(c, ['join', '--name', 'newbox', '--policy', 'admin'], async (label) => (hidden.push(label), pin), {
-    ask: async (label) => (asked.push(label), /Machine to join/.test(label) ? pick : 'y'),
+  // The PIN is a VISIBLE prompt now: it goes through `ask`, with its own label.
+  const done = cliRaw(c, ['join', '--name', 'newbox', '--policy', 'admin'], undefined, {
+    ask: async (label) => (/PIN \(4 digits\)/.test(label) ? (hidden.push(label), pin) : (asked.push(label), /Machine to join/.test(label) ? pick : 'y')),
     hostname: () => 'newbox.lan',
     discoveryScan: scan,
   });
@@ -89,7 +90,7 @@ describe('machine join with no --via: scan, list, pick, PIN', () => {
     expect(joined.out).not.toMatch(/prints the same one/);
     // never auto-picked: one candidate, one question
     expect(joining.asked.filter((l) => /Machine to join/.test(l))).toHaveLength(1);
-    expect(joining.hidden.join('\n')).toMatch(/PIN \(4 digits, hidden\)/);
+    expect(joining.hidden.join('\n')).toMatch(/PIN \(4 digits\): /);
     expect(existsSync(adminPinFile(c))).toBe(true);
   });
 
@@ -106,34 +107,36 @@ describe('machine join with no --via: scan, list, pick, PIN', () => {
     expect(existsSync(adminPinFile(c))).toBe(false);
   });
 
-  it('Enter at the question cancels: nothing is sent to anybody, the exit is a failure that says so', async () => {
+  it('Enter is not a way out: the question is asked again with the range; five empty answers end the command and nothing is sent', async () => {
     await startDaemon();
     const { pin, host, port } = await invite();
     const joining = join_(pin, async () => ({ candidates: [candidate({ host, port })], omitted: 0 }), '');
     const r = await joining.done;
     expect(r.code).not.toBe(0);
-    expect(r.err).toMatch(/cancel/i);
+    expect(r.err).toMatch(/no valid choice after 5 answers: nothing was sent/);
+    expect(r.err).toContain('Details: ');
+    expect(joining.asked.filter((l) => l === '  Machine to join (1): ')).toHaveLength(5);
     expect(joining.hidden).toHaveLength(0);
     expect((await daemonCall<{ ok: true; candidacies: unknown[] }>(a, 'introductionCandidacies'))).toMatchObject({ candidacies: [] });
     expect(existsSync(adminPinFile(c))).toBe(false);
   });
 
-  it('a number out of the list is refused with the valid range, nothing is sent', async () => {
+  it('a number out of the list is asked again with the valid range, nothing is sent', async () => {
     const joining = join_('0000', async () => ({ candidates: [candidate({ host: '127.0.0.1', port: 1 })], omitted: 0 }), '7');
     const r = await joining.done;
     expect(r.code).not.toBe(0);
-    expect(r.err).toMatch(/7.*1/);
+    expect(r.out).toContain('  Type a number from 1 to 1.\n');
     expect(joining.hidden).toHaveLength(0);
   });
 
-  it('nobody answered: a loud error naming the causes and the fixes (discovery enable there, --via, the relay)', async () => {
+  it('nobody answered: three short lines (what was searched, invite there, --via) and the log path', async () => {
     const r = await join_('0000', async () => ({ candidates: [], omitted: 0 }), '1').done;
     expect(r.code).not.toBe(0);
     expect(r.err).toMatch(/no machine answered/i);
     expect(r.err).toMatch(/machine admin invite/);
-    expect(r.err).toMatch(/UDP 47921/);
     expect(r.err).toMatch(/--via <host:port>/);
-    expect(r.err).toMatch(/machine join <relay>/);
+    expect(r.err).toMatch(/\n {2}Details: .*join\.log\n$/);
+    expect(readFileSync(join(c, 'join.log'), 'utf8')).toMatch(/scan: nothing answered \(UDP 47921/);
     expect(existsSync(adminPinFile(c))).toBe(false);
   });
 
@@ -161,7 +164,7 @@ describe('machine join with no --via: scan, list, pick, PIN', () => {
     await startDaemon();
     const { pin, host, port } = await invite();
     const scan = vi.fn(async () => ({ candidates: [], omitted: 0 }));
-    const done = cliRaw(c, ['join', '--via', `${host}:${port}`, '--name', 'newbox', '--policy', 'admin'], async () => pin, { ask: async () => 'y', hostname: () => 'newbox.lan', discoveryScan: scan });
+    const done = cliRaw(c, ['join', '--via', `${host}:${port}`, '--name', 'newbox', '--policy', 'admin'], undefined, { ask: async (label) => (/PIN/.test(label) ? pin : 'y'), hostname: () => 'newbox.lan', discoveryScan: scan });
     await waiting();
     const approved = await cliRaw(a, ['admin', 'approve'], async () => passphrase, { ask: async () => 'y' });
     expect(approved.code, approved.err).toBe(0);

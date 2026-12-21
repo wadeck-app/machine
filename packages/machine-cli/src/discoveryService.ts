@@ -96,6 +96,8 @@ export interface DiscoveryServiceDeps {
   /** Peers that answer on TCP yet were not heard (for the status line). */
   reachableButSilent?: () => string[];
   random?: (n: number) => Buffer;
+  /** A scan of the LAN from this address is being answered (a window is open): the window shows it to the person who opened it. */
+  onScanAnswered?: (address: string) => void;
   /** Waits before an answer to a scan (jitter against multicast reflection, T-150). */
   delay?: (ms: number) => Promise<void>;
   jitterMs?: () => number;
@@ -227,6 +229,7 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
         return;
       }
       case 'reply':
+        deps.onScanAnswered?.(outcome.to);
         // Jitter: N machines answering one spoofed scan at the same instant would be a reflection burst (T-150).
         await delay(jitter());
         if (socket !== undefined) await safeSend(outcome.payload, port, outcome.to);

@@ -120,10 +120,10 @@ describe('one command per machine', () => {
       expect(r.code, r.err).toBe(0);
       expect(prompts).toHaveLength(1);
       expect(decisions()).toHaveLength(1);
-      expect(r.out).toContain(`[ok] enrolled "desktop" (${readMachine(a).uuid})`);
+      expect(r.out).toContain(`[ok] enrolled "desktop"\n\n  Machine      ${readMachine(a).uuid}\n`);
       expect(r.out).toMatch(/already pinned/);
       expect(r.out).not.toMatch(/Is this the code|Security code|On the admin machine run|join --resume|Waiting for the admin/);
-      expect(r.out).toMatch(/no other machine yet: this machine is the first of the network/);
+      expect(r.out).toContain("  Peers        none yet (first machine of the network)");
       expect(r.out).toContain(`machine join ${relay.url}`);
       expect(r.out).toMatch(/machine admin allow/);
       expect(r.out).toMatch(/To start machine at login run: machine startup enable/);
@@ -174,7 +174,7 @@ describe('one command per machine', () => {
       const r = await cli(a, ['join', MACHINE_CODE, '--relay', relay.url, '--no-wait'], forbidden('a prompt'), { ask: forbidden('a question') });
       expect(r.code, r.err).toBe(0);
       expect(decisions()).toHaveLength(0);
-      expect(r.out).toMatch(/next: on the admin machine run `machine admin approve`/);
+      expect(r.out).toContain("  Next, on the admin machine:\n    machine admin approve\n\n  Then here:\n    machine join --resume\n");
     });
   });
 
@@ -218,9 +218,9 @@ describe('one command per machine', () => {
       // The self-approval is said once (no candidacy id, no "Enter the admin passphrase" before "Signing with ...").
       expect(r.out).toContain('\nSigning with the admin passphrase you just set.\n');
       expect(r.out).not.toMatch(/Candidacy \S+ posted|Enter the admin passphrase to sign/);
-      expect(r.out).toMatch(/\[ok\] enrolled "midgard2"[^\n]*\n[^\n]*\n[^\n]*\nallow list: managed by the admin \(policy mode admin\)\n\nnext:/);
+      expect(r.out).toMatch(/\[ok\] enrolled "midgard2"\n\n  Machine {6}\S+\n  Admin key {4}\S+\n  Peers {8}none yet \(first machine of the network\)\n  Allow list {3}managed by the network \(policy mode admin\)\n\n  Next:\n/);
       expect(r.out).toMatch(/To start machine at login run: machine startup enable/);
-      expect(r.out).toContain(`another machine: run \`machine join ${relay.url}\``);
+      expect(r.out).toContain(`    machine join ${relay.url}   on the other machine\n`);
       expect(r.out + r.err).not.toContain(chosen);
       expect(existsSync(join(a, '_secrets_', 'admin.key.json'))).toBe(true);
       expect(decisions()).toHaveLength(1);
@@ -264,8 +264,9 @@ describe('one command per machine', () => {
       const h2 = human();
       const again = await cli(a, ['setup', relay.url], h2.prompt, { timing: fakeTiming(consoleApprovesAll), ask: h2.ask, hostname: () => 'desktop' });
       expect(again.code, again.err).toBe(0);
-      // Decision 67: what exists is one "(already done)" line, the total stays 5.
-      expect(again.out).toContain('Step 2/6   Admin passphrase (already done)');
+      // What exists prints nothing and is not counted: identity and admin key are done, 4 steps remain.
+      expect(again.out).toContain('Step 1/4   Relay login');
+      expect(again.out).not.toMatch(/already done/);
       // The key already exists: the passphrase is asked once, to sign (no choice, no confirmation).
       expect(h2.hidden).toHaveLength(1);
       expect(h2.visible).toHaveLength(0);
@@ -470,13 +471,13 @@ describe('relay with ownership bound at approval', () => {
       const before = readFileSync(join(a, 'admin.json'), 'utf8');
       const joined = await cli(a, ['join', '--resume'], undefined, { timing: fakeTiming(), ask: forbidden('the final code') });
       expect(joined.code, joined.err).toBe(0);
-      expect(joined.out).toContain(`[ok] enrolled "desktop" (${readMachine(a).uuid})`);
+      expect(joined.out).toContain(`[ok] enrolled "desktop"\n\n  Machine      ${readMachine(a).uuid}\n`);
       // The admin key was created here: it is already pinned, nothing to compare, and the output says so instead of staying silent.
       expect(joined.out).toMatch(/already pinned/);
       expect(joined.out).not.toMatch(/Security code {3}/);
       expect(readFileSync(join(a, 'admin.json'), 'utf8')).toBe(before);
-      expect(joined.out).toMatch(/no other machine yet: this machine is the first of the network/);
-      expect(joined.out).not.toMatch(/peers trusted: none|the admin included none/);
+      expect(joined.out).toContain("  Peers        none yet (first machine of the network)");
+      expect(joined.out).not.toMatch(/Peers {8}none\n/);
       // The candidacy file is gone: nothing left to resume.
       expect(existsSync(join(a, '_secrets_', 'candidacy.json'))).toBe(false);
     });

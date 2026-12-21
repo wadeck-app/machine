@@ -237,6 +237,8 @@ export interface Parsed {
   refresh: boolean;
   /** `machine cli logs --follow` (-f), and `machine log --follow` (-f): the live stream of the activity of this machine. */
   follow: boolean;
+  /** `machine join --log`: prints the last lines of the join diagnostic log (join.log) and does nothing else. */
+  log: boolean;
   /** `machine cli register --force-register`: register even when the config dir is under the OS temporary folder. */
   forceRegister: boolean;
   timeout?: string;

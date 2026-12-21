@@ -16,8 +16,11 @@ import type { CandidacyState } from './relayStore.js';
 
 // `machine join --via <host:port>` (relay-free.md 3.1) and the LAN join: the new machine knocks at a machine of the network instead of a relay. Decision #396: it first connects in TLS and reads the key the
 // host REALLY presented, shows its full fingerprint and sends NOTHING while the connection stays open; the human compares it with `machine admin invite`, and typing the PIN is the validation: only then
-// the proof goes, on the SAME session. The PIN (4 digits) is read at a HIDDEN prompt (never a flag, never an environment variable); it authenticates the channel (the pair proof with the key-derived secret) and nothing else: the approval is admin-signed and sealed to this
+// the proof goes, on the SAME session. The PIN (4 digits) is read at a VISIBLE prompt (a temporary code, single use, 15 minutes, 3 tries: not a password; never a flag, never an environment variable); it authenticates the channel (the pair proof with the key-derived secret) and nothing else: the approval is admin-signed and sealed to this
 // machine, the human compares the security code on THIS machine (T-05), and only then is the admin key pinned (`enroll`, the very code of the relay flow).
+
+/** Wrong PINs one command accepts (the host counts the same 3 and then closes its window). */
+const MAX_PIN_ATTEMPTS = 3;
 
 const VIA_WORDS = (address: string): EnrollWords => {
   const start = `run \`machine admin invite\` again on the machine of the network, then \`machine join --via ${address}\` here`;
@@ -31,8 +34,10 @@ const VIA_WORDS = (address: string): EnrollWords => {
 
 export interface JoinViaOptions {
   address: AddressEntry;
-  /** Hidden prompt: the introduction PIN is typed here. */
+  /** Visible prompt: the introduction PIN is typed here (a temporary code, not a secret that lasts). */
   prompt: Prompt;
+  /** One line of the join diagnostic log (never a PIN: its length only). */
+  log?: (line: string) => void;
   /** The name the scan list showed for this address (absent with `--via`). */
   name?: string;
   /** The short fingerprint the scan list showed for this address (a UDP announce, NOT verified): a presented key that differs aborts before the prompt. Absent with `--via`. */
@@ -72,48 +77,104 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
   const mode = o.chooseAllowList !== undefined ? await o.chooseAllowList() : undefined;
 
   const restart = `run \`machine admin invite\` again on the machine of the network if its window is gone, then \`machine join\` here again`;
+  const log = o.log ?? (() => undefined);
   o.step?.('candidacy');
-  let channel: GuestChannel;
-  try {
-    channel = await (o.openChannel ?? openGuestChannel)({ identity: me.identity, host: o.address.host, port: o.address.port });
-  } catch (e) {
-    // Role 9 of relay-free.md (rendezvous): without a relay the other machine must be reachable from here. Said when the failure is a network one, never silent.
-    if (e instanceof ConnectError && (e.kind === 'timeout' || e.kind === 'unreachable' || e.kind === 'refused' || e.kind === 'unresolved')) {
-      throw new Error(`${e.message}. Without a relay this machine must reach ${where} directly: both machines on the same network, or a VPN/overlay between them, or a port forward to the peer port of the other machine (then use that address). Across two networks with no such path only a relay can introduce them (\`machine join <relay>\`). Check the address printed by \`machine admin invite\` and that its daemon runs`);
+  const open = async (): Promise<GuestChannel> => {
+    try {
+      const opened = await (o.openChannel ?? openGuestChannel)({ identity: me.identity, host: o.address.host, port: o.address.port });
+      log(`connect ${where}: ok`);
+      return opened;
+    } catch (e) {
+      log(`connect ${where}: failed (${e instanceof ConnectError ? e.kind : 'error'}): ${(e as Error).message}`);
+      // Role 9 of relay-free.md (rendezvous): without a relay the other machine must be reachable from here. Said when the failure is a network one, never silent.
+      if (e instanceof ConnectError && (e.kind === 'timeout' || e.kind === 'unreachable' || e.kind === 'refused' || e.kind === 'unresolved')) {
+        throw new Error(`${e.message}. Without a relay this machine must reach ${where} directly: both machines on the same network, or a VPN/overlay between them, or a port forward to the peer port of the other machine (then use that address). Across two networks with no such path only a relay can introduce them (\`machine join <relay>\`). Check the address printed by \`machine admin invite\` and that its daemon runs`);
+      }
+      throw e;
     }
-    throw e;
-  }
+  };
+  let channel = await open();
   let session: PeerSession;
+  const interrupted = new Promise<never>((_, reject) => {
+    o.signal?.addEventListener(
+      'abort',
+      () => {
+        reject(new Error(`interrupted: nothing was sent. ${restart}`));
+      },
+      { once: true },
+    );
+  });
+  interrupted.catch(() => undefined);
   try {
     const presented = keyId(channel.peerPublicKey);
     if (o.announcedFingerprint !== undefined && o.announcedFingerprint !== formatKeyFingerprint(presented)) {
+      log(`fingerprint presented ${formatKeyFingerprint(presented)} differs from the announced one ${o.announcedFingerprint}: aborted, nothing sent`);
       throw new Error(`the machine at ${where} presented a key (fingerprint ${formatKeyFingerprint(presented)}) that is not the one announced for this address in the list (${o.announcedFingerprint}): any host of the LAN can announce any key, so something else answers at this address. Nothing was sent. Run \`machine join\` again, or give the address yourself (\`machine join --via <host:port>\`, printed by \`machine admin invite\`) and compare the fingerprint it shows`);
     }
+    log(`fingerprint presented: ${formatFullKeyFingerprint(presented)}`);
     // Nothing was sent so far. The fingerprint is the crucial value: on its own line, then the one thing to check.
     o.say(`${blankBefore(o.say)}  Connected to ${o.name !== undefined ? `${o.name} ` : ''}${where}\n\n      Fingerprint   ${formatFullKeyFingerprint(presented)}\n\n  Does it read the same on the admin machine? If not, press Ctrl-C.\n\n`);
     // Typing the PIN is the validation. Nothing was sent so far; the other machine keeps this connection open for 5 minutes at most (or the end of its window), and so does this prompt.
     const waitMs = o.pinWaitMs ?? INTRODUCTION_FIRST_PROOF_WAIT_MS;
-    let limit: NodeJS.Timeout | undefined;
-    const expired = new Promise<never>((_, reject) => {
-      limit = setTimeout(() => reject(new Error(`no PIN was typed within ${+(waitMs / 60_000).toFixed(1)} minutes: the other machine does not keep an idle connection longer. Nothing was sent: ${restart}`)), waitMs);
-    });
-    expired.catch(() => undefined);
-    const interrupted = new Promise<never>((_, reject) => {
-      o.signal?.addEventListener('abort', () => reject(new Error(`interrupted: nothing was sent. ${restart}`)), { once: true });
-    });
-    interrupted.catch(() => undefined);
-    let typed: string;
-    try {
-      typed = await Promise.race([o.prompt('  PIN (4 digits, hidden): '), expired, interrupted]);
-    } catch (e) {
-      if (e instanceof PromptTimeoutError) throw new Error(`no PIN was typed within ${e.seconds} s: the other machine does not keep an idle connection much longer. Nothing was sent: ${restart}`);
-      throw e;
-    } finally {
-      clearTimeout(limit);
+    let wrongPins = 0;
+    let malformed = 0;
+    for (;;) {
+      let limit: NodeJS.Timeout | undefined;
+      const expired = new Promise<never>((_, reject) => {
+        limit = setTimeout(() => reject(new Error(`no PIN was typed within ${+(waitMs / 60_000).toFixed(1)} minutes: the other machine does not keep an idle connection longer. Nothing was sent: ${restart}`)), waitMs);
+      });
+      expired.catch(() => undefined);
+      let typed: string;
+      try {
+        typed = await Promise.race([o.prompt(`  PIN (4 digits): `), expired, interrupted]);
+      } catch (e) {
+        log(`PIN prompt ended: ${(e as Error).message}`);
+        if (e instanceof PromptTimeoutError) throw new Error(`no PIN was typed within ${e.seconds} s: the other machine does not keep an idle connection much longer. Nothing was sent: ${restart}`);
+        throw e;
+      } finally {
+        clearTimeout(limit);
+      }
+      const parsed = parseIntroductionPin(typed);
+      log(`PIN typed: ${typed.trim().length} characters, ${parsed.ok ? 'parse ok' : 'parse refused'}`);
+      if (!parsed.ok) {
+        if (++malformed >= MAX_PIN_ATTEMPTS) throw new Error(parsed.message);
+        o.say('  The PIN has 4 digits. Type it again.\n\n');
+        continue;
+      }
+      // The host closed this idle connection before any PIN was typed (its window was closed or ran out, it stopped, the network dropped): a proof would go nowhere.
+      if (channel.closed) {
+        log('channel closed by the other machine before the proof was sent');
+        throw new Error(`${where} closed the connection while the PIN was being typed: its window was closed or has run out (a PIN lives 15 minutes at most), or the machine stopped. Nothing was sent: ${restart}`);
+      }
+      log(`proof sent (attempt ${wrongPins + 1} of ${MAX_PIN_ATTEMPTS})`);
+      try {
+        session = await channel.prove(introductionPairSecret(parsed.pin));
+        log('host answered: proof accepted');
+        break;
+      } catch (e) {
+        // The host closes the connection after a failed proof (it counts at most 3, then it closes its window): a new connection to the SAME key lets the person type the PIN again.
+        if (!(e instanceof ConnectError) || (e.kind !== 'auth-closed' && e.kind !== 'pair-proof')) throw e;
+        wrongPins += 1;
+        log(`host answered: no (${e.kind}), the connection ended: wrong PIN, window closed or slot taken (attempt ${wrongPins} of ${MAX_PIN_ATTEMPTS})`);
+        channel.close();
+        if (wrongPins >= MAX_PIN_ATTEMPTS) {
+          o.say(`  Wrong PIN (attempt ${wrongPins} of ${MAX_PIN_ATTEMPTS}). The other machine closes its window after 3 wrong PINs.\n`);
+          throw new Error(`${MAX_PIN_ATTEMPTS} wrong PINs: nothing was enrolled. Run \`machine admin invite\` on the machine of the network for a new PIN, then \`machine join\` here again`);
+        }
+        o.say(`  Wrong PIN (attempt ${wrongPins} of ${MAX_PIN_ATTEMPTS}). Check the PIN shown on the other machine.\n\n`);
+        try {
+          channel = await open();
+        } catch (reconnect) {
+          throw new Error(`cannot reconnect to ${where} to type the PIN again (${(reconnect as Error).message}): its window may be closed. ${restart}`);
+        }
+        if (keyId(channel.peerPublicKey) !== presented) {
+          const other = formatKeyFingerprint(keyId(channel.peerPublicKey));
+          channel.close();
+          log('the key presented by the second connection is not the first one: aborted');
+          throw new Error(`${where} presented another key on the second connection than on the first (${other} instead of ${formatKeyFingerprint(presented)}): something else answers at this address. Nothing more was sent. ${restart}`);
+        }
+      }
     }
-    const parsed = parseIntroductionPin(typed);
-    if (!parsed.ok) throw new Error(parsed.message);
-    session = await channel.prove(introductionPairSecret(parsed.pin));
   } catch (e) {
     channel.close();
     throw e;
@@ -123,6 +184,7 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
     const random = newCandidacyRandom();
     const frame = { type: 'candidacy', name: info.name, hostname: sanitizeHostname((o.hostname ?? osHostname)()), identityPublicKey: info.identityPublicKey, random, uuid: info.uuid.toLowerCase(), ...(mode !== undefined ? { policyMode: mode } : {}) };
     session.send(frame);
+    log('candidacy sent');
     o.say('\n  PIN accepted.\n');
     const approval = await waitForApproval(session, o, where, formatFullKeyFingerprint(keyId(info.identityPublicKey)));
     ended = true;
@@ -216,6 +278,8 @@ async function waitForApproval(session: PeerSession, o: JoinViaOptions, where: s
     o.signal?.addEventListener('abort', () => reject(new Error(`interrupted: nothing was enrolled. ${restart}`)), { once: true });
   });
   interrupted.catch(() => undefined);
+  const log = o.log ?? (() => undefined);
+  o.signal?.addEventListener('abort', () => log('Ctrl-C: interrupted while waiting for the approval, nothing enrolled'), { once: true });
   let announced = false;
   try {
     for (;;) {
@@ -224,6 +288,7 @@ async function waitForApproval(session: PeerSession, o: JoinViaOptions, where: s
         message = await Promise.race([session.next(), expired, interrupted]);
       } catch (e) {
         if ((e as Error).message === 'connection closed') {
+          log('channel closed by the other machine before the answer (window closed or ran out, 3 wrong PINs, the machine stopped, or the network dropped)');
           throw new Error(`the connection to ${where} ended before the answer: its introduction window was closed, ran out (15 minutes at most), or 3 wrong PINs were typed, the machine stopped, or the network dropped. Nothing was enrolled: ${restart}`);
         }
         throw e;
@@ -233,6 +298,7 @@ async function waitForApproval(session: PeerSession, o: JoinViaOptions, where: s
         throw new Error(`${where} does not understand a candidacy: it runs a version of machine without relay-free enrollment. Run \`machine cli update\` on it, then ${restart}`);
       }
       if (m.type !== 'candidacy-result') throw new Error(`${where} answered something that is not a candidacy answer: it runs an incompatible version of machine. Update both machines (\`machine cli update\`), then ${restart}`);
+      log(`host answered: candidacy ${typeof m.status === 'string' ? m.status.replace(/[^a-z-]/g, '?').slice(0, 20) : 'unknown'}`);
       if (m.status === 'pending') {
         if (!announced) {
           announced = true;

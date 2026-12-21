@@ -403,12 +403,12 @@ describe('machine join and the startup at login', () => {
 });
 
 describe('no default relay', () => {
-  it('join without argument and without stored relay scans the LAN (lan-discovery.md 6): with no answer it fails loudly, names the causes and the three ways on, nothing sent to the relay', async () => {
+  it('join without argument and without stored relay scans the LAN (lan-discovery.md 6): with no answer it fails in three short lines naming what to run on both machines, nothing sent to the relay', async () => {
     const r = await cliRaw(dir, ['join'], undefined, { discoveryScan: async () => ({ candidates: [], omitted: 0 }) });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/no machine answered the scan of the LAN/);
+    expect(r.err).toMatch(/no machine answered on this LAN \(3 s\)\./);
+    expect(r.err).toMatch(/machine admin invite/);
     expect(r.err).toMatch(/machine join --via <host:port>/);
-    expect(r.err).toMatch(/machine join <relay>/);
     expect(existsSync(relayFile(dir))).toBe(false);
   });
 

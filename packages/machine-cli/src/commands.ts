@@ -155,8 +155,9 @@ export function makeCommands(configDir: string, version: string | (() => string)
     },
 
     /** Read-only: whether the window is open, until when, the candidate waiting. Never the key. */
-    introductionStatus(): IntroductionStatusAnswer | { ok: false; reason: 'no-daemon'; message: string } {
-      return hooks.introduction === undefined ? noDaemon() : hooks.introduction().status();
+    introductionStatus(payload?: unknown): IntroductionStatusAnswer | { ok: false; reason: 'no-daemon'; message: string } {
+      const since = payloadOf(payload)['since'];
+      return hooks.introduction === undefined ? noDaemon() : hooks.introduction().status(typeof since === 'number' ? since : 0);
     },
 
     /** The candidacy waiting in the window, in the shape of a relay candidacy (for `machine admin approve`). */

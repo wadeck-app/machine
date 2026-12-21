@@ -52,6 +52,6 @@ describe('machine join --via: exact screen', () => {
         `\n  This machine   ${own}   (the admin machine shows it too)\n` +
         '\n  Waiting for approval, up to 15 min.   Ctrl-C to stop.\n  On the admin machine, run:   machine admin approve\n',
     );
-    expect(prompts).toEqual(['  PIN (4 digits, hidden): ']);
+    expect(prompts).toEqual(['  PIN (4 digits): ']);
   });
 });

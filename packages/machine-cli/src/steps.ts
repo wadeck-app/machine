@@ -1,9 +1,10 @@
 // Step headers of the multi-step commands (decision 67): one helper, one style: a blank line, then ONE line `  Step n/N   Title` (the block that follows brings its own blank line).
 //
-// Numbering rule: the plan lists every step of the path the command takes, N is the length of the plan. A step that is already done
-// (identity exists, token saved) stays in the plan and is shown as ONE line, "Step 1/5: Identity (already done)". A step that does not
-// exist on this path (no security code to compare when this machine approves itself, no wait with --no-wait) is not in the plan, so it
-// is not counted. A path of a single step prints no header at all.
+// Numbering rule: the plan lists the steps of the path the command takes; N is the number of steps that RUN. A step that is already done (identity exists, token saved) or that does not
+// exist on this path (no security code to compare when this machine approves itself, no wait with --no-wait) is marked `skipped`: it prints nothing and is not counted (a line "already done"
+// tells the person nothing). A path of a single step prints no header at all.
+//
+// Every header is preceded by a separator line of `=` (STEP_SEPARATOR) with a blank line around it, so that the answer to a question never touches the next header.
 //
 // The headers go through the `say` the caller already uses for the prose of the command (stdout, or stderr with --json), so they never
 // end in the JSON document. They match no status-line pattern ("[ok]", "[warn]"...), so the command log ignores them.
@@ -23,22 +24,25 @@ export function trackedSay(say: (text: string) => void): TrackedSay {
   return tracked;
 }
 
+/** The line above every step header (one constant: every command looks the same). */
+export const STEP_SEPARATOR = '='.repeat(60);
+
 export interface StepDef {
   /** Identifier used by `begin`; unique in the plan. */
   key: string;
   title: string;
-  /** Already done: shown as one line. `true` prints "(already done)", a text replaces it. */
+  /** Already done, or not on this path: nothing is printed and it is not counted. The text (why) is for the reader of the code only. */
   skipped?: true | string;
 }
 
 export interface Steps {
-  /** Number of steps of the plan (skipped ones included). */
+  /** Number of steps that run (skipped ones are not counted). */
   total: number;
   /** True when the step is on this path (a caller shared by several paths asks before it begins a step). */
   has: (key: string) => boolean;
   /**
-   * Prints the one-line summaries of the skipped steps that precede `key`, then the header of `key`. Steps go forward only; a step that
-   * is not marked skipped cannot be passed over, a step marked skipped cannot be begun: both are mistakes of the caller and throw.
+   * Prints the separator and the header of `key`. Steps go forward only; a step that is not marked skipped cannot be passed over, a step marked skipped
+   * cannot be begun: both are mistakes of the caller and throw.
    */
   begin: (key: string) => void;
 }
@@ -49,8 +53,9 @@ export function createSteps(say: (text: string) => void, plan: StepDef[]): Steps
     if (keys.has(def.key)) throw new Error(`internal: duplicate step key "${def.key}" in the plan`);
     keys.add(def.key);
   }
-  const total = plan.length;
+  const total = plan.filter((d) => d.skipped === undefined).length;
   let next = 0;
+  let shown = 0;
   return {
     total,
     has: (key) => keys.has(key),
@@ -63,11 +68,11 @@ export function createSteps(say: (text: string) => void, plan: StepDef[]): Steps
       for (let i = next; i < index; i++) {
         const before = plan[i] as StepDef;
         if (before.skipped === undefined) throw new Error(`internal: step "${before.key}" was never begun before step "${key}"`);
-        // A path of a single step has nothing to number.
-        if (total > 1) say(`${i === next ? blankBefore(say) : ''}  Step ${i + 1}/${total}   ${before.title} (${before.skipped === true ? 'already done' : before.skipped})\n`);
       }
       next = index + 1;
-      if (total > 1) say(`${blankBefore(say)}  Step ${index + 1}/${total}   ${def.title}\n\n`);
+      shown += 1;
+      // A path of a single step has nothing to number.
+      if (total > 1) say(`${blankBefore(say)}${STEP_SEPARATOR}\n\n  Step ${shown}/${total}   ${def.title}\n\n`);
     },
   };
 }

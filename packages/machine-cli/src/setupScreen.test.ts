@@ -22,6 +22,6 @@ describe('machine setup (relay-free): exact steps', () => {
     }, { ask: async (l) => { throw new Error(`nothing must be asked, got: ${l}`); } });
     expect(r.code, r.err).toBe(0);
     expect(r.out.split('\n').filter((l) => /^ {2}Step \d+\/\d+ {3}/.test(l)).map((l) => l.trim())).toEqual(['Step 1/3   Identity', 'Step 2/3   Admin passphrase', 'Step 3/3   Summary and next steps']);
-    expect(r.out + r.err).not.toMatch(/Allow list|Who manages|Choice/);
+    expect(r.out + r.err).not.toMatch(/Allow list|is managed by|Choice/);
   });
 });

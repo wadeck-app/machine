@@ -211,6 +211,11 @@ export class IntroductionWindow {
     return { ok: true };
   }
 
+  /** The machine that held the slot is gone before any decision (Ctrl-C, network drop): the slot is free at once, so a retry is never told that another machine holds it. The PIN stays the only way in. */
+  releaseSlot(clientKey: string): void {
+    if (this.slotKey === clientKey) this.slotKey = undefined;
+  }
+
   private expire(): void {
     if (this.reason === undefined && this.options.nowMs() >= this.expiresAtMs) this.reason = 'timeout';
   }
