@@ -193,11 +193,15 @@ describe('delete one row', () => {
     await user.click(screen.getByRole('button', { name: 'Delete echo c' }));
     const d = await screen.findByRole('dialog');
     expect(within(d).getByRole('heading')).toHaveTextContent('Delete 1 allowed command on desktop?');
-    expect(within(d).getByText('Machine').nextSibling).toHaveTextContent('desktop');
-    expect(within(d).getByText('Shell').nextSibling).toHaveTextContent('sh');
-    expect(within(d).getByText('Command').nextSibling).toHaveTextContent('echo c');
+    // The title names the machine: no Machine or Shell field, the command is ONE line "<shell> <text>", ONE consequence line, no grey notes.
+    expect(within(d).queryByText('Machine')).toBeNull();
+    expect(within(d).queryByText('Shell')).toBeNull();
+    expect(await within(d).findByText('sh echo c')).toBeInTheDocument();
+    expect(within(d).getByText('Peers that run it are refused, or held for your answer.')).toBeInTheDocument();
+    expect(within(d).queryByText(/Signed here, then/)).toBeNull();
+    // The version and the destination are behind the folded Details.
+    await user.click(within(d).getByRole('button', { name: 'Details' }));
     expect(await within(d).findByText(/Policy version 4 -> 5/)).toBeInTheDocument();
-    expect(within(d).getByText(/stops being allowed/)).toBeInTheDocument();
     await user.click(within(d).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Delete echo c' }));
@@ -318,7 +322,7 @@ describe('change the lifetime', () => {
     await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'once');
     expect(await within(d).findByText(/permanent.*->.*1 call/s)).toBeInTheDocument();
     expect(within(d).queryByRole('note')).toBeNull();
-    expect(within(d).getByText(/counter starts again/)).toBeInTheDocument();
+    expect(within(d).getByText(/counters start again/)).toBeInTheDocument();
     await user.click(within(d).getByRole('button', { name: 'Sign and change lifetime' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posted().policy.body.defaults[0]).toEqual({ shell: 'sh', command: 'echo a', limits: { maxCalls: 1, renewals: 1 } });
@@ -390,14 +394,8 @@ describe('batch editing with the shared table', () => {
     const d = await screen.findByRole('dialog');
     // The content of the dialog is rendered after the dialog itself opens (same cause as the Cancel button, commit 5ef505a): wait for what the person sees, never read it at once.
     await waitFor(() => expect(within(d).getByRole('heading')).toHaveTextContent('Delete 3 allowed commands on desktop?'));
-    // One read-only field per command (the standard FieldReadOnly), in the order of the selection.
-    await waitFor(() =>
-      expect(['Command 1', 'Command 2', 'Command 3'].map((label) => within(d).getByText(label).closest('div')?.parentElement?.textContent)).toEqual([
-        expect.stringContaining('sh echo a'),
-        expect.stringContaining('sh echo c'),
-        expect.stringContaining('sh peer one (own list of thinkcentre)'),
-      ]),
-    );
+    // One line per command, in the order of the selection.
+    await waitFor(() => expect(Array.from(within(d).getByRole('group', { name: 'Commands' }).children).map((li) => li.textContent)).toEqual(['sh echo a', 'sh echo c', 'sh peer one (own list of thinkcentre)']));
     await user.click(await within(d).findByRole('button', { name: 'Sign and delete' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(defaultsOf(posted().policy)).toEqual(['echo b', 'echo d']);
@@ -452,7 +450,7 @@ describe('batch editing with the shared table', () => {
     expect(posts()).toHaveLength(0);
   });
 
-  it('every selected command has its own read-only field in the dialog, so a long selection is a column of fields (the design-system Dialog has no scroll of its own)', async () => {
+  it('every selected command has its own line in the dialog, one line each (the design-system Dialog has no scroll of its own)', async () => {
     const user = userEvent.setup();
     render(<Host />);
     await opened();
@@ -460,9 +458,9 @@ describe('batch editing with the shared table', () => {
     await user.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Delete selected' }));
     const d = await screen.findByRole('dialog');
     // The dialog first shows "Checking the current policy..." and draws the fields once the preview is prepared: wait for them.
-    expect(await within(d).findByText('Command 1')).toBeInTheDocument();
-    expect(await within(d).findByText('Command 2')).toBeInTheDocument();
-    expect(within(d).queryByText('Command 3')).toBeNull();
+    expect(await within(d).findByText('sh echo a')).toBeInTheDocument();
+    expect(await within(d).findByText('sh echo b')).toBeInTheDocument();
+    expect(within(d).queryByText('sh echo c')).toBeNull();
   });
 
   it('the selection survives the re-read of the page (the 15 s poll or Refresh) and a row that vanished is dropped from the action', async () => {
@@ -481,7 +479,7 @@ describe('batch editing with the shared table', () => {
     const d = await screen.findByRole('dialog');
     expect(within(d).getByRole('heading')).toHaveTextContent('Delete 1 allowed command on desktop?');
     // The dialog opens before its body is loaded ("Checking the current policy..."): wait for the content, as the failure of the Ubuntu CI of 672eb7e showed.
-    expect((await within(d).findByText('Command', undefined, { timeout: 10_000 })).nextSibling).toHaveTextContent('echo a');
+    expect(await within(d).findByText('sh echo a', undefined, { timeout: 10_000 })).toBeInTheDocument();
     expect(d).not.toHaveTextContent('echo c');
   });
 });

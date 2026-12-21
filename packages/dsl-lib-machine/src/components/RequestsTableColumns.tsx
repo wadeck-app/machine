@@ -1,7 +1,8 @@
 import React from 'react';
-import { Badge, ColumnHelpers, Icon, Text, Tooltip, VerticalStack, type TableColumn } from '@wadeck-app/dsl-ui';
+import { Badge, HorizontalStack, Icon, IconButton, Text, Tooltip, VerticalStack, type TableColumn } from '@wadeck-app/dsl-ui';
 import { askedCell, STATE_LABEL, typeBadge } from '../lib/requestsTable.js';
 import { leftText, refusedKey, type TableRow } from '../lib/requestsTableRows.js';
+import { rowActionTips, type RowActionKind } from '../lib/rowActionTips.js';
 import { rowProgressOf, type RowProgress } from '../lib/rowProgress.js';
 import { MachineName } from './MachineName.js';
 import { RequestCommandCell } from './RequestCommandCell.js';
@@ -65,6 +66,35 @@ const typeColumn: TableColumn<TableRow> = {
   render: (r) => <Badge label={typeBadge(r.isSet ? 'set' : 'single')} variant={r.isSet ? 'primary' : 'default'} tone="subtle" title={r.typeLabel} />,
 };
 
+const ALLOW_OFF = 'Allow is not offered for this row: it ended, nothing is ticked in the set, or this machine cannot sign for the machine that holds it';
+const DENY_OFF = 'The request ended: nobody waits for an answer';
+
+const kindOf = (r: TableRow): RowActionKind => (r.src.kind === 'refused' ? (r.showDismiss ? 'notice' : 'refused') : r.src.kind);
+
+// The Actions column. The standard actions column of the DataTable gives an icon only its name as tooltip; here every icon says what it DOES (rowActionTips), with the same IconButton, the same size and
+// the same variants as that column: Deny and Dismiss never show on the same row, so they take the same slot with the same look (a cross, outlined) and differ by their tooltip.
+function actionsColumn(c: RequestsTableController): TableColumn<TableRow> {
+  return {
+    key: '_actions',
+    label: 'Actions',
+    isActions: true,
+    nowrap: true,
+    render: (r) => {
+      const tips = rowActionTips(kindOf(r));
+      const button = (label: string, icon: 'check' | 'x', variant: 'primary' | 'danger-outline', action: string, tip: string, off?: string) => (
+        <IconButton key={action} icon={<Icon name={icon} size="sm" />} aria-label={label} variant={variant} size="icon-xs" disabled={off !== undefined} tooltip={off ?? tip} onClick={() => c.a.onAction(action, r)} />
+      );
+      return (
+        <HorizontalStack align="items-center" justify="justify-end" gap="gap-1">
+          {r.showAllow && button('Allow', 'check', 'primary', 'allow', tips.allow, r.allowable ? undefined : ALLOW_OFF)}
+          {r.showDismiss && tips.dismiss !== undefined && button('Dismiss', 'x', 'danger-outline', 'dismiss', tips.dismiss)}
+          {r.showDeny && tips.deny !== undefined && button('Deny', 'x', 'danger-outline', 'deny', tips.deny, r.denyable ? undefined : DENY_OFF)}
+        </HorizontalStack>
+      );
+    },
+  };
+}
+
 export function requestsTableColumns(c: RequestsTableController, reachability: Reachability): Array<TableColumn<TableRow>> {
   return [
     ...(c.rows.some((r) => r.isSet) ? [typeColumn] : []),
@@ -81,10 +111,6 @@ export function requestsTableColumns(c: RequestsTableController, reachability: R
         return <Tooltip content={cell.title}><Text tone="inherit" text={cell.text} /></Tooltip>;
       },
     },
-    ColumnHelpers.actions<TableRow>([
-      { label: 'Allow', icon: <Icon name="check" size="sm" />, variant: 'primary', action: 'allow', condition: 'showAllow', enabledWhen: 'allowable', disabledReason: 'Allow is not offered for this row: it ended, nothing is ticked in the set, or this machine cannot sign for the machine that holds it' },
-      { label: 'Dismiss', icon: <Icon name="trash" size="sm" />, variant: 'ghost', action: 'dismiss', condition: 'showDismiss' },
-      { label: 'Deny', icon: <Icon name="x" size="sm" />, variant: 'danger-outline', action: 'deny', condition: 'showDeny', enabledWhen: 'denyable', disabledReason: 'The request ended: nobody waits for an answer' },
-    ]),
+    actionsColumn(c),
   ];
 }

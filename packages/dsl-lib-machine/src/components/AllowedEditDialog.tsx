@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Checkbox, Notice, VerticalStack, Text } from '@wadeck-app/dsl-ui';
+import { Checkbox, Notice, VerticalStack, Text, KeyValueList } from '@wadeck-app/dsl-ui';
 import type { AllowApi } from '../lib/allowFlow.js';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
 import { editNotDelivered, editOutcome, failedEdit, prepareEdit, RECORDED_BUT_NOT_DELIVERED, signAndSubmitEdit, type EditAction, type EditOutcome, type EditRef } from '../lib/allowedEdit.js';
-import { commandFields, editNotes, editWarning, lifetimeOf } from '../lib/allowedEditView.js';
+import { commandLines, editConsequence, editDetails, emptiedWarning } from '../lib/allowedEditView.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { cardFlags } from '../lib/quickAllow.js';
 import type { AllowedEntryData, AllowedMachineData } from './AllowedList.js';
@@ -66,10 +66,9 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
   const flags = action === 'lifetime' ? cardFlags(choice, undefined) : [];
   // Safer mode (decision 98): a flagged lifetime is not signed by one click of an unlocked key. A locked key asks the passphrase, which is the explicit step.
   const needsAck = saferMode && unlocked && flags.length > 0;
-  const shells = [...new Set(rows.map((r) => r.shell))].join(', ');
-  const commands = commandFields(rows, action, prepared);
-  const only = rows.length === 1 ? lifetimeOf(prepared, rows[0] as AllowedEntryData) : undefined;
-  const notes = editNotes(prepared, rows, action, machine);
+  const lines = commandLines(rows, action, prepared);
+  const emptied = action === 'delete' ? emptiedWarning(prepared, rows, name) : undefined;
+  const details = editDetails(prepared, machine);
 
   const confirm = (take: () => string | null) => {
     if (action === 'lifetime' && !resolution.ok) {
@@ -130,14 +129,11 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
   return (
     <ConfirmSignModal
       title={title}
-      details={[
-        { label: 'Machine', value: name },
-        { label: 'Shell', value: shells },
-        ...commands,
-        ...(action === 'lifetime' && only !== undefined ? [{ label: 'Lifetime', value: `${only.before} -> ${only.after}` }] : []),
-      ]}
-      notes={notes}
-      warning={editWarning(rows.length, action, name, words)}
+      details={[]}
+      warning=""
+      // Compact layout: the title names the machine, the commands are one line each, ONE consequence line; the version and the destination are in the folded Details.
+      consequence={editConsequence(rows.length, action, words)}
+      folded={details.length === 0 ? undefined : <KeyValueList ariaLabel="Policy details" items={details.map((d, i) => ({ label: i === 0 ? 'Policy' : 'Delivery', value: d }))} />}
       confirmLabel={action === 'delete' ? 'Sign and delete' : 'Sign and change lifetime'}
       confirmVariant={action === 'delete' ? 'danger' : 'primary'}
       busy={busy}
@@ -149,6 +145,12 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
       onConfirm={confirm}
       onCancel={onClose}
     >
+      <VerticalStack gap="gap-0.5" role="group" ariaLabel="Commands">
+        {lines.map((l, i) => (
+          <Text key={i} block mono size="sm" wrap="anywhere" text={l} />
+        ))}
+      </VerticalStack>
+      {emptied !== undefined && <Notice variant="warning" label={emptied} />}
       {action === 'lifetime' && (
         <>
           <LifetimePicker choice={choice} onChange={(c) => { setChoice(c); setAcknowledged(false); setError(null); }} busy={busy} />

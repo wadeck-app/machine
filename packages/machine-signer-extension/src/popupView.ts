@@ -245,12 +245,12 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       holdAgainstKeyRepeat(signButton);
       box.append(signButton, refuse);
     } else if (p.kind === 'sign-many') {
-      // ONE short request for the whole action: the page label apart, one headline, the commands one per line, each distinct reason once; the technical documents (policy,
-      // sealed copies, lists) sit in ONE closed fold. Sign and Refuse come BEFORE the fold so they are on screen without scrolling.
-      if (p.pageLabel !== null) box.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
-      box.append(el(doc, 'p', { class: `many-line summary-headline${p.widens ? ' widens' : ''}`, id: 'summary-headline' }, p.widens ? '[WIDENS] ' : '', p.headline));
-      for (const c of p.commands) box.append(el(doc, 'p', { class: `many-line command${c.widens ? ' widens' : ''}`, style: 'white-space:pre-wrap;margin:0 0 0 12px;font-family:ui-monospace,monospace;' }, c.text));
-      if (p.moreCommands > 0) box.append(el(doc, 'p', { class: 'many-line more' }, `+${p.moreCommands} more ${p.moreCommands === 1 ? 'command' : 'commands'}: see the details`));
+      // ONE short request for the whole action: the origin (above), one sentence of what changes, the one risk (widening), the commands one per line (wrapped whole), each distinct reason
+      // once; the technical documents (policy, sealed copies, lists) and the page label (untrusted text) sit in ONE closed fold. Sign and Refuse come BEFORE the fold so they are on screen.
+      box.append(el(doc, 'p', { class: 'many-line summary-headline', id: 'summary-headline' }, p.headline));
+      if (p.widens) box.append(el(doc, 'p', { class: 'many-line risk widens' }, 'Widens rights: check before you sign.'));
+      for (const c of p.commands) box.append(el(doc, 'p', { class: `many-line command${c.widens ? ' widens' : ''}`, style: 'white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 0 12px;font-family:ui-monospace,monospace;' }, c.text));
+      if (p.moreCommands > 0) box.append(el(doc, 'p', { class: 'many-line more' }, `+${p.moreCommands} more ${p.moreCommands === 1 ? 'command' : 'commands'}, see Details`));
       for (const reason of p.reasons.slice(1)) box.append(el(doc, 'p', { class: 'many-line reason' }, reason));
       if (p.requireFullView) box.append(button('Show the full list', () => void run(() => actions.showFull(p.id), refreshHook), { id: 'show-full' }));
       const pass = p.needsPassphrase ? passphraseField(view, 'sign-passphrase') : null;
@@ -271,6 +271,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       holdAgainstKeyRepeat(signButton);
       box.append(signButton, refuse);
       const documents = el(doc, 'section', { class: 'summary' });
+      if (p.pageLabel !== null) documents.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
       for (const d of p.details) {
         documents.append(el(doc, 'div', { class: 'line title' }, d.title));
         for (const line of d.lines.slice(1)) documents.append(el(doc, 'div', { class: `line ${line.kind}${line.widens ? ' widens' : ''}`, style: `padding-left:${(line.indent + 1) * 16}px;white-space:pre-wrap;` }, line.widens ? '[WIDENS] ' : '', line.text));
@@ -430,7 +431,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     if (view.unlocked) {
       countdownEl = el(doc, 'span', { id: 'countdown' });
       box.append(el(doc, 'div', { class: 'row' }, el(doc, 'span', { class: 'grow' }, 'Unlocked, locks in ', countdownEl), button('Lock now', () => void run(() => actions.lockNow(), refreshHook), { id: 'lock-now' }), button('+5 min', () => void run(() => actions.extend(5), refreshHook), { id: 'extend' }), button('+1 h', () => void run(() => actions.extend(60), refreshHook), { id: 'extend-60' })));
-    } else if (view.pending === null || view.pending.kind !== 'sign') {
+    } else if (view.pending === null || (view.pending.kind !== 'sign' && view.pending.kind !== 'sign-many')) {
       box.append(el(doc, 'p', {}, 'Locked.'));
       const pass = passphraseField(view, 'unlock-passphrase');
       pass.setAttribute('placeholder', 'Passphrase');
@@ -544,8 +545,10 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       view.baselineProblem === null ? null : el(doc, 'p', { class: 'error', role: 'alert', id: 'baseline-problem' }, view.baselineProblem),
       message === null ? null : el(doc, 'p', { class: message.ok ? 'notice' : 'error', role: message.ok ? 'status' : 'alert', id: 'message' }, message.text),
       drawPending(view),
-      drawKey(view),
-      drawTiming(view),
+      // A request waits for ONE decision: the key id, the countdown and the durations are furniture around it, behind one closed fold. The passphrase is asked once, by Sign.
+      ...(view.pending !== null && (view.pending.kind === 'sign' || view.pending.kind === 'sign-many')
+        ? [fold('fold-key', view.paired ? `Key: ${view.unlocked ? 'unlocked' : 'locked'}` : 'Key: not paired', false, drawKey(view), drawTiming(view))]
+        : [drawKey(view), drawTiming(view)]),
       // While a request is on screen the page is waiting for ONE decision: nothing else is offered next to it.
       view.pending === null ? drawSettings(view) : null,
       view.pending === null ? drawUnpair(view) : null,

@@ -11,43 +11,43 @@ export function lifetimeOf(prepared: EditPrepared | undefined, r: AllowedEntryDa
   return e === undefined ? undefined : { before: e.lifetimeBefore, after: e.lifetimeAfter ?? '', widens: e.widens === true };
 }
 
-/** One read-only field per command: a single command is "Command", several are "Command 1", "Command 2" ... */
-export function commandFields(rows: AllowedEntryData[], action: EditAction['kind'], prepared: EditPrepared | undefined): Array<{ label: string; value: string }> {
-  if (rows.length === 1) {
-    return [{ label: 'Command', value: (rows[0] as AllowedEntryData).text + where(rows[0] as AllowedEntryData) }];
-  }
-  return rows.map((r, i) => {
+/** One line per command, "sh ipconfig": the machine is in the title of the dialog. A change of lifetime adds "before -> after" (and "widens"). */
+export function commandLines(rows: AllowedEntryData[], action: EditAction['kind'], prepared: EditPrepared | undefined): string[] {
+  return rows.map((r) => {
     const life = action === 'lifetime' ? lifetimeOf(prepared, r) : undefined;
-    return { label: `Command ${i + 1}`, value: `${r.shell} ${r.text}${where(r)}${life === undefined ? '' : `: ${life.before} -> ${life.after}${life.widens ? ' (widens)' : ''}`}` };
+    return `${r.shell} ${r.text}${where(r)}${life === undefined ? '' : `: ${life.before} -> ${life.after}${life.widens ? ' (widens)' : ''}`}`;
   });
 }
 
-/** The sentences under the commands: the policy version, what a deletion empties, and where the signed policy goes. Nothing while the next policy is not prepared. */
-export function editNotes(prepared: EditPrepared | undefined, rows: AllowedEntryData[], action: EditAction['kind'], machine: { name: string; isSelf: boolean }): string[] {
+/** What a deletion empties, as ONE warning (the default list, the own list of a peer): undefined when it empties nothing. This one matters to the decision, so it is not a grey note. */
+export function emptiedWarning(prepared: EditPrepared | undefined, rows: AllowedEntryData[], machineName: string): string | undefined {
+  if (prepared === undefined) return undefined;
+  const parts: string[] = [];
+  if (prepared.emptiedDefaults) {
+    parts.push(`The default list will be EMPTY: every trusted peer without a list of its own is refused every command on ${machineName}.`);
+  }
+  if (prepared.emptiedPeerLists.length > 0) {
+    const named = prepared.emptiedPeerLists.map((uuid) => rows.find((r) => r.peerUuid === uuid)?.peerName ?? uuid).join(', ');
+    parts.push(`The own list of ${named} will be EMPTY: it may then run nothing on ${machineName}.`);
+  }
+  return parts.length === 0 ? undefined : parts.join(' ');
+}
+
+/** The two facts that do not change the decision, for the folded Details: the policy version and where the signed policy goes. Nothing while the next policy is not prepared. */
+export function editDetails(prepared: EditPrepared | undefined, machine: { name: string; isSelf: boolean }): string[] {
   if (prepared === undefined) {
     return [];
   }
-  const name = machine.name;
-  const notes: string[] = [];
-  notes.push(`Policy version ${prepared.fromVersion} -> ${prepared.toVersion}. Every trusted peer without a list of its own may then run ${prepared.defaultCount} command${prepared.defaultCount === 1 ? '' : 's'} on ${name}.`);
-  if (prepared.emptiedPeerLists.length > 0) {
-    const named = prepared.emptiedPeerLists.map((uuid) => rows.find((r) => r.peerUuid === uuid)?.peerName ?? uuid).join(', ');
-    notes.push(`The own list of ${named} will be EMPTY: a peer with a list of its own uses only that list, so it may then run nothing on ${name}.`);
-  }
-  if (prepared.emptiedDefaults) {
-    notes.push(`The default list will be EMPTY: every trusted peer without a list of its own is refused every command on ${name}.`);
-  }
-  if (action === 'lifetime') {
-    notes.push('Each changed entry is replaced by itself with the new lifetime: its counter starts again. A duration counts from the moment you sign.');
-  }
-  notes.push(machine.isSelf ? `Signed here, then installed on ${name} (this machine).` : `Signed here, then sent to ${name} directly, or stored in its relay inbox when it is not reachable.`);
-  return notes;
+  return [
+    `Policy version ${prepared.fromVersion} -> ${prepared.toVersion}.`,
+    machine.isSelf ? `Signed here, then installed on ${machine.name} (this machine).` : `Signed here, then sent to ${machine.name} directly, or stored in its relay inbox when it is not reachable.`,
+  ];
 }
 
-/** The warning above the passphrase: what stops being allowed, or how long the commands are allowed from now. */
-export function editWarning(count: number, action: EditAction['kind'], machineName: string, words: string | null): string {
+/** The ONE consequence line under the commands: what stops (a deletion) or what is replaced (a lifetime). */
+export function editConsequence(count: number, action: EditAction['kind'], words: string | null): string {
   const one = count === 1;
   return action === 'delete'
-    ? `${one ? 'This command stops' : 'These commands stop'} being allowed on ${machineName}: peers that run ${one ? 'it' : 'them'} are refused (or held for your answer) from then on. A deletion only restricts, and only the admin passphrase can sign it.`
-    : `This changes how long ${one ? 'this command is' : 'these commands are'} allowed on ${machineName} for every peer that may run ${one ? 'it' : 'them'}${words === null ? '' : `: ${words}`}. Only the admin passphrase can sign it.`;
+    ? `Peers that run ${one ? 'it' : 'them'} are refused, or held for your answer.`
+    : `${one ? 'It is' : 'They are'} replaced with the new lifetime${words === null ? '' : ` (${words})`}; the counters start again.`;
 }

@@ -46,7 +46,7 @@ export function ExtensionSignRow({ supported, extensionFolder, identity }: Exten
   const unlocked = detection.status?.unlocked === true;
   return (
     <LabelledStack as="p" direction="block" testId="signer-present">
-      <Text size="sm" text={unlocked ? 'The key is unlocked in the extension. It opens a window with what is signed: click Sign there.' : 'The key is locked. The extension asks for the passphrase in its own window, then shows what is signed.'} />
+      <Text size="sm" text={unlocked ? 'Unlocked in the extension: click Sign in its window.' : 'Locked: the extension asks for the passphrase in its own window.'} />
     </LabelledStack>
   );
 }

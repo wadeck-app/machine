@@ -19,9 +19,9 @@ export interface ManyView {
   headline: string;
   /** Something signed here grants or extends a right. */
   widens: boolean;
-  /** The commands to read, one per line, cut at COMMAND_CHARS, at most MAX_VISIBLE_COMMANDS. */
+  /** The commands to read, one per line (`<shell> "text"`: no exact/typed marker, no lifetime), cut at COMMAND_CHARS with a visible mark, at most MAX_VISIBLE_COMMANDS. */
   commands: Array<{ text: string; widens: boolean }>;
-  /** Commands that are not in `commands` (they are in the details): said, never silent. */
+  /** Granted commands that are not in `commands` (they are in the details): said, never silent. Never counts what does not change (unchanged, removed, blocked). */
   moreCommands: number;
   /** Signatures plus seals: the number in the fold `Details (N documents)`. */
   documents: number;
@@ -57,12 +57,26 @@ export interface ManyOptions {
   maxItemsPerSection?: number;
 }
 
-export const MAX_VISIBLE_COMMANDS = 8;
-export const COMMAND_CHARS = 100;
+export const MAX_VISIBLE_COMMANDS = 3;
+export const COMMAND_CHARS = 240;
+const CUT_MARK = ' ... (cut: full text in the details)';
 const SIGN_MANY_DOMAIN = 'machine/signer-operation/sign-many/v1';
 
 const refuse = (code: MessageRefusal['code'], field: string, message: string): MessageRefusal => ({ ok: false, code, field, message });
-const cut = (text: string): string => (text.length <= COMMAND_CHARS ? text : `${text.slice(0, COMMAND_CHARS - 3)}...`);
+const cut = (text: string): string => (text.length <= COMMAND_CHARS ? text : `${text.slice(0, COMMAND_CHARS)}${CUT_MARK}`);
+
+/**
+ * The line of an entry of a summary is `<shell> exact|typed "<text>" | <lifetime>...`: what the owner reads is `<shell> "<text>"`. The text is the escaped JSON string of the summary
+ * (ASCII only, quotes escaped), so its end is the first quote that is not escaped.
+ */
+function entryCommand(line: string): string {
+  const open = line.indexOf(' "');
+  if (open < 0) return line;
+  let i = open + 2;
+  while (i < line.length && line[i] !== '"') i += line[i] === '\\' ? 2 : 1;
+  const shell = line.slice(0, line.indexOf(' '));
+  return `${shell} ${line.slice(open + 1, i + 1)}`;
+}
 const short = (uuid: string): string => uuid.slice(0, 8);
 const commandsOf = (n: number): string => `${n} ${n === 1 ? 'command' : 'commands'}`;
 
@@ -76,13 +90,14 @@ function sealLines(item: ManySealItem, signedTitle: string | undefined): Summary
   return lines;
 }
 
-function headlinePart(summary: Summary, target: string): string {
+/** What this signature changes, short: a removal only restricts, so it is not announced here (the details have it). The machine is named only when the action covers several. */
+function headlinePart(summary: Summary, target: string, named: boolean): string {
   const b = summary.baseline;
-  if (b === undefined || b === null) return `Allow ${commandsOf(summary.widenCount)} on machine ${short(target)}`;
+  const where = named ? ` on machine ${short(target)}` : '';
+  if (b === undefined || b === null) return `Allow ${commandsOf(summary.widenCount)}${where}`;
   const parts = [b.added > 0 ? `Adds ${commandsOf(b.added)}` : 'Adds no command'];
-  if (b.removed > 0) parts.push(`removes ${b.removed}`);
   if (b.otherWidened > 0) parts.push(`${b.otherWidened} other ${b.otherWidened === 1 ? 'right' : 'rights'} widened`);
-  return `${parts.join(', ')} on machine ${short(target)}`;
+  return `${parts.join(', ')}${where}`;
 }
 
 /**
@@ -104,7 +119,7 @@ export async function prepareMany(message: SignManyPageMessage, options: ManyOpt
   }
   const details: ManyView['details'] = [];
   const decisions: SignDecision[] = [];
-  const headlines: string[] = [];
+  const headlines: Array<{ summary: Summary; target: string }> = [];
   const otherTitles: string[] = [];
   const commands: ManyView['commands'] = [];
   let moreCommands = 0;
@@ -126,20 +141,22 @@ export async function prepareMany(message: SignManyPageMessage, options: ManyOpt
     titles.push(title);
     details.push({ title, lines: summary.lines, notShown: summary.notShown });
     if (item.domain === POLICY_DOMAIN) {
-      headlines.push(headlinePart(summary, (item.body as { target: string }).target));
+      headlines.push({ summary, target: (item.body as { target: string }).target });
       for (const line of summary.lines) {
         if (line.kind !== 'entry' || !line.widens) continue;
-        if (commands.length < MAX_VISIBLE_COMMANDS) commands.push({ text: cut(line.text), widens: true });
+        if (commands.length < MAX_VISIBLE_COMMANDS) commands.push({ text: cut(entryCommand(line.text)), widens: true });
         else moreCommands += 1;
       }
-      moreCommands += summary.omitted;
+      // Only what is granted and not on screen: the unchanged, removed and blocked commands that are cut from the details are not "more commands" (MACH-106).
+      moreCommands += summary.omittedWidening;
     } else {
       otherTitles.push(title);
     }
   }
   // The policies carry the sentence of the action; a list that rides along (notice recipients) is in the details. Without a policy, the titles of what is signed.
-  if (headlines.length === 0) headlines.push(...otherTitles);
-  const headline = headlines.length === 0 ? `Seal ${m.items.length} documents` : headlines.length > 3 ? `${headlines.slice(0, 3).join('; ')}; and ${headlines.length - 3} more` : headlines.join('; ');
+  const sentences = headlines.map(h => headlinePart(h.summary, h.target, headlines.length > 1));
+  if (sentences.length === 0) sentences.push(...otherTitles);
+  const headline = sentences.length === 0 ? `Seal ${m.items.length} documents` : sentences.length > 3 ? `${sentences.slice(0, 3).join('; ')}; and ${sentences.length - 3} more` : sentences.join('; ');
   // Each distinct reason once. The first reason of `decide` (widening or not) is replaced by ONE for the whole action.
   const reasons = [widens ? 'This action widens rights: check what is granted before you click Sign' : 'This action grants no right'];
   for (const d of decisions) for (const r of d.reasons.slice(1)) if (!/granted items? (is|are) not shown/.test(r) && !reasons.includes(r)) reasons.push(r);

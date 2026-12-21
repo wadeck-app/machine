@@ -24,3 +24,13 @@ export function setLifetimeSentence(prepared: PreparedSet, choice: LifetimeChoic
 export function setAllowWhat(entries: number, aliases: number): string {
   return [entries > 0 ? `${entries} ${entries === 1 ? 'entry' : 'entries'}` : '', aliases > 0 ? `${aliases} ${aliases === 1 ? 'alias' : 'aliases'}` : ''].filter((p) => p !== '').join(' and ');
 }
+
+/**
+ * The line above the Requests table once a batch is signed: what was signed (one clause per request or set) and which machines will install it.
+ * An empty list is a bug of the caller (nothing was signed, so no banner): it throws instead of producing "Signed: ." (MACH-108).
+ */
+export function signedBannerText(parts: readonly { what: string; machine: string }[]): string {
+  if (parts.length === 0) throw new Error('signedBannerText: nothing was signed, so there is no banner to show; the caller must not call it with an empty list');
+  const machines = [...new Set(parts.map((p) => p.machine))];
+  return `Signed: ${parts.map((p) => `${p.what} on ${p.machine}`).join('; ')}. Waiting for ${machines.join(', ')} to install the policy...`;
+}

@@ -30,6 +30,8 @@ export function AllowSetPanel({ item, left, ticks }: AllowSetPanelProps) {
     <VerticalStack gap="gap-1.5" role="group" ariaLabel={`Set of commands ${set.name}`} data-testid="set-card">
       {set.statusNote !== undefined && <Notice variant="warning" label={set.statusNote} />}
       {/* What is not ticked is said ONCE; why an entry needs a look is the tooltip of its badge. */}
+      {/* The row's own box (left of the table) picks it for the batch bar; these ticks are what Allow signs. Said once, so the two are not confused. */}
+      {live && <Text size="xs" tone="muted" data={{ testid: 'set-ticks-note' }} text="Ticked entries are what Allow signs." />}
       {live && sel.toDecline.length > 0 && sel.picked.length + sel.signedAliases.length > 0 && <Text size="xs" tone="muted" text={declineSentence(sel.toDecline)} />}
       <AllowSetEntries
         entries={set.entries}

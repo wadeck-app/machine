@@ -46,24 +46,46 @@ describe('prepareMany: ONE short view for the whole action', () => {
   it('3 commands on 1 machine: one headline, the commands one per line, the documents only in the details', async () => {
     const w = await world();
     const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, policyFor(w, ['orch status', 'orch logs', 'uptime'])), seal(0, U1, w.target.publicKey)]));
-    expect(p.view.headline).toBe('Allow 3 commands on machine 11111111');
+    // One machine: its id is not in the sentence (it tells the reader nothing); the commands are "<shell> \"text\"", without the exact/typed marker or the lifetime.
+    expect(p.view.headline).toBe('Allow 3 commands');
     expect(p.view.widens).toBe(true);
-    expect(p.view.commands.map(c => c.text)).toHaveLength(3);
-    expect(p.view.commands[0]?.text).toContain('orch status');
+    expect(p.view.commands.map(c => c.text)).toEqual(['bash "orch status"', 'bash "orch logs"', 'bash "uptime"']);
     expect(p.view.moreCommands).toBe(0);
     expect(p.view.documents).toBe(2);
     expect(p.view.details).toHaveLength(2);
     expect(p.view.details[1]?.title).toMatch(/Sealed policy.*11111111/);
   });
 
-  it('cuts a long command and says how many more there are, never silently', async () => {
+  it('shows a few commands and says how many more there are; a command is never cut in the middle without saying so', async () => {
     const w = await world();
-    const many = Array.from({ length: 12 }, (_, i) => `orch ${'x'.repeat(200)} ${i}`);
+    const many = Array.from({ length: 12 }, (_, i) => `orch ${'x'.repeat(300)} ${i}`);
     const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, policyFor(w, many))]));
-    expect(p.view.commands.length).toBeLessThanOrEqual(8);
-    for (const c of p.view.commands) expect(c.text.length).toBeLessThanOrEqual(100);
-    expect(p.view.commands[0]?.text.endsWith('...')).toBe(true);
+    expect(p.view.commands.length).toBeLessThanOrEqual(3);
+    expect(p.view.commands[0]?.text).toMatch(/\(cut: full text in the details\)$/);
     expect(p.view.moreCommands).toBe(12 - p.view.commands.length);
+    // A command that fits is whole.
+    const short = await prepare(w, message(w, [signItem(POLICY_DOMAIN, policyFor(w, ['x'.repeat(200)]))]));
+    expect(short.view.commands[0]?.text).toBe(`bash "${'x'.repeat(200)}"`);
+  });
+
+  it('"+N more" counts only the granted commands that are not on screen, never the unchanged or removed ones (MACH-106: "+133 more" for 1 added command)', async () => {
+    const w = await world();
+    const before = Array.from({ length: 40 }, (_, i) => `keep${i}`);
+    const baseline = { ...policyFor(w, before), version: 7, baseVersion: 6 } as never;
+    const next = policyFor(w, [...before.slice(0, 30), 'new one']);
+    const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, next)]), { maxItemsPerSection: 5, baselineFor: () => ({ baseline }) });
+    expect(p.view.headline).toBe('Adds 1 command');
+    expect(p.view.commands.map(c => c.text)).toEqual(['bash "new one"']);
+    // 25 unchanged and 10 removed are cut from the details, none of them is "more": nothing granted is hidden.
+    expect(p.view.moreCommands).toBe(0);
+    expect(p.decision.requireFullView).toBe(false);
+  });
+
+  it('the headline does not announce what is removed (a removal only restricts): the details have it', async () => {
+    const w = await world();
+    const baseline = { ...policyFor(w, ['a', 'b', 'c']), version: 7, baseVersion: 6 } as never;
+    const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, policyFor(w, ['a', 'd']))]), { baselineFor: () => ({ baseline }) });
+    expect(p.view.headline).toBe('Adds 1 command');
   });
 
   it('says each distinct reason once, however many documents share it', async () => {
@@ -94,7 +116,7 @@ describe('prepareMany: ONE short view for the whole action', () => {
     const w = await world();
     const list = signItem(NOTICE_RECIPIENTS_DOMAIN, { ...noticeRecipientsBody(), adminKeyId: w.adminKeyId });
     const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, policyFor(w, ['a', 'b', 'c'])), list]));
-    expect(p.view.headline).toBe('Allow 3 commands on machine 11111111');
+    expect(p.view.headline).toBe('Allow 3 commands');
     expect(p.view.details).toHaveLength(2);
     const alone = await prepare(w, message(w, [list]));
     expect(alone.view.headline).toMatch(/Set who receives request notices/);

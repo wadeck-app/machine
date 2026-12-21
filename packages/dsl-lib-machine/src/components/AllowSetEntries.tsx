@@ -122,12 +122,11 @@ export function AllowSetEntries({ entries, ticked, aliases = [], aliasTicks = NO
               }
               badges={
                 <>
-                  {e.kind === 'typed' && <Badge label="Typed" variant="default" tone="subtle" />}
                   {/* The set proposes the alias this entry uses: ticking the entry also signs its definition (its own row of this list, locked while this entry is ticked). */}
                   {e.proposed !== undefined && e.proposed.length > 0 && <Badge label="Proposed alias" variant="warning" tone="subtle" title={`${e.proposed.map((n) => `<@${n}>`).join(', ')} ${e.proposed.length === 1 ? 'is' : 'are'} defined by this set, not on the machine yet: ticking this entry also signs ${e.proposed.length === 1 ? 'its definition' : 'their definitions'}`} focusable />}
                   {/* What the caller asked is flagged by this badge; the sentence that says it was not the owner's decision is its tooltip, not a line of its own. No hint, no badge: "no hint" on every card is noise (the lifetime refusal says it when it matters). */}
                   {e.hintText !== NO_HINT && <Badge label={`Hint: ${e.hintText}`} variant={e.flag !== undefined ? 'warning' : 'default'} tone="subtle" {...(e.flag !== undefined ? { title: `Asked by the caller, not decided by you: ${e.flag}` } : {})} />}
-                  {e.stdin !== undefined && <StdinBadge decl={e.stdin} />}
+                  {e.stdin !== undefined && <StdinBadge decl={e.stdin} tipOnBadge />}
                   {/* The sentence that explains the status is the tooltip of its badge, not a line under the card. */}
                   {badge !== undefined && <Badge label={badge.label} variant={badge.variant} tone="subtle" {...(e.note !== undefined ? { title: e.note, focusable: true } : {})} />}
                   {e.why !== undefined && <InfoTip label={`Why entry ${e.index}`} text={e.why} />}

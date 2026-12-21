@@ -35,7 +35,7 @@ export interface BatchAllowDialogProps {
   /** Every set of the batch, once its machine answered (the dialog has closed by then). A failed mark is in `mark`: the owner shows it, never silent. */
   onSetsDone?: (outcomes: BatchSetOutcome[]) => void;
   /** The policies are signed (the dialog goes away): the sets whose entries were signed wait for their machine. */
-  onSetsSigned?: (sets: readonly AllowSetItem[]) => void;
+  onSetsSigned?: (sets: readonly AllowSetItem[], singles: readonly BatchAllowItem[]) => void;
   /** The entry text each request is signed as (its generic template, or its command). Absent: the command of the request. */
   entryOf?: (row: BatchAllowItem['row']) => string;
   /** The lifetime the dialog opens with (the option picked in the batch bar). Absent: the default of the selection. The owner can change it here. */
@@ -117,7 +117,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
       items,
       sets,
       picks: sets.map((i) => ({ item: i, picked: selectionOf(i).picked, toDecline: selectionOf(i).toDecline })),
-      onSetsSigned: () => onSetsSigned?.(sets.filter((i) => selectionOf(i).picked.length > 0 || selectionOf(i).signedAliases.length > 0)),
+      onSetsSigned: () => onSetsSigned?.(sets.filter((i) => selectionOf(i).picked.length > 0 || selectionOf(i).signedAliases.length > 0), items),
       mounted,
       onEvent,
       onDone,

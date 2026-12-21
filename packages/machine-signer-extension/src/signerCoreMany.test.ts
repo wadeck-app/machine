@@ -89,7 +89,7 @@ describe('sign-many: one click signs every document', () => {
     const s = await setup({ unlocked: true });
     const { reply, pending } = await s.ask();
     expect(pending).toMatchObject({ kind: 'sign-many', documents: 4, needsPassphrase: false });
-    expect(pending!.headline).toBe('Allow 3 commands on machine 11111111');
+    expect(pending!.headline).toBe('Allow 3 commands');
     expect(s.attention).toEqual(['sign']);
     expect(await s.core.approve({ id: pending!.id, digest: pending!.digest })).toEqual({ ok: true });
     const r = (await reply) as { v: number; ok: boolean; results: Array<{ kind: string; signed?: never; document?: never }> };
@@ -180,7 +180,7 @@ describe('sign-many: one click signs every document', () => {
     await first.reply;
     expect((s.storage.raw as StoredState).baselines[U1]?.body.version).toBe(8);
     const second = await s.ask(s.items(['uptime', 'df', 'ls', 'who'], 9, 8));
-    expect(second.pending!.headline).toBe('Adds 1 command on machine 11111111');
+    expect(second.pending!.headline).toBe('Adds 1 command');
     await s.core.refuse(second.pending!.id);
     await second.reply;
   });

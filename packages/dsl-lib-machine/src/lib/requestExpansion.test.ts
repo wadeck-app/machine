@@ -12,22 +12,16 @@ const words = (s: string) => s.trim().split(/\s+/).filter((w) => w !== '').lengt
 const DECL = { format: 'json' as const, maxBytes: 65536, chars: ['letters' as const] };
 
 describe('expansionItems of a single request', () => {
-  it('a plain request has 4 lines: shell, exact time asked, times, what Allow means', () => {
-    expect(labels(base())).toEqual(['Shell', 'Asked at', 'Times asked', 'Allow means']);
+  it('a plain request has 3 lines: shell, exact time asked, times (no "Allow means": the button says it)', () => {
+    expect(labels(base())).toEqual(['Shell', 'Asked at', 'Times asked']);
     expect(valueOf(base(), 'Shell')).toBe('sh');
     expect(valueOf(base(), 'Asked at')).toBe('2026-12-11 10:00:12');
     expect(valueOf(base(), 'Times asked')).toBe('1 time');
   });
 
-  it('the consent text of the Allow is there, in 15 words at most: it widens rights, byte for byte', () => {
-    const text = valueOf(base(), 'Allow means');
-    expect(text).toBe('Widens rights: every trusted peer may run this on midgard2, byte for byte.');
-    expect(words(text)).toBeLessThanOrEqual(15);
-  });
-
   it('a renewal says what the Allow replaces instead of widening', () => {
     const f = base({ renewal: { note: 'entry used 3 of 3 call(s)' } });
-    expect(valueOf(f, 'Allow means')).toMatch(/^Renews the entry on midgard2/);
+    expect(labels(f)).not.toContain('Allow means');
     expect(valueOf(f, 'Renewal')).toBe('entry used 3 of 3 call(s); Allow replaces that entry.');
   });
 
@@ -39,8 +33,9 @@ describe('expansionItems of a single request', () => {
     expect(labels(base({ renewal: { note: 'expired at noon' } }))).not.toContain('Replaces entry');
   });
 
-  it('no consent line when Allow is not offered for the row', () => {
+  it('no "Allow means" line, whether Allow is offered or not', () => {
     expect(labels(base({ signFor: undefined }))).not.toContain('Allow means');
+    expect(labels(base())).not.toContain('Allow means');
   });
 
   it('the exact time is "not known" rather than invented, and a notice has no times line', () => {
@@ -83,17 +78,9 @@ describe('expansionItems of a single request', () => {
 describe('expansionItems of a set', () => {
   const set = (over: Partial<ExpansionFacts> = {}): ExpansionFacts => ({ kind: 'set', askedAtMs: ASKED, askedFallback: '', timesText: '1 time', signFor: 'midgard2', set: { count: 5, tool: 'task 2026.12.1', why: 'start of the agent session', digest: 'abcdef012345', stdinCount: 1 }, ...over });
 
-  it('a single request has no folded line', () => {
-    expect(expansionItems(base(), NOW).some((i) => i.fold === true)).toBe(false);
-  });
-
-  it('names the reason and what Allow means (visible), then the commands, the time, the stdin count and the digest (folded)', () => {
-    expect(labels(set())).toEqual(['Reason given', 'Allow means', 'Commands', 'Asked at', 'Stdin', 'Digest']);
-    expect(expansionItems(set(), NOW).filter((i) => i.fold === true).map((i) => i.label)).toEqual(['Commands', 'Asked at', 'Stdin', 'Digest']);
-    expect(valueOf(set(), 'Commands')).toBe('5, from task 2026.12.1');
-    expect(valueOf(set(), 'Stdin')).toBe('1 of 5 accept stdin');
-    expect(valueOf(set(), 'Digest')).toBe('abcdef012345');
-    expect(valueOf(set(), 'Allow means')).toBe('Widens rights: every trusted peer may run each ticked entry on midgard2, byte for byte.');
+  it('a set says only the reason the caller gave: no Allow means, no folded count/time/stdin/digest', () => {
+    expect(labels(set())).toEqual(['Reason given']);
+    expect(labels(set({ set: { count: 5, digest: 'abc', stdinCount: 0 } }))).toEqual([]);
   });
 
   it('every value is 15 words at most', () => {

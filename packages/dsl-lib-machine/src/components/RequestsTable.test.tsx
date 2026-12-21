@@ -358,6 +358,15 @@ describe('Dismiss of a refused notice row (#359)', () => {
     expect(within(rowOf('free -m')).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
   });
 
+  it('Dismiss and Deny look the same (same icon button, same variant) and each tooltip says what it does, not only its name (MACH-111)', async () => {
+    render(<RequestsTable {...withNotice()} />);
+    const dismiss = within(rowOf('df -h')).getByRole('button', { name: 'Dismiss' });
+    const deny = within(rowOf('free -m')).getByRole('button', { name: 'Deny' });
+    expect(dismiss.getAttribute('data-dsl-button')).toBe(deny.getAttribute('data-dsl-button'));
+    expect(await hoverTip(dismiss)).toBe('Remove this report from this machine. Local only: nothing is signed or sent, nobody is answered.');
+    expect(await hoverTip(deny)).toBe('Hide this row in this browser. Nothing is signed or sent: nobody waits for an answer.');
+  });
+
   it('posts the machine and the id to dismiss-notice, with no passphrase, and the row leaves', async () => {
     const onRefresh = vi.fn(async () => undefined);
     render(<RequestsTable {...withNotice()} onRefresh={onRefresh} />);
@@ -543,6 +552,20 @@ describe('the lifetime dropdown of the header', () => {
     expect(select.closest('table')).toBeNull();
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Once', '15 min', '1 hour', '1 day', '1 week', '30 days', 'Permanent']);
     expect(screen.getByRole('searchbox', { name: 'Search commands' }).compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('the search and "Allow for" are pushed to the right of the toolbar, next to the row actions; the filters stay on the left (MACH-110)', () => {
+    render(<RequestsTable {...mixed()} />);
+    const search = screen.getByRole('searchbox', { name: 'Search commands' });
+    const select = screen.getByRole('combobox', { name: 'Allow for' });
+    // "end" pushes the child and the next ones to the end of the row (ml-auto): the search is the first of them, "Allow for" follows it.
+    const pushed = search.closest('.ml-auto');
+    expect(pushed).not.toBeNull();
+    expect(select.closest('.ml-auto')).toBeNull();
+    expect(search.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const chips = screen.getByRole('button', { name: 'Waiting now' });
+    expect(chips.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(chips.closest('.ml-auto')).toBeNull();
   });
 
   it('is not drawn when no row can be allowed here', () => {
@@ -749,11 +772,11 @@ describe('word budget of a row (#318)', () => {
     expect(wordCount(visibleText(cellsOf('uname -a')[CELL.asked] as HTMLElement))).toBeLessThanOrEqual(3);
   });
 
-  it('the consent text of an Allow stays ONE click away: the open row of a request says "Widens rights ... byte for byte"', async () => {
+  it('the open row of a request no longer repeats what Allow means (user feedback MACH-105)', async () => {
     render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)] })} />);
     expect(screen.queryByText(/Widens rights/)).toBeNull();
     await userEvent.click(within(rowOf('uname -a')).getByRole('button', { name: 'Expand row' }));
-    expect(within(detailsOf('uname -a')).getByText(/Widens rights: every trusted peer may run this on midgard2, byte for byte/)).toBeInTheDocument();
+    expect(within(detailsOf('uname -a')).queryByText(/Widens rights/)).toBeNull();
   });
 
 });
@@ -786,11 +809,11 @@ describe('the open row (#320)', () => {
     expect(detailsOf('make test')).toBeInTheDocument();
   });
 
-  it('a waiting request opens on 4 to 8 lines: shell, the exact time, times, and what Allow means', async () => {
+  it('a waiting request opens on its facts: shell, the exact time, times (no Allow means)', async () => {
     render(<RequestsTable {...props({ held: [held('h1', 'make deploy', 20)] })} />);
     await open('make deploy');
     const labels = Array.from(detailsOf('make deploy').querySelectorAll('dt')).map((d) => d.textContent);
-    expect(labels).toEqual(['Shell', 'Asked at', 'Times asked', 'Allow means']);
+    expect(labels).toEqual(['Shell', 'Asked at', 'Times asked']);
     expect(lineOf('make deploy', 'Asked at')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   });
 
@@ -798,7 +821,7 @@ describe('the open row (#320)', () => {
     render(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('make clean', 300, { countText: '3 times' })] }] })} />);
     await open('make clean');
     expect(lineOf('make clean', 'Times asked')).toBe('3 times');
-    expect(lineOf('make clean', 'Allow means')).toMatch(/^Widens rights: every trusted peer may run this on midgard2, byte for byte/);
+    expect(detailsOf('make clean').textContent).not.toContain('Allow means');
   });
 
   it('a reported request says who reported it, in the open row', async () => {
@@ -822,7 +845,7 @@ describe('the open row (#320)', () => {
     render(<RequestsTable {...props({ held: [held('h1', 'hostname', 5, { machine: peer, inputDecl: DECL, ask: { times: 5, for: '1 day' } })], reachability: { [THINK]: { state: 'not-direct', text: 'not direct now (relay only, checked 8 s ago)' } } })} />);
     await open('hostname');
     const dds = Array.from(detailsOf('hostname').querySelectorAll('dd'));
-    expect(dds.length).toBeGreaterThanOrEqual(4);
+    expect(dds.length).toBeGreaterThanOrEqual(3);
     expect(dds.length).toBeLessThanOrEqual(8);
     for (const dd of dds) expect(wordCount(dd.textContent ?? '')).toBeLessThanOrEqual(15);
   });
@@ -835,17 +858,25 @@ describe('the open row (#320)', () => {
     expect(screen.queryByLabelText(/^Details of /)).toBeNull();
   });
 
-  it('a set opens on its facts (commands, time, reason, digest) above its entries', async () => {
+  it('a set opens on its entries: no "Allow means", no "More details" fold, no "Typed" badge, one line saying what the ticks are', async () => {
     render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
     await open('task remote');
-    expect(lineOf('task remote', 'Allow means')).toMatch(/^Widens rights/);
-    // The count, the time, the stdin and the digest are behind ONE fold.
-    expect(screen.queryByText('abcdef012345')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'More details' }));
-    const folded = within(screen.getByLabelText('More details of task remote'));
-    expect(folded.getByText('Commands', { selector: 'dt' }).nextElementSibling).toHaveTextContent('2, from task 2026.12.1');
-    expect(folded.getByText('Digest', { selector: 'dt' }).nextElementSibling).toHaveTextContent('abcdef012345');
     expect(await screen.findAllByTestId('set-entry')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'More details' })).toBeNull();
+    expect(screen.queryByText('abcdef012345')).toBeNull();
+    const panel = screen.getByTestId('set-card');
+    expect(panel).not.toHaveTextContent('Allow means');
+    expect(panel).not.toHaveTextContent('Typed');
+    // Two kinds of ticks on one row: the ones of the entries are labelled as what Allow signs.
+    expect(within(panel).getByTestId('set-ticks-note')).toHaveTextContent('Ticked entries are what Allow signs.');
+  });
+
+  it('an entry that accepts stdin has ONE info icon at most (the stdin tip is on its badge, not a second icon)', async () => {
+    render(<RequestsTable {...props({ sets: [SET_ITEM] })} />);
+    await open('task remote');
+    const entries = await screen.findAllByTestId('set-entry');
+    for (const e of entries) expect(within(e).queryByRole('button', { name: 'About: stdin' })).toBeNull();
+    expect(within(entries[1] as HTMLElement).getByTestId('stdin-badge')).toHaveTextContent('Accepts stdin');
   });
 
   it('the entries of a set are a box, the command and the hint: no "Asked by the caller" line, no digest or header sentence in the panel', async () => {

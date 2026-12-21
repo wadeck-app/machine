@@ -7,12 +7,12 @@ import { choiceOfBatchOption } from '../lib/lifetimeChoice.js';
 import { rowProgressOf, toastText } from '../lib/rowProgress.js';
 import { refusedKey, type Capability, type RefusedGroup, type TableRow } from '../lib/requestsTableRows.js';
 import { batchItemsOf, setsDoneResult } from '../lib/requestsTableText.js';
-import type { BatchSetOutcome } from './BatchAllowDialog.js';
+import type { BatchAllowItem, BatchSetOutcome } from './BatchAllowDialog.js';
 import type { AllowSetItem, HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
 import type { AllowProgressState } from './useAllowProgress.js';
 import type { HiddenRequests } from './useHiddenRequests.js';
-import { setAllowWhat } from '../lib/allowSetText.js';
+import { setAllowWhat, signedBannerText } from '../lib/allowSetText.js';
 import { useExtensionReady } from './useExtensionReady.js';
 import { useRequestsDeny } from './useRequestsDeny.js';
 import type { RequestsTableState } from './useRequestsTableState.js';
@@ -150,13 +150,17 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
   const clearedFromBatch = () => s.clearSelection.current?.();
 
   // The sets of a batch Allow are signed (the dialog is gone, the machines have not answered): the rows stay without their actions and ONE line above the table says it (never silent).
-  const onSetsSigned = (items: readonly AllowSetItem[]) => {
+  // The single requests of the batch are named too (their own progress shows below); a batch that signed nothing shows no banner.
+  const onSetsSigned = (items: readonly AllowSetItem[], singles: readonly BatchAllowItem[] = []) => {
     s.setSetsActive((prev) => ({ ...prev, ...Object.fromEntries(items.map((i) => [i.set.id, i])) }));
-    const what = items.map((i) => {
-      const sel = setTicks.selectionOf(i);
-      return `${setAllowWhat(sel.picked.length, sel.signedAliases.length)} of "${i.set.name}" on ${i.set.machine.name}`;
-    });
-    s.setResult({ tone: 'info', text: `Signed: ${what.join('; ')}. Waiting for the machine${items.length === 1 ? '' : 's'} to install the policy...` });
+    const parts = [
+      ...items.map((i) => {
+        const sel = setTicks.selectionOf(i);
+        return { what: `${setAllowWhat(sel.picked.length, sel.signedAliases.length)} of "${i.set.name}"`, machine: i.set.machine.name };
+      }),
+      ...singles.map((i) => ({ what: `${i.row.shell} "${i.row.command}"`, machine: i.machine.name })),
+    ];
+    if (parts.length > 0) s.setResult({ tone: 'info', text: signedBannerText(parts) });
   };
 
   // The sets of a batch Allow once their machines answered: the set leaves the table with one line, a mark that failed is a warning that says the policy IS signed (never silent).

@@ -18,12 +18,12 @@ function manyPending(over: Partial<SignManyPendingView> = {}): SignManyPendingVi
     id: 'req-1',
     origin: 'http://localhost:5173',
     digest: 'd'.repeat(64),
-    headline: 'Allow 3 commands on machine 11111111',
+    headline: 'Allow 3 commands',
     widens: true,
     commands: [
-      { text: 'sh exact "uptime" | permanent', widens: true },
-      { text: 'sh exact "df" | permanent', widens: true },
-      { text: 'sh exact "ls" | permanent', widens: true },
+      { text: 'sh "uptime"', widens: true },
+      { text: 'sh "df"', widens: true },
+      { text: 'sh "ls"', widens: true },
     ],
     moreCommands: 0,
     documents: 4,
@@ -62,14 +62,29 @@ const flush = (): Promise<void> => new Promise(r => setTimeout(r, 0));
 const rows = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('#pending .many-line')].filter(n => n.closest('details') === null).map(n => n.textContent ?? '');
 
 describe('sign-many in the popup: one short request, not a wall of text', () => {
-  it('3 commands on 1 machine: exactly 4 text rows (headline + 3 commands) and ONE closed fold', () => {
+  it('3 commands on 1 machine: the sentence, the one risk, the 3 commands, no internal marker, and ONE closed fold in the request', () => {
     const { root } = mount(base({ pending: manyPending() }));
-    expect(rows(root)).toEqual(['[WIDENS] Allow 3 commands on machine 11111111', 'sh exact "uptime" | permanent', 'sh exact "df" | permanent', 'sh exact "ls" | permanent']);
+    expect(rows(root)).toEqual(['Allow 3 commands', 'Widens rights: check before you sign.', 'sh "uptime"', 'sh "df"', 'sh "ls"']);
+    expect(q(root, '#pending').textContent).not.toMatch(/\[WIDENS\]|\| permanent|exact/);
     const folds = root.querySelectorAll('#pending details');
     expect(folds).toHaveLength(1);
     expect(folds[0]!.hasAttribute('open')).toBe(false);
     expect(folds[0]!.querySelector('summary')!.textContent).toBe('Details (4 documents)');
     expect(root.querySelector('#pending h2')!.textContent).toBe('A page asks to sign');
+  });
+
+  it('a request that grants nothing says no risk line', () => {
+    const { root } = mount(base({ pending: manyPending({ widens: false, headline: 'Revoke 2 machines', commands: [] }) }));
+    expect(rows(root)).toEqual(['Revoke 2 machines']);
+  });
+
+  it('a command is wrapped whole (no single-line cut by the layout)', () => {
+    const long = `sh "${'x '.repeat(100)}end"`;
+    const { root } = mount(base({ pending: manyPending({ commands: [{ text: long, widens: true }] }) }));
+    const line = q(root, '#pending .many-line.command');
+    expect(line.textContent).toBe(long);
+    expect(line.getAttribute('style')).toContain('white-space:pre-wrap');
+    expect(line.getAttribute('style')).toContain('overflow-wrap:anywhere');
   });
 
   it('the technical documents are only inside the closed fold', () => {
@@ -86,7 +101,7 @@ describe('sign-many in the popup: one short request, not a wall of text', () => 
   it('each distinct reason once, more commands said, the full-list button only when needed', () => {
     const { root } = mount(base({ pending: manyPending({ moreCommands: 5, reasons: ['This action widens rights: x', 'Some granted items are not shown: show the full list before signing'], requireFullView: true }) }));
     const text = rows(root);
-    expect(text).toContain('+5 more commands: see the details');
+    expect(text).toContain('+5 more commands, see Details');
     expect(text.filter(t => t.startsWith('Some granted items'))).toHaveLength(1);
     expect(text.some(t => t.includes('This action widens'))).toBe(false);
     expect(root.querySelector('#show-full')).not.toBeNull();
@@ -100,14 +115,35 @@ describe('sign-many in the popup: one short request, not a wall of text', () => 
     expect(kids.indexOf('refuse')).toBeLessThan(kids.indexOf('fold-documents'));
   });
 
-  it('the page label is shown apart, as untrusted', () => {
+  it('the page label (untrusted text) is in the Details fold, not in the short request', () => {
     const { root } = mount(base({ pending: manyPending({ pageLabel: 'Allow on box' }) }));
-    expect(q(root, '#pending .page-label').textContent).toBe('From the page, untrusted: Allow on box');
+    expect(q(root, '#pending details .page-label').textContent).toBe('From the page, untrusted: Allow on box');
+    expect(rows(root).join('\n')).not.toContain('Allow on box');
+  });
+
+  it('while a request waits: no key id card, no "Keep unlocked for" next to it, both behind ONE closed fold', () => {
+    const { root } = mount(base({ pending: manyPending() }));
+    const fold = q(root, '#fold-key');
+    expect(fold.hasAttribute('open')).toBe(false);
+    expect(fold.querySelector('summary')!.textContent).toBe('Key: unlocked');
+    for (const sel of ['.key-line', '#fold-timing']) {
+      expect(fold.querySelector(sel), sel).not.toBeNull();
+      expect([...root.querySelectorAll(sel)].every(n => fold.contains(n)), sel).toBe(true);
+    }
+    expect(root.querySelector('#fold-key summary')!.textContent).not.toMatch(/[0-9a-f]{16}/);
+  });
+
+  it('locked with a request waiting: ONE passphrase field and ONE hint (no second Unlock card)', () => {
+    const { root } = mount(base({ unlocked: false, hint: 'h9', pending: manyPending({ needsPassphrase: true, enabledAt: 0 }) }));
+    expect(root.querySelectorAll('input[type=password]')).toHaveLength(1);
+    expect(root.querySelector('#unlock')).toBeNull();
+    expect(root.textContent!.match(/Hint: h9/g)).toHaveLength(1);
+    expect(root.querySelector('#fold-key summary')!.textContent).toBe('Key: locked');
   });
 
   it('hostile text (markup in a command, a title) is drawn as text, never as elements', () => {
     const evil = '<img src=x onerror=alert(1)>';
-    const { root } = mount(base({ pending: manyPending({ commands: [{ text: evil, widens: true }], headline: evil, details: [detail(evil)] }) }));
+    const { root } = mount(base({ pending: manyPending({ commands: [{ text: evil, widens: true }], headline: evil, pageLabel: evil, details: [detail(evil)] }) }));
     expect(root.querySelector('#pending img')).toBeNull();
     expect(root.textContent).toContain(evil);
   });
@@ -126,7 +162,7 @@ describe('sign-many in the popup: one short request, not a wall of text', () => 
   it('locked: ONE passphrase field, sent with Sign and cleared; Enter in it signs', async () => {
     const m = mount(base({ unlocked: false, pending: manyPending({ needsPassphrase: true, enabledAt: 0 }) }));
     const field = q<HTMLInputElement>(m.root, '#sign-passphrase');
-    expect(m.root.querySelectorAll('input[type=password]')).toHaveLength(2 - 1 + (m.root.querySelector('#unlock-passphrase') === null ? 0 : 1));
+    expect(m.root.querySelectorAll('input[type=password]')).toHaveLength(1);
     field.value = 'pw';
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     expect(field.value).toBe('');

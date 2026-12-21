@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { setLeftText, setLifetimeSentence } from './allowSetText.js';
+import { setLeftText, setLifetimeSentence, signedBannerText } from './allowSetText.js';
 import type { PreparedSet } from './allowSetFlow.js';
 
 const prepared = (fromHint: number, chosen: number): PreparedSet => ({ fromHint, chosen }) as PreparedSet;
@@ -29,5 +29,20 @@ describe('setLifetimeSentence', () => {
 
   it('joins both origins', () => {
     expect(setLifetimeSentence(prepared(1, 2), choice, 1000)).toMatch(/for 1 entry \(asked by the caller.*\); .*chosen by you, for 2 entries$/);
+  });
+});
+
+describe('signedBannerText (the line above the table once a batch is signed)', () => {
+  it('names what was signed and the machine, short', () => {
+    expect(signedBannerText([{ what: '2 entries of "queue remote"', machine: 'thinkcentre' }])).toBe('Signed: 2 entries of "queue remote" on thinkcentre. Waiting for thinkcentre to install the policy...');
+  });
+
+  it('several parts: one clause each, the distinct machines named once', () => {
+    const text = signedBannerText([{ what: 'sh "ls"', machine: 'a' }, { what: 'sh "pwd"', machine: 'a' }, { what: '1 entry of "s"', machine: 'b' }]);
+    expect(text).toBe('Signed: sh "ls" on a; sh "pwd" on a; 1 entry of "s" on b. Waiting for a, b to install the policy...');
+  });
+
+  it('an empty list fails loudly instead of printing "Signed: ."', () => {
+    expect(() => signedBannerText([])).toThrow(/nothing was signed/i);
   });
 });
