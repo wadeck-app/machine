@@ -90,7 +90,7 @@ verify_hook_install() {
   start_daemon
   run_cli status || fail "machine status exited with status $?"
   assert_contains "machine status" "ci-verify" "$(last_stdout)"
-  assert_contains "machine status" "version: $version" "$(last_stdout)"
+  assert_contains "machine status" "Version      $version" "$(last_stdout)"
   stop_daemon
   assert_app_module_registered
 }
