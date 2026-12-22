@@ -290,7 +290,7 @@ describe('machine admin allow <machine> <command>', () => {
     await twoMachines();
     const none = await cli(a, ['admin', 'allow', 'laptop']);
     expect(none.code).toBe(2);
-    expect(none.err).toMatch(/usage: machine admin allow/);
+    expect(none.err).toMatch(/^\[fail\] `machine admin allow` needs a command\.\nFix: machine admin allow laptop -- <command>\n/);
     const spaced = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'a b']);
     expect(spaced.code).toBe(2);
     expect(spaced.err).toMatch(/ONE quoted argument/);

@@ -1,7 +1,8 @@
 import { AUDIT_KEEP_TAIL_LINES, AUDIT_SEGMENT_MAX_BYTES } from '@wadeck-app/machine-core';
 import { applyAuditPrune, planAuditPrune } from './auditAdmin.js';
 import { auditLayout, listArchives, planMigrationOfFile, verifyAuditFiles } from './auditStore.js';
-import { unknownSubcommandMessage } from './cliHelp.js';
+import { unknownSubcommandProblem } from './cliHelp.js';
+import { usageFail } from './usageFail.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { readDaemonState } from './daemonPortFile.js';
 import { promptLine } from './prompt.js';
@@ -33,7 +34,7 @@ function usageValue(flag: string, text: string | undefined): number | undefined 
 export async function runAuditCommand(ctx: CommandContext): Promise<number> {
   const { args, rest, fail } = ctx;
   const [sub, ...more] = rest;
-  if (sub !== 'verify' && sub !== 'prune' && sub !== 'migrate') return fail(unknownSubcommandMessage('audit', sub), EXIT.usage);
+  if (sub !== 'verify' && sub !== 'prune' && sub !== 'migrate') return usageFail(ctx, unknownSubcommandProblem('audit', sub));
   if (more.length > 0) return fail(`unexpected argument "${more[0]}" for \`machine audit ${sub}\`: see \`machine audit ${sub} --help\``, EXIT.usage);
   if (args.keep !== undefined && sub !== 'prune') return fail('--keep only applies to `machine audit prune` (the number of newest archives to keep)', EXIT.usage);
   if ((args.segment !== undefined || args.active) && sub !== 'verify') return fail('--segment and --active only apply to `machine audit verify` (one segment, or the active file alone)', EXIT.usage);

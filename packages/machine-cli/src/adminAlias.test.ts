@@ -223,9 +223,9 @@ describe('machine admin alias refuses loudly, before anything is asked or signed
   it('an alias that looks like the name of a machine', () => refused(['set', 'lap-top', 'server'], 1, /only by hyphens or case/));
   it('an alias that cannot be made valid', () => refused(['set', '!!!', 'server'], 1, /no letter or digit/));
   it('wrong arguments', async () => {
-    await refused(['set', 'box'], 2, /usage: machine admin alias set <alias> <machine> \| rm <alias> \| list \| send/);
-    await refused(['rm'], 2, /usage: machine admin alias set/);
-    await refused([], 2, /usage: machine admin alias/);
+    await refused(['set', 'box'], 2, /^\[fail\] wrong arguments for `machine admin alias set`\.\nFix: machine admin alias set <alias> <machine>\n/);
+    await refused(['rm'], 2, /^\[fail\] wrong arguments for `machine admin alias rm`\.\nFix: machine admin alias rm <alias>\n/);
+    await refused([], 2, /^\[fail\] `machine admin alias` needs an action: set, rm, list or send\.\nFix: machine admin alias list\n/);
   });
 
   it('an alias already pointing to another machine, saying to remove it first', async () => {

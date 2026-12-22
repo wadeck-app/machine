@@ -4,6 +4,7 @@ import { daemonPortFile } from './daemonPortFile.js';
 import { warnMigrationRestart } from './postUpdate.js';
 import { appVersion } from './version.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
+import { problem, usageFail } from './usageFail.js';
 import { daemonStateText, disableScreen, enableScreen, ORCH_INSTALL_HINT, startupCauseFix, startupStatusScreen } from './startupText.js';
 import { disableStartup, enableStartup, startupStatus, StartupError, type DaemonOutcome, type StartupContext } from './startup.js';
 
@@ -52,7 +53,7 @@ export async function runStartupCommand(ctx: CommandContext): Promise<number> {
   // `machine startup` alone is the read-only question the user asks first: it shows the status.
   const sub = rest.length === 0 ? 'status' : rest[0];
   if (rest.length > 1 || (sub !== 'enable' && sub !== 'disable' && sub !== 'status')) {
-    return fail(`unknown startup argument "${rest.join(' ')}": ${USAGE}`, EXIT.usage);
+    return usageFail(ctx, problem(`unknown startup argument "${rest.join(' ')}".`, 'machine startup --help', USAGE));
   }
   const bin = join(resolve(ctx.configDir), 'bin');
   try {

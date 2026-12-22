@@ -5,6 +5,7 @@ import { allowSetsLines } from './cliRequestsRemote.js';
 import { readAllowSets } from './allowSetsStore.js';
 import { loadNetwork } from './network.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 import { denyRemoteCommand } from './denyRemote.js';
 import { requestsAnswer, type RequestsQuery } from './requestsView.js';
 import { makeCommands } from './commands.js';
@@ -96,11 +97,11 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
   if (args.deny !== undefined) {
     return await runDeny(ctx, args.deny, args.reason);
   }
-  const usage = 'usage: machine requests [--limit <n>] | machine requests --history [--peer <machine>] [--since <30m|2h|3d|date>] [--event refused|run|session|document] [--limit <n>] [--json]';
-  if (rest.length > 0) return fail(`unexpected argument "${rest[0] as string}" for \`machine requests\`. ${usage}`, EXIT.usage);
+  const detail = 'usage: machine requests [--limit <n>] | machine requests --history [--peer <machine>] [--since <30m|2h|3d|date>] [--event refused|run|session|document] [--limit <n>] [--json]';
+  if (rest.length > 0) return usageFail(ctx, arityProblem('requests', '', undefined, rest[0], detail));
   if (args.history !== true) {
     const stray = args.since !== undefined ? '--since' : args.event !== undefined ? '--event' : args.peer !== undefined ? '--peer' : undefined;
-    if (stray !== undefined) return fail(`${stray} only applies to \`machine requests --history\`. ${usage}`, EXIT.usage);
+    if (stray !== undefined) return usageFail(ctx, problem(`${stray} only applies to \`machine requests --history\`.`, `machine requests --history ${stray} ${stray === '--since' ? args.since : stray === '--event' ? args.event : args.peer}`, detail));
   }
   let query: RequestsQuery;
   try {
@@ -111,7 +112,7 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
       ...(args.allSegments === true ? { allSegments: true } : {}),
     };
   } catch (e) {
-    return fail(`${(e as Error).message}. ${usage}`, EXIT.usage);
+    return usageFail(ctx, problem(`${(e as Error).message}.`, 'machine help requests', detail));
   }
 
   const answer = requestsAnswer(configDir, query, nowSeconds);

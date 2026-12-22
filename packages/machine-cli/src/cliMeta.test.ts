@@ -30,10 +30,10 @@ async function run(args: string[], cliMeta: Partial<CliMetaDeps> = {}): Promise<
 }
 
 describe('machine cli', () => {
-  it('an unknown subcommand is a usage error that lists the subcommands (without one, `machine cli` shows the version: cliHelp.test.ts)', async () => {
+  it('an unknown subcommand is a usage error that points to the group help (without one, `machine cli` shows the version: cliHelp.test.ts)', async () => {
     const r = await run(['cli', 'frobnicate']);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/version \| update \| rollback \| self-check \| logs \| post-update \| register/);
+    expect(r.err).toMatch(/^\[fail\] unknown cli subcommand "frobnicate"\.\nFix: machine cli --help\n/);
   });
 
   it('refuses an argument a subcommand does not take instead of ignoring it', async () => {

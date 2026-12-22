@@ -102,18 +102,17 @@ describe('group help: the four forms', () => {
   });
 });
 
-describe('unknown subcommand: usage error, names it, one-line list, points to the group help', () => {
-  it.each(Object.entries(GROUPS))('%s', async (group, subs) => {
+describe('unknown subcommand: [fail] names it, Fix points to the group help (the one-line list is in the log)', () => {
+  it.each(Object.entries(GROUPS))('%s', async (group) => {
     // A configuration directory that exists, as in real use.
     const r = await run([group, 'frobnicate'], root);
     expect(r.code).toBe(2);
     expect(r.out).toBe('');
-    expect(r.err).toContain(`"frobnicate"`);
-    // The order of the list is the order of the help (startup writes `[status] | enable | disable`, see startup.test.ts).
-    for (const sub of subs) expect(r.err).toContain(sub);
-    expect(r.err).toContain(`machine ${group} --help`);
-    // One line, not a dump of the global list.
-    expect(r.err.trim().split('\n')).toHaveLength(1);
+    const lines = r.err.trim().split('\n');
+    expect(lines[0]).toBe(group === 'startup' ? '[fail] unknown startup argument "frobnicate".' : `[fail] unknown ${group} subcommand "frobnicate".`);
+    expect(lines[1]).toBe(`Fix: machine ${group} --help`);
+    // Cause, fix and the log line at most: no list of the subcommands on the screen.
+    expect(lines.length).toBeLessThanOrEqual(3);
   });
 });
 

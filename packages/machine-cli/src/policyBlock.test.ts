@@ -81,6 +81,21 @@ describe('machine policy block (mode local)', () => {
     expect(r.out + r.err).not.toContain(LOCAL_PASS);
   });
 
+  it('a command given as several plain words is accepted (the quote check looks for whitespace and quotes, not the letter s)', async () => {
+    await enable();
+    const r = await block(['--shell', SHELL, '--', 'ls', '-la']);
+    expect(r.code, r.err).toBe(0);
+    expect(r.err).not.toMatch(/spaces or quotes/);
+    expect(localPolicy()?.deny).toEqual([{ shell: SHELL, command: 'ls -la' }]);
+  });
+
+  it('a word that carries a space or a quote is still refused with the way to pass one quoted argument', async () => {
+    await enable();
+    const r = await block(['--shell', SHELL, '--', 'grep', 'foo bar', 'file']);
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/spaces or quotes/);
+  });
+
   it('names the allow entries the block refuses (DL-8) and does not print a sealed-size line (the local policy is not a sealed document)', async () => {
     await enable();
     expect((await cli(b, ['policy', 'allow', '--shell', SHELL, '--', 'echo mine'], typed([LOCAL_PASS]), { ask: yes })).code).toBe(0);
@@ -139,7 +154,7 @@ describe('machine policy block (mode local)', () => {
     expect(peer.err).toMatch(/machine-wide/);
     const none = await cliRaw(b, ['policy', 'block']);
     expect(none.code).toBe(2);
-    expect(none.err).toMatch(/usage: machine policy block/);
+    expect(none.err).toMatch(/^\[fail\] `machine policy block` needs a command\.\nFix: machine policy block -- <command>\n/);
   });
 
   it('policy allow --list shows the Blocked section; machine allowed on this machine too, and its --json carries `blocked`', async () => {

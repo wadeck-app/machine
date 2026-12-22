@@ -141,7 +141,7 @@ describe('machine admin block <machine> -- <command>', () => {
     const asked: string[] = [];
     const none = await cli(a, ['admin', 'block', 'laptop'], async () => pass, { ask: async (l) => (asked.push(l), 'y') });
     expect(none.code).toBe(2);
-    expect(none.err).toMatch(/usage: machine admin block <machine>/);
+    expect(none.err).toMatch(/^\[fail\] `machine admin block` needs a command\.\nFix: machine admin block laptop -- <command>\n/);
     const incomplete = await cli(a, ['admin', 'block', 'laptop', '--shell', 'sh', '--', 'kill <p:int(1,99'], async () => pass, { ask: async (l) => (asked.push(l), 'y') });
     expect(incomplete.code).not.toBe(0);
     expect(incomplete.err + incomplete.out).toMatch(/Nothing was signed/);
@@ -223,7 +223,7 @@ describe('machine admin block --remove', () => {
   it('--remove needs a command or --index, and refuses both together', async () => {
     const none = await cliRaw(a, ['admin', 'block', 'laptop', '--remove']);
     expect(none.code).toBe(2);
-    expect(none.err).toMatch(/usage/);
+    expect(none.err).toMatch(/^\[fail\] `machine admin block` needs a command\.\nFix: machine admin block laptop -- <command>\n/);
     const both = await cliRaw(a, ['admin', 'block', 'laptop', '--remove', '--index', '1', '--', 'echo one']);
     expect(both.code).toBe(2);
     expect(both.err).toMatch(/--index replaces the command/);

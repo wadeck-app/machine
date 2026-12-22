@@ -516,6 +516,14 @@ export function unknownSubcommandMessage(group: string, sub: string | undefined)
   return `${what}: machine ${group} ${g.subs.map((s) => s.name).join(' | ')}; see \`machine ${group} --help\``;
 }
 
+/** The unknown (or missing) subcommand as cause + fix: the one-line list of the group goes to the log. */
+export function unknownSubcommandProblem(group: string, sub: string | undefined): UsageProblem {
+  const detail = unknownSubcommandMessage(group, sub);
+  // `machine peer wake` was renamed `machine wake`: the fix is the new command.
+  if (group === 'peer' && sub === 'wake') return { cause: 'unknown peer subcommand "wake": it was renamed.', fix: 'machine wake <machine>', detail };
+  return { cause: sub === undefined ? `\`machine ${group}\` needs a subcommand.` : `unknown ${group} subcommand "${sub}".`, fix: `machine ${group} --help`, detail };
+}
+
 function indentLines(lines: string[], indent: string): string[] {
   return lines.map((l) => `${indent}${l}`);
 }

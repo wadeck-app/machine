@@ -372,10 +372,10 @@ describe('machine startup (CLI)', () => {
     expect(JSON.parse((await run(['startup', '--json'])).out).exists).toBe(false);
   });
 
-  it('an unknown startup argument is still a usage error that lists the subcommands', async () => {
+  it('an unknown startup argument is still a usage error that points to the help', async () => {
     const r = await run(['startup', 'frobnicate']);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/unknown startup argument "frobnicate".*\[status\] \| enable \| disable/);
+    expect(r.err).toMatch(/^\[fail\] unknown startup argument "frobnicate"\.\nFix: machine startup --help\n/);
   });
 
   it('status exits 0 whether the job exists or not, and tells what to do when outdated', async () => {
@@ -395,7 +395,7 @@ describe('machine startup (CLI)', () => {
     for (const args of [['startup', 'start'], ['startup', 'enable', 'now']]) {
       const r = await run(args);
       expect(r.code, args.join(' ')).toBe(2);
-      expect(r.err).toMatch(/machine startup \[status\] \| enable \| disable/);
+      expect(r.err).toMatch(/^\[fail\] unknown startup argument "[a-z ]+"\.\nFix: machine startup --help\n/);
     }
     expect(stub.calls()).toEqual([]);
   });

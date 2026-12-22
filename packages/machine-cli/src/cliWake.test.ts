@@ -334,7 +334,7 @@ describe('machine peer wake (removed): fails loudly with the new command', () =>
     const r = await cli(a, ['peer', 'wake', 'laptop']);
     expect(r.code).toBe(2);
     expect(r.out).toBe('');
-    expect(r.err).toBe('[fail] unknown peer subcommand "wake" (`machine peer wake` was renamed: use `machine wake <machine>`): machine peer info | import | connect | forget-record; see `machine peer --help`\n');
+    expect(r.err).toMatch(/^\[fail\] unknown peer subcommand "wake": it was renamed\.\nFix: machine wake <machine>\nDetails: /);
     expect(existsSync(wakeAuditFile(a))).toBe(false);
   });
 

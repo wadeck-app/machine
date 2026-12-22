@@ -211,8 +211,8 @@ describe('machine admin notify-to', () => {
   });
 
   it('needs a machine or --list, and refuses both', async () => {
-    expect((await cli(adminDir, ['admin', 'notify-to'], pass)).err).toMatch(/usage: machine admin notify-to/);
-    expect((await cli(adminDir, ['admin', 'notify-to', '--list', 'laptop'], pass)).err).toMatch(/usage: machine admin notify-to/);
+    expect((await cli(adminDir, ['admin', 'notify-to'], pass)).err).toMatch(/^\[fail\] `machine admin notify-to` needs a machine or --list\.\nFix: machine admin notify-to <machine>\n/);
+    expect((await cli(adminDir, ['admin', 'notify-to', '--list', 'laptop'], pass)).err).toMatch(/^\[fail\] --list takes no machine\.\nFix: machine admin notify-to --list\n/);
   });
 
   it('--list without a stored list says what to run', async () => {

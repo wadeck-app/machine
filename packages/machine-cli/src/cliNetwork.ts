@@ -30,7 +30,7 @@ import { runAdminInvite } from './adminInvite.js';
 import { introductionSourceVia } from './introductionSource.js';
 import { runAdminKeyCommand, runAdminShareKey } from './cliAdminKey.js';
 import { runAliasAdmin } from './adminAlias.js';
-import { EXIT, editExit, parseIndex, type CommandContext } from './cliTypes.js';
+import { EXIT, editExit, parseIndex, type CommandContext, type UsageProblem } from './cliTypes.js';
 import { runRemoteRequests } from './cliRequestsRemote.js';
 import { patternAllowCommand, runExplainPattern } from './runPattern.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, runPeerConnect, stderrSinks, targetFor, wakeSettingsFor } from './cliWake.js';
@@ -54,7 +54,8 @@ import { createRunReporter, type RunReporter } from './runReport.js';
 import { readStdinPayload } from './stdinSource.js';
 import { inputOf } from './allowText.js';
 import { pendingPolicyLine } from './pendingPolicy.js';
-import { unknownSubcommandMessage } from './cliHelp.js';
+import { unknownSubcommandProblem } from './cliHelp.js';
+import { arityProblem, problem, usageFail as printUsage } from './usageFail.js';
 import { runPolicyModeCommand } from './cliPolicy.js';
 import { failureOfError, failureOfExit, reportCliFailure, watchedAction } from './adminFailureCli.js';
 
@@ -171,6 +172,8 @@ async function runNetworkCommandAdvised(command: string, ctx: CommandContext): P
 
 async function runNetworkCommandBody(command: string, ctx: CommandContext): Promise<number | undefined> {
   const { args, rest, io, configDir, env, fail, emit } = ctx;
+  // A usage error: `[fail] cause`, `Fix: the command to type`; the whole usage line goes to the log.
+  const bad = (p: UsageProblem): number => printUsage(ctx, p);
   // The clock is injectable: the age of an approval and the expiry of a candidacy are checked against it.
   const epochSeconds = () => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
   const now = epochSeconds();
@@ -230,8 +233,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     }
     if (sub === 'allow') {
       const usage = 'usage: machine admin allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--out <file>] -- <command...> | machine admin allow <machine> --remove [--shell <shell>] (-- <command...> | --index <n>) | machine admin allow <machine> --list | machine admin allow <machine> --prune-expired [--out <file>]';
-      if (first === undefined) return fail(usage, EXIT.usage);
-      if (args.list && args.remove) return fail(`--list and --remove cannot be combined. ${usage}`, EXIT.usage);
+      if (first === undefined) return bad(problem('`machine admin allow` needs a machine.', 'machine admin allow <machine> -- <command>', usage));
+      if (args.list && args.remove) return bad(problem('--list and --remove cannot be combined.', `machine admin allow ${first} --list`, usage));
       if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
       // The command is what follows "--", or the words after the machine; sent byte for byte like `machine run`.
       const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(2);
@@ -241,14 +244,14 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return fail(parsedIndex.message, EXIT.usage);
       }
       if (index !== undefined && words.length > 0) {
-        return fail(`--index replaces the command: give one or the other. ${usage}`, EXIT.usage);
+        return bad(problem('--index replaces the command: give one or the other.', `machine admin allow ${first} --remove --index ${index}`, usage));
       }
       if (args.list) {
-        if (words.length > 0) return fail(`--list takes no command. ${usage}`, EXIT.usage);
+        if (words.length > 0) return bad(problem('--list takes no command.', `machine admin allow ${first} --list`, usage));
       } else if (args.pruneExpired === true) {
-        if (words.length > 0) return fail(`--prune-expired takes no command. ${usage}`, EXIT.usage);
+        if (words.length > 0) return bad(problem('--prune-expired takes no command.', `machine admin allow ${first} --prune-expired`, usage));
       } else if (index === undefined) {
-        if (words.length === 0) return fail(usage, EXIT.usage);
+        if (words.length === 0) return bad(problem('`machine admin allow` needs a command.', `machine admin allow ${first} -- <command>`, usage));
         if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
           return fail('the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep \'foo bar\' file", so that it is allowed exactly as written', EXIT.usage);
         }
@@ -292,20 +295,20 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     if (sub === 'allow-set') return await runAllowSet(ctx, prompt, askLine);
     if (sub === 'block') {
       const usage = 'usage: machine admin block <machine> [--shell cmd|ps|bash|sh] [--reason <text>] [--out <file>] -- <command...> | machine admin block <machine> --remove [--shell <shell>] (-- <command...> | --index <n>)';
-      if (first === undefined) return fail(usage, EXIT.usage);
+      if (first === undefined) return bad(problem('`machine admin block` needs a machine.', 'machine admin block <machine> -- <command>', usage));
       if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
       const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(2);
       const parsedIndex = parseIndex(args.index);
       if (!parsedIndex.ok) return fail(parsedIndex.message, EXIT.usage);
       const index = parsedIndex.index;
-      if (index !== undefined && words.length > 0) return fail(`--index replaces the command: give one or the other. ${usage}`, EXIT.usage);
+      if (index !== undefined && words.length > 0) return bad(problem('--index replaces the command: give one or the other.', `machine admin block ${first} --remove --index ${index}`, usage));
       if (index === undefined) {
-        if (words.length === 0) return fail(usage, EXIT.usage);
+        if (words.length === 0) return bad(problem('`machine admin block` needs a command.', `machine admin block ${first} -- <command>`, usage));
         if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
           return fail('the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep \'foo bar\' file", so that it is blocked exactly as written', EXIT.usage);
         }
       }
-      if (args.remove && args.reason !== undefined) return fail(`--reason is the words of a block you add: it cannot be combined with --remove. ${usage}`, EXIT.usage);
+      if (args.remove && args.reason !== undefined) return bad(problem('--reason is the words of a block you add: it cannot be combined with --remove.', `machine admin block ${first} --reason "<text>" -- <command>`, usage));
       if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
       const mode = args.remove ? 'remove' : 'block';
       try {
@@ -361,13 +364,13 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       }
     }
     if (sub === 'pin') {
-      if (first === undefined || second !== undefined) return fail('usage: machine admin pin <admin.json>', EXIT.usage);
+      if (first === undefined || second !== undefined) return bad(arityProblem('admin pin', '<admin.json>', first === undefined ? 'the admin.json file' : undefined, second));
       const pin = pinAdminKey(configDir, first);
       emit(pin, `[ok] this machine now trusts admin key ${pin.adminKeyId}\n`);
       return EXIT.ok;
     }
     if (sub === 'sign-policy') {
-      if (first === undefined || second !== undefined) return fail('usage: machine admin sign-policy <draft.json> [--out <file>]', EXIT.usage);
+      if (first === undefined || second !== undefined) return bad(arityProblem('admin sign-policy', '<draft.json>', first === undefined ? 'the draft.json file' : undefined, second, 'usage: machine admin sign-policy <draft.json> [--out <file>]'));
       // Fail before the passphrase is typed, not after the key was unlocked.
       if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
       const { signed, privateKeyPkcs8 } = await signPolicyFile(configDir, first, {
@@ -405,7 +408,10 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     }
     if (sub === 'distribute') {
       if (second !== undefined || (first === undefined) === (args.policy === undefined)) {
-        return fail('usage: machine admin distribute <machine|uuid> | machine admin distribute --policy <signed-policy.json>', EXIT.usage);
+        const detail = 'usage: machine admin distribute <machine|uuid> | machine admin distribute --policy <signed-policy.json>';
+        if (second !== undefined) return bad(arityProblem('admin distribute', '<machine|uuid>', undefined, second, detail));
+        if (first === undefined) return bad(problem('`machine admin distribute` needs a machine or --policy.', 'machine admin distribute <machine|uuid>', detail));
+        return bad(problem('`machine admin distribute` takes a machine or --policy, not both.', `machine admin distribute --policy ${args.policy}`, detail));
       }
       try {
         const r = await runDistribute(configDir, {
@@ -434,7 +440,9 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       // Which machines receive request notices (request-notices.md): `--list` reads, machines sign and send a new list.
       const names = rest.slice(1);
       if ((args.list && names.length > 0) || (!args.list && names.length === 0)) {
-        return fail('usage: machine admin notify-to <machine> [<machine>...] | machine admin notify-to --list', EXIT.usage);
+        const detail = 'usage: machine admin notify-to <machine> [<machine>...] | machine admin notify-to --list';
+        if (args.list) return bad(problem('--list takes no machine.', 'machine admin notify-to --list', detail));
+        return bad(problem('`machine admin notify-to` needs a machine or --list.', 'machine admin notify-to <machine>', detail));
       }
       try {
         const r = await runNotifyTo(configDir, { ...(args.list ? {} : { references: names }), prompt, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds });
@@ -458,7 +466,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       }
     }
     if (sub === 'forget-relay-record') {
-      if (first === undefined || second !== undefined) return fail('usage: machine admin forget-relay-record <machine|uuid>', EXIT.usage);
+      if (first === undefined || second !== undefined) return bad(arityProblem('admin forget-relay-record', '<machine|uuid>', first === undefined ? 'a machine or uuid' : undefined, second));
       try {
         const r = await runForgetRelayRecord(configDir, { reference: first, ask: askLine, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
         emit({ forgot: r.uuid, ...(r.name !== undefined ? { name: r.name } : {}) }, '');
@@ -471,7 +479,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       }
     }
     if (sub === 'register') {
-      if (first === undefined || second !== undefined) return fail('usage: machine admin register <info.json> --out <bundle.json> [--days <n>] [--secret-from <bundle.json>]', EXIT.usage);
+      if (first === undefined || second !== undefined) return bad(arityProblem('admin register', '<info.json> --out <bundle.json>', first === undefined ? 'the info.json file' : undefined, second, 'usage: machine admin register <info.json> --out <bundle.json> [--days <n>] [--secret-from <bundle.json>]'));
       // The bundle holds a pair secret: it is only ever written to a file, never to stdout or a log.
       if (!args.out) return fail('register needs --out <bundle.json>: the bundle contains a secret and is never printed', EXIT.usage);
       if (existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
@@ -489,7 +497,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       return EXIT.ok;
     }
     if (sub === 'login') {
-      if (second !== undefined) return fail('usage: machine admin login [<code>] [--relay <url>] [--force] [--full-access]', EXIT.usage);
+      if (second !== undefined) return bad(arityProblem('admin login', '', undefined, second, 'usage: machine admin login [<code>] [--relay <url>] [--force] [--full-access]'));
       // No default relay: given with --relay, or the one of the saved admin token. Checked before a code is asked for.
       const adminRelay = args.relay ?? readRelayAdminConfig(configDir)?.relayUrl;
       if (adminRelay === undefined) return fail('machine admin login needs the relay: `machine admin login --relay <host-or-url>`, for example --relay https://relay.example.com (the relay is named once, then the stored one is reused)', EXIT.usage);
@@ -536,7 +544,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       }
     }
     if (sub === 'approve') {
-      if (second !== undefined) return fail('usage: machine admin approve [<id>] [--relay <url>] [--days <n>] [--reject]', EXIT.usage);
+      if (second !== undefined) return bad(arityProblem('admin approve', '', undefined, second, 'usage: machine admin approve [<id>] [--relay <url>] [--days <n>] [--reject]'));
       // Options of `join` are refused rather than silently ignored: the comparison of the code is never skippable.
       if (args.yesFinalCode !== undefined) return fail('`machine admin approve` has no option to skip the comparison of the code: confirm it at the prompt, in a terminal', EXIT.usage);
       if (args.resume || args.noWait || args.timeout !== undefined) return fail('--resume, --no-wait and --timeout belong to `machine join`, not to `machine admin approve`', EXIT.usage);
@@ -583,7 +591,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       }
     }
     if (sub === 'revoke') {
-      if (first === undefined || second !== undefined) return fail('usage: machine admin revoke <name|alias|uuid>', EXIT.usage);
+      if (first === undefined || second !== undefined) return bad(arityProblem('admin revoke', '<name|alias|uuid>', first === undefined ? 'a machine, alias or uuid' : undefined, second));
       // A revocation has no validity period: refused rather than silently ignored.
       if (args.days !== undefined) return fail('--days does not apply to `machine admin revoke`: a revocation does not expire (it covers the registration serial it names)', EXIT.usage);
       try {
@@ -600,7 +608,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     }
     if (sub === 'rename') {
       // Decision 114: the admin re-issues the registration of a machine under a new name.
-      if (first === undefined || second === undefined || rest[3] !== undefined) return fail('usage: machine admin rename <machine> <new-name>', EXIT.usage);
+      if (first === undefined || second === undefined || rest[3] !== undefined) return bad(first === undefined || second === undefined ? problem('`machine admin rename` needs a machine and its new name.', `machine admin rename ${first ?? '<machine>'} <new-name>`) : arityProblem('admin rename', '<machine> <new-name>', undefined, rest[3]));
       // A rename keeps the expiry of the registration: refused rather than silently ignored.
       if (args.days !== undefined) return fail('--days does not apply to `machine admin rename`: a rename keeps the expiry of the registration (`machine admin approve` renews it)', EXIT.usage);
       try {
@@ -626,7 +634,9 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       else if (first === 'rm' && second !== undefined && extra === undefined) options = { action: 'rm', alias: second };
       else if (first === 'list' && second === undefined) options = { action: 'list' };
       else if (first === 'send' && second === undefined) options = { action: 'send' };
-      else return fail(usage, EXIT.usage);
+      else if (first === undefined) return bad(problem('`machine admin alias` needs an action: set, rm, list or send.', 'machine admin alias list', usage));
+      else if (first !== 'set' && first !== 'rm' && first !== 'list' && first !== 'send') return bad(problem(`unknown alias action "${first}".`, 'machine admin alias list', usage));
+      else return bad(problem(`wrong arguments for \`machine admin alias ${first}\`.`, first === 'set' ? 'machine admin alias set <alias> <machine>' : first === 'rm' ? 'machine admin alias rm <alias>' : `machine admin alias ${first}`, usage));
       if (args.days !== undefined) return fail('--days does not apply to `machine admin alias`: an alias does not expire', EXIT.usage);
       try {
         const r = await runAliasAdmin(configDir, { ...options, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds });
@@ -648,7 +658,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     if (sub === 'invite') return await runAdminInvite(ctx, { prompt, ask: askLine });
     if (sub === 'key') return await runAdminKeyCommand(ctx, { prompt, ask: askLine, now: epochSeconds });
     if (sub === 'share-key') return await runAdminShareKey(ctx, { prompt, ask: askLine, now: epochSeconds });
-    return fail(unknownSubcommandMessage('admin', sub), EXIT.usage);
+    return bad(unknownSubcommandProblem('admin', sub));
   }
 
   if (command === 'peer') {
@@ -667,7 +677,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       return EXIT.ok;
     }
     if (sub === 'import') {
-      if (first === undefined || second !== undefined) return fail('usage: machine peer import <bundle.json>', EXIT.usage);
+      if (first === undefined || second !== undefined) return bad(arityProblem('peer import', '<bundle.json>', first === undefined ? 'the bundle.json file' : undefined, second));
       const bundle = readObject(first, 'bundle') as unknown as PeerBundle;
       if (typeof bundle.registration !== 'object' || bundle.registration === null) throw new Error(`bundle ${first} has no registration: pass the file written by \`machine admin register\``);
       importPeer(configDir, bundle, { now });
@@ -677,7 +687,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     }
     if (sub === 'connect') return await runPeerConnect(ctx);
     if (sub === 'forget-record') {
-      if (first === undefined || second !== undefined) return fail('usage: machine peer forget-record <peer>', EXIT.usage);
+      if (first === undefined || second !== undefined) return bad(arityProblem('peer forget-record', '<peer>', first === undefined ? 'a peer' : undefined, second));
       try {
         const r = await runForgetPeerRecord(configDir, { reference: first, ask: askLine, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
         emit({ forgot: r.uuid, ...(r.name !== undefined ? { name: r.name } : {}), hadRecord: r.hadRecord }, '');
@@ -688,14 +698,14 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         throw e;
       }
     }
-    return fail(unknownSubcommandMessage('peer', sub), EXIT.usage);
+    return bad(unknownSubcommandProblem('peer', sub));
   }
 
   if (command === 'policy') {
     const [sub, first, second] = rest;
     if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block' || sub === 'cmd-alias') return await runPolicyModeCommand(ctx, { prompt, ask: askLine });
-    if (sub !== 'install') return fail(unknownSubcommandMessage('policy', sub), EXIT.usage);
-    if (first === undefined || second !== undefined) return fail('usage: machine policy install <signed-policy.json>; see `machine policy --help`', EXIT.usage);
+    if (sub !== 'install') return bad(unknownSubcommandProblem('policy', sub));
+    if (first === undefined || second !== undefined) return bad(arityProblem('policy install', '<signed-policy.json>', first === undefined ? 'the signed-policy.json file' : undefined, second));
     const body = installPolicy(configDir, readObject(first, 'policy') as never, { now });
     emit({ version: body.version }, `[ok] policy version ${body.version} installed (${body.defaults.length} default entries, ${Object.keys(body.peers).length} peer-specific lists)\n${storedWithBlocksNote(configDir, body)}`);
     return EXIT.ok;
@@ -742,10 +752,15 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   const { args, rest, io, configDir } = ctx;
   // The refusals of the arguments are usage errors (the code of the --json document); a later failure names its own kind.
   const usageFail = (message: string): number => (reporter.as('usage'), ctx.fail(message, EXIT.peer));
+  // The usage error of the command line itself: `[fail] cause`, `Fix: command`; the --json document carries "<cause> Fix: <fix>".
+  const usageProblemFail = (p: UsageProblem): number => (reporter.as('usage'), reporter.failure(`${p.cause} Fix: ${p.fix}`), printUsage(ctx, p, EXIT.peer));
   const fail = ctx.fail;
   const ref = rest[0];
   if (ref === undefined || rest.length > 1 || args.passthrough.length === 0) {
-    return usageFail('usage: machine run <machine> [--address <host:port>] [--shell cmd|ps|bash|sh] [--stdin <file|-> [--stdin-format text|json --stdin-chars <families> [--stdin-max <n>k]]] [--no-wait | --wait <10s..60m> | --on-refusal wait|fail] [--times <n> | --for <duration>|permanent] [--why <text>] -- <command...>');
+    const detail = 'usage: machine run <machine> [--address <host:port>] [--shell cmd|ps|bash|sh] [--stdin <file|-> [--stdin-format text|json --stdin-chars <families> [--stdin-max <n>k]]] [--no-wait | --wait <10s..60m> | --on-refusal wait|fail] [--times <n> | --for <duration>|permanent] [--why <text>] -- <command...>';
+    if (ref === undefined) return usageProblemFail(problem('`machine run` needs a machine and a command.', 'machine run <machine> -- <command>', detail));
+    if (rest.length > 1) return usageProblemFail(problem(`unexpected argument "${rest[1]}" for \`machine run\`: the command goes after "--".`, `machine run ${ref} -- <command>`, detail));
+    return usageProblemFail(problem('`machine run` needs a command after "--".', `machine run ${ref} -- <command>`, detail));
   }
   // What to do when the target does not allow the command yet: flags, then the machine setting, then the built-in default (wait 10m). A bad flag, a contradiction and a damaged setting are refused before anything is read or sent.
   let wait: RunWait;

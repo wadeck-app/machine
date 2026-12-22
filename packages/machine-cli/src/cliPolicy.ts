@@ -4,16 +4,19 @@ import { inputOf } from './allowText.js';
 import type { Prompt } from './admin.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { NotInitializedError } from './errors.js';
-import { EXIT, editExit, parseIndex, type CommandContext } from './cliTypes.js';
+import { EXIT, editExit, parseIndex, type CommandContext, type UsageProblem } from './cliTypes.js';
 import { readPolicyMode } from './policyMode.js';
 import { runDelegate, runLocalAllow, runLocalBlock, runLocalCmdAlias, runLocalEnable, type LocalIo } from './policyLocal.js';
 import { cmdAliasWords, CMD_ALIAS_POLICY_USAGE } from './cmdAliasFlags.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine policy local enable | local | delegate | allow` (hard rule 4 as amended): the machine manages its own allow list.
 
 export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Prompt; ask: (label: string) => Promise<string> }): Promise<number> {
   const { args, rest, configDir, fail, emit } = ctx;
+  // A usage error: `[fail] cause`, `Fix: the command to type`; the whole usage line goes to the log.
+  const bad = (p: UsageProblem): number => usageFail(ctx, p);
   const epochSeconds = () => Math.floor((ctx.io.now?.() ?? new Date()).getTime() / 1000);
   const [sub, first, second] = rest;
   // The questions and the explanations go to the normal output, the warnings to the error output; with --json the document is alone on stdout.
@@ -37,7 +40,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
         );
         return EXIT.ok;
       }
-      if (first !== 'enable' || second !== undefined) return fail(first === 'enable' ? 'usage: machine policy local enable [--hint <text>]' : unknownSubcommandMessage('policy', `local ${first}`), EXIT.usage);
+      if (first !== 'enable' || second !== undefined) return bad(first === 'enable' ? arityProblem('policy local enable', '', undefined, second, 'usage: machine policy local enable [--hint <text>]') : problem(`unknown policy local subcommand "${first}".`, 'machine policy local enable', unknownSubcommandMessage('policy', `local ${first}`)));
       const r = await runLocalEnable(configDir, { ...local, ...(args.hint !== undefined ? { hint: args.hint } : {}) });
       emit(
         { policyMode: 'local', localPolicyKeyId: r.keyId, setAside: r.setAside },
@@ -56,7 +59,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     }
 
     if (sub === 'delegate') {
-      if (first !== undefined) return fail('usage: machine policy delegate', EXIT.usage);
+      if (first !== undefined) return bad(arityProblem('policy delegate', '', undefined, first));
       const r = await runDelegate(configDir, local);
       emit(
         { policyMode: 'admin', archivedKey: r.archivedKey, ...(r.archivedPolicy !== undefined ? { archivedPolicy: r.archivedPolicy } : {}) },
@@ -85,14 +88,14 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       const blockWords = args.passthrough.length > 0 ? args.passthrough : rest.slice(1);
       const blockIndex = parseIndex(args.index);
       if (!blockIndex.ok) return fail(blockIndex.message, EXIT.usage);
-      if (blockIndex.index !== undefined && blockWords.length > 0) return fail(`--index replaces the command: give one or the other. ${blockUsage}`, EXIT.usage);
+      if (blockIndex.index !== undefined && blockWords.length > 0) return bad(problem('--index replaces the command: give one or the other.', `machine policy block --remove --index ${blockIndex.index}`, blockUsage));
       if (blockIndex.index === undefined) {
-        if (blockWords.length === 0) return fail(blockUsage, EXIT.usage);
-        if (blockWords.length > 1 && blockWords.some((word) => /[s"'`]/.test(word))) {
+        if (blockWords.length === 0) return bad(problem('`machine policy block` needs a command.', 'machine policy block -- <command>', blockUsage));
+        if (blockWords.length > 1 && blockWords.some((word) => /[\s"'`]/.test(word))) {
           return fail('the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep \'foo bar\' file", so that it is blocked exactly as written', EXIT.usage);
         }
       }
-      if (args.remove && args.reason !== undefined) return fail(`--reason is the words of a block you add: it cannot be combined with --remove. ${blockUsage}`, EXIT.usage);
+      if (args.remove && args.reason !== undefined) return bad(problem('--reason is the words of a block you add: it cannot be combined with --remove.', 'machine policy block --reason "<text>" -- <command>', blockUsage));
       const r = await runLocalBlock(configDir, {
         ...local,
         mode: args.remove ? 'remove' : 'block',
@@ -107,7 +110,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
 
     // sub === 'allow'
     const usage = 'usage: machine policy allow [--shell cmd|ps|bash|sh] [--peer <machine>] [--times <n> | --for <duration> | --until <date>] [--renew] -- <command> | machine policy allow --remove [--shell <shell>] [--peer <machine>] (-- <command> | --index <n>) | machine policy allow --list';
-    if (args.list && args.remove) return fail(`--list and --remove cannot be combined. ${usage}`, EXIT.usage);
+    if (args.list && args.remove) return bad(problem('--list and --remove cannot be combined.', 'machine policy allow --list', usage));
     if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
     const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(1);
     const parsedIndex = parseIndex(args.index);
@@ -116,12 +119,12 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       return fail(parsedIndex.message, EXIT.usage);
     }
     if (index !== undefined && words.length > 0) {
-      return fail(`--index replaces the command: give one or the other. ${usage}`, EXIT.usage);
+      return bad(problem('--index replaces the command: give one or the other.', `machine policy allow --remove --index ${index}`, usage));
     }
     if (args.list) {
-      if (words.length > 0 || args.peer !== undefined) return fail(`--list takes no command and no --peer. ${usage}`, EXIT.usage);
+      if (words.length > 0 || args.peer !== undefined) return bad(problem('--list takes no command and no --peer.', 'machine policy allow --list', usage));
     } else if (index === undefined) {
-      if (words.length === 0) return fail(usage, EXIT.usage);
+      if (words.length === 0) return bad(problem('`machine policy allow` needs a command.', 'machine policy allow -- <command>', usage));
       if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
         return fail('the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep \'foo bar\' file", so that it is allowed exactly as written', EXIT.usage);
       }
