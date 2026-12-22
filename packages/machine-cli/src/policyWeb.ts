@@ -19,6 +19,7 @@ import {
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { policyRecordFile, readPolicyRecord, recordSignedPolicy } from './adminAllow.js';
+import { clearCoveredNotices } from './noticesStore.js';
 import { adminRelayError } from './adminRelay.js';
 import { describeAttempt, describeDirect, type DirectCode, type DirectDelivery } from './directDelivery.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
@@ -241,7 +242,12 @@ export type SubmitAnswer =
     }
   | (Failure & { recorded?: true });
 
-const installedText = (name: string): { tone: 'success'; text: string } => ({ tone: 'success', text: `Installed on ${name} (this machine)` });
+/** The policy is in force; a failure to clean the stored request notices it now allows is said on the page (a warning), never silent. */
+function withNoticesWarning<T extends { tone: 'success' | 'warning'; text: string }>(text: T, cleared: ReturnType<typeof clearCoveredNotices> | undefined): T | { tone: 'warning'; text: string } {
+  return cleared === undefined || cleared.ok ? text : { tone: 'warning', text: `${text.text}. Warning: ${cleared.message}; dismiss them on the Requests page or delete notices.json` };
+}
+
+const installedText =(name: string): { tone: 'success'; text: string } => ({ tone: 'success', text: `Installed on ${name} (this machine)` });
 const inboxText = (name: string): string => `Stored in the relay inbox of ${name}: it installs it at its next poll (within 60 s, or 5 s while it holds a request)`;
 
 const BAD_PAYLOAD = 'expected {"policy": <signed policy>, "document": <signed inbox document, for another machine>, "noticeRecipients": {"signed": <signed list>, "document": <signed inbox document>}}: the page signs them in the browser';
@@ -318,7 +324,7 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
       return fail('refused', (e as Error).message);
     }
     recordSignedPolicy(configDir, policy);
-    return { ok: true, target, version: policy.body.version, delivery: 'installed', deliveryText: installedText(target.name) };
+    return { ok: true, target, version: policy.body.version, delivery: 'installed', deliveryText: withNoticesWarning(installedText(target.name), clearCoveredNotices(configDir, policy.body, now)) };
   }
 
   // The record first, like the CLI: the next edit starts from it, and `machine admin distribute --policy` can resend it.
@@ -332,7 +338,8 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
       version: policy.body.version,
       delivery: 'direct' as const,
       direct: { outcome: attempt.outcome, ms: attempt.ms },
-      deliveryText: { tone: 'success' as const, text: describeDirect(target.name, attempt.outcome, attempt.ms) },
+      // A hand-over (introduction session) is installed only once the human there confirms a code: the stored notices stay until a later policy is confirmed.
+      deliveryText: withNoticesWarning({ tone: 'success' as const, text: describeDirect(target.name, attempt.outcome, attempt.ms) }, attempt.handedOver === true ? undefined : clearCoveredNotices(configDir, policy.body, now)),
       ...(attempt.outcome === 'already-installed' ? { alreadyThere: true as const } : {}),
     };
     return list === undefined ? answer : { ...answer, ...(await deliverList(configDir, relayOf(access).client, target, list, pin.adminPublicKey, now, options.direct)) };

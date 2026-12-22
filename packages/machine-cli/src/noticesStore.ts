@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MAX_NOTICES, applyNotice, dismissNotices, endNotice, parseRequestNotice, type DismissSelector, type NoticeOutcome, type StoredNotice } from '@wadeck-app/machine-core';
+import { MAX_NOTICES, applyNotice, dismissNotices, dropCoveredNotices, endNotice, parseRequestNotice, type DismissSelector, type NoticeOutcome, type PolicyBody, type StoredNotice } from '@wadeck-app/machine-core';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 import { recordNoticeEndOutcome } from './noticeEnds.js';
 
@@ -90,6 +90,25 @@ export function recordNoticeEnd(configDir: string, machine: string, id: string, 
   update(configDir, (list) => endNotice(list, machine, id).filter((n) => now - n.receivedAt <= 7 * 86_400));
   if (outcome !== undefined) {
     recordNoticeEndOutcome(configDir, { machine, id, outcome, at: now, ...(failure !== undefined ? { failure } : {}) }, now);
+  }
+}
+
+/**
+ * A policy of ONE machine is in force there (installed, or taken by the target): its refused notices that the policy now allows are dropped
+ * (`dropCoveredNotices`). Never throws: a damaged file is reported in `message` (the policy is already in force, the signing must not fail on it).
+ */
+export function clearCoveredNotices(configDir: string, policy: PolicyBody, now: number): { ok: true; removed: number } | { ok: false; message: string } {
+  const file = noticesFile(configDir);
+  try {
+    return withFileLock(file, () => {
+      const result = dropCoveredNotices(readNotices(configDir), policy, now);
+      if (result.removed.length > 0) {
+        writeFileAtomic(file, `${JSON.stringify({ v: 1, notices: result.list.map(canonical) })}\n`, 0o600);
+      }
+      return { ok: true as const, removed: result.removed.length };
+    });
+  } catch (e) {
+    return { ok: false, message: `the stored request notices of this machine were not cleaned after the policy (${(e as Error).message})` };
   }
 }
 

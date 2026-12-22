@@ -110,7 +110,17 @@ Root cause of "rows I cannot get rid of": a `refused` notice has no end frame by
 - A refused notice row has Dismiss too. Allow of a notice row whose command is already allowed (nothing to sign) dismisses its notice at once and says so.
 - Dismiss is the daemon command `dismissNotice {machine, id}` or `{expired: true}` (route `POST /dismiss-notice`, plain `write`). It removes the row from `notices.json` only: never an audit line, nothing sent to the target. A live hold is refused (`live`), an id not stored is refused (`unknown`), `{expired: true}` with none is refused (`none`); each message names the fix.
 - No PIN and no passphrase: Dismiss answers nobody and widens nothing (Deny answers a waiting caller, hence the PIN). A notice that is re-sent for a hold still live comes back.
-- Not done: Allow on a notice row that does sign does not dismiss the row; it leaves at the next notice end or with the 7 days.
+- A signed policy in force clears the refused notices it allows: see "Cleared by a policy" below (decision 192).
+
+## Cleared by a policy (decision 192, MACH-141, built 2026-12-22)
+
+Found by MACH-139: 115 stored notices (38 rows) of other machines were already in policy and kept showing on the Requests page, so people Allowed again.
+
+- `dropCoveredNotices(list, policy, now)` (machine-core `noticeCoverage.ts`, pure) drops a REFUSED notice of the policy's target when `authorize` (the target's own matcher: its list for the refused caller, deny list, aliases, typed entries, expiry) allows its shell and command. The call counter lives on the target, so a call limit counts as unused.
+- Kept: other machines, held notices (a caller waits), `commandTruncated` notices, anything the policy still refuses or blocks.
+- Cleared only when the policy is IN FORCE: installed here, or acknowledged by the target over the direct channel (not `handedOver`: it installs after a security code). Inbox, offline and failed deliveries clear nothing.
+- Two thin callers, both `clearCoveredNotices` (`noticesStore.ts`): `sendSignedPolicy` (`admin allow`, `block`, `cmd-alias`, `allow-set`; detail log line with the count) and `submitPolicy` (page Allow). A damaged `notices.json` never fails the signing: the CLI writes the cause to the detail log, the page appends a warning to the delivery text.
+- Not done: Retry delivery and a later inbox install do not clear (the retained document is sealed, the policy it carries is not known there); the rows leave by Dismiss or after 7 days.
 
 ## Failed Allow, Deny and delivery are audited (decision 125, 2026-12-01)
 

@@ -2,6 +2,7 @@ import type { SignedPolicy } from '@wadeck-app/machine-core';
 import { adminMachineUuid, distributePolicy, formatForCli, type AdminRelayAccess } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { writeFileAtomic } from './fsutil.js';
+import { clearCoveredNotices } from './noticesStore.js';
 
 // What follows the signature of a policy (`admin allow`, `admin block`, `admin cmd-alias`): the policy is installed here or delivered, and the person reads
 // the delivery lines of formatDistribution (one per machine), then at most one more line. Nothing else: the technical facts go to `detail`.
@@ -41,6 +42,14 @@ export interface SendPolicyResult {
   err: string;
 }
 
+// Only a policy in force (installed here, or acknowledged by the target over the peer channel) clears the stored notices it now allows: an inbox, offline or
+// failed delivery keeps them, the target still refuses those commands. A failure to clean goes to the detail log (the policy is in force, signing did not fail).
+function clearNotices(i: SendPolicyInput): void {
+  const cleared = clearCoveredNotices(i.configDir, i.signed.body, i.now());
+  if (!cleared.ok) i.detail?.(cleared.message);
+  else if (cleared.removed > 0) i.detail?.(`${cleared.removed} stored request notice(s) of "${i.target.name}" are now allowed by the policy and were cleared from the Requests page`);
+}
+
 export async function sendSignedPolicy(i: SendPolicyInput): Promise<SendPolicyResult> {
   let delivery: PolicyDelivery = 'file';
   let failed = false;
@@ -54,6 +63,7 @@ export async function sendSignedPolicy(i: SendPolicyInput): Promise<SendPolicyRe
   if (i.toSelf) {
     i.install?.();
     delivery = 'installed';
+    clearNotices(i);
     return { delivery, failed, out: `${out}[ok] in force on this machine\n${then}`, err };
   }
   if (i.access !== undefined) {
@@ -68,6 +78,8 @@ export async function sendSignedPolicy(i: SendPolicyInput): Promise<SendPolicyRe
     if (direct) delivery = 'direct';
     else if ((report.offline ?? []).some((o) => o.kind === 'policy') && !failed) delivery = 'offline';
     if (failed) err += formatted.err;
+    // A document handed over an introduction session is installed only once the human there confirms a code: not confirmed yet, nothing is cleared.
+    if (delivery === 'direct' && !failed && (report.direct ?? []).some((d) => d.kind === 'policy' && d.handedOver !== true)) clearNotices(i);
     if (!failed && delivery !== 'offline') out += then;
     if (delivery !== 'direct' && i.notInForce !== undefined) out += `${i.notInForce}\n`;
   }

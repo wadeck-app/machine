@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildDocument, DOCUMENT_DOMAIN, documentId, generateSigningKeyPair, keyId, nextPolicyBody, signDocument, signNoticeRecipients, signPolicy, verifyInboxDocument, type PolicyBody, type SignedPolicy, type SignedDocument } from '@wadeck-app/machine-core';
+import { buildDocument, buildRequestNotice, DOCUMENT_DOMAIN, documentId, generateSigningKeyPair, keyId, nextPolicyBody, signDocument, signNoticeRecipients, signPolicy, verifyInboxDocument, type PolicyBody, type SignedPolicy, type SignedDocument } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { adminKeyFile, unlockAdminKey } from './admin.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
@@ -12,6 +12,7 @@ import { adminRelayAccess } from './distribute.js';
 import { keepForRetry, retainedDelivery, retryDelivery } from './deliveryRetry.js';
 import type { DirectDelivery } from './directDelivery.js';
 import { readNoticeSent } from './noticeRecipientsSent.js';
+import { noticesFile, readNotices, recordNotice } from './noticesStore.js';
 import { noticeRecipientsFile, readNoticeRecipients } from './noticeRecipientsStore.js';
 import { cli, fakeTiming, ok } from './testing.js';
 import { createRelayClient, RelayError, type RelayClient } from './relayClient.js';
@@ -492,6 +493,44 @@ describe('the Allow button also sends the list of notice recipients (request-not
       expect(policyDocs(readMachine(b).uuid)).toHaveLength(0);
       // The record of the policy is kept all the same: the next edit starts from it.
       expect(readPolicyRecord(a, readMachine(b).uuid, adminPublicKey())?.body.version).toBe(1);
+    });
+
+    describe('stored request notices of the target (MACH-141)', () => {
+      const seedNotices = (target: string) => {
+        for (const [n, command] of [[1, 'echo hello'], [2, 'echo other']] as const) {
+          const { type: _type, ...rest } = buildRequestNotice({ id: `3f1c2d3e-4a5b-4c6d-8e7f-${String(n).padStart(12, '0')}`, peer: '6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f', peerName: 'agent', shell: SHELL as 'cmd', command, state: 'refused', deadline: null, now: now() });
+          recordNotice(a, { ...rest, machine: target, machineName: 'laptop', receivedAt: now() }, now());
+        }
+      };
+      const stored = () => readNotices(a).map((n) => n.command);
+
+      it('taken directly: the notice the signed policy allows is cleared, the other stays', async () => {
+        await twoMachines();
+        seedNotices(readMachine(b).uuid);
+        const signed = await browserSigns('laptop', 'echo hello');
+        await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: delivered([]) });
+        expect(stored()).toEqual(['echo other']);
+      });
+
+      it('handed over, stored in the relay inbox or not reached: nothing is cleared', async () => {
+        await twoMachines();
+        seedNotices(readMachine(b).uuid);
+        const handedOver: DirectDelivery = async () => ({ ok: true, outcome: 'installed', handedOver: true, ms: 5 });
+        const signed = await browserSigns('laptop', 'echo hello');
+        await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: handedOver });
+        expect(stored()).toEqual(['echo hello', 'echo other']);
+        await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: unreachable([]) });
+        expect(stored()).toEqual(['echo hello', 'echo other']);
+      });
+
+      it('a damaged notices file does not fail the delivery: the page text warns and names the file', async () => {
+        await twoMachines();
+        writeFileSync(noticesFile(a), 'not json');
+        const signed = await browserSigns('laptop', 'echo hello');
+        const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: delivered([]) });
+        expect(answer).toMatchObject({ ok: true, delivery: 'direct', deliveryText: { tone: 'warning', text: expect.stringContaining('Delivered directly to laptop (installed, 0.4 s). Warning: the stored request notices of this machine were not cleaned after the policy (') } });
+        expect(readFileSync(noticesFile(a), 'utf8')).toBe('not json');
+      });
     });
 
     it('a target that was already up to date is delivered, and says so', async () => {

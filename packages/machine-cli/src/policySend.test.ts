@@ -1,10 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SignedPolicy } from '@wadeck-app/machine-core';
+import { buildRequestNotice, type SignedPolicy, type StoredNotice } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AdminRelayAccess, DistributionReport } from './distribute.js';
 import { noRelayClient } from './noRelayClient.js';
+import { noticesFile, readNotices, recordNotice } from './noticesStore.js';
 import { sendSignedPolicy } from './policySend.js';
 
 // What follows the signature of a policy (allow, block, cmd-alias): the delivery lines of formatDistribution, then at most one more line. Fakes only: no relay, no daemon.
@@ -96,5 +97,56 @@ describe('sendSignedPolicy', () => {
     const r = await send(direct(), { detail: (t) => void detail.push(t) });
     expect(detail.join('\n')).toMatch(/laptop: 1 document\(s\) taken directly/);
     expect(r.out).not.toMatch(/taken directly|ms|\bs\)/);
+  });
+});
+
+// A policy in force clears the stored refused notices it now allows (MACH-141); one that is not in force on the target yet clears nothing.
+const LAPTOP = '11111111-1111-4111-8111-111111111111';
+const CALLER = '22222222-2222-4222-8222-222222222222';
+const NOW = 1_800_000_000;
+const policy = { body: { v: 1, target: LAPTOP, version: 4, baseVersion: 3, defaults: [{ shell: 'sh', command: 'ls -la' }], peers: {} }, signature: 'sig' } as unknown as SignedPolicy;
+const refused = (n: number, command: string): StoredNotice => {
+  const { type: _type, ...rest } = buildRequestNotice({ id: `3f1c2d3e-4a5b-4c6d-8e7f-${String(n).padStart(12, '0')}`, peer: CALLER, peerName: 'agent', shell: 'sh', command, state: 'refused', deadline: null, now: NOW });
+  return { ...rest, machine: LAPTOP, machineName: 'laptop', receivedAt: NOW };
+};
+const seed = () => {
+  recordNotice(dir, refused(1, 'ls -la'), NOW);
+  recordNotice(dir, refused(2, 'pwd'), NOW);
+};
+const commands = () => readNotices(dir).map((n) => n.command);
+const sendPolicy = (report: DistributionReport, extra: Partial<Parameters<typeof sendSignedPolicy>[0]> = {}) => send(report, { signed: policy, target: { uuid: LAPTOP, name: 'laptop' }, now: () => NOW, ...extra });
+const directLaptop = (): DistributionReport => ({ ...empty(), direct: [{ toUuid: LAPTOP, toName: 'laptop', kind: 'policy', outcome: 'installed', ms: 1 }] });
+const handedOver = (): DistributionReport => ({ ...empty(), direct: [{ toUuid: LAPTOP, toName: 'laptop', kind: 'policy', outcome: 'installed', handedOver: true, ms: 1 }] });
+const offlineLaptop = (): DistributionReport => ({ ...empty(), offline: [{ toUuid: LAPTOP, toName: 'laptop', kind: 'policy', cause: 'refused' }] });
+const failedLaptop = (): DistributionReport => ({ ...empty(), failures: [{ toUuid: LAPTOP, toName: 'laptop', kind: 'policy', id: undefined, message: 'too large' }] });
+const storedLaptop = (): DistributionReport => ({ ...empty(), delivered: 1, fallbacks: [{ toUuid: LAPTOP, toName: 'laptop', kind: 'policy', code: 'unreachable', cause: 'refused', ms: 1 }] });
+
+describe('sendSignedPolicy and the stored request notices', () => {
+  it('taken by the target (direct): the notice the policy allows is cleared, the other stays, the detail log says how many', async () => {
+    seed();
+    const detail: string[] = [];
+    await sendPolicy(directLaptop(), { detail: (t) => void detail.push(t) });
+    expect(commands()).toEqual(['pwd']);
+    expect(detail).toContain('1 stored request notice(s) of "laptop" are now allowed by the policy and were cleared from the Requests page');
+  });
+
+  it.each([
+    ['handed over (not confirmed there yet)', handedOver],
+    ['offline', offlineLaptop],
+    ['failed', failedLaptop],
+    ['stored in the relay inbox', storedLaptop],
+  ])('%s: nothing is cleared, the target still refuses', async (_name, report) => {
+    seed();
+    await sendPolicy(report());
+    expect(commands()).toEqual(['ls -la', 'pwd']);
+  });
+
+  it('a damaged notices file does not fail the signing: the cause goes to the detail log, the file is left as it is', async () => {
+    writeFileSync(noticesFile(dir), 'not json');
+    const detail: string[] = [];
+    const r = await sendPolicy(directLaptop(), { detail: (t) => void detail.push(t) });
+    expect(r.failed).toBe(false);
+    expect(detail.some((t) => t.startsWith('the stored request notices of this machine were not cleaned after the policy ('))).toBe(true);
+    expect(readFileSync(noticesFile(dir), 'utf8')).toBe('not json');
   });
 });

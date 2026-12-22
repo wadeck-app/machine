@@ -588,6 +588,7 @@ export {
   type RequestNoticeEnd,
   type StoredNotice,
 } from './requestNotice.js';
+export { dropCoveredNotices, type CoveredNotices } from './noticeCoverage.js';
 export { MAX_REQUESTS_PEEKS_PER_MINUTE, REQUESTS_PEEK_TYPE,authorizeRequestsPeek, buildRequestsPeek, parseRequestsPeek, type ParsedRequestsPeek, type RequestsPeek, type RequestsPeekAuthorization } from './requestsPeek.js';
 export { MAX_DENY_FRAME_BYTES, buildRequestDeny, parseRequestDeny, type ParsedRequestDeny, type RequestDeny } from './requestDeny.js';
 export { CLOCK_SKEW_WARN_SECONDS, NOT_YET_VALID_LEEWAY_SECONDS, TIME_SYNC_FIX, clockSkewProblem, describeClockSkew, formatDuration, measuredSkew } from './clockSkew.js';
