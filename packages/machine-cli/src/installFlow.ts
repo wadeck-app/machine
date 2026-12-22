@@ -1,4 +1,3 @@
-import { nextBlock } from './nextBlock.js';
 import {
   InstallError,
   ROOT_READ_ABSENT,
@@ -143,7 +142,7 @@ export async function runInstallFlow(def: Installable, options: FlowOptions, env
   const changes = options.mode !== 'check' && !options.dryRun;
   if (changes && !env.isTty()) {
     throw new InstallError(
-      `\`machine install ${def.id}${FLAG[options.mode]}\` needs an interactive terminal: it runs sudo, and sudo asks YOUR password there (machine never reads it, and never takes it from an argument, an environment variable or a pipe). Run it in a terminal on this machine (over SSH: ssh -t <machine>); \`--dry-run\` and \`--check\` need no terminal. Nothing was changed`,
+      `\`machine install ${def.id}${FLAG[options.mode]}\` needs an interactive terminal: it runs sudo, and sudo asks YOUR password there (machine never reads it, and never takes it from an argument, an environment variable or a pipe). Nothing was changed\n  fix: Run it in a terminal on this machine (over SSH: ssh -t <machine>); \`--dry-run\` and \`--check\` need no terminal`,
     );
   }
   const facts = await measure(env);
@@ -215,8 +214,9 @@ async function installFlow(def: Installable, plan: InstallPlan, env: InstallEnv,
   let todo = refresh ? plan.files : seen.filter((s) => !s.read || (s.cls as InstalledClass).state !== 'current').map((s) => s.file);
   const base = { id: def.id, action, platform: env.platform, supportedHere: true, dryRun: options.dryRun, files: documentFiles(seen) };
   io.say(`state:\n${seen.map((s) => stateLine(s, options.dryRun)).join('\n')}\n`);
-  const nextLines = (): void => {
-    io.say(`\n${def.next(plan, nameOf(options)).join('\n')}\n`);
+  // `shown`: the consequence was printed above (the screen of the plan), so it is not said again after the install; the document keeps it.
+  const nextLines = (shown: boolean): void => {
+    io.say(`\n${def.next(plan, nameOf(options)).filter((l) => !(shown && l === `[warn] ${def.consequence}`)).join('\n')}\n`);
     for (const w of missingNameWarning(options)) io.warn(`${w}\n`);
   };
   // Every file is current but the unit does not run (stopped by hand): the files that start it are written again.
@@ -226,7 +226,7 @@ async function installFlow(def: Installable, plan: InstallPlan, env: InstallEnv,
   }
   if (todo.length === 0) {
     io.say(`\n[ok] ${def.id} is already installed, up to date: nothing to do (\`machine install ${def.id} --refresh\` writes it again)\n`);
-    nextLines();
+    nextLines(false);
     return { exit: 0, document: { ...base, state: 'installed', applied: false, nextSteps: [] } };
   }
   const steps = selectSteps(plan, todo);
@@ -244,14 +244,14 @@ async function installFlow(def: Installable, plan: InstallPlan, env: InstallEnv,
   if (outdated.length > 0) {
     io.say(`\n${outdated.map((s) => `the installed ${s.file.path} (sha256 ${short(s.cls?.sha256)}) will be REPLACED by the one this build ships (sha256 ${short(s.file.sha256)})`).join('\n')}\n`);
   }
-  io.say(`\ncommands that will run (sudo asks YOUR password, in this terminal: machine never sees it):\n${stepLines(steps.map((s) => (s.kind === 'stage' ? { describe: `${s.describe} (<temp dir>/${s.file})` } : { describe: s.describe, command: display(s.argv, undefined) }))).join('\n')}\n`);
+  io.say(`\ncommands that will run:\n${stepLines(steps.map((s) => (s.kind === 'stage' ? { describe: `${s.describe} (<temp dir>/${s.file})` } : { describe: s.describe, command: display(s.argv, undefined) }))).join('\n')}\n`);
   io.say(`\n${def.consequence}\n`);
   if (options.dryRun) {
     io.say('\n[ok] dry run: nothing was changed, no command was run\n');
     return { exit: 0, document: { ...base, state: 'not applied', applied: false, nextSteps: [], steps: steps.map((s) => ({ describe: s.describe, ...(s.kind === 'run' ? { command: display(s.argv, undefined) } : {}) })) } };
   }
   // No question: the plan is on the screen, and the sudo password prompt (this terminal, never read by machine) is the confirmation; Ctrl-C stops before any step.
-  io.say(nextBlock(['sudo asks YOUR password: that is the confirmation', 'Ctrl-C now stops before any step']));
+  io.say('\nsudo asks YOUR password in this terminal (machine never sees it): that is the confirmation. Ctrl-C now stops before any step.\n');
   const installed: string[] = [];
   const dir = env.fs.makeTempDir();
   try {
@@ -285,7 +285,7 @@ async function installFlow(def: Installable, plan: InstallPlan, env: InstallEnv,
     return { exit: 1, document: { ...base, state: 'installed, not verified', applied: true, nextSteps: [] } };
   }
   io.say(`\n[ok] ${def.id} ${refresh ? 'refreshed' : 'installed'} and verified (${plan.service === undefined ? 'sudo lists the command without a password' : `${plan.service.unit} is running`})\n`);
-  nextLines();
+  nextLines(true);
   return { exit: 0, document: { ...base, state: 'installed', applied: true, nextSteps: def.next(plan, nameOf(options)) } };
 }
 
@@ -305,13 +305,13 @@ async function removeFlow(def: Installable, plan: InstallPlan, env: InstallEnv, 
   const ids = new Set(present.map((s) => s.file.id));
   const steps = plan.removeSteps.filter((s) => ids.has(s.file));
   io.say(`\nfiles that will be removed (all written by machine):\n${present.flatMap((s) => fileBlock({ ...s.file, content: s.found ?? s.file.content })).join('\n')}\n`);
-  io.say(`\ncommands that will run (sudo asks YOUR password, in this terminal: machine never sees it):\n${stepLines(steps.map((s) => ({ describe: s.describe, command: display(s.argv, undefined) }))).join('\n')}\n`);
+  io.say(`\ncommands that will run:\n${stepLines(steps.map((s) => ({ describe: s.describe, command: display(s.argv, undefined) }))).join('\n')}\n`);
   if (options.dryRun) {
     io.say('\n[ok] dry run: nothing was changed, no command was run\n');
     return { exit: 0, document: { ...base, state: 'not applied', applied: false, nextSteps: [] } };
   }
   // No question: this DELETES the files listed above; the sudo password prompt is the confirmation, Ctrl-C stops before any step.
-  io.say(nextBlock(['this deletes the files listed above', 'sudo asks YOUR password: that is the confirmation', 'Ctrl-C now stops before any step']));
+  io.say('\nthis deletes the files listed above. sudo asks YOUR password in this terminal (machine never sees it): that is the confirmation. Ctrl-C now stops before any step.\n');
   const removed: string[] = [];
   for (const step of steps) {
     const argv = step.argv.map((a) => (typeof a === 'string' ? a : ''));

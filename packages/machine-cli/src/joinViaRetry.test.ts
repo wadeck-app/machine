@@ -24,8 +24,8 @@ const host = generateSigningKeyPair();
 const other = generateSigningKeyPair();
 const HOST_FP = formatFullKeyFingerprint(keyId(host.publicKey));
 const WHERE = '192.168.1.220:47921';
-const HEADER = `\n  Connected to ${WHERE}\n\n      Fingerprint   ${HOST_FP}\n\n  Does it read the same on the admin machine? If not, press Ctrl-C.\n\n`;
-const WRONG = (n: number): string => `  Wrong PIN (attempt ${n} of 3). Check the PIN shown on the other machine.\n\n`;
+const HEADER = `\nConnected to ${WHERE}\n  Fingerprint   ${HOST_FP}\nDoes it read the same on the admin machine? If not, press Ctrl-C.\n`;
+const WRONG = (n: number): string => `Wrong PIN (attempt ${n} of 3). Check the PIN shown on the other machine.\n`;
 const CONNECT_OK = `connect ${WHERE}: ok`;
 const NO = (n: number): string => `host answered: no (auth-closed), the connection ended: wrong PIN, window closed or slot taken (attempt ${n} of 3)`;
 
@@ -83,8 +83,8 @@ describe('a wrong PIN is retyped in the same command', () => {
     const second = channel([session([{ type: 'candidacy-result', status: 'rejected' }])]);
     const r = await run([first, second], ['1111', '4821']);
     expect(r.error.message).toMatch(/rejected/);
-    expect(r.said).toBe(`${HEADER}${WRONG(1)}\n  PIN accepted.\n`);
-    expect(r.prompts).toEqual(['  PIN (4 digits): ', '  PIN (4 digits): ']);
+    expect(r.said).toBe(`${HEADER}${WRONG(1)}PIN accepted.\n`);
+    expect(r.prompts).toEqual(['PIN (4 digits): ', 'PIN (4 digits): ']);
     expect(r.opened).toBe(2);
     expect(first.proofs).toBe(1);
     expect(second.proofs).toBe(1);
@@ -105,7 +105,7 @@ describe('a wrong PIN is retyped in the same command', () => {
 
   it('three wrong PINs: two retries, then a short message and the command ends telling to run invite again', async () => {
     const r = await run([channel([refusing()]), channel([refusing()]), channel([refusing()])], ['1111', '2222', '3333']);
-    expect(r.said).toBe(`${HEADER}${WRONG(1)}${WRONG(2)}  Wrong PIN (attempt 3 of 3). The other machine closes its window after 3 wrong PINs.\n`);
+    expect(r.said).toBe(`${HEADER}${WRONG(1)}${WRONG(2)}Wrong PIN (attempt 3 of 3). The other machine closes its window after 3 wrong PINs.\n`);
     expect(r.error.message).toBe('3 wrong PINs: nothing was enrolled. Run `machine admin invite` on the machine of the network for a new PIN, then `machine join` here again');
     expect(r.opened).toBe(3);
     expect(r.logged.filter((l) => l.startsWith('proof sent'))).toEqual(['proof sent (attempt 1 of 3)', 'proof sent (attempt 2 of 3)', 'proof sent (attempt 3 of 3)']);
@@ -122,7 +122,7 @@ describe('a wrong PIN is retyped in the same command', () => {
   it('a malformed PIN is asked again at once without touching the other machine, and counts no wrong proof', async () => {
     const ch = channel([session([{ type: 'candidacy-result', status: 'rejected' }])]);
     const r = await run([ch], ['48x1', ' 4821 ']);
-    expect(r.said).toBe(`${HEADER}  The PIN has 4 digits. Type it again.\n\n\n  PIN accepted.\n`);
+    expect(r.said).toBe(`${HEADER}The PIN has 4 digits. Type it again.\nPIN accepted.\n`);
     expect(ch.proofs).toBe(1);
     expect(r.logged).toContain('PIN typed: 4 characters, parse refused');
     expect(r.logged).toContain('proof sent (attempt 1 of 3)');

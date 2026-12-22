@@ -128,7 +128,7 @@ describe('two machines, then the second leaves', () => {
     const r = await w.run('laptop', b, ['join', '--resume'], {
       visible: ['y'],
       onWait: async (_n, out) => {
-        if (approved === undefined && /Candidacy \S+ posted/.test(out)) approved = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
+        if (approved === undefined && /candidacy posted/.test(out)) approved = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
       },
     });
     // Real behaviour: nothing forbids it. The same token posts a new candidacy, the admin is warned that the machine was revoked here, and approving enrolls it again.
@@ -147,10 +147,11 @@ describe('a candidacy that is rejected, interrupted or cut short', () => {
 
   it('the admin rejects: the candidate is told, its token is kept, and `join --resume` posts a new candidacy', async () => {
     let rejected: { code: number; out: string; err: string } | undefined;
-    const r = await w.run('nas', c, ['join', w.relay.url, '--policy', 'admin'], {
+    const r = await w.run('nas', c, ['join', w.relay.url, '--policy', 'admin', '--verbose'], {
       hostname: 'Nas',
-      onWait: async (_n, out) => {
-        const id = /Candidacy (\S+) posted/.exec(out)?.[1];
+      onWait: async (_n, _out, err) => {
+        // The candidacy id is a fact of the log, mirrored on stderr by --verbose.
+        const id = /candidacy (\S+) posted/.exec(err)?.[1];
         if (rejected === undefined && id !== undefined) rejected = await w.run('desktop', a, ['admin', 'approve', id, '--reject']);
       },
     });

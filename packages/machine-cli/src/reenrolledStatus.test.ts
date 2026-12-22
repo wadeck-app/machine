@@ -121,8 +121,8 @@ describe('the warning about a peer whose revocations differed at its last handsh
     expect(warn, r.out).not.toBe('');
     expect(warn).not.toMatch(/may still trust a revoked machine/);
     expect(warn).toMatch(/(60 s|1 min) ago/);
-    // One cause, then the command on its own line.
-    expect(r.out).toContain('  To check now:\n    machine ping dave\n');
+    // One cause and the command, in the same line.
+    expect(warn).toContain('`machine ping dave` checks now');
     expect(warn).not.toMatch(/distribute/);
     expect(warn).toMatch(/at its last handshake/);
   });

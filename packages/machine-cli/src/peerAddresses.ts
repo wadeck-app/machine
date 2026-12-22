@@ -38,9 +38,18 @@ export class AllAddressesFailedError extends PeerAddressError {
   constructor(
     message: string,
     readonly attempts: Array<{ address: AddressEntry; reason: string; kind: ConnectFailureKind }>,
+    /** The cause and the fix of the screen (`[fail] cause`, `Fix:`): the message stays the one sentence of the --json document. */
+    readonly advice?: { cause: string; fix: string },
   ) {
     super(message);
   }
+}
+
+/** The cause and the fix of a connection failure of `machine run`, or undefined for any other error (it keeps its own message). */
+export function connectFailureAdvice(e: unknown): { cause: string; fix: string } | undefined {
+  if (e instanceof AllAddressesFailedError) return e.advice;
+  if (e instanceof ConnectError) return { cause: e.message, fix: 'check that the peer is on, on this network, and that the address is right' };
+  return undefined;
 }
 
 const corrupt = (file: string, why: string): PeerAddressError =>
@@ -265,7 +274,8 @@ export async function connectFirst<T>(
       attempts.push({ address, reason: (e as Error).message, kind: e instanceof ConnectError ? e.kind : 'unknown' });
     }
   }
-  throw new AllAddressesFailedError(concisedFailure(attempts, origin.pinnedFor), attempts);
+  const failure = concisedFailure(attempts, origin.pinnedFor);
+  throw new AllAddressesFailedError(failure.message, attempts, { cause: failure.cause, fix: origin.pinnedFor === undefined ? 'check that the peer is on and on this network, or pass --address <host:port> to connect without the relay' : `check the pinned addresses: machine peer connect ${origin.pinnedFor} --show` });
 }
 
 /** The short reason of one failed attempt: its kind in two words, else the first words of its own message. */
@@ -277,8 +287,8 @@ function shortReason(attempt: { reason: string; kind: ConnectFailureKind }): str
   return attempt.reason;
 }
 
-/** One sentence for a total failure: the cause per address and ONE fix (pinned: look at them; published: the peer may be off, or go around the relay). */
-function concisedFailure(attempts: Array<{ address: AddressEntry; reason: string; kind: ConnectFailureKind }>, pinnedFor: string | undefined): string {
+/** One sentence for a total failure: the cause per address and ONE fix (pinned: look at them; published: the peer may be off, or go around the relay); `cause` is the first part alone, for the screen. */
+function concisedFailure(attempts: Array<{ address: AddressEntry; reason: string; kind: ConnectFailureKind }>, pinnedFor: string | undefined): { message: string; cause: string } {
   const reasons = attempts.map(shortReason);
   // The limit is the one the transport put in its own message ("within 3 s"): the callers choose it (run 3 s, ping more), it is never assumed here.
   const seconds = attempts.map((a) => /within ([\d.]+) s\b/.exec(a.reason)?.[1]).find((s) => s !== undefined);
@@ -287,14 +297,12 @@ function concisedFailure(attempts: Array<{ address: AddressEntry; reason: string
   if (attempts.length === 1 && single !== undefined) {
     const where = describeAddress(single.address);
     const why = `${reasons[0]}${silent ? ` within ${seconds} s` : ''}`;
-    return pinnedFor === undefined
-      ? `cannot connect to the peer at ${where} (${why}); the peer may be off or on another network; ${BYPASS}`
-      : `cannot connect to "${pinnedFor}" at its pinned address ${where} (${why}); see: machine peer connect ${pinnedFor} --show`;
+    const cause = pinnedFor === undefined ? `cannot connect to the peer at ${where} (${why})` : `cannot connect to "${pinnedFor}" at its pinned address ${where} (${why})`;
+    return { cause, message: pinnedFor === undefined ? `${cause}; the peer may be off or on another network; ${BYPASS}` : `${cause}; see: machine peer connect ${pinnedFor} --show` };
   }
   const list = attempts.map((a, i) => `${describeAddress(a.address)} ${reasons[i]}`).join(', ') + (silent ? ` (each ${seconds} s)` : '');
-  return pinnedFor === undefined
-    ? `cannot connect to the peer: ${list}; the peer may be off or on another network; ${BYPASS}`
-    : `cannot connect to "${pinnedFor}": ${list}; see: machine peer connect ${pinnedFor} --show`;
+  const cause = pinnedFor === undefined ? `cannot connect to the peer: ${list}` : `cannot connect to "${pinnedFor}": ${list}`;
+  return { cause, message: pinnedFor === undefined ? `${cause}; the peer may be off or on another network; ${BYPASS}` : `${cause}; see: machine peer connect ${pinnedFor} --show` };
 }
 
 /** The typed failure kinds of whatever a connection attempt threw: one per address for a total failure, one for a single failure, `unknown` for anything else (which never wakes). */

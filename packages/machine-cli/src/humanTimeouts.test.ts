@@ -19,7 +19,7 @@ const yes = async () => 'y';
 const noTty = async (): Promise<string> => {
   throw new Error('no tty');
 };
-const lastCodeLine = (out: string): string => [...out.matchAll(/^ {6}Security code {3}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
+const lastCodeLine = (out: string): string => [...out.matchAll(/^ {0,6}Security code {3}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
 
 function fakeTerminal() {
   const input = new PassThrough() as PassThrough & { isTTY: boolean; setRawMode: (mode: boolean) => void; rawModes: boolean[] };

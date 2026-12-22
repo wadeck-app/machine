@@ -113,7 +113,8 @@ export async function adminLoginByConsole(configDir: string, o: AdminConsoleLogi
   o.say(deviceLoginScreen({ relayUrl, label, userCode: printable(started.userCode), verificationUrl: printable(started.verificationUrl), minutes, access, asMachineToken: o.asMachineToken === true }));
   const restart = o.restart ?? 'run `machine admin login` again for a new code';
   const polled = await awaitDeviceApproval({ client, started, access, timing: o.timing, say: o.say, restart });
-  o.say(access === 'full' ? '[ok] full access approved\n' : '[ok] machine admin access approved\n');
+  // `machine setup` says it once, with the token saved (one line instead of two).
+  if (o.setup !== true) o.say(access === 'full' ? '[ok] full access approved\n' : '[ok] machine admin access approved\n');
   const claimedAt = (o.now?.() ?? new Date()).toISOString();
   const config = { relayUrl, token: polled.token, label: polled.label, claimedAt };
   const lost = (why: string, where: string): Error =>

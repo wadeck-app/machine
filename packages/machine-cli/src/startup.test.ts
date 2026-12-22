@@ -303,12 +303,14 @@ describe('startupStatus', () => {
 describe('machine startup (CLI)', () => {
   const run = (args: string[]) => cli(configDir, args, undefined, { startup: { orch: stub.orch, daemon: UNIX_BUNDLE, platform: 'linux' } });
 
-  it('enable prints the result, the command and the orch install line', async () => {
+  it('enable prints the result and the orch install line (two lines); the command and the port file are in the log', async () => {
     stub.script({ ensure: { stdout: 'added machine\n' } });
-    const r = await run(['startup', 'enable', '--no-start']);
+    const r = await run(['startup', 'enable', '--no-start', '--verbose']);
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('[ok] startup job "machine" added');
-    expect(r.out).toContain('daemon.port.json');
+    expect(r.out.trimEnd().split('\n')).toHaveLength(2);
+    expect(r.err).toContain('[detail] startup job: port file');
+    expect(r.err).toContain('daemon.port.json');
     expect(r.out.trimEnd().split('\n').at(-1)).toBe('if orch does not start at login, run: orch install');
   });
 
@@ -322,7 +324,7 @@ describe('machine startup (CLI)', () => {
   it('enable failure: exit 1 with the message on stderr', async () => {
     const r = await cli(configDir, ['startup', 'enable'], undefined, { startup: { orch: missingOrch(), daemon: UNIX_BUNDLE, platform: 'linux' } });
     expect(r.code).toBe(1);
-    expect(r.err).toContain('orch is not installed: npm i -g @wadeck-app/orchestrator-cli');
+    expect(r.err).toContain('[fail] orch is not installed\nFix: npm i -g @wadeck-app/orchestrator-cli\nDetails: ');
   });
 
   it('disable prints removed or absent', async () => {
@@ -335,7 +337,7 @@ describe('machine startup (CLI)', () => {
   it('disable says whether a running daemon was stopped', async () => {
     stub.script({ show: { stdout: ownedJob() }, kill: { stdout: 'Job "machine" killed.\n' }, remove: { stdout: 'removed machine\n' } });
     const running = await run(['startup', 'disable']);
-    expect(running.out).toBe('[ok] running daemon stopped, startup job "machine" removed\n');
+    expect(running.out).toBe('[ok] startup job "machine" removed, running daemon stopped\n');
     stub.script({ show: { stdout: ownedJob() }, kill: { stdout: 'Job "machine" is not running.\n' }, remove: { stdout: 'removed machine\n' } });
     const idle = await run(['startup', 'disable']);
     expect(idle.out).toBe('[ok] startup job "machine" removed\n');
@@ -382,10 +384,11 @@ describe('machine startup (CLI)', () => {
     expect(absent.code).toBe(0);
     expect(absent.out).toMatch(/absent.*machine startup enable/);
     stub.script({ show: { stdout: '{"command":"old"}' }, list: { stdout: '[]' } });
-    const outdated = await run(['startup', 'status']);
+    const outdated = await run(['startup', 'status', '--verbose']);
     expect(outdated.code).toBe(0);
-    expect(outdated.out).toContain('command: old');
-    expect(outdated.out).toContain('outdated: run machine startup enable');
+    expect(outdated.err).toContain('[detail] startup job: command old');
+    expect(outdated.out).toContain('OUTDATED: run `machine startup enable`');
+    expect(outdated.out.trimEnd().split('\n')).toHaveLength(2);
   });
 
   it('an unknown subcommand, or an extra word, is a usage error and orch is not called', async () => {

@@ -112,7 +112,7 @@ describe('the fingerprint comes BEFORE the PIN prompt, and nothing is sent befor
     await expect(run).rejects.toThrow(/rejected/);
     expect(atPrompt?.guests).toBe(0);
     expect(atPrompt?.failures).toBe(0);
-    expect(atPrompt?.said).toContain(`      Fingerprint   ${presentedFingerprint()}`);
+    expect(atPrompt?.said).toContain(`  Fingerprint   ${presentedFingerprint()}`);
     expect(atPrompt?.said).toMatch(/Connected to desk 127\.0\.0\.1:\d+/);
     const order = events.filter((e) => e === 'prompt' || /Fingerprint |Connected to/.test(e) || e === 'host: proof verified');
     expect(order.indexOf('prompt')).toBeGreaterThan(order.findIndex((e) => /Fingerprint /.test(e)));
@@ -143,7 +143,7 @@ describe('the joiner shows ITS OWN key fingerprint (review M1)', () => {
     await expect(runJoinVia(c, options({ prompt: async () => ((atPrompt = said.join('')), PIN) }, said))).rejects.toThrow(/rejected/);
     const own = formatFullKeyFingerprint(keyId(exportMachineInfo(c).identityPublicKey));
     expect(own).not.toBe(presentedFingerprint());
-    expect(said.join('')).toContain(`  This machine   ${own}   (the admin machine shows it too)`);
+    expect(said.join('')).toContain(`This machine: ${own} (the admin machine shows it too)`);
     // Concise: connected, the fingerprint, the one question, nothing else before the prompt.
     expect(atPrompt.split('\n').filter((l) => l.trim() !== '')).toHaveLength(3);
   });
@@ -205,7 +205,7 @@ describe('wording of the success line', () => {
   it('the PIN line says it was accepted and nothing claims the machine is identified by the PIN', async () => {
     const said: string[] = [];
     await expect(runJoinVia(c, options({ prompt: async () => PIN }, said))).rejects.toThrow(/rejected/);
-    expect(said.join('').split('\n')).toContain('  PIN accepted.');
+    expect(said.join('').split('\n')).toContain('PIN accepted.');
     expect(said.join('')).not.toMatch(/so it is the machine that showed it/);
   });
 });

@@ -414,7 +414,9 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   if (joining === undefined) o.say(formatDetail(view, o.verbose === true, blankBefore(o.say)));
   else {
     const binding = bindingWarning(view);
-    o.say(`This machine holds the admin key: approving its own candidacy "${printable(view.name)}" (nothing to compare, nobody else to ask).\n${binding !== undefined ? `[info] ${binding}: it is this machine's own uuid, its new token replaces the old binding\n` : ''}`);
+    // The caller says the enrollment in one line: the self-approval is a fact for the log.
+    o.detail?.(`approve: this machine holds the admin key and approves its own candidacy "${printable(view.name)}" (nothing to compare, nobody else to ask)`);
+    if (binding !== undefined) o.say(`[info] ${binding}: it is this machine's own uuid, its new token replaces the old binding\n`);
   }
 
   if (o.reject) {
@@ -546,7 +548,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   const lead = stepsOf === undefined ? '\n' : '';
   const approvedLine = `${lead}  Approved: "${printable(view.name)}"\n` + (o.days === undefined ? '' : `\n  Valid for ${o.days} day(s), until ${clockText(self.registration.body.validTo, o.now())}. After that the machines stop trusting it until you approve it again.\n`);
   if (joining !== undefined) {
-    o.say(approvedLine + '\n');
+    o.detail?.(`approve: approved "${printable(view.name)}"`);
   } else if (view.source === 'introduction') {
     o.say(approvedLine);
   } else {

@@ -169,7 +169,7 @@ describe('machine join --via: the whole flow with no relay', () => {
     const joined = await joining.done;
     expect(approved.code, approved.err).toBe(0);
     expect(joined.code, joined.err).toBe(0);
-    expect(joined.out).toContain('  Wrong PIN (attempt 1 of 3). Check the PIN shown on the other machine.\n');
+    expect(joined.out).toContain('Wrong PIN (attempt 1 of 3). Check the PIN shown on the other machine.\n');
     expect(joining.labels.hidden).toHaveLength(2);
     expect(await daemonCall(a, 'introductionStatus')).toMatchObject({ open: false, closedBecause: 'decided', failures: 1 });
     expect(existsSync(adminPinFile(c))).toBe(true);
@@ -187,9 +187,9 @@ describe('machine join --via: the whole flow with no relay', () => {
     const joining = joinVia(wrong, address);
     const joined = await joining.done;
     expect(joined.code).toBe(1);
-    expect(joined.out).toContain('  Wrong PIN (attempt 1 of 3). Check the PIN shown on the other machine.\n');
-    expect(joined.out).toContain('  Wrong PIN (attempt 2 of 3). Check the PIN shown on the other machine.\n');
-    expect(joined.out).toContain('  Wrong PIN (attempt 3 of 3). The other machine closes its window after 3 wrong PINs.\n');
+    expect(joined.out).toContain('Wrong PIN (attempt 1 of 3). Check the PIN shown on the other machine.\n');
+    expect(joined.out).toContain('Wrong PIN (attempt 2 of 3). Check the PIN shown on the other machine.\n');
+    expect(joined.out).toContain('Wrong PIN (attempt 3 of 3). The other machine closes its window after 3 wrong PINs.\n');
     expect(joined.err).toMatch(/3 wrong PINs: nothing was enrolled\. Run `machine admin invite`/);
     expect(joined.err).toContain(`Details: ${join(c, 'join.log')}`);
     expect(joined.err).not.toMatch(lonely(wrong));

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -128,7 +128,7 @@ describe('a relay that refuses the field (before poc-node 73b4465)', () => {
     expect(r.err).toContain('[warn] this relay does not carry the allow-list type yet');
     expect(r.err).toContain('tell them you chose local');
     // Repeated in the final summary: the warning alone scrolls away.
-    expect(r.out).toContain('the relay did not carry it');
+    expect(r.out).toContain('the relay did not carry the allow list choice');
     expect(r.out).toContain('local');
     expect(readPolicyMode(a).mode).toBe('local');
   });
@@ -211,7 +211,8 @@ describe('--resume after the approval applies the answer saved with the candidac
     });
     expect(r.code, r.err).toBe(0);
     expect(asked.filter((l) => l.trim().startsWith('Choice'))).toEqual([]);
-    expect(r.out).toContain('(the answer saved with the pending candidacy)');
+    // Nothing to say on the screen (the person already chose); the join log keeps it.
+    expect(readFileSync(join(a, 'join.log'), 'utf8')).toContain('(the answer saved with the pending candidacy)');
     expect(readPolicyMode(a).mode).toBe('local');
   });
 });

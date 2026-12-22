@@ -22,34 +22,35 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const auditLines = (text: string): string[] => text.split('\n').filter((l) => /audit/i.test(l) && /^(audit log|\[warn\] audit)/.test(l));
+// The healthy line is a fact of the log (`--verbose` shows it as `[detail] status: ...`), a warning stays on the screen (indented).
+const auditLines = (text: string): string[] => text.split('\n').map((l) => l.replace(/^\[detail\] status: /, '').replace(/^ {2}(?=\[warn\])/, '')).filter((l) => /audit/i.test(l) && /^(audit log|\[warn\] audit)/.test(l));
 
 describe('machine status: the audit log line', () => {
   it('shows one line with the active size and the archives of a rotated log, and no warning', async () => {
     const log = new FileAuditLog(join(a, 'audit.log'), { segmentMaxBytes: 6000, keepTailLines: 5, onNotice: () => undefined });
     for (let i = 0; i < 40; i++) log.write({ event: 'tick', n: i, pad: 'x'.repeat(100) });
-    const r = await cli(a, ['status']);
+    const r = await cli(a, ['status', '--verbose']);
     expect(r.code, r.err).toBe(0);
-    const lines = auditLines(r.out + r.err);
+    const lines = auditLines(r.err + r.out);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^audit log: active \d+(\.\d+)? KiB, \d+ archived segments? \(\d+(\.\d+)? (KiB|MiB) total\)$/);
-    expect(r.out).not.toMatch(/\[warn\] audit/);
+    expect(r.out + r.err).not.toMatch(/\[warn\] audit/);
   });
 
   it('says so, in one line, when there is no audit log yet', async () => {
     rmSync(join(a, 'audit.log'), { force: true });
-    const r = await cli(a, ['status']);
+    const r = await cli(a, ['status', '--verbose']);
     expect(r.code, r.err).toBe(0);
-    expect(auditLines(r.out)).toEqual(['audit log: none yet (it is created by the first request the daemon handles)']);
+    expect(auditLines(r.err)).toEqual(['audit log: none yet (it is created by the first request the daemon handles)']);
   });
 
   it('warns with the exact prune command above 20 archived segments (two lines in all)', async () => {
     const layout = auditLayout(join(a, 'audit.log'));
     mkdirSync(layout.archiveDir, { recursive: true });
     for (let i = 0; i < 21; i++) writeFileSync(join(layout.archiveDir, archiveName(i * 10, i * 10 + 9)), 'x'.repeat(1000));
-    const r = await cli(a, ['status']);
+    const r = await cli(a, ['status', '--verbose']);
     expect(r.code, r.err).toBe(0);
-    const lines = auditLines(r.out);
+    const lines = auditLines(r.err + r.out);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(/^audit log: .*21 archived segments/);
     expect(lines[1]).toMatch(/^\[warn\] audit archive holds 21 segments .*machine audit prune --keep 20/);
@@ -57,9 +58,9 @@ describe('machine status: the audit log line', () => {
 
   it('warns with the exact migrate command when audit.log is above 4 MiB and was never cut into segments', async () => {
     writeFileSync(join(a, 'audit.log'), 'x'.repeat(5 * 1024 * 1024));
-    const r = await cli(a, ['status']);
+    const r = await cli(a, ['status', '--verbose']);
     expect(r.code, r.err).toBe(0);
-    const lines = auditLines(r.out);
+    const lines = auditLines(r.err + r.out);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(/^audit log: active 5\.0 MiB, 0 archived segments/);
     expect(lines[1]).toMatch(/^\[warn\] audit log is 5\.0 MiB, above 4\.0 MiB and not cut into segments: .*`machine audit migrate`/);

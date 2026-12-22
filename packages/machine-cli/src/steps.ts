@@ -1,10 +1,9 @@
-// Step headers of the multi-step commands (decision 67): one helper, one style: a blank line, then ONE line `  Step n/N   Title` (the block that follows brings its own blank line).
+// Step headers of the multi-step commands (decision 67, shortened 2026-12-22 after the user found them heavy): one helper, one style: a blank line (none above the
+// first header), then ONE line `  Step n/N   Title`. No separator line.
 //
 // Numbering rule: the plan lists the steps of the path the command takes; N is the number of steps that RUN. A step that is already done (identity exists, token saved) or that does not
 // exist on this path (no security code to compare when this machine approves itself, no wait with --no-wait) is marked `skipped`: it prints nothing and is not counted (a line "already done"
-// tells the person nothing). A path of a single step prints no header at all.
-//
-// Every header is preceded by a separator line of `=` (STEP_SEPARATOR) with a blank line around it, so that the answer to a question never touches the next header.
+// tells the person nothing). A path of fewer than MIN_NUMBERED_STEPS steps prints no header at all: with two or three steps the headers are longer than what they announce.
 //
 // The headers go through the `say` the caller already uses for the prose of the command (stdout, or stderr with --json), so they never
 // end in the JSON document. They match no status-line pattern ("[ok]", "[warn]"...), so the command log ignores them.
@@ -24,8 +23,8 @@ export function trackedSay(say: (text: string) => void): TrackedSay {
   return tracked;
 }
 
-/** The line above every step header (one constant: every command looks the same). */
-export const STEP_SEPARATOR = '='.repeat(60);
+/** Below this number of steps that run, no header is printed. */
+export const MIN_NUMBERED_STEPS = 4;
 
 export interface StepDef {
   /** Identifier used by `begin`; unique in the plan. */
@@ -71,8 +70,11 @@ export function createSteps(say: (text: string) => void, plan: StepDef[]): Steps
       }
       next = index + 1;
       shown += 1;
-      // A path of a single step has nothing to number.
-      if (total > 1) say(`${blankBefore(say)}${STEP_SEPARATOR}\n\n  Step ${shown}/${total}   ${def.title}\n\n`);
+      // A short path has nothing worth numbering. Nothing above the very first header of a tracked output.
+      if (total >= MIN_NUMBERED_STEPS) {
+        const first = shown === 1 && (say as Partial<TrackedSay>).tail?.() === '';
+        say(`${first ? '' : blankBefore(say)}  Step ${shown}/${total}   ${def.title}\n`);
+      }
     },
   };
 }

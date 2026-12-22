@@ -29,8 +29,8 @@ const forbidden = (what: string) => async (): Promise<string> => {
   throw new Error(`${what} must not be asked`);
 };
 // The candidacy code (base32, only with --verbose) and the security code (final code, 25 digits in five groups).
-const lastCodeLine = (out: string): string => [...out.matchAll(/^ {2,6}([0-9A-Z]{4}(?:-[0-9A-Z]{4}){3})$/gm)].at(-1)?.[1] as string;
-const lastSecurityCodeLine = (out: string): string => [...out.matchAll(/^ {6}Security code {3}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
+const lastCodeLine = (out: string): string => [...out.matchAll(/^(?: {2,6}|Candidacy code .*: )([0-9A-Z]{4}(?:-[0-9A-Z]{4}){3})$/gm)].at(-1)?.[1] as string;
+const lastSecurityCodeLine = (out: string): string => [...out.matchAll(/^ {0,6}Security code {3}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
 const login = () => cli(adminDir, ['admin', 'login', ADMIN_CODE, '--full-access', '--relay', relay.url]);
 const approve = (args: string[] = [], io: { ask?: (l: string) => Promise<string>; prompt?: () => Promise<string> } = {}) =>
   cli(adminDir, ['admin', 'approve', ...args, '--relay', relay.url], io.prompt ?? (async () => admin.passphrase), { ask: io.ask ?? yes });
@@ -398,7 +398,7 @@ describe('machine admin approve: deciding', () => {
     const joined = await cli(cand, ['join', '--resume'], undefined, { timing: fakeTiming(), ask: async (l) => (candidateAsked.push(l), 'y') });
     expect(joined.code, joined.err).toBe(0);
     expect(lastSecurityCodeLine(joined.out.split('[ok] enrolled')[0] as string)).toBe(expectedFinal);
-    expect(joined.out).toContain(`      Security code   ${expectedFinal}`);
+    expect(joined.out).toContain(`Security code   ${expectedFinal}`);
     expect(candidateAsked[0]).toContain('Same code on "desktop"?');
     expect(readAdminPin(cand).adminKeyId).toBe(admin.adminKeyId);
     expect(loadNetwork(cand, Math.floor(Date.now() / 1000)).directory.machines().map((m) => m.name)).toEqual(['desktop']);

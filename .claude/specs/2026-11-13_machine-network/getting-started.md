@@ -34,27 +34,17 @@ Security code: 25 digits, 83 bits. `--yes-final-code` takes it quoted or as five
 
 ## What the new machine and the admin see
 
-New machine (`machine join <relay>`); the exact text is in `stepHeaders.test.ts`:
+New machine (`machine join <relay>`), about 12 lines; the exact text is in `joinSetupBudget.test.ts`, `joinScreens.test.ts` and `stepHeaders.test.ts`:
 
 ```
-
-  Step 2/6   Relay login
-
-      Code   TH9B-3MHH
-
-  In the relay console, check this code and the source address, then approve:
-
-      <relay page>
-
-  Waiting for approval, up to 5 min.   Ctrl-C to stop.
-...
-  Waiting for the admin, up to 15 min.   Ctrl-C to stop.
-  On the admin machine, run:   machine admin approve
-
-      Security code   31447 56532 70010 53274 49389
-
-  This pins the admin key ab5e...
-  Same code on "desktop"?   [y/N]
+Relay login:
+  Code   TH9B-3MHH
+  Page   <relay page>
+Approve it in the relay console (compare the code and the source address). Waiting up to 5 min, Ctrl-C stops.
+[ok] joined <relay> as "laptop"; candidacy posted, it expires in 15 min (12:01)
+Waiting for the admin, up to 15 min (Ctrl-C stops). On the admin machine run: machine admin approve
+Security code   31447 56532 70010 53274 49389
+This pins the admin key ab5e.... Same code on "desktop"? [y/N]
 ```
 
 Admin machine (`machine admin approve`):
@@ -96,7 +86,7 @@ Technical side: threat-model.md, T-05 and "Security code on the joining machine"
 
 ## Step headers (decision 67)
 
-The multi-step commands print `  Step n/N   <title>` between their steps, after a blank line, with no separator line. They go to the same stream as the text around them (stderr with `--json`), are plain ASCII and never reach the command log. There is no `--quiet` for these commands.
+The multi-step commands print `  Step n/N   <title>` between their steps, after a blank line (none above the first), with no separator line, and only when the path has at least 4 steps (batch B5: shorter paths print no header). Identity and the final summary are not steps. They go to the same stream as the text around them (stderr with `--json`), are plain ASCII and never reach the command log. There is no `--quiet` for these commands.
 
 Numbering rule, the same everywhere: N counts the steps of the path this run takes.
 

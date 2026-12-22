@@ -44,7 +44,7 @@ describe(`a relay limited to ${LIMIT} machines per token`, () => {
     const joined = await w.run('laptop', b, ['join', '--resume', '--policy', 'admin'], {
       visible: ['y'],
       onWait: async (_n, out) => {
-        if (approved === undefined && /Candidacy \S+ posted/.test(out)) approved = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
+        if (approved === undefined && /candidacy posted/.test(out)) approved = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
       },
     });
     expect(approved?.code, approved?.err).toBe(0);

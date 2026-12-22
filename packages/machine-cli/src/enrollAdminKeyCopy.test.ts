@@ -47,7 +47,7 @@ describe('enrollment with an approver that holds admin.key.json', () => {
     expect(r.code, r.err).toBe(0);
     expect(existsSync(adminKeyFile(cand))).toBe(true);
     expect(JSON.parse(readFileSync(adminKeyFile(cand), 'utf8'))).toEqual(JSON.parse(adminFileText()));
-    expect(r.out).toMatch(/\[ok\] encrypted admin key stored/);
+    expect(r.out).toMatch(/\[ok\] encrypted admin key copy stored/);
     expect(r.err).not.toMatch(/\[warn\] no encrypted admin key/);
   });
 
@@ -127,16 +127,16 @@ describe('enrollment with an approver that sends no copy (older build, or no fil
 describe('machine status', () => {
   it('shows "admin key copy: present" after an enrollment that carried it, and never the content', async () => {
     await runJoinCli([], { timing: approveOnFirstSleep(await approvalWithCopy()), ask: yes });
-    const s = await ok(cand, ['status']);
-    expect(s.out).toMatch(/admin key copy: present/);
+    const s = await ok(cand, ['status', '--verbose']);
+    expect(s.err).toMatch(/\[detail\] status: admin key copy: present/);
     const envelope = JSON.parse(adminFileText()) as { ciphertext: string };
     expect(s.out + s.err).not.toContain(envelope.ciphertext);
   });
 
   it('shows "admin key copy: absent" after an enrollment that did not, and --json has the state', async () => {
     await runJoinCli([], { timing: approveOnFirstSleep(await buildApproval(admin, cand)), ask: yes });
-    const s = await ok(cand, ['status']);
-    expect(s.out).toMatch(/admin key copy: absent/);
+    const s = await ok(cand, ['status', '--verbose']);
+    expect(s.err).toMatch(/\[detail\] status: admin key copy: absent/);
     const j = await ok(cand, ['status', '--json']);
     expect((JSON.parse(j.out) as { adminKeyCopy: { state: string } }).adminKeyCopy.state).toBe('absent');
   });

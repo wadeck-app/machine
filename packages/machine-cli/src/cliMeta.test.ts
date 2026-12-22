@@ -129,7 +129,7 @@ describe('machine cli update', () => {
     expect(r.err).toMatch(/restarts the daemon/);
   });
 
-  it('a failing updater is a failure that points at the state file and the log', async () => {
+  it('a failing updater is a failure that points at the manual update and the log', async () => {
     const updater = join(dir, 'machine-updater.cjs');
     writeFileSync(updater, '');
     const r = await run(['cli', 'update'], {
@@ -140,7 +140,7 @@ describe('machine cli update', () => {
       },
     });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/\[fail\] Updater exited with code 1.*update-state\.json.*machine cli logs/s);
+    expect(r.err).toMatch(/\[fail\] Updater exited with code 1\nFix: update by hand: .*machine cli logs/s);
   });
 
   // The shared updater command reports a failing updater through process.exitCode and returns; bin.ts then overwrites it with the code of the command.
@@ -157,7 +157,7 @@ describe('machine cli update', () => {
     });
     expect(process.exitCode).toBe(before);
     expect(r.code).toBe(3);
-    expect(r.err).toMatch(/\[fail\] .*updater exited with code 3.*update-state\.json.*machine cli logs/s);
+    expect(r.err).toMatch(/\[fail\] the updater exited with code 3.*\nFix: update by hand: .*machine cli logs/s);
   });
 });
 
@@ -252,10 +252,10 @@ describe('machine cli self-check', () => {
   const ok = { ok: true, checks: [{ name: 'version', ok: true }, { name: 'node', ok: true }] };
   const bad = { ok: false, checks: [{ name: 'version', ok: true }, { name: 'config-dir', ok: false, detail: 'cannot write /x' }] };
 
-  it('prints one line per check and exits 0 when all pass', async () => {
+  it('prints one line for the checks that pass (cliMetaText.test.ts has the text) and exits 0', async () => {
     const r = await run(['cli', 'self-check'], { selfCheck: async () => ok });
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/\[ok\] version\n\[ok\] node\n/);
+    expect(r.out).toBe('[ok] 2 checks passed\n');
   });
 
   it('a failing check is a [fail] line with its detail and exit 1', async () => {
@@ -460,7 +460,7 @@ describe('machine cli register', () => {
     const r = await run(['cli', 'register'], { register: async (o) => (o.log(`app-core: skipped: ${detail}`), { outcome: 'not-installed', detail }) });
     expect(r.code).toBe(1);
     expect(r.err).toContain(detail);
-    expect(r.err).toMatch(/Install app-core, then run .machine cli register./);
+    expect(r.err).toMatch(/Fix: install app-core, then run .machine cli register./);
   });
 
   it('a registration that throws is a failure with the cause', async () => {

@@ -27,6 +27,7 @@ import { appVersion } from './version.js';
 
 export const PACKAGE_NAME = '@wadeck-app/machine-cli';
 const USAGE = 'see `machine cli --help`';
+const updateByHand = `update by hand: \`npm install -g ${PACKAGE_NAME}@latest\` (\`machine cli logs\` says what failed)`;
 
 /** Everything that touches the world, injectable through `io.cliMeta` (tests only: there is no command line option for it). */
 export interface CliMetaDeps {
@@ -214,11 +215,7 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
         // Asked for, not done: exit 1 with the cause and one fix (the cause is in the message, so the log lines stay out of stdout).
         if (result.outcome === 'failed' || result.outcome === 'not-installed') {
           const cause = (result.detail ?? 'no cause reported').replace(/[.\s]+$/, '');
-          return fail(
-            result.outcome === 'not-installed'
-              ? `${cause}, so the admin page cannot be offered. Install app-core, then run \`machine cli register\``
-              : `registration with app-core failed: ${cause}. Fix the cause, then run \`machine cli register\``,
-          );
+          return ctx.out.fail(result.outcome === 'not-installed' ? `${cause}, so the admin page cannot be offered` : `registration with app-core failed: ${cause}`, result.outcome === 'not-installed' ? 'install app-core, then run `machine cli register`' : 'fix the cause above, then run `machine cli register`', EXIT.failure);
         }
         // A skip is a warning, not a result: stderr, exit 0.
         if (skipped.length > 0) io.stderr(skipped.join(''));
@@ -233,9 +230,9 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
         // over the real install. The updater refuses too.
         const refused = devRefusal();
         if (refused !== undefined) return refused;
-        if (!existsSync(deps.updaterPath)) return fail(`updater not found: ${deps.updaterPath} (this is not an installed release: install it with \`npm install -g ${PACKAGE_NAME}\`)`);
-        io.stderr('[warn] an update restarts the daemon when it runs under the startup job: a remote command still running is cut\n');
-        const byHand = `State: ${join(configDir, 'update-state.json')}; log: \`machine cli logs\`; by hand: npm install -g ${PACKAGE_NAME}@latest`;
+        if (!existsSync(deps.updaterPath)) return ctx.out.fail(`updater not found: ${deps.updaterPath}`, `this is not an installed release: run \`npm install -g ${PACKAGE_NAME}\``, EXIT.failure);
+        io.stderr('[warn] the update restarts the daemon (startup job): a remote command still running is cut\n');
+        ctx.out.detail(`update state: ${join(configDir, 'update-state.json')}`);
         // The shared updater command reports a failing updater through process.exitCode and returns (bin.ts would overwrite it with this command's code):
         // read it back for this run only, and exit with it.
         const outerExitCode = process.exitCode;
@@ -245,19 +242,19 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
           await withConfigDirEnv(configDir, () => deps.runUpdater(deps.updaterPath, args.force ? ['--force'] : []));
           updaterCode = process.exitCode;
         } catch (e) {
-          return fail(`${(e as Error).message}. ${byHand}`);
+          return ctx.out.fail((e as Error).message, updateByHand, EXIT.failure);
         } finally {
           process.exitCode = outerExitCode;
         }
         if (updaterCode !== undefined && Number(updaterCode) !== 0) {
-          return fail(`the updater exited with code ${String(updaterCode)} (its output is above). ${byHand}`, Number(updaterCode));
+          return ctx.out.fail(`the updater exited with code ${String(updaterCode)} (its output is above)`, updateByHand, Number(updaterCode));
         }
         return EXIT.ok;
       }
       case 'rollback': {
         const refused = devRefusal();
         if (refused !== undefined) return refused;
-        io.stderr('[warn] a rollback restarts the daemon when it runs under the startup job: a remote command still running is cut\n');
+        io.stderr('[warn] the rollback restarts the daemon (startup job): a remote command still running is cut\n');
         // The daemon consumes update-state.json at its start: it comes back from the durable record of the last update, or this fails with the fix.
         const prepared = prepareRollback(configDir, deps.version);
         if (prepared.note !== undefined) io.stderr(`[machine] ${prepared.note}\n`);
@@ -271,14 +268,17 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
         forgetLastUpdate(configDir);
         const post = await deps.spawnPostUpdate();
         if (post.output.length > 0) io.stderr(post.output.endsWith('\n') ? post.output : `${post.output}\n`);
-        if (post.code !== 0) return fail('the previous version is installed, but post-update failed: the startup job or the running daemon may still use the newer one. Fix the cause above, then run: machine cli post-update');
+        if (post.code !== 0) return ctx.out.fail('the previous version is installed, but post-update failed: the startup job or the running daemon may still use the newer one', 'fix the cause above, then run `machine cli post-update`', EXIT.failure);
         return EXIT.ok;
       }
       case 'self-check': {
         const r = await deps.selfCheck();
-        // A warning passed: it never makes the self-check fail, but --quiet still shows it (it names a fix).
-        const shown = args.quiet ? r.checks.filter((c) => !c.ok || c.warn === true) : r.checks;
-        emit(r, shown.map((c) => (c.warn === true ? `[warn] ${c.name}: ${c.detail ?? ''}\n` : c.ok ? `[ok] ${c.name}\n` : `[fail] ${c.name}: ${c.detail ?? 'failed'}\n`)).join(''));
+        // A warning passed: it never makes the self-check fail, and --quiet still shows it (it names a fix). The checks that passed are ONE line; their names are for the log.
+        const passed = r.checks.filter((c) => c.ok && c.warn !== true);
+        ctx.out.detail(`self-check passed: ${passed.map((c) => c.name).join(', ')}`);
+        const count = passed.length === 0 || args.quiet ? '' : `[ok] ${passed.length} ${passed.length === 1 ? 'check' : 'checks'} passed\n`;
+        const problems = r.checks.filter((c) => !c.ok || c.warn === true);
+        emit(r, count + problems.map((c) => (c.warn === true ? `[warn] ${c.name}: ${c.detail ?? ''}\n` : `[fail] ${c.name}: ${c.detail ?? 'failed'}\n`)).join(''));
         return r.ok ? EXIT.ok : EXIT.failure;
       }
       default: {

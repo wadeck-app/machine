@@ -1,13 +1,36 @@
 import { nextBlock, type NextStep } from './nextBlock.js';
 
-// The end screens of `machine join` and `machine setup`, as pure functions (no I/O): the exact text is tested in joinScreens.test.ts.
+// The screens of `machine join` and `machine setup`, as pure functions (no I/O): the exact text and its line budget are tested in joinScreens.test.ts.
+// The facts the screens leave out (uuids, key ids, the address joined through) are returned by `enrolledDetails` for the log (`--verbose` shows them).
 
-const row = (label: string, value: string): string => `  ${label.padEnd(12)} ${value}\n`;
-const PLACEHOLDER_ROW = ' '.repeat(2 + 12 + 1);
+const STARTUP_STEP: NextStep = ['machine startup enable', 'at login (optional)'];
 
-/** `join` posted the candidacy and stopped: what to run, where. */
+/** `join` posted the candidacy and stopped (--no-wait): what to run, where. */
 export function postedNext(): string {
-  return nextBlock(['machine admin approve'], 'Next, on the admin machine:') + nextBlock(['machine join --resume'], 'Then here:');
+  return nextBlock([['machine admin approve', 'on the admin machine'], ['machine join --resume', 'here, once it is approved']]);
+}
+
+/** `join` on a machine that is already in a network: the cause and the fix, in the words of the screen (two short lines). */
+export function alreadyJoinedFailure(o: { relayUrl?: string; waiting: boolean }): { cause: string; fix: string } {
+  if (o.relayUrl === undefined) return { cause: 'this machine is already enrolled in a network', fix: '`machine status` shows its state; `machine join --force` joins again' };
+  if (o.waiting) {
+    return {
+      cause: `this machine already joined ${o.relayUrl} and its enrollment is waiting for the admin`,
+      fix: '`machine join --resume` keeps waiting (the admin runs `machine admin approve`); `machine join --force` starts over and replaces the saved relay token',
+    };
+  }
+  return { cause: `this machine already joined the network of ${o.relayUrl}`, fix: '`machine status` shows its state; `machine join --force` joins again and replaces the saved relay token' };
+}
+
+/** The relay login of `join`: the code and the page on their own lines, then one instruction. `titled`: no step header names the screen. */
+export function deviceLoginLines(o: { userCode: string; verificationUrl: string; minutes: number; titled: boolean }): string {
+  return `${o.titled ? 'Relay login:\n' : ''}  Code   ${o.userCode}\n  Page   ${o.verificationUrl}\nApprove it in the relay console (compare the code and the source address). Waiting up to ${o.minutes} min, Ctrl-C stops.\n`;
+}
+
+/** What `join` says once the token is saved and the candidacy is posted. The machine that approves itself says nothing: its enrollment line follows at once. */
+export function joinedLine(o: { relayUrl: string; name: string; label: string; resumed: boolean; selfApproves: boolean; expiry: string }): string {
+  if (o.selfApproves) return '';
+  return `[ok] ${o.resumed ? 'resuming on' : 'joined'} ${o.relayUrl} as "${o.name}"; candidacy posted, it ${o.expiry}\n`;
 }
 
 export interface EnrolledView {
@@ -26,51 +49,62 @@ export interface EnrolledView {
   relayLacksPolicyMode?: string;
   adminKeyCopyText?: string;
   adminKeyCopyWarning?: string;
-  /** Already formatted (it brings its own text), printed after the Next block. */
-  startupHint?: string;
+  /** `--auto-startup` enabled it already: no step to suggest. */
+  startupEnabled?: boolean;
 }
 
-/** `join` enrolled this machine: aligned rows, then what to do next. */
+const MAX_PEERS_SHOWN = 4;
+
+function peersText(v: EnrolledView): string {
+  if (v.peers.length === 0) return v.isAdminMachine ? 'first machine of the network' : 'no peers yet';
+  const names = v.peers.slice(0, MAX_PEERS_SHOWN).map((p) => p.name);
+  const more = v.peers.length - names.length;
+  return `peers ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
+/** `join` enrolled this machine: one line of facts, the warnings, then what to do next. */
 export function enrolledScreen(v: EnrolledView): string {
-  const peers =
-    v.peers.length > 0
-      ? v.peers.map((p, i) => (i === 0 ? row('Peers', `${p.name} (${p.uuid})`) : `${PLACEHOLDER_ROW}${p.name} (${p.uuid})\n`)).join('')
-      : row('Peers', v.isAdminMachine ? 'none yet (first machine of the network)' : 'none');
-  const allow =
-    v.allowMode === 'local' ? `managed by this machine (policy mode local${v.allowKeyId !== undefined ? `, key ${v.allowKeyId}` : ''})` : 'managed by the network (policy mode admin)';
+  const allow = v.allowMode === 'local' ? `managed by this machine${v.allowKeyId !== undefined ? ` (key ${v.allowKeyId})` : ''}` : 'managed by the network';
+  const startup: NextStep[] = v.startupEnabled === true ? [] : [STARTUP_STEP];
   const steps: NextStep[] = v.isAdminMachine
     ? [
         [`machine join ${v.relayUrl}`, 'on the other machine'],
         ['machine admin approve', 'here'],
         ...(v.allowMode === 'local' ? ['machine policy allow -- <command>' as NextStep] : []),
         'machine admin allow <machine> -- <command>',
+        ...startup,
       ]
     : v.allowMode === 'local'
-      ? ['machine policy allow -- <command>', 'machine status']
-      : [['machine admin allow <this machine> -- <command>', 'on the admin machine'], 'machine status'];
+      ? ['machine policy allow -- <command>', 'machine status', ...startup]
+      : [['machine admin allow <this machine> -- <command>', 'on the admin machine'], 'machine status', ...startup];
   return (
-    `[ok] enrolled "${v.name}"\n\n` +
-    row('Machine', v.uuid) +
-    row('Admin key', v.adminKeyId) +
-    peers +
-    (v.via !== undefined ? row('Joined via', v.via) : '') +
-    row('Allow list', allow) +
-    (v.relayLacksPolicyMode !== undefined ? `  [warn] the relay did not carry it, so the admin sees "not declared" on the candidacy: tell them you chose ${v.relayLacksPolicyMode}\n` : '') +
-    (v.adminKeyCopyText !== undefined && v.adminKeyCopyText !== '' ? `\n${v.adminKeyCopyText}\n` : '') +
-    (v.adminKeyCopyWarning !== undefined ? `${v.adminKeyCopyText ? '' : '\n'}[warn] ${v.adminKeyCopyWarning}\n` : '') +
-    nextBlock(steps) +
-    (v.startupHint !== undefined && v.startupHint !== '' ? `\n${v.startupHint}` : '')
+    `[ok] enrolled "${v.name}": ${peersText(v)}; allow list ${allow}\n` +
+    (v.relayLacksPolicyMode !== undefined ? `[warn] the relay did not carry the allow list choice, so the admin sees "not declared": tell them you chose ${v.relayLacksPolicyMode}\n` : '') +
+    (v.adminKeyCopyText !== undefined && v.adminKeyCopyText !== '' ? `${v.adminKeyCopyText}\n` : '') +
+    (v.adminKeyCopyWarning !== undefined ? `[warn] ${v.adminKeyCopyWarning}\n` : '') +
+    nextBlock(steps)
   );
 }
 
+/** The line of the encrypted admin key copy the approval carried: the screen keeps one short sentence (the JSON `text` and the path stay as they are). */
+export function shortCopyText(copy: { state: string; text: string }): string {
+  return copy.state === 'stored' ? '[ok] encrypted admin key copy stored (the admin passphrase never travelled; it opens it)' : copy.text;
+}
+
+/** The facts of the enrollment that the screen does not carry, one per line, for the log. */
+export function enrolledDetails(v: EnrolledView): string[] {
+  return [`enrolled: machine ${v.uuid}, admin key ${v.adminKeyId}`, ...v.peers.map((p) => `enrolled: peer ${p.name} (${p.uuid})`), ...(v.via !== undefined ? [`enrolled: joined via ${v.via}`] : [])];
+}
+
 /** `setup` with no relay: the machine is the first of a new network. */
-export function setupDoneScreen(own: { name: string; uuid: string }): string {
+export function setupDoneScreen(own: { name: string; uuid: string }, startupEnabled = false): string {
   return (
-    `[ok] this machine is the first of a new network, with NO relay (relay-free): "${own.name}" (${own.uuid})\n` +
+    `[ok] "${own.name}" is the first machine of a new network (no relay)\n` +
     nextBlock([
       ['machine admin invite', 'here, to add a machine (the daemon must run)'],
       ['machine join --via <host:port>', 'on the new machine'],
       ['machine admin allow <machine> -- <command>', 'allow a command'],
+      ...(startupEnabled ? [] : [STARTUP_STEP]),
     ])
   );
 }

@@ -40,8 +40,8 @@ describe('security code step: exact screen', () => {
     await enroll(cand, state, info, { say: (t) => out.push(t), ask: async (l) => (asked.push(l), 'y') });
     const code = finalCode(info.identityPublicKey, admin.adminPublicKey, random);
     expect(readMachine(cand).name).toBe('laptop');
-    expect(out.join('')).toBe(`\n      Security code   ${code}\n\n`);
-    expect(asked).toEqual([`  This pins the admin key ${admin.adminKeyId}.\n  Same code on the admin machine?   [y/N] `]);
+    expect(out.join('')).toBe(`\nSecurity code   ${code}\n`);
+    expect(asked).toEqual([`This pins the admin key ${admin.adminKeyId}. Same code on the admin machine? [y/N] `]);
   });
 
   it('introduction path (user decision 2026-12-21): no security code shown, no question, the admin key is pinned at once', async () => {

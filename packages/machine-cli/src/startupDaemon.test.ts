@@ -148,8 +148,8 @@ describe('machine startup enable (CLI)', () => {
     stub.script({ ensure: { stdout: 'added machine\n' }, 'restart-job': startsDaemon() });
     const r = await run(['startup', 'enable']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('[ok] startup job "machine" added');
-    expect(r.out).toContain('[ok] daemon started (peer port 6666)');
+    expect(r.out).toContain('[ok] startup job "machine" added, daemon started (peer port 6666)');
+    expect(r.out.trimEnd().split('\n')).toHaveLength(2);
   });
 
   it('already running: `[ok] daemon already running (peer port N, pid P)`, nothing restarted', async () => {
@@ -157,7 +157,7 @@ describe('machine startup enable (CLI)', () => {
     // A daemon is up, so the CLI reads the stored job first (`orch show`, exit 3 = no job) to know whether a legacy migration restarts it.
     stub.script({ show: { code: 3 }, ensure: { stdout: 'unchanged machine\n' } });
     const r = await run(['startup', 'enable']);
-    expect(r.out).toContain('[ok] daemon already running (peer port 6666, pid 4242)');
+    expect(r.out).toContain('daemon already running (peer port 6666, pid 4242)');
     expect(restartCalls()).toEqual([]);
   });
 
@@ -183,7 +183,7 @@ describe('machine startup enable (CLI)', () => {
     const r = await run(['startup', 'enable', '--no-start']);
     expect(r.code, r.err).toBe(0);
     expect(restartCalls()).toEqual([]);
-    expect(r.out).toMatch(/\[info\] daemon not started \(--no-start\).*orch restart-job machine/);
+    expect(r.out).toMatch(/daemon not started \(--no-start\).*orch restart-job machine/);
   });
 
   it('--json: one document with daemon {running, started, peerPort}', async () => {
@@ -244,7 +244,7 @@ describe('machine status shows whether the daemon runs (read only, no network, n
     await init();
     const r = await run(['status']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/Daemon +NOT running\n[\s\S]*Start the daemon:\n +machine startup enable +at login\n +machine daemon +now/);
+    expect(r.out).toMatch(/Daemon +NOT running: `machine startup enable` \(at login\) or `machine daemon` \(now\)\n/);
     expect(stub.calls()).toEqual([]);
   });
 
@@ -280,7 +280,7 @@ describe('machine status shows whether the daemon runs (read only, no network, n
       writeFileSync(portFile(), portFileContent());
       const r = await withDaemonVersion(async () => '2026.12.19-700-aaaaaaaa');
       expect(r.err).not.toContain('[warn]');
-      expect(r.out).toMatch(/Daemon +running \(peer port 6666, pid 4242, version 2026\.12\.19-700-aaaaaaaa, same as installed\)/);
+      expect(r.out).toMatch(/Daemon +running \(peer port 6666, pid 4242\)\n/);
     });
 
     it('not running: the NOT running line stays and the daemon is not asked', async () => {

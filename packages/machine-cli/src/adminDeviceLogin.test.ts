@@ -55,16 +55,15 @@ describe('machine admin login (no code): a token of the machine-admin scope', ()
     expect(r.out).toContain('Admin login on ');
     expect(r.out).toContain('(MACHINE ADMIN: can approve machines, cannot manage tokens).');
     expect(lines).toContain('  Code   ADMN-7K42');
-    expect(lines).toContain('Compare it in the relay console, then approve.');
+    expect(r.out).toContain('Compare it in the relay console, then approve. Waiting up to 5 min, Ctrl-C stops (nothing is stored).');
     expect(r.out).not.toContain("several codes");
     // One click on the real code, nothing typed (decision 60).
     expect(r.out).not.toMatch(/[Tt]ype (the|it)/);
-    expect(lines).toContain('Waiting for the approval (up to 5 min, Ctrl-C stops it and nothing is stored).');
     expect(r.out).toContain('[ok] machine admin access approved');
     expect(r.out).toMatch(/\[ok\] admin token "desk admin" saved for .* \(MACHINE ADMIN: it cannot manage tokens\)/);
     expect(r.out + r.err).not.toMatch(/FULL ACCESS|WITHOUT/);
-    // Blank line between the paragraphs.
-    expect(r.out).toMatch(/\n\n {2}Code {3}ADMN-7K42\n {2}Page {3}\S+\n\n/);
+    // Compact: the code and the page, then the instruction line.
+    expect(r.out).toMatch(/ {2}Code {3}ADMN-7K42\n {2}Page {3}\S+\nCompare/);
 
     for (const ms of timing.sleeps) expect(ms).toBeGreaterThanOrEqual(3000);
     expect(deviceRequests('start')[0]?.body).toEqual({ label: 'desk admin', access: 'machine-admin' });

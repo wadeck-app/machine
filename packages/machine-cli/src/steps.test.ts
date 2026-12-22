@@ -1,28 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { blankBefore, createSteps, STEP_SEPARATOR, trackedSay } from './steps.js';
+import { blankBefore, createSteps, MIN_NUMBERED_STEPS, trackedSay } from './steps.js';
 
-const SEP = '============================================================';
-
-// Step headers of the multi-step commands: one helper, one style (decision 67).
+// Step headers of the multi-step commands: one helper, one style (decision 67, shortened 2026-12-22: one line, no separator, nothing above the first one, none on a path of fewer than 4 steps).
 
 function collect() {
   let text = '';
   return { say: (t: string) => (text += t), text: () => text };
 }
 
+const plan4 = [
+  { key: 'a', title: 'First' },
+  { key: 'b', title: 'Second' },
+  { key: 'c', title: 'Third' },
+  { key: 'd', title: 'Fourth' },
+];
+
 describe('step headers', () => {
-  it('prints a blank line, the separator of = (60 wide, one constant), a blank line, then ONE line "  Step n/N   Title" and a blank line, numbered over the whole plan', () => {
+  it('prints ONE line "  Step n/N   Title" per step, a blank line above every header except the first one (never a separator of =), numbered over the whole plan', () => {
     const out = collect();
-    const steps = createSteps(trackedSay(out.say), [
-      { key: 'a', title: 'First' },
-      { key: 'b', title: 'Second' },
-      { key: 'c', title: 'Third' },
-    ]);
-    steps.begin('a');
-    steps.begin('b');
-    steps.begin('c');
-    expect(STEP_SEPARATOR).toBe(SEP);
-    expect(out.text()).toBe(`\n${SEP}\n\n  Step 1/3   First\n\n${SEP}\n\n  Step 2/3   Second\n\n${SEP}\n\n  Step 3/3   Third\n\n`);
+    const steps = createSteps(trackedSay(out.say), plan4);
+    for (const key of ['a', 'b', 'c', 'd']) steps.begin(key);
+    expect(MIN_NUMBERED_STEPS).toBe(4);
+    expect(out.text()).toBe('  Step 1/4   First\n\n  Step 2/4   Second\n\n  Step 3/4   Third\n\n  Step 4/4   Fourth\n');
+    expect(out.text()).not.toContain('=');
   });
 
   it('a step already done prints nothing and is not counted', () => {
@@ -31,12 +31,13 @@ describe('step headers', () => {
       { key: 'identity', title: 'Identity', skipped: true },
       { key: 'login', title: 'Relay login', skipped: true },
       { key: 'candidacy', title: 'Candidacy' },
+      { key: 'b', title: 'B' },
+      { key: 'c', title: 'C' },
       { key: 'done', title: 'Done' },
     ]);
-    expect(steps.total).toBe(2);
-    steps.begin('candidacy');
-    steps.begin('done');
-    expect(out.text()).toBe(`\n${SEP}\n\n  Step 1/2   Candidacy\n\n${SEP}\n\n  Step 2/2   Done\n\n`);
+    expect(steps.total).toBe(4);
+    for (const key of ['candidacy', 'b', 'c', 'done']) steps.begin(key);
+    expect(out.text()).toBe('  Step 1/4   Candidacy\n\n  Step 2/4   B\n\n  Step 3/4   C\n\n  Step 4/4   Done\n');
     expect(out.text()).not.toMatch(/already done/);
   });
 
@@ -44,15 +45,12 @@ describe('step headers', () => {
     for (const before of ['prose\n\n', 'prose\n', 'prose']) {
       const out = collect();
       const say = trackedSay(out.say);
-      const steps = createSteps(say, [
-        { key: 'a', title: 'A' },
-        { key: 'b', title: 'B' },
-      ]);
+      const steps = createSteps(say, plan4);
       steps.begin('a');
       say(before);
       steps.begin('b');
       const missing = before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
-      expect(out.text()).toBe(`\n${SEP}\n\n  Step 1/2   A\n\n${before}${missing}${SEP}\n\n  Step 2/2   B\n\n`);
+      expect(out.text()).toBe(`  Step 1/4   First\n${before}${missing}  Step 2/4   Second\n`);
     }
   });
 
@@ -66,47 +64,46 @@ describe('step headers', () => {
     expect(blankBefore(say)).toBe('\n');
   });
 
-  it('a header, prose that ends with a blank line, a skipped step, the next header: still one blank line before each separator', () => {
+  it('a first header after some prose has its blank line; a skipped step in the middle leaves no hole', () => {
     const out = collect();
     const say = trackedSay(out.say);
     const steps = createSteps(say, [
       { key: 'a', title: 'A' },
       { key: 'b', title: 'B', skipped: true },
       { key: 'c', title: 'C' },
+      { key: 'd', title: 'D' },
+      { key: 'e', title: 'E' },
     ]);
+    say('[ok] identity created\n');
     steps.begin('a');
     say('body\n\n');
     steps.begin('c');
-    expect(out.text()).toBe(`\n${SEP}\n\n  Step 1/2   A\n\nbody\n\n${SEP}\n\n  Step 2/2   C\n\n`);
+    expect(out.text()).toBe('[ok] identity created\n\n  Step 1/4   A\nbody\n\n  Step 2/4   C\n');
   });
 
-  it('a path of one step prints nothing (a header would announce steps that do not exist)', () => {
-    const out = collect();
-    const steps = createSteps(out.say, [{ key: 'only', title: 'Only' }]);
-    steps.begin('only');
-    expect(out.text()).toBe('');
-    expect(steps.total).toBe(1);
+  it('a path of fewer than 4 steps prints no header at all (it would announce a structure the person does not need)', () => {
+    for (const n of [1, 2, 3]) {
+      const out = collect();
+      const steps = createSteps(
+        out.say,
+        plan4.slice(0, n),
+      );
+      for (const d of plan4.slice(0, n)) steps.begin(d.key);
+      expect(out.text(), `${n} steps`).toBe('');
+      expect(steps.total).toBe(n);
+    }
   });
 
   it('has() tells whether a step is on the path', () => {
-    const steps = createSteps(() => undefined, [
-      { key: 'a', title: 'A' },
-      { key: 'b', title: 'B' },
-    ]);
+    const steps = createSteps(() => undefined, plan4);
     expect(steps.has('a')).toBe(true);
     expect(steps.has('zzz')).toBe(false);
   });
 
   it('is plain ASCII', () => {
     const out = collect();
-    const steps = createSteps(out.say, [
-      { key: 'a', title: 'A', skipped: true },
-      { key: 'b', title: 'B' },
-    ]);
-    steps.begin('b');
-    expect(out.text()).toBe('');
-    const two = createSteps(out.say, [{ key: 'a', title: 'A' }, { key: 'b', title: 'B' }]);
-    two.begin('a');
+    const steps = createSteps(out.say, plan4);
+    steps.begin('a');
     expect(out.text()).toMatch(/^[\x0a\x20-\x7e]*$/);
   });
 
@@ -131,10 +128,7 @@ describe('step headers', () => {
   });
 
   it('beginning the same step twice is refused', () => {
-    const steps = createSteps(() => undefined, [
-      { key: 'a', title: 'A' },
-      { key: 'b', title: 'B' },
-    ]);
+    const steps = createSteps(() => undefined, plan4);
     steps.begin('a');
     expect(() => steps.begin('a')).toThrow(/already passed|went back|order/i);
   });

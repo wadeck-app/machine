@@ -1,15 +1,15 @@
 import { AdminLoginInputError, adminLoginByConsole } from './adminDeviceLogin.js';
 import { adminLoginFix } from './adminAccess.js';
 import { existsSync } from 'node:fs';
-import { adminInit, adminKeyFile, askAdminPassphrase, assertCanInitAdminKey, type Prompt } from './admin.js';
+import { adminInit, adminKeyFile, adminPinFile, askAdminPassphrase, assertCanInitAdminKey, type Prompt } from './admin.js';
 import { missingAdminTokenMessage, runApprove } from './adminApprove.js';
 import { enableAfterJoin } from './cliStartup.js';
 import { expiryText } from './humanTime.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { NotInitializedError } from './errors.js';
 import { ensureMachine, machineExists, readMachine } from './identity.js';
-import { enrolledScreen, postedNext, setupDoneScreen } from './joinScreens.js';
-import { createSteps, trackedSay, type StepDef } from './steps.js';
+import { alreadyJoinedFailure, enrolledDetails, enrolledScreen, joinedLine, postedNext, setupDoneScreen, shortCopyText } from './joinScreens.js';
+import { createSteps, MIN_NUMBERED_STEPS, trackedSay, type StepDef } from './steps.js';
 import { classifyJoinArgument, DEFAULT_TIMEOUT_SECONDS, realTiming, runJoin, type FlowResult } from './join.js';
 import { runJoinVia } from './joinVia.js';
 import { createJoinLog, readJoinLogTail } from './joinLog.js';
@@ -50,9 +50,9 @@ export async function createAdminKey(
   const r = adminInit(configDir, chosen, hint);
   if (r.generated) {
     // The passphrase goes to the terminal channel only: stdout may be redirected or captured in a log.
-    io.stderr(`\nAdmin passphrase (shown only once, write it down now; it cannot be recovered):\n\n  ${r.passphrase}\n\n`);
+    io.stderr(`Admin passphrase (shown once, write it down: it cannot be recovered):\n  ${r.passphrase}\n`);
   } else {
-    io.stderr('\n[info] admin passphrase set. It cannot be recovered: if you forget it, no machine can sign or approve any more\n');
+    io.stderr('[info] admin passphrase set: it cannot be recovered, if you forget it no machine can sign or approve any more\n');
     if (advice !== undefined) io.stderr(`[warn] ${advice}\n`);
   }
   return r;
@@ -69,7 +69,7 @@ export interface JoinCommandOptions {
 }
 
 export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions): Promise<number> {
-  const { args, rest, io, configDir, fail, emit } = ctx;
+  const { args, rest, io, configDir, fail, emit, out } = ctx;
   const epochSeconds = () => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
   // With --json stdout carries the final JSON only: the human progress goes to stderr.
   const say = trackedSay(args.json ? io.stderr : io.stdout);
@@ -85,6 +85,12 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   // One timestamped line per step in <config dir>/join.log (never a PIN, a key or a passphrase): a failure is diagnosed from the file, and every failure message ends with its path.
   const jlog = createJoinLog({ configDir, now: () => io.now?.() ?? new Date(), onError: (m) => io.stderr(`[warn] ${m}\n`) });
   const detailed = (message: string): string => `${message}\n  Details: ${jlog.path}`;
+  // `[fail] cause`, `Fix: ...`, `Details: <join log>` (the join channel keeps its own log, D-out-api).
+  const jfail = (cause: string, fix: string, exit: number = EXIT.failure): number => {
+    jlog.line(`failed: ${cause}`);
+    io.stderr(`[fail] ${cause}\nFix: ${fix}\nDetails: ${jlog.path}\n`);
+    return exit;
+  };
   jlog.line(`${verb} started: ${args.via !== undefined ? `--via ${args.via}` : rest[0] !== undefined ? 'relay or code given' : args.resume ? '--resume' : 'no argument'}`);
 
   let code: string | undefined;
@@ -141,10 +147,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       if (args.yesFinalCode !== undefined) return fail('--yes-final-code does not apply to the LAN join: no security code is compared on this path, the PIN and the two fingerprints already authenticate both machines', EXIT.usage);
       jlog.line('join: no relay and no --via: scanning the LAN');
       const picked = await pickFromScan({ scan: io.discoveryScan ?? realScan, ask: o.ask, say, log: jlog.line });
-      if (!picked.ok) {
-        jlog.line(`failed: ${picked.message}`);
-        return fail(detailed(picked.message));
-      }
+      if (!picked.ok) return jfail(picked.cause, picked.fix);
       viaAddress = picked.address;
       scanned = { name: picked.name, fingerprint: picked.fingerprint };
     } else if (relayUrl === undefined && !relayFreeSetup) {
@@ -166,37 +169,40 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   if (policyFlag === 'admin' && alreadyLocal) {
     return fail('--policy admin: this machine already manages its own allow list (policy mode local); `machine policy delegate` gives it back to the admin', EXIT.usage);
   }
+  // A machine that already joined a relay says so at once (before a step header, a scan or a login), with the way on: the saved token is kept unless --force.
+  if (!o.setup && !args.resume && !args.force && args.via === undefined) {
+    const joined = readRelayConfig(configDir);
+    if (joined !== undefined) {
+      const f = alreadyJoinedFailure({ relayUrl: joined.relayUrl, waiting: !existsSync(adminPinFile(configDir)) && readCandidacy(configDir) !== undefined });
+      return jfail(f.cause, f.fix);
+    }
+  }
   // The steps of the path this command takes (decision 67): known now, so that the total is exact. A step already done is shown as one line.
-  const allowListStep: StepDef[] = [{ key: 'allow-list', title: 'Allow list', ...(alreadyLocal ? { skipped: 'policy mode local' } : {}) }];
+  // The answer saved with the pending candidacy (--resume, or a `setup` run again on a saved token): reused, the question is not asked twice.
+  const savedChoice = args.resume || (o.setup && readRelayConfig(configDir) !== undefined) ? readCandidacy(configDir)?.policyMode : undefined;
+  // The step "Allow list" exists only when it asks something: a flag, a saved answer or a local mode decide without a question (and say nothing: the person chose it).
+  const allowListStep: StepDef[] = [{ key: 'allow-list', title: 'Allow list', ...(alreadyLocal || policyFlag !== undefined || savedChoice !== undefined ? { skipped: 'decided without a question' as const } : {}) }];
   const holdsKey = existsSync(adminKeyFile(configDir));
   const selfApproving = o.setup || (holdsKey && !args.noWait && viaAddress === undefined);
-  const identityDone = machineExists(configDir);
   const approvalKept = args.resume && readCandidacy(configDir)?.approval !== undefined;
   const plan: StepDef[] = relayFreeSetup
     ? [
-        { key: 'identity', title: 'Identity', ...(identityDone ? { skipped: true as const } : {}) },
         { key: 'admin-key', title: 'Admin passphrase', ...(holdsKey ? { skipped: true as const } : {}) },
-        { key: 'done', title: 'Summary and next steps' },
       ]
     : viaAddress !== undefined
     ? [
-        { key: 'identity', title: 'Identity', ...(identityDone ? { skipped: true as const } : {}) },
         ...allowListStep,
-        { key: 'candidacy', title: `Knock at ${describeAddress(viaAddress)} and wait for the approver` },
         // No security code on this path: the PIN proof and the two fingerprints authenticate both machines (T-05, decision of 2026-12-21).
-        { key: 'done', title: 'Done' },
+        { key: 'candidacy', title: `Knock at ${describeAddress(viaAddress)} and wait for the approver` },
       ]
     : o.setup
     ? [
-        { key: 'identity', title: 'Identity', ...(identityDone ? { skipped: true as const } : {}) },
         { key: 'admin-key', title: 'Admin passphrase', ...(holdsKey ? { skipped: true as const } : {}) },
         { key: 'login', title: 'Relay login', ...(readRelayAdminConfig(configDir) !== undefined ? { skipped: true as const } : {}) },
         ...allowListStep,
         { key: 'candidacy', title: 'Enrolment of this machine' },
-        { key: 'done', title: 'Summary and next steps' },
       ]
     : [
-        { key: 'identity', title: 'Identity', ...(identityDone ? { skipped: true as const } : {}) },
         { key: 'login', title: 'Relay login', ...(args.resume ? { skipped: true as const } : {}) },
         ...allowListStep,
         {
@@ -206,7 +212,6 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
         },
         // Nothing to compare when this machine approves itself, and no approval to compare before the admin acted.
         ...(selfApproving || args.noWait ? [] : [{ key: 'compare', title: 'Security code comparison' }]),
-        { key: 'done', title: args.noWait ? 'Next steps' : 'Done' },
       ];
   const steps = createSteps(say, plan);
   const skippedKeys = new Set(plan.filter((d) => d.skipped !== undefined).map((d) => d.key));
@@ -217,15 +222,17 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
 
   // The identity: created here when there is none (name from --name or from the computer name, decision 52). Before any one-shot code is spent.
   try {
-    if (!identityDone) enter('identity');
     if (args.resume) {
       readMachine(configDir);
       if (args.name !== undefined) ensureMachine(configDir, { name: args.name });
     } else {
       const ensured = ensureMachine(configDir, { ...(args.name !== undefined ? { name: args.name } : {}), ...(io.hostname ? { hostname: io.hostname } : {}) });
-      if (ensured.note !== undefined) io.stderr(`[info] ${ensured.note}\n\n`);
-      // The step says what it did (an identity that already existed is "(already done)" and says nothing).
-      if (ensured.created) say(`[ok] identity created: "${ensured.machine.name}" (${ensured.machine.uuid})\n`);
+      if (ensured.note !== undefined) io.stderr(`[info] ${ensured.note}\n`);
+      // An identity that already existed says nothing; the uuid is a fact for the log.
+      if (ensured.created) {
+        say(`[ok] identity created: "${ensured.machine.name}"\n`);
+        out.detail(`identity created: uuid ${ensured.machine.uuid}`);
+      }
     }
   } catch (e) {
     if (e instanceof NotInitializedError) return fail(e.message);
@@ -250,7 +257,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
         passphrase = created.passphrase;
         say(`[ok] admin key created (id ${created.adminKeyId})\n`);
       } else if (args.hint !== undefined) {
-        io.stderr('[warn] --hint ignored: the admin key already exists on this machine, its hint cannot change here\n\n');
+        out.warn('--hint ignored: the admin key already exists on this machine, its hint cannot change here');
       }
       if (!relayFreeSetup && readRelayAdminConfig(configDir) === undefined) {
         enter('login');
@@ -270,11 +277,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
             setup: true,
             ...(io.now ? { now: io.now } : {}),
           });
-          say(
-            alsoMachineToken
-              ? `[ok] relay token "${login.label}" saved for ${login.relayUrl}: it is the token of this machine and its admin token (MACHINE ADMIN: it cannot manage tokens)\n\n`
-              : `[ok] admin token "${login.label}" saved for ${login.relayUrl} (MACHINE ADMIN: it cannot manage tokens)\n\n`,
-          );
+          say(`[ok] ${alsoMachineToken ? 'relay' : 'admin'} login approved, token "${login.label}" saved for ${login.relayUrl} (MACHINE ADMIN: it cannot manage tokens)\n`);
         } finally {
           process.removeListener('SIGINT', onSigint);
         }
@@ -291,10 +294,8 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   if (relayFreeSetup) {
     enter('done');
     const own = readMachine(configDir);
-    emit(
-      { relayFree: true, name: own.name, uuid: own.uuid },
-      setupDoneScreen(own),
-    );
+    out.detail(`setup: relay-free network, machine ${own.uuid}`);
+    emit({ relayFree: true, name: own.name, uuid: own.uuid }, setupDoneScreen(own, args.autoStartup));
     return EXIT.ok;
   }
 
@@ -311,8 +312,6 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     }
   }
 
-  // The answer saved with the pending candidacy (--resume, or a `setup` run again on a saved token): reused, the question is not asked twice.
-  const savedChoice = args.resume || (o.setup && readRelayConfig(configDir) !== undefined) ? readCandidacy(configDir)?.policyMode : undefined;
   let chosenMode: AllowListMode | undefined;
   // Widened on purpose: it is assigned inside decideAllowList, which TypeScript does not follow in the narrowing below.
   let chosenHow = 'already-local' as AllowListHow | 'saved' | 'already-local';
@@ -325,7 +324,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     }
     enter('allow-list');
     if (policyFlag === undefined && savedChoice !== undefined) {
-      say(`Allow list: managed by ${savedChoice === 'admin' ? 'the network' : 'this machine'} (the answer saved with the pending candidacy).\n`);
+      jlog.line(`allow list: ${savedChoice} (the answer saved with the pending candidacy)`);
       chosenMode = savedChoice;
       chosenHow = 'saved';
       return chosenMode;
@@ -380,6 +379,8 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       ...(io.hostname ? { hostname: io.hostname } : {}),
       say,
       step: enter,
+      // Without step headers (fewer than 4 steps) the relay login names itself.
+      titled: steps.total < MIN_NUMBERED_STEPS,
       // Decision 135: the question comes before the candidacy is posted, and the candidacy carries the answer.
       policy: {
         choose: decideAllowList,
@@ -391,12 +392,10 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       // Decision 55: the candidacy code is internal (the admin machine recomputes it and refuses a different one); a person compares the security code only.
       onPosted: (p) => {
         if (args.json && args.noWait) return;
-        say(
-          `[ok] ${p.resumed ? 'resuming on' : 'joined'} the relay ${p.relayUrl} as "${p.name}"${o.setup ? '' : ` (token "${p.label}" saved)`}\n` +
-            // The machine that holds the admin key approves its own candidacy a moment later: the id and the expiry are noise there.
-            (selfApproves ? '\n' : `Candidacy ${p.candidacyId} posted: it ${expiryText(p.expiresAt, epochSeconds())}.\n`) +
-            (args.verbose && !selfApproves ? `Candidacy code (--verbose; the admin machine recomputes it itself, there is nothing to compare):\n\n  ${p.verificationCode}\n\n` : ''),
-        );
+        // The machine that holds the admin key approves its own candidacy a moment later: its enrollment line follows, nothing to say here.
+        out.detail(`join: ${p.resumed ? 'resumed on' : 'joined'} ${p.relayUrl} as "${p.name}" (token "${p.label}"), candidacy ${p.candidacyId} posted, it ${expiryText(p.expiresAt, epochSeconds())}`);
+        say(joinedLine({ relayUrl: p.relayUrl, name: p.name, label: p.label, resumed: p.resumed, selfApproves, expiry: expiryText(p.expiresAt, epochSeconds()) }));
+        if (args.verbose && !selfApproves) say(`Candidacy code (--verbose; the admin machine recomputes it itself, there is nothing to compare): ${p.verificationCode}\n`);
       },
       ...(selfApproves
         ? {
@@ -418,8 +417,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
                   reject: false,
                   verbose: args.verbose,
                   prompt: signPrompt,
-                  // The passphrase just set signs this enrollment: said once instead of the usual "Enter the admin passphrase".
-                  ...(passphrase !== undefined ? { signingNote: '\nSigning with the admin passphrase you just set.\n' } : {}),
+                  detail: out.detail,
                   ask: o.ask,
                   say,
                   now: epochSeconds,
@@ -450,28 +448,26 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
 
   // Nothing is started at login unless --auto-startup was given: otherwise only a suggestion (stderr with --json, so stdout stays one JSON document).
   const startupHint = args.autoStartup ? '' : 'To start machine at login run: machine startup enable\n';
+  // The text of the screen suggests it as a step; the hint is kept for --json (stderr) and the pending-candidacy screen.
   // A paragraph of its own (the human reads the next steps, then the optional one).
   const startupSpaced = startupHint === '' ? '' : `\n${startupHint}`;
   // Decision 70: the step "Allow list", once this machine is enrolled. A failure here never undoes the enrolment: the machine keeps the default (the admin), the failure is reported at the end.
   let allowMode: AllowListMode = alreadyLocal ? 'local' : 'admin';
   let allowKeyId: string | undefined;
-  let allowProblem: string | undefined;
+  let allowProblem: { cause: string; fix: string } | undefined;
   if (result.status === 'enrolled' && !alreadyLocal) {
     // The question was asked before the candidacy (decideAllowList); only what it chose is done here.
     const chosen = { mode: await decideAllowList(), how: chosenHow };
     if (chosen.mode === 'local') {
       try {
-        say('\n');
         const enabled = await runLocalEnable(configDir, { prompt: o.prompt, ask: o.ask, say, warn: io.stderr, now: epochSeconds });
         allowMode = 'local';
         allowKeyId = enabled.keyId;
         say(`[ok] this machine manages its own allow list (policy key ${enabled.keyId})\n`);
       } catch (e) {
         if (e instanceof PromptTimeoutError) throw e;
-        allowProblem = `this machine is enrolled, but its allow list could not be taken over: ${(e as Error).message}. The admin still manages it (the default); run \`machine policy local enable\` to try again`;
+        allowProblem = { cause: `this machine is enrolled, but its allow list could not be taken over: ${(e as Error).message}`, fix: 'the admin still manages it (the default); run `machine policy local enable` to try again' };
       }
-    } else if (chosen.how !== 'default-no-terminal') {
-      say('[ok] the network manages the allow list of this machine\n');
     }
   }
   // Said again here: the warning of a relay that did not carry the choice scrolls away.
@@ -495,10 +491,12 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       relayUrl: result.posted.relayUrl,
       ...(via !== undefined ? { via: describeAddress(via.address) } : {}),
       ...(relayLacksPolicyMode ? { relayLacksPolicyMode: chosenMode ?? allowMode } : {}),
-      adminKeyCopyText: e.adminKeyCopy.text,
+      adminKeyCopyText: shortCopyText(e.adminKeyCopy),
       ...(e.adminKeyCopy.auditWarning !== undefined ? { adminKeyCopyWarning: e.adminKeyCopy.auditWarning } : {}),
-      startupHint,
+      startupEnabled: args.autoStartup,
     });
+    out.detail(`enrolled: ${e.adminKeyCopy.text}`);
+    for (const d of enrolledDetails({ name: e.self.name, uuid: e.self.uuid, adminKeyId: e.adminKeyId, peers: e.peers, isAdminMachine: e.isAdminMachine, allowMode, relayUrl: result.posted.relayUrl, ...(via !== undefined ? { via: describeAddress(via.address) } : {}) })) out.detail(d);
     emit({ ...e, ...(via !== undefined ? { via: describeAddress(via.address) } : { relayUrl: result.posted.relayUrl }), policyMode: allowMode }, screen);
   }
   if (args.json && startupHint) io.stderr(startupHint);
@@ -507,9 +505,9 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     const problem = await enableAfterJoin(ctx, say);
     if (problem !== undefined) {
       const what = problem.jobRegistered ? 'joined the relay and the startup job is registered, but the daemon is not running' : 'joined the relay, but the startup job could not be enabled';
-      return fail(`${what}: ${problem.message}\nthe join is kept; fix the cause, then run \`machine startup enable\``);
+      return jfail(`${what}: ${problem.message}`, 'the enrollment is kept; fix the cause, then run `machine startup enable`');
     }
   }
-  if (allowProblem !== undefined) return fail(allowProblem);
+  if (allowProblem !== undefined) return jfail(allowProblem.cause, allowProblem.fix);
   return distributionFailed ? EXIT.failure : EXIT.ok;
 }

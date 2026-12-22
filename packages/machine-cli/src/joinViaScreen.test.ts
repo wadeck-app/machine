@@ -45,13 +45,14 @@ describe('machine join --via: exact screen', () => {
     await expect(run).rejects.toThrow(/rejected/);
     const own = formatFullKeyFingerprint(keyId(exportMachineInfo(c).identityPublicKey));
     expect(out.join('')).toBe(
-      '\n  Connected to 192.168.1.220:47921\n' +
-        `\n      Fingerprint   ${formatFullKeyFingerprint(keyId(host.publicKey))}\n` +
-        '\n  Does it read the same on the admin machine? If not, press Ctrl-C.\n\n' +
-        '\n  PIN accepted.\n' +
-        `\n  This machine   ${own}   (the admin machine shows it too)\n` +
-        '\n  Waiting for approval, up to 15 min.   Ctrl-C to stop.\n  On the admin machine, run:   machine admin approve\n',
+      '\nConnected to 192.168.1.220:47921\n' +
+        `  Fingerprint   ${formatFullKeyFingerprint(keyId(host.publicKey))}\n` +
+        'Does it read the same on the admin machine? If not, press Ctrl-C.\n' +
+        'PIN accepted.\n' +
+        `This machine: ${own} (the admin machine shows it too)\n` +
+        'Waiting for approval, up to 15 min (Ctrl-C stops). On the admin machine run: machine admin approve\n',
     );
-    expect(prompts).toEqual(['  PIN (4 digits): ']);
+    expect(out.join('').split('\n').length - 1).toBeLessThanOrEqual(7);
+    expect(prompts).toEqual(['PIN (4 digits): ']);
   });
 });

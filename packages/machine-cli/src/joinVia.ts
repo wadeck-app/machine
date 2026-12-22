@@ -113,7 +113,7 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
     }
     log(`fingerprint presented: ${formatFullKeyFingerprint(presented)}`);
     // Nothing was sent so far. The fingerprint is the crucial value: on its own line, then the one thing to check.
-    o.say(`${blankBefore(o.say)}  Connected to ${o.name !== undefined ? `${o.name} ` : ''}${where}\n\n      Fingerprint   ${formatFullKeyFingerprint(presented)}\n\n  Does it read the same on the admin machine? If not, press Ctrl-C.\n\n`);
+    o.say(`${blankBefore(o.say)}Connected to ${o.name !== undefined ? `${o.name} ` : ''}${where}\n  Fingerprint   ${formatFullKeyFingerprint(presented)}\nDoes it read the same on the admin machine? If not, press Ctrl-C.\n`);
     // Typing the PIN is the validation. Nothing was sent so far; the other machine keeps this connection open for 5 minutes at most (or the end of its window), and so does this prompt.
     const waitMs = o.pinWaitMs ?? INTRODUCTION_FIRST_PROOF_WAIT_MS;
     let wrongPins = 0;
@@ -126,7 +126,7 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
       expired.catch(() => undefined);
       let typed: string;
       try {
-        typed = await Promise.race([o.prompt(`  PIN (4 digits): `), expired, interrupted]);
+        typed = await Promise.race([o.prompt('PIN (4 digits): '), expired, interrupted]);
       } catch (e) {
         log(`PIN prompt ended: ${(e as Error).message}`);
         if (e instanceof PromptTimeoutError) throw new Error(`no PIN was typed within ${e.seconds} s: the other machine does not keep an idle connection much longer. Nothing was sent: ${restart}`);
@@ -138,7 +138,7 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
       log(`PIN typed: ${typed.trim().length} characters, ${parsed.ok ? 'parse ok' : 'parse refused'}`);
       if (!parsed.ok) {
         if (++malformed >= MAX_PIN_ATTEMPTS) throw new Error(parsed.message);
-        o.say('  The PIN has 4 digits. Type it again.\n\n');
+        o.say('The PIN has 4 digits. Type it again.\n');
         continue;
       }
       // The host closed this idle connection before any PIN was typed (its window was closed or ran out, it stopped, the network dropped): a proof would go nowhere.
@@ -158,10 +158,10 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
         log(`host answered: no (${e.kind}), the connection ended: wrong PIN, window closed or slot taken (attempt ${wrongPins} of ${MAX_PIN_ATTEMPTS})`);
         channel.close();
         if (wrongPins >= MAX_PIN_ATTEMPTS) {
-          o.say(`  Wrong PIN (attempt ${wrongPins} of ${MAX_PIN_ATTEMPTS}). The other machine closes its window after 3 wrong PINs.\n`);
+          o.say(`Wrong PIN (attempt ${wrongPins} of ${MAX_PIN_ATTEMPTS}). The other machine closes its window after 3 wrong PINs.\n`);
           throw new Error(`${MAX_PIN_ATTEMPTS} wrong PINs: nothing was enrolled. Run \`machine admin invite\` on the machine of the network for a new PIN, then \`machine join\` here again`);
         }
-        o.say(`  Wrong PIN (attempt ${wrongPins} of ${MAX_PIN_ATTEMPTS}). Check the PIN shown on the other machine.\n\n`);
+        o.say(`Wrong PIN (attempt ${wrongPins} of ${MAX_PIN_ATTEMPTS}). Check the PIN shown on the other machine.\n`);
         try {
           channel = await open();
         } catch (reconnect) {
@@ -185,7 +185,7 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
     const frame = { type: 'candidacy', name: info.name, hostname: sanitizeHostname((o.hostname ?? osHostname)()), identityPublicKey: info.identityPublicKey, random, uuid: info.uuid.toLowerCase(), ...(mode !== undefined ? { policyMode: mode } : {}) };
     session.send(frame);
     log('candidacy sent');
-    o.say('\n  PIN accepted.\n');
+    o.say('PIN accepted.\n');
     const approval = await waitForApproval(session, o, where, formatFullKeyFingerprint(keyId(info.identityPublicKey)));
     ended = true;
     // The approver may hand over documents on this same session while the human compares the code (peers, notice recipients, aliases): kept in memory, applied only after the admin key is pinned.
@@ -303,7 +303,7 @@ async function waitForApproval(session: PeerSession, o: JoinViaOptions, where: s
         if (!announced) {
           announced = true;
           // Review M1: the other direction of the comparison. The approver reads this fingerprint next to the candidate it is asked about: a machine that is not this one shows another.
-          o.say(`\n  This machine   ${ownFingerprint}   (the admin machine shows it too)\n\n  Waiting for approval, up to ${Math.max(1, Math.round(o.timeoutMs / 60_000))} min.   Ctrl-C to stop.\n  On the admin machine, run:   machine admin approve\n`);
+          o.say(`This machine: ${ownFingerprint} (the admin machine shows it too)\nWaiting for approval, up to ${Math.max(1, Math.round(o.timeoutMs / 60_000))} min (Ctrl-C stops). On the admin machine run: machine admin approve\n`);
         }
         continue;
       }

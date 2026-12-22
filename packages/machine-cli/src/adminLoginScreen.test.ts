@@ -5,16 +5,13 @@ import { deviceLoginScreen } from './adminLoginScreen.js';
 const base = { relayUrl: 'https://relay.example', label: 'desk admin', userCode: 'ADMN-7K42', verificationUrl: 'https://relay.example/device', minutes: 5 };
 
 describe('admin login: the console screen', () => {
-  it('machine admin: code and page aligned on their own lines, one instruction line', () => {
+  it('machine admin: code and page aligned on their own lines, one instruction line, no blank line (4 lines)', () => {
     expect(deviceLoginScreen({ ...base, access: 'machine-admin', asMachineToken: false })).toBe(
       [
         'Admin login on https://relay.example (MACHINE ADMIN: can approve machines, cannot manage tokens).',
-        '',
         '  Code   ADMN-7K42',
         '  Page   https://relay.example/device',
-        '',
-        'Compare it in the relay console, then approve.',
-        'Waiting for the approval (up to 5 min, Ctrl-C stops it and nothing is stored).',
+        'Compare it in the relay console, then approve. Waiting up to 5 min, Ctrl-C stops (nothing is stored).',
         '',
       ].join('\n'),
     );
@@ -22,7 +19,7 @@ describe('admin login: the console screen', () => {
 
   it('setup (the token is also the machine token): the heading says so, the rest is the same', () => {
     expect(deviceLoginScreen({ ...base, access: 'machine-admin', asMachineToken: true }).split('\n')[0]).toBe(
-      'Relay login on https://relay.example (MACHINE ADMIN: can approve machines, cannot manage tokens): one confirmation gives this machine its relay token and the admin rights to approve machines.',
+      'Relay login on https://relay.example (MACHINE ADMIN: can approve machines, cannot manage tokens; it is also the relay token of this machine).',
     );
   });
 
@@ -30,12 +27,9 @@ describe('admin login: the console screen', () => {
     expect(deviceLoginScreen({ ...base, access: 'full', asMachineToken: false })).toBe(
       [
         'Admin login on https://relay.example (FULL ACCESS: can also manage tokens).',
-        '',
         '  Code   ADMN-7K42',
         '  Page   https://relay.example/device',
-        '',
-        'Type it in the relay console, check the request is named "desk admin", then approve.',
-        'Waiting for the approval (up to 5 min, Ctrl-C stops it and nothing is stored).',
+        'Type it in the relay console, check the request is named "desk admin", then approve. Waiting up to 5 min, Ctrl-C stops (nothing is stored).',
         '',
       ].join('\n'),
     );

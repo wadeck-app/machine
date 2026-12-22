@@ -104,9 +104,9 @@ describe('machine join by device login', () => {
 
     const lines = r.out.split('\n');
     // The relay login code: named, alone on its line, said to be typed on the relay page (decision 55).
-    expect(lines).toContain('      Code   BCDF-GH23');
-    expect(r.out).toMatch(/Relay login[\s\S]*Code   BCDF-GH23[\s\S]*check this code and the source address, then approve:/);
-    expect(lines).toContain('      https://relay.example/device?code=BCDF-GH23');
+    expect(lines).toContain('  Code   BCDF-GH23');
+    expect(r.out).toMatch(/Relay login:\n  Code   BCDF-GH23\n  Page   https:\/\/relay\.example\/device\?code=BCDF-GH23\nApprove it in the relay console \(compare the code and the source address\)/);
+    expect(lines).toContain('  Page   https://relay.example/device?code=BCDF-GH23');
     expect(r.out).not.toContain("several codes");
     expect(timing.sleeps).toHaveLength(3);
     for (const ms of timing.sleeps) expect(ms).toBeGreaterThanOrEqual(MIN_DEVICE_POLL_MS);
@@ -132,10 +132,11 @@ describe('machine join by device login', () => {
 
   it('the label returned by the relay (suffix) is the one stored', async () => {
     const timing = fakeTiming((_ms, n) => n === 1 && relay.deviceApprove({ label: 'laptop-2' }));
-    const r = await join_(['--no-wait'], { timing });
+    const r = await join_(['--no-wait', '--verbose'], { timing });
     expect(r.code, r.err).toBe(0);
     expect(readRelayConfig(dir)?.label).toBe('laptop-2');
-    expect(r.out).toContain('"laptop-2"');
+    // The label is a fact of the log (--verbose shows it), not of the screen.
+    expect(r.err).toContain('(token "laptop-2")');
   });
 
   it('--json: stdout is one JSON document, the code and the page go to stderr', async () => {
@@ -143,7 +144,7 @@ describe('machine join by device login', () => {
     const r = await join_(['--no-wait', '--json'], { timing });
     expect(r.code, r.err).toBe(0);
     expect(JSON.parse(r.out)).toMatchObject({ label: 'laptop' });
-    expect(r.err.split('\n')).toContain('      Code   BCDF-GH23');
+    expect(r.err.split('\n')).toContain('  Code   BCDF-GH23');
     noSecrets(r.out, r.err);
   });
 
@@ -323,8 +324,7 @@ describe('machine join and the startup at login', () => {
       const r = await auto(['--auto-startup']);
       expect(r.code, r.err).toBe(0);
       expect(stub.calls().map((c) => c.slice(0, 3))).toEqual([['ensure', 'startup', 'machine'], ['restart-job', 'machine', '--json']]);
-      expect(r.out).toContain('[ok] startup job "machine" added');
-      expect(r.out).toContain('[ok] daemon started (peer port 2)');
+      expect(r.out).toContain('[ok] startup job "machine" added, daemon started (peer port 2)');
       expect(r.out).not.toContain('To start machine at login run');
       expect(readRelayConfig(dir)).toBeDefined();
     });
@@ -406,7 +406,7 @@ describe('no default relay', () => {
   it('join without argument and without stored relay scans the LAN (lan-discovery.md 6): with no answer it fails in three short lines naming what to run on both machines, nothing sent to the relay', async () => {
     const r = await cliRaw(dir, ['join'], undefined, { discoveryScan: async () => ({ candidates: [], omitted: 0 }) });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/no machine answered on this LAN \(3 s\)\./);
+    expect(r.err).toMatch(/no machine answered on this LAN \(3 s\)\n/);
     expect(r.err).toMatch(/machine admin invite/);
     expect(r.err).toMatch(/machine join --via <host:port>/);
     expect(existsSync(relayFile(dir))).toBe(false);
@@ -442,7 +442,7 @@ describe('no default relay', () => {
     await ok(dir, ['join', '12345678', '--relay', relay.url, '--no-wait']);
     const r = await cli(dir, ['join', '--resume', '--no-wait']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain(`resuming on the relay ${relay.url}`);
+    expect(r.out).toContain(`resuming on ${relay.url} as`);
     expect(readRelayConfig(dir)?.relayUrl).toBe(relay.url);
   });
 
@@ -460,8 +460,8 @@ describe('the wait for the approval in the relay console is announced', () => {
     const timing = fakeTiming((_ms, n) => n === 1 && relay.deviceApprove());
     const r = await cli(dir, ['join', relay.url, '--no-wait'], forbidden('a prompt'), { ...headless, timing });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/Waiting for approval, up to 5 min\.   Ctrl-C to stop\./);
-    expect(r.out.indexOf('Waiting for approval')).toBeGreaterThan(r.out.indexOf('check this code and the source address'));
-    expect(r.out.indexOf('Waiting for approval')).toBeLessThan(r.out.indexOf('[ok] relay access approved'));
+    expect(r.out).toMatch(/Waiting up to 5 min, Ctrl-C stops\./);
+    expect(r.out.indexOf('Waiting up to')).toBeGreaterThan(r.out.indexOf('Code   '));
+    expect(r.out.indexOf('Waiting up to')).toBeLessThan(r.out.indexOf('[ok] joined'));
   });
 });

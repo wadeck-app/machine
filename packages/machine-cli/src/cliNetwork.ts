@@ -4,7 +4,7 @@ import { askFromFlags, InputDeclarationError, parseInputDeclaration, type InputD
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
 import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
-import { describeAddress, PeerAddressError } from './peerAddresses.js';
+import { connectFailureAdvice, describeAddress, PeerAddressError } from './peerAddresses.js';
 import { adminKeyFile, assertCanInitAdminKey, pinAdminKey, signPolicyFile } from './admin.js';
 import { createSteps, trackedSay } from './steps.js';
 import { createAdminKey, runJoinCommand } from './cliJoin.js';
@@ -386,7 +386,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const how = args.out ? `run \`machine admin distribute --policy ${args.out}\`` : 'save it with --out <file>, then run `machine admin distribute --policy <file>`';
       // --no-distribute: the owner asked for the file alone (offline file mode); the target is NOT told, which is said, and it is not a failure.
       if (args.noDistribute) {
-        io.stderr(`[info] not sent (--no-distribute): ${how} to send it\n`);
+        ctx.out.progress(`not sent (--no-distribute): ${how} to send it`);
         return EXIT.ok;
       }
       // No admin relay token: the policy goes straight to the target when it can be dialled, else it is named as offline with the command that sends it later (relay-free.md section 10).
@@ -665,7 +665,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const bundle = readObject(first, 'bundle') as unknown as PeerBundle;
       if (typeof bundle.registration !== 'object' || bundle.registration === null) throw new Error(`bundle ${first} has no registration: pass the file written by \`machine admin register\``);
       importPeer(configDir, bundle, { now });
-      emit({ imported: bundle.registration.body.uuid }, `[ok] this machine now trusts "${bundle.registration.body.name}" (${bundle.registration.body.uuid})\n`);
+      ctx.out.detail(`peer import: ${bundle.registration.body.name} is ${bundle.registration.body.uuid}`);
+      emit({ imported: bundle.registration.body.uuid }, `[ok] this machine now trusts "${bundle.registration.body.name}"\n`);
       return EXIT.ok;
     }
     if (sub === 'connect') return await runPeerConnect(ctx);
@@ -722,7 +723,9 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       return code;
     } catch (e) {
       reporter.thrown(e);
-      return fail((e as Error).message, EXIT.peer);
+      // No address answered: the cause, the fix and the log on the screen; the --json document above kept the whole sentence.
+      const advice = connectFailureAdvice(e);
+      return advice !== undefined ? ctx.out.fail(advice.cause, advice.fix, EXIT.peer) : fail((e as Error).message, EXIT.peer);
     }
   }
 
@@ -924,7 +927,7 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   if (answer.timedOut) io.stderr('[warn] the command was stopped: it exceeded the time limit of the peer\n');
   if (answer.truncated) io.stderr('[warn] the output was cut: it exceeded the output limit of the peer\n');
   // A peer older than decision 70 never sends it. The value comes from the peer: only a plain code page name is shown.
-  if (typeof answer.decodedFrom === 'string' && /^cp\d{3,5}$/.test(answer.decodedFrom)) io.stderr(`[info] output decoded from the target's code page ${answer.decodedFrom}\n`);
+  if (typeof answer.decodedFrom === 'string' && /^cp\d{3,5}$/.test(answer.decodedFrom)) ctx.out.progress(`output decoded from the target's code page ${answer.decodedFrom}`);
   if (answer.outputNotUtf8) io.stderr('[warn] the output is not valid UTF-8 (probably an OEM code page): accented characters may be wrong\n');
   return remoteExitCode(answer.exitCode);
 }

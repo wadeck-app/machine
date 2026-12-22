@@ -53,7 +53,7 @@ describe('machine install (list)', () => {
     expect(r.out).not.toMatch(/platforms: linux|supported on this machine|state:/);
     expect(r.out).not.toContain('a root-owned script and a sudoers rule');
     for (const line of r.out.split('\n').filter((l) => /^ {2}\S/.test(l) && !l.includes('machine install'))) expect(line.length, line).toBeLessThanOrEqual(80);
-    expect(r.out).toContain('machine install <id> [--dry-run | --check | --refresh | --remove] [--yes] [--minutes <n>] [--rdp-minutes <n>] [--ssh-minutes <n>] [--wake-grace-minutes <n>] [--json]');
+    expect(r.out).toContain('Usage: machine install <id> [--check | --dry-run | --refresh | --remove] [--json]');
     // The only sudo call of the list is the listing that never prompts.
     expect(r.fake.calls.filter((c) => c.startsWith('/usr/bin/sudo'))).toEqual(['/usr/bin/sudo -n -l /usr/bin/systemctl suspend']);
     expect(r.fake.staged.size).toBe(0);
@@ -247,7 +247,7 @@ describe('machine install suspend', () => {
 
   it('the usage and the item help say that no question is asked, and keep --yes as a compatibility flag', async () => {
     const list = await run([], {});
-    expect(list.out).toContain('machine install <id>              prints them, then runs them with sudo (your own password is the confirmation; Ctrl-C stops)');
+    expect(list.out).toContain('  no flag: print the plan, run it with sudo (your password confirms)');
     expect(list.out).not.toMatch(/asks y\/N/);
     for (const id of ['suspend', 'idle-suspend']) {
       const help = await cli(dir, ['install', id, '--help']);
@@ -370,21 +370,23 @@ describe('machine status: the line of the installed items', () => {
   const statusWith = async (o: FakeInstallOptions) => {
     expect((await cli(dir, ['init', '--name', 'desktop'])).code).toBe(0);
     const fake = fakeInstall(o);
-    const r = await cli(dir, ['status'], undefined, { install: fake.env });
+    // --verbose: the healthy line is a fact of the log, shown on stderr as `[detail] status: ...`.
+    const r = await cli(dir, ['status', '--verbose'], undefined, { install: fake.env });
     return { ...r, fake };
   };
 
   it('prints "installed: suspend (up to date)" and runs no sudo', async () => {
     const r = await statusWith({ ...INSTALLED, tty: false });
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/^installed: suspend \(up to date\)$/m);
+    expect(r.out).not.toMatch(/installed: suspend/);
+    expect(r.err).toMatch(/^\[detail\] status: installed: suspend \(up to date\)$/m);
     expect(r.fake.calls.filter((c) => c.startsWith('/usr/bin/sudo'))).toEqual([]);
   });
 
   it('an outdated item is a warning with the command', async () => {
     const old = (shipped.files[0] as { content: string }).content.replace('3 s', '9 s');
     const r = await statusWith({ ...INSTALLED, userFiles: { '/usr/local/bin/machine-suspend': old } });
-    expect(r.out).toMatch(/^\[warn\] installed: suspend is outdated: run machine install suspend --refresh$/m);
+    expect(r.out).toMatch(/^ {2}\[warn\] installed: suspend is outdated: run machine install suspend --refresh$/m);
   });
 
   it('prints nothing about it when no item is installed, and in --json lists the installed ones only', async () => {

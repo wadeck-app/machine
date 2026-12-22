@@ -33,8 +33,8 @@ describe('parseAllowListAnswer', () => {
 });
 
 describe('the question', () => {
-  it('one line with both choices, the default marked, then a blank line (exact text)', () => {
-    expect(allowListQuestion()).toBe('  The allow list is managed by:   1 the network (default)   2 this machine\n\n');
+  it('one line with both choices, the default marked, the prompt right under it (exact text)', () => {
+    expect(allowListQuestion()).toBe('The allow list is managed by:   1 the network (default)   2 this machine\n');
   });
 });
 
@@ -42,8 +42,8 @@ describe('chooseAllowList', () => {
   it('Enter: the network (default)', async () => {
     const t = io(['']);
     expect(await chooseAllowList({ ...t })).toEqual({ mode: 'admin', how: 'answer' });
-    expect(t.said.join('')).toBe('\n  The allow list is managed by:   1 the network (default)   2 this machine\n\n');
-    expect(t.asked).toEqual(['  Choice [1]: ']);
+    expect(t.said.join('')).toBe('\nThe allow list is managed by:   1 the network (default)   2 this machine\n');
+    expect(t.asked).toEqual(['Choice [1]: ']);
   });
 
   it('2: this machine', async () => {
@@ -51,31 +51,30 @@ describe('chooseAllowList', () => {
     expect(await chooseAllowList({ ...t })).toEqual({ mode: 'local', how: 'answer' });
   });
 
-  it('the flag skips the question and says what was chosen', async () => {
+  it('the flag skips the question and says nothing (the person typed it)', async () => {
     const t = io([]);
     expect(await chooseAllowList({ flag: 'local', ...t })).toEqual({ mode: 'local', how: 'flag' });
     expect(t.asked).toEqual([]);
-    expect(t.said.join('')).toBe('\n  Allow list: managed by this machine   (--policy local)\n');
+    expect(t.said.join('')).toBe('');
   });
 
   it('no terminal: the default is admin and it is said (a warning with the way to local)', async () => {
     const t = io([new Error('no terminal')]);
     expect(await chooseAllowList({ ...t })).toEqual({ mode: 'admin', how: 'default-no-terminal' });
-    expect(t.warned.join('')).toContain('no terminal to ask who manages the allow list');
-    expect(t.warned.join('')).toContain('--policy local');
+    expect(t.warned.join('')).toBe('[warn] no terminal to ask who manages the allow list: the network manages it\nFix: pass --policy local to manage it on this machine, or run `machine policy local enable` later\n');
   });
 
   it('an unclear answer is asked again; three in a row fall back to admin with a warning', async () => {
     const again = io(['x', '2']);
     expect(await chooseAllowList({ ...again })).toEqual({ mode: 'local', how: 'answer' });
-    expect(again.warned.join('')).toContain('"x" is not a choice');
+    expect(again.warned.join('')).toBe('[warn] "x" is not a choice\nFix: type 1 (the network), 2 (this machine) or press Enter for 1 (attempt 1 of 3)\n');
     const never = io(['x', 'y', 'z']);
     expect(await chooseAllowList({ ...never })).toEqual({ mode: 'admin', how: 'default-unclear' });
-    expect(never.warned.join('')).toContain('no valid choice after 3 attempts');
+    expect(never.warned.join('')).toContain('[warn] no valid choice after 3 attempts: the network manages the allow list\nFix: run `machine policy local enable` to manage it on this machine\n');
   });
 
   it('a prompt timeout is never turned into an answer', async () => {
-    const t = io([new PromptTimeoutError('  Choice [1]: ', 120)]);
+    const t = io([new PromptTimeoutError('Choice [1]: ', 120)]);
     await expect(chooseAllowList({ ...t })).rejects.toBeInstanceOf(PromptTimeoutError);
   });
 });

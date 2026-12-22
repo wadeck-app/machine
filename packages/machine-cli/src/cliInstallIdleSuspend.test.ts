@@ -444,7 +444,7 @@ describe('a tool the script needs is missing: never a silent default', () => {
 describe('machine status: the line of the installed items', () => {
   const statusOf = async (b: ReturnType<typeof box>) => {
     expect((await cli(dir, ['init', '--name', 'desktop'])).code).toBe(0);
-    return cli(dir, ['status'], undefined, { install: b.fake.env });
+    return cli(dir, ['status', '--verbose'], undefined, { install: b.fake.env });
   };
 
   it('installed: the minutes and the last decision, and no sudo at all', async () => {
@@ -452,7 +452,7 @@ describe('machine status: the line of the installed items', () => {
     await b.go(['idle-suspend', '--minutes', '15']);
     const mark = b.sudoCalls().length;
     const r = await statusOf(b);
-    expect(r.out).toMatch(/^installed: idle-suspend \(up to date; suspends after 15 min idle \(RDP: 20 min, SSH: 20 min, no tty: 2048 B\/s, wake grace: 5 min, checked every 1 min\); note: xprintidle missing, input idleness is not checked, and an RDP connection counts as activity: sudo apt install xprintidle; note: suspends 21 to 22 min after the last input with an RDP connection, 30 to 31 min without one \(checked every 1 min\); last decision: x machine-idle-suspend\[1\]: not idle: rdp connected\)$/m);
+    expect(r.err).toMatch(/^\[detail\] status: installed: idle-suspend \(up to date; suspends after 15 min idle \(RDP: 20 min, SSH: 20 min, no tty: 2048 B\/s, wake grace: 5 min, checked every 1 min\); note: xprintidle missing, input idleness is not checked, and an RDP connection counts as activity: sudo apt install xprintidle; note: suspends 21 to 22 min after the last input with an RDP connection, 30 to 31 min without one \(checked every 1 min\); last decision: x machine-idle-suspend\[1\]: not idle: rdp connected\)$/m);
     expect(b.sudoCalls().length).toBe(mark);
   });
 
@@ -461,7 +461,7 @@ describe('machine status: the line of the installed items', () => {
     await b.go(['idle-suspend']);
     b.fake.timer.running = false;
     const r = await statusOf(b);
-    expect(r.out).toMatch(/^\[warn\] installed: idle-suspend is incomplete \(machine-idle-suspend\.timer is not running \(systemctl is-active\)\): run machine install idle-suspend --refresh$/m);
+    expect(r.out).toMatch(/^ {2}\[warn\] installed: idle-suspend is incomplete \(machine-idle-suspend\.timer is not running \(systemctl is-active\)\): run machine install idle-suspend --refresh$/m);
   });
 
   it('nothing about it when it is not installed', async () => {

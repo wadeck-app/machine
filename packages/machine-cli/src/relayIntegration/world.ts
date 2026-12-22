@@ -29,7 +29,7 @@ export interface RunOptions {
   /** Visible questions answered in order; a question beyond the list fails the test loudly. */
   visible?: string[];
   /** What the person does while the command waits (each pause of a wait): `n` counts from 1, `out` is what was printed so far. */
-  onWait?: (n: number, out: string) => Promise<void>;
+  onWait?: (n: number, out: string, err: string) => Promise<void>;
   /** Approve every device login (machine, machine-admin or full access) in the relay console as soon as its code is printed (default true). */
   approveDevice?: boolean;
   hostname?: string;
@@ -119,14 +119,14 @@ export async function startWorld(name: string, relayOptions: { maxMachinesPerTok
         slept++;
         // The relay console: the person types the code shown on the machine.
         if (o.approveDevice !== false) {
-          for (const match of out.matchAll(/^\s*([A-Z0-9]{4}-[A-Z0-9]{4})\s*$/gm)) {
+          for (const match of out.matchAll(/^\s*Code\s+([A-Z0-9]{4}-[A-Z0-9]{4})\s*$/gm)) {
             const code = match[1] as string;
             if (approvedCodes.has(code)) continue;
             approvedCodes.add(code);
             await relay.approveDeviceCode(code);
           }
         }
-        await o.onWait?.(slept, out);
+        await o.onWait?.(slept, out, err);
       },
     };
     const split = args.indexOf('--');

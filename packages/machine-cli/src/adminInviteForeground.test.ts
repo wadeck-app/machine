@@ -100,7 +100,7 @@ describe('machine admin invite asks the approval in the foreground', () => {
     expect(invite.state.out).not.toMatch(/^Step \d/m);
     expect(invite.state.prompted.join('\n')).toMatch(/passphrase/i);
     // The joiner printed ITS OWN fingerprint before the PIN: the same text the approver read.
-    expect(joined.out).toContain(`This machine   ${fingerprint}`);
+    expect(joined.out).toContain(`This machine: ${fingerprint}`);
     expect(ended, invite.state.err).toBe(0);
     expect(joined.out).not.toMatch(SECURITY_CODE);
     expect(joined.code, joined.err).toBe(0);

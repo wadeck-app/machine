@@ -101,21 +101,18 @@ export function installFlagProblem(command: string, rest: string[], args: Parsed
 }
 
 function listText(statuses: ItemStatus[], columns: number | undefined): string {
-  const lines = ['machine install: what can be set up on THIS machine, and its state (a local command: never remote)', ''];
+  const lines = ['machine install: what can be set up on this machine (local only)', ''];
   const now = Date.now();
   for (const status of statuses) {
     lines.push(...statusBlock(status, { columns, now }));
   }
   lines.push(
     '',
-    `Usage: ${USAGE}`,
-    '  machine install status            this list again (read-only, no password; --json for scripts)',
-    '  machine install <id> --check      the state of one item; exit 0 only when installed and up to date',
-    '  machine install <id> --dry-run    the full description, every file and command; changes nothing',
-    '  machine install <id>              prints them, then runs them with sudo (your own password is the confirmation; Ctrl-C stops)',
-    '  machine install <id> --refresh    writes the whole plan again (repairs what was changed by hand)',
-    '  machine install <id> --remove     removes exactly what was installed',
-    'More: machine install --help',
+    'Usage: machine install <id> [--check | --dry-run | --refresh | --remove] [--json]',
+    '  no flag: print the plan, run it with sudo (your password confirms)',
+    '  --check: the state (exit 0 only when up to date)   --dry-run: the plan only',
+    '  --refresh: write the plan again   --remove: remove exactly what was installed',
+    'More: machine install --help (every flag)',
   );
   return `${lines.join('\n')}\n`;
 }
@@ -157,15 +154,25 @@ export async function runInstallCommand(ctx: CommandContext): Promise<number> {
   }
   // With --json stdout is ONE document: the prose goes to stderr.
   const say = args.json ? io.stderr : io.stdout;
-  const result = await runInstallFlow(
-    def,
-    { mode, dryRun: args.dryRun, yes: args.yes, ...(machineName === undefined ? {} : { machineName }) },
-    env,
-    {
-      say,
-      warn: io.stderr,
-    },
-  );
+  let result: Awaited<ReturnType<typeof runInstallFlow>>;
+  try {
+    result = await runInstallFlow(
+      def,
+      { mode, dryRun: args.dryRun, yes: args.yes, ...(machineName === undefined ? {} : { machineName }) },
+      env,
+      {
+        say,
+        warn: io.stderr,
+      },
+    );
+  } catch (e) {
+    // A refusal that names its fix (`\n  fix: ...`): the cause, the Fix and the log on the screen. Any other error keeps its own message.
+    const message = e instanceof InstallError ? e.message : '';
+    const at = message.lastIndexOf('\n  fix: ');
+    if (at === -1) throw e;
+    const fix = message.slice(at + '\n  fix: '.length);
+    return ctx.out.fail(message.slice(0, at), `${fix.charAt(0).toLowerCase()}${fix.slice(1)}`, EXIT.failure);
+  }
   if (args.json) {
     emit(result.document, '');
   }

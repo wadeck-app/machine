@@ -19,17 +19,8 @@ export function deviceLoginScreen(o: DeviceLoginScreenInput): string {
     o.access === 'full'
       ? `Admin login on ${o.relayUrl} (FULL ACCESS: can also manage tokens).`
       : o.asMachineToken
-        ? `Relay login on ${o.relayUrl} (${MACHINE_ADMIN_CHIP}): one confirmation gives this machine its relay token and the admin rights to approve machines.`
+        ? `Relay login on ${o.relayUrl} (${MACHINE_ADMIN_CHIP}; it is also the relay token of this machine).`
         : `Admin login on ${o.relayUrl} (${MACHINE_ADMIN_CHIP}).`;
   const instruction = o.access === 'full' ? `Type it in the relay console, check the request is named "${o.label}", then approve.` : 'Compare it in the relay console, then approve.';
-  return [
-    heading,
-    '',
-    `  Code   ${o.userCode}`,
-    `  Page   ${o.verificationUrl}`,
-    '',
-    instruction,
-    `Waiting for the approval (up to ${o.minutes} min, Ctrl-C stops it and nothing is stored).`,
-    '',
-  ].join('\n');
+  return [heading, `  Code   ${o.userCode}`, `  Page   ${o.verificationUrl}`, `${instruction} Waiting up to ${o.minutes} min, Ctrl-C stops (nothing is stored).`, ''].join('\n');
 }

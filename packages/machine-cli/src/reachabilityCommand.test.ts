@@ -100,6 +100,6 @@ describe('reachability of the trusted machines', () => {
     expect(later.machines[0]).toMatchObject({ name: 'laptop', state: 'direct', text: expect.stringMatching(/^direct now \(/) });
     // `machine status` says the same thing, from the memory of the daemon (it asks no network itself).
     const status = await cli(a, ['status']);
-    expect(status.out).toMatch(/^reachable: laptop: direct now \(\d+ ms, checked \d+ s ago\)$/m);
+    expect(status.out).toMatch(/^ {2}reachable: laptop: direct now \(\d+ ms, checked \d+ s ago\)$/m);
   });
 });

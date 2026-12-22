@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusHead } from './statusScreen.js';
+import { partitionStatusLines, statusDetails, statusHead } from './statusScreen.js';
 
 const base = {
   name: 'laptop',
@@ -21,56 +21,68 @@ const base = {
 };
 
 describe('status: the head of the screen', () => {
-  it('enrolled, daemon up: state rows first, aligned, nothing else', () => {
-    expect(statusHead(base).join('\n')).toBe(
+  it('enrolled, daemon up: five lines, the state rows aligned, the Version row the CI greps (6 spaces)', () => {
+    const lines = statusHead(base);
+    expect(lines.join('\n')).toBe(
       [
         'laptop (11111111-2222-3333-4444-555555555555)',
-        '',
-        '  Daemon        running (peer port 6666, pid 4242, version 2026.12.19-700-aaaaaaaa, same as installed)',
-        '  Enrolled      yes, 2 peer(s), policy version 3',
-        '  Allow list    admin (signed by the admin)',
-        '  Revocations   version 4',
-        '  Version       2026.12.19-700-aaaaaaaa',
-        '  Config        /home/me/.machine',
+        '  Daemon       running (peer port 6666, pid 4242)',
+        '  Enrolled     yes, 2 peers, policy version 3',
+        '  Allow list   admin',
+        '  Version      2026.12.19-700-aaaaaaaa',
       ].join('\n'),
     );
+    expect(lines).toHaveLength(5);
   });
 
-  it('daemon down, not enrolled, local mode: the fix is a block of commands, problems come after the rows', () => {
-    expect(
-      statusHead({ ...base, daemon: { running: false as const }, daemonExtra: ['[warn] daemon.port.json is not valid'], daemonSameVersion: undefined, enrolled: false, note: 'not enrolled: pin the admin key', policyMode: 'local', localPolicyKeyId: 'abcd', revocationVersion: undefined, problems: ['registration of dave is broken'] }).join('\n'),
-    ).toBe(
+  it('daemon down, not enrolled, local mode: the way to start it is in the Daemon row (no block), problems come after one blank line', () => {
+    const lines = statusHead({ ...base, daemon: { running: false as const }, daemonExtra: ['[warn] daemon.port.json is not valid'], daemonSameVersion: undefined, enrolled: false, note: 'not enrolled: pin the admin key', policyMode: 'local', localPolicyKeyId: 'abcd', revocationVersion: undefined, problems: ['registration of dave is broken'] });
+    expect(lines.join('\n')).toBe(
       [
         'laptop (11111111-2222-3333-4444-555555555555)',
-        '',
-        '  Daemon       NOT running',
+        '  Daemon       NOT running: `machine startup enable` (at login) or `machine daemon` (now)',
         '  Enrolled     not enrolled: pin the admin key',
-        '  Allow list   local (this machine manages its own list, policy key abcd)',
+        '  Allow list   local (policy key abcd)',
         '  Version      2026.12.19-700-aaaaaaaa',
-        '  Config       /home/me/.machine',
         '',
         '  [warn] daemon.port.json is not valid',
         '  [warn] registration of dave is broken',
-        '',
-        '  Start the daemon:',
-        '    machine startup enable   at login',
-        '    machine daemon           now',
       ].join('\n'),
     );
   });
 
-  it('no policy yet: said in the row', () => {
-    expect(statusHead({ ...base, policyVersion: undefined })[3]).toBe('  Enrolled      yes, 2 peer(s), no policy (every command is refused)');
+  it('one peer, no policy yet: said in the row', () => {
+    expect(statusHead({ ...base, peers: 1, policyVersion: undefined })[2]).toBe('  Enrolled     yes, 1 peer, no policy (every command is refused)');
   });
 
-  it('a peer that announced another revocation list: one cause, one command on its own line', () => {
-    expect(statusHead({ ...base, peersBehind: [{ name: 'dave', seen: 0, ago: '1 min ago' }] }).slice(8).join('\n')).toBe(
-      [
-        '',
-        '  [warn] dave announced revocation version 0 at its last handshake, 1 min ago (this machine holds 4)',
-        '  To check now:',
-        '    machine ping dave',
-      ].join('\n'),
+  it('a peer that announced another revocation list: one cause, the command in the same line', () => {
+    expect(statusHead({ ...base, peersBehind: [{ name: 'dave', seen: 0, ago: '1 min ago' }] }).slice(5).join('\n')).toBe(
+      ['', '  [warn] dave announced revocation version 0 at its last handshake, 1 min ago (this machine holds 4): `machine ping dave` checks now'].join('\n'),
     );
+  });
+
+  it('the facts the rows leave out go to the log: config folder, revocation version, the version the daemon runs', () => {
+    expect(statusDetails(base)).toEqual(['status: config /home/me/.machine', 'status: revocations version 4', 'status: the daemon runs the installed version 2026.12.19-700-aaaaaaaa']);
+    expect(statusDetails({ ...base, revocationVersion: undefined, daemonSameVersion: undefined })).toEqual(['status: config /home/me/.machine']);
+  });
+});
+
+describe('status: the lines of the other modules', () => {
+  it('only warnings stay on the screen, indented as the head; the rest is for the log', () => {
+    const r = partitionStatusLines([
+      'admin key copy: present (admin key abcd)',
+      '[warn] request notices: no recipient list yet',
+      'discovery: auto, nothing active',
+      '[warn] app-core module: registration never attempted. Run `machine cli register`',
+      'run: when a target does not allow a command yet: wait 10m',
+    ]);
+    expect(r.shown).toEqual(['  [warn] request notices: no recipient list yet', '  [warn] app-core module: registration never attempted. Run `machine cli register`']);
+    expect(r.hidden).toEqual(['status: admin key copy: present (admin key abcd)', 'status: discovery: auto, nothing active', 'status: run: when a target does not allow a command yet: wait 10m']);
+  });
+
+  it('a baseline machine (daemon down, two warnings) fits in 8 lines', () => {
+    const head = statusHead({ ...base, daemon: { running: false as const }, daemonSameVersion: undefined, policyVersion: undefined, peers: 0 });
+    const extra = partitionStatusLines(['[warn] request notices: no recipient list yet', '[warn] app-core module: registration never attempted']).shown;
+    expect([...head, ...(head.includes('') ? [] : ['']), ...extra].length).toBeLessThanOrEqual(8);
   });
 });

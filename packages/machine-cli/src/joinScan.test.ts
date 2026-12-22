@@ -61,7 +61,7 @@ function join_(pin: string, scan: () => Promise<{ candidates: Candidate[]; omitt
   const hidden: string[] = [];
   // The PIN is a VISIBLE prompt now: it goes through `ask`, with its own label.
   const done = cliRaw(c, ['join', '--name', 'newbox', '--policy', 'admin'], undefined, {
-    ask: async (label) => (/PIN \(4 digits\)/.test(label) ? (hidden.push(label), pin) : (asked.push(label), /Machine to join/.test(label) ? pick : 'y')),
+    ask: async (label) => (/PIN \(4 digits\)/.test(label) ? (hidden.push(label), pin) : (asked.push(label), /Machine to join|Join it\?/.test(label) ? pick : 'y')),
     hostname: () => 'newbox.lan',
     discoveryScan: scan,
   });
@@ -69,11 +69,11 @@ function join_(pin: string, scan: () => Promise<{ candidates: Candidate[]; omitt
 }
 
 describe('machine join with no --via: scan, list, pick, PIN', () => {
-  it('lists name, address and the short fingerprint (information only), asks which one even when only one answered, then the PIN, and enrols', async () => {
+  it('one machine answered: no number to type, one [Y/n] question with name, address and the announced fingerprint, then the PIN, and enrols', async () => {
     await startDaemon();
     const { pin, host, port } = await invite();
     const scan = vi.fn(async () => ({ candidates: [candidate({ host, port })], omitted: 0 }));
-    const joining = join_(pin, scan, '1');
+    const joining = join_(pin, scan, '');
     const candidacy = await waiting();
     expect(candidacy).toMatchObject({ name: 'newbox', source: 'introduction' });
     const approved = await cliRaw(a, ['admin', 'approve'], async () => passphrase, { ask: async () => 'y' });
@@ -81,15 +81,15 @@ describe('machine join with no --via: scan, list, pick, PIN', () => {
     const joined = await joining.done;
     expect(joined.code, joined.err).toBe(0);
     expect(scan).toHaveBeenCalledTimes(1);
-    expect(joined.out).toMatch(new RegExp(`1\\s+desktop\\s+${host}:${port}\\s+${fingerprintOfA()}`));
-    expect(joined.out).toMatch(/Announced/);
+    expect(joining.asked).toContain(`Found "desktop" at ${host}:${port} (announced fingerprint ${fingerprintOfA()}-...). Join it? [Y/n] `);
     // After the pick: the machine is connected to, the FULL fingerprint of the key it presented is shown (the one `admin invite` printed), and only then the PIN is asked.
     expect(joined.out).toContain(`Connected to desktop ${host}:${port}`);
-    expect(joined.out).toContain(`      Fingerprint   ${fullFingerprintOfA()}`);
+    expect(joined.out).toContain(`  Fingerprint   ${fullFingerprintOfA()}`);
     expect(joined.out).toContain('Does it read the same on the admin machine? If not, press Ctrl-C.');
     expect(joined.out).not.toMatch(/prints the same one/);
-    // never auto-picked: one candidate, one question
-    expect(joining.asked.filter((l) => /Machine to join/.test(l))).toHaveLength(1);
+    // one candidate, one question, no number
+    expect(joining.asked.filter((l) => /Join it\?/.test(l))).toHaveLength(1);
+    expect(joining.asked.filter((l) => /Machine to join/.test(l))).toHaveLength(0);
     expect(joining.hidden.join('\n')).toMatch(/PIN \(4 digits\): /);
     expect(existsSync(adminPinFile(c))).toBe(true);
   });
@@ -97,7 +97,7 @@ describe('machine join with no --via: scan, list, pick, PIN', () => {
   it('an announce whose fingerprint differs from the key really presented aborts before the PIN prompt, naming the cause and the fix (spoofed announce)', async () => {
     await startDaemon();
     const { pin, host, port } = await invite();
-    const joining = join_(pin, async () => ({ candidates: [candidate({ host, port, fingerprint: 'DEAD-BEEF' })], omitted: 0 }), '1');
+    const joining = join_(pin, async () => ({ candidates: [candidate({ host, port, fingerprint: 'DEAD-BEEF' })], omitted: 0 }), '');
     const r = await joining.done;
     expect(r.code).not.toBe(0);
     expect(r.err).toMatch(/not the one announced/);
@@ -107,41 +107,41 @@ describe('machine join with no --via: scan, list, pick, PIN', () => {
     expect(existsSync(adminPinFile(c))).toBe(false);
   });
 
-  it('Enter is not a way out: the question is asked again with the range; five empty answers end the command and nothing is sent', async () => {
+  it('one machine: an answer that is neither y nor n is asked again; five of them end the command and nothing is sent', async () => {
     await startDaemon();
     const { pin, host, port } = await invite();
-    const joining = join_(pin, async () => ({ candidates: [candidate({ host, port })], omitted: 0 }), '');
+    const joining = join_(pin, async () => ({ candidates: [candidate({ host, port })], omitted: 0 }), 'maybe');
     const r = await joining.done;
     expect(r.code).not.toBe(0);
-    expect(r.err).toMatch(/no valid choice after 5 answers: nothing was sent/);
+    expect(r.err).toMatch(/no valid answer after 5 tries: nothing was sent/);
     expect(r.err).toContain('Details: ');
-    expect(joining.asked.filter((l) => l === '  Machine to join (1): ')).toHaveLength(5);
+    expect(joining.asked.filter((l) => /Join it\?/.test(l))).toHaveLength(5);
     expect(joining.hidden).toHaveLength(0);
     expect((await daemonCall<{ ok: true; candidacies: unknown[] }>(a, 'introductionCandidacies'))).toMatchObject({ candidacies: [] });
     expect(existsSync(adminPinFile(c))).toBe(false);
   });
 
   it('a number out of the list is asked again with the valid range, nothing is sent', async () => {
-    const joining = join_('0000', async () => ({ candidates: [candidate({ host: '127.0.0.1', port: 1 })], omitted: 0 }), '7');
+    const joining = join_('0000', async () => ({ candidates: [candidate({ host: '127.0.0.1', port: 1 }), candidate({ name: 'nas', host: '127.0.0.1', port: 2 })], omitted: 0 }), '7');
     const r = await joining.done;
     expect(r.code).not.toBe(0);
-    expect(r.out).toContain('  Type a number from 1 to 1.\n');
+    expect(r.out).toContain('Type a number from 1 to 2.\n');
     expect(joining.hidden).toHaveLength(0);
   });
 
   it('nobody answered: three short lines (what was searched, invite there, --via) and the log path', async () => {
-    const r = await join_('0000', async () => ({ candidates: [], omitted: 0 }), '1').done;
+    const r = await join_('0000', async () => ({ candidates: [], omitted: 0 }), '').done;
     expect(r.code).not.toBe(0);
     expect(r.err).toMatch(/no machine answered/i);
     expect(r.err).toMatch(/machine admin invite/);
     expect(r.err).toMatch(/--via <host:port>/);
-    expect(r.err).toMatch(/\n {2}Details: .*join\.log\n$/);
+    expect(r.err).toMatch(/\nDetails: .*join\.log\n$/);
     expect(readFileSync(join(c, 'join.log'), 'utf8')).toMatch(/scan: nothing answered \(UDP 47921/);
     expect(existsSync(adminPinFile(c))).toBe(false);
   });
 
   it('says how many more answered when the list was cut', async () => {
-    const joining = join_('0000', async () => ({ candidates: [candidate({ host: '127.0.0.1', port: 1 })], omitted: 3 }), '');
+    const joining = join_('0000', async () => ({ candidates: [candidate({ host: '127.0.0.1', port: 1 })], omitted: 3 }), 'maybe');
     const r = await joining.done;
     expect(r.out).toMatch(/3 more answered/);
   });

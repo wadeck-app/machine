@@ -16,7 +16,7 @@ export async function joinSecond(w: World, adminDir: string, dir: string, who = 
     hostname,
     visible: ['y'],
     onWait: async (_n, out) => {
-      if (approved === undefined && /Candidacy \S+ posted/.test(out)) approved = await w.run('desktop', adminDir, ['admin', 'approve'], { visible: ['y'] });
+      if (approved === undefined && /candidacy posted/.test(out)) approved = await w.run('desktop', adminDir, ['admin', 'approve'], { visible: ['y'] });
     },
   });
   expect(approved?.code, approved?.err).toBe(0);

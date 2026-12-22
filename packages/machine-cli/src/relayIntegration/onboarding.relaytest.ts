@@ -17,12 +17,11 @@ let b: string;
 let daemonA: RunningDaemon;
 let daemonB: RunningDaemon;
 
-const lineAfter = (text: string, marker: RegExp): string => {
-  const m = marker.exec(text);
-  if (m === null) throw new Error(`"${marker}" not found in:\n${text}`);
-  const code = /^\s{2}(\d{5}(?: \d{5}){4})\s*$/m.exec(text.slice(m.index));
-  if (code === null) throw new Error(`no code after "${marker}" in:\n${text}`);
-  return code[1] as string;
+// The final code of the screen: `Security code   12345 12345 12345 12345 12345` (the same text on the admin and the new machine).
+const securityCode = (text: string): string => {
+  const m = /Security code {3}(\d{5}(?: \d{5}){4})/.exec(text);
+  if (m === null) throw new Error(`no security code in:\n${text}`);
+  return m[1] as string;
 };
 const relayGet = async (path: string, token: string) => {
   const r = await fetch(`${w.relay.url}${path}`, { headers: { authorization: `Bearer ${token}` } });
@@ -56,12 +55,11 @@ describe('onboarding with the real relay', () => {
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('[ok] admin key created');
     expect(r.out).toContain('MACHINE ADMIN: can approve machines, cannot manage tokens');
-    expect(r.out).toMatch(/Compare this code with the one in the relay console \(the Tokens page lists the request "desktop", marked MACHINE ADMIN\), check that the source address is this computer, then approve./);
-    expect(r.out).toContain('[ok] machine admin access approved');
-    expect(r.out).toMatch(/\[ok\] relay token "desktop" saved for \S+: it is the token of this machine and its admin token/);
+    expect(r.out).toContain('Compare it in the relay console, then approve.');
+    expect(r.out).toMatch(/\[ok\] relay login approved, token "desktop" saved for \S+ \(MACHINE ADMIN: it cannot manage tokens\)/);
     expect(r.out).toContain('[ok] enrolled "desktop"');
     // One code shown, one confirmation: no second login request, no full access, no old-relay fallback.
-    expect(r.out.match(/^\s*[A-Z0-9]{4}-[A-Z0-9]{4}\s*$/gm)).toHaveLength(1);
+    expect(r.out.match(/^\s*Code\s+[A-Z0-9]{4}-[A-Z0-9]{4}\s*$/gm)).toHaveLength(1);
     expect(r.out + r.err).not.toMatch(/FULL ACCESS|pairing code|\[warn\]/i);
     expect(r.out + r.err).not.toContain('correct horse');
     // The relay holds no pending candidacy any more.
@@ -141,15 +139,15 @@ describe('onboarding with the real relay', () => {
       hostname: 'Laptop',
       visible: ['y'],
       onWait: async (_n, out) => {
-        if (approved === undefined && /Candidacy \S+ posted/.test(out)) approved = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
+        if (approved === undefined && /candidacy posted/.test(out)) approved = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
       },
     });
     expect(approved, 'the admin approval ran while the new machine waited').toBeDefined();
     expect(approved?.code, approved?.err).toBe(0);
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('[ok] enrolled "laptop"');
-    const seenByAdmin = lineAfter(approved?.out ?? '', /Security code of /);
-    const seenByNewMachine = lineAfter(r.out, /Security code of /);
+    const seenByAdmin = securityCode(approved?.out ?? '');
+    const seenByNewMachine = securityCode(r.out);
     expect(seenByNewMachine).toBe(seenByAdmin);
   });
 

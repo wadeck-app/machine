@@ -41,8 +41,9 @@ describe('machine join', () => {
     expect(posted.uuid).toBe(posted.uuid?.toLowerCase());
     expect(posted.hostname).toMatch(/^[\x20-\x7e]{1,64}$/);
     const code = candidacyCode(me.identity.publicKey, posted.random as string);
-    expect(r.out.split('\n')).toContain(`  ${code}`);
-    expect(r.out).toContain([...relay.candidacies.keys()][0] as string);
+    expect(r.out).toContain(`: ${code}\n`);
+    // The candidacy id is a fact of the log (--verbose shows it on stderr).
+    expect(r.err).toContain([...relay.candidacies.keys()][0] as string);
 
     expect(r.out + r.err).not.toContain(relay.token);
     // The token is only in the secrets file.
@@ -57,7 +58,7 @@ describe('machine join', () => {
     const me = readMachine(dir);
     expect(r.out).not.toContain(candidacyCode(me.identity.publicKey, posted.random as string));
     expect(r.out).not.toMatch(/[Vv]erification code|Candidacy code/);
-    expect(r.out).toMatch(/Candidacy \S+ posted: it expires in \d+ (min|s) \((\d{4}-\d\d-\d\d )?\d\d:\d\d\)/);
+    expect(r.out).toMatch(/candidacy posted, it expires in \d+ (min|s) \((\d{4}-\d\d-\d\d )?\d\d:\d\d\)/);
     expect(r.out).not.toMatch(/20\d\d-\d\d-\d\dT/);
   });
 

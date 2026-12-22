@@ -40,15 +40,15 @@ describe('machine name (decision 52)', () => {
     expect(r.err).toBe('');
   });
 
-  it('without --name the name comes from the computer name, normalised, with one note saying what was derived and how to label it', async () => {
+  it('without --name the name comes from the computer name, normalised, with one short note saying what was derived and how to change it', async () => {
     const r = await cli(a, ['init'], undefined, { hostname: () => 'Midgard2.local' });
     expect(r.code, r.err).toBe(0);
     expect(readMachine(a).name).toBe('midgard2');
     const notes = r.err.split('\n').filter((l) => l.startsWith('[info]'));
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatch(/name "midgard2" .*computer name "Midgard2\.local"/);
-    expect(notes[0]).toMatch(/machine admin alias set <label> midgard2/);
-    expect(notes[0]).not.toMatch(/machine alias set/);
+    expect(notes[0]).toMatch(/--name changes it/);
+    expect(notes[0]?.length).toBeLessThan(100);
   });
 
   it('a computer name that is hexadecimal only gets a prefix (it would look like a UUID prefix)', async () => {
@@ -172,8 +172,8 @@ describe('machine admin init chooses a passphrase (decision 51)', () => {
     expect(warnings(r.err)).toEqual([]);
     // The prompts are short: the explanation is a separate paragraph above them (a long prompt line hides that something must be typed).
     expect(s.labels).toEqual(['Admin passphrase: ', 'Confirm passphrase: ']);
-    // Under the header of the step (decision 67); the next header closes it.
-    expect(r.out).toMatch(/^\n={60}\n\n {2}Step 1\/2 {3}Admin passphrase\n\nThe admin passphrase[^\n]*\nAt least 12 characters[^\n]*Enter[^\n]*random[^\n]*\n\n={60}\n\n {2}Step 2\/2 {3}Done\n\n\[ok\]/);
+    // No step header (2 steps): the explanation, then the result.
+    expect(r.out).toMatch(/^The admin passphrase[^\n]*\nAt least 12 characters[^\n]*Enter[^\n]*random[^\n]*\n\n\[ok\] admin key created/);
     expect(r.out).toMatch(/\[ok\] admin key created/);
     // The chosen passphrase really protects the key: a registration is signed with it.
     await ok(a, ['init', '--name', 'desktop']);
@@ -255,7 +255,7 @@ describe('machine admin init chooses a passphrase (decision 51)', () => {
     const r = await cli(a, ['admin', 'init'], s.prompt, { ask: forbidden('a question') });
     expect(r.code, r.err).toBe(0);
     expect(s.labels).toHaveLength(1);
-    const generated = /shown only once[^\n]*\n\s*([A-Z0-9-]{20,})/i.exec(r.err)?.[1] ?? '';
+    const generated = /shown once[^\n]*\n\s*([A-Z0-9-]{20,})/i.exec(r.err)?.[1] ?? '';
     expect(checkPassphrase(generated).ok).toBe(true);
     expect(r.out).not.toContain(generated);
     expect(warnings(r.err)).toEqual([]);
@@ -264,7 +264,7 @@ describe('machine admin init chooses a passphrase (decision 51)', () => {
   it('--generate never asks anything and shows the random passphrase once on stderr', async () => {
     const r = await cli(a, ['admin', 'init', '--generate'], forbidden('a passphrase'), { ask: forbidden('a question') });
     expect(r.code, r.err).toBe(0);
-    expect(r.err).toMatch(/shown only once/i);
+    expect(r.err).toMatch(/shown once/i);
     expect(keyExists()).toBe(true);
   });
 

@@ -30,12 +30,12 @@ describe('machine init / status', () => {
     expect(r.err).toMatch(/machine setup <relay>.*machine join <relay>/s);
   });
 
-  it('init prints the UUID and name, never the private key', async () => {
+  it('init prints the name (the uuid is in the log and in --json), never the private key', async () => {
     const r = await run('init', '--name', 'desktop');
     expect(r.code).toBe(0);
     const m = readMachine(dir);
-    expect(r.out).toContain(m.uuid);
     expect(r.out).toContain('desktop');
+    expect(r.out).not.toContain(m.uuid);
     expect(r.out + r.err).not.toContain(Buffer.from(m.identity.privateKeyPkcs8).toString('base64url'));
   });
 
@@ -226,7 +226,7 @@ describe('machine admin', () => {
     expect(r.code).toBe(0);
     // The passphrase goes to the terminal channel (stderr), never to stdout where a redirect or a log would keep it.
     expect(r.out).not.toMatch(/[A-Z0-9]{4}-[A-Z0-9]{4}/);
-    expect(r.err).toMatch(/shown only once/i);
+    expect(r.err).toMatch(/shown once/i);
     expect(r.err).toMatch(/MACHINE_PASSPHRASE is set but ignored/);
     expect(r.err + r.out).not.toContain('ignored-value');
   });
@@ -304,7 +304,7 @@ describe('machine admin (review hardening)', () => {
     const parsed = JSON.parse(r.out) as Record<string, unknown>;
     expect(parsed).not.toHaveProperty('passphrase');
     expect(parsed.adminKeyId).toBeTruthy();
-    expect(r.err).toMatch(/shown only once/i);
+    expect(r.err).toMatch(/shown once/i);
   });
 
   it('names the variable that is actually set', async () => {
@@ -338,10 +338,10 @@ describe('machine admin (review hardening)', () => {
 });
 
 describe('machine status: app-core module registration (#198)', () => {
-  async function statusWith(appCoreDir: string, json = false): Promise<{ code: number; out: string; err: string }> {
+  async function statusWith(appCoreDir: string, json = false, verbose = false): Promise<{ code: number; out: string; err: string }> {
     let out = '';
     let err = '';
-    const code = await runCli(['status', ...(json ? ['--json'] : []), '--config-dir', dir], { stdout: (t) => (out += t), stderr: (t) => (err += t) }, { ...process.env, APP_CORE_CONFIG_DIR: appCoreDir });
+    const code = await runCli(['status', ...(json ? ['--json'] : []), ...(verbose ? ['--verbose'] : []), '--config-dir', dir], { stdout: (t) => (out += t), stderr: (t) => (err += t) }, { ...process.env, APP_CORE_CONFIG_DIR: appCoreDir });
     return { code, out, err };
   }
 
@@ -379,7 +379,9 @@ describe('machine status: app-core module registration (#198)', () => {
     mkdirSync(appCore);
     recordAppCoreStatus(dir, { outcome: 'ok', stamp: appVersion(), at: 1_700_000_000_000 });
     const r = await statusWith(appCore);
-    expect(r.out).toMatch(/^app-core module: registered, v/m);
-    expect(r.out).not.toMatch(/\[warn\] app-core module/);
+    // Healthy: nothing on the screen, the line is in the log (`--verbose`).
+    expect(r.out).not.toMatch(/app-core module/);
+    const verbose = await statusWith(appCore, false, true);
+    expect(verbose.err).toMatch(/^\[detail\] status: app-core module: registered, v/m);
   });
 });

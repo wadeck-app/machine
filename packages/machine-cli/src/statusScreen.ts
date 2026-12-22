@@ -1,7 +1,5 @@
-import { nextLines } from './nextBlock.js';
-
-// The head of `machine status`: the state rows first (daemon, enrolled, allow list), the details after, then the problems
-// with their fix. The other lines of the screen (admin key copy, audit, discovery...) follow the head, each built by its own module.
+// The head of `machine status`: the state rows first (daemon, enrolled, allow list, version), then the problems with their fix. Healthy facts (config folder,
+// revocation version, discovery, audit, run settings...) are not on the screen: they go to the log, `--verbose` shows them. Pure: no I/O.
 
 export interface StatusHeadInput {
   name: string;
@@ -25,27 +23,40 @@ export interface StatusHeadInput {
   peersBehind: Array<{ name: string; seen: number; ago: string }>;
 }
 
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 export function statusHead(o: StatusHeadInput): string[] {
   const rows: Array<[string, string]> = [
-    ['Daemon', o.daemon.running ? `running (peer port ${o.daemon.peerPort}, pid ${o.daemon.pid}${o.daemonSameVersion === undefined ? '' : `, version ${o.daemonSameVersion}, same as installed`})` : 'NOT running'],
-    ['Enrolled', o.enrolled ? `yes, ${o.peers} peer(s), ${o.policyVersion === undefined ? 'no policy (every command is refused)' : `policy version ${o.policyVersion}`}` : (o.note ?? 'not enrolled')],
-    ['Allow list', o.policyMode === 'local' ? `local (this machine manages its own list, policy key ${o.localPolicyKeyId ?? 'unknown: policy-mode.json is damaged'})` : 'admin (signed by the admin)'],
-    ...(o.revocationVersion === undefined ? [] : [['Revocations', `version ${o.revocationVersion}`] as [string, string]]),
+    ['Daemon', o.daemon.running ? `running (peer port ${o.daemon.peerPort}, pid ${o.daemon.pid})` : 'NOT running: `machine startup enable` (at login) or `machine daemon` (now)'],
+    ['Enrolled', o.enrolled ? `yes, ${plural(o.peers, 'peer')}, ${o.policyVersion === undefined ? 'no policy (every command is refused)' : `policy version ${o.policyVersion}`}` : (o.note ?? 'not enrolled')],
+    ['Allow list', o.policyMode === 'local' ? `local (policy key ${o.localPolicyKeyId ?? 'unknown: policy-mode.json is damaged'})` : 'admin'],
     ['Version', o.version],
-    ['Config', o.configDir],
   ];
   const width = Math.max(...rows.map(([label]) => label.length));
   const problems = [
     ...o.daemonExtra.map((l) => `  ${l}`),
     ...o.problems.map((p) => `  [warn] ${p}`),
-    ...o.peersBehind.flatMap((p) => [`  [warn] ${p.name} announced revocation version ${p.seen} at its last handshake, ${p.ago} (this machine holds ${o.revocationVersion})`, ...nextLines([`machine ping ${p.name}`], 'To check now:')]),
+    ...o.peersBehind.map((p) => `  [warn] ${p.name} announced revocation version ${p.seen} at its last handshake, ${p.ago} (this machine holds ${o.revocationVersion}): \`machine ping ${p.name}\` checks now`),
   ];
-  const start = o.daemon.running ? [] : nextLines([['machine startup enable', 'at login'], ['machine daemon', 'now']], 'Start the daemon:');
+  return [`${o.name} (${o.uuid})`, ...rows.map(([label, value]) => `  ${label.padEnd(width + 3)}${value}`), ...(problems.length === 0 ? [] : ['', ...problems])];
+}
+
+/** What the rows leave out: for the log. */
+export function statusDetails(o: StatusHeadInput): string[] {
   return [
-    `${o.name} (${o.uuid})`,
-    '',
-    ...rows.map(([label, value]) => `  ${label.padEnd(width + 3)}${value}`),
-    ...(problems.length === 0 ? [] : ['', ...problems]),
-    ...(start.length === 0 ? [] : ['', ...start]),
+    `status: config ${o.configDir}`,
+    ...(o.revocationVersion === undefined ? [] : [`status: revocations version ${o.revocationVersion}`]),
+    ...(o.daemonSameVersion === undefined ? [] : [`status: the daemon runs the installed version ${o.daemonSameVersion}`]),
   ];
+}
+
+/** The lines of the other modules: a warning stays on the screen (indented like the head), anything else is a fact for the log. */
+export function partitionStatusLines(lines: readonly string[]): { shown: string[]; hidden: string[] } {
+  const shown: string[] = [];
+  const hidden: string[] = [];
+  for (const line of lines) {
+    if (/^\s*\[(warn|fail)\]/.test(line)) shown.push(`  ${line.trimStart()}`);
+    else hidden.push(`status: ${line}`);
+  }
+  return { shown, hidden };
 }

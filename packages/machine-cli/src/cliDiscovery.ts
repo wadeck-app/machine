@@ -5,7 +5,7 @@ import { makeCommands } from './commands.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { createCategoryReader } from './discoveryCategories.js';
 import { readDiscoveryMode, writeDiscoveryMode } from './discoveryStore.js';
-import { nobodyAnsweredDetailed, realScan } from './joinScan.js';
+import { realScan } from './joinScan.js';
 import { loadNetwork } from './network.js';
 import { appVersion } from './version.js';
 
@@ -28,7 +28,7 @@ const firewallNote = (platform: NodeJS.Platform): string => {
       : platform === 'darwin'
         ? 'macOS: when asked, allow incoming connections for node (System Settings, Network, Firewall)'
         : `Linux: allow inbound UDP ${DISCOVERY_PORT} (ufw allow ${DISCOVERY_PORT}/udp, or the firewalld equivalent)`;
-  return `${specific}. No firewall rule is created by machine; if the firewall blocks it the status line says nobody was heard`;
+  return `${specific}; machine creates no firewall rule`;
 };
 
 async function planFor(ctx: CommandContext, mode: DiscoveryMode): Promise<{ plan: InterfacePlan; platform: NodeJS.Platform }> {
@@ -55,7 +55,7 @@ async function daemonLine(ctx: CommandContext): Promise<{ line: string; document
 }
 
 export async function runDiscovery(ctx: CommandContext): Promise<number> {
-  const { rest, fail, emit, configDir } = ctx;
+  const { rest, fail, emit, configDir, out } = ctx;
   const sub = rest[0] ?? 'view';
   if (!['view', 'enable', 'disable', 'scan'].includes(sub)) return fail(`unknown discovery command "${sub}": use one of ${SUBS} (see \`machine discovery --help\`)`, EXIT.usage);
   if (rest.length > 1) return fail(`unexpected argument "${rest[1]}" for \`machine discovery ${sub}\`: see \`machine discovery --help\``, EXIT.usage);
@@ -64,7 +64,7 @@ export async function runDiscovery(ctx: CommandContext): Promise<number> {
 
   if (sub === 'disable') {
     writeDiscoveryMode(configDir, 'off');
-    emit({ mode: 'off' }, '[ok] discovery is off: the daemon closes its UDP socket within 2 seconds and answers no scan, even during `machine admin invite`. Turn it on again: machine discovery enable\n');
+    emit({ mode: 'off' }, '[ok] discovery is off: the daemon stops answering scans within 2 s, even during `machine admin invite` (turn it on again: machine discovery enable)\n');
     return EXIT.ok;
   }
 
@@ -77,18 +77,14 @@ export async function runDiscovery(ctx: CommandContext): Promise<number> {
   const { plan, platform } = await planFor(ctx, mode);
   if (sub === 'enable') {
     writeDiscoveryMode(configDir, 'on');
-    const note = plan.active.length === 0 ? '[warn] no interface is usable now: discovery stays on and starts when one is up\n' : '';
+    if (plan.active.length === 0) out.warn('no interface is usable now: discovery stays on and starts when one is up');
+    if (platform !== 'win32') out.detail('discovery: network category not detectable on this OS: the interfaces above are information only, a hotel or office network is not recognised');
     emit(
       { mode: 'on', active: plan.active.map((a) => ({ name: a.name, address: a.address })), skipped: plan.skipped, platform },
-      `[ok] discovery is on: this machine listens on UDP ${DISCOVERY_PORT} and answers the scan of \`machine join\`; the daemon applies it within 2 seconds\n` +
-        `interfaces used: ${listActive(plan)}\n` +
-        listSkipped(plan)
-          .map((l) => `skipped: ${l}\n`)
-          .join('') +
-        `${platform === 'win32' ? '' : 'category: not detectable on this OS; the list above is information only, a hotel or office network is not recognised\n'}` +
-        note +
-        `${firewallNote(platform)}\n` +
-        'turn it off: machine discovery disable (immediate, whatever the network)\n',
+      `[ok] discovery is on: UDP ${DISCOVERY_PORT}, the daemon applies it within 2 s\n` +
+        `interfaces: ${listActive(plan)}\n` +
+        (plan.skipped.length > 0 ? `skipped: ${listSkipped(plan).join('; ')}\n` : '') +
+        `firewall: ${firewallNote(platform)}\n`,
     );
     return EXIT.ok;
   }
@@ -98,21 +94,21 @@ export async function runDiscovery(ctx: CommandContext): Promise<number> {
   const headline =
     running?.line ??
     (plan.active.length === 0
-      ? `discovery: ${mode}, nothing active (${mode === 'off' ? 'turned off' : 'see the skipped interfaces below'}; machine discovery enable to force it)`
+      ? `discovery: ${mode}, nothing active (${mode === 'off' ? 'turned off; ' : plan.skipped.length > 0 ? 'see the skipped interfaces below; ' : ''}machine discovery enable to force it)`
       : `discovery: ${mode}, would use ${listActive(plan)}; the daemon is not running, so nothing listens`);
+  // The setting file and the active list are facts of the log; the headline already carries the state.
+  out.detail(`discovery: mode ${mode} (setting file ${configDir}/discovery.json${mode === 'auto' ? ', absent or auto' : ''}); active: ${listActive(plan)}`);
   emit(
     { mode, active: plan.active.map((a) => ({ name: a.name, address: a.address })), skipped: plan.skipped, daemon: running === undefined ? { running: false } : { running: true, ...(running.document as object) } },
-    `${headline}\nmode: ${mode} (setting file: ${configDir}/discovery.json${mode === 'auto' ? ', absent or auto' : ''})\n` +
-      `active: ${listActive(plan)}\n` +
+    `${headline}\n` +
       (plan.skipped.length > 0 ? `skipped: ${listSkipped(plan).join('; ')}\n` : '') +
-      (running === undefined ? 'daemon: not running (discovery listens only while the daemon runs: machine startup enable)\n' : `daemon: ${running.line}\n`) +
-      'more: machine discovery enable | disable | scan\n',
+      (running === undefined ? 'daemon: not running (discovery listens only while the daemon runs: machine startup enable)\n' : ''),
   );
   return EXIT.ok;
 }
 
 async function runScan(ctx: CommandContext): Promise<number> {
-  const { fail, emit, io, configDir } = ctx;
+  const { fail, emit, io, configDir, out } = ctx;
   let found: Awaited<ReturnType<typeof realScan>>;
   try {
     found = await (io.discoveryScan ?? realScan)();
@@ -120,13 +116,15 @@ async function runScan(ctx: CommandContext): Promise<number> {
     return fail(`${(e as Error).message}`);
   }
   let enrolled: string[] = [];
-  let warning = '';
   try {
     enrolled = loadNetwork(configDir, Math.floor(Date.now() / 1000)).directory.machines().map((m) => m.name);
   } catch (e) {
-    warning = `[warn] the enrolled peers could not be read (${(e as Error).message}): the list of machines that did not answer is not shown\n`;
+    out.warn(`the enrolled peers could not be read (${(e as Error).message}): the list of machines that did not answer is not shown`);
   }
-  if (found.candidates.length === 0) return fail(`${nobodyAnsweredDetailed()}${enrolled.length > 0 ? `. Enrolled peers not heard: ${enrolled.join(', ')}` : ''}`);
+  if (found.candidates.length === 0) {
+    out.detail(`discovery scan: possible causes: no machine of the network is showing a PIN (discovery answers while \`machine admin invite\` has a window open, or all the time after \`machine discovery enable\` there; its daemon must run), UDP ${DISCOVERY_PORT} is blocked by a firewall, the Wi-Fi isolates clients, or the other machine is on another network`);
+    return out.fail(`no machine answered the scan of the LAN (3 s)${enrolled.length > 0 ? `; enrolled peers not heard: ${enrolled.join(', ')}` : ''}`, `run \`machine admin invite\` (or \`machine discovery enable\`) on the other machine, with its daemon running, then scan again; still nothing: allow UDP ${DISCOVERY_PORT} in its firewall`, EXIT.failure);
+  }
   const answered = new Set(found.candidates.map((c) => c.name));
   const notAnswered = enrolled.filter((n) => !answered.has(n));
   const width = Math.max(...found.candidates.map((c) => c.name.length));
@@ -134,10 +132,10 @@ async function runScan(ctx: CommandContext): Promise<number> {
     { machines: found.candidates, omitted: found.omitted, notAnswered },
     `${found.candidates.map((c) => `${c.name.padEnd(width)}  ${c.host}:${c.port}  key ${c.fingerprint}`).join('\n')}\n` +
       (found.omitted > 0 ? `${found.omitted} more answered and are not shown (at most 2 per address, 16 in all)\n` : '') +
-      (notAnswered.length > 0 ? `did not answer: ${notAnswered.join(', ')} (discovery off or blocked there, asleep, or another network)\n` : '') +
-      'the key is announced by the machine itself, NOT verified: it does not prove which machine this is\n' +
-      warning,
+      (notAnswered.length > 0 ? `did not answer: ${notAnswered.join(', ')}\n` : '') +
+      'keys are announced by the machines themselves, not verified\n',
   );
+  if (notAnswered.length > 0) out.detail('discovery scan: a peer that did not answer has discovery off or blocked, is asleep, or is on another network');
   return EXIT.ok;
 }
 

@@ -133,13 +133,14 @@ describe('machine run-defaults', () => {
 });
 
 describe('machine status', () => {
-  it('ends with the effective behaviour of run and where it comes from', async () => {
-    const r = await cli(a, ['status']);
+  it('keeps the effective behaviour of run and where it comes from in the log (--verbose)', async () => {
+    const r = await cli(a, ['status', '--verbose']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out.trimEnd().split('\n').at(-1)).toMatch(/^run: when a target does not allow a command yet: wait 10m \(built-in default\)/);
+    expect(r.out).not.toMatch(/^run: /m);
+    expect(r.err).toMatch(/^\[detail\] status: run: when a target does not allow a command yet: wait 10m \(built-in default\)/m);
     await cli(a, ['run-defaults', '--on-refusal', 'fail']);
-    const set = await cli(a, ['status']);
-    expect(set.out.trimEnd().split('\n').at(-1)).toMatch(/^run: when a target does not allow a command yet: fail at once \(setting run-defaults\)/);
+    const set = await cli(a, ['status', '--verbose']);
+    expect(set.err).toMatch(/^\[detail\] status: run: when a target does not allow a command yet: fail at once \(setting run-defaults\)/m);
     const json = await cli(a, ['status', '--json']);
     expect(JSON.parse(json.out).runDefaults).toMatchObject({ onRefusal: 'fail', onRefusalSource: 'setting' });
   });

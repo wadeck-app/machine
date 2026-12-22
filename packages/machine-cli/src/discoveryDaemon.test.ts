@@ -89,15 +89,15 @@ describe('discovery in the daemon', () => {
     await start();
     writeDiscoveryMode(a, 'on');
     await refresh();
-    const r = await cliRaw(a, ['status']);
-    expect(r.out).toMatch(/^discovery: on, UDP 47921 on 192\.168\.1\.10/m);
+    const r = await cliRaw(a, ['status', '--verbose']);
+    expect(r.err).toMatch(/^\[detail\] status: discovery: on, UDP 47921 on 192\.168\.1\.10/m);
     expect(JSON.parse((await cliRaw(a, ['status', '--json'])).out)).toMatchObject({ discovery: { line: expect.stringMatching(/^discovery: on/) } });
     expect(await status()).toMatchObject({ ok: true });
   });
 
   it('without a daemon `machine status` still has the line, computed here, and says nothing listens', async () => {
-    const r = await cliRaw(a, ['status'], undefined, { discoveryEnv: { platform: 'linux', interfaces: () => nics, categories: async () => ({ kind: 'undetectable' }) } } as never);
-    expect(r.out).toMatch(/^discovery: auto, nothing active/m);
+    const r = await cliRaw(a, ['status', '--verbose'], undefined, { discoveryEnv: { platform: 'linux', interfaces: () => nics, categories: async () => ({ kind: 'undetectable' }) } } as never);
+    expect(r.err).toMatch(/^\[detail\] status: discovery: auto, nothing active/m);
   });
 });
 

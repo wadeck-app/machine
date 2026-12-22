@@ -38,7 +38,6 @@ describe('machine discovery enable / disable', () => {
     expect(r.out).toMatch(/192\.168\.1\.20 \(Ethernet\)/);
     expect(r.out).toMatch(/vEthernet \(nat\).*virtual/);
     expect(r.out).toMatch(/ufw allow 47921\/udp/);
-    expect(r.out).toMatch(/category: not detectable on this OS|not detectable/);
     expect(ask).not.toHaveBeenCalled();
   });
   it('the firewall note follows the platform and never promises a rule was created', async () => {
@@ -46,7 +45,7 @@ describe('machine discovery enable / disable', () => {
     expect(win.out).toMatch(/node\.exe/);
     const mac = await run(['enable'], env('darwin'));
     expect(mac.out).toMatch(/incoming connections for node/);
-    expect(win.out + mac.out).toMatch(/no firewall rule is created/i);
+    expect(win.out + mac.out).toMatch(/creates no firewall rule/i);
   });
   it('disable writes mode off and says that the sockets close at once', async () => {
     const r = await run(['disable']);
@@ -80,7 +79,7 @@ describe('machine discovery (view)', () => {
     writeDiscoveryMode(a, 'on');
     const r = await run([]);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/mode: on/);
+    expect(r.out).toMatch(/^discovery: on,/);
     expect(r.out).toMatch(/192\.168\.1\.20 \(Ethernet\)/);
     expect(r.out).toMatch(/skipped: .*vEthernet/);
     expect(r.out).toMatch(/daemon: not running/);

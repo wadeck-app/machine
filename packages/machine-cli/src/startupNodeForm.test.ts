@@ -144,11 +144,11 @@ describe('the staged launchers of an older release', () => {
   it('CLI enable says what was removed and what is kept', async () => {
     mkdirSync(join(configDir, 'bin', '0.9.0'), { recursive: true });
     stub.script({ ensure: { stdout: 'updated machine\n' } });
-    const r = await cli(configDir, ['startup', 'enable', '--no-start'], undefined, { startup: unixCtx() });
+    const r = await cli(configDir, ['startup', 'enable', '--no-start', '--verbose'], undefined, { startup: unixCtx() });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/form: node \+ bundle/);
-    expect(r.out).toMatch(/removed .*launcher.*0\.9\.0/);
-    expect(r.out).not.toContain('wscript');
+    expect(r.err).toMatch(/form node \+ bundle/);
+    expect(r.err).toMatch(/removed .*launcher.*0\.9\.0/);
+    expect(r.out + r.err).not.toContain('wscript');
   });
 });
 
@@ -157,9 +157,9 @@ describe('status', () => {
     stub.script(shown(LEGACY_UNIX));
     const s = await startupStatus(unixCtx());
     expect(s).toMatchObject({ exists: true, upToDate: false, registeredForm: 'legacy-launcher', expectedForm: 'node' });
-    const text = await cli(configDir, ['startup', 'status'], undefined, { startup: unixCtx() });
-    expect(text.out).toMatch(/registered form: .*legacy/);
-    expect(text.out).toMatch(/outdated: run machine startup enable/);
+    const text = await cli(configDir, ['startup', 'status', '--verbose'], undefined, { startup: unixCtx() });
+    expect(text.err).toMatch(/registered form .*legacy/);
+    expect(text.out).toMatch(/OUTDATED: run `machine startup enable`/);
   });
 
   it('a stored wscript wrapper is legacy-launcher-wrapper', async () => {
@@ -386,10 +386,10 @@ describe('the leftovers of the staged launchers (review L4, M2, L5)', () => {
     mkdirSync(join(configDir, 'bin', '0.9.0'), { recursive: true });
     writeFileSync(join(configDir, 'bin', '0.9.0', 'machine'), 'OLD');
     stub.script({ ...shown(LEGACY_UNIX), kill: { stdout: 'Job "machine" is not running\n' }, remove: { stdout: 'removed machine\n' } });
-    const r = await cli(configDir, ['startup', 'disable'], undefined, { startup: unixCtx() });
+    const r = await cli(configDir, ['startup', 'disable', '--verbose'], undefined, { startup: unixCtx() });
     expect(r.code, r.err).toBe(0);
     expect(existsSync(join(configDir, 'bin'))).toBe(false);
-    expect(r.out).toMatch(/removed the staged launchers.*0\.9\.0/);
+    expect(r.err).toMatch(/removed the staged launchers.*0\.9\.0/);
   });
 
   it('disable of a job it does not own removes nothing, bin included', async () => {
@@ -411,11 +411,11 @@ describe('the leftovers of the staged launchers (review L4, M2, L5)', () => {
     mkdirSync(join(configDir, 'bin', '0.9.0'), { recursive: true });
     mkdirSync(join(configDir, 'bin', 'my notes'), { recursive: true });
     stub.script({ ensure: { stdout: 'updated machine\n' } });
-    const r = await cli(configDir, ['startup', 'enable', '--no-start'], undefined, { startup: unixCtx() });
+    const r = await cli(configDir, ['startup', 'enable', '--no-start', '--verbose'], undefined, { startup: unixCtx() });
     expect(r.code, r.err).toBe(0);
     expect(existsSync(join(configDir, 'bin', 'my notes'))).toBe(true);
     expect(existsSync(join(configDir, 'bin', '0.9.0'))).toBe(false);
-    expect(r.out).toMatch(/left alone.*my notes/);
+    expect(r.err).toMatch(/left alone.*my notes/);
   });
 
   it('a staged folder partly removed is said so, with the files already gone and the fix', async () => {

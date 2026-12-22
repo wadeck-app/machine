@@ -14,7 +14,7 @@ import type { ReenrolledMachine, RevokedMachine } from './network.js';
 import { runNetworkCommand } from './cliNetwork.js';
 import { daemonControl, printUpdateNotice, runCliMeta } from './cliMeta.js';
 import { daemonStateText, runStartupCommand } from './cliStartup.js';
-import { statusHead } from './statusScreen.js';
+import { partitionStatusLines, statusDetails, statusHead, type StatusHeadInput } from './statusScreen.js';
 import { installFlagProblem, installedItemsForStatus, runInstallCommand } from './cliInstall.js';
 import { auditStatusView } from './auditStore.js';
 import { auditLogFile } from './requestsView.js';
@@ -990,8 +990,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       // Optional: `machine join` and `machine setup` create the identity themselves. The name comes from --name or from the computer name.
       const choice = chooseMachineName(args.name, io.hostname);
       const m = initMachine(configDir, choice.name);
-      if (choice.note !== undefined) io.stderr(`[info] ${choice.note}\n`);
-      emit({ uuid: m.uuid, name: m.name }, `[ok] initialized "${m.name}"\nuuid: ${m.uuid}\n` + nextBlock([['machine setup <relay>', 'on the first machine of the network'], ['machine join <relay>', 'on the others']]));
+      if (choice.note !== undefined) out.progress(choice.note);
+      out.detail(`init: uuid ${m.uuid}`);
+      emit({ uuid: m.uuid, name: m.name }, `[ok] initialized "${m.name}"\n` + nextBlock([['machine setup <relay>', 'on the first machine of the network'], ['machine join <relay>', 'on the others']]));
       return EXIT.ok;
     }
 
@@ -1128,39 +1129,36 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         const adminCopy = adminKeyCopyStatus(configDir);
         const pendingCopies = pendingCopyLines(configDir);
         const discoveryInfo = await discoveryStatusInfo(ctx);
+        const headInput: StatusHeadInput = {
+          name: r.name,
+          uuid: r.uuid,
+          version: r.version,
+          configDir: r.configDir,
+          daemon: daemon.running ? { running: true, peerPort: daemon.peerPort, pid: daemon.pid } : { running: false },
+          daemonExtra: daemonStateText(daemon, '').trimEnd().split('\n').slice(1),
+          ...(daemonVersion?.state === 'current' ? { daemonSameVersion: daemonVersion.running } : {}),
+          enrolled: r.enrolled,
+          peers: r.peers,
+          policyVersion: r.policyVersion,
+          note: r.note,
+          policyMode: r.policyMode,
+          localPolicyKeyId: r.localPolicyKeyId,
+          revocationVersion: r.revocationVersion,
+          problems: r.problems ?? [],
+          // The seen record is what the peer announced BEFORE the exchange of that handshake (revocationSync.ts: recorded at the hello, lists sent after): a snapshot, not its state now.
+          peersBehind: (r.peersBehind ?? []).map((p) => ({ name: p.name, seen: p.revocationVersionSeen, ago: relativeText(p.seenAt, Math.floor((io.now?.() ?? new Date()).getTime() / 1000)) })),
+        };
+        // The screen shows the state rows and the warnings; every healthy fact (admin key copy, discovery, audit, run settings, installed items, config folder) goes to the log (--verbose shows it).
+        const moduleLines = partitionStatusLines([...(adminCopy === undefined ? [] : [adminCopy.text]), discoveryInfo.line, ...(notices === undefined ? [] : [notices.line]), ...pendingCopies, ...auditView.lines, appCore.warn ? `[warn] ${appCore.line}` : appCore.line, ...runLines.text, ...installedItems.lines]);
+        for (const d of [...statusDetails(headInput), ...moduleLines.hidden]) out.detail(d);
+        const nowSeconds = Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
         const lines = [
-          // The state rows first, then the problems with their fix (statusScreen.ts); the lines of the other modules follow.
-          ...statusHead({
-            name: r.name,
-            uuid: r.uuid,
-            version: r.version,
-            configDir: r.configDir,
-            daemon: daemon.running ? { running: true, peerPort: daemon.peerPort, pid: daemon.pid } : { running: false },
-            daemonExtra: daemonStateText(daemon, '').trimEnd().split('\n').slice(1),
-            ...(daemonVersion?.state === 'current' ? { daemonSameVersion: daemonVersion.running } : {}),
-            enrolled: r.enrolled,
-            peers: r.peers,
-            policyVersion: r.policyVersion,
-            note: r.note,
-            policyMode: r.policyMode,
-            localPolicyKeyId: r.localPolicyKeyId,
-            revocationVersion: r.revocationVersion,
-            problems: r.problems ?? [],
-            // The seen record is what the peer announced BEFORE the exchange of that handshake (revocationSync.ts: recorded at the hello, lists sent after): a snapshot, not its state now.
-            peersBehind: (r.peersBehind ?? []).map((p) => ({ name: p.name, seen: p.revocationVersionSeen, ago: relativeText(p.seenAt, Math.floor((io.now?.() ?? new Date()).getTime() / 1000)) })),
-          }),
-          '',
-          ...(adminCopy === undefined ? [] : [adminCopy.text]),
-          ...revokedBlock(r.revoked ?? [], Math.floor((io.now?.() ?? new Date()).getTime() / 1000)),
-          ...reenrolledBlock(r.reenrolled ?? [], Math.floor((io.now?.() ?? new Date()).getTime() / 1000)),
-          ...reachLines,
-          discoveryInfo.line,
-          ...(notices === undefined ? [] : [notices.line]),
-          ...pendingCopies,
-          ...auditView.lines,
-          appCore.warn ? `[warn] ${appCore.line}` : appCore.line,
-          ...runLines.text,
-          ...installedItems.lines,
+          ...statusHead(headInput),
+          ...(moduleLines.shown.length > 0 && !statusHead(headInput).includes('') ? [''] : []),
+          ...moduleLines.shown,
+          ...revokedBlock(r.revoked ?? [], nowSeconds),
+          ...reenrolledBlock(r.reenrolled ?? [], nowSeconds),
+          ...reachLines.map((l) => `  ${l}`),
         ];
         emit({ ...r, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, discovery: discoveryInfo.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
         return EXIT.ok;

@@ -468,8 +468,9 @@ describe('batch editing with the shared table', () => {
     await user.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Delete selected' }));
     const d = await screen.findByRole('dialog');
     // The dialog first shows "Checking the current policy..." and draws the fields once the preview is prepared: wait for them.
-    expect(await within(d).findByText('sh echo a')).toBeInTheDocument();
-    expect(await within(d).findByText('sh echo b')).toBeInTheDocument();
+    // 10 s like the test below: the default 1 s timed out on the loaded Ubuntu runner (CI run 51036353661).
+    expect(await within(d).findByText('sh echo a', undefined, { timeout: 10_000 })).toBeInTheDocument();
+    expect(await within(d).findByText('sh echo b', undefined, { timeout: 10_000 })).toBeInTheDocument();
     expect(within(d).queryByText('sh echo c')).toBeNull();
   });
 

@@ -30,9 +30,9 @@ async function enroll(name: string) {
   expect(r.code, r.err).toBe(0);
 }
 
-/** The text of `machine status` on `name`. */
+/** The text of `machine status` on `name`; --verbose shows the healthy lines (facts of the log) on stderr as `[detail] status: ...`. */
 const statusOf = async (name: string, ...extra: string[]) => {
-  const r = await cli(dirOf(name), ['status', ...extra]);
+  const r = await cli(dirOf(name), ['status', '--verbose', ...extra]);
   expect(r.code, r.err).toBe(0);
   return r;
 };
@@ -65,12 +65,13 @@ describe('machine status: request notices', () => {
 
   it('the admin machine, which signed the list at the approval, names itself as the recipient', async () => {
     const r = await statusOf('desktop');
-    expect(r.out).toMatch(/request notices: sent to desktop \(this machine\)/);
+    expect(r.out).not.toMatch(/request notices/);
+    expect(r.err).toMatch(/\[detail\] status: request notices: sent to desktop \(this machine\)/);
   });
 
   it('a peer is named by the name this machine knows it by', async () => {
     await ok(adminDir, ['admin', 'notify-to', 'laptop'], pass);
-    expect((await statusOf('desktop')).out).toMatch(/request notices: sent to laptop$/m);
+    expect((await statusOf('desktop')).err).toMatch(/request notices: sent to laptop$/m);
   });
 
   it('a machine that received the list names the recipients, and --json carries them', async () => {
@@ -79,8 +80,8 @@ describe('machine status: request notices', () => {
     const pin = readAdminPin(adminDir);
     installNoticeRecipients(dirOf('laptop'), signNoticeRecipients({ v: 1, adminKeyId: pin.adminKeyId, serial: 100, issuedAt: 100, recipients: [uuidOf('laptop')] }, key.privateKeyPkcs8), pin.adminPublicKey);
     const text = await statusOf('laptop');
-    expect(text.out).toMatch(/request notices: sent to laptop \(this machine\)/);
-    expect(text.out).not.toMatch(/no recipient list yet/);
+    expect(text.err).toMatch(/request notices: sent to laptop \(this machine\)/);
+    expect(text.out + text.err).not.toMatch(/no recipient list yet/);
     const json = JSON.parse((await statusOf('laptop', '--json')).out) as { noticeRecipients: { state: string; recipients: Array<{ uuid: string; name: string }> } };
     expect(json.noticeRecipients.state).toBe('listed');
     expect(json.noticeRecipients.recipients).toEqual([{ uuid: uuidOf('laptop'), name: 'laptop' }]);
@@ -92,9 +93,11 @@ describe('machine status: request notices', () => {
     const pin = readAdminPin(adminDir);
     const stranger = '6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
     installNoticeRecipients(dirOf('laptop'), signNoticeRecipients({ v: 1, adminKeyId: pin.adminKeyId, serial: 100, issuedAt: 100, recipients: [stranger] }, key.privateKeyPkcs8), pin.adminPublicKey);
-    expect((await statusOf('laptop')).out).toContain(`${stranger} (not a trusted peer of this machine)`);
+    const strangerStatus = await statusOf('laptop');
+    expect(strangerStatus.out + strangerStatus.err).toContain(`${stranger} (not a trusted peer of this machine)`);
     installNoticeRecipients(dirOf('laptop'), signNoticeRecipients({ v: 1, adminKeyId: pin.adminKeyId, serial: 200, issuedAt: 200, recipients: [] }, key.privateKeyPkcs8), pin.adminPublicKey);
-    expect((await statusOf('laptop')).out).toMatch(/request notices: nobody \(the list is empty/);
+    const empty = await statusOf('laptop');
+    expect(empty.out + empty.err).toMatch(/request notices: nobody \(the list is empty/);
   });
 
   it('a damaged file is a warning with the path and the fix, and status still succeeds', async () => {

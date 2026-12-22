@@ -415,7 +415,10 @@ export function statusBlock(s: ItemStatus, options: BlockOptions): string[] {
   } else if (unreadable !== null) {
     lines.push('  last: not readable by your user, try:', `    ${unreadable[1] as string}`);
   }
-  if (s.nextSteps.length > 0) {
+  // One step is one line (`Next: <command>`); several keep the block.
+  if (s.nextSteps.length === 1 && typeof s.nextSteps[0] === 'string') {
+    lines.push(`  Next: ${s.nextSteps[0]}`);
+  } else if (s.nextSteps.length > 0) {
     lines.push(...nextLines(s.nextSteps));
   }
   return lines;

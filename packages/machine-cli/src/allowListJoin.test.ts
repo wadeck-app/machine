@@ -68,12 +68,11 @@ describe('Allow list step: the question', () => {
     const h = human('');
     const r = await setup([], h);
     expect(r.code, r.err).toBe(0);
-    expect(h.asked.filter((l) => l.trim().startsWith('Choice'))).toEqual(['  Choice [1]: ']);
-    // Decision 135: the question comes before the candidacy is posted (step 4 of 6, the enrolment is step 5).
-    expect(headers(r.out)[3]).toBe('Step 4/6   Allow list');
-    expect(r.out).toContain('  The allow list is managed by:   1 the network (default)   2 this machine\n');
-    expect(r.out).toContain('[ok] the network manages the allow list of this machine');
-    expect(r.out).toContain('  Allow list   managed by the network (policy mode admin)');
+    expect(h.asked.filter((l) => l.trim().startsWith('Choice'))).toEqual(['Choice [1]: ']);
+    // Decision 135: the question comes before the candidacy is posted (step 3 of 4, the enrolment is step 4).
+    expect(headers(r.out)[2]).toBe('Step 3/4   Allow list');
+    expect(r.out).toContain('The allow list is managed by:   1 the network (default)   2 this machine\n');
+    expect(r.out).toContain('[ok] enrolled "desktop": first machine of the network; allow list managed by the network');
     expect(readPolicyMode(a).mode).toBe('admin');
     expect(h.hidden).toEqual([]);
   });
@@ -85,7 +84,7 @@ describe('Allow list step: the question', () => {
     expect(h.hidden).toHaveLength(2);
     expect(r.out).toContain('Policy mode local for "desktop"');
     expect(r.out).toMatch(/\[ok\] this machine manages its own allow list \(policy key [0-9a-f]+\)/);
-    expect(r.out).toMatch(/  Allow list   managed by this machine \(policy mode local, key [0-9a-f]+\)/);
+    expect(r.out).toMatch(/\[ok\] enrolled "desktop": first machine of the network; allow list managed by this machine \(key [0-9a-f]+\)/);
     expect(r.out).toContain('    machine policy allow -- <command>\n');
     expect(readPolicyMode(a).mode).toBe('local');
   });
@@ -101,12 +100,11 @@ describe('Allow list step: the question', () => {
 });
 
 describe('Allow list step: --policy', () => {
-  it('--policy admin skips the question and says so', async () => {
+  it('--policy admin skips the question and says nothing about it (the person typed it)', async () => {
     const r = await setup(['--policy', 'admin'], { ask: async () => { throw new Error('nothing must be asked'); } });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('  Allow list: managed by the network   (--policy admin)\n');
-    expect(r.out).not.toContain('The allow list is managed by');
-    expect(headers(r.out)[3]).toBe('Step 4/6   Allow list');
+    expect(r.out).not.toMatch(/The allow list is managed by|--policy admin|Step \d/);
+    expect(r.out).toContain('allow list managed by the network');
   });
 
   it('--policy local skips the question and goes straight to the local passphrase', async () => {
@@ -114,7 +112,7 @@ describe('Allow list step: --policy', () => {
     const r = await setup(['--policy', 'local'], h);
     expect(r.code, r.err).toBe(0);
     expect(h.asked.filter((l) => l.trim().startsWith('Choice'))).toEqual([]);
-    expect(r.out).toContain('  Allow list: managed by this machine   (--policy local)\n');
+    expect(r.out).not.toContain('--policy local');
     expect(readPolicyMode(a).mode).toBe('local');
   });
 
@@ -151,9 +149,8 @@ describe('Allow list step: no terminal and --json', () => {
   it('without a terminal and without the flag: the default is admin and the output says so', async () => {
     const r = await setup([], { ask: async () => { throw new Error('no terminal'); } });
     expect(r.code, r.err).toBe(0);
-    expect(r.err).toContain('[warn] no terminal to ask who manages the allow list: the default applies, the network manages it');
-    expect(r.err).toContain('--policy local');
-    expect(r.out).toContain('  Allow list   managed by the network (policy mode admin)');
+    expect(r.err).toContain('[warn] no terminal to ask who manages the allow list: the network manages it\nFix: pass --policy local');
+    expect(r.out).toContain('allow list managed by the network');
     expect(readPolicyMode(a).mode).toBe('admin');
   });
 
@@ -165,6 +162,6 @@ describe('Allow list step: no terminal and --json', () => {
     expect(doc.policyMode).toBe('admin');
     expect(r.out).not.toMatch(/Step \d|The allow list is managed by/);
     expect(r.err).toContain('The allow list is managed by');
-    expect(headers(r.err)).toHaveLength(6);
+    expect(headers(r.err)).toHaveLength(4);
   });
 });

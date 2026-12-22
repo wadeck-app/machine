@@ -23,7 +23,7 @@ afterAll(async () => {
 describe('strict relay mode with six codes (real relay)', () => {
   it('a decoy clicked in the console (one of the six codes, not the one the machine shows) denies the request on the real relay: join says so, nothing is saved; the same for the admin login of setup', async () => {
     const decoyClick = async (out: string): Promise<void> => {
-      const shown = /^\s*([A-Z0-9]{4}-[A-Z0-9]{4})\s*$/m.exec(out)?.[1];
+      const shown = /^\s*Code\s+([A-Z0-9]{4}-[A-Z0-9]{4})\s*$/m.exec(out)?.[1];
       if (shown === undefined) throw new Error(`no code in:\n${out}`);
       const list = await relayGet('/api/device-login', w.relay.adminToken);
       const request = (list.body.requests as { id: string; choices: string[] }[]).find((r) => r.choices.includes(shown));
@@ -39,7 +39,7 @@ describe('strict relay mode with six codes (real relay)', () => {
       hostname: 'Decoy',
       approveDevice: false,
       onWait: async (_n, out) => {
-        if (!clicked && /^\s*[A-Z0-9]{4}-[A-Z0-9]{4}\s*$/m.test(out)) {
+        if (!clicked && /^\s*Code\s+[A-Z0-9]{4}-[A-Z0-9]{4}\s*$/m.test(out)) {
           clicked = true;
           await decoyClick(out);
         }
@@ -57,7 +57,7 @@ describe('strict relay mode with six codes (real relay)', () => {
       visible: [''],
       approveDevice: false,
       onWait: async (_n, out) => {
-        if (!clicked && /^\s*[A-Z0-9]{4}-[A-Z0-9]{4}\s*$/m.test(out)) {
+        if (!clicked && /^\s*Code\s+[A-Z0-9]{4}-[A-Z0-9]{4}\s*$/m.test(out)) {
           clicked = true;
           await decoyClick(out);
         }

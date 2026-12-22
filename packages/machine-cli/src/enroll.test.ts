@@ -35,7 +35,7 @@ const approveOnFirstSleep = (approval: unknown) =>
   fakeTiming((_ms, n) => {
     if (n === 1) relay.approve(relay.pendingIds()[0] as string, approval);
   });
-const lastCodeLine = (out: string): string => [...out.matchAll(/^ {6}Security code {3}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
+const lastCodeLine = (out: string): string => [...out.matchAll(/^ {0,6}Security code {3}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
 const noToken = (...texts: string[]) => expect(texts.join('\n')).not.toContain(relay.token);
 
 beforeEach(async () => {
@@ -64,17 +64,16 @@ describe('machine join: waiting for the approval and enrolling', () => {
     const id = [...relay.candidacies.keys()][0] as string;
     const random = relay.candidacies.get(id)?.random as string;
     const expected = finalCode(readMachine(cand).identity.publicKey, admin.adminPublicKey, random);
-    expect(r.out.split('\n')).toContain(`      Security code   ${expected}`);
+    expect(r.out.split('\n')).toContain(`Security code   ${expected}`);
     // One meaningful code, named, with the machine it concerns and where it is compared (decision 55).
     expect(r.out).not.toMatch(/[Vv]erification code/);
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain(admin.adminKeyId);
-    expect(asked[0]).toMatch(/Same code on the admin machine\?   \[y\/N\] $/);
+    expect(asked[0]).toMatch(/Same code on the admin machine\? \[y\/N\] $/);
 
     expect(readAdminPin(cand).adminKeyId).toBe(admin.adminKeyId);
     const network = loadNetwork(cand, Math.floor(Date.now() / 1000));
     expect(network.directory.machines().map((m) => m.name)).toEqual(['desktop']);
-    expect(r.out).toContain(admin.adminKeyId);
     expect(r.out).toContain('desktop');
     // The candidacy (and the approval it held) is gone, the token stays.
     expect(existsSync(candidacyFile(cand))).toBe(false);
@@ -538,10 +537,11 @@ describe('machine join: other rules', () => {
     const saved = readCandidacy(cand);
     expect(saved?.id).toBe([...relay.candidacies.keys()][0]);
     const posts = () => relay.requests.filter((q) => q.method === 'POST' && q.path === '/api/machines/candidacies').length;
-    const r = await resume([], { timing: approveOnFirstSleep(await approvalFor()), ask: yes });
+    const r = await resume(['--verbose'], { timing: approveOnFirstSleep(await approvalFor()), ask: yes });
     expect(r.code, r.err).toBe(0);
     expect(posts()).toBe(1);
-    expect(r.out).toContain(saved?.id as string);
+    // The candidacy id is a fact of the log, shown by --verbose.
+    expect(r.err).toContain(saved?.id as string);
   });
 
   it('the candidacy file is private and holds no token', async () => {
