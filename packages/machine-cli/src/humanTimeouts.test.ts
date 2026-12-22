@@ -274,7 +274,7 @@ describe('admin approve and join: the relay flow', () => {
     };
     const r = await cli(adminDir, approveArgs(id), slowPassphrase, { ask: yes, now });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/expired .*ago \(\d\d:\d\d\), while the passphrase was typed: nothing was signed or sent/);
+    expect(r.err).toMatch(/expired .*ago \((\d{4}-\d\d-\d\d )?\d\d:\d\d\), while the passphrase was typed: nothing was signed or sent/);
     expect(r.err).toMatch(/machine join --resume/);
     expect(decisions()).toHaveLength(0);
   });

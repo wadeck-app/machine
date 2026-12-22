@@ -166,7 +166,7 @@ describe('machine join: waiting for the approval and enrolling', () => {
     expect(r.err).toMatch(/no decision after 60 s/);
     expect(r.err).toMatch(/machine join --resume/);
     // Local time with a relative hint, never UTC.
-    expect(r.err).toMatch(/expires in \d+ (min|s) \(\d\d:\d\d\)/);
+    expect(r.err).toMatch(/expires in \d+ (min|s) \((\d{4}-\d\d-\d\d )?\d\d:\d\d\)/);
     expect(r.err).not.toMatch(/20\d\d-\d\d-\d\dT/);
     expect(readCandidacy(cand)?.id).toBeDefined();
     expect(readRelayConfig(cand)?.token).toBe(relay.token);

@@ -143,7 +143,7 @@ describe('machine status lists the revoked machines apart', () => {
     expect(r.out).not.toMatch(/\[warn\].*registration revoked/);
     expect(r.out).toMatch(/revoked machines \(1\)/);
     expect(r.out).toContain(`laptop  uuid ${uuid.slice(0, 8)}`);
-    expect(r.out).toMatch(/revocation installed here (now|\d+ (s|min) ago) \(\d\d:\d\d\)/);
+    expect(r.out).toMatch(/revocation installed here (now|\d+ (s|min) ago) \((\d{4}-\d\d-\d\d )?\d\d:\d\d\)/);
     expect(r.out).not.toMatch(/20\d\d-\d\d-\d\dT/);
     expect(r.out).toContain('machine admin forget-relay-record laptop');
     const json = JSON.parse((await ok(adminDir, ['status', '--json'])).out) as { revoked: { uuid: string; name: string; serial: number; installedAt: number }[] };

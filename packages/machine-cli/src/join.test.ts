@@ -57,7 +57,7 @@ describe('machine join', () => {
     const me = readMachine(dir);
     expect(r.out).not.toContain(candidacyCode(me.identity.publicKey, posted.random as string));
     expect(r.out).not.toMatch(/[Vv]erification code|Candidacy code/);
-    expect(r.out).toMatch(/Candidacy \S+ posted: it expires in \d+ (min|s) \(\d\d:\d\d\)/);
+    expect(r.out).toMatch(/Candidacy \S+ posted: it expires in \d+ (min|s) \((\d{4}-\d\d-\d\d )?\d\d:\d\d\)/);
     expect(r.out).not.toMatch(/20\d\d-\d\d-\d\dT/);
   });
 
