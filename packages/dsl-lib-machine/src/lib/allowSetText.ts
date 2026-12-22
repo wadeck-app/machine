@@ -29,8 +29,11 @@ export function setAllowWhat(entries: number, aliases: number): string {
  * The line above the Requests table once a batch is signed: what was signed (one clause per request or set) and which machines will install it.
  * An empty list is a bug of the caller (nothing was signed, so no banner): it throws instead of producing "Signed: ." (MACH-108).
  */
-export function signedBannerText(parts: readonly { what: string; machine: string }[]): string {
+export function signedBannerText(parts: readonly { count: number; machine: string }[]): string {
   if (parts.length === 0) throw new Error('signedBannerText: nothing was signed, so there is no banner to show; the caller must not call it with an empty list');
-  const machines = [...new Set(parts.map((p) => p.machine))];
-  return `Signed: ${parts.map((p) => `${p.what} on ${p.machine}`).join('; ')}. Waiting for ${machines.join(', ')} to install the policy...`;
+  // Counts per machine, never the commands themselves (30 of them were a wall of text, MACH-140): the rows below carry the detail.
+  const perMachine = new Map<string, number>();
+  for (const p of parts) perMachine.set(p.machine, (perMachine.get(p.machine) ?? 0) + p.count);
+  const clauses = [...perMachine].map(([machine, count], i) => (i === 0 ? `${count} ${count === 1 ? 'command' : 'commands'} on ${machine}` : `${count} on ${machine}`));
+  return `Signed ${clauses.join(', ')}. Waiting for ${[...perMachine.keys()].join(', ')} to install the policy...`;
 }

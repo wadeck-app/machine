@@ -12,7 +12,7 @@ import type { AllowSetItem, HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
 import type { AllowProgressState } from './useAllowProgress.js';
 import type { HiddenRequests } from './useHiddenRequests.js';
-import { setAllowWhat, signedBannerText } from '../lib/allowSetText.js';
+import { signedBannerText } from '../lib/allowSetText.js';
 import { useExtensionReady } from './useExtensionReady.js';
 import { useRequestsDeny } from './useRequestsDeny.js';
 import type { RequestsTableState } from './useRequestsTableState.js';
@@ -156,9 +156,9 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     const parts = [
       ...items.map((i) => {
         const sel = setTicks.selectionOf(i);
-        return { what: `${setAllowWhat(sel.picked.length, sel.signedAliases.length)} of "${i.set.name}"`, machine: i.set.machine.name };
+        return { count: sel.picked.length + sel.signedAliases.length, machine: i.set.machine.name };
       }),
-      ...singles.map((i) => ({ what: `${i.row.shell} "${i.row.command}"`, machine: i.machine.name })),
+      ...singles.map((i) => ({ count: 1, machine: i.machine.name })),
     ];
     if (parts.length > 0) s.setResult({ tone: 'info', text: signedBannerText(parts) });
   };
