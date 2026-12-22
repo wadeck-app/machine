@@ -62,6 +62,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       {c.s.dismissError !== null && <Notice variant="danger" label={c.s.dismissError} />}
       {c.hiddenStore.problem !== undefined && <Notice variant="warning" label={`Hidden requests: ${c.hiddenStore.problem}`} />}
       {c.lifetime.problem !== undefined && <Notice variant="warning" label={`Allow lifetime: ${c.lifetime.problem}`} />}
+      {c.s.stateFilterProblem !== undefined && <Notice variant="warning" label={`Status filter: ${c.s.stateFilterProblem}`} />}
       <DataTable<TableRow>
         rows={c.shown}
         columns={requestsTableColumns(c, reachability)}

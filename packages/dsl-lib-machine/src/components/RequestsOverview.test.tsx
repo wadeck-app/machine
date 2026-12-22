@@ -52,6 +52,8 @@ let remoteAnswer: (machine: string) => unknown;
 let dismissError: string | undefined;
 
 beforeEach(() => {
+  // The status chip is remembered in the browser storage: a chip clicked by a test must not reach the next one.
+  window.localStorage.clear();
   calls = [];
   dismissError = undefined;
   keyFileText = keyFile;
@@ -87,6 +89,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis, '__APP_CORE_SHELL__', { value: { elevate, fetcher }, configurable: true, writable: true });
 });
 afterEach(() => {
+  window.localStorage.clear();
   Reflect.deleteProperty(globalThis, '__APP_CORE_SHELL__');
 });
 

@@ -917,3 +917,62 @@ describe('the open row (#320)', () => {
     expect(within(entries[1] as HTMLElement).getByRole('tooltip', { hidden: true })).toHaveTextContent(RENEW);
   });
 });
+
+describe('the status chips are remembered in this browser', () => {
+  const KEY = 'machine:requests:stateFilter';
+
+  it('restores the stored chip on load, over the default of the page', () => {
+    window.localStorage.setItem(KEY, 'refused');
+    render(<RequestsTable {...mixed()} initialState="waiting" />);
+    expect(screen.getByText('df -h')).toBeInTheDocument();
+    expect(screen.queryByText('uname -a')).toBeNull();
+  });
+
+  it('writes the chip on change, and the next load restores it', async () => {
+    const first = render(<RequestsTable {...mixed()} initialState="waiting" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Refused' }));
+    expect(window.localStorage.getItem(KEY)).toBe('refused');
+    first.unmount();
+    render(<RequestsTable {...mixed()} initialState="waiting" />);
+    expect(screen.getByText('df -h')).toBeInTheDocument();
+    expect(screen.queryByText('uname -a')).toBeNull();
+  });
+
+  it('a corrupt value falls back to the default, says so, warns once and never throws', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    window.localStorage.setItem(KEY, 'bogus');
+    render(<RequestsTable {...mixed()} initialState="waiting" />);
+    expect(screen.getByText('uname -a')).toBeInTheDocument();
+    expect(screen.queryByText('df -h')).toBeNull();
+    expect(screen.getByText(/Status filter: the stored filter "bogus" is not one of All, Waiting now, Refused/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(window.localStorage.getItem(KEY)).toBe('all');
+    expect(screen.queryByText(/Status filter:/)).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/bogus/);
+    warn.mockRestore();
+  });
+
+  it('an unavailable storage (private mode) keeps the default, works for this page, says so and warns once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('SecurityError');
+    });
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceeded');
+    });
+    render(<RequestsTable {...mixed()} initialState="waiting" />);
+    expect(screen.getByText('uname -a')).toBeInTheDocument();
+    expect(screen.getByText(/Status filter: the browser storage cannot be read \(SecurityError\)/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refused' }));
+    expect(screen.getByText('df -h')).toBeInTheDocument();
+    expect(screen.getByText(/Status filter: the browser storage refused the choice \(QuotaExceeded\)/)).toBeInTheDocument();
+    // The other preferences of the page warn about the same storage on their own: only the lines of the filter are counted.
+    const own = warn.mock.calls.filter((c) => /the filter is/.test(String(c[0])));
+    expect(own).toHaveLength(1);
+    expect(String(own[0]?.[0])).toMatch(/SecurityError/);
+    getItem.mockRestore();
+    setItem.mockRestore();
+    warn.mockRestore();
+  });
+});

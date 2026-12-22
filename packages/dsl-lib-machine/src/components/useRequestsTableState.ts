@@ -1,4 +1,5 @@
 import { useContext, useRef, useState } from 'react';
+import { useStateFilterPref } from './useStateFilterPref.js';
 import { ToastContext } from '@wadeck-app/dsl-ui';
 import type { AllowResult } from '../lib/allowFlow.js';
 import type { LifetimeChoice } from '../lib/lifetimeChoice.js';
@@ -15,7 +16,10 @@ export type ResultLine = { tone: 'success' | 'info' | 'warning' | 'danger'; text
 /** What the table remembers between two renders: the filters, the open dialogs, and which rows already ended. Only state: the rules are in useRequestsTableActions. */
 export function useRequestsTableState(initialState: StateFilter) {
   // What waits first: a refused request is history (its caller is meant to ask properly and wait), kept behind the Refused chip.
-  const [stateFilter, setStateFilter] = useState<StateFilter>(initialState);
+  // Restored from the browser storage and written on every chip change; `initialState` is the default of the page when nothing valid is stored.
+  const stateFilterPref = useStateFilterPref(initialState);
+  const stateFilter = stateFilterPref.state;
+  const setStateFilter = stateFilterPref.choose;
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<HeldRequestRow | null>(null);
   const [selectedRefused, setSelectedRefused] = useState<{ row: PendingRequestRow; group: RefusedGroup } | null>(null);
@@ -35,7 +39,7 @@ export function useRequestsTableState(initialState: StateFilter) {
   const [setsActive, setSetsActive] = useState<Readonly<Record<string, AllowSetItem>>>({});
   const clearSelection = useRef<(() => void) | null>(null);
   return {
-    stateFilter, setStateFilter, query, setQuery, selected, setSelected, selectedRefused, setSelectedRefused, batch, setBatch, denying, setDenying, answered, setAnswered, allowedRefused, setAllowedRefused,
+    stateFilter, setStateFilter, stateFilterProblem: stateFilterPref.problem, query, setQuery, selected, setSelected, selectedRefused, setSelectedRefused, batch, setBatch, denying, setDenying, answered, setAnswered, allowedRefused, setAllowedRefused,
     undelivered, setUndelivered, toast, announced, result, setResult, dismissError, setDismissError, setsAnswered, setSetsAnswered, setsActive, setSetsActive, clearSelection,
   };
 }
