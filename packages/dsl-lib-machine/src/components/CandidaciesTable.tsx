@@ -200,7 +200,7 @@ export function CandidaciesTable({ rows = [], timeline, emptyMessage = NO_CANDID
             columns={columns}
             emptyMessage={emptyMessage}
             expansion={EXPANSION}
-            expansionMode="single"
+            expansionMode="multiple"
             renderNode={(_node, ctx) => <Markdown text={expansionText(ctx['row'] as CandidacyTableRow)} />}
           />
         )}
