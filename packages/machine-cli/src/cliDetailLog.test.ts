@@ -53,11 +53,13 @@ const draft = (): string => {
 
 /** The detail reached the log, exactly: the cause of the offline machine (once per document kind), then the explanation of the missing relay inbox. */
 function expectDetailInLogOnly(name: string, r: { out: string; err: string }): void {
-  expect(details.length).toBeGreaterThanOrEqual(2);
-  expect(details.at(-1)).toBe(NO_INBOX);
+  // The audit fact of a signed policy (MACH-149) is logged after the distribution: it is its own line, not part of the distribution order checked here.
+  const dist = details.filter((l) => !l.startsWith('Policy v'));
+  expect(dist.length).toBeGreaterThanOrEqual(2);
+  expect(dist.at(-1)).toBe(NO_INBOX);
   // The command may log its own facts too (version, shell, size: B3); what starts with the machine name is the distribution and says why it was not reached.
-  for (const line of details.slice(0, -1).filter((l) => l.startsWith(`${name}: `))) expect(line).toMatch(new RegExp(`^${name}: address lookup failed for ${name}: no address known for`));
-  expect(details.slice(0, -1).filter((l) => l.startsWith(`${name}: `)).length).toBeGreaterThanOrEqual(1);
+  for (const line of dist.slice(0, -1).filter((l) => l.startsWith(`${name}: `))) expect(line).toMatch(new RegExp(`^${name}: address lookup failed for ${name}: no address known for`));
+  expect(dist.slice(0, -1).filter((l) => l.startsWith(`${name}: `)).length).toBeGreaterThanOrEqual(1);
   for (const line of details) expect(r.out + r.err).not.toContain(line);
   expect(r.out + r.err).not.toContain('[detail]');
 }
@@ -67,6 +69,8 @@ describe('formatted.detail reaches the command log, not stdout (one test per cal
     const r = await run(['admin', 'sign-policy', draft(), '--out', join(root, 'signed.json')]);
     expect(r.code, r.err).toBe(0);
     expectDetailInLogOnly('laptop', r);
+    // The signed-policy audit fact (MACH-149) reaches the log too.
+    expect(details.some((l) => l.startsWith('Policy v2 signed from the cli for laptop'))).toBe(true);
   });
 
   it('admin distribute --policy (adminDistribute, policy)', async () => {
