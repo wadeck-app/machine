@@ -1,14 +1,15 @@
 import { nextBlock } from './nextBlock.js';
 import { existsSync, readFileSync } from 'node:fs';
-import { askFromFlags, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, resolveRunShell, resolveRunWait, type RunWait, type Shell } from '@wadeck-app/machine-core';
+import { askFromFlags, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunShell, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
 import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
 import { connectFailureAdvice, describeAddress, PeerAddressError } from './peerAddresses.js';
-import { adminKeyFile, assertCanInitAdminKey, pinAdminKey, signPolicyFile } from './admin.js';
+import { adminKeyFile, assertCanInitAdminKey, pinAdminKey, readAdminPin, signPolicyFile } from './admin.js';
+import { auditSignedPolicy, deliveryFromReport, policyAuditVia, policySignedReport } from './policyAuditCli.js';
 import { createSteps, trackedSay } from './steps.js';
 import { createAdminKey, runJoinCommand } from './cliJoin.js';
-import { recordSignedPolicy, runAllow, ShellChoiceError } from './adminAllow.js';
+import { readPolicyRecord, recordSignedPolicy, runAllow, ShellChoiceError } from './adminAllow.js';
 import { runAllowSet } from './adminAllowSet.js';
 import { enableAfterJoin } from './cliStartup.js';
 import { adminLogin, runApprove } from './adminApprove.js';
@@ -378,8 +379,30 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         onSummary: (summary) => io.stderr(`${summary}\nThe admin passphrase signs this exact policy (Ctrl-C cancels).\n`),
         say: (line) => io.stderr(`${line}\n`),
       });
+      // The policy this one is edited from, read BEFORE the new one replaces it as the record: the audit line counts what changed against it (MACH-149).
+      let previous: PolicyBody | undefined;
+      try {
+        previous = readPolicyRecord(configDir, signed.body.target, readAdminPin(configDir).adminPublicKey)?.body;
+      } catch (e) {
+        io.stderr(`[warn] the policy on record for ${signed.body.target} could not be read (${(e as Error).message}): the audit line counts every entry as new. Fix: check that file, or run \`machine admin distribute --policy <file>\` after repairing it\n`);
+      }
       // The base of the next `machine admin allow` for this machine.
       recordSignedPolicy(configDir, signed);
+      // ONE audit line and ONE log line for this signed policy, whatever happens to the delivery below; a line that cannot be written is a warning (the policy IS signed).
+      const auditPolicy = async (delivery: AdminPolicyDelivery, cause?: string): Promise<void> => {
+        // The name is for the reader of the log: a machine with an admin key but no identity or network yet (file mode) names the target by its uuid, said in the detail log.
+        let name = signed.body.target;
+        try {
+          const self = exportMachineInfo(configDir);
+          name = self.uuid === signed.body.target ? self.name : (loadNetwork(configDir, epochSeconds()).directory.machines().find((m) => m.uuid === signed.body.target)?.name ?? name);
+        } catch (e) {
+          ctx.out.detail(`the audit line names ${signed.body.target} by its uuid: ${(e as Error).message}`);
+        }
+        const audit = { signed, previous, target: { uuid: signed.body.target, name }, delivery, ...(cause !== undefined ? { cause } : {}) };
+        ctx.out.detail(describePolicySigned(adminPolicySignedEntry(policySignedReport(audit), new Date(epochSeconds() * 1000).toISOString())));
+        const warning = await auditSignedPolicy(audit, policyAuditVia({ configDir }));
+        if (warning !== undefined) io.stderr(`[warn] ${warning}\n`);
+      };
       const text = `${JSON.stringify(signed, null, 2)}\n`;
       if (args.out) {
         writeFileAtomic(args.out, text, 0o644);
@@ -391,6 +414,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const how = args.out ? `run \`machine admin distribute --policy ${args.out}\`` : 'save it with --out <file>, then run `machine admin distribute --policy <file>`';
       // --no-distribute: the owner asked for the file alone (offline file mode); the target is NOT told, which is said, and it is not a failure.
       if (args.noDistribute) {
+        await auditPolicy('offline', 'not sent (--no-distribute): signed and recorded only');
         ctx.out.progress(`not sent (--no-distribute): ${how} to send it`);
         return EXIT.ok;
       }
@@ -399,6 +423,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: epochSeconds, configDir, direct: directDeliveryFor(configDir, { wake: currentDeliveryWake() }) });
       const formatted = formatForCli(report, 'the signed policy', args.out ? `machine admin distribute --policy ${args.out}` : 'machine admin distribute --policy <file>', { configDir, detail: ctx.out.detail });
       if (formatted.out) io.stderr(formatted.out);
+      const outcome = deliveryFromReport(report, { failed: formatted.failed, toSelf: false, errText: formatted.failed ? formatted.err : '' });
+      await auditPolicy(outcome.delivery, outcome.cause);
       if (formatted.failed) {
         io.stderr(formatted.err);
         return EXIT.failure;

@@ -20,6 +20,7 @@ import {
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, type Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { policyAuditVia } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
 import { entryLine, expansionLines, prunedLines, platformOfShell, buildAllowEntry, renewalLines } from './allowText.js';
@@ -220,6 +221,8 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     const sent = await sendSignedPolicy({
       configDir,
       signed,
+      previous: current,
+      audit: policyAuditVia({ configDir }),
       target,
       toSelf,
       access,
@@ -233,6 +236,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     say(sent.out);
     if (sent.err !== '') io.stderr(sent.err);
     const { delivery, failed } = sent;
+    const auditWarning = sent.auditWarning === undefined ? {} : { auditWarning: sent.auditWarning };
 
     // ----- The mark: the entries that were not picked are declined (restricting; the policy above is what allows). A failure here is loud: the policy IS signed.
     let marked = false;
@@ -246,11 +250,11 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
         say(`[ok] marked declined on ${target.name}: ${markNote} (${view.peerName} reads them declined)\n`);
       } else {
         io.stderr(`[fail] the policy is signed (version ${body.version}) but the set could not be marked on ${target.name}: ${resolveFailure(sent.reason, sent.message, target.name, view.id)}. The entries you picked are allowed once the policy is installed; the others still wait in the set until it expires (or: \`machine admin allow-set ${reference} ${view.id.slice(0, 8)} --deny\` once this is fixed)\n`);
-        emit({ kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, delivery, failed, set: view.id, marked: false, declined, error: sent.message }, '');
+        emit({ kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, delivery, failed, set: view.id, marked: false, declined, error: sent.message, ...auditWarning }, '');
         return EXIT.failure;
       }
     }
-    emit({ kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, delivery, failed, set: view.id, picked: picked.indices, marked, ...(marked ? { declined: left.map((p) => p.index) } : {}) }, '');
+    emit({ kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, delivery, failed, set: view.id, picked: picked.indices, marked, ...auditWarning, ...(marked ? { declined: left.map((p) => p.index) } : {}) }, '');
     return failed ? EXIT.failure : EXIT.ok;
   } catch (e) {
     if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);

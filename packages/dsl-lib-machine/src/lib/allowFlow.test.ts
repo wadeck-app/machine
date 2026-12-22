@@ -1,7 +1,7 @@
 import { applyPolicy, encryptAdminKey, generateSigningKeyPair, keyId, nextPolicyBody as coreNext, signNoticeRecipients as coreSignList, signPolicy as coreSignPolicy, verifyInboxDocument, verifyNoticeRecipients as coreVerifyList, type SignedNoticeRecipients, type PolicyBody, type SignedPolicy } from '@wadeck-app/machine-core';
 import { describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
-import { deliveryNotice, prunedMore, prunedText, signingsSettled, trackSigning, loadContext, loadContexts, prepareAllow, prepareBatch, readAdminKeyHint, signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from './allowFlow.js';
+import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, signingsSettled, trackSigning, loadContext, loadContexts, prepareAllow, prepareBatch, readAdminKeyHint, signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from './allowFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
 import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
@@ -794,5 +794,23 @@ describe('batch with the signer extension (signOnlyWithExtension ON)', () => {
     expect(outcomes.map((o) => o.status)).toEqual(['posted']);
     expect(fake.shown.map((s) => s.domain)).toEqual(['machine/policy/v1']);
     assertNoPassphraseSent(fake);
+  });
+});
+
+describe('noticeRecipientsText: the warnings that follow a signed policy (MACH-149)', () => {
+  const base = { ok: true, target: { uuid: 'u', name: 'laptop' }, version: 3, delivery: 'inbox' } as const;
+
+  it('is empty when nothing needs to be said', () => {
+    expect(noticeRecipientsText(base)).toBe('');
+  });
+
+  it('says an audit line that could not be written (the policy IS signed), with its cause and Fix', () => {
+    const text = noticeRecipientsText({ ...base, auditWarning: 'the policy of "laptop" is signed and delivered (version 3) but the audit log could not take its line: disk full. Fix the audit log of this machine (disk, permissions)' });
+    expect(text).toBe(' [warn] the policy of "laptop" is signed and delivered (version 3) but the audit log could not take its line: disk full. Fix the audit log of this machine (disk, permissions)');
+  });
+
+  it('says both warnings, each with its tag', () => {
+    const text = noticeRecipientsText({ ...base, noticeRecipients: 'failed', noticeRecipientsMessage: 'list failed', auditWarning: 'audit failed' });
+    expect(text).toBe(' [warn] list failed [warn] audit failed');
   });
 });

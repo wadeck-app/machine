@@ -843,4 +843,13 @@ describe('the audit line and the log line of a policy signed from the page (MACH
     expect(answer).toMatchObject({ ok: true, delivery: 'inbox', auditWarning: 'the policy of "laptop" is signed and delivered (version 1) but the audit log could not take its line: disk full. Fix the audit log of this machine (disk, permissions): this version is not in the history' });
     expect(log.some((l) => l.includes('disk full'))).toBe(true);
   });
+
+  it('a FAILED delivery whose audit line cannot be written carries both: the failure and the audit warning, in the message the page shows (MACH-149)', async () => {
+    await twoMachines();
+    const signed = await browserSigns('laptop', 'echo hello');
+    const refusing = { putInboxDocument: async () => { throw new Error('relay says no'); } } as unknown as RelayClient;
+    const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { client: refusing, audit: () => { throw new Error('disk full'); } });
+    expect(answer).toMatchObject({ ok: false, reason: 'relay-error', recorded: true, auditWarning: expect.stringContaining('disk full') });
+    expect((answer as { message: string }).message).toMatch(/relay says no.*\[warn\].*disk full.*Fix the audit log/s);
+  });
 });

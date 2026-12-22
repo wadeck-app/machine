@@ -31,6 +31,7 @@ import { allowedAnswer, type AllowedAnswer } from './allowedAnswer.js';
 import { createAdminLoginService, type AdminLoginAnswer } from './adminLoginFromPage.js';
 import { createAdminFailureRecorder, type RecordAnswer } from './adminFailureAudit.js';
 import { createKeyCopyAuditor, type KeyCopyAuditAnswer } from './adminKeyCopyAudit.js';
+import { createPolicyAuditor, type PolicyAuditAnswer } from './adminPolicyAudit.js';
 import type { DiscoveryService, DiscoveryServiceStatus } from './discoveryService.js';
 import type { IntroductionCandidacy, IntroductionDecideAnswer, IntroductionDeliverAnswer, IntroductionDecision, IntroductionOpenAnswer, IntroductionService, IntroductionStatusAnswer } from './introductionService.js';
 import { activityFromPayload, type ActivityAnswer } from './activityView.js'; // run-log
@@ -121,6 +122,8 @@ export function makeCommands(configDir: string, version: string | (() => string)
   const failures = createAdminFailureRecorder({ configDir, now, ...(hooks.audit !== undefined ? { write: hooks.audit } : {}) });
   // The audit lines of `machine admin share-key` and `machine admin key accept|reject` (decision 177): ids and results only, written by the one writer that holds the chain head.
   const keyCopyAudit = createKeyCopyAuditor({ configDir, now, ...(hooks.audit !== undefined ? { write: hooks.audit } : {}) });
+  // The audit line of a policy signed by `machine admin allow | block | allow-set | cmd-alias | sign-policy` (MACH-149), by the one writer that holds the chain head.
+  const policyAudit = createPolicyAuditor({ configDir, now, ...(hooks.audit !== undefined ? { write: hooks.audit } : {}) });
   // Decision 125 (4): a machine that did not store the documents of an action leaves a line in THIS (the admin) machine's audit log. A line that cannot be written is told in the answer.
   const withDeliveryRecord = <A extends object>(answer: A, action: AdminAction): A => {
     const warning = failures.deliveries(action, answer);
@@ -192,6 +195,13 @@ export function makeCommands(configDir: string, version: string | (() => string)
     /** One audit line of an admin key copy (sent, accepted, rejected): ids and results only, validated field by field. Answers whether it was written, never throws. */
     adminKeyCopyAudit(payload?: unknown): KeyCopyAuditAnswer {
       return keyCopyAudit.record(payload);
+    },
+
+    /** The audit line of a policy signed by a CLI command (MACH-149): a report of counts and words, validated field by field, one audit line and one log line. Answers whether it was written, never throws. */
+    adminPolicySignedAudit(payload?: unknown): PolicyAuditAnswer {
+      const answer = policyAudit.record(payload);
+      (hooks.log ?? (() => undefined))(answer.ok ? answer.line : `[warn] ${answer.message}`);
+      return answer;
     },
 
     /**

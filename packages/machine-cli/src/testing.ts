@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { runCli, type CliIo } from './cli.js';
 import { adminInit, adminKeyFile, readAdminPin, unlockAdminKey } from './admin.js';
 import { signAliasesFor } from './aliasesStore.js';
@@ -70,6 +70,8 @@ export async function provision(root: string, a: string, b: string, policy: Poli
   const target = readMachine(b).uuid;
   writeFileSync(join(root, 'draft.json'), JSON.stringify({ v: policy.some((e) => e.input !== undefined || e.template !== undefined) ? 3 : 1, target, version: 1, baseVersion: 0, defaults: policy, peers: {} }));
   await ok(a, ['admin', 'sign-policy', join(root, 'draft.json'), '--no-distribute', '--out', join(root, 'policy-b.json')], prompt);
+  // The setup policy leaves its `admin-policy-signed` audit line (MACH-149); the tests that use this helper count the audit lines of their own, so they start from an empty log.
+  rmSync(join(a, 'audit.log'), { force: true });
   await ok(b, ['policy', 'install', join(root, 'policy-b.json')]);
   // The admin passphrase, for tests that sign again from the admin machine.
   return passphrase;

@@ -252,3 +252,26 @@ describe('a failed admin action in the timeline (decision 125)', () => {
     expect(parseActivityQuery({ outcome: 'admin-failed' }, T0).outcome).toBe('admin-failed');
   });
 });
+
+describe('a signed policy in the timeline (MACH-149)', () => {
+  const signed = (at: number, over: Record<string, Json> = {}): Record<string, Json> => ({ ts: iso(at), event: 'admin-policy-signed', via: 'cli', target: DESK.uuid, targetName: 'desk', version: 7, baseVersion: 6, added: 2, removed: 1, lifetimes: 'permanent 2', delivery: 'acknowledged', ...over });
+
+  it('is one row of its own, from this machine to the target, with the version as the command and the one-line summary', () => {
+    const page = run({ audit: [accepted(1, NAS.uuid, 'a1'), completed(2, 'a1'), signed(5)] });
+    expect(page.items.map((e) => e.outcome)).toEqual(['policy-signed', 'ran']);
+    expect(page.items[0]).toMatchObject({ direction: 'received', from: { uuid: SELF.uuid, name: 'laptop' }, to: { uuid: DESK.uuid, name: 'desk' }, command: 'policy v7', reason: 'acknowledged', verified: true });
+    expect(page.items[0]?.summary).toBe('Policy v7 signed from the cli for desk: +2 -1 (permanent 2); acknowledged by the target');
+  });
+
+  it('carries the cause of a failed or offline delivery', () => {
+    const page = run({ audit: [signed(5, { delivery: 'failed', cause: 'relay refused' })] });
+    expect(page.items[0]).toMatchObject({ outcome: 'policy-signed', cause: 'relay refused' });
+  });
+
+  it('is counted as a received row and found by its outcome filter', () => {
+    const page = run({ audit: [signed(5), accepted(6, NAS.uuid, 'a1'), completed(7, 'a1')] }, { outcome: 'policy-signed' });
+    expect(page.items).toHaveLength(1);
+    expect(page.counts).toEqual({ sent: 0, received: 1 });
+    expect(parseActivityQuery({ outcome: 'policy-signed' }, T0).outcome).toBe('policy-signed');
+  });
+});

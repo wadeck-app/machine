@@ -181,6 +181,8 @@ export interface AllowResult {
   /** The list of notice recipients sent with the policy to another machine: `sent`, `already-there`, `failed` (the daemon, with its message) or `skipped` (the backend is older: nothing was sent). */
   noticeRecipients?: 'sent' | 'already-there' | 'failed' | 'skipped';
   noticeRecipientsMessage?: string;
+  /** The audit line of this signed policy could not be written on the admin machine: the policy IS signed and delivered, its version is missing from the history (MACH-143). */
+  auditWarning?: string;
 }
 
 const SKIPPED_MESSAGE = 'the list of machines that receive request notices was NOT sent with this policy: the module backend is older than this page. Update the machine module (`app-core-cli update`), or run `machine admin notify-to <machines>` on the admin machine';
@@ -208,12 +210,16 @@ export function prunedMore(result: AllowResult, nowSeconds: number = Math.floor(
   return { title: n === 1 ? 'Show the removed entry' : `Show the ${n} removed entries`, lines };
 }
 
-/** One sentence for the confirmation line of the page: empty when the list rode along without a problem to tell. */
+/**
+ * The warnings after a signed policy, for the confirmation line of the page: the list of notice recipients that did not ride along, and the audit line of the policy
+ * that could not be written (MACH-149: the policy IS signed and delivered, its version is missing from the history). Empty when there is nothing to tell.
+ */
 export function noticeRecipientsText(result: AllowResult): string {
+  const audit = result.auditWarning === undefined ? '' : ` [warn] ${result.auditWarning}`;
   if (result.noticeRecipients === 'failed' || result.noticeRecipients === 'skipped') {
-    return ` [warn] ${result.noticeRecipientsMessage ?? SKIPPED_MESSAGE}`;
+    return ` [warn] ${result.noticeRecipientsMessage ?? SKIPPED_MESSAGE}${audit}`;
   }
-  return result.noticeRecipientsMessage === undefined ? '' : ` [warn] ${result.noticeRecipientsMessage}`;
+  return `${result.noticeRecipientsMessage === undefined ? '' : ` [warn] ${result.noticeRecipientsMessage}`}${audit}`;
 }
 
 const unexpected = (what: string): Error =>

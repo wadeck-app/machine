@@ -4,6 +4,7 @@ import { assertPolicyBody, blockedList, checkPolicySize, commandAliasView, comma
 import type { Json } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { blockedSection } from './blockText.js';
 import { aliasListLines } from './cmdAliasText.js';
@@ -79,6 +80,8 @@ export interface AllowOptions {
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
+  /** Writes the audit line of a signed policy (default: the running daemon, or this process). */
+  audit?: PolicyAuditWriter;
   /** Tests only: replaces the delivery of the signed policy. */
   distribute?: typeof distributePolicy;
 }
@@ -86,7 +89,7 @@ export interface AllowOptions {
 export type AllowResult =
   | { kind: 'listed'; uuid: string; version: number; blocked?: BlockedEntryView[] }
   | { kind: 'unchanged'; reason: 'already-allowed' | 'not-allowed' | 'bad-index' | 'ambiguous' | 'nothing-expired' }
-  | { kind: 'signed'; uuid: string; name: string; version: number; delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline'; failed: boolean; out: string };
+  | { kind: 'signed'; uuid: string; name: string; version: number; delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline'; failed: boolean; out: string; /** The audit line of this signed policy could not be written (MACH-149): the policy IS signed and sent. */ auditWarning?: string };
 
 /**
  * The `machine run` that matches the entry just allowed (the shell is part of the exact entry, decision 71). `--shell` is left out only when it equals
@@ -296,6 +299,8 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   const sent = await sendSignedPolicy({
     configDir,
     signed,
+    previous: current,
+    audit: o.audit ?? policyAuditVia({ configDir }),
     target,
     toSelf,
     access,
@@ -311,6 +316,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   o.say(sent.out);
   if (sent.err !== '') (o.warn ?? o.say)(sent.err);
   const { delivery, failed } = sent;
+  const auditWarning = sent.auditWarning === undefined ? {} : { auditWarning: sent.auditWarning };
   const out = sent.out + sent.err;
-  return { kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, delivery, failed, out };
+  return { kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, delivery, failed, out, ...auditWarning };
 }

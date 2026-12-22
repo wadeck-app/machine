@@ -72,10 +72,15 @@ describe('a failed `machine admin allow` is audited on the machine where the adm
     expect(() => readFileSync(join(a, 'audit.log'))).toThrow();
   });
 
-  it('does not record a success', async () => {
+  it('does not record a success as a failure: it leaves ONE admin-policy-signed line (MACH-149), counts only, and no admin-action-failed', async () => {
     const out = join(root, 'p.json');
     const r = await cli(a, ['admin', 'allow', 'laptop', '--shell', 'sh', '--out', out, '--', 'df -h'], async () => passphrase, { ask: async () => 'y' });
     expect(r.code, r.err).toBe(0);
-    expect(() => readFileSync(join(a, 'audit.log'))).toThrow();
+    const log = readFileSync(join(a, 'audit.log'), 'utf8');
+    expect(log).not.toContain('admin-action-failed');
+    expect(log.match(/admin-policy-signed/g)).toHaveLength(1);
+    expect(log).toContain('"via":"cli"');
+    expect(log).toContain('"targetName":"laptop"');
+    expect(log).not.toContain('df -h');
   });
 });

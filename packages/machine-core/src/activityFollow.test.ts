@@ -323,3 +323,13 @@ describe('createAuditFollower: a failed admin action (decision 125)', () => {
     expect(e?.summary).toContain('Allow on desktop failed at derive');
   });
 });
+
+describe('createAuditFollower: a signed policy (MACH-149)', () => {
+  it('is a row of its own with the version and the one-line summary', () => {
+    const w = chain();
+    const f = createAuditFollower({ self: SELF, nameOf: names, file: '/cfg/audit.log', nowMs: () => T0 });
+    const [e] = events(f.feed(w({ ts: at(1), event: 'admin-policy-signed', via: 'cli', target: 'u1', targetName: 'desktop', version: 3, baseVersion: 2, added: 1, removed: 0, delivery: 'installed' })));
+    expect(e).toMatchObject({ outcome: 'policy-signed', command: 'policy v3', to: { name: 'desktop' } });
+    expect(e?.summary).toContain('Policy v3 signed from the cli for desktop');
+  });
+});

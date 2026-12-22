@@ -111,6 +111,9 @@ function resultText(e: ActivityEvent): string {
   if (e.outcome === 'admin-failed') {
     return `admin failed (${e.reason ?? 'unknown reason'})`;
   }
+  if (e.outcome === 'policy-signed') {
+    return `policy signed (${e.reason ?? 'unknown reason'})`;
+  }
   if (e.outcome === 'error') {
     return e.cause !== undefined ? `error (${e.cause})` : 'error';
   }
@@ -121,6 +124,10 @@ const WARNING_OUTCOMES: readonly string[] = ['refused', 'denied', 'deadline', 't
 const DANGER_OUTCOMES: readonly string[] = ['error', 'connection-lost', 'admin-failed'];
 
 function toneOf(e: ActivityEvent): ActivityTone {
+  // A signed policy: green only when the target has it (installed or acknowledged); failed is red; every other delivery is still to be done.
+  if (e.outcome === 'policy-signed') {
+    return e.reason === 'installed' || e.reason === 'acknowledged' ? 'success' : e.reason === 'failed' ? 'danger' : 'warning';
+  }
   if (e.outcome === 'ran') {
     return e.exitCode === 0 && e.timedOut !== true ? 'success' : 'warning';
   }
@@ -176,7 +183,7 @@ function row(e: ActivityEvent, nowSeconds: number): ActivityRow {
     whenText: age < 5 ? 'now' : `${ageText(age)} ago`,
     direction: e.direction,
     // An admin action of this machine that failed (decision 125) is neither a command sent nor one received.
-    directionText: e.outcome === 'admin-failed' ? 'Admin' : e.direction === 'sent' ? 'Sent' : 'Received',
+    directionText: e.outcome === 'admin-failed' || e.outcome === 'policy-signed' ? 'Admin' : e.direction === 'sent' ? 'Sent' : 'Received',
     fromText: nameOf(e.from),
     toText: nameOf(e.to),
     shell: e.shell,

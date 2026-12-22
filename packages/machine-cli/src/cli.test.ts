@@ -255,13 +255,20 @@ describe('machine admin', () => {
     );
     const r = await runWith(async () => passphrase, 'admin', 'sign-policy', draft, '--no-distribute', '--out', out);
     // Offline file mode (--no-distribute): signed and written, the line says it was not distributed, exit 0.
-    expect(r.code).toBe(0);
+    expect(r.code, r.err).toBe(0);
     expect(r.err).toMatch(/not sent \(--no-distribute\)/);
     expect(r.err).toContain('"ipconfig"');
     const signed = JSON.parse(readFileSync(out, 'utf8')) as { body: { version: number }; signature: string };
     expect(signed.body.version).toBe(1);
     expect(signed.signature.length).toBeGreaterThan(20);
     expect(r.out + r.err).not.toContain(passphrase);
+    // MACH-149: the signed policy leaves ONE admin-policy-signed audit line (counts only, never the command), written in-process because no daemon runs here.
+    const audit = readFileSync(join(dir, 'audit.log'), 'utf8');
+    expect(audit.match(/admin-policy-signed/g)).toHaveLength(1);
+    expect(audit).toContain('"delivery":"offline"');
+    expect(audit).toContain('"added":1');
+    expect(audit).not.toContain('ipconfig');
+    expect(audit).not.toContain(passphrase);
   });
 
   it('sign-policy without an interactive terminal fails with the reason', async () => {

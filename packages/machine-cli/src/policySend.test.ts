@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildRequestNotice, type SignedPolicy, type StoredNotice } from '@wadeck-app/machine-core';
+import { buildRequestNotice, type AdminPolicySignedReport, type SignedPolicy, type StoredNotice } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AdminRelayAccess, DistributionReport } from './distribute.js';
 import { noRelayClient } from './noRelayClient.js';
@@ -11,7 +11,7 @@ import { sendSignedPolicy } from './policySend.js';
 // What follows the signature of a policy (allow, block, cmd-alias): the delivery lines of formatDistribution, then at most one more line. Fakes only: no relay, no daemon.
 
 const TARGET = { uuid: 'uuid-laptop', name: 'laptop' };
-const signed = { body: { version: 4, target: TARGET.uuid, deny: [] }, signature: 'sig' } as unknown as SignedPolicy;
+const signed = { body: { version: 4, baseVersion: 3, target: TARGET.uuid, deny: [], defaults: [], peers: {} }, signature: 'sig' } as unknown as SignedPolicy;
 const access: AdminRelayAccess = { client: noRelayClient(), relayUrl: undefined, relayFree: true };
 const empty = (): DistributionReport => ({ delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 1 });
 const direct = (): DistributionReport => ({ ...empty(), direct: [{ toUuid: TARGET.uuid, toName: 'laptop', kind: 'policy', outcome: 'installed', ms: 12 }] });
@@ -25,7 +25,7 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const send = (report: DistributionReport, extra: Partial<Parameters<typeof sendSignedPolicy>[0]> = {}) =>
-  sendSignedPolicy({ configDir: dir, signed, target: TARGET, toSelf: false, access, recordFile: join(dir, 'policies', 'uuid-laptop.json'), adminPrivateKeyPkcs8: new Uint8Array(1), now: () => 1000, distribute: async () => report, install: () => undefined, ...extra });
+  sendSignedPolicy({ configDir: dir, signed, previous: undefined, audit: async () => undefined, target: TARGET, toSelf: false, access, recordFile: join(dir, 'policies', 'uuid-laptop.json'), adminPrivateKeyPkcs8: new Uint8Array(1), now: () => 1000, distribute: async () => report, install: () => undefined, ...extra });
 
 describe('sendSignedPolicy', () => {
   it('delivered directly: one line per machine, then what to do next', async () => {
@@ -148,5 +148,55 @@ describe('sendSignedPolicy and the stored request notices', () => {
     expect(r.failed).toBe(false);
     expect(detail.some((t) => t.startsWith('the stored request notices of this machine were not cleaned after the policy ('))).toBe(true);
     expect(readFileSync(noticesFile(dir), 'utf8')).toBe('not json');
+  });
+});
+
+describe('sendSignedPolicy and the audit line (MACH-149)', () => {
+  const audited = (extra: Partial<Parameters<typeof sendSignedPolicy>[0]> = {}) => {
+    const reports: AdminPolicySignedReport[] = [];
+    const detail: string[] = [];
+    const run = (report: DistributionReport) => send(report, { signed: policy, target: { uuid: LAPTOP, name: 'laptop' }, previous: undefined, audit: async (r) => void reports.push(r), detail: (t) => void detail.push(t), ...extra });
+    return { reports, detail, run };
+  };
+
+  it.each([
+    ['taken directly', directLaptop, 'acknowledged'],
+    ['handed over', handedOver, 'handed-over'],
+    ['stored in the relay inbox', storedLaptop, 'inbox'],
+    ['offline', offlineLaptop, 'offline'],
+    ['failed', failedLaptop, 'failed'],
+  ])('%s: ONE report with the delivery %s, and no warning', async (_name, report, delivery) => {
+    const a = audited();
+    const r = await a.run(report());
+    expect(a.reports).toHaveLength(1);
+    expect(a.reports[0]).toMatchObject({ via: 'cli', target: LAPTOP, targetName: 'laptop', delivery });
+    expect(r.auditWarning).toBeUndefined();
+  });
+
+  it('a policy installed on this machine: delivery installed', async () => {
+    const b = audited({ toSelf: true, access: undefined });
+    await b.run(empty());
+    expect(b.reports[0]).toMatchObject({ delivery: 'installed' });
+  });
+
+  it('writes ONE log line (detail) with the same words as the Activity views', async () => {
+    const a = audited({ audit: async () => undefined });
+    await a.run(directLaptop());
+    expect(a.detail.filter((t) => t.startsWith('Policy v'))).toEqual([expect.stringMatching(/^Policy v\d+ signed from the cli for laptop: .*acknowledged by the target/)]);
+  });
+
+  it('an audit line that cannot be written is a [warn] with its cause and Fix on err, in auditWarning, and the delivery stands', async () => {
+    const a = audited({ audit: async () => 'the policy of "laptop" is signed but the audit log could not take its line: EACCES. Fix the audit log of this machine (disk, permissions)' });
+    const r = await a.run(directLaptop());
+    expect(r.failed).toBe(false);
+    expect(r.delivery).toBe('direct');
+    expect(r.auditWarning).toContain('EACCES');
+    expect(r.err).toMatch(/^\[warn\] .*EACCES.*Fix/s);
+  });
+
+  it('carries the command text nowhere: the report holds counts and words', async () => {
+    const a = audited();
+    await a.run(directLaptop());
+    expect(Object.keys(a.reports[0] as object).sort()).toEqual(['baseVersion', 'change', 'delivery', 'target', 'targetName', 'version', 'via']);
   });
 });

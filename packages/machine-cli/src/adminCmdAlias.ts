@@ -1,6 +1,7 @@
 import { commandAliasView, nextCommandAliasBody, signPolicy, type CommandAliasEdit, type CommandAliasView } from '@wadeck-app/machine-core';
 import type { Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
 import { sizeLines } from './blockText.js';
@@ -34,6 +35,8 @@ export interface CmdAliasOptions {
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
+  /** Writes the audit line of a signed policy (default: the running daemon, or this process). */
+  audit?: PolicyAuditWriter;
   /** Tests only: replaces the delivery of the signed policy. */
   distribute?: typeof distributePolicy;
 }
@@ -41,7 +44,7 @@ export interface CmdAliasOptions {
 export type CmdAliasResult =
   | { kind: 'listed'; uuid: string; version: number; aliases: CommandAliasView[] }
   | { kind: 'unchanged'; reason: 'unchanged' | 'not-defined' | 'in-use' }
-  | { kind: 'signed'; uuid: string; name: string; version: number; aliases: CommandAliasView[]; delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline'; failed: boolean; out: string };
+  | { kind: 'signed'; uuid: string; name: string; version: number; aliases: CommandAliasView[]; delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline'; failed: boolean; out: string; /** The audit line of this signed policy could not be written (MACH-149): the policy IS signed and sent. */ auditWarning?: string };
 
 /** The cause of a change that did nothing, with the fix. `program`: the command family named in the text. */
 export function unchangedAliasMessage(edit: Extract<CommandAliasEdit, { changed: false }>, name: string, where: string, list: string): string {
@@ -119,6 +122,8 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   const sent = await sendSignedPolicy({
     configDir,
     signed,
+    previous: current,
+    audit: o.audit ?? policyAuditVia({ configDir }),
     target,
     toSelf,
     access,
@@ -133,6 +138,7 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   o.say(sent.out);
   if (sent.err !== '') (o.warn ?? o.say)(sent.err);
   const { delivery, failed } = sent;
+  const auditWarning = sent.auditWarning === undefined ? {} : { auditWarning: sent.auditWarning };
   const out = sent.out + sent.err;
-  return { kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, aliases: commandAliasView(body), delivery, failed, out };
+  return { kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, aliases: commandAliasView(body), delivery, failed, out, ...auditWarning };
 }

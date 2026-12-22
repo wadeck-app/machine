@@ -80,7 +80,8 @@ function lifetimeText(l: PolicySignedChange['lifetimes']): string {
 }
 
 export interface AdminPolicySignedReport {
-  via: 'page';
+  /** Where the policy was signed: the Requests/Allowed page, or a command of the CLI (admin allow, block, allow-set, cmd-alias, sign-policy). */
+  via: 'page' | 'cli';
   /** uuid of the machine the policy is written for. */
   target: string;
   targetName: string;

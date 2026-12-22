@@ -250,3 +250,24 @@ describe('activityPage: a failed admin action (decision 125)', () => {
     expect(page.outcomes).toContain('admin-failed');
   });
 });
+
+describe('activityPage: a signed policy (MACH-149)', () => {
+  const rowOf = (delivery: string) => {
+    const answer = daemonAnswer([sent(5)]) as { page: { items: unknown[]; total: number; counts: { sent: number; received: number } } };
+    answer.page.items.unshift({ ts: new Date((NOW - 60) * 1000).toISOString(), atMs: (NOW - 60) * 1000, direction: 'received', from: SELF, to: PEER, shell: '', command: 'policy v7', outcome: 'policy-signed', reason: delivery, summary: `Policy v7 signed from the cli for laptop: +2 -1; ${delivery}`, verified: true });
+    answer.page.total += 1;
+    answer.page.counts.received += 1;
+    return activityPage(answer, NOW);
+  };
+
+  it('is a row labelled Admin with the delivery in the result and the one-line summary in the detail', () => {
+    const page = rowOf('acknowledged');
+    expect(page.rows[0]).toMatchObject({ directionText: 'Admin', command: 'policy v7', outcome: 'policy-signed', resultText: 'policy signed (acknowledged)', tone: 'success', exitText: '-' });
+    expect(page.rows[0]?.detailText).toContain('Policy v7 signed from the cli');
+    expect(page.outcomes).toContain('policy-signed');
+  });
+
+  it.each([['failed', 'danger'], ['offline', 'warning'], ['inbox', 'warning']])('a delivery %s is %s, not green', (delivery, tone) => {
+    expect(rowOf(delivery).rows[0]?.tone).toBe(tone);
+  });
+});

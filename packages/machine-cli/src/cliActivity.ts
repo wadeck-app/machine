@@ -34,6 +34,10 @@ export function resultText(e: ActivityEvent): string {
   if (e.outcome === 'admin-failed') {
     return `admin failed (${e.reason ?? 'unknown'})`;
   }
+  // A policy signed on this machine (MACH-149): the delivery word, the whole line is in the JSON (`summary`).
+  if (e.outcome === 'policy-signed') {
+    return `policy signed (${e.reason ?? 'unknown'})`;
+  }
   if (e.outcome === 'error' && e.cause !== undefined) {
     return `error (${e.cause})`;
   }
@@ -176,7 +180,7 @@ function describeFilters(query: ActivityQueryText): string {
 
 export function runActivityLog(ctx: CommandContext): number {
   const { args, rest, io, configDir, fail, emit } = ctx;
-  const detail = 'usage: machine log [--sent | --received] [--machine <name>] [--since <30m|2h|3d|date>] [--outcome <ran|refused|denied|deadline|timeout|connection-lost|error|unfinished|admin-failed>] [--text <word>] [--limit <n>] [--offset <n>] [--json]';
+  const detail = 'usage: machine log [--sent | --received] [--machine <name>] [--since <30m|2h|3d|date>] [--outcome <ran|refused|denied|deadline|timeout|connection-lost|error|unfinished|admin-failed|policy-signed>] [--text <word>] [--limit <n>] [--offset <n>] [--json]';
   if (rest.length > 0) {
     return usageFail(ctx, arityProblem('log', '', undefined, rest[0], detail));
   }

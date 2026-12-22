@@ -347,7 +347,8 @@ function traced(payload: unknown, answer: SubmitAnswer, trace: Trace, now: numbe
   } catch (e) {
     const message = `the policy of "${target.name}" is signed and ${failed ? 'recorded' : 'delivered'} (version ${policy.body.version}) but the audit log could not take its line: ${(e as Error).message}. Fix the audit log of this machine (disk, permissions): this version is not in the history`;
     log(`[warn] ${message}`);
-    return { ...answer, auditWarning: message };
+    // A failure is shown by its message only (the page and the route keep nothing else): the audit warning rides in it, so it is never lost.
+    return failed ? { ...answer, message: `${answer.message}. [warn] ${message}`, auditWarning: message } : { ...answer, auditWarning: message };
   }
   return answer;
 }

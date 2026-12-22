@@ -1,5 +1,6 @@
-import type { SignedPolicy } from '@wadeck-app/machine-core';
-import { adminMachineUuid, distributePolicy, formatForCli, type AdminRelayAccess } from './distribute.js';
+import { adminPolicySignedEntry, describePolicySigned, type PolicyBody, type SignedPolicy } from '@wadeck-app/machine-core';
+import { auditSignedPolicy, deliveryFromReport, policySignedReport, type PolicyAuditWriter } from './policyAuditCli.js';
+import { adminMachineUuid, distributePolicy, formatForCli, type AdminRelayAccess, type DistributionReport } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { currentDeliveryWake } from './deliveryWake.js';
 import { writeFileAtomic } from './fsutil.js';
@@ -13,6 +14,10 @@ export type PolicyDelivery = 'inbox' | 'direct' | 'installed' | 'file' | 'offlin
 export interface SendPolicyInput {
   configDir: string;
   signed: SignedPolicy;
+  /** The policy it was edited from (undefined: none on record): the audit line counts what changed against it. */
+  previous: PolicyBody | undefined;
+  /** Writes the audit line of this signed policy (policyAuditVia): resolves with a warning sentence when it could not. */
+  audit: PolicyAuditWriter;
   target: { uuid: string; name: string };
   toSelf: boolean;
   /** Undefined when the target is this machine. */
@@ -39,8 +44,10 @@ export interface SendPolicyResult {
   failed: boolean;
   /** What goes on the normal output. */
   out: string;
-  /** The failure of the delivery, to print on the error output (empty when nothing failed). */
+  /** The failure of the delivery, to print on the error output (empty when nothing failed), then the `[warn]` of an audit line that could not be written. */
   err: string;
+  /** The audit line of this signed policy could not be written: the policy IS signed and delivered (MACH-149). */
+  auditWarning?: string;
 }
 
 // Only a policy in force (installed here, or acknowledged by the target over the peer channel) clears the stored notices it now allows: an inbox, offline or
@@ -51,8 +58,25 @@ function clearNotices(i: SendPolicyInput): void {
   else if (cleared.removed > 0) i.detail?.(`${cleared.removed} stored request notice(s) of "${i.target.name}" are now allowed by the policy and were cleared from the Requests page`);
 }
 
+/**
+ * Signs nothing: delivers, then leaves the audit line (`admin-policy-signed`, MACH-149) and ONE log line (`detail`). An audit line that cannot be written is a `[warn]` with its
+ * cause and Fix in `err` and in `auditWarning`: the policy IS signed and delivered all the same, never reported as a failed delivery.
+ */
 export async function sendSignedPolicy(i: SendPolicyInput): Promise<SendPolicyResult> {
+  const { report, ...out } = await deliver(i);
+  // No relay access and not this machine: only a file was written, nothing was delivered.
+  const distributed: DistributionReport = report ?? { delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 1, offline: [{ toUuid: i.target.uuid, toName: i.target.name, kind: 'policy', cause: 'written to a file only, nothing was sent' }] };
+  const { delivery, cause } = deliveryFromReport(distributed, { failed: out.failed, toSelf: i.toSelf, errText: out.err });
+  const audit = { signed: i.signed, previous: i.previous, target: i.target, delivery, ...(cause !== undefined ? { cause } : {}) };
+  // The log line is the one the Activity views show (describePolicySigned), built from the same report as the audit line.
+  i.detail?.(describePolicySigned(adminPolicySignedEntry(policySignedReport(audit), new Date(i.now() * 1000).toISOString())));
+  const warning = await auditSignedPolicy(audit, i.audit);
+  return warning === undefined ? out : { ...out, err: `${out.err}[warn] ${warning}\n`, auditWarning: warning };
+}
+
+async function deliver(i: SendPolicyInput): Promise<SendPolicyResult & { report?: DistributionReport }> {
   let delivery: PolicyDelivery = 'file';
+  let distributed: DistributionReport | undefined;
   let failed = false;
   let out = '';
   let err = '';
@@ -71,6 +95,7 @@ export async function sendSignedPolicy(i: SendPolicyInput): Promise<SendPolicyRe
     delivery = 'inbox';
     const deliver = i.distribute ?? distributePolicy;
     const report = await deliver(i.signed, { client: i.access.client, adminPrivateKeyPkcs8: i.adminPrivateKeyPkcs8, adminUuid: adminMachineUuid(i.configDir), now: i.now, configDir: i.configDir, direct: directDeliveryFor(i.configDir, { now: i.now, wake: currentDeliveryWake() }) });
+    distributed = report;
     const retry = `machine admin distribute --policy ${i.outFile ?? i.recordFile}`;
     const formatted = formatForCli(report, 'the signed policy', retry, { configDir: i.configDir, detail: i.detail, deny: { denyPolicy: (i.signed.body.deny ?? []).length > 0, machine: i.target.name } });
     failed = formatted.failed;
@@ -84,5 +109,5 @@ export async function sendSignedPolicy(i: SendPolicyInput): Promise<SendPolicyRe
     if (!failed && delivery !== 'offline') out += then;
     if (delivery !== 'direct' && i.notInForce !== undefined) out += `${i.notInForce}\n`;
   }
-  return { delivery, failed, out, err };
+  return { delivery, failed, out, err, ...(distributed !== undefined ? { report: distributed } : {}) };
 }

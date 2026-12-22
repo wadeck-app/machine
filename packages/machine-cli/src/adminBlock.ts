@@ -2,6 +2,7 @@ import type { BlockedEntryView, DenyEdit, DenyEntry, Shell } from '@wadeck-app/m
 import { blockedList, nextDenyBody, signPolicy } from '@wadeck-app/machine-core';
 import type { Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { adminEditBase, chooseTargetShell, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
 import { expansionLines } from './allowText.js';
@@ -39,13 +40,15 @@ export interface BlockOptions {
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
+  /** Writes the audit line of a signed policy (default: the running daemon, or this process). */
+  audit?: PolicyAuditWriter;
   /** Tests only: replaces the delivery of the signed policy. */
   distribute?: typeof distributePolicy;
 }
 
 export type BlockResult =
   | { kind: 'unchanged'; reason: 'already-blocked' | 'not-blocked' | 'bad-index' | 'ambiguous' }
-  | { kind: 'signed'; uuid: string; name: string; version: number; blocked: BlockedEntryView[]; delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline'; failed: boolean; out: string };
+  | { kind: 'signed'; uuid: string; name: string; version: number; blocked: BlockedEntryView[]; delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline'; failed: boolean; out: string; /** The audit line of this signed policy could not be written (MACH-149): the policy IS signed and sent. */ auditWarning?: string };
 
 /** What `--remove` and a repeated block say when nothing changed: the cause and the fix. `where` is the machine as named in the sentence, `list` the command that shows the numbers. */
 export function unchangedBlockMessage(edit: Extract<DenyEdit, { changed: false }>, where: string, command: string | undefined, index: number | undefined, list: string, removeCommand: string): string {
@@ -129,6 +132,8 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   const sent = await sendSignedPolicy({
     configDir,
     signed,
+    previous: current,
+    audit: o.audit ?? policyAuditVia({ configDir }),
     target,
     toSelf,
     access,
@@ -145,6 +150,7 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   o.say(sent.out);
   if (sent.err !== '') (o.warn ?? o.say)(sent.err);
   const { delivery, failed } = sent;
+  const auditWarning = sent.auditWarning === undefined ? {} : { auditWarning: sent.auditWarning };
   const out = sent.out + sent.err;
-  return { kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, blocked: blockedList(body), delivery, failed, out };
+  return { kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, blocked: blockedList(body), delivery, failed, out, ...auditWarning };
 }

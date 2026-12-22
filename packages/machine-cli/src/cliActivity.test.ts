@@ -19,8 +19,7 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'machine-log-'));
   a = join(root, 'a');
   b = join(root, 'b');
-  await provision(root, a, b, [{ shell: 'sh', command: 'ls' }]);
-});
+  await provision(root, a, b, [{ shell: 'sh', command: 'ls' }]);});
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
@@ -238,5 +237,20 @@ describe('machine log: a failed admin action (decision 125)', () => {
     const json = await cli(b, ['log', '--json']);
     const doc = JSON.parse(json.out) as { items: Array<{ command: string; expanded?: string }> };
     expect(doc.items[0]).toMatchObject({ command: '<@say> world', expanded: 'echo hello world' });
+  });
+});
+
+describe('machine log: a signed policy (MACH-149)', () => {
+  it('is a row of its own: policy v<N> and the delivery in the result, found by --outcome policy-signed, with the one-line summary in the JSON', async () => {
+    new FileAuditLog(join(a, 'audit.log')).write({ ts: iso(2), event: 'admin-policy-signed', via: 'cli', target: '11111111-1111-4111-8111-111111111111', targetName: 'laptop', version: 7, baseVersion: 6, added: 2, removed: 1, delivery: 'acknowledged' });
+    const all = await cli(a, ['log']);
+    expect(all.code, all.err).toBe(0);
+    expect(all.out).toMatch(/policy v7/);
+    expect(all.out).toMatch(/policy signed/);
+    const only = await cli(a, ['log', '--outcome', 'policy-signed', '--json']);
+    expect(only.code, only.err).toBe(0);
+    const page = JSON.parse(only.out) as { items: Array<{ outcome: string; summary: string }> };
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]?.summary).toBe('Policy v7 signed from the cli for laptop: +2 -1; acknowledged by the target');
   });
 });

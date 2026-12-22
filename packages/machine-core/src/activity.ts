@@ -1,4 +1,5 @@
 import { adminActionLabel, describeAdminActionFailed } from './adminActionFailed.js';
+import { describePolicySigned } from './adminPolicySigned.js';
 import { auditLineHashOk } from './audit.js';
 import { printable } from './requests.js';
 import { parseRunLogLine, type RunLogEntry } from './runLog.js';
@@ -18,7 +19,7 @@ export const ACTIVITY_MAX_COUNT_LINES = 400_000;
 export const ACTIVITY_DIRECTIONS = ['sent', 'received'] as const;
 export type ActivityDirection = (typeof ACTIVITY_DIRECTIONS)[number];
 /** The outcomes of the run log, `unfinished` (a received command accepted whose completion is not in the log: a crash or a cut) and `admin-failed` (an admin action of this machine that failed, decision 125). */
-export const ACTIVITY_OUTCOMES = ['ran', 'refused', 'denied', 'deadline', 'timeout', 'connection-lost', 'error', 'unfinished', 'admin-failed'] as const;
+export const ACTIVITY_OUTCOMES = ['ran', 'refused', 'denied', 'deadline', 'timeout', 'connection-lost', 'error', 'unfinished', 'admin-failed', 'policy-signed'] as const;
 
 /** A page was asked past the last one. Not a bug of the caller's code: the message says what the last page is. */
 export class ActivityRangeError extends Error {
@@ -288,7 +289,7 @@ export function classifyAuditLine(line: string): 'row' | 'other' | 'damaged' {
     return 'damaged';
   }
   const event = parsed.entry['event'];
-  return (event === 'accepted' || event === 'refused' || event === 'admin-action-failed') && !Number.isNaN(atMsOf(parsed.entry)) ? 'row' : 'other';
+  return (event === 'accepted' || event === 'refused' || event === 'admin-action-failed' || event === 'admin-policy-signed') && !Number.isNaN(atMsOf(parsed.entry)) ? 'row' : 'other';
 }
 
 /**
@@ -358,6 +359,33 @@ export function adminFailedRowEvent(entry: Record<string, unknown>, atMs: number
   };
 }
 
+/**
+ * A policy signed on this machine (MACH-143, MACH-149) as a row: from THIS machine to the target, `policy v<N>` in the command column (counts only, never an entry), the
+ * cause of a failed or offline delivery in `cause`, the one line in `summary`. Like a failed admin action it is a row of the audit log, so it counts as received.
+ */
+export function policySignedRowEvent(entry: Record<string, unknown>, atMs: number, self: { uuid: string; name: string }): ActivityEvent {
+  const target = str(entry['target']);
+  const targetName = str(entry['targetName'], 100);
+  const version = entry['version'];
+  const cause = str(entry['cause'], 300);
+  // The delivery word (installed, acknowledged, inbox, offline, failed...) is the `reason` of the row: it is what the result column shows.
+  const delivery = str(entry['delivery'], 20);
+  return {
+    ts: new Date(atMs).toISOString(),
+    atMs,
+    direction: 'received',
+    from: { uuid: self.uuid, name: clean(self.name, 100) as string },
+    to: { ...(target !== undefined ? { uuid: target } : {}), ...(targetName !== undefined ? { name: targetName } : {}) },
+    shell: '',
+    ...(delivery !== undefined ? { reason: delivery } : {}),
+    command: typeof version === 'number' && Number.isFinite(version) ? `policy v${version}` : 'policy',
+    outcome: 'policy-signed',
+    ...(cause !== undefined ? { cause } : {}),
+    summary: describePolicySigned(entry),
+    verified: true,
+  };
+}
+
 interface AuditLineMeta {
   seq: number;
   prev: string;
@@ -394,11 +422,20 @@ function* auditStream(lines: Iterable<string>, self: { uuid: string; name: strin
       }
       continue;
     }
-    if (kind !== 'accepted' && kind !== 'refused' && kind !== 'admin-action-failed') {
+    if (kind !== 'accepted' && kind !== 'refused' && kind !== 'admin-action-failed' && kind !== 'admin-policy-signed') {
       continue;
     }
     const atMs = atMsOf(entry);
     if (Number.isNaN(atMs)) {
+      continue;
+    }
+    if (kind === 'admin-policy-signed') {
+      const signed = policySignedRowEvent(entry, atMs, self);
+      seqOf.set(signed, parsed.seq);
+      yield { event: signed, frontier: atMs };
+      if (sinceMs !== undefined && atMs < sinceMs) {
+        return;
+      }
       continue;
     }
     if (kind === 'admin-action-failed') {
