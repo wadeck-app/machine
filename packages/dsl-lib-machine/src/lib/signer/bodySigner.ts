@@ -27,7 +27,7 @@ import { PortError, type ExtensionPort } from './port.js';
 /** A signature waits for a human in a popup: long, but not forever. */
 export const SIGN_TIMEOUT_MS = 120_000;
 
-export type SignerErrorCode = 'unknown-domain' | 'absent' | 'unreachable' | 'timeout' | 'declined' | 'busy' | 'rejected' | 'bad-reply' | 'bad-signature' | 'body-changed';
+export type SignerErrorCode = 'unknown-domain' | 'absent' | 'unreachable' | 'timeout' | 'declined' | 'cancelled' | 'busy' | 'rejected' | 'bad-reply' | 'bad-signature' | 'body-changed';
 
 /** Every failure of the route says what happened and what to do; `nothingSigned` is always true here (the documents are posted after, never before). */
 export class SignerError extends Error {
@@ -79,12 +79,62 @@ function refusal(reply: Extract<SignReply, { ok: false }>, what = 'the request')
   }
 }
 
+// The asks that wait for the extension right now. The dialog cancels them (Cancel, the cross, Escape): each one rejects at once and its later reply, if any, is dropped.
+const pendingAsks = new Set<(e: SignerError) => void>();
+const pendingListeners = new Set<() => void>();
+const notifyPending = (): void => pendingListeners.forEach((l) => l());
+
+/** True while at least one ask waits for the extension (the dialog can cancel only then). */
+export const hasPendingExtensionAsks = (): boolean => pendingAsks.size > 0;
+
+/** For `useSyncExternalStore`: called when an ask starts or ends. */
+export function subscribePendingExtensionAsks(listener: () => void): () => void {
+  pendingListeners.add(listener);
+  return () => void pendingListeners.delete(listener);
+}
+
+/** Rejects every ask that waits for the extension with `cancelled`. A reply that comes later is dropped: nothing reaches the flow that posts. */
+export function cancelPendingExtensionAsks(): void {
+  const cancel = [...pendingAsks];
+  for (const reject of cancel) {
+    reject(new SignerError('cancelled', `Cancelled: the page stopped waiting for the extension. ${NOTHING_SIGNED} Nothing was posted. If the extension window opens later, close it. Press the button again to retry.`));
+  }
+}
+
+/** The port answer, or the cancel of the dialog, whichever comes first; the loser is ignored (a late reply or failure never surfaces). */
+function sendCancellable(port: ExtensionPort, message: Parameters<ExtensionPort['send']>[0], timeoutMs: number): Promise<unknown> {
+  return new Promise<unknown>((resolve, reject) => {
+    let done = false;
+    const cancel = (e: SignerError): void => {
+      if (done) return;
+      done = true;
+      pendingAsks.delete(cancel);
+      notifyPending();
+      reject(e);
+    };
+    const finish = (settle: () => void): void => {
+      if (done) return;
+      done = true;
+      pendingAsks.delete(cancel);
+      notifyPending();
+      settle();
+    };
+    pendingAsks.add(cancel);
+    notifyPending();
+    port.send(message, { timeoutMs }).then(
+      (v) => finish(() => resolve(v)),
+      (e: unknown) => finish(() => reject(e)),
+    );
+  });
+}
+
 /** One message to the extension and its raw answer; every failure of the port or refusal of the extension is a `SignerError` that says what to do. */
 async function ask(port: ExtensionPort, message: Parameters<ExtensionPort['send']>[0], timeoutMs: number, what?: string): Promise<Record<string, unknown>> {
   let reply: unknown;
   try {
-    reply = await port.send(message, { timeoutMs });
+    reply = await sendCancellable(port, message, timeoutMs);
   } catch (e) {
+    if (e instanceof SignerError) throw e;
     throw portFailure(e);
   }
   if (typeof reply !== 'object' || reply === null || typeof (reply as { ok?: unknown }).ok !== 'boolean') {
@@ -218,6 +268,11 @@ export function createExtensionBodySigner(port: ExtensionPort, identity: SignerI
     },
     async signMany(items: ManyItem[], options: { label?: string } = {}): Promise<ManyResult[]> {
       const label = options.label ?? identity.label;
+      // A build without protocol 2 never opens a window for sign-many: say so now instead of waiting for the timeout. When the extension cannot be detected, the ask below names why.
+      const detection = await port.detect();
+      if (detection.state === 'present' && !(detection.status?.protocols ?? []).includes(SIGNER_PROTOCOL_VERSION_MANY)) {
+        throw new SignerError('rejected', `The Machine signer extension${detection.status?.extVersion === undefined ? '' : ` (${detection.status.extVersion})`} is older than this page: it cannot sign several documents with one confirmation. Rebuild it with node <repo>/packages/machine-signer-extension/scripts/build.mjs --origin <this page address> --out <extension folder> (exact command: Update in the Signer extension line of this page), reload it at chrome://extensions, then try again. ${NOTHING_SIGNED}`);
+      }
       const r = (await ask(
         port,
         { v: SIGNER_PROTOCOL_VERSION_MANY, type: 'sign-many', adminKeyId: identity.adminKeyId, items, ...(label !== undefined ? { label } : {}) },

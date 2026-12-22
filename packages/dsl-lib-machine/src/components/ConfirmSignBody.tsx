@@ -3,6 +3,7 @@ import { Collapsible, FieldReadOnly, FormScope, Notice, Spinner, Text, VerticalS
 import { PassphraseRow } from './PassphraseRow.js';
 import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
+import { ExtensionWaitHint } from './ExtensionWaitHint.js';
 import { ExtensionSignRow } from './ExtensionSignRow.js';
 import type { IdentitySource } from './ExtensionPairPanel.js';
 import { LabelledStack } from './forks/LabelledStack.js';
@@ -64,6 +65,7 @@ export function ConfirmSignBody(p: ConfirmSignBodyProps) {
           <Spinner size="sm" label={viaExtension ? 'Waiting for the extension window...' : p.busyLabel} />
         </LabelledStack>
       )}
+      {busy && viaExtension && <ExtensionWaitHint />}
       <LabelledStack direction="block" hidden={busy}>
         <VerticalStack gap="gap-3">
           {compact ? (

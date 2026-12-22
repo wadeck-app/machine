@@ -179,6 +179,7 @@ describe('createExtensionBodySigner.signMany: every answer is checked before any
   it('the message type is known to the protocol list and every send is protocol 2', async () => {
     expect(MESSAGE_TYPES).toContain('sign-many');
     await ask(through((r) => r));
-    expect((fake.received[0] as { v: number; type: string }).v).toBe(2);
+    const sent = fake.received.find((m) => (m as { type?: string }).type === 'sign-many') as { v: number; type: string };
+    expect(sent.v).toBe(2);
   });
 });

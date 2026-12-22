@@ -4,6 +4,8 @@ import { AuditNoteLine } from './AuditNoteLine.js';
 import { ConfirmSignBody, FORM_ID } from './ConfirmSignBody.js';
 import type { IdentitySource } from './ExtensionPairPanel.js';
 import { useSignerRoute } from './useSignerRoute.js';
+import { usePendingExtensionAsk } from './usePendingExtensionAsk.js';
+import { cancelPendingExtensionAsks } from '../lib/signer/bodySigner.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import { useAdminKey } from './useAdminKey.js';
 import { useKeptFormHeight } from './useKeptFormHeight.js';
@@ -101,6 +103,13 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
   useEffect(() => {
     if (viaExtension && route.detection === null && !route.checking) void signerRoute.check();
   }, [viaExtension, route.detection, route.checking]);
+  // Waiting for the extension window: the person can give up (the ask is rejected at once, nothing is signed). While the passphrase signs, or the documents are posted, there is nothing to stop.
+  const waitingForExtension = usePendingExtensionAsk();
+  const cancellable = !busy || (viaExtension && waitingForExtension);
+  const cancel = () => {
+    if (busy) cancelPendingExtensionAsks();
+    else onCancel();
+  };
   const held = useAdminKey().unlocked && !viaSetting;
   const unlocked = held && !askEveryTime;
   const compact = summary !== undefined || consequence !== undefined || folded !== undefined;
@@ -151,14 +160,14 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
       actions={
         <>
           {/* Cancel is the default focus (autoFocus): Enter without thinking must never sign. */}
-          <ButtonAction label={needsPassphrase ? cancelLabel : 'Close'} variant="secondary" onClick={onCancel} disabled={busy} autoFocus={autoFocusCancel || !needsPassphrase} />
+          <ButtonAction label={needsPassphrase ? cancelLabel : 'Close'} variant="secondary" onClick={cancel} disabled={!cancellable} autoFocus={autoFocusCancel || !needsPassphrase} />
           {needsPassphrase && <ButtonAction type="submit" form={FORM_ID} label={viaExtension ? 'Sign with extension' : confirmLabel} variant={confirmVariant} disabled={busy || confirmDisabled || viaSetting && !extensionReady} />}
         </>
       }
       // Escape, the cross and the backdrop ask to close: not while the signature is made (the buttons are off too).
       onOpenChange={(open) => {
-        if (!open && !busy) {
-          onCancel();
+        if (!open && cancellable) {
+          cancel();
         }
       }}
     >
