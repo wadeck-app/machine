@@ -14,7 +14,7 @@ import {
   type CommandAlias,
   type InputDeclaration,
   type LifetimeInput,
-  type Platform,
+  platformOfShell,
   type PolicyEntry,
   type Shell,
 } from '@wadeck-app/machine-core';
@@ -24,7 +24,7 @@ import { whenText } from './humanTime.js';
 // `machine policy allow`, `machine allowed` and `machine policy allow --list`.
 
 /** The platform a shell implies, for the examples shown before signing (the target checks with its own platform when it runs). */
-export const platformOfShell = (shell: Shell): Platform => (shell === 'cmd' || shell === 'ps' ? 'windows' : 'posix');
+export { platformOfShell };
 
 /** The entry text as shown: JSON-escaped (nothing hides in it), the tag `typed`, the lifetime when limited, the calls left when the counter is known. */
 export function entryDescription(entry: PolicyEntry, now: number, used?: number): string {

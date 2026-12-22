@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertPolicyBody, blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, parseTemplate, POLICY_DOMAIN, resolveMachineRef, resolveRunShell, signPolicy, templateExamples, verifyDocument, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
+import { assertPolicyBody, blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, parseTemplate, POLICY_DOMAIN, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, verifyDocument, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
 import type { Json } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
@@ -64,7 +64,7 @@ export interface AllowOptions {
   inputAdded?: readonly string[];
   /** `remove`: the 1-based place in the list shown by `machine allowed`, instead of the command. */
   index?: number;
-  /** Absent: the platform of this machine (said), for `allow`; every shell, for `remove`. */
+  /** Absent: the known platform of the target (said) or a failure, for `allow`; every shell, for `remove`. */
   shell?: Shell;
   /** Also write the signed policy to this file (the only delivery without an admin relay token). */
   out?: string;
@@ -153,6 +153,34 @@ export function adminEditBase(configDir: string, reference: string, now: number)
     : { pin, network, target, toSelf, nameOf, current: readPolicyRecord(configDir, target.uuid, pin.adminPublicKey)?.body, source: 'the last one signed here' };
 }
 
+/** A shell that cannot be chosen for the entry: `[fail] cause` and `Fix: fix` (out.fail); nothing was signed. */
+export class ShellChoiceError extends Error {
+  constructor(readonly cause: string, readonly fix: string) {
+    super(`${cause}. Fix: ${fix}`);
+    this.name = 'ShellChoiceError';
+  }
+}
+
+/**
+ * The shell of the entry `admin allow|block` adds for ANOTHER machine, through the one pure rule (machine-core targetShell.ts): `--shell`, else the known
+ * platform of the target, else a failure; never the platform of this machine. What is said goes on `say`, a contradiction on `warn`.
+ */
+export function chooseTargetShell(configDir: string, o: { verb: 'allow' | 'block'; reference: string; shell?: Shell | undefined; say: (text: string) => void; warn?: ((text: string) => void) | undefined }, target: { uuid: string; name: string }, toSelf: boolean): Shell {
+  let peerDefault: Shell | undefined;
+  try {
+    peerDefault = readConnections(configDir).peers[target.uuid]?.shell;
+  } catch (e) {
+    if (!(e instanceof ConnectionsError)) throw e;
+    if (o.shell === undefined) throw new ShellChoiceError(e.message, `repair that file (or remove it), or give the shell now: machine admin ${o.verb} ${o.reference} --shell <cmd|ps|sh|bash> -- <command>`);
+    (o.warn ?? o.say)(`[warn] ${e.message}: the shell typed is used without being checked against the default of "${target.name}"\n`);
+  }
+  const r = resolveTargetShell({ verb: o.verb, reference: o.reference, targetName: target.name, toSelf, selfPlatform: process.platform, peerDefault, explicit: o.shell });
+  if (!r.ok) throw new ShellChoiceError(r.cause, r.fix);
+  if (r.said !== undefined) o.say(`${r.said}\n`);
+  if (r.warn !== undefined) (o.warn ?? o.say)(`[warn] ${r.warn}\n`);
+  return r.shell;
+}
+
 export async function runAllow(configDir: string, o: AllowOptions): Promise<AllowResult> {
   const { pin, network, target, toSelf, nameOf, current, source } = adminEditBase(configDir, o.reference, o.now());
 
@@ -178,12 +206,8 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     throw new Error(`this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use \`machine policy allow -- <command>\` on this machine, or \`machine policy delegate\` to give the list back to the admin first. Nothing was signed`);
   }
   const command = o.mode === 'prune' ? '' : (o.command as string);
-  const defaultShell: Shell = process.platform === 'win32' ? 'cmd' : 'sh';
-  const shell = o.shell ?? defaultShell;
-  if (o.mode === 'allow' && o.shell === undefined) {
-    // The shell is on the entry line below: the way to change it is a fact for the log.
-    o.detail?.(`shell "${shell}" chosen from this machine's platform (the platform of "${target.name}" is not known here): pass --shell cmd|ps|bash|sh if it differs`);
-  }
+  // Only an added entry has a shell to choose; `remove` takes every shell unless --shell narrows it. The placeholder below is never read for `remove`, `list`, `prune`.
+  const shell: Shell = o.mode === 'allow' ? chooseTargetShell(configDir, { verb: 'allow', reference: o.reference, shell: o.shell, say: o.say, warn: o.warn }, target, toSelf) : (o.shell ?? 'sh');
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.
   // Command aliases are those of the policy the entry is added to: the text is read, checked and shown AFTER expansion (command-aliases.md sections 3 and 5).
   const aliases = current?.aliases ?? [];

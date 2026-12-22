@@ -130,6 +130,13 @@ describe('machine admin block <machine> -- <command>', () => {
     expect(record().body.version).toBe(1);
   });
 
+  it('no --shell and no known platform for the target: refused with the cause and the block fix, nothing is signed', async () => {
+    const r = await block(['--', 'echo blocked']);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('[fail] the platform of "laptop" is not known on this machine, so its shell is not guessed (a command signed with the wrong shell is refused as not-listed, or cannot run there)\nFix: machine admin block laptop --shell <cmd|ps|sh|bash> -- <command> (cmd or ps on Windows, sh or bash on Linux or macOS), or once for every command: machine peer connect laptop --shell <shell>\n');
+    expect(record().body.version).toBe(1);
+  });
+
   it('without a command, or with an invalid text, fails with the usage or the cause, before anything is asked', async () => {
     const asked: string[] = [];
     const none = await cli(a, ['admin', 'block', 'laptop'], async () => pass, { ask: async (l) => (asked.push(l), 'y') });

@@ -3,7 +3,7 @@ import { blockedList, nextDenyBody, signPolicy } from '@wadeck-app/machine-core'
 import type { Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { sendSignedPolicy } from './policySend.js';
-import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
+import { adminEditBase, chooseTargetShell, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
 import { expansionLines } from './allowText.js';
 import { blockLine, buildBlockEntry, overlapLines, sizeLines, typedBlockSummary } from './blockText.js';
 import { adminRelayAccess, type distributePolicy } from './distribute.js';
@@ -22,7 +22,7 @@ export interface BlockOptions {
   command?: string;
   /** `remove`: the 1-based place in the list of blocks shown by `--list`, instead of the command. */
   index?: number;
-  /** Absent: the platform of this machine (said) for `block`; every shell for `remove`. */
+  /** Absent: the known platform of the target (said) or a failure, for `block`; every shell for `remove`. */
   shell?: Shell;
   /** The words of the admin, shown to the caller who is refused (printable ASCII, 1 to 120 characters). */
   reason?: string;
@@ -71,12 +71,8 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
     throw new Error(`this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use \`machine policy block -- <command>\` on this machine, or \`machine policy delegate\` to give the list back to the admin first. Nothing was signed`);
   }
   const command = o.command as string;
-  const defaultShell: Shell = process.platform === 'win32' ? 'cmd' : 'sh';
-  const shell = o.shell ?? defaultShell;
-  if (o.mode === 'block' && o.shell === undefined) {
-    // The shell is on the block line below.
-    o.detail?.(`shell "${shell}" chosen from this machine's platform (the platform of "${target.name}" is not known here): pass --shell cmd|ps|bash|sh if it differs; a block is per shell`);
-  }
+  // Only an added block has a shell to choose; `remove` takes every shell unless --shell narrows it. The placeholder below is never read for `remove`.
+  const shell: Shell = o.mode === 'block' ? chooseTargetShell(configDir, { verb: 'block', reference: o.reference, shell: o.shell, say: o.say, warn: o.warn }, target, toSelf) : (o.shell ?? 'sh');
   // The entry is built (and every refusal of its text or reason said) before anything else happens.
   const aliases = current?.aliases ?? [];
   const entry: DenyEntry | undefined = o.mode === 'block' ? buildBlockEntry(command, shell, o.reason, aliases) : undefined;

@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runAllow } from './adminAllow.js';
 import type { DistributionReport } from './distribute.js';
+import { updateConnection } from './connectionsStore.js';
+import { readMachine } from './identity.js';
 import { provision } from './testing.js';
 import { WrongPassphraseError } from './admin.js';
 
@@ -14,11 +16,12 @@ const lines = (text: string): string[] => text.split('\n').filter((l) => l !== '
 
 let root: string;
 let a: string;
+let b: string;
 let passphrase: string;
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'machine-allowtext-'));
   a = join(root, 'a');
-  const b = join(root, 'b');
+  b = join(root, 'b');
   mkdirSync(a);
   mkdirSync(b);
   passphrase = await provision(root, a, b, []);
@@ -78,12 +81,23 @@ describe('machine admin allow: the result', () => {
     expect(text).not.toMatch(/relay|inbox|uuid|version \d+ ->|entries allowed|Enter the admin passphrase/i);
   });
 
-  it('the facts that were cut go to the log (shell chosen, validity, version)', async () => {
+  it('the facts that were cut go to the log (validity, version); the shell chosen from the default of the peer is said on screen', async () => {
+    updateConnection(a, readMachine(b).uuid, (c) => ({ type: 'direct', ...(c ?? {}), shell: 'sh' }));
     const r = run({ shell: undefined as never });
     await r.done;
-    expect(r.details.join('\n')).toMatch(/shell "(cmd|sh)" chosen from this machine's platform/);
     expect(r.details.join('\n')).toMatch(/version \d+ -> \d+/);
-    expect(r.said.join('')).not.toMatch(/chosen from this machine's platform/);
+    expect(r.said.join('')).toContain('shell "sh": the default of "laptop" on this machine (machine peer connect laptop --shell); --shell overrides it\n');
+  });
+
+  it('no --shell and no known platform for the target: nothing is signed, the cause and the fix are exact', async () => {
+    const r = run({ shell: undefined as never });
+    await expect(r.done).rejects.toMatchObject({
+      name: 'ShellChoiceError',
+      cause: 'the platform of "laptop" is not known on this machine, so its shell is not guessed (a command signed with the wrong shell is refused as not-listed, or cannot run there)',
+      fix: 'machine admin allow laptop --shell <cmd|ps|sh|bash> -- <command> (cmd or ps on Windows, sh or bash on Linux or macOS), or once for every command: machine peer connect laptop --shell <shell>',
+    });
+    expect(r.events).not.toContain('prompt');
+    expect(r.events).not.toContain('distribute');
   });
 
   it('offline machine: the row, one warning and one Fix, and no run suggestion', async () => {

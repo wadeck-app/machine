@@ -8,7 +8,7 @@ import { connectFailureAdvice, describeAddress, PeerAddressError } from './peerA
 import { adminKeyFile, assertCanInitAdminKey, pinAdminKey, signPolicyFile } from './admin.js';
 import { createSteps, trackedSay } from './steps.js';
 import { createAdminKey, runJoinCommand } from './cliJoin.js';
-import { recordSignedPolicy, runAllow } from './adminAllow.js';
+import { recordSignedPolicy, runAllow, ShellChoiceError } from './adminAllow.js';
 import { runAllowSet } from './adminAllowSet.js';
 import { enableAfterJoin } from './cliStartup.js';
 import { adminLogin, runApprove } from './adminApprove.js';
@@ -284,6 +284,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return editExit(r);
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
         throw e;
       }
@@ -326,6 +327,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return editExit(r);
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
         throw e;
       }
@@ -353,6 +355,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return editExit(r);
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
         throw e;
       }
@@ -422,6 +425,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return EXIT.ok;
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
         throw e;
       }
@@ -461,6 +465,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return EXIT.ok;
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
         throw e;
       }
@@ -634,6 +639,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return EXIT.ok;
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
         if (e instanceof PromptTimeoutError) throw e;
         return fail((e as Error).message);

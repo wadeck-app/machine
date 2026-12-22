@@ -111,10 +111,12 @@ describe('machine admin allow <machine> <command>', () => {
       expect(r.out).not.toContain('make ');
     });
 
-    it('no --shell given: the platform shell is used (said) and the hint is the plain command', async () => {
+    it('no --shell given and no default shell for that machine: refused with the fix, nothing is signed', async () => {
       await twoMachines();
-      const r = await allow(['laptop', '--', 'ls']);
-      expect(thenLine(r.out)).toBe('machine run laptop -- ls');
+      const r = await cli(a, ['admin', 'allow', 'laptop', '--', 'ls'], forbidden('a passphrase'), { ask: forbidden('a question') });
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('[fail] the platform of "laptop" is not known on this machine, so its shell is not guessed (a command signed with the wrong shell is refused as not-listed, or cannot run there)\nFix: machine admin allow laptop --shell <cmd|ps|sh|bash> -- <command> (cmd or ps on Windows, sh or bash on Linux or macOS), or once for every command: machine peer connect laptop --shell <shell>\n');
+      expect(policyDocs(readMachine(b).uuid)).toHaveLength(0);
     });
 
     it('another shell than the one run picks (a Windows admin, a Linux target): --shell in the command, and how to make it the default', async () => {
@@ -187,17 +189,24 @@ describe('machine admin allow <machine> <command>', () => {
     expect(policyDocs(readMachine(b).uuid)).toHaveLength(1);
   });
 
-  it('says which shell it chose when --shell is absent, and why; with --shell it says nothing about it', async () => {
+  it('says which shell it chose from the default of that machine, and why; with --shell it says nothing about it', async () => {
     await twoMachines();
-    const { details, log } = logged();
-    const implicit = await cli(a, ['admin', 'allow', 'laptop', '--', 'echo', 'x'], async () => passphrase, { ask: yes, log });
+    expect((await cli(a, ['peer', 'connect', 'laptop', '--shell', SHELL])).code).toBe(0);
+    const implicit = await allow(['laptop', '--', 'echo', 'x']);
     expect(implicit.code, implicit.err).toBe(0);
-    // The shell is on the entry line; how to change it is a fact for the log, not for the screen.
     expect(implicit.out).toContain(`+ ${SHELL}  "echo x"`);
-    expect(implicit.err + implicit.out).not.toMatch(/chosen from this machine's platform/);
-    expect(details.join('\n')).toMatch(new RegExp(`shell "${SHELL}" chosen from this machine's platform.*--shell`));
+    expect(implicit.out).toContain(`shell "${SHELL}": the default of "laptop" on this machine (machine peer connect laptop --shell); --shell overrides it\n`);
     const explicit = await allow(['laptop', '--shell', SHELL, '--', 'echo', 'y']);
-    expect(explicit.err + explicit.out).not.toMatch(/chosen from this machine's platform/);
+    expect(explicit.err + explicit.out).not.toMatch(/the default of "laptop"/);
+  });
+
+  it('an explicit shell that contradicts the default shell of that machine is warned about, the entry is still signed with it', async () => {
+    await twoMachines();
+    const other = SHELL === 'cmd' ? 'sh' : 'cmd';
+    expect((await cli(a, ['peer', 'connect', 'laptop', '--shell', SHELL])).code).toBe(0);
+    const r = await allow(['laptop', '--shell', other, '--', 'echo', 'z']);
+    expect(r.code, r.err).toBe(0);
+    expect(r.err).toMatch(/\[warn\] shell "\w+" is a .* shell but the default shell of "laptop" on this machine is "\w+".*Fix: machine peer connect laptop --shell \w+, if the default is the wrong one/s);
   });
 
   it('says that the machine has no policy on record: the first version assumes the target has none', async () => {

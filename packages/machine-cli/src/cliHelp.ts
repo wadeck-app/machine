@@ -111,7 +111,7 @@ const GROUPS: GroupHelp[] = [
         usage: 'allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] [--list | --remove [--index <n>]] -- <command...> | allow <machine> --prune-expired [--out <file>]',
         text: 'allow ONE command on a machine (signed policy): exact, or a typed template with <label:type> placeholders; list or withdraw what is allowed',
         options: [
-          '--shell   the shell of the command, part of the entry (default: this machine platform, said; a Linux target needs --shell sh from Windows)',
+          '--shell   the shell of the command, part of the entry (default: this machine platform when it is the target, else the default of that machine (machine peer connect --shell), else refused: never guessed; cmd or ps on Windows, sh or bash on Linux or macOS)',
           'template   fixed words and placeholders: <n:int(1,500)>, <j:name>, <t:duration(1,3600)>, <p:port>, <i:hexid(8)>, <u:uuid>, <s:enum(a|b)>; a flag value is --lines=<n:int(1,500)>; a value never starts with "-"',
           '--times <n>   at most n calls (1 to 10000); the counter is per entry, not per value',
           '--for <duration>   valid for 30m, 2h, 7d ... from now (at most 365d)',
@@ -162,7 +162,7 @@ const GROUPS: GroupHelp[] = [
         usage: 'block <machine> [--shell cmd|ps|bash|sh] [--reason <text>] [--out <file>] [--remove [--index <n>]] -- <command...>',
         text: 'BLOCK one command on a machine (signed policy): a request that matches is refused at once, never held, whatever the allow lists say; exact, or a typed template; withdraw a block with --remove',
         options: [
-          '--shell   the shell of the command, part of the entry (default: this machine platform, said); a block is per shell: the same text under another shell stays allowed (the review names it)',
+          '--shell   the shell of the command, part of the entry (default: as for allow, never guessed for another machine); a block is per shell: the same text under another shell stays allowed (the review names it)',
           'template   the same <label:type> placeholders as `admin allow`; a typed block matches only the values its types accept, a value outside them is NOT blocked. Prefer ONE typed block to several exact ones: the signed document holds 16 KiB and at most 50 blocks',
           '--reason <text>   why (printable ASCII, 1 to 120 characters, no secret): the caller who is refused and the audit log of the machine read it',
           '--out <file>   write the signed policy to a file instead of sending it',
