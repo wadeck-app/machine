@@ -1,70 +1,20 @@
 import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS, choiceOfBatchOption, type LifetimeChoice } from '../lib/lifetimeChoice.js';
-import { Badge, DataTable, HorizontalStack, Icon, IconButton, Notice, type SortDir, type TableColumn, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
+import { DataTable, HorizontalStack, Notice, type SortDir, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { PatternText } from './PatternText.js';
 import { useMemo, useRef, useState } from 'react';
 import type { AllowApi } from '../lib/allowFlow.js';
 import type { EditAction, EditOutcome } from '../lib/allowedEdit.js';
 import { AllowedEditDialog } from './AllowedEditDialog.js';
 import { AllowedEntryDetails } from './AllowedEntryDetails.js';
+import { DecideDetails, DetailPanel, FactLines } from './AllowedDetailVariants.js';
+import { actionsColumn, columnsOf, OPENS_NOTHING } from './allowedColumns.js';
+import { useAllowedDetailVariant } from './allowedDetailVariant.js';
 import type { AllowedEntryData, AllowedMachineData } from './AllowedList.js';
 
 
 /** True when the entry shows under the search word (empty: all): its command, shell, list, peer or lifetime contains it. */
 export const matches = (needle: string, e: AllowedEntryData): boolean =>
   needle === '' || [e.text, e.shell, e.listLabel, e.peerName, e.lifetimeText].some((field) => field.toLowerCase().includes(needle));
-
-// A module constant: DataTable normalises its columns once per identity of this array.
-const COLUMNS: Array<TableColumn<AllowedEntryData>> = [
-  {
-    key: 'text',
-    label: 'Command',
-    sortable: true,
-    render: (r) => (
-      <HorizontalStack gap="gap-2" align="items-baseline" itemSizes={['shrink', 'auto']}>
-        <Text tone="inherit" wrap="anywhere" text="">
-          <PatternText size="sm" text={r.text} />
-          {r.expanded !== undefined && r.expanded !== '' ? <Text block mono size="sm" tone="muted" wrap="anywhere" text={`= ${r.expanded}`} /> : null}
-        </Text>
-        {r.typed ? <Badge label="typed" variant="default" tone="subtle" title="A typed entry: each placeholder in it accepts only a value of its declared type" /> : null}
-      </HorizontalStack>
-    ),
-  },
-  { key: 'shell', label: 'Shell', sortable: true, nowrap: true, render: (r) => <Badge label={r.shell} variant="default" tone="subtle" /> },
-  {
-    key: 'lifetimeText',
-    label: 'Lifetime',
-    nowrap: true,
-    render: (r) => <Text tone={r.limited ? 'default' : 'muted'} text={r.lifetimeText} />,
-    // The same text is in the details of the row: the tooltip is only a shortcut.
-    cellTitle: (r) => (r.limitNote === '' ? undefined : r.limitNote),
-  },
-  {
-    // Sorted on the number (seconds, -1 when unknown: the oldest), shown as the text the backend wrote.
-    key: 'lastUsedSort',
-    label: 'Last used',
-    sortable: true,
-    nowrap: true,
-    render: (r) => <Text tone={r.lastUsedAt === null ? 'muted' : 'default'} text={r.lastUsedText} />,
-    cellTitle: (r, ctx) => (r.lastUsedAt === null ? r.lastUsedNote : (ctx?.dates.exact(r.lastUsedAt * 1000) ?? new Date(r.lastUsedAt * 1000).toISOString())),
-  },
-];
-
-/** The actions column: icon buttons named with their command (a screen reader hears which row), present only where this machine can sign. */
-function actionsColumn(begin: (action: EditAction['kind'], rows: AllowedEntryData[]) => void): TableColumn<AllowedEntryData> {
-  return {
-    key: '_edit',
-    // No header text: DataTable right-aligns the actions column and sizes it to its icons by default (a header word would widen it). The buttons carry the names.
-    label: '',
-    nowrap: true,
-    render: (r) => (
-      <HorizontalStack gap="gap-1" align="items-center">
-        <IconButton icon={<Icon name="pencil" size="xs" />} aria-label={`Change lifetime of ${r.text}`} size="icon-xs" onClick={() => begin('lifetime', [r])} />
-        <IconButton icon={<Icon name="trash" size="xs" />} aria-label={`Delete ${r.text}`} size="icon-xs" variant="danger-outline" onClick={() => begin('delete', [r])} />
-      </HorizontalStack>
-    ),
-  };
-}
 
 // Default variant (neutral) on purpose: the danger signals (widening, an empty list) are in the confirmation dialog. keepSelection: Cancel in that dialog must not lose the selection.
 const BATCH_ACTIONS: Array<{ label: string; action: string; keepSelection: boolean; options?: Array<{ id: string; label: string }>; moreOptions?: Array<{ id: string; label: string }> }> = [
@@ -98,7 +48,11 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
   // The columns are a stable array (DataTable normalises them once per identity): the handler is reached through a ref.
   const beginRef = useRef((action: EditAction['kind'], chosen: AllowedEntryData[]) => setEditing({ action, rows: chosen }));
   const canEdit = machine.canEdit && machine.version !== null;
-  const columns = useMemo(() => (canEdit ? [...COLUMNS, actionsColumn((a, r) => beginRef.current(a, r))] : COLUMNS), [canEdit]);
+  const variant = useAllowedDetailVariant();
+  const columns = useMemo(() => (canEdit ? [...columnsOf(variant, canEdit), actionsColumn((a, r) => beginRef.current(a, r))] : columnsOf(variant, canEdit)), [canEdit, variant]);
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const panelRow = variant === 'panel' ? rows.find((r) => r.key === picked) : undefined;
+  const opens = !OPENS_NOTHING.has(variant);
   return (
     <VerticalStack as="section" gap="gap-2" ariaLabel={`Allowed on ${machine.name}`}>
       <HorizontalStack wrap align="items-baseline" gap="gap-0" gapX="gap-3">
@@ -131,8 +85,9 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
               </>
             )}
             <Text mono size="sm" wrap="anywhere" text={machine.fillCommand} />
-            {canEdit ? '.' : '. Open a row for the command that withdraws it.'}
+            {canEdit ? '.' : opens ? '. Open a row for the command that withdraws it.' : '.'}
           </Text>
+          <HorizontalStack gap="gap-3" align="items-start" itemSizes={panelRow === undefined ? ['flex'] : ['flex', 'fixed']}>
           <DataTable<AllowedEntryData>
             id={`allowed-${machine.uuid}`}
             rows={rows}
@@ -143,9 +98,16 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
             onSortColChange={onSortColChange}
             onSortDirChange={onSortDirChange}
             refreshing={refreshing}
-            expansion={{ $type: 'AllowedEntryDetails' }}
-            expansionMode="single"
-            renderNode={(_node, ctx) => <AllowedEntryDetails row={ctx['row'] as AllowedEntryData} machine={machine} />}
+            // Several rows open at once (MACH-130): the default of the DataTable is an accordion, so the mode is named.
+            {...(opens ? { expansion: { $type: 'AllowedEntryDetails' } } : {})}
+            expansionMode="multiple"
+            renderNode={(_node, ctx) => {
+              const row = ctx['row'] as AllowedEntryData;
+              if (variant === 'lean') return <FactLines row={row} canEdit={canEdit} />;
+              if (variant === 'decide') return <DecideDetails row={row} canEdit={canEdit} onAction={(a, r) => beginRef.current(a, [r])} />;
+              return <AllowedEntryDetails row={row} machine={machine} />;
+            }}
+            {...(variant === 'panel' ? { onRowClick: (r: AllowedEntryData) => setPicked((p) => (p === r.key ? undefined : r.key)) } : {})}
             {...(canEdit
               ? {
                   selectable: true,
@@ -164,6 +126,8 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
             collapseLabel="Hide details"
             emptyMessage={`No entry matches "${needle}" on ${machine.name}. Clear the search to see all ${total}.`}
           />
+          {panelRow !== undefined ? <DetailPanel row={panelRow} canEdit={canEdit} onAction={(a, r) => beginRef.current(a, [r])} onClose={() => setPicked(undefined)} /> : null}
+          </HorizontalStack>
         </>
       ) : null}
       {machine.aliases !== undefined && machine.aliases.length > 0 ? (

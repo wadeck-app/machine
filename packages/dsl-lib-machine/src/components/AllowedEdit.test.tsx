@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { signingsSettled } from '../lib/allowFlow.js';
 import { appFetcher } from '../lib/shellApi.js';
+import { describedTip } from '../testTooltip.js';
 import { AllowedList, type AllowedEntryData, type AllowedMachineData, type AllowedPageData } from './AllowedList.js';
 
 // The Allowed page is ACTIONABLE (decision 112): delete and change of lifetime, one row or a selection, signed in the browser with the unlocked admin key
@@ -163,6 +164,15 @@ describe('the actions are offered only where this machine can sign', () => {
     expect(screen.getByRole('button', { name: 'Delete echo a' })).toHaveAttribute('data-dsl-button', 'danger-outline');
     expect(screen.getByRole('button', { name: 'Change lifetime of echo a' })).not.toHaveAttribute('data-dsl-button', 'danger-outline');
     expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(1);
+  });
+
+  it('the edit and delete icons are the icon buttons of the Requests table: a tooltip that says what the action does (MACH-133)', async () => {
+    render(<Host />);
+    await opened();
+    const edit = screen.getByRole('button', { name: 'Change lifetime of echo a' });
+    const del = screen.getByRole('button', { name: 'Delete echo a' });
+    expect(describedTip(edit)).toBe('Change how long this command stays allowed: you sign the new lifetime, the counters start again.');
+    expect(describedTip(del)).toBe('Withdraw this command: you sign the change, the machine then refuses it (or holds it for your answer).');
   });
 
   it('a machine this machine cannot sign for (mode local, no admin key): no button, no checkbox, ONE line that says why and the terminal command', async () => {

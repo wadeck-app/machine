@@ -42,7 +42,7 @@ export interface AllowedEntryRow {
   lastUsedAt: number | null;
   /** The sort key of the last use: its seconds, or -1 when unknown (sorts as the oldest). */
   lastUsedSort: number;
-  /** Age text of the last use, or why there is none ("never", "not known here", "not read", "not in the last N lines"). */
+  /** Age text of the last use, or why there is none ("never", "on <machine> only", "not read", "not in the last N lines"). */
   lastUsedText: string;
   /** The reason behind lastUsedText when it is not a date; empty for a date. */
   lastUsedNote: string;
@@ -117,7 +117,7 @@ function lastUseOf(at: number | undefined, m: MachineContext): Pick<AllowedEntry
   const unknown = (lastUsedText: string, lastUsedNote: string) => ({ lastUsedAt: null, lastUsedSort: -1, lastUsedText, lastUsedNote });
   // The audit log of a machine is on that machine: for a list signed here nothing is known, and the page says so rather than show a date it does not have.
   if (m.source === 'signed-here') {
-    return unknown('not known here', `The audit log that records the uses is on ${m.name}: only that machine knows when this command last ran.`);
+    return unknown(`on ${m.name} only`, `The uses are recorded in the audit log of ${m.name} only: this machine does not receive them.`);
   }
   if (m.lastUse === undefined) {
     return unknown('not read', 'The daemon gave no reading of the audit log of this machine: either it could not be read (see the warnings at the top of the page) or the daemon is older than this page (update it with `machine cli update` and restart it).');

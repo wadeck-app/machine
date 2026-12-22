@@ -182,10 +182,10 @@ describe('allowedPage', () => {
     expect(second?.lastUsedNote).toMatch(/no reading of the audit log.*warnings.*older than this page.*machine cli update/);
   });
 
-  it('a list signed here for another machine: "not known here" with the reason, never a date', () => {
+  it('a list signed here for another machine: "on laptop only" with the reason, never a date', () => {
     const entries = allowedPage(daemonAnswer(), NOW).machines[1]?.entries ?? [];
-    expect(entries.every((e) => e.lastUsedAt === null && e.lastUsedSort === -1 && e.lastUsedText === 'not known here')).toBe(true);
-    expect(entries[0]?.lastUsedNote).toBe('The audit log that records the uses is on laptop: only that machine knows when this command last ran.');
+    expect(entries.every((e) => e.lastUsedAt === null && e.lastUsedSort === -1 && e.lastUsedText === 'on laptop only')).toBe(true);
+    expect(entries[0]?.lastUsedNote).toBe('The uses are recorded in the audit log of laptop only: this machine does not receive them.');
   });
 
   it('the terminal command that withdraws an entry, today: admin mode names the admin machine, local mode this one, a per-peer list of an admin policy has none', () => {

@@ -199,6 +199,16 @@ describe('the details of a row', () => {
     expect(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('rows open several at a time: opening a second row keeps the first open (MACH-130)', async () => {
+    const user = userEvent.setup();
+    render(<AllowedList data={answer()} />);
+    await ready();
+    const toggles = screen.getAllByRole('button', { name: 'Show details' });
+    await user.click(toggles[0] as HTMLElement);
+    await user.click(toggles[1] as HTMLElement);
+    expect(screen.getAllByRole('button', { name: 'Hide details' })).toHaveLength(2);
+  });
+
   it('a row without a known last use gives the reason in the details (not only in a tooltip)', async () => {
     const user = userEvent.setup();
     render(<AllowedList data={answer()} />);
