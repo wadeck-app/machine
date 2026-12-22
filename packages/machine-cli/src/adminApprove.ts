@@ -1,7 +1,8 @@
 import { adminLoginFix, capitalized, ADMIN_TOKEN_WHY } from './adminAccess.js';
 import { existsSync } from 'node:fs';
 import { finalCode, formatFullKeyFingerprint, localModeApprovalNotice, tryKeyId, printableAscii as printable, reviewCandidacy as reviewCoreCandidacy, type CandidacyProblem, type PolicyMode } from '@wadeck-app/machine-core';
-import { adminKeyFile, PASSPHRASE_ATTEMPTS, readAdminPin, unlockAdminKey, WrongPassphraseError, type Prompt } from './admin.js';
+import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { withPassphraseRetry } from './passphraseRetry.js';
 import { adminKeyFileForApproval } from './adminKeyCopy.js';
 import { recordCopySent } from './adminKeyCopyLedger.js';
 import { sealApproval, sealBundle } from './approval.js';
@@ -463,16 +464,14 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   // The details above end with a blank line: the passphrase prompt follows them directly. A caller that already holds the passphrase says so itself.
   if (o.signingNote !== undefined) o.say(o.signingNote);
   // A wrong passphrase is asked again (PASSPHRASE_ATTEMPTS in all, the same hint), it never ends the command at the first typo; a damaged key file is not retried.
-  let self: PeerBundle | undefined;
-  for (let attempt = 1; self === undefined; attempt++) {
-    try {
-      self = await registerMachine(configDir, { v: 1, uuid, name: view.name, identityPublicKey: view.identityPublicKey }, { now: o.now, prompt, validForDays: o.days });
-    } catch (e) {
-      if (!(e instanceof WrongPassphraseError) || attempt >= PASSPHRASE_ATTEMPTS) throw e;
+  const self: PeerBundle = await withPassphraseRetry(
+    () => registerMachine(configDir, { v: 1, uuid, name: view.name, identityPublicKey: view.identityPublicKey }, { now: o.now, prompt, validForDays: o.days }),
+    (line) => o.say(`  ${line}\n`),
+    // The wrong answer is forgotten: the prompt asks again.
+    () => {
       typed = undefined;
-      o.say(`  Wrong passphrase (attempt ${attempt} of ${PASSPHRASE_ATTEMPTS}).\n`);
-    }
-  }
+    },
+  );
 
   // The candidate also gets this machine as a peer, with the SAME pair secret, and this machine trusts the candidate with it
   // (the pairing of `machine admin register --secret-from`). The pair secrets this machine shares with its existing peers

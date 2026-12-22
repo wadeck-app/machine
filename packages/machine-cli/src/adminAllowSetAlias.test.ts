@@ -118,7 +118,7 @@ describe('the target and the admin read alias entries with the signed table', ()
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/\+ [^\n]*<@flow> status/);
     expect(r.out).toContain('expands to: echo flow status');
-    expect(r.out).toMatch(/version 5/);
+    expect(r.out).toMatch(/command aliases need a recent build on "laptop".*machine cli update/);
     const signed = JSON.parse(readFileSync(out, 'utf8')) as SignedPolicy;
     expect(signed.body).toMatchObject({ v: 5, aliases: [{ name: 'flow', text: 'echo flow' }] });
     expect(signed.body.defaults.map((e) => (e as { command?: string; template?: string }).command ?? (e as { template?: string }).template)).toEqual(expect.arrayContaining(['<@flow> status', '<@flow> show <id:name>']));

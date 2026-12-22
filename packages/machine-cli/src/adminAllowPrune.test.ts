@@ -82,7 +82,6 @@ describe('machine admin allow <machine> --prune-expired', () => {
     await recordPolicy([expired(1), live(1), { shell: SHELL, command: 'uptime' }, expired(2), expired(3)]);
     const r = await cli(a, ['admin', 'allow', 'laptop', '--prune-expired'], async () => passphrase, { ask: yes });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/version 7 -> 8/);
     expect(r.out).toMatch(/also removed 3 expired entries/);
     expect(r.out).toMatch(/expired .+ ago/);
     const docs = policyDocs();
@@ -136,7 +135,7 @@ describe('machine admin allow with 100 expired and 5 live entries (the policy wa
     expect(checkPolicySize(base, 'laptop').over).toBe(true);
     const r = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'new'], async () => passphrase, { ask: yes });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/^ {2}also removed 100 expired entries$/m);
+    expect(r.out).toMatch(/^also removed 100 expired entries$/m);
     expect(r.out).not.toMatch(/and \d+ more/);
     expect(r.err).not.toMatch(/too large/);
     const docs = policyDocs();

@@ -1,5 +1,6 @@
 import { buildRenamedRegistration, buildRenamedSelfRegistration, DOCUMENT_SKEW_SECONDS, normalizeMachineName, NOT_YET_VALID_LEEWAY_SECONDS, registrationReplaces, resolveMachineRef, signRegistration, verifyRegistration, type RegistrationBody, type SignedRegistration } from '@wadeck-app/machine-core';
-import { readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { readAdminPin, type Prompt } from './admin.js';
+import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { adminMachineIdentity, adminMachineUuid, adminRelayAccess, distributeRename, distributeSelfRename, formatForCli, requireAdminKeyFile, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
@@ -29,6 +30,9 @@ export interface RenameOptions {
   now: () => number;
   /** Tests inject a client; the default uses the admin token of this machine. */
   client?: RelayClient;
+  /** Tests only: replace the delivery of the documents of a rename of another machine / of this machine. */
+  distribute?: typeof distributeRename;
+  distributeSelf?: typeof distributeSelfRename;
 }
 
 export interface RenameOutcome {
@@ -77,7 +81,8 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
   }
   const newName = normalized.name;
   if (normalized.changed) {
-    o.say(`[info] using the name "${newName}" (typed: "${printable(o.newName)}"; a name is lowercase letters, digits and hyphens, and references are case-insensitive)\n`);
+    o.say(`[info] using the name "${newName}" (typed: "${printable(o.newName)}")\n`);
+    o.detail?.('a name is lowercase letters, digits and hyphens, and references are case-insensitive');
   }
 
   const outcome = (serial: number, resent: boolean): Omit<RenameOutcome, 'distribution'> => ({ uuid: current.body.uuid, oldName: current.body.name, newName, serial, resent });
@@ -88,27 +93,18 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
 
   let signed = current;
   let resent = false;
-  let key: Awaited<ReturnType<typeof unlockAdminKey>>;
+  let key: Awaited<ReturnType<typeof unlockAdminKeyRetry>>;
   if (newName === current.body.name) {
     // The machine already has that name: this is the retry of a rename whose sending failed. Nothing is signed or changed, the documents are sent again.
     resent = true;
-    o.say(`"${printable(current.body.name)}" is already named "${printable(newName)}": sending the documents of the rename again (nothing is signed again, safe to repeat).\n`);
-    o.say('Enter the admin passphrase to sign the documents, Ctrl-C to cancel.\n');
-    key = await unlockAdminKey(configDir, o.prompt);
+    o.say(`"${printable(current.body.name)}" is already named "${printable(newName)}": sending the documents of the rename again (nothing is signed again)\n`);
+    key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+    o.say('Signing...\n');
   } else {
     const planned = buildRenamedRegistration({ uuid: current.body.uuid, current: current.body, newName, machines, networkAliases: aliases, revokedUpTo, now: o.now() });
     if (!planned.ok) throw new Error(`${planned.message}. Nothing was signed`);
-    o.say(
-      [
-        `Renaming "${printable(current.body.name)}"`,
-        `  name          ${printable(current.body.name)} -> ${newName}`,
-        `  uuid          ${current.body.uuid}`,
-        `  serial        ${current.body.serial} -> ${planned.body.serial}`,
-        `  registration  ${registrationExpiryText(current.body.validTo, o.now())} (unchanged: a rename never extends it)`,
-        '',
-        '',
-      ].join('\n'),
-    );
+    o.say(`"${printable(current.body.name)}" -> "${newName}" (the old name stops working)\n`);
+    o.detail?.(`rename ${current.body.uuid}: serial ${current.body.serial} -> ${planned.body.serial}; registration ${registrationExpiryText(current.body.validTo, o.now())} (unchanged: a rename never extends it)`);
     let answer: string;
     try {
       answer = await o.ask(`Rename "${printable(current.body.name)}" to "${newName}"? [y/N] `);
@@ -118,8 +114,8 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
     }
     if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not renamed: the rename was not confirmed. Nothing was signed');
 
-    o.say('Enter the admin passphrase to sign the new registration, Ctrl-C to cancel.\n');
-    key = await unlockAdminKey(configDir, o.prompt);
+    key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+    o.say('Signing...\n');
     // Dated AFTER the passphrase was typed: a slow prompt must not backdate the registration.
     const body = buildRenamedRegistration({ uuid: current.body.uuid, current: current.body, newName, machines, networkAliases: aliases, revokedUpTo, now: o.now() });
     if (!body.ok) throw new Error(`${body.message}. Nothing was signed`);
@@ -129,17 +125,15 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
     signed = signRegistration(replaces, key.privateKeyPkcs8);
     // Trust it here first, keeping the pair secret this machine already shares with the renamed machine (a rename changes no key and no secret of this pair).
     importPeer(configDir, { registration: signed, pairSecret: peer.pairSecret.toString('base64url') }, { now: o.now() });
-    o.say(`[ok] "${printable(current.body.name)}" is now "${newName}" on this machine (registration serial ${signed.body.serial}).\n`);
-    o.say(
+    // What changes and what does not: facts for the log (the header says the one that bites).
+    o.detail?.(
       [
-        'What changes and what does not:',
-        `  - policies, network aliases, connection settings and notice recipients refer to the machine by its uuid: they keep working`,
-        `  - \`machine run ${printable(current.body.name)}\` and every other reference by the old name stop working: use "${newName}", the uuid or an alias`,
-        '  - lines already written in the run log keep the old name; the audit log shows the current name',
-        '  - the other machines and the renamed one learn the new name from the documents sent now',
-        '',
-        '',
-      ].join('\n'),
+        `"${printable(current.body.name)}" is now "${newName}" on this machine (registration serial ${signed.body.serial})`,
+        'policies, network aliases, connection settings and notice recipients refer to the machine by its uuid: they keep working',
+        `\`machine run ${printable(current.body.name)}\` and every other reference by the old name stop working: use "${newName}", the uuid or an alias`,
+        'lines already written in the run log keep the old name; the audit log shows the current name',
+        'the other machines and the renamed one learn the new name from the documents sent now',
+      ].join('; '),
     );
   }
 
@@ -147,7 +141,7 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
   const access = adminRelayAccess(configDir, o.client);
   let report: DistributionReport;
   try {
-    report = await distributeRename(configDir, current.body.uuid, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+    report = await (o.distribute ?? distributeRename)(configDir, current.body.uuid, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: current.body.uuid, toName: newName, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }
@@ -175,7 +169,8 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
   }
   const newName = normalized.name;
   if (normalized.changed) {
-    o.say(`[info] using the name "${newName}" (typed: "${printable(o.newName)}"; a name is lowercase letters, digits and hyphens, and references are case-insensitive)\n`);
+    o.say(`[info] using the name "${newName}" (typed: "${printable(o.newName)}")\n`);
+    o.detail?.('a name is lowercase letters, digits and hyphens, and references are case-insensitive');
   }
   const heldSerial = Math.max(readNameSerial(configDir), registeredSerial(configDir, self.uuid) ?? 0);
   const revokedUpTo = installedRevocations(configDir)
@@ -188,7 +183,7 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
 
   let signed: SignedRegistration;
   let resent = false;
-  let key: Awaited<ReturnType<typeof unlockAdminKey>>;
+  let key: Awaited<ReturnType<typeof unlockAdminKeyRetry>>;
   if (newName === self.name) {
     // Retry of a rename whose sending failed: the registration this machine signed for itself is sent again, nothing is signed.
     const kept = readSelfRegistration(configDir);
@@ -212,24 +207,14 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
     }
     signed = kept;
     resent = true;
-    o.say(`"${printable(self.name)}" is already named "${printable(newName)}": sending the documents of the rename again (nothing is signed again, safe to repeat).\n`);
-    o.say('Enter the admin passphrase to sign the documents, Ctrl-C to cancel.\n');
-    key = await unlockAdminKey(configDir, o.prompt);
+    o.say(`"${printable(self.name)}" is already named "${printable(newName)}": sending the documents of the rename again (nothing is signed again)\n`);
+    key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+    o.say('Signing...\n');
   } else {
     const planned = plan(o.now());
     if (!planned.ok) throw new Error(`${planned.message}. Nothing was signed`);
-    o.say(
-      [
-        `Renaming this machine "${printable(self.name)}" (the admin machine)`,
-        `  name          ${printable(self.name)} -> ${newName}`,
-        `  uuid          ${self.uuid}`,
-        `  serial        ${planned.body.serial} (above every registration of this machine its peers hold)`,
-        `  registration  ${registrationExpiryText(planned.body.validTo, o.now())}: it replaces every registration its peers hold (each was issued at its own approval, with its own expiry)`,
-        `  trust         This also renews the trust of this machine on every peer, with ${NO_EXPIRY_TEXT}, whatever each peer held before`,
-        '',
-        '',
-      ].join('\n'),
-    );
+    o.say(`"${printable(self.name)}" -> "${newName}" (this machine: its trust is renewed on every peer, ${NO_EXPIRY_TEXT.replace(' (until you revoke it)', '')})\n`);
+    o.detail?.(`rename of the admin machine ${self.uuid}: serial ${planned.body.serial} (above every registration of this machine its peers hold); registration ${registrationExpiryText(planned.body.validTo, o.now())}: it replaces every registration its peers hold (each was issued at its own approval, with its own expiry)`);
     let answer: string;
     try {
       answer = await o.ask(`Rename "${printable(self.name)}" to "${newName}" (this also renews its trust on every peer, with ${NO_EXPIRY_TEXT})? [y/N] `);
@@ -239,26 +224,23 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
     }
     if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not renamed: the rename was not confirmed. Nothing was signed');
 
-    o.say('Enter the admin passphrase to sign the new registration, Ctrl-C to cancel.\n');
-    key = await unlockAdminKey(configDir, o.prompt);
+    key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+    o.say('Signing...\n');
     // Dated AFTER the passphrase was typed: a slow prompt must not backdate the registration.
     const body = plan(o.now());
     if (!body.ok) throw new Error(`${body.message}. Nothing was signed`);
     signed = signRegistration(body.body, key.privateKeyPkcs8);
     // Applied HERE first, in one atomic write of the identity file (name, serial and the registration): the pair secrets, the keys and the peers are not touched.
     setMachineName(configDir, newName, signed.body.serial, signed);
-    o.say(`[ok] this machine is now "${newName}" (registration serial ${signed.body.serial}).\n`);
-    o.say(
+    o.detail?.(
       [
-        'What changes and what does not:',
-        '  - keys, pair secrets, open sessions, policies, network aliases and notice recipients do not change (they refer to this machine by its uuid and key)',
-        `  - \`machine run ${printable(self.name)}\` and every other reference by the old name stop working, here and on every peer once it received the document: use "${newName}", the uuid or an alias`,
-        '  - a peer that sleeps keeps the old name until it reads its inbox; it still trusts and reaches this machine meanwhile (same key, same pair secret)',
-        '  - lines already written in the run log keep the old name; the audit log shows the current name',
-        '  - the daemon running on this machine keeps the old name in its refusal messages and request notices until it restarts (a rename from the page takes effect there at once)',
-        '',
-        '',
-      ].join('\n'),
+        `this machine is now "${newName}" (registration serial ${signed.body.serial})`,
+        'keys, pair secrets, open sessions, policies, network aliases and notice recipients do not change (they refer to this machine by its uuid and key)',
+        `\`machine run ${printable(self.name)}\` and every other reference by the old name stop working, here and on every peer once it received the document: use "${newName}", the uuid or an alias`,
+        'a peer that sleeps keeps the old name until it reads its inbox; it still trusts and reaches this machine meanwhile (same key, same pair secret)',
+        'lines already written in the run log keep the old name; the audit log shows the current name',
+        'the daemon running on this machine keeps the old name in its refusal messages and request notices until it restarts (a rename from the page takes effect there at once)',
+      ].join('; '),
     );
   }
 
@@ -266,7 +248,7 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
   const access = adminRelayAccess(configDir, o.client);
   let report: DistributionReport;
   try {
-    report = await distributeSelfRename(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: self.uuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+    report = await (o.distributeSelf ?? distributeSelfRename)(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: self.uuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: self.uuid, toName: newName, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }

@@ -1,6 +1,6 @@
 import { nextCommandAliasBody, type CommandAlias, type CommandAliasEdit, type PolicyBody, type PolicyEntry } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { aliasApprovalLines, aliasChecks, aliasInUseMessage, aliasListLines, useWhere } from './cmdAliasText.js';
+import { aliasApprovalLines, aliasChangeLines, aliasChecks, aliasInUseMessage, aliasListLines, useWhere } from './cmdAliasText.js';
 
 // Command aliases (command-aliases.md section 5): what the person reads BEFORE the passphrase when a definition changes. The full text, never cut.
 
@@ -116,5 +116,22 @@ describe('useWhere', () => {
     expect(useWhere({ list: 'defaults', index: 2 }, nameOf)).toBe('default list #2');
     expect(useWhere({ list: PEER, index: 1 }, nameOf)).toBe('own list of laptop #1');
     expect(useWhere({ list: 'deny', index: 3 }, nameOf)).toBe('deny list #3');
+  });
+});
+
+describe('aliasChangeLines (the review of `admin cmd-alias`: one line when nothing can widen)', () => {
+  it('a NEW alias is one line with its full text', () => {
+    const edit = changed(nextCommandAliasBody(current({ defaults: [], peers: {}, deny: undefined }), ctx, { kind: 'set', name: 'abc', text: '/usr/bin/abc' }));
+    expect(aliasChangeLines(edit, 'box', nameOf)).toEqual(['+ <@abc> = /usr/bin/abc']);
+  });
+
+  it('a removal is one line with the text it had', () => {
+    const edit = changed(nextCommandAliasBody(current({ defaults: [], peers: {}, deny: undefined }), ctx, { kind: 'remove', name: 'sbx' }));
+    expect(aliasChangeLines(edit, 'box', nameOf)).toEqual(['- <@sbx> (was: /usr/bin/sbx)']);
+  });
+
+  it('a CHANGED alias keeps the whole review (old, new, every entry that uses it): that is the silent-widening case', () => {
+    const edit = changed(nextCommandAliasBody(current(), ctx, { kind: 'set', name: 'sbx', text: '/usr/bin/other' }));
+    expect(aliasChangeLines(edit, 'box', nameOf)).toEqual(aliasApprovalLines(edit, 'box', nameOf));
   });
 });

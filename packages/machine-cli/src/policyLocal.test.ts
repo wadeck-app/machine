@@ -130,12 +130,12 @@ describe('machine policy allow (mode local)', () => {
     const labels: string[] = [];
     const r = await cli(b, ['policy', 'allow', '--shell', SHELL, '--', 'echo', 'hello'], typed([LOCAL_PASS], labels), { ask: async (l) => (asked.push(l), 'y') });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/Policy for this machine "laptop"/);
-    expect(r.out).toMatch(/version 0 -> 1/);
+    expect(r.out).not.toMatch(/Policy for|uuid/);
+    expect(r.out).toContain('Signing...\n');
     expect(r.out).toContain(`+ ${SHELL}  "echo hello"`);
     expect(asked).toHaveLength(1);
     expect(labels).toEqual(['Local policy passphrase: ']);
-    expect(r.out).toMatch(/\[ok\] policy version 1 signed with the local policy key and installed/);
+    expect(r.out).toContain('[ok] installed on this machine; the daemon applies it within seconds\n');
     const policy = loadNetwork(b, nowSeconds()).policy;
     expect(policy?.version).toBe(1);
     expect(policy?.defaults).toEqual([{ shell: SHELL, command: 'echo hello' }]);
@@ -146,7 +146,8 @@ describe('machine policy allow (mode local)', () => {
   it('ends with the exact `machine run` a PEER types: the shell is named, because the peer may run another platform (decision 71)', async () => {
     const r = await allow(['--shell', 'sh', '--', 'ls -la']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('Then, from another machine: machine run laptop --shell sh -- "ls -la" (or make sh its default there: machine peer connect laptop --shell sh)');
+    expect(r.out).toContain('Then, from another machine: machine run laptop --shell sh -- "ls -la"\n');
+    expect(r.out).not.toContain('make sh its default');
     // A removal has nothing to run.
     const removed = await allow(['--remove', '--shell', 'sh', '--', 'ls -la']);
     expect(removed.out).not.toContain('Then, from another machine');
@@ -155,14 +156,16 @@ describe('machine policy allow (mode local)', () => {
   it('the shell defaults to the platform of THIS machine and says so', async () => {
     const r = await allow(['--', 'whoami']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/shell "(cmd|sh)" chosen from this machine's platform/);
+    // The shell is on the entry line; how to change it is a fact for the log.
+    expect(r.out).toContain(`+ ${SHELL}  "whoami"`);
+    expect(r.out).not.toMatch(/chosen from this machine's platform/);
     expect(loadNetwork(b, nowSeconds()).policy?.defaults[0]?.shell).toBe(SHELL);
   });
 
   it('the next version is version + 1 edited from the current one (T-16), and --remove withdraws an entry', async () => {
     await allow(['--', 'whoami']);
     const second = await allow(['--', 'hostname']);
-    expect(second.out).toMatch(/version 1 -> 2/);
+    expect(second.out).toContain(`+ ${SHELL}  "hostname"`);
     const removed = await allow(['--remove', '--', 'whoami']);
     expect(removed.code, removed.err).toBe(0);
     expect(removed.out).toContain(`- ${SHELL}  "whoami"`);
@@ -177,9 +180,11 @@ describe('machine policy allow (mode local)', () => {
   });
 
   it('a wrong passphrase installs nothing, an answer no signs nothing, a repeat is "already allowed"', async () => {
-    const wrong = await allow(['--', 'whoami'], yes, ['not the passphrase of the key']);
+    // Three tries in all, a line per mistake, then a clean [fail].
+    const wrong = await allow(['--', 'whoami'], yes, ['not the passphrase of the key', 'nor this one', 'nor that one']);
     expect(wrong.code).toBe(1);
-    expect(wrong.err).toMatch(/local policy key file: wrong passphrase or damaged key file/);
+    expect(wrong.out).toContain('Wrong passphrase, try again (2 left)\nWrong passphrase, try again (1 left)\n');
+    expect(wrong.err).toContain('[fail] wrong passphrase: nothing was signed or sent\nFix: run the command again and type the right passphrase\n');
     expect(loadNetwork(b, nowSeconds()).policy).toBeUndefined();
     const declined = await allow(['--', 'whoami'], no, []);
     expect(declined.code).toBe(1);
@@ -307,7 +312,7 @@ describe('machine policy delegate', () => {
 
   it('a wrong local passphrase or an answer no changes nothing', async () => {
     await enable();
-    const wrong = await cli(b, ['policy', 'delegate'], typed(['definitely not the passphrase']), { ask: yes });
+    const wrong = await cli(b, ['policy', 'delegate'], typed(['definitely not the passphrase', 'still not', 'not at all']), { ask: yes });
     expect(wrong.code).toBe(1);
     expect(wrong.err).toMatch(/wrong passphrase/);
     expect(modeOf(b)).toBe('local');
@@ -325,7 +330,7 @@ describe('machine policy delegate', () => {
     expect((await enable()).code).toBe(0);
     const r = await allow(['--', 'hostname']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/version 1 -> 2/);
+    expect(r.out).toContain(`+ ${SHELL}  "hostname"`);
     const file = join(root, 'old-local.json');
     writeFileSync(file, oldDoc);
     const stale = await cli(b, ['policy', 'install', file]);

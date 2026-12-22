@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
+import type { CliLog } from './cliLog.js';
 import { readMachine } from './identity.js';
 import { cli, fakeTiming, ok, openDocumentFor, storeNetworkAlias } from './testing.js';
 
@@ -31,6 +32,11 @@ const policyDocs = (uuid: string): PolicyDoc[] =>
     .map((d) => d.document as unknown as { body: PolicyDoc['body'] })
     .filter((d) => d.body.kind === 'policy')
     .map((d) => ({ body: { ...d.body, payload: openDocumentFor(b, d) as PolicyDoc['body']['payload'] } }));
+/** The command log of a run, as a fake: what `out.detail` receives (the facts the screen no longer prints). */
+const logged = (): { details: string[]; log: CliLog } => {
+  const details: string[] = [];
+  return { details, log: { output: () => undefined, detail: (t) => void details.push(t), path: join(root, 'logs', 'fake.ndjson'), finish: () => undefined } };
+};
 const allow = (args: string[], ask: (l: string) => Promise<string> = yes, pass: (l: string) => Promise<string> = async () => passphrase) => cli(a, ['admin', 'allow', ...args], pass, { ask });
 
 beforeEach(async () => {
@@ -76,17 +82,18 @@ describe('machine admin allow <machine> <command>', () => {
     const prompts: string[] = [];
     const r = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'hello'], async (l) => (prompts.push(l), passphrase), { ask: async (l) => (asked.push(l), 'y') });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/Policy for "laptop"/);
-    expect(r.out).toMatch(/version 0 -> 1/);
+    expect(r.out).not.toMatch(/Policy for/);
+    expect(r.out).toMatch(/Signing\.\.\./);
     expect(r.out).toContain(`+ ${SHELL}  "echo hello"`);
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatch(/laptop/);
+    expect(asked[0]).toMatch(/laptop.*sign policy version 1/);
     expect(prompts).toHaveLength(1);
     const docs = policyDocs(readMachine(b).uuid);
     expect(docs).toHaveLength(1);
     expect(docs[0]?.body.payload.body).toMatchObject({ version: 1, baseVersion: 0, target: readMachine(b).uuid, defaults: [{ shell: SHELL, command: 'echo hello' }] });
     expect(r.out).toMatch(/machine run laptop/);
-    expect(r.out).toMatch(/inbox/i);
+    // One delivery line for the machine, no relay vocabulary.
+    expect(r.out).toMatch(/^ {2}laptop {3}\S/m);
     // The target accepts it as it is: signature, target, base version.
     expect((await installOnLaptop(docs[0] as PolicyDoc, 'v1.json')).code).toBe(0);
     expect(JSON.parse((await ok(b, ['status', '--json'])).out)).toMatchObject({ policyVersion: 1 });
@@ -150,7 +157,7 @@ describe('machine admin allow <machine> <command>', () => {
     expect((await allow(['laptop', '--shell', SHELL, '--', 'echo', 'one'])).code).toBe(0);
     const second = await allow(['laptop', '--shell', SHELL, '--', 'echo', 'two']);
     expect(second.code, second.err).toBe(0);
-    expect(second.out).toMatch(/version 1 -> 2/);
+    expect(second.out).toContain(`+ ${SHELL}  "echo two"`);
     const listed = await cli(a, ['admin', 'allow', 'laptop', '--list']);
     expect(listed.code, listed.err).toBe(0);
     expect(listed.out).toContain(`${SHELL}  "echo one"`);
@@ -159,7 +166,7 @@ describe('machine admin allow <machine> <command>', () => {
 
     const removed = await allow(['laptop', '--remove', '--shell', SHELL, '--', 'echo', 'one']);
     expect(removed.code, removed.err).toBe(0);
-    expect(removed.out).toMatch(/version 2 -> 3/);
+    expect(removed.out).not.toMatch(/version/);
     expect(removed.out).toContain(`- ${SHELL}  "echo one"`);
     const docs = policyDocs(readMachine(b).uuid);
     expect(docs.map((d) => d.body.payload.body.version)).toEqual([1, 2, 3]);
@@ -182,17 +189,23 @@ describe('machine admin allow <machine> <command>', () => {
 
   it('says which shell it chose when --shell is absent, and why; with --shell it says nothing about it', async () => {
     await twoMachines();
-    const implicit = await allow(['laptop', '--', 'echo', 'x']);
+    const { details, log } = logged();
+    const implicit = await cli(a, ['admin', 'allow', 'laptop', '--', 'echo', 'x'], async () => passphrase, { ask: yes, log });
     expect(implicit.code, implicit.err).toBe(0);
-    expect(implicit.err + implicit.out).toMatch(new RegExp(`\\[info\\] shell "${SHELL}" chosen from this machine's platform.*--shell`));
+    // The shell is on the entry line; how to change it is a fact for the log, not for the screen.
+    expect(implicit.out).toContain(`+ ${SHELL}  "echo x"`);
+    expect(implicit.err + implicit.out).not.toMatch(/chosen from this machine's platform/);
+    expect(details.join('\n')).toMatch(new RegExp(`shell "${SHELL}" chosen from this machine's platform.*--shell`));
     const explicit = await allow(['laptop', '--shell', SHELL, '--', 'echo', 'y']);
     expect(explicit.err + explicit.out).not.toMatch(/chosen from this machine's platform/);
   });
 
   it('says that the machine has no policy on record: the first version assumes the target has none', async () => {
     await twoMachines();
-    const r = await allow(['laptop', '--shell', SHELL, '--', 'echo', 'x']);
-    expect(r.out + r.err).toMatch(/no policy signed here for "laptop" on record.*assumes.*none/s);
+    const { details, log } = logged();
+    const r = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'x'], async () => passphrase, { ask: yes, log });
+    expect(r.out + r.err).not.toMatch(/on record/);
+    expect(details.join('\n')).toMatch(/no policy signed here for "laptop" on record.*assumes.*none/s);
   });
 
   it('the human can decline: nothing is signed, nothing is sent, the passphrase is not asked', async () => {
@@ -244,11 +257,11 @@ describe('machine admin allow <machine> <command>', () => {
     await twoMachines();
     const r = await allow(['desktop', '--shell', SHELL, '--', 'echo', 'mine']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/installed on this machine/);
+    expect(r.out).toMatch(/\[ok\] in force on this machine/);
     expect(JSON.parse((await ok(a, ['status', '--json'])).out)).toMatchObject({ policyVersion: 1 });
     expect(policyDocs(readMachine(a).uuid)).toHaveLength(0);
     const next = await allow(['desktop', '--shell', SHELL, '--', 'echo', 'again']);
-    expect(next.out).toMatch(/version 1 -> 2/);
+    expect(next.out).toContain(`+ ${SHELL}  "echo again"`);
   });
 
   it('a peer with its own list is named: the change does not apply to it', async () => {
@@ -261,7 +274,6 @@ describe('machine admin allow <machine> <command>', () => {
     const r = await allow(['laptop', '--shell', SHELL, '--', 'echo', 'x']);
     expect(r.code, r.err).toBe(0);
     expect(r.out + r.err).toMatch(/\[warn\].*own list.*desktop/);
-    expect(r.out).toMatch(/version 1 -> 2/);
     expect(readFileSync(join(a, 'policies', `${target}.json`), 'utf8')).toContain('"version": 2');
   });
 

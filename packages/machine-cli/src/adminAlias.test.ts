@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { newCandidacyRandom, verifyInboxDocument } from '@wadeck-app/machine-core';
+import type { CliLog } from './cliLog.js';
 import { createDocumentApplier } from './documentApply.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
@@ -33,6 +34,9 @@ async function enroll(name: string) {
 /** Runs `machine admin alias ...`, recording what was asked and how many times the passphrase was typed. */
 async function aliasAdmin(args: string[], answer = 'y') {
   const asked: string[] = [];
+  // The command log as a fake: the facts the screen no longer prints reach it through out.detail.
+  const details: string[] = [];
+  const log: CliLog = { output: () => undefined, detail: (t) => void details.push(t), path: join(root, 'logs', 'fake.ndjson'), finish: () => undefined };
   let passphrases = 0;
   const result = await cli(
     adminDir,
@@ -41,9 +45,9 @@ async function aliasAdmin(args: string[], answer = 'y') {
       passphrases++;
       return admin.passphrase;
     },
-    { ask: async (label) => (asked.push(label), answer) },
+    { ask: async (label) => (asked.push(label), answer), log },
   );
-  return { ...result, asked, passphrases };
+  return { ...result, asked, passphrases, details: details.join('\n') };
 }
 
 let baseline = 0;
@@ -86,8 +90,10 @@ describe('machine admin alias set: what the admin sees and signs', () => {
   it('shows the alias, the machine and its uuid, asks y/N BEFORE the passphrase, and asks the passphrase once', async () => {
     const r = await aliasAdmin(['set', 'box', 'server']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('box -> server');
-    expect(r.out).toContain(uuidOf('server'));
+    expect(r.out).toContain('+ alias box -> server');
+    // The uuid is a fact for the log, not for the screen.
+    expect(r.out).not.toContain(uuidOf('server'));
+    expect(r.details).toContain(uuidOf('server'));
     expect(r.asked).toHaveLength(1);
     expect(r.asked[0]).toMatch(/Set the network alias "box" -> "server".*\[y\/N\]/);
     expect(r.passphrases).toBe(1);

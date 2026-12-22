@@ -33,13 +33,13 @@ import {
   type Shell,
   type SigningKeyPair,
 } from '@wadeck-app/machine-core';
-import { PASSPHRASE_ATTEMPTS, askHint, type PassphraseIo, type Prompt } from './admin.js';
+import { PASSPHRASE_ATTEMPTS, askHint, withPassphraseRetry, WrongPassphraseError, type PassphraseIo, type Prompt } from './admin.js';
 import { unchangedMessage } from './adminAllow.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { unchangedBlockMessage, widensLine } from './adminBlock.js';
 import { blockedSection, blocksStopLine, blockLine, buildBlockEntry, overlapLines, storedWithBlocksNote, typedBlockSummary } from './blockText.js';
-import { aliasApprovalLines, aliasChecks, aliasInUseMessage, aliasListLines } from './cmdAliasText.js';
+import { aliasChangeLines, aliasChecks, aliasInUseMessage, aliasListLines } from './cmdAliasText.js';
 import { buildAllowEntry, entryLine, expandedText, expansionLines, inputSummary, leftOutLines, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { FileUsageStore } from './stores.js';
 import { join } from 'node:path';
@@ -65,6 +65,8 @@ export interface LocalIo {
   ask: (label: string) => Promise<string>;
   say: (text: string) => void;
   warn: (text: string) => void;
+  /** `out.detail`: the facts the screen does not print (the command log). */
+  detail?: (text: string) => void;
   /** Epoch seconds. */
   now: () => number;
 }
@@ -129,7 +131,10 @@ async function unlockLocalKey(configDir: string, expectedPublicKey: string, prom
   try {
     pair = decryptAdminKey(envelope, passphrase, KEY_LABEL);
   } catch (e) {
-    throw new Error(`${(e as Error).message} (${file})`);
+    const message = `${(e as Error).message} (${file})`;
+    // The only cause a new answer can fix: the file is readable, the passphrase does not open it.
+    if (/: wrong passphrase or damaged key file$/.test((e as Error).message)) throw new WrongPassphraseError(message);
+    throw new Error(message);
   }
   if (pair.publicKey !== expectedPublicKey) {
     throw new Error(`the local policy key file does not match the public key pinned in ${policyModeFile(configDir)}: one of them was replaced; restore the right file`);
@@ -272,8 +277,7 @@ export async function runDelegate(configDir: string, o: LocalIo): Promise<Delega
     ].join('\n'),
   );
   await confirm(o, 'Give the allow list back to the admin, leaving it EMPTY until then? [y/N] ', 'Nothing was changed', 'machine policy delegate');
-  o.say('Enter the local policy passphrase to confirm, Ctrl-C to cancel.\n');
-  await unlockLocalKey(configDir, mode.localPublicKey, o.prompt);
+  await withPassphraseRetry(() => unlockLocalKey(configDir, mode.localPublicKey, o.prompt), (line) => o.say(`${line}\n`));
 
   // Order: first what makes the admin line empty (the old admin list never comes back by itself), then the mode switch, then the archive.
   for (const adminFile of existingPolicyFiles(configDir, 'admin')) renameSync(adminFile, archived(adminFile, mode.localKeyId));
@@ -368,7 +372,7 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   const command = o.command as string;
   const shell = o.shell ?? o.defaultShell;
   if (o.mode === 'allow' && o.shell === undefined) {
-    o.say(`[info] shell "${shell}" chosen from this machine's platform (the commands run here): pass --shell cmd|ps|bash|sh to allow another\n`);
+    o.detail?.(`shell "${shell}" chosen from this machine's platform (the commands run here): pass --shell cmd|ps|bash|sh to allow another`);
   }
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.
   const aliases = current?.aliases ?? [];
@@ -390,15 +394,13 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   const { body } = edit;
   o.say(
     [
-      `Policy for this machine "${self.name}" (${self.uuid}): version ${body.baseVersion} -> ${body.version}`,
-      ...edit.added.flatMap((e) => [`  + ${entryLine(e, o.now())}  (for ${scope})`, ...expansionLines(e, aliases, '      ')]),
-      ...edit.removed.flatMap((e) => [`  - ${entryLine(e, o.now())}  (for ${scope})`, ...expansionLines(e, aliases, '      ')]),
-      ...renewalLines(edit.renewed, o.now()),
-      ...prunedLines(edit.prunedEntries, o.now()),
-      `  ${body.defaults.length} entr${body.defaults.length === 1 ? 'y' : 'ies'} allowed to every trusted peer after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
-      '',
-    ].join('\n'),
+      ...edit.added.flatMap((e) => [`+ ${entryLine(e, o.now())}  (for ${scope})`, ...expansionLines(e, aliases, '    ')]),
+      ...edit.removed.flatMap((e) => [`- ${entryLine(e, o.now())}  (for ${scope})`, ...expansionLines(e, aliases, '    ')]),
+      ...renewalLines(edit.renewed, o.now()).map((l) => l.trimStart()),
+      ...prunedLines(edit.prunedEntries, o.now()).map((l) => l.trimStart()),
+    ].join('\n') + '\n',
   );
+  o.detail?.(`policy of this machine "${self.name}" (${self.uuid}): version ${body.baseVersion} -> ${body.version}, ${body.defaults.length} default entr${body.defaults.length === 1 ? 'y' : 'ies'}; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`);
   // The summary of a typed entry and the cases a type cannot make safe come BEFORE the question and the passphrase.
   if (entry !== undefined) {
     const summary = typedSummary(entry, o.now(), aliases);
@@ -424,16 +426,16 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
     'Nothing was signed or installed',
     `machine policy allow ${o.mode === 'remove' ? '--remove ' : ''}...`,
   );
-  o.say('Enter the local policy passphrase to sign this policy, Ctrl-C to cancel.\n');
-  const pair = await unlockLocalKey(configDir, mode.localPublicKey, o.prompt);
+  const pair = await withPassphraseRetry(() => unlockLocalKey(configDir, mode.localPublicKey, o.prompt), (line) => o.say(`${line}\n`));
+  o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8, 'local');
   installPolicy(configDir, signed, { now: o.now() });
-  o.say(`[ok] policy version ${body.version} signed with the local policy key and installed on this machine: \`machine policy allow --list\` shows it, the daemon applies it within seconds\n`);
+  o.say('[ok] installed on this machine; the daemon applies it within seconds\n');
   // The shell is part of the exact entry and the caller may run another platform: the peer types it (decision 71).
   if (o.mode === 'allow') {
     // For a typed entry the hint shows a command the validator accepts.
     const hintCommand = entry !== undefined && isTyped(entry) ? (templateExamples(parseTemplate(expandedText(entry, aliases) ?? entry.template, shell), platformOfShell(shell)).accepted[0] ?? command) : command;
-    o.say(`Then, from another machine: machine run ${self.name} --shell ${shell} -- ${commandForHint(hintCommand)} (or make ${shell} its default there: machine peer connect ${self.name} --shell ${shell})\n`);
+    o.say(`Then, from another machine: machine run ${self.name} --shell ${shell} -- ${commandForHint(hintCommand)}\n`);
   }
   return { kind: 'signed', version: body.version, keyId: mode.localKeyId };
 }
@@ -472,7 +474,7 @@ export async function runLocalBlock(configDir: string, o: LocalBlockOptions): Pr
   const command = o.command as string;
   const shell = o.shell ?? o.defaultShell;
   if (o.mode === 'block' && o.shell === undefined) {
-    o.say(`[info] shell "${shell}" chosen from this machine's platform (the commands run here): pass --shell cmd|ps|bash|sh to block another; a block is per shell\n`);
+    o.detail?.(`shell "${shell}" chosen from this machine's platform (the commands run here): pass --shell cmd|ps|bash|sh to block another; a block is per shell`);
   }
   // The entry is built (and every refusal of its text or reason said) before anything else happens.
   const aliases = current?.aliases ?? [];
@@ -487,17 +489,16 @@ export async function runLocalBlock(configDir: string, o: LocalBlockOptions): Pr
   const nameOf = (uuid: string): string => (uuid === self.uuid ? self.name : network.directory.machines().find((m) => m.uuid === uuid)?.name ?? uuid);
   o.say(
     [
-      `Policy for this machine "${self.name}" (${self.uuid}): version ${body.baseVersion} -> ${body.version}`,
-      ...edit.added.flatMap((e) => [`  + block ${blockLine(e)}`, ...expansionLines(e, aliases, '      ')]),
-      ...edit.removed.flatMap((e) => [`  - block ${blockLine(e)}`, ...expansionLines(e, aliases, '      ')]),
-      `  ${(body.deny ?? []).length} block${(body.deny ?? []).length === 1 ? '' : 's'}, ${body.defaults.length} default allow entr${body.defaults.length === 1 ? 'y' : 'ies'} after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
-      '',
-    ].join('\n'),
+      ...edit.added.flatMap((e) => [`+ block ${blockLine(e)}`, ...expansionLines(e, aliases, '    ')]),
+      ...edit.removed.flatMap((e) => [`- block ${blockLine(e)}`, ...expansionLines(e, aliases, '    ')]),
+    ].join('\n') + '\n',
   );
+  o.detail?.(`policy of this machine "${self.name}" (${self.uuid}): version ${body.baseVersion} -> ${body.version}, ${(body.deny ?? []).length} block(s), ${body.defaults.length} default allow entr${body.defaults.length === 1 ? 'y' : 'ies'}; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`);
   if (entry !== undefined) {
     const summary = typedBlockSummary(entry, aliases);
     if (summary.length > 0) o.say(`${summary.join('\n')}\n\n`);
-    o.say(`${overlapLines(edit.overlap, entry, nameOf, o.now()).join('\n')}\n`);
+    const overlap = overlapLines(edit.overlap, entry, nameOf, o.now());
+    if (overlap.length > 0) o.say(`${overlap.join('\n')}\n`);
   } else {
     o.say(`${widensLine('this machine')}\n`);
   }
@@ -508,11 +509,11 @@ export async function runLocalBlock(configDir: string, o: LocalBlockOptions): Pr
     'Nothing was signed or installed',
     `machine policy block ${o.mode === 'remove' ? '--remove ' : ''}...`,
   );
-  o.say('Enter the local policy passphrase to sign this policy, Ctrl-C to cancel.\n');
-  const pair = await unlockLocalKey(configDir, mode.localPublicKey, o.prompt);
+  const pair = await withPassphraseRetry(() => unlockLocalKey(configDir, mode.localPublicKey, o.prompt), (line) => o.say(`${line}\n`));
+  o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8, 'local');
   installPolicy(configDir, signed, { now: o.now() });
-  o.say(`[ok] policy version ${body.version} signed with the local policy key and installed on this machine: \`machine policy allow --list\` shows it, the daemon applies it within seconds\n`);
+  o.say('[ok] installed on this machine; the daemon applies it within seconds\n');
   const stored = storedWithBlocksNote(configDir, body, 'local');
   if (stored !== '') o.say(stored);
   return { kind: 'signed', version: body.version, keyId: mode.localKeyId, blocked: blockedList(body) };
@@ -560,20 +561,19 @@ export async function runLocalCmdAlias(configDir: string, o: LocalCmdAliasOption
   const checks = aliasChecks(edit);
   if (checks.refusals.length > 0) throw new Error(checks.refusals.join('\n'));
   const { body } = edit;
-  o.say(`Policy for this machine "${self.name}" (${self.uuid}): version ${body.baseVersion} -> ${body.version}\n`);
-  o.say(`${aliasApprovalLines(edit, self.name, nameOf).join('\n')}\n`);
+  o.say(`${aliasChangeLines(edit, self.name, nameOf).join('\n')}\n`);
   for (const warning of checks.warnings) o.say(warning);
-  o.say(`  may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})\n`);
+  o.detail?.(`policy of this machine "${self.name}" (${self.uuid}): version ${body.baseVersion} -> ${body.version}; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`);
   await confirm(
     o,
     `${o.mode === 'remove' ? 'Remove' : edit.before === undefined ? 'Define' : 'Change'} <@${name}> on this machine: sign policy version ${body.version} with the local policy key and install it? [y/N] `,
     'Nothing was signed or installed',
     `machine policy cmd-alias ${o.mode === 'remove' ? 'rm' : 'set'} ...`,
   );
-  o.say('Enter the local policy passphrase to sign this policy, Ctrl-C to cancel.\n');
-  const pair = await unlockLocalKey(configDir, mode.localPublicKey, o.prompt);
+  const pair = await withPassphraseRetry(() => unlockLocalKey(configDir, mode.localPublicKey, o.prompt), (line) => o.say(`${line}\n`));
+  o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8, 'local');
   installPolicy(configDir, signed, { now: o.now() });
-  o.say(`[ok] policy version ${body.version} signed with the local policy key and installed on this machine: \`machine policy cmd-alias list\` shows it, the daemon applies it within seconds\n`);
+  o.say('[ok] installed on this machine; the daemon applies it within seconds\n');
   return { kind: 'signed', version: body.version, keyId: mode.localKeyId, aliases: commandAliasView(body) };
 }

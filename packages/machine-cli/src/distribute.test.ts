@@ -464,7 +464,7 @@ describe('policies signed by the admin', () => {
     const r = await cli(adminDir, ['admin', 'sign-policy', draft(), '--no-distribute', '--out', out], pass);
     expect(r.code, r.err).toBe(0);
     expect(existsSync(out)).toBe(true);
-    expect(r.err).toMatch(/^\[info\] policy NOT distributed \(--no-distribute\)/m);
+    expect(r.err).toMatch(/^\[info\] not sent \(--no-distribute\)/m);
     expect(r.err).toContain('machine admin distribute --policy');
     expect(relay.requests.length).toBe(mark);
     expect(inboxOf('laptop')).toHaveLength(0);

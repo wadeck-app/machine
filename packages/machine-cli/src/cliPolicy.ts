@@ -22,6 +22,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     ask: io.ask,
     say: args.json ? ctx.io.stderr : ctx.io.stdout,
     warn: ctx.io.stderr,
+    detail: ctx.out.detail,
     now: epochSeconds,
   };
   try {

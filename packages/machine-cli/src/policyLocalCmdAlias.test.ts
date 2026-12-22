@@ -33,7 +33,7 @@ describe('machine policy cmd-alias', () => {
   it('defines, uses, changes (widens, every use shown) and lists, all signed with the local key', async () => {
     const set = await alias(['set', 'say', 'echo hello']);
     expect(set.code, set.err).toBe(0);
-    expect(set.out).toContain('Command alias <@say> on "laptop": new');
+    expect(set.out).toContain('+ <@say> = echo hello\n');
     expect(loadNetwork(b, nowSeconds()).policy?.aliases).toEqual([{ name: 'say', text: 'echo hello' }]);
     const allow = await cli(b, ['policy', 'allow', '--shell', SHELL, '--', '<@say> world'], async () => LOCAL_PASS, { ask: yes });
     expect(allow.code, allow.err).toBe(0);

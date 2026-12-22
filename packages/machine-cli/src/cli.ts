@@ -1,3 +1,4 @@
+import { WrongPassphraseError } from './admin.js';
 import { nextBlock } from './nextBlock.js';
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
 import { parseAdvertise } from './addressDiscovery.js';
@@ -1203,6 +1204,11 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         return fail(`unknown command "${command}": see \`machine --help\``, EXIT.usage);
     }
   } catch (e) {
+    // A wrong admin passphrase (after the tries of the command): cause and fix on the screen, the key file path in the log.
+    if (e instanceof WrongPassphraseError) {
+      out.detail(e.message);
+      return out.fail('wrong passphrase: nothing was signed or sent', 'run the command again and type the right passphrase', EXIT.failure);
+    }
     return fail((e as Error).message, e instanceof UsageError || e instanceof MachineNameError ? EXIT.usage : EXIT.failure);
   }
 }

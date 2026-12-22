@@ -69,7 +69,7 @@ describe('no admin relay token, the target is online', () => {
     const r = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'hi'], async () => passphrase, { ask: yes });
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/laptop +delivered\n/);
-    expect(r.out).toMatch(/is in force on "laptop" now/);
+    expect(r.out).toMatch(/^ {2}laptop +delivered$/m);
     expect(r.out).not.toMatch(/offline|relay inbox of/);
     expect(relayWrites()).toEqual([]);
     expect((JSON.parse((await ok(b, ['status', '--json'])).out) as { policyVersion?: number }).policyVersion).toBe(1);

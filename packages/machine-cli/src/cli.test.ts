@@ -258,7 +258,7 @@ describe('machine admin', () => {
     const r = await runWith(async () => passphrase, 'admin', 'sign-policy', draft, '--no-distribute', '--out', out);
     // Offline file mode (--no-distribute): signed and written, the line says it was not distributed, exit 0.
     expect(r.code).toBe(0);
-    expect(r.err).toMatch(/NOT distributed/);
+    expect(r.err).toMatch(/not sent \(--no-distribute\)/);
     expect(r.err).toContain('"ipconfig"');
     const signed = JSON.parse(readFileSync(out, 'utf8')) as { body: { version: number }; signature: string };
     expect(signed.body.version).toBe(1);

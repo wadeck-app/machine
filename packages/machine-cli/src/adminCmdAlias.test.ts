@@ -46,12 +46,9 @@ describe('machine admin cmd-alias set <machine> <name> <text>', () => {
     const file = out();
     const r = await cli(a, ['admin', 'cmd-alias', 'set', 'laptop', 'say', 'echo hello world', '--out', file], async (l) => (prompts.push(l), pass), { ask: async (l) => (asked.push(l), 'y') });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/Command alias <@say> on "laptop": new/);
-    expect(r.out).toContain('text: echo hello world');
-    expect(r.out).toContain('no entry uses it: no command is allowed by this change');
-    expect(r.out).toContain('widens: no');
-    expect(r.out).toMatch(/version 1 -> 2/);
-    expect(r.out).toMatch(/version 5/);
+    // A new alias allows nothing by itself: one line, no review.
+    expect(r.out).toContain('+ <@say> = echo hello world\n');
+    expect(r.out).not.toMatch(/widens|version \d/);
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatch(/Define .*<@say>/);
     expect(prompts).toHaveLength(1);
@@ -96,7 +93,7 @@ describe('machine admin cmd-alias set <machine> <name> <text>', () => {
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('"<@say> world"');
     expect(r.out).toContain('expands to: echo hello world');
-    expect(r.out).toMatch(/version 5/);
+    expect(r.out).toMatch(/command aliases need a recent build on "laptop".*machine cli update/);
     expect(record().body.defaults).toEqual([{ shell: SHELL, command: 'echo listed' }, { shell: SHELL, command: '<@say> world' }]);
   });
 
@@ -160,8 +157,8 @@ describe('machine admin cmd-alias rm <machine> <name>', () => {
     expect((await alias(['set', 'laptop', 'say', 'echo hello'])).code).toBe(0);
     const r = await alias(['rm', 'laptop', 'say']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('removes <@say>');
-    expect(r.out).toContain('widens: no');
+    expect(r.out).toContain('- <@say> (was: echo hello)');
+    expect(r.out).not.toContain('widens');
     expect(record().body.aliases).toBeUndefined();
     expect(record().body.v).toBe(1);
   });

@@ -73,7 +73,7 @@ describe('allowing from the admin machine a command that the target holds', () =
     // The command printed above, as typed: it signs and puts the policy in the relay inbox of the target.
     const allowed = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo allowed-from-admin'], async () => passphrase, { ask: yes });
     expect(allowed.code, allowed.err).toBe(0);
-    expect(allowed.out).toMatch(/inbox/i);
+    expect(allowed.out).toMatch(/^ {2}laptop +\S/m);
 
     // The daemon of the target reads its inbox (one round, instead of waiting for the 60 s timer), installs the policy; the hold polls every second.
     await daemon.inbox?.runOnce();

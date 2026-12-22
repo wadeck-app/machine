@@ -132,12 +132,14 @@ describe('machine admin allow-set <machine> <set-id> --entries ...', () => {
     const prompts: string[] = [];
     const r = await allowSet(id.slice(0, 8), ['--entries', '1,2', '--out', out], async (l) => (asked.push(l), 'y'), async (l) => (prompts.push(l), passphrase));
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/Policy for "laptop"[^\n]*version 1 -> 2/);
+    expect(r.out).not.toMatch(/Policy for|uuid/);
+    expect(r.out).toMatch(/Signing\.\.\./);
     expect(r.out).toMatch(/\+ [^\n]*"flow status"[^\n]*5 calls/);
     expect(r.out).toMatch(/\+ [^\n]*"flow show <flowId:name> --json"[^\n]*typed/);
     expect(r.out).toMatch(/lifetime from the manifest/);
     expect(r.out).toMatch(/adds 2/);
-    expect(r.out).toMatch(/policy size:/);
+    // The size is a fact for the log, not for the screen.
+    expect(r.out).not.toMatch(/policy size:/);
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatch(/\[y\/N\]/);
     // One unlock reads the set and signs the policy: the passphrase is asked once, never an argument.
@@ -227,6 +229,16 @@ describe('machine admin allow-set <machine> <set-id> --entries ...', () => {
     expect(r.err).toMatch(/not confirmed/i);
     expect(existsSync(out)).toBe(false);
     expect(await states()).toEqual(['waiting', 'waiting', 'already-allowed', 'waiting']);
+  });
+
+  it('a wrong passphrase is asked again (the tries left are said), then the set is read and the policy signed', async () => {
+    await startTarget();
+    const id = await setId();
+    const typed = ['not the passphrase', passphrase];
+    const r = await allowSet(id, ['--entries', '1', '--out', join(root, 'signed.json')], async () => 'y', async () => typed.shift() as string);
+    expect(r.code, r.err).toBe(0);
+    expect(r.err).toContain('Wrong passphrase, try again (2 left)\n');
+    expect(r.out).toContain('Signing...\n');
   });
 
   it('a set id that matches nothing names the sets that wait; an older or empty target says how to check', async () => {
@@ -357,7 +369,7 @@ describe('machine admin allow-set on the machine that HOLDS the set (the admin m
     expect(listed.out).toContain(`machine admin allow-set desktop ${id.slice(0, 8)} --entries`);
     const signed = await cli(a, ['admin', 'allow-set', 'desktop', id.slice(0, 8), '--entries', 'one'], pass, { ask: yes });
     expect(signed.code, signed.err).toBe(0);
-    expect(signed.out).toMatch(/installed on this machine/);
+    expect(signed.out).toMatch(/in force on this machine/);
     expect(signed.out).toMatch(/marked declined/);
     const status = await cli(b, ['batch-allow', 'desktop', '--manifest', file, '--status', '--address', where, '--no-wake', '--shell', SHELL, '--json'], undefined, { allowLoopbackPeers: true });
     expect((JSON.parse(status.out) as { entries: Array<{ state: string }> }).entries.map((e) => e.state)).toEqual(['allowed', 'declined', 'declined']);

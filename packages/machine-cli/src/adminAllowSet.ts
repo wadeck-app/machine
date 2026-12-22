@@ -18,9 +18,10 @@ import {
   type PolicyEntry,
   type SetEntryPlan,
 } from '@wadeck-app/machine-core';
-import { adminKeyFile, unlockAdminKey, type Prompt } from './admin.js';
-import { writeFileAtomic } from './fsutil.js';
-import { adminEditBase, recordSignedPolicy } from './adminAllow.js';
+import { adminKeyFile, type Prompt } from './admin.js';
+import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { sendSignedPolicy } from './policySend.js';
+import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
 import { entryLine, expansionLines, prunedLines, platformOfShell, buildAllowEntry, renewalLines } from './allowText.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { entryLines, setHeaderLines } from './allowSetBlock.js';
@@ -30,8 +31,7 @@ import { resolveTrustedPeer } from './cliWake.js';
 import { SELF_ADVICE } from './selfAdvice.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { makeCommands } from './commands.js';
-import { adminMachineUuid, adminRelayAccess, distributePolicy, formatForCli, policyOfflineLine } from './distribute.js';
-import { directDeliveryFor } from './directDelivery.js';
+import { adminRelayAccess } from './distribute.js';
 import { clockText, relativeText } from './humanTime.js';
 import { readMachine } from './identity.js';
 import { installPolicy } from './network.js';
@@ -93,15 +93,15 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     const access = toSelf ? undefined : adminRelayAccess(configDir, undefined);
 
     // ----- Read the set. The target keeps it; reading another machine's sets is a read-only request signed with the admin key (one passphrase, reused to sign below).
-    let pair: Awaited<ReturnType<typeof unlockAdminKey>> | undefined;
+    let pair: Awaited<ReturnType<typeof unlockAdminKeyRetry>> | undefined;
     let sets: AdminSetView[];
     if (toSelf) {
       sets = await localSets(configDir);
     } else {
       const trusted = resolveTrustedPeer(ctx, reference, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.peerOnly);
       if ('exit' in trusted) return trusted.exit;
-      io.stderr(`Signing a read-only request to read the sets that wait on ${target.name} (nothing is run, nothing is changed). Enter the admin passphrase: it also signs the policy below if you confirm it, Ctrl-C to cancel.\n`);
-      pair = await unlockAdminKey(configDir, prompt);
+      io.stderr(`Reading the sets that wait on ${target.name} (nothing is run or changed): the admin passphrase also signs the policy below.\n`);
+      pair = await unlockAdminKeyRetry(configDir, prompt, asLines(io.stderr));
       const asked = await askPeerForRequests(ctx, trusted, pair.privateKeyPkcs8, readMachine(configDir).uuid, 1);
       if (!asked.ok) return fail(`${target.name}: ${asked.error}`, EXIT.failure);
       if (asked.answer.setsError !== undefined) return fail(`${target.name} cannot read its allow sets: ${asked.answer.setsError}`);
@@ -155,40 +155,35 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     say(`${[...setHeaderLines(view, now(), ''), ...plan.flatMap((p) => entryLines(p, '  '))].join('\n')}\n\n`);
     say(
       [
-        `Policy for "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version}`,
         ...edit.addedAliases.flatMap((d) => {
           const by = chosenPlan.filter((p) => p.proposed?.includes(d.name) === true).map((p) => p.index);
-          return [`  + alias <@${d.name}> = ${JSON.stringify(d.text)}  (new: proposed by the set, ${by.length === 0 ? 'ticked alone: no entry is signed with it' : `used by ${by.length === 1 ? 'entry' : 'entries'} ${by.join(', ')}`}; it widens nothing by itself)`];
+          return [`+ alias <@${d.name}> = ${JSON.stringify(d.text)}  (proposed by the set, ${by.length === 0 ? 'ticked alone: no entry is signed with it' : `used by ${by.length === 1 ? 'entry' : 'entries'} ${by.join(', ')}`})`];
         }),
-        ...edit.added.flatMap((e) => [`  + ${entryLine(e, now())}`, ...expansionLines(e, aliases, '      ')]),
-        ...renewalLines(edit.renewed, now()),
-        ...prunedLines(edit.prunedEntries, now()),
-        `  ${body.defaults.length} entr${body.defaults.length === 1 ? 'y' : 'ies'} allowed to every trusted peer after this change; may be applied until ${clockText(body.notAfter, now())} (${relativeText(body.notAfter, now())})`,
-        `  from the set "${view.name}" (${shortDigest(view.digest)}) asked by ${view.peerName}: adds ${edit.added.length}, already allowed ${alreadyAllowed}, renews ${edit.renewed.length}${left.length > 0 ? `, declines ${left.length} (entries ${left.map((p) => p.index).join(', ')}, not picked)` : ''}`,
+        ...edit.added.flatMap((e) => [`+ ${entryLine(e, now())}`, ...expansionLines(e, aliases, '    ')]),
+        ...renewalLines(edit.renewed, now()).map((l) => l.trimStart()),
+        ...prunedLines(edit.prunedEntries, now()).map((l) => l.trimStart()),
+        `from the set "${view.name}" (${shortDigest(view.digest)}) asked by ${view.peerName}: adds ${edit.added.length}, already allowed ${alreadyAllowed}, renews ${edit.renewed.length}${left.length > 0 ? `, declines ${left.length} (entries ${left.map((p) => p.index).join(', ')}, not picked)` : ''}`,
         chosenPlan.length === 0
-          ? '  no entry is signed: only the alias definitions above (the entries of the set keep waiting; allow them after this policy is in force)'
+          ? 'no entry is signed: only the alias definitions above (the entries of the set keep waiting; allow them after this policy is in force)'
           : fromHint > 0
-          ? `  lifetime from the manifest for ${fromHint} entr${fromHint === 1 ? 'y' : 'ies'}: asked by the caller, not decided by you (see each line above)${fromHint < chosenPlan.length ? `; chosen by you for the ${chosenPlan.length - fromHint} other` : ''}`
-          : '  lifetime chosen by you: it applies to every picked entry',
+          ? `lifetime from the manifest for ${fromHint} entr${fromHint === 1 ? 'y' : 'ies'}: asked by the caller, not decided by you (see each line above)${fromHint < chosenPlan.length ? `; chosen by you for the ${chosenPlan.length - fromHint} other` : ''}`
+          : 'lifetime chosen by you: it applies to every picked entry',
         '',
       ].join('\n'),
     );
+    ctx.out.detail(`policy of "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version}, ${body.defaults.length} default entr${body.defaults.length === 1 ? 'y' : 'ies'}; may be applied until ${clockText(body.notAfter, now())} (${relativeText(body.notAfter, now())})`);
     // The cases a type cannot make safe, read on the expansion, BEFORE the question and the passphrase (as `machine admin allow` does).
     for (const e of entries) for (const warning of unsafeTypedWarnings(e, aliases)) say(warning);
     const size = checkPolicySize(body, target.name);
-    say(`  ${size.line}\n`);
+    ctx.out.detail(size.line);
     if (size.over) throw new Error(`${size.error as string}. Pick fewer entries (--entries). Nothing was signed`);
     if (size.warning !== undefined) say(`${size.warning}\n`);
     if (size.olderBuildsNote !== undefined) say(`${size.olderBuildsNote}\n`);
-    if (body.v === 5) {
-      say(`[info] this policy is version 5 (it holds command aliases): "${target.name}" must run a build that knows them, otherwise it refuses the whole document (unknown field "aliases") and keeps its previous list: run \`machine cli update\` there first\n`);
-    } else if (body.v === 3) {
-      say(`[info] this policy is version 3 (it holds an input declaration): "${target.name}" must run a build that knows it, otherwise it refuses it with "unsupported version 3": run \`machine cli update\` there first\n`);
-    } else if (body.v === 2) {
-      say(`[info] this policy is version 2 (it holds typed entries or a renewed entry): "${target.name}" must run a build that knows them, otherwise it refuses it with "unsupported version 2": run \`machine cli update\` there first\n`);
-    }
+    // An older build refuses the whole document and keeps its previous list: said once, with the one fix.
+    const needs = body.v === 5 ? 'command aliases' : body.v === 3 ? 'an input declaration' : body.v === 2 ? 'typed entries or a renewed entry' : undefined;
+    if (needs !== undefined) say(`[info] ${needs} need a recent build on "${target.name}": if it refuses this policy, run \`machine cli update\` there\n`);
     if (!toSelf && current === undefined) {
-      say(`[info] no policy signed here for "${target.name}" on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there\n`);
+      ctx.out.detail(`no policy signed here for "${target.name}" on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there`);
     }
     if (edit.peersWithOwnList.includes(view.peer)) {
       say(`[warn] ${view.peerName} has its own list on "${target.name}": the entries signed here do NOT apply to it (they go to the default list). Allow them in its own list with \`machine policy allow --peer\` there\n`);
@@ -208,42 +203,28 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
       throw new Error(`no terminal to confirm the policy: run \`machine admin allow-set ${reference} ${setId} ...\` in a terminal window. Nothing was signed`);
     }
     if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
-    if (pair === undefined) {
-      say('Enter the admin passphrase to sign this policy, Ctrl-C to cancel.\n');
-      pair = await unlockAdminKey(configDir, prompt);
-    }
+    if (pair === undefined) pair = await unlockAdminKeyRetry(configDir, prompt, asLines(say));
+    say('Signing...\n');
     const signed = signPolicy(body, pair.privateKeyPkcs8);
     recordSignedPolicy(configDir, signed);
 
     // ----- Delivery, as `machine admin allow` does it.
-    let delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline' = 'file';
-    let failed = false;
-    let out = '';
-    if (args.out !== undefined) {
-      writeFileAtomic(args.out, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
-      out += `[ok] signed policy written to ${args.out}\n`;
-    }
-    if (toSelf) {
-      installPolicy(configDir, signed, { now: now() });
-      delivery = 'installed';
-      out += `[ok] policy version ${body.version} installed on this machine (it is the target): \`machine status\` shows it\n`;
-    } else if (access !== undefined) {
-      delivery = 'inbox';
-      const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now, configDir, direct: directDeliveryFor(configDir, { now }) });
-      const retry = `machine admin distribute --policy ${args.out ?? `<the policy record of ${target.name}>`}`;
-      const formatted = formatForCli(report, 'the signed policy', retry, { configDir, detail: ctx.out.detail, deny: { denyPolicy: (body.deny ?? []).length > 0, machine: target.name } });
-      failed = formatted.failed;
-      out += formatted.out;
-      const direct = (report.direct ?? []).some((d) => d.kind === 'policy');
-      if (direct) delivery = 'direct';
-      const offlineLine = policyOfflineLine(report, body.version, target.name);
-      if (offlineLine !== undefined && !formatted.failed) delivery = 'offline';
-      if (formatted.failed) out += formatted.err;
-      else if (offlineLine !== undefined) out += offlineLine;
-      else if (direct) out += `[ok] policy version ${body.version} is in force on "${target.name}" now.\n`;
-      else out += `[ok] policy version ${body.version} is in the relay inbox of "${target.name}": its daemon installs it at its next inbox poll (within 60 s, or 5 s while it holds a request; the daemon must run there: \`machine startup enable\`).\n`;
-    }
-    say(out);
+    const sent = await sendSignedPolicy({
+      configDir,
+      signed,
+      target,
+      toSelf,
+      access,
+      adminPrivateKeyPkcs8: pair.privateKeyPkcs8,
+      now,
+      detail: ctx.out.detail,
+      outFile: args.out,
+      recordFile: policyRecordFile(configDir, target.uuid),
+      install: () => installPolicy(configDir, signed, { now: now() }),
+    });
+    say(sent.out);
+    if (sent.err !== '') io.stderr(sent.err);
+    const { delivery, failed } = sent;
 
     // ----- The mark: the entries that were not picked are declined (restricting; the policy above is what allows). A failure here is loud: the policy IS signed.
     let marked = false;

@@ -78,7 +78,7 @@ describe('direct delivery first, end to end', () => {
     const allowed = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo direct-ok'], async () => passphrase, { ask: yes });
     expect(allowed.code, allowed.err).toBe(0);
     expect(allowed.out).toMatch(/laptop +delivered\n/);
-    expect(allowed.out).toMatch(/is in force on "laptop" now/);
+    expect(allowed.out).toMatch(/^ {2}laptop +delivered$/m);
     expect(allowed.out).not.toMatch(/not reachable directly|within about a minute/);
     expect(inboxPolicies(b)).toHaveLength(0);
 
@@ -96,7 +96,8 @@ describe('direct delivery first, end to end', () => {
     const allowed = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo via-inbox'], async () => passphrase, { ask: yes });
     expect(allowed.code, allowed.err).toBe(0);
     expect(allowed.out).toMatch(/laptop +waiting: not reachable, the relay holds it until it returns/);
-    expect(allowed.out).toMatch(/is in the relay inbox of "laptop"/);
+    // The row says what happened; the run suggestion stays (the policy is installed within seconds).
+    expect(allowed.out).toMatch(/Then: machine run laptop/);
     expect(inboxPolicies(b)).toHaveLength(1);
 
     // What the daemon of the target does at its next round: the very same code installs it.

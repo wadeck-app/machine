@@ -83,7 +83,7 @@ describe('a typed entry', () => {
     expect(r.out).toMatch(/accepted: orch logs my-job --tail 500\n/);
     expect((r.out.match(/^ {2}refused: /gm) ?? []).length).toBe(2);
     expect(r.out).toMatch(/sanity check, not a safeguard/);
-    expect(r.out).toMatch(/\[info\] this policy is version 2.*machine cli update/);
+    expect(r.out).toMatch(/\[info\] typed entries or a renewed entry need a recent build on "laptop".*machine cli update/);
     expect(r.events[0]).toMatch(/^ask:Allow this on "laptop"/);
     expect(r.events[1]).toMatch(/^passphrase:/);
     // The summary (and the warnings) come before the question and before the passphrase prompt.

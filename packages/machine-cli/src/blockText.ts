@@ -47,8 +47,6 @@ export function overlapLines(overlap: DenyOverlap, entry: DenyEntry, nameOf: (li
   if (overlap.blockedAllows.length > 0) {
     lines.push(`[warn] this block refuses ${overlap.blockedAllows.length} entr${overlap.blockedAllows.length === 1 ? 'y' : 'ies'} that ${overlap.blockedAllows.length === 1 ? 'is' : 'are'} allowed now${isTypedDeny(entry) ? ' (found by the accepted examples of the template: a sample, not a proof)' : ''}; they stay in the list and can never run while the block stands:`);
     for (const hit of overlap.blockedAllows) lines.push(`  ${hit.list === 'defaults' ? 'default list' : `own list of ${nameOf(hit.list)}`} #${hit.index} ${entryLine(hit.entry, now)}`);
-  } else {
-    lines.push('[info] no entry of the allow lists is refused by this block (nothing allowed here matches it).');
   }
   for (const other of overlap.otherShells) {
     lines.push(`[warn] ${JSON.stringify(denyText(entry))} is also allowed under the shell ${other}: it is NOT blocked there (a block is per shell). Not covered: add --shell ${other} to block it there too`);

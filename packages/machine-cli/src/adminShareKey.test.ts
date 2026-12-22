@@ -332,3 +332,33 @@ import { encryptAdminKey, decryptAdminKey } from '@wadeck-app/machine-core';
 function reencryptAdminKeyForTest(file: AdminKeyEnvelope, oldPassphrase: string, newPassphrase: string): AdminKeyEnvelope {
   return encryptAdminKey(decryptAdminKey(file, oldPassphrase), newPassphrase);
 }
+
+describe('machine admin share-key: the words (B3)', () => {
+  it('one warning line before the questions, Signing... before the wait, then the delivery rows and one [ok] line per machine with the next step', async () => {
+    forgetApprovals();
+    const t = options();
+    const r = await runShareKey(adminDir, t.o);
+    const lines = t.said.join('').split('\n').filter((l) => l !== '');
+    expect(lines[0]).toBe('Admin key copy for laptop: with its passphrase the file can sign for the whole network; a copy cannot be taken back');
+    expect(lines[1]).toBe('Signing...');
+    expect(lines.at(-1)).toBe(`[ok] copy delivered to "laptop": there, run \`machine admin key accept ${r.sent[0]?.id}\``);
+    expect(t.said.join('')).not.toMatch(/KDF|PENDING|iterations|uuid/);
+  });
+
+  it('the file, the iterations and the pending rule are facts for the log', async () => {
+    forgetApprovals();
+    const details: string[] = [];
+    const t = options({ detail: (x) => void details.push(x) });
+    await runShareKey(adminDir, t.o);
+    expect(details.join('\n')).toMatch(/KDF iterations.*PENDING until its owner runs `machine admin key accept`/s);
+  });
+
+  it('a wrong passphrase is asked again (the passphrase checked for strength is the one that opened the key), then the copy is sent', async () => {
+    forgetApprovals();
+    const typed = ['not the passphrase of this key', admin.passphrase];
+    const t = options({ prompt: async () => typed.shift() as string });
+    const r = await runShareKey(adminDir, t.o);
+    expect(r.sent.map((s) => s.name)).toEqual(['laptop']);
+    expect(t.said.join('')).toContain('Wrong passphrase, try again (2 left)\nSigning...\n');
+  });
+});

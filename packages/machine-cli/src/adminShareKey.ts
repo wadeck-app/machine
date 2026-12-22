@@ -8,7 +8,8 @@ import {
   SHARED_COPY_ITERATIONS,
   type Json,
 } from '@wadeck-app/machine-core';
-import { readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { readAdminPin, type Prompt } from './admin.js';
+import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { adminKeyFileForApproval } from './adminKeyCopy.js';
 import { copyHolder, recordCopySent } from './adminKeyCopyLedger.js';
 import { networkAliasMap } from './aliasesStore.js';
@@ -107,16 +108,9 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
   // No admin relay token: the copy goes straight to a machine that can be dialled; one that cannot is named as offline and NOT recorded as sent (relay-free.md section 10).
   const access = adminRelayAccess(configDir, o.client);
 
-  o.say(
-    [
-      `Sending an encrypted copy of the admin key (${pin.adminKeyId}) to ${targets.length} machine(s):`,
-      ...targets.map((t) => `  ${printable(t.name)} (${t.uuid})`),
-      `The copy is the file of this machine as it is, protected by its passphrase (${file.kdf.iterations} KDF iterations). Each machine keeps it PENDING until its owner runs \`machine admin key accept\`.`,
-      'Anyone who knows the passphrase and gets the file of such a machine can sign for the whole network. A copy cannot be taken back.',
-      '',
-      '',
-    ].join('\n'),
-  );
+  // One warning line (what the copy allows, and that it cannot be taken back); the file, its KDF and the pending rule are facts for the log.
+  o.say(`Admin key copy for ${targets.map((t) => printable(t.name)).join(', ')}: with its passphrase the file can sign for the whole network; a copy cannot be taken back\n`);
+  o.detail?.(`copy of the admin key ${pin.adminKeyId} to ${targets.map((t) => `${printable(t.name)} (${t.uuid})`).join(', ')}: the file of this machine as it is, protected by its passphrase (${file.kdf.iterations} KDF iterations); each machine keeps it PENDING until its owner runs \`machine admin key accept\``);
   const confirmed: Array<{ uuid: string; name: string }> = [];
   const declined: string[] = [];
   for (const target of targets) {
@@ -135,12 +129,17 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
   }
   if (confirmed.length === 0) throw new Error('nothing was sent: no machine was confirmed. Nothing was signed');
 
-  o.say('Enter the admin passphrase to sign the copy (typed once, never sent), Ctrl-C to cancel.\n');
+  // The passphrase is typed once (again after a typo): never sent, only checked for strength below.
   let typed = '';
-  const key = await unlockAdminKey(configDir, async (label) => {
-    typed = await o.prompt(label);
-    return typed;
-  });
+  const key = await unlockAdminKeyRetry(
+    configDir,
+    async (label) => {
+      typed = await o.prompt(label);
+      return typed;
+    },
+    asLines(o.say),
+  );
+  o.say('Signing...\n');
   try {
     const strong = checkSharedPassphrase(typed);
     if (!strong.ok) {
@@ -180,7 +179,7 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
     const formatted = formatForCli(report, 'the key copy', retryShareKey(missing.length > 0 ? missing : confirmed.map((t) => t.name)), { configDir, detail: o.detail });
     if (formatted.out) o.say(formatted.out);
     for (const s of sent) {
-      o.say(`[ok] the copy for "${printable(s.name)}" was delivered (id ${s.id}). On that machine: \`machine admin key\` shows it, \`machine admin key accept ${s.id}\` stores it (it asks y/N and offers to test the passphrase)\n`);
+      o.say(`[ok] copy delivered to "${printable(s.name)}": there, run \`machine admin key accept ${s.id}\`\n`);
     }
     return { sent, declined, distribution: { report, formatted } };
   } finally {

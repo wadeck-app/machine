@@ -1,5 +1,6 @@
 import { planAliasChange, resolveMachineRef, type AliasEntry, type SignedAliases } from '@wadeck-app/machine-core';
-import { readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { readAdminPin, type Prompt } from './admin.js';
+import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { aliasesFile, readAliasesList, signAliasesFor } from './aliasesStore.js';
 import {
@@ -38,6 +39,8 @@ export type AliasAdminOptions = (
   now: () => number;
   /** Tests inject a client; the default uses the admin token of this machine. */
   client?: RelayClient;
+  /** Tests only: replaces the delivery of the signed list. */
+  distribute?: typeof distributeAliases;
 };
 
 export interface AliasAdminOutcome {
@@ -83,7 +86,7 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
   }
 
   let signed: SignedAliases;
-  let key: Awaited<ReturnType<typeof unlockAdminKey>>;
+  let key: Awaited<ReturnType<typeof unlockAdminKeyRetry>>;
   let newlySigned = false;
 
   if (o.action === 'send') {
@@ -91,9 +94,10 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
       throw new Error(`no network alias to send: ${aliasesFile(configDir)} does not exist. Set one with \`machine admin alias set <alias> <machine>\`. Nothing was signed`);
     }
     signed = stored;
-    o.say(`Sending the network aliases again (list serial ${stored.body.serial}; nothing is signed again, safe to repeat).\n`);
-    o.say('Enter the admin passphrase to sign the documents, Ctrl-C to cancel.\n');
-    key = await unlockAdminKey(configDir, o.prompt);
+    o.say('Sending the network aliases again (nothing is signed again)\n');
+    o.detail?.(`list serial ${stored.body.serial}`);
+    key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+    o.say('Signing...\n');
   } else {
     const current = stored?.body.entries ?? [];
     let change: Parameters<typeof planAliasChange>[0]['change'];
@@ -116,7 +120,8 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
       throw new Error(`${plan.message}. Nothing was signed`);
     }
     if (plan.normalized) {
-      o.say(`[info] using the alias "${plan.alias}" (typed: "${printable(o.alias)}"; an alias is lowercase letters, digits and hyphens, and references are case-insensitive)\n`);
+      o.say(`[info] using the alias "${plan.alias}" (typed: "${printable(o.alias)}")\n`);
+    o.detail?.('an alias is lowercase letters, digits and hyphens, and references are case-insensitive');
     }
     if (!plan.changed) {
       const uuid = (change as { uuid: string }).uuid;
@@ -124,16 +129,8 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
       return { out: '', entries: view(plan.entries, machines), ...(stored === undefined ? {} : { serial: stored.body.serial }), signed: false, distribution: undefined };
     }
     const target = o.action === 'set' ? (change as { uuid: string }).uuid : (current.find((e) => e.alias === plan.alias) as AliasEntry).uuid;
-    o.say(
-      [
-        o.action === 'set' ? 'Network alias' : 'Removing the network alias',
-        `  ${plan.alias} -> ${printable(nameOf(target))}`,
-        `  uuid   ${target}`,
-        `  after  ${plan.entries.length} network alias(es), sent to every trusted machine as a sealed document`,
-        '',
-        '',
-      ].join('\n'),
-    );
+    o.say(`${o.action === 'set' ? '+' : '-'} alias ${plan.alias} -> ${printable(nameOf(target))}\n`);
+    o.detail?.(`${plan.alias} -> ${printable(nameOf(target))} (${target}); ${plan.entries.length} network alias(es) after this change, sent to every trusted machine as a sealed document`);
     const question = o.action === 'set' ? `Set the network alias "${plan.alias}" -> "${printable(nameOf(target))}"? [y/N] ` : `Remove the network alias "${plan.alias}"? [y/N] `;
     let answer: string;
     try {
@@ -145,12 +142,12 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
     if (!/^\s*(y|yes)\s*$/i.test(answer)) {
       throw new Error('not changed: the change was not confirmed. Nothing was signed');
     }
-    o.say('Enter the admin passphrase to sign the network aliases, Ctrl-C to cancel.\n');
-    key = await unlockAdminKey(configDir, o.prompt);
+    key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+    o.say('Signing...\n');
     // Dated AFTER the passphrase was typed: a slow prompt must not backdate the list.
     signed = signAliasesFor(configDir, { adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminPublicKey, now: o.now(), entries: plan.entries });
     newlySigned = true;
-    o.say(`[ok] network aliases signed (list serial ${signed.body.serial}, ${plan.entries.length} alias(es)).\n`);
+    o.detail?.(`network aliases signed (list serial ${signed.body.serial}, ${plan.entries.length} alias(es))`);
   }
 
   const entries = view(signed.body.entries, machines);
@@ -159,7 +156,7 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
   const access = adminRelayAccess(configDir, o.client);
   let report: DistributionReport;
   try {
-    report = await distributeAliases(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+    report = await (o.distribute ?? distributeAliases)(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: adminMachineUuid(configDir) ?? '-', toName: 'the network aliases', kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }

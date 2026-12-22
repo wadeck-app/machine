@@ -46,14 +46,12 @@ describe('machine admin block <machine> -- <command>', () => {
     const file = out();
     const r = await cli(a, ['admin', 'block', 'laptop', '--shell', SHELL, '--out', file, '--', 'echo blocked'], async (l) => (prompts.push(l), pass), { ask: async (l) => (asked.push(l), 'y') });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/Policy for "laptop"/);
-    expect(r.out).toMatch(/version 1 -> 2/);
+    expect(r.out).not.toMatch(/Policy for/);
     expect(r.out).toContain(`+ block ${SHELL}  "echo blocked"`);
-    expect(r.out).toMatch(/policy size: [\d.]+ of 64 KiB sealed \(\d+ percent\)/);
-    expect(r.out).toMatch(/in force only once "laptop" has applied version 2/);
-    expect(r.out).toMatch(/version 4/);
+    // The size, the version and the rollout of the deny list are facts for the log, not for the screen.
+    expect(r.out).not.toMatch(/KiB|version 4|in force only once/);
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatch(/Block this on "laptop"/);
+    expect(asked[0]).toMatch(/Block this on "laptop".*policy version 2/);
     expect(prompts).toHaveLength(1);
     const signed = JSON.parse(readFileSync(file, 'utf8')) as SignedPolicy;
     expect(signed.body).toMatchObject({ v: 4, version: 2, baseVersion: 1, target: readMachine(b).uuid, defaults: [{ shell: SHELL, command: 'echo listed' }], deny: [{ shell: SHELL, command: 'echo blocked' }] });
@@ -105,7 +103,8 @@ describe('machine admin block <machine> -- <command>', () => {
     const allowOther = await cli(a, ['admin', 'allow', 'laptop', '--shell', OTHER, '--out', out(), '--', 'echo listed'], async () => pass, { ask: yes });
     expect(allowOther.code, allowOther.err).toBe(0);
     const r = await block(['--shell', SHELL, '--', 'echo never-allowed']);
-    expect(r.out).toMatch(/no entry of the allow lists is refused by this block/);
+    expect(r.out).not.toMatch(/refuses \d+ entr/);
+    expect(r.out).not.toMatch(/no entry of the allow lists/);
     const same = await block(['--shell', SHELL, '--', 'echo listed']);
     expect(same.code, same.err).toBe(0);
     expect(same.out).toContain(`is also allowed under the shell ${OTHER}`);
@@ -160,7 +159,7 @@ describe('machine admin block <machine> -- <command>', () => {
     expect(r.code, r.err).toBe(0);
     const doc = JSON.parse(r.out) as { kind: string; version: number };
     expect(doc).toMatchObject({ kind: 'signed', version: 2 });
-    expect(r.err).toContain('Policy for "laptop"');
+    expect(r.err).toContain(`+ block ${SHELL}  "echo blocked"`);
   });
 });
 
@@ -261,7 +260,7 @@ describe('on this machine (the admin machine is the target)', () => {
   it('installs the policy directly, stored apart from policy.json', async () => {
     const r = await cli(a, ['admin', 'block', 'desktop', '--shell', SHELL, '--', 'echo blocked'], async () => pass, { ask: yes });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/installed on this machine/);
+    expect(r.out).toMatch(/\[ok\] in force on this machine/);
     expect(existsSync(join(a, 'policy-deny.json'))).toBe(true);
     expect(existsSync(join(a, 'policy.json'))).toBe(false);
     expect(loadNetwork(a, now()).policy?.deny).toEqual([{ shell: SHELL, command: 'echo blocked' }]);

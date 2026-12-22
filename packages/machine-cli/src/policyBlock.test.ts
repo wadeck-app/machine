@@ -69,12 +69,12 @@ describe('machine policy block (mode local)', () => {
     const labels: string[] = [];
     const r = await cli(b, ['policy', 'block', '--shell', SHELL, '--reason', 'not here', '--', 'echo blocked'], typed([LOCAL_PASS], labels), { ask: async (l) => (asked.push(l), 'y') });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/Policy for this machine "laptop"/);
-    expect(r.out).toMatch(/version 0 -> 1/);
+    expect(r.out).not.toMatch(/Policy for/);
+    expect(r.out).toContain('Signing...\n');
     expect(r.out).toContain(`+ block ${SHELL}  "echo blocked"  (reason: not here)`);
     expect(asked).toHaveLength(1);
     expect(labels).toEqual(['Local policy passphrase: ']);
-    expect(r.out).toMatch(/\[ok\] policy version 1 signed with the local policy key and installed/);
+    expect(r.out).toContain('[ok] installed on this machine; the daemon applies it within seconds\n');
     expect(existsSync(join(b, 'policy-local-deny.json'))).toBe(true);
     expect(existsSync(join(b, 'policy-local.json'))).toBe(false);
     expect(localPolicy()?.deny).toEqual([{ shell: SHELL, command: 'echo blocked', reason: 'not here' }]);

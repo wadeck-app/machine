@@ -55,7 +55,9 @@ const draft = (): string => {
 function expectDetailInLogOnly(name: string, r: { out: string; err: string }): void {
   expect(details.length).toBeGreaterThanOrEqual(2);
   expect(details.at(-1)).toBe(NO_INBOX);
-  for (const line of details.slice(0, -1)) expect(line).toMatch(new RegExp(`^${name}: address lookup failed for ${name}: no address known for`));
+  // The command may log its own facts too (version, shell, size: B3); what starts with the machine name is the distribution and says why it was not reached.
+  for (const line of details.slice(0, -1).filter((l) => l.startsWith(`${name}: `))) expect(line).toMatch(new RegExp(`^${name}: address lookup failed for ${name}: no address known for`));
+  expect(details.slice(0, -1).filter((l) => l.startsWith(`${name}: `)).length).toBeGreaterThanOrEqual(1);
   for (const line of details) expect(r.out + r.err).not.toContain(line);
   expect(r.out + r.err).not.toContain('[detail]');
 }

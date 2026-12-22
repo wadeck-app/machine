@@ -1,12 +1,12 @@
 import type { BlockedEntryView, DenyEdit, DenyEntry, Shell } from '@wadeck-app/machine-core';
 import { blockedList, nextDenyBody, signPolicy } from '@wadeck-app/machine-core';
-import { unlockAdminKey, type Prompt } from './admin.js';
+import type { Prompt } from './admin.js';
+import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { sendSignedPolicy } from './policySend.js';
 import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
 import { expansionLines } from './allowText.js';
 import { blockLine, buildBlockEntry, overlapLines, sizeLines, typedBlockSummary } from './blockText.js';
-import { adminMachineUuid, adminRelayAccess, distributePolicy, formatForCli, policyOfflineLine } from './distribute.js';
-import { directDeliveryFor } from './directDelivery.js';
-import { writeFileAtomic } from './fsutil.js';
+import { adminRelayAccess, type distributePolicy } from './distribute.js';
 import { clockText, relativeText } from './humanTime.js';
 import { installPolicy } from './network.js';
 import { PromptTimeoutError } from './prompt.js';
@@ -39,6 +39,8 @@ export interface BlockOptions {
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
+  /** Tests only: replaces the delivery of the signed policy. */
+  distribute?: typeof distributePolicy;
 }
 
 export type BlockResult =
@@ -72,7 +74,8 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   const defaultShell: Shell = process.platform === 'win32' ? 'cmd' : 'sh';
   const shell = o.shell ?? defaultShell;
   if (o.mode === 'block' && o.shell === undefined) {
-    o.say(`[info] shell "${shell}" chosen from this machine's platform (the platform of "${target.name}" is not known here): pass --shell cmd|ps|bash|sh if it differs; a block is per shell\n`);
+    // The shell is on the block line below.
+    o.detail?.(`shell "${shell}" chosen from this machine's platform (the platform of "${target.name}" is not known here): pass --shell cmd|ps|bash|sh if it differs; a block is per shell`);
   }
   // The entry is built (and every refusal of its text or reason said) before anything else happens.
   const aliases = current?.aliases ?? [];
@@ -89,28 +92,28 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   const { body } = edit;
   // Above the cap no document can be built: refused here, before the question and the passphrase.
   const size = sizeLines(body, target.name);
+  // What is decided: one line per change. The machine is named by the question and by the delivery line; the rest is for the log.
   o.say(
     [
-      `Policy for "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version} (edited from ${source})`,
-      ...edit.added.flatMap((e) => [`  + block ${blockLine(e)}`, ...expansionLines(e, aliases, '      ')]),
-      ...edit.removed.flatMap((e) => [`  - block ${blockLine(e)}`, ...expansionLines(e, aliases, '      ')]),
-      `  ${(body.deny ?? []).length} block${(body.deny ?? []).length === 1 ? '' : 's'}, ${body.defaults.length} default allow entr${body.defaults.length === 1 ? 'y' : 'ies'} after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
-      '',
-    ].join('\n'),
+      ...edit.added.flatMap((e) => [`+ block ${blockLine(e)}`, ...expansionLines(e, aliases, '    ')]),
+      ...edit.removed.flatMap((e) => [`- block ${blockLine(e)}`, ...expansionLines(e, aliases, '    ')]),
+    ].join('\n') + '\n',
   );
+  o.detail?.(`policy of "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version} (edited from ${source}), ${(body.deny ?? []).length} block(s), ${body.defaults.length} default allow entr${body.defaults.length === 1 ? 'y' : 'ies'}; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`);
   if (entry !== undefined) {
     const summary = typedBlockSummary(entry, aliases);
     if (summary.length > 0) o.say(`${summary.join('\n')}\n\n`);
-    o.say(`${overlapLines(edit.overlap, entry, nameOf, o.now()).join('\n')}\n`);
+    const overlap = overlapLines(edit.overlap, entry, nameOf, o.now());
+    if (overlap.length > 0) o.say(`${overlap.join('\n')}\n`);
   } else {
     o.say(`${widensLine(quotedName)}\n`);
   }
-  o.say(`${size.join('\n')}\n`);
-  if (body.v === 4) {
-    o.say(`[info] this policy is version 4 (it holds a block): ${quotedName} must run a build that knows the deny list, otherwise it refuses the document and its previous list stays in force: run \`machine cli update\` there first. The block is in force only once ${quotedName} has applied version ${body.version}\n`);
-  }
+  // The size is a fact for the log; a size warning (near the cap) is for the person.
+  size.forEach((line, i) => (i === 0 ? o.detail?.(line) : o.say(`${line}\n`)));
+  // An older build refuses the whole document and keeps its previous list: the delivery lines and the NOT in force line say what matters.
+  o.detail?.(`this policy is version ${body.v}: ${quotedName} must run a build that knows the deny list, otherwise it refuses the document and its previous list stays in force: run \`machine cli update\` there first`);
   if (!toSelf && current === undefined) {
-    o.say(`[info] no policy signed here for "${target.name}" on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there\n`);
+    o.detail?.(`no policy signed here for "${target.name}" on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there`);
   }
 
   let answer: string;
@@ -122,38 +125,30 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   }
   if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
 
-  o.say('Enter the admin passphrase to sign this policy, Ctrl-C to cancel.\n');
-  const pair = await unlockAdminKey(configDir, o.prompt);
+  const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+  o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8);
   recordSignedPolicy(configDir, signed);
 
-  let delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline' = 'file';
-  let failed = false;
-  let out = '';
-  if (o.out !== undefined) {
-    writeFileAtomic(o.out, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
-    out += `[ok] signed policy written to ${o.out}\n`;
-  }
-  if (toSelf) {
-    installPolicy(configDir, signed, { now: o.now() });
-    delivery = 'installed';
-    out += `[ok] policy version ${body.version} installed on this machine (it is the target): \`machine allowed ${target.name}\` shows it\n`;
-  } else if (access !== undefined) {
-    delivery = 'inbox';
-    const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
-    const retry = `machine admin distribute --policy ${o.out ?? policyRecordFile(configDir, target.uuid)}`;
-    const formatted = formatForCli(report, 'the signed policy', retry, { configDir, detail: o.detail, deny: { denyPolicy: (body.deny ?? []).length > 0, machine: target.name } });
-    failed = formatted.failed;
-    out += formatted.out;
-    const direct = (report.direct ?? []).some((d) => d.kind === 'policy');
-    if (direct) delivery = 'direct';
-    const offlineLine = policyOfflineLine(report, body.version, target.name);
-    if (offlineLine !== undefined && !formatted.failed) delivery = 'offline';
-    if (formatted.failed) out += formatted.err;
-    else if (offlineLine !== undefined) out += `${offlineLine.trimEnd()} The block is NOT in force there until then.\n`;
-    else if (direct) out += `[ok] policy version ${body.version} is in force on "${target.name}" now.\n`;
-    else out += `[ok] policy version ${body.version} is in the relay inbox of "${target.name}": its daemon installs it at its next inbox poll (within 60 s, or 5 s while it holds a request; the daemon must run there: \`machine startup enable\`). The block is NOT in force there until then.\n`;
-  }
-  o.say(out);
+  const sent = await sendSignedPolicy({
+    configDir,
+    signed,
+    target,
+    toSelf,
+    access,
+    adminPrivateKeyPkcs8: pair.privateKeyPkcs8,
+    now: o.now,
+    detail: o.detail,
+    outFile: o.out,
+    recordFile: policyRecordFile(configDir, target.uuid),
+    // A block that the target does not have yet protects nothing: said in one line, whatever the way the policy goes.
+    notInForce: o.mode === 'block' ? `[warn] the block is NOT in force on ${quotedName} yet` : `[warn] the block is STILL in force on ${quotedName} until it has the policy`,
+    ...(o.distribute !== undefined ? { distribute: o.distribute } : {}),
+    install: () => installPolicy(configDir, signed, { now: o.now() }),
+  });
+  o.say(sent.out);
+  if (sent.err !== '') (o.warn ?? o.say)(sent.err);
+  const { delivery, failed } = sent;
+  const out = sent.out + sent.err;
   return { kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, blocked: blockedList(body), delivery, failed, out };
 }

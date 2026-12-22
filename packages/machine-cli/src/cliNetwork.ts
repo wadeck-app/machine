@@ -370,7 +370,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const { signed, privateKeyPkcs8 } = await signPolicyFile(configDir, first, {
         now,
         prompt,
-        onSummary: (summary) => io.stderr(`${summary}\nSigning this exact policy. Enter the admin passphrase to confirm, Ctrl-C to cancel.\n`),
+        onSummary: (summary) => io.stderr(`${summary}\nThe admin passphrase signs this exact policy (Ctrl-C cancels).\n`),
+        say: (line) => io.stderr(`${line}\n`),
       });
       // The base of the next `machine admin allow` for this machine.
       recordSignedPolicy(configDir, signed);
@@ -382,10 +383,10 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         io.stdout(text);
       }
       // The file is written first: a distribution problem never loses the signed policy.
-      const how = args.out ? `machine admin distribute --policy ${args.out}` : 'save it with --out <file>, then run `machine admin distribute --policy <file>`';
+      const how = args.out ? `run \`machine admin distribute --policy ${args.out}\`` : 'save it with --out <file>, then run `machine admin distribute --policy <file>`';
       // --no-distribute: the owner asked for the file alone (offline file mode); the target is NOT told, which is said, and it is not a failure.
       if (args.noDistribute) {
-        io.stderr(`[info] policy NOT distributed (--no-distribute): the target machine does not know it yet. Send it with \`${how}\`, or install the file on the target with \`machine policy install\`\n`);
+        io.stderr(`[info] not sent (--no-distribute): ${how} to send it\n`);
         return EXIT.ok;
       }
       // No admin relay token: the policy goes straight to the target when it can be dialled, else it is named as offline with the command that sends it later (relay-free.md section 10).

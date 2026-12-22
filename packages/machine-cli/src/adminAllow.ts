@@ -2,13 +2,14 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assertPolicyBody, blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, parseTemplate, POLICY_DOMAIN, resolveMachineRef, resolveRunShell, signPolicy, templateExamples, verifyDocument, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
 import type { Json } from '@wadeck-app/machine-core';
-import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
+import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { sendSignedPolicy } from './policySend.js';
 import { blockedSection } from './blockText.js';
 import { aliasListLines } from './cmdAliasText.js';
 import { buildAllowEntry, entryLine, expansionLines, expandedText, inputSummary, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
-import { adminMachineUuid, adminRelayAccess, distributePolicy, formatForCli, policyOfflineLine } from './distribute.js';
-import { directDeliveryFor } from './directDelivery.js';
+import { adminRelayAccess, type distributePolicy } from './distribute.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
 import { writeFileAtomic } from './fsutil.js';
 import { exportMachineInfo, installPolicy, loadNetwork } from './network.js';
@@ -78,6 +79,8 @@ export interface AllowOptions {
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
+  /** Tests only: replaces the delivery of the signed policy. */
+  distribute?: typeof distributePolicy;
 }
 
 export type AllowResult =
@@ -178,7 +181,8 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   const defaultShell: Shell = process.platform === 'win32' ? 'cmd' : 'sh';
   const shell = o.shell ?? defaultShell;
   if (o.mode === 'allow' && o.shell === undefined) {
-    o.say(`[info] shell "${shell}" chosen from this machine's platform (the platform of "${target.name}" is not known here): pass --shell cmd|ps|bash|sh if it differs\n`);
+    // The shell is on the entry line below: the way to change it is a fact for the log.
+    o.detail?.(`shell "${shell}" chosen from this machine's platform (the platform of "${target.name}" is not known here): pass --shell cmd|ps|bash|sh if it differs`);
   }
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.
   // Command aliases are those of the policy the entry is added to: the text is read, checked and shown AFTER expansion (command-aliases.md sections 3 and 5).
@@ -214,17 +218,16 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   const access = toSelf ? undefined : adminRelayAccess(configDir, o.client);
 
   const { body } = edit;
+  // What is decided, one line per change: the machine is named by the question below and by the delivery line. The rest is for the log.
   o.say(
     [
-      `Policy for "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version}`,
-      ...edit.added.flatMap((e) => [`  + ${entryLine(e, o.now())}`, ...expansionLines(e, aliases, '      ')]),
-      ...edit.removed.flatMap((e) => [`  - ${entryLine(e, o.now())}`, ...expansionLines(e, aliases, '      ')]),
-      ...renewalLines(edit.renewed, o.now()),
-      ...prunedLines(edit.prunedEntries, o.now()),
-      `  ${body.defaults.length} entr${body.defaults.length === 1 ? 'y' : 'ies'} allowed to every trusted peer after this change; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`,
-      '',
-    ].join('\n'),
+      ...edit.added.flatMap((e) => [`+ ${entryLine(e, o.now())}`, ...expansionLines(e, aliases, '    ')]),
+      ...edit.removed.flatMap((e) => [`- ${entryLine(e, o.now())}`, ...expansionLines(e, aliases, '    ')]),
+      ...renewalLines(edit.renewed, o.now()).map((l) => l.trimStart()),
+      ...prunedLines(edit.prunedEntries, o.now()).map((l) => l.trimStart()),
+    ].join('\n') + '\n',
   );
+  o.detail?.(`policy of "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version}, ${body.defaults.length} default entr${body.defaults.length === 1 ? 'y' : 'ies'}, may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`);
   // The summary of a typed entry and the cases a type cannot make safe come BEFORE the question and the passphrase.
   if (entry !== undefined) {
     const summary = typedSummary(entry, o.now(), aliases);
@@ -239,15 +242,13 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   // Over the old 16 KiB cap: it fits the relay, but a target on an older build refuses it (said before the passphrase).
   const sizeNote = checkPolicySize(body, target.name).olderBuildsNote;
   if (sizeNote !== undefined) o.say(`${sizeNote}\n`);
-  if (body.v === 5) {
-    o.say(`[info] this policy is version 5 (it holds command aliases): "${target.name}" must run a build that knows them, otherwise it refuses the whole document (unknown field "aliases") and keeps its previous list: run \`machine cli update\` there first\n`);
-  } else if (body.v === 3) {
-    o.say(`[info] this policy is version 3 (it holds an input declaration): "${target.name}" must run a build that knows it, otherwise it refuses it with "unsupported version 3": run \`machine cli update\` there first\n`);
-  } else if (body.v === 2) {
-    o.say(`[info] this policy is version 2 (it holds typed entries or a renewed entry): "${target.name}" must run a build that knows them, otherwise it refuses it with "unsupported version 2": run \`machine cli update\` there first\n`);
+  // An older build refuses the whole document and keeps its previous list: said once, with the one fix.
+  const needs = body.v === 5 ? 'command aliases' : body.v === 3 ? 'an input declaration' : body.v === 2 ? 'typed entries or a renewed entry' : undefined;
+  if (needs !== undefined) {
+    o.say(`[info] ${needs} need a recent build on "${target.name}": if it refuses this policy, run \`machine cli update\` there\n`);
   }
   if (!toSelf && current === undefined) {
-    o.say(`[info] no policy signed here for "${target.name}" on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there\n`);
+    o.detail?.(`no policy signed here for "${target.name}" on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there`);
   }
   if (edit.peersWithOwnList.length > 0) {
     o.say(`[warn] these peers have their own list and are NOT affected by this change: ${edit.peersWithOwnList.map(nameOf).join(', ')}\n`);
@@ -262,40 +263,30 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   }
   if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
 
-  o.say('Enter the admin passphrase to sign this policy, Ctrl-C to cancel.\n');
-  const pair = await unlockAdminKey(configDir, o.prompt);
+  const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+  o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8);
   recordSignedPolicy(configDir, signed);
 
-  let delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline' = 'file';
-  let failed = false;
-  let out = '';
-  if (o.out !== undefined) {
-    writeFileAtomic(o.out, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
-    out += `[ok] signed policy written to ${o.out}\n`;
-  }
-  if (toSelf) {
-    installPolicy(configDir, signed, { now: o.now() });
-    delivery = 'installed';
-    out += `[ok] policy version ${body.version} installed on this machine (it is the target): \`machine status\` shows it\n`;
-  } else if (access !== undefined) {
-    delivery = 'inbox';
-    const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
-    const retry = `machine admin distribute --policy ${o.out ?? policyRecordFile(configDir, target.uuid)}`;
-    const formatted = formatForCli(report, 'the signed policy', retry, { configDir, detail: o.detail, deny: { denyPolicy: (body.deny ?? []).length > 0, machine: target.name } });
-    failed = formatted.failed;
-    out += formatted.out;
-    // The path is said by formatForCli above (directly, or the relay inbox with the cause); this line says what it means for the target.
-    const direct = (report.direct ?? []).some((d) => d.kind === 'policy');
-    if (direct) delivery = 'direct';
-    const then = o.mode === 'allow' ? ` Then: ${runHint(configDir, target.name, target.uuid, shell, hintCommand, o.say)}` : '';
-    const offlineLine = policyOfflineLine(report, body.version, target.name);
-    if (offlineLine !== undefined && !formatted.failed) delivery = 'offline';
-    if (formatted.failed) out += formatted.err;
-    else if (offlineLine !== undefined) out += offlineLine;
-    else if (direct) out += `[ok] policy version ${body.version} is in force on "${target.name}" now.${then}\n`;
-    else out += `[ok] policy version ${body.version} is in the relay inbox of "${target.name}": its daemon installs it at its next inbox poll (within 60 s, or 5 s while it holds a request; the daemon must run there: \`machine startup enable\`).${then}\n`;
-  }
-  o.say(out);
+  const then = o.mode === 'allow' ? `Then: ${runHint(configDir, target.name, target.uuid, shell, hintCommand, o.say)}` : undefined;
+  const sent = await sendSignedPolicy({
+    configDir,
+    signed,
+    target,
+    toSelf,
+    access,
+    adminPrivateKeyPkcs8: pair.privateKeyPkcs8,
+    now: o.now,
+    detail: o.detail,
+    outFile: o.out,
+    recordFile: policyRecordFile(configDir, target.uuid),
+    then,
+    ...(o.distribute !== undefined ? { distribute: o.distribute } : {}),
+    install: () => installPolicy(configDir, signed, { now: o.now() }),
+  });
+  o.say(sent.out);
+  if (sent.err !== '') (o.warn ?? o.say)(sent.err);
+  const { delivery, failed } = sent;
+  const out = sent.out + sent.err;
   return { kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, delivery, failed, out };
 }

@@ -220,13 +220,13 @@ describe('screen: the approval (admin approve and the foreground of admin invite
     expect(r.outcome).toMatchObject({ kind: 'approved' });
     expect(r.prompts).toHaveLength(2);
     expect(r.prompts[1]).toBe(r.prompts[0]);
-    expect(r.text).toBe(DETAIL(fingerprint()) + '  Wrong passphrase (attempt 1 of 3).\n' + '\n  Approved: "newbox"\n' + '\n  Delivering to newbox...\n' + '\n  [ok] no other peer to inform\n    newbox   delivered\n');
+    expect(r.text).toBe(DETAIL(fingerprint()) + '  Wrong passphrase, try again (2 left)\n' + '\n  Approved: "newbox"\n' + '\n  Delivering to newbox...\n' + '\n  [ok] no other peer to inform\n    newbox   delivered\n');
   });
 
   it('wrong passphrase 3 times: two retry lines, then the error (the caller prints the later instructions), nothing decided', async () => {
     const r = await run(answers('wrong one', 'wrong two', 'wrong three'));
     expect(r.prompts).toHaveLength(3);
-    expect(r.text).toBe(DETAIL(fingerprint()) + '  Wrong passphrase (attempt 1 of 3).\n  Wrong passphrase (attempt 2 of 3).\n');
+    expect(r.text).toBe(DETAIL(fingerprint()) + '  Wrong passphrase, try again (2 left)\n  Wrong passphrase, try again (1 left)\n');
     expect((r.outcome as Error).message).toMatch(/^admin key file: wrong passphrase or damaged key file \(.*admin\.key\.json\)$/);
     expect(r.seen.decided).toEqual([]);
   });

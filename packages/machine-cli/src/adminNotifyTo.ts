@@ -1,7 +1,8 @@
 import { directDeliveryFor } from './directDelivery.js';
 import { existsSync } from 'node:fs';
 import { resolveMachineRef } from '@wadeck-app/machine-core';
-import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
+import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import {
   adminMachineIdentity,
@@ -32,6 +33,8 @@ export interface NotifyToOptions {
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
+  /** Tests only: replaces the delivery of the signed list. */
+  put?: typeof putNoticeRecipients;
 }
 
 export interface NotifyToResult {
@@ -148,8 +151,8 @@ export async function runNotifyTo(configDir: string, o: NotifyToOptions): Promis
     }
     chosen.set(resolved.uuid, nameOf(configDir, resolved.uuid, o.now()));
   }
-  o.say('Enter the admin passphrase to sign the list of notice recipients, Ctrl-C to cancel.\n');
-  const key = await unlockAdminKey(configDir, o.prompt);
+  const key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+  o.say('Signing...\n');
   const signed = signNoticeRecipientsFor(configDir, {
     adminPrivateKeyPkcs8: key.privateKeyPkcs8,
     adminPublicKey: readAdminPin(configDir).adminPublicKey,
@@ -160,10 +163,11 @@ export async function runNotifyTo(configDir: string, o: NotifyToOptions): Promis
   const sender: Sender = { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: self.uuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) };
   const targets = trustedRegistrations(configDir, o.now()).map((r) => ({ uuid: r.body.uuid, name: r.body.name }));
   const report: DistributionReport = { delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: targets.length };
-  await putNoticeRecipients(sender, report, signed, targets);
+  o.detail?.(`notice recipients list serial ${signed.body.serial}${access.relayFree ? '' : '; the other machines learn it when they read their inbox'}`);
+  await (o.put ?? putNoticeRecipients)(sender, report, signed, targets);
   const formatted = formatForCli(report, 'the list of notice recipients', `machine admin notify-to ${o.references.join(' ')}`, { configDir, detail: o.detail });
   const names = [...chosen.values()].map((n) => `"${n}"`).join(', ');
-  return { out: `${formatted.out}[ok] request notices now go to ${names || 'nobody'} (list serial ${signed.body.serial})${access.relayFree ? '' : '; the other machines learn it when they read their inbox'}\n`, report, formatted, recipients: [...chosen.entries()].map(([uuid, name]) => ({ uuid, name })) };
+  return { out: `${formatted.out}[ok] request notices go to ${names || 'nobody'}\n`, report, formatted, recipients: [...chosen.entries()].map(([uuid, name]) => ({ uuid, name })) };
 }
 
 export interface NoticeHoldersAnswer {

@@ -73,7 +73,9 @@ describe('policy family: allow, block, sign-policy, distribute --policy', () => 
     expect(r.code, r.err).toBe(0);
     offlineLine(r.out, ['laptop']);
     expect(r.out).toMatch(/machine admin distribute --policy /);
-    expect(r.out).toMatch(/policy version 1 is signed and recorded here; "laptop" is offline/);
+    // The row of the machine, one warning and one Fix: the old [ok] sentence that repeated them is gone.
+    expect(r.out).toMatch(/laptop +waiting: offline, not told yet/);
+    expect(r.out).not.toMatch(/is signed and recorded here/);
     expect(r.out).not.toMatch(/relay inbox of/);
     expect(r.err).not.toMatch(/no admin relay token/);
     expect(relayWrites()).toEqual([]);
@@ -91,7 +93,7 @@ describe('policy family: allow, block, sign-policy, distribute --policy', () => 
     const r = await adminCli(['admin', 'block', 'laptop', '--shell', SHELL, '--', 'echo', 'x']);
     expect(r.code, r.err).toBe(0);
     offlineLine(r.out, ['laptop']);
-    expect(r.out).toMatch(/The block is NOT in force there until then/);
+    expect(r.out).toMatch(/\[warn\] the block is NOT in force on "laptop" yet/);
     expect(relayWrites()).toEqual([]);
   });
 
@@ -199,7 +201,8 @@ describe('with a relay and a token, nothing changes', () => {
     const before = relay.requests.length;
     const r = await adminCli(['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'x']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/relay inbox of "laptop"/);
+    // The relay holds it: the row of the machine says so (relay vocabulary only because a relay is involved).
+    expect(r.out).toMatch(/laptop +waiting: .*the relay holds it/);
     expect(relay.requests.slice(before).some((q) => q.method === 'PUT' && /\/inbox\//.test(q.path))).toBe(true);
   });
 });

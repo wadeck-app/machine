@@ -47,6 +47,16 @@ export function aliasApprovalLines(edit: ChangedEdit, machine: string, nameOf: (
   ];
 }
 
+/**
+ * What `machine admin cmd-alias` shows before the question: one line for a new alias or a removal (nothing can widen: a new alias allows nothing by itself, a removal only restricts),
+ * the WHOLE review for a changed text (every entry that uses it runs other text after it: the silent-widening case).
+ */
+export function aliasChangeLines(edit: ChangedEdit, machine: string, nameOf: (uuid: string) => string): string[] {
+  if (edit.after === undefined) return [`- <@${edit.name}> (was: ${edit.before ?? ''})`];
+  if (edit.before === undefined) return [`+ <@${edit.name}> = ${edit.after}`];
+  return aliasApprovalLines(edit, machine, nameOf);
+}
+
 /** The `machine ... --remove` line that removes one use, for the refusal to remove a used alias. */
 function removeLine(use: CommandAliasUse, machine: string, program: string, nameOf: (uuid: string) => string): string {
   const base = use.list === 'deny' ? `${program} block ${machine}` : use.list === 'defaults' ? `${program} allow ${machine}` : `${program} allow ${machine} --peer ${nameOf(use.list)}`;

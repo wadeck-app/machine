@@ -1,11 +1,11 @@
 import { commandAliasView, nextCommandAliasBody, signPolicy, type CommandAliasEdit, type CommandAliasView } from '@wadeck-app/machine-core';
-import { unlockAdminKey, type Prompt } from './admin.js';
+import type { Prompt } from './admin.js';
+import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { sendSignedPolicy } from './policySend.js';
 import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
 import { sizeLines } from './blockText.js';
-import { aliasApprovalLines, aliasChecks, aliasInUseMessage, aliasListLines } from './cmdAliasText.js';
-import { adminMachineUuid, adminRelayAccess, distributePolicy, formatForCli, policyOfflineLine } from './distribute.js';
-import { directDeliveryFor } from './directDelivery.js';
-import { writeFileAtomic } from './fsutil.js';
+import { aliasChangeLines, aliasChecks, aliasInUseMessage, aliasListLines } from './cmdAliasText.js';
+import { adminRelayAccess, type distributePolicy } from './distribute.js';
 import { clockText, relativeText } from './humanTime.js';
 import { installPolicy } from './network.js';
 import { PromptTimeoutError } from './prompt.js';
@@ -34,6 +34,8 @@ export interface CmdAliasOptions {
   /** Epoch seconds. */
   now: () => number;
   client?: RelayClient;
+  /** Tests only: replaces the delivery of the signed policy. */
+  distribute?: typeof distributePolicy;
 }
 
 export type CmdAliasResult =
@@ -90,15 +92,14 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   const access = toSelf ? undefined : adminRelayAccess(configDir, o.client);
   const { body } = edit;
   const size = sizeLines(body, target.name);
-  o.say(`Policy for ${quotedName} (${target.uuid}): version ${body.baseVersion} -> ${body.version} (edited from ${source})\n`);
-  o.say(`${aliasApprovalLines(edit, target.name, nameOf).join('\n')}\n`);
+  // What is decided: one line for a new alias or a removal, the whole review for a changed text. The rest is for the log.
+  o.say(`${aliasChangeLines(edit, target.name, nameOf).join('\n')}\n`);
   for (const warning of checks.warnings) o.say(warning);
-  o.say(`  may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})\n${size.join('\n')}\n`);
-  if (body.v === 5) {
-    o.say(`[info] this policy is version 5 (it holds command aliases): ${quotedName} must run a build that knows them, otherwise it refuses the whole document (unknown field "aliases") and keeps its previous list: run \`machine cli update\` there first\n`);
-  }
+  o.detail?.(`policy of ${quotedName} (${target.uuid}): version ${body.baseVersion} -> ${body.version} (edited from ${source}); may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`);
+  size.forEach((line, i) => (i === 0 ? o.detail?.(line) : o.say(`${line}\n`)));
+  o.detail?.(`this policy is version ${body.v} (it holds command aliases): ${quotedName} must run a build that knows them, otherwise it refuses the whole document (unknown field "aliases") and keeps its previous list: run \`machine cli update\` there first`);
   if (!toSelf && current === undefined) {
-    o.say(`[info] no policy signed here for ${quotedName} on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there\n`);
+    o.detail?.(`no policy signed here for ${quotedName} on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there`);
   }
 
   let answer: string;
@@ -110,38 +111,28 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   }
   if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
 
-  o.say('Enter the admin passphrase to sign this policy, Ctrl-C to cancel.\n');
-  const pair = await unlockAdminKey(configDir, o.prompt);
+  const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+  o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8);
   recordSignedPolicy(configDir, signed);
 
-  let delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline' = 'file';
-  let failed = false;
-  let out = '';
-  if (o.out !== undefined) {
-    writeFileAtomic(o.out, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
-    out += `[ok] signed policy written to ${o.out}\n`;
-  }
-  if (toSelf) {
-    installPolicy(configDir, signed, { now: o.now() });
-    delivery = 'installed';
-    out += `[ok] policy version ${body.version} installed on this machine (it is the target): \`machine allowed ${target.name}\` shows it\n`;
-  } else if (access !== undefined) {
-    delivery = 'inbox';
-    const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
-    const retry = `machine admin distribute --policy ${o.out ?? policyRecordFile(configDir, target.uuid)}`;
-    const formatted = formatForCli(report, 'the signed policy', retry, { configDir, detail: o.detail, deny: { denyPolicy: (body.deny ?? []).length > 0, machine: target.name } });
-    failed = formatted.failed;
-    out += formatted.out;
-    const direct = (report.direct ?? []).some((d) => d.kind === 'policy');
-    if (direct) delivery = 'direct';
-    const offlineLine = policyOfflineLine(report, body.version, target.name);
-    if (offlineLine !== undefined && !formatted.failed) delivery = 'offline';
-    if (formatted.failed) out += formatted.err;
-    else if (offlineLine !== undefined) out += offlineLine;
-    else if (direct) out += `[ok] policy version ${body.version} is in force on "${target.name}" now.\n`;
-    else out += `[ok] policy version ${body.version} is in the relay inbox of "${target.name}": its daemon installs it at its next inbox poll (within 60 s, or 5 s while it holds a request; the daemon must run there: \`machine startup enable\`).\n`;
-  }
-  o.say(out);
+  const sent = await sendSignedPolicy({
+    configDir,
+    signed,
+    target,
+    toSelf,
+    access,
+    adminPrivateKeyPkcs8: pair.privateKeyPkcs8,
+    now: o.now,
+    detail: o.detail,
+    outFile: o.out,
+    recordFile: policyRecordFile(configDir, target.uuid),
+    ...(o.distribute !== undefined ? { distribute: o.distribute } : {}),
+    install: () => installPolicy(configDir, signed, { now: o.now() }),
+  });
+  o.say(sent.out);
+  if (sent.err !== '') (o.warn ?? o.say)(sent.err);
+  const { delivery, failed } = sent;
+  const out = sent.out + sent.err;
   return { kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, aliases: commandAliasView(body), delivery, failed, out };
 }

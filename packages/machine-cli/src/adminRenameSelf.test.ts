@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { keyId, NO_EXPIRY_SECONDS, newCandidacyRandom, openPairSecret, signRegistration, signRevocation, verifyInboxDocument } from '@wadeck-app/machine-core';
 import { readAdminPin, unlockAdminKey } from './admin.js';
+import type { CliLog } from './cliLog.js';
 import { createDocumentApplier } from './documentApply.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { identityFile, readMachine, readNameSerial, readSelfRegistration } from './identity.js';
@@ -48,6 +49,9 @@ async function peerHoldsAdmin(name: string) {
 
 async function rename(args: string[], answer = 'y') {
   const asked: string[] = [];
+  // The command log as a fake: the facts the screen no longer prints reach it through out.detail.
+  const details: string[] = [];
+  const log: CliLog = { output: () => undefined, detail: (t) => void details.push(t), path: join(root, 'logs', 'fake.ndjson'), finish: () => undefined };
   let passphrases = 0;
   const result = await cli(
     adminDir,
@@ -56,9 +60,9 @@ async function rename(args: string[], answer = 'y') {
       passphrases++;
       return admin.passphrase;
     },
-    { ask: async (label) => (asked.push(label), answer) },
+    { ask: async (label) => (asked.push(label), answer), log },
   );
-  return { ...result, asked, passphrases };
+  return { ...result, asked, passphrases, details: details.join('\n') };
 }
 
 let baseline = 0;
@@ -91,12 +95,12 @@ describe('machine admin rename of THIS machine: what the admin sees, signs and k
   it('works by name and by uuid; shows old -> new, uuid and the new expiry before the y/N; asks the passphrase once', async () => {
     const r = await rename(['desktop', 'main']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain('desktop -> main');
-    expect(r.out).toContain(uuidOf('desktop'));
-    expect(r.out).toMatch(/registration +no expiry \(until you revoke it\)/);
-    expect(r.out).toMatch(/replaces every registration its peers hold/);
+    expect(r.out).toContain('"desktop" -> "main" (this machine: its trust is renewed on every peer, no expiry)');
+    expect(r.out).not.toContain(uuidOf('desktop'));
+    expect(r.details).toContain(uuidOf('desktop'));
+    expect(r.details).toMatch(/registration +no expiry \(until you revoke it\)/);
+    expect(r.details).toMatch(/replaces every registration its peers hold/);
     // M2 (decision 130): the renewal of the trust is said plainly before the y/N, with no date and no number of days, and never called "the same expiry".
-    expect(r.out).toContain('This also renews the trust of this machine on every peer, with no expiry (until you revoke it), whatever each peer held before');
     // Whole numbers only: the output also holds random ids and codes that can contain "365" by chance.
     expect(r.out).not.toMatch(/\b365\b|\b36500\b|until \d{4}-/);
     expect(r.out).not.toMatch(/same expiry|unchanged|never extends/i);

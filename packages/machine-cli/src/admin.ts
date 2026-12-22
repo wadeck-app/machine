@@ -126,6 +126,19 @@ export class WrongPassphraseError extends Error {
   }
 }
 
+/** Runs `run` (which asks the passphrase); on a wrong one says `Wrong passphrase, try again (n left)` and runs it again. After the last try the error is thrown as it is. */
+export async function withPassphraseRetry<T>(run: () => Promise<T>, sayLine: (line: string) => void, onWrong?: () => void): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (e) {
+      if (!(e instanceof WrongPassphraseError) || attempt >= PASSPHRASE_ATTEMPTS) throw e;
+      onWrong?.();
+      sayLine(`Wrong passphrase, try again (${PASSPHRASE_ATTEMPTS - attempt} left)`);
+    }
+  }
+}
+
 export interface PassphraseIo {
   /** The explanation paragraph (normal output channel). */
   say: (text: string) => void;
@@ -282,6 +295,8 @@ export interface SignOptions {
   prompt: Prompt;
   /** Called with the summary before the passphrase is requested, so the admin sees what is signed first. */
   onSummary?: (summary: string) => void;
+  /** One line at a time: `Wrong passphrase, try again (n left)` after a typo, then `Signing...` once the key is open. */
+  say?: (line: string) => void;
 }
 
 export async function signPolicyFile(configDir: string, draftFile: string, options: SignOptions): Promise<{ signed: SignedPolicy; summary: string; privateKeyPkcs8: Uint8Array }> {
@@ -304,7 +319,9 @@ export async function signPolicyFile(configDir: string, draftFile: string, optio
   assertPolicyBody(body);
   const summary = summarizePolicy(body);
   options.onSummary?.(summary);
-  const pair = await unlock(configDir, pin, options.prompt);
+  const say = options.say ?? (() => undefined);
+  const pair = await withPassphraseRetry(() => unlock(configDir, pin, options.prompt), say);
+  say('Signing...');
   return { signed: signPolicy(body, pair.privateKeyPkcs8), summary, privateKeyPkcs8: pair.privateKeyPkcs8 };
 }
 
