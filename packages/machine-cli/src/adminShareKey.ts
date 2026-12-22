@@ -6,7 +6,7 @@ import {
   resolveMachineRef,
   sharedCopyProblem,
   SHARED_COPY_ITERATIONS,
-  SHARED_PASSPHRASE_MIN_LENGTH,
+  sharedPassphraseWarning,
   type AdminKeyEnvelope,
   type Json,
 } from '@wadeck-app/machine-core';
@@ -173,8 +173,11 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
   try {
     const strong = checkSharedPassphrase(typed);
     if (!strong.ok) {
-      throw new ShareKeyRefusal(`${strong.message}. Nothing was signed or sent`, 'run `machine admin key reencrypt` and choose a passphrase of at least 20 characters, then share again');
+      throw new ShareKeyRefusal(`${strong.message}. Nothing was signed or sent`, 'run `machine admin key reencrypt` and choose a passphrase of at least 12 characters, then share again');
     }
+    // Said once: after a re-encryption the re-encrypt step has already warned.
+    const warning = weak ? undefined : sharedPassphraseWarning(typed);
+    if (warning !== undefined) o.say(`[warn] ${warning}\n`);
     typed = '';
     const registrations = trustedRegistrations(configDir, o.now());
     const report = emptyReport();
@@ -226,7 +229,7 @@ async function offerReencrypt(configDir: string, pin: AdminPin, file: AdminKeyEn
   const retry = retryShareKey(o.references);
   o.say(
     `This admin key file uses ${file.kdf.iterations} KDF iterations and a copy needs ${minimum}: a stolen copy can be guessed offline, with no limit on the attempts, so a copy leaves only with the stronger protection.\n` +
-      'A copy of the admin key file leaves this machine for good. Re-encrypting replaces the file of THIS machine: the current passphrase no longer opens it, only the new one does. Copies already sent are not changed.\n\n',
+      'A copy of the admin key file leaves this machine for good. Re-encrypting replaces the file of THIS machine: if you choose a new passphrase, the current one no longer opens it; you may also keep the current one. Copies already sent are not changed.\n\n',
   );
   const clock = o.clock ?? ((): number => performance.now());
   let current = '';
@@ -260,7 +263,7 @@ async function offerReencrypt(configDir: string, pin: AdminPin, file: AdminKeyEn
     passphrase = await runKeyReencrypt(configDir, { prompt: o.prompt, say: o.say, now: o.now }, { iterations: minimum, currentPassphrase: current, intro: 'rule' });
   } catch (e) {
     if (e instanceof PromptTimeoutError) throw e;
-    throw new ShareKeyRefusal((e as Error).message, `run \`${retry}\` again and type a new passphrase of at least ${SHARED_PASSPHRASE_MIN_LENGTH} characters`);
+    throw new ShareKeyRefusal((e as Error).message, `run \`${retry}\` again and type a new passphrase of at least 12 characters, or press Enter to keep the current one`);
   }
   const next = adminKeyFileForApproval(configDir, pin);
   if (next === undefined) throw new ShareKeyRefusal('the re-encrypted admin key file cannot be read back. Nothing was signed or sent', 'run `machine admin key` to check the file, then share again');

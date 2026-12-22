@@ -178,6 +178,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         if (auditLog === undefined) throw new Error('the daemon is still starting: its audit log is not open yet, ask again in a moment');
         auditLog.write(entry);
       },
+      // The log of this daemon: one line per policy signed from the page, or refused (MACH-143).
+      log,
     }),
     port: options.port ?? DEFAULT_DAEMON_PORT,
     // A machine daemon runs until it is told to stop: peers must be able to reach it at any time.

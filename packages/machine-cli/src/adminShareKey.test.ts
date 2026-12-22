@@ -175,19 +175,20 @@ describe('machine admin share-key: the confirmations and the passphrase', () => 
     expect(t.passphrases()).toBe(0);
   });
 
-  it('a typed passphrase under 20 characters is refused after the unlock, with the fix, and nothing is sent', async () => {
+  it('a file at the cost with a passphrase under 20 characters is SENT, with one loud warning (no refusal)', async () => {
     forgetApprovals();
-    // The admin key of this machine is re-encrypted under a short (but valid) passphrase.
     const file = JSON.parse(readFileSync(adminKeyFile(adminDir), 'utf8')) as AdminKeyEnvelope;
     const short = 'a short phrase 77';
-    const weak = reencryptAdminKeyForTest(file, admin.passphrase, short);
-    writeFileSync(adminKeyFile(adminDir), `${JSON.stringify(weak, null, 2)}\n`);
+    writeFileSync(adminKeyFile(adminDir), `${JSON.stringify(reencryptAdminKeyForTest(file, admin.passphrase, short), null, 2)}\n`);
     const t = options({ prompt: async () => short });
-    const refusal = await runShareKey(adminDir, t.o).catch((e: unknown) => e);
-    expect(refusal).toBeInstanceOf(ShareKeyRefusal);
-    expect((refusal as ShareKeyRefusal).message).toMatch(/at least 20.*Nothing was signed or sent/s);
-    expect((refusal as ShareKeyRefusal).fix).toMatch(/machine admin key reencrypt/);
-    expect(inboxCopies('laptop')).toHaveLength(0);
+    const r = await runShareKey(adminDir, t.o);
+    expect(r.sent.map((x) => x.name)).toEqual(['laptop']);
+    const text = t.said.join('');
+    expect(text).toContain(
+      '[warn] this passphrase has 17 characters: anyone who steals one copy of the file can guess it offline, and the iteration count only slows that down. 20 or more characters, or a generated passphrase (`machine admin init --generate` makes one), is much safer\n',
+    );
+    expect(text).not.toContain(short);
+    expect(inboxCopies('laptop')).toHaveLength(1);
   });
 
   it('a wrong passphrase fails loudly and sends nothing', async () => {
@@ -409,7 +410,7 @@ describe('machine admin share-key: a file under the shared cost is re-encrypted 
     expect(text).not.toContain(admin.passphrase);
   });
 
-  it('says why, what changes and the cost BEFORE the y/N, and the 20-character rule with an example BEFORE the first new-passphrase prompt', async () => {
+  it('says why, what changes and the cost BEFORE the y/N, and the passphrase rule and advice with an example BEFORE the first new-passphrase prompt', async () => {
     forgetApprovals();
     const t = script([admin.passphrase, NEW, NEW]);
     await runShareKey(adminDir, t.o);
@@ -418,17 +419,19 @@ describe('machine admin share-key: a file under the shared cost is re-encrypted 
     const why = index('A copy of the admin key file leaves this machine for good');
     const cost = index('about 250 ms');
     const reAsk = index('ASK Re-encrypt the admin key file now and continue? [y/N] ');
-    const rule = index('needs at least 20 characters');
+    const rule = index('Choose the new passphrase');
     const firstNew = index('PROMPT New admin passphrase');
     expect(why).toBeGreaterThan(-1);
     expect(cost).toBeGreaterThan(why);
     expect(reAsk).toBeGreaterThan(cost);
     expect(rule).toBeGreaterThan(-1);
     expect(firstNew).toBeGreaterThan(rule);
-    expect(e[rule]).toContain(`"${PASSPHRASE_EXAMPLE}"`);
+    expect(e[rule]).toBe(
+      `SAY Choose the new passphrase, or press Enter to keep the current one. The minimum is 12 characters; 20 or more, or a generated one, is advised for a file that is copied (a stolen copy can be guessed offline). A sentence of unrelated words and a number works well, for example "${PASSPHRASE_EXAMPLE}" (do not use this one).\n\n`,
+    );
     expect(e[why]).toBe(
       'SAY This admin key file uses 600000 KDF iterations and a copy needs 700000: a stolen copy can be guessed offline, with no limit on the attempts, so a copy leaves only with the stronger protection.\n' +
-        'A copy of the admin key file leaves this machine for good. Re-encrypting replaces the file of THIS machine: the current passphrase no longer opens it, only the new one does. Copies already sent are not changed.\n\n',
+        'A copy of the admin key file leaves this machine for good. Re-encrypting replaces the file of THIS machine: if you choose a new passphrase, the current one no longer opens it; you may also keep the current one. Copies already sent are not changed.\n\n',
     );
     expect(e[cost]).toBe('SAY Unlocking this key takes about 250 ms now and would take about 292 ms at 700000 iterations (an estimate, measured once on this machine).\n');
   });
@@ -469,17 +472,45 @@ describe('machine admin share-key: a file under the shared cost is re-encrypted 
     expect(readFileSync(adminKeyFile(adminDir), 'utf8')).toBe(before);
   });
 
-  it('a new passphrase that stays under 20 characters ends as [fail] with the file untouched and no passphrase printed', async () => {
+  it('a new passphrase under the general minimum (12) ends as [fail] with the file untouched and no passphrase printed', async () => {
     forgetApprovals();
     const before = readFileSync(adminKeyFile(adminDir), 'utf8');
-    const short = 'short but valid 12';
+    const short = 'short one 1';
     const t = script([admin.passphrase, short, short, short]);
     const refusal = (await runShareKey(adminDir, t.o).catch((x: unknown) => x)) as ShareKeyRefusal;
     expect(refusal).toBeInstanceOf(ShareKeyRefusal);
-    expect(refusal.message).toMatch(/at least 20 characters.*The file was not changed/s);
-    expect(refusal.fix).toBe('run `machine admin share-key --to laptop` again and type a new passphrase of at least 20 characters');
+    expect(refusal.message).toMatch(/at least 12 characters.*The file was not changed/s);
+    expect(refusal.fix).toBe('run `machine admin share-key --to laptop` again and type a new passphrase of at least 12 characters, or press Enter to keep the current one');
     expect(readFileSync(adminKeyFile(adminDir), 'utf8')).toBe(before);
     expect(t.events.join('')).not.toContain(short);
+  });
+
+  it('Enter keeps the current passphrase: one prompt less, the file is re-encrypted at the floor, the current passphrase still opens it and nothing claims otherwise', async () => {
+    forgetApprovals();
+    const t = script([admin.passphrase, '']);
+    const r = await runShareKey(adminDir, t.o);
+    expect(r.sent.map((x) => x.name)).toEqual(['laptop']);
+    expect(t.left()).toBe(0);
+    expect(fileNow().kdf.iterations).toBe(FLOOR);
+    expect(decryptAdminKey(fileNow(), admin.passphrase).publicKey).toBe(admin.adminPublicKey);
+    const text = t.events.join('');
+    expect(text).toMatch(/SAY \[ok\] .* re-encrypted: 700000 KDF iterations, the passphrase is unchanged\n/);
+    expect(text).not.toContain('The old passphrase no longer opens');
+    expect(text).not.toContain('Confirm new passphrase');
+    expect(text).not.toContain(admin.passphrase);
+  });
+
+  it('a 12-character new passphrase is accepted with the one warning, said once, and the copy is sent', async () => {
+    forgetApprovals();
+    const twelve = 'twelve chars!';
+    const t = script([admin.passphrase, twelve, twelve]);
+    const r = await runShareKey(adminDir, t.o);
+    expect(r.sent).toHaveLength(1);
+    const text = t.events.join('');
+    const warnings = text.match(/\[warn\] this passphrase has 13 characters/g) ?? [];
+    expect(warnings).toHaveLength(1);
+    expect(decryptAdminKey(fileNow(), twelve).publicKey).toBe(admin.adminPublicKey);
+    expect(text).not.toContain(twelve);
   });
 
   it('a file already at the floor is not offered anything: the existing flow, no re-encryption text', async () => {

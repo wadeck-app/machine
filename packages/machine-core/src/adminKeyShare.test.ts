@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decryptAdminKey, encryptAdminKey, MAX_ITERATIONS, MIN_ITERATIONS } from './adminKey.js';
-import { checkSharedPassphrase, reencryptAdminKey, SHARED_COPY_ITERATIONS, SHARED_PASSPHRASE_MIN_LENGTH, sharedCopyProblem } from './adminKeyShare.js';
+import { checkSharedPassphrase, reencryptAdminKey, SHARED_COPY_ITERATIONS, SHARED_PASSPHRASE_ADVISED_LENGTH, sharedCopyProblem, sharedPassphraseWarning } from './adminKeyShare.js';
 import { generateSigningKeyPair } from './keys.js';
 
 // WP7 of admin-key-distribution.md (decision 177, D-keyfile-reencrypt): before the first copy leaves a machine the holder re-encrypts the file with a stronger
@@ -22,16 +22,24 @@ describe('SHARED_COPY_ITERATIONS', () => {
 });
 
 describe('checkSharedPassphrase', () => {
-  it('requires the recommended length, as an error (not the warning the plain check gives)', () => {
-    expect(SHARED_PASSPHRASE_MIN_LENGTH).toBe(20);
-    const refused = checkSharedPassphrase('twelve chars!');
-    expect(refused).toMatchObject({ ok: false });
-    expect((refused as { message: string }).message).toMatch(/at least 20/);
+  it('accepts the general minimum (12 characters): a shared file refuses nothing the plain check accepts', () => {
+    expect(checkSharedPassphrase('twelve chars!')).toEqual({ ok: true });
     expect(checkSharedPassphrase(NEW)).toEqual({ ok: true });
   });
 
-  it('still applies the plain rules (too few distinct characters)', () => {
+  it('still refuses under 12 characters and too few distinct characters', () => {
+    expect(checkSharedPassphrase('short one 1')).toMatchObject({ ok: false });
     expect(checkSharedPassphrase('aaaaaaaaaaaaaaaaaaaaaaaa')).toMatchObject({ ok: false });
+  });
+});
+
+describe('sharedPassphraseWarning', () => {
+  it('warns under the advised length with the exact text, never for a long one', () => {
+    expect(SHARED_PASSPHRASE_ADVISED_LENGTH).toBe(20);
+    expect(sharedPassphraseWarning('twelve chars!')).toBe(
+      'this passphrase has 13 characters: anyone who steals one copy of the file can guess it offline, and the iteration count only slows that down. 20 or more characters, or a generated passphrase (`machine admin init --generate` makes one), is much safer',
+    );
+    expect(sharedPassphraseWarning(NEW)).toBeUndefined();
   });
 });
 
@@ -87,8 +95,17 @@ describe('reencryptAdminKey', () => {
     expect(() => reencryptAdminKey(encryptAdminKey(pair, OLD), 'not the old passphrase at all', NEW, CHEAP)).toThrow(/wrong passphrase/);
   });
 
-  it('a short new passphrase is refused with the length and the fix', () => {
-    expect(() => reencryptAdminKey(encryptAdminKey(pair, OLD), OLD, 'short but valid 12', CHEAP)).toThrow(/at least 20/);
+  it('accepts a 12-character passphrase, and the SAME passphrase as the old one (new salt, same key)', () => {
+    const before = encryptAdminKey(pair, OLD);
+    const twelve = reencryptAdminKey(before, OLD, 'twelve chars!', CHEAP);
+    expect(decryptAdminKey(twelve, 'twelve chars!').publicKey).toBe(pair.publicKey);
+    const same = reencryptAdminKey(before, OLD, OLD, CHEAP);
+    expect(same.kdf.salt).not.toBe(before.kdf.salt);
+    expect(decryptAdminKey(same, OLD).publicKey).toBe(pair.publicKey);
+  });
+
+  it('refuses a new passphrase under the general minimum', () => {
+    expect(() => reencryptAdminKey(encryptAdminKey(pair, OLD), OLD, 'short one 1', CHEAP)).toThrow(/at least 12/);
   });
 
   it('refuses iterations outside the bounds the unlock reads', () => {

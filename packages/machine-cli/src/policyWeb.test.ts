@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { adminKeyFile, unlockAdminKey } from './admin.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
-import { adminKeyText, allowContext, submitPolicy } from './policyWeb.js';
+import { adminKeyText, allowContext, submitPolicy, type SubmitOptions } from './policyWeb.js';
 import { policyRecordFile, readPolicyRecord } from './adminAllow.js';
 import { adminRelayAccess } from './distribute.js';
 import { keepForRetry, retainedDelivery, retryDelivery } from './deliveryRetry.js';
@@ -671,4 +671,129 @@ describe('the Allow button also sends the list of notice recipients (request-not
     });
   });
 
+});
+
+describe('the audit line and the log line of a policy signed from the page (MACH-143)', () => {
+  const direct = (result: Awaited<ReturnType<DirectDelivery>>): DirectDelivery => async () => result;
+  /** The fakes of the daemon: its audit writer and its log. */
+  const sinks = () => {
+    const audit: Record<string, unknown>[] = [];
+    const log: string[] = [];
+    return { audit, log, options: { audit: (entry) => void audit.push(entry), log: (line) => void log.push(line) } satisfies SubmitOptions };
+  };
+  const base = { event: 'admin-policy-signed', via: 'page' };
+
+  it('this machine: ONE audit line (target, versions, counts, lifetime kinds, installed here) and one log line, no command text', async () => {
+    await twoMachines();
+    const self = readMachine(a).uuid;
+    const signed = await browserSigns(self, 'echo mine-secret-looking');
+    const s = sinks();
+    expect(await submitPolicy(a, { policy: signed.policy }, now(), s.options)).toMatchObject({ ok: true, delivery: 'installed' });
+    expect(s.audit).toEqual([{ ...base, ts: expect.any(String), target: self, targetName: 'desktop', version: 1, baseVersion: 0, added: 1, removed: 0, lifetimes: 'permanent 1', delivery: 'installed' }]);
+    expect(s.log).toEqual([`Policy v1 signed from the page for desktop: +1 -0 (permanent 1); installed on this machine (${self}, edited from v0)`]);
+    expect(JSON.stringify(s.audit) + s.log.join('\n')).not.toMatch(/mine-secret-looking|signature|passphrase/i);
+    expect(JSON.stringify(s.audit)).not.toContain(passphrase);
+  });
+
+  it('a peer taking it directly is acknowledged; handed over through an introduction is not the same thing', async () => {
+    await twoMachines();
+    const uuid = readMachine(b).uuid;
+    const first = await browserSigns('laptop', 'echo one');
+    const s = sinks();
+    await submitPolicy(a, { policy: first.policy, document: first.document }, now(), { ...s.options, direct: direct({ ok: true, outcome: 'installed', ms: 10 }) });
+    const second = await browserSigns('laptop', 'echo two');
+    await submitPolicy(a, { policy: second.policy, document: second.document }, now(), { ...s.options, direct: direct({ ok: true, outcome: 'installed', handedOver: true, ms: 10 }) });
+    expect(s.audit.map((l) => [l['version'], l['baseVersion'], l['delivery'], l['target']])).toEqual([[1, 0, 'acknowledged', uuid], [2, 1, 'handed-over', uuid]]);
+    expect(s.log[0]).toBe(`Policy v1 signed from the page for laptop: +1 -0 (permanent 1); acknowledged by the target (${uuid}, edited from v0)`);
+  });
+
+  it('the relay inbox, with the cause of the failed direct attempt; the removal of an entry counts as removed', async () => {
+    await twoMachines();
+    const first = await browserSigns('laptop', 'echo one');
+    const s = sinks();
+    await submitPolicy(a, { policy: first.policy, document: first.document }, now(), s.options);
+    const second = await browserSigns('laptop', 'echo one', { edit: 'remove' });
+    await submitPolicy(a, { policy: second.policy, document: second.document }, now(), { ...s.options, direct: direct({ ok: false, code: 'unreachable', cause: 'connect timed out', ms: 3000 }) });
+    expect(s.audit[0]).toMatchObject({ delivery: 'inbox', added: 1 });
+    expect(s.audit[0]).not.toHaveProperty('cause');
+    expect(s.audit[1]).toMatchObject({ delivery: 'inbox', added: 0, removed: 1, cause: 'connect timed out' });
+    expect(s.audit[1]).not.toHaveProperty('lifetimes');
+  });
+
+  it('offline (no relay token, target not dialled): signed and recorded, said as offline with the cause', async () => {
+    await twoMachines();
+    rmSync(join(a, '_secrets_', 'relay-admin.json'));
+    const signed = await browserSigns('laptop', 'echo hello');
+    const s = sinks();
+    await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { ...s.options, direct: direct({ ok: false, code: 'unreachable', cause: 'connect timed out', ms: 3000 }) });
+    expect(s.audit).toHaveLength(1);
+    expect(s.audit[0]).toMatchObject({ delivery: 'offline', cause: 'connect timed out', version: 1 });
+    expect(s.log[0]).toContain('not delivered, the target is offline: connect timed out');
+  });
+
+  it('a relay that refuses after the policy was recorded: delivery failed, with the cause (the policy IS signed)', async () => {
+    await twoMachines();
+    const signed = await browserSigns('laptop', 'echo hello');
+    const s = sinks();
+    const dead = createRelayClient({ baseUrl: 'http://127.0.0.1:9', token: 'x' });
+    expect(await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { ...s.options, client: dead })).toMatchObject({ ok: false, recorded: true });
+    expect(s.audit).toHaveLength(1);
+    expect(s.audit[0]).toMatchObject({ delivery: 'failed', version: 1, added: 1 });
+    expect(s.audit[0]?.['cause']).toMatch(/^cannot reach the relay http:\/\/127\.0\.0\.1:9 /);
+    expect(JSON.stringify(s.audit)).not.toMatch(/machine admin distribute|signed and recorded/);
+  });
+
+  it('a policy sent again (the page clicked twice, or Retry) is marked as such, not counted as a new edit', async () => {
+    await twoMachines();
+    const signed = await browserSigns('laptop', 'echo hello');
+    const s = sinks();
+    await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), s.options);
+    await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), s.options);
+    expect(s.audit[0]).not.toHaveProperty('retry');
+    expect(s.audit[1]).toMatchObject({ retry: true, added: 0, removed: 0, version: 1 });
+    expect(s.log[1]).toMatch(/\+0 -0.*\(sent again\)/);
+  });
+
+  it('this machine, the very policy already installed: nothing new is signed, so no audit line, one log line says why', async () => {
+    await twoMachines();
+    const signed = await browserSigns(readMachine(a).uuid, 'echo mine');
+    const s = sinks();
+    await submitPolicy(a, { policy: signed.policy }, now(), s.options);
+    await submitPolicy(a, { policy: signed.policy }, now(), s.options);
+    expect(s.audit).toHaveLength(1);
+    expect(s.log[1]).toBe(`Policy v1 for desktop is already installed on this machine: nothing to record (${readMachine(a).uuid})`);
+  });
+
+  it('a refusal before anything is stored (stale base, bad signature) is a log line with the reason, and no audit line (the page reports its failure itself)', async () => {
+    await twoMachines();
+    const stale = await browserSigns('laptop', 'echo one');
+    const fresh = await browserSigns('laptop', 'echo two');
+    const s = sinks();
+    await submitPolicy(a, { policy: fresh.policy, document: fresh.document }, now(), s.options);
+    const answer = (await submitPolicy(a, { policy: stale.policy, document: stale.document }, now(), s.options)) as { message: string };
+    const forged = signPolicy(stale.body, generateSigningKeyPair().privateKeyPkcs8);
+    await submitPolicy(a, { policy: forged, document: stale.document }, now(), s.options);
+    expect(s.audit).toHaveLength(1);
+    expect(s.log[1]).toBe(`Policy v1 for ${readMachine(b).uuid} from the page refused (stale-base): ${answer.message}`);
+    expect(s.log[2]).toMatch(new RegExp(`^Policy v1 for ${readMachine(b).uuid} from the page refused \\(bad-signature\\): the policy is not signed by the admin key pinned on this machine`));
+  });
+
+  it('a malformed payload is logged without being echoed', async () => {
+    await twoMachines();
+    const s = sinks();
+    await submitPolicy(a, { policy: { body: 'echo hunter2' } }, now(), s.options);
+    expect(s.audit).toEqual([]);
+    expect(s.log).toHaveLength(1);
+    expect(s.log[0]).toMatch(/^A policy from the page was refused \(bad-payload\): /);
+    expect(s.log[0]).not.toContain('hunter2');
+  });
+
+  it('an audit log that cannot take the line is said in the answer (the policy stays signed and delivered), never silent', async () => {
+    await twoMachines();
+    const signed = await browserSigns('laptop', 'echo hello');
+    const log: string[] = [];
+    const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { audit: () => { throw new Error('disk full'); }, log: (l) => void log.push(l) });
+    expect(answer).toMatchObject({ ok: true, delivery: 'inbox', auditWarning: 'the policy of "laptop" is signed and delivered (version 1) but the audit log could not take its line: disk full. Fix the audit log of this machine (disk, permissions): this version is not in the history' });
+    expect(log.some((l) => l.includes('disk full'))).toBe(true);
+  });
 });

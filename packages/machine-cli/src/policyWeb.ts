@@ -4,14 +4,20 @@ import {
   canonicalize,
   canonicalSignedNoticeRecipients,
   compareNoticeRecipients,
+  adminPolicySignedEntry,
+  describePolicySigned,
   DOCUMENT_RETENTION_SECONDS,
   documentId,
   POLICY_DOMAIN,
+  printable,
   resolveMachineRef,
+  summarizePolicyChange,
   verifyDocument,
   verifyDocumentEnvelope,
   verifyNoticeRecipients,
+  type AdminPolicyDelivery,
   type Json,
+  type PolicyBody,
   type PolicyMode,
   type SignedDocument,
   type SignedNoticeRecipients,
@@ -239,8 +245,10 @@ export type SubmitAnswer =
       noticeRecipients?: 'sent' | 'already-there' | 'failed';
       noticeRecipientsPath?: 'direct' | 'inbox';
       noticeRecipientsMessage?: string;
+      /** The audit line of this signed policy could not be written: the policy IS signed and delivered, the history is missing this version (MACH-143). */
+      auditWarning?: string;
     }
-  | (Failure & { recorded?: true });
+  | (Failure & { recorded?: true; /** The audit line of this signed policy could not be written (MACH-143). */ auditWarning?: string });
 
 /** The policy is in force; a failure to clean the stored request notices it now allows is said on the page (a warning), never silent. */
 function withNoticesWarning<T extends { tone: 'success' | 'warning'; text: string }>(text: T, cleared: ReturnType<typeof clearCoveredNotices> | undefined): T | { tone: 'warning'; text: string } {
@@ -256,7 +264,95 @@ const BAD_PAYLOAD = 'expected {"policy": <signed policy>, "document": <signed in
  * The signed policy (and, for another machine, the signed inbox document) the page produced. Verified against the pinned admin key and the
  * current version, then stored and delivered like `machine admin allow`. `client` is for tests.
  */
-export async function submitPolicy(configDir: string, payload: unknown, now: number, options: { client?: RelayClient; /** Tries the peer channel before the inbox (decision 86). Absent: the inbox only. */ direct?: DirectDelivery } = {}): Promise<SubmitAnswer> {
+export async function submitPolicy(configDir: string, payload: unknown, now: number, options: SubmitOptions = {}): Promise<SubmitAnswer> {
+  const trace: Trace = { recorded: false };
+  const answer = await deliverPolicy(configDir, payload, now, options, trace);
+  return traced(payload, answer, trace, now, options);
+}
+
+export interface SubmitOptions {
+  client?: RelayClient;
+  /** Tries the peer channel before the inbox (decision 86). Absent: the inbox only. */
+  direct?: DirectDelivery;
+  /** The writer of the audit log of this machine (the one that holds its chain head). Absent: no audit line (tests of other things); the daemon always passes it. */
+  audit?: (entry: Record<string, Json>) => void;
+  /** The log of the daemon: one line per policy submitted from the page, signed or refused. */
+  log?: (line: string) => void;
+}
+
+/** What the delivery learned that the audit line needs and the answer does not carry. */
+interface Trace {
+  policy?: SignedPolicy;
+  target?: { uuid: string; name: string };
+  /** The policy the page edited from (absent: none on record). */
+  previous?: PolicyBody;
+  /** The very policy on record, sent again. */
+  retry?: boolean;
+  /** The signed policy was stored here (recordSignedPolicy or installPolicy): from then on it IS a signed version, whatever happens to the delivery. */
+  recorded: boolean;
+  handedOver?: boolean;
+  /** Why a recorded policy was not delivered: the short cause, not the whole sentence with the command that finishes the job. */
+  cause?: string;
+}
+
+/** One printable ASCII line, bounded: what a refusal says goes to a log without breaking it. */
+const printableLine = (text: string): string => printable(text.replace(/\s+/g, ' ').trim(), 500);
+
+const deliveryKind = (answer: SubmitAnswer & { ok: true }, trace: Trace): AdminPolicyDelivery => {
+  if (answer.delivery === 'installed') return 'installed';
+  if (answer.delivery === 'direct') return trace.handedOver === true ? 'handed-over' : 'acknowledged';
+  return answer.delivery;
+};
+
+/**
+ * MACH-143: a policy signed from the page leaves ONE audit line (target, versions, counts, delivery result) and one log line. A refusal before anything was stored is a log
+ * line only: the page reports that failure itself (admin-action-failed, decision 125), so the audit log does not get it twice. An audit line that cannot be written is
+ * said in the answer: the policy is signed and delivered all the same.
+ */
+function traced(payload: unknown, answer: SubmitAnswer, trace: Trace, now: number, options: SubmitOptions): SubmitAnswer {
+  const log = options.log ?? (() => undefined);
+  const { policy, target } = trace;
+  const quoted = (text: string): string => printableLine(text);
+  if (!answer.ok && !(answer.recorded === true && trace.recorded)) {
+    const asked = (payload as { policy?: { body?: { target?: unknown; version?: unknown } } } | null)?.policy?.body;
+    const which = policy !== undefined && target !== undefined ? `Policy v${policy.body.version} for ${target.uuid} from the page refused` : typeof asked?.target === 'string' && typeof asked.version === 'number' ? `Policy v${asked.version} for ${quoted(asked.target)} from the page refused` : 'A policy from the page was refused';
+    log(`${which} (${answer.reason}): ${quoted(answer.message)}`);
+    return answer;
+  }
+  if (policy === undefined || target === undefined) return answer;
+  if (answer.ok && !trace.recorded) {
+    log(`Policy v${policy.body.version} for ${target.name} is already installed on this machine: nothing to record (${target.uuid})`);
+    return answer;
+  }
+  const failed = !answer.ok;
+  const cause = failed ? (trace.cause ?? answer.message) : answer.ok && (answer.delivery === 'offline' || answer.delivery === 'inbox') ? answer.fallback?.cause : undefined;
+  const entry = adminPolicySignedEntry(
+    {
+      via: 'page',
+      target: target.uuid,
+      targetName: target.name,
+      version: policy.body.version,
+      baseVersion: policy.body.baseVersion,
+      change: summarizePolicyChange(trace.retry === true ? policy.body : trace.previous, policy.body),
+      delivery: failed ? 'failed' : deliveryKind(answer, trace),
+      ...(cause === undefined ? {} : { cause }),
+      ...(trace.retry === true ? { retry: true as const } : {}),
+    },
+    new Date(now * 1000).toISOString(),
+  );
+  log(`${describePolicySigned(entry)} (${target.uuid}, edited from v${policy.body.baseVersion})`);
+  if (options.audit === undefined) return answer;
+  try {
+    options.audit(entry);
+  } catch (e) {
+    const message = `the policy of "${target.name}" is signed and ${failed ? 'recorded' : 'delivered'} (version ${policy.body.version}) but the audit log could not take its line: ${(e as Error).message}. Fix the audit log of this machine (disk, permissions): this version is not in the history`;
+    log(`[warn] ${message}`);
+    return { ...answer, auditWarning: message };
+  }
+  return answer;
+}
+
+async function deliverPolicy(configDir: string, payload: unknown, now: number, options: SubmitOptions, trace: Trace): Promise<SubmitAnswer> {
   const p = typeof payload === 'object' && payload !== null ? (payload as { policy?: unknown; document?: unknown; noticeRecipients?: unknown }) : {};
   const policy = p.policy as SignedPolicy | undefined;
   if (typeof policy !== 'object' || policy === null || typeof policy.body !== 'object' || policy.body === null || typeof policy.signature !== 'string') return fail('bad-payload', BAD_PAYLOAD);
@@ -281,6 +377,8 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
   const resolved = resolveTarget(configDir, policy.body.target, now);
   if (!resolved.ok) return fail('unknown-machine', `the policy is written for ${policy.body.target}, which is not this machine nor a trusted peer of it (see \`machine list\`). Nothing was stored or sent`);
   const { target, toSelf } = resolved;
+  trace.policy = policy;
+  trace.target = { uuid: target.uuid, name: target.name };
   const mode = readMode(configDir);
   if (typeof mode !== 'string') return mode;
   if (toSelf && mode === 'local') return modeProblem(target);
@@ -291,6 +389,8 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
   const currentVersion = base.current?.body.version ?? 0;
   // The very policy that is on record: a retry (the relay failed the first time, or the page was clicked twice). It is not a stale edit.
   const isRetry = base.current !== undefined && canonicalize(base.current as unknown as Json) === canonicalize(policy as unknown as Json);
+  trace.previous = base.current?.body;
+  trace.retry = isRetry;
   if (isRetry && toSelf) return { ok: true, target, version: policy.body.version, delivery: 'installed', alreadyThere: true, deliveryText: installedText(target.name) };
   if (!isRetry && policy.body.baseVersion !== currentVersion) {
     return fail('stale-base', `the policy of "${target.name}" is at version ${currentVersion} (${base.source}), and this one was edited from version ${policy.body.baseVersion}: reload the page and allow it again. Nothing was stored or sent`);
@@ -324,14 +424,17 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
       return fail('refused', (e as Error).message);
     }
     recordSignedPolicy(configDir, policy);
+    trace.recorded = true;
     return { ok: true, target, version: policy.body.version, delivery: 'installed', deliveryText: withNoticesWarning(installedText(target.name), clearCoveredNotices(configDir, policy.body, now)) };
   }
 
   // The record first, like the CLI: the next edit starts from it, and `machine admin distribute --policy` can resend it.
   recordSignedPolicy(configDir, policy);
+  trace.recorded = true;
   // Direct delivery first (decision 86): the very same sealed document, straight to the target. Only an acknowledged installation counts.
   const attempt = options.direct === undefined ? undefined : await options.direct(target, document as SignedDocument);
   if (attempt?.ok === true) {
+    trace.handedOver = attempt.handedOver === true;
     const answer = {
       ok: true as const,
       target,
@@ -373,6 +476,7 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
       };
     }
     const why = attempt === undefined ? 'no direct delivery is available in this process' : attempt.ok ? 'it did not install it' : attempt.cause;
+    trace.cause = why;
     return { ...fail('relay-error', `the policy is signed and recorded (version ${policy.body.version}) but "${target.name}" could not be reached directly (${why}) and this machine has no relay to keep it for later. Run \`machine admin distribute --policy ${policyRecordFile(configDir, target.uuid)}\` when "${target.name}" is online; it is safe to run again`), recorded: true };
   }
   try {
@@ -382,6 +486,7 @@ export async function submitPolicy(configDir: string, payload: unknown, now: num
   } catch (raw) {
     if (raw instanceof RelayError && raw.code === 'id_conflict') return { ok: true, target, version: policy.body.version, delivery: 'inbox', alreadyThere: true, ...fallback };
     const message = (adminRelayError(raw) as Error).message;
+    trace.cause = message;
     return { ...fail('relay-error', `the policy is signed and recorded (version ${policy.body.version}) but the relay did not store it for "${target.name}": ${message}. Run \`machine admin distribute --policy ${policyRecordFile(configDir, target.uuid)}\` to send it again; it is safe to run again`), recorded: true };
   }
 }

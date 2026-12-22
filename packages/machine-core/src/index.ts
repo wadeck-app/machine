@@ -196,7 +196,7 @@ export {
   type AdminKeyCopyInput,
   type SignedAdminKeyCopy,
 } from './adminKeyCopyDocument.js';
-export { checkSharedPassphrase, reencryptAdminKey, REENCRYPT_COMMAND, SHARED_COPY_ITERATIONS, SHARED_PASSPHRASE_MIN_LENGTH, sharedCopyProblem, type ReencryptOptions } from './adminKeyShare.js';
+export { checkSharedPassphrase, reencryptAdminKey, REENCRYPT_COMMAND, SHARED_COPY_ITERATIONS, SHARED_PASSPHRASE_ADVISED_LENGTH, sharedCopyProblem, sharedPassphraseWarning, type ReencryptOptions } from './adminKeyShare.js';
 export { HINT_MAX_LENGTH, MAX_ITERATIONS, MIN_ITERATIONS, PASSPHRASE_MIN_LENGTH, PASSPHRASE_RECOMMENDED_LENGTH, adminKeyHint, checkHint, checkPassphrase, decryptAdminKey, encryptAdminKey, generatePassphrase, passphraseAdvice, type AdminKeyEnvelope, type PassphraseCheck } from './adminKey.js';
 export { checkRelayUrl, localModeApprovalNotice, printableAscii, reviewCandidacy, type CandidacyProblem, type CandidacyReview, type RelayUrlCheck, type RelayUrlProblem } from './candidacyReview.js';
 export { isUuid, machineNameProblem, normalizeMachineName, resolveMachineRef, type MachineEntry, type NormalizedName, type Resolution } from './reference.js';
@@ -292,6 +292,15 @@ export {
   type AdminVia,
   type ParsedReport as AdminActionFailedParsed,
 } from './adminActionFailed.js';
+export {
+  ADMIN_POLICY_DELIVERIES,
+  adminPolicySignedEntry,
+  describePolicySigned,
+  summarizePolicyChange,
+  type AdminPolicyDelivery,
+  type AdminPolicySignedReport,
+  type PolicySignedChange,
+} from './adminPolicySigned.js';
 export { MAX_NOTES, REQUESTS_WIDTH, layoutHistory, layoutRequests, type HistoryLayoutInput, type RequestsLayoutInput } from './requestsLayout.js';
 export {
   DEFAULT_TARGET_WAIT_CAP_SECONDS,

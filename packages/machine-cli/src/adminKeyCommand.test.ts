@@ -287,15 +287,37 @@ describe('machine admin key reencrypt', () => {
     expect(readFileSync(adminKeyFile(adminDir), 'utf8')).toBe(before);
   });
 
-  it('a new passphrase under 20 characters is refused three times, then it stops with the file untouched', async () => {
+  it('a new passphrase under 12 characters is refused three times, then it stops with the file untouched', async () => {
     const before = readFileSync(adminKeyFile(adminDir), 'utf8');
-    const short = 'short but valid 12';
+    const short = 'short one 1';
     const s = script([admin.passphrase, short, short, short]);
     const r = await cli(adminDir, ['admin', 'key', 'reencrypt'], s.prompt, { ask: s.ask });
     expect(r.code).not.toBe(0);
-    expect(r.err).toMatch(/at least 20/);
+    expect(r.err).toMatch(/at least 12/);
     expect(readFileSync(adminKeyFile(adminDir), 'utf8')).toBe(before);
     expect(r.out + r.err).not.toContain(short);
+  });
+
+  it('says the rule and the advice before the first prompt; a 12-character passphrase is accepted with one warning', async () => {
+    const twelve = 'twelve chars!';
+    const s = script([admin.passphrase, twelve, twelve]);
+    const r = await cli(adminDir, ['admin', 'key', 'reencrypt'], s.prompt, { ask: s.ask });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out.indexOf('Choose the new passphrase, or press Enter to keep the current one.')).toBeGreaterThan(-1);
+    expect(r.out).toMatch(/\[warn\] this passphrase has 13 characters/);
+    expect(decryptAdminKey(adminFile(), twelve).publicKey).toBe(adminFile().publicKey);
+    expect(r.out + r.err).not.toContain(twelve);
+  });
+
+  it('Enter at the new passphrase keeps the current one: unchanged passphrase, shared iterations, no confirmation asked', async () => {
+    const s = script([admin.passphrase, '']);
+    const r = await cli(adminDir, ['admin', 'key', 'reencrypt'], s.prompt, { ask: s.ask });
+    expect(r.code, r.err).toBe(0);
+    expect(adminFile().kdf.iterations).toBe(SHARED_COPY_ITERATIONS);
+    expect(decryptAdminKey(adminFile(), admin.passphrase).publicKey).toBe(adminFile().publicKey);
+    expect(r.out).toContain('the passphrase is unchanged');
+    expect(r.out).not.toContain('The old passphrase no longer opens');
+    expect(r.out + r.err).not.toContain('Confirm new passphrase');
   });
 
   it('two different confirmations are refused with the file untouched', async () => {

@@ -1,8 +1,8 @@
-import { checkHint, checkPassphrase, decryptAdminKey, encryptAdminKey, MAX_ITERATIONS, MIN_ITERATIONS, PASSPHRASE_RECOMMENDED_LENGTH, type AdminKeyEnvelope, type PassphraseCheck } from './adminKey.js';
+import { checkHint, checkPassphrase, decryptAdminKey, encryptAdminKey, MAX_ITERATIONS, MIN_ITERATIONS, PASSPHRASE_RECOMMENDED_LENGTH, passphraseAdvice, type AdminKeyEnvelope, type PassphraseCheck } from './adminKey.js';
 
 // WP7 of admin-key-distribution.md (decision 177, D-keyfile-reencrypt, OQ-2 option b): a copy of the admin key file outlives the machine it leaves for, so it
-// keeps the cost it had when it left (T-131). Before the FIRST copy leaves, the holder re-encrypts the file: a longer passphrase (checked as an error, not a
-// warning) and more PBKDF2 iterations. Pure: no file, no prompt.
+// keeps the cost it had when it left (T-131). Before the FIRST copy leaves, the holder re-encrypts the file: more PBKDF2 iterations and a warning (never a
+// refusal, user decision 2026-12-22) for a passphrase under 20 characters. Pure: no file, no prompt.
 
 /**
  * PBKDF2 iterations of a file that may be copied to another machine. STARTING VALUE, NOT FINAL: 4 times the old minimum (600000). The final number is to be
@@ -11,28 +11,29 @@ import { checkHint, checkPassphrase, decryptAdminKey, encryptAdminKey, MAX_ITERA
  */
 export const SHARED_COPY_ITERATIONS = 2_400_000;
 
-/** The shortest passphrase of a file that may be copied: the length `passphraseAdvice` only recommends (100 bits when generated). */
-export const SHARED_PASSPHRASE_MIN_LENGTH = PASSPHRASE_RECOMMENDED_LENGTH;
+/** The length advised for a file that is copied (a warning below it, never a refusal: user decision 2026-12-22, MACH-138; the general minimum of `checkPassphrase` stays). */
+export const SHARED_PASSPHRASE_ADVISED_LENGTH = PASSPHRASE_RECOMMENDED_LENGTH;
 
 /** The fix every refusal of a weak file names. */
 export const REENCRYPT_COMMAND = 'machine admin key reencrypt';
 
-/** The rules of `checkPassphrase`, and at least `SHARED_PASSPHRASE_MIN_LENGTH` characters as a refusal. */
+/** The general rules of `checkPassphrase` (12 characters, 6 distinct): a shared file accepts any passphrase that passes them. */
 export function checkSharedPassphrase(passphrase: string): PassphraseCheck {
-  const plain = checkPassphrase(passphrase, 'type a longer one');
-  if (!plain.ok) return plain;
+  return checkPassphrase(passphrase, 'type a longer one');
+}
+
+/** The one loud warning for a passphrase under `SHARED_PASSPHRASE_ADVISED_LENGTH` on a file that is copied; undefined when it is long enough. Never a refusal. */
+export function sharedPassphraseWarning(passphrase: string): string | undefined {
+  if (passphraseAdvice(passphrase) === undefined) return undefined;
   const length = Array.from(passphrase.normalize('NFKC')).length;
-  if (length < SHARED_PASSPHRASE_MIN_LENGTH) {
-    return { ok: false, message: `a file that is copied to other machines needs a passphrase of at least ${SHARED_PASSPHRASE_MIN_LENGTH} characters (this one has ${length}): anyone who steals one copy can guess it offline; type a longer phrase` };
-  }
-  return { ok: true };
+  return `this passphrase has ${length} characters: anyone who steals one copy of the file can guess it offline, and the iteration count only slows that down. ${SHARED_PASSPHRASE_ADVISED_LENGTH} or more characters, or a generated passphrase (\`machine admin init --generate\` makes one), is much safer`;
 }
 
 /** Why this file may not be copied yet (its iterations are under the target), with the fix; undefined when it may. Reads the header only. */
 export function sharedCopyProblem(envelope: AdminKeyEnvelope, minimum: number = SHARED_COPY_ITERATIONS): string | undefined {
   const iterations = envelope.kdf?.iterations;
   if (typeof iterations === 'number' && iterations >= minimum) return undefined;
-  return `the admin key file uses ${String(iterations)} KDF iterations and a copy needs at least ${minimum}: a copy keeps the cost it has when it leaves. Run \`${REENCRYPT_COMMAND}\` on this machine first (it asks the current passphrase and a new one of at least ${SHARED_PASSPHRASE_MIN_LENGTH} characters)`;
+  return `the admin key file uses ${String(iterations)} KDF iterations and a copy needs at least ${minimum}: a copy keeps the cost it has when it leaves. Run \`${REENCRYPT_COMMAND}\` on this machine first (it asks the current passphrase, then the new one: the same one may be kept)`;
 }
 
 export interface ReencryptOptions {
