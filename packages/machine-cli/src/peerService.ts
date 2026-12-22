@@ -35,6 +35,7 @@ import {
   type CarryStore,
   parseDeliverDocument,
   parseRequestNotice,
+  parseAllowSetNotice,
   parseRequestNoticeEnd,
   type NoticeOutcome,
   type StoredNotice,
@@ -854,6 +855,26 @@ class PeerService {
     return false;
   }
 
+  /**
+   * `allow-set-notice` (allow-set-request.md): the summary of a set a peer holds for its owner. Information only: nothing is stored here (the entries travel in the
+   * admin-signed `requests-list` answer), nothing runs, no policy changes. Acknowledged and audited, so the sender stops reporting it undelivered.
+   */
+  private allowSetNoticeFrame(session: PeerSession, message: unknown): ServiceAnswer {
+    const parsed = parseAllowSetNotice(message);
+    if (!parsed.ok) {
+      return this.refuse(session, undefined, 'bad-notice', `${parsed.message}: the peer runs an incompatible version`);
+    }
+    const { notice } = parsed;
+    if (this.noticeRateLimited(session.peerId)) {
+      return { type: 'refused', id: notice.id, reason: 'rate-limited', message: `too many request notices from this machine (limit ${MAX_NOTICES_PER_MINUTE} per minute): the notice was dropped` };
+    }
+    if (this.deps.directory.lookup(session.peerPublicKey) === undefined) {
+      return this.refuse(session, undefined, 'peer-revoked', 'this machine no longer trusts you: your registration was revoked or removed');
+    }
+    this.recordQuiet({ event: 'allow-set-notice', source: session.peerId, setId: notice.id, count: notice.count });
+    return { type: 'notice-ack', id: notice.id };
+  }
+
   /** `request-notice` and `request-notice-end`: information from a trusted peer, stored for `machine requests`. Never changes a policy, never runs anything. */
   private noticeFrame(session: PeerSession, message: unknown, notices: NoticeStoreDeps): ServiceAnswer {
     const now = this.deps.now();
@@ -1224,6 +1245,9 @@ class PeerService {
     const kind = typeof message === 'object' && message !== null ? (message as { type?: unknown }).type : undefined;
     if (deps.notices && (kind === 'request-notice' || kind === 'request-notice-end')) {
       return this.noticeFrame(session, message, deps.notices);
+    }
+    if (deps.notices && kind === 'allow-set-notice') {
+      return this.allowSetNoticeFrame(session, message);
     }
     if (deps.allowSets && (kind === 'allow-set-request' || kind === 'allow-set-withdraw')) {
       return this.allowSetFrame(session, message, kind, deps.allowSets);
