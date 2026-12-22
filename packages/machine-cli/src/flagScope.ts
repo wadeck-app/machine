@@ -10,6 +10,9 @@ import { MAX_PROMPT_TIMEOUT_SECONDS } from './prompt.js';
 // as the cause (one sentence) and the exact command to type instead (usage errors are `[fail] cause`, `Fix: fix`, never a pasted usage block).
 // The order of the checks is part of the behaviour: the first one that applies wins.
 
+/** The `machine admin` subcommands that send a signed document to a machine (wake: --wake and --no-wake apply). */
+const DOCUMENT_SENDING_ADMIN = new Set(['allow', 'allow-set', 'block', 'cmd-alias', 'sign-policy', 'distribute', 'notify-to', 'approve', 'revoke', 'rename', 'alias', 'share-key']);
+
 /** The commands that take no argument, or at most one: a typo is refused instead of silently ignored. */
 const MAX_POSITIONAL: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, log: 0, install: 1, 'batch-allow': 1 }; // run-log
 
@@ -162,9 +165,11 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   if (args.wake && args.noWake) {
     return p('--wake and --no-wake cannot be combined.', command === 'run' ? 'machine run <machine> --wake -- <command>' : 'machine ping <machine> --wake', '--wake forces the wake of a peer that cannot be reached, --no-wake forbids it');
   }
-  if ((args.wake || args.noWake) && command !== 'run' && command !== 'ping' && command !== 'batch-allow') {
+  // The `admin` commands that hand a signed document to a machine wake it when it sleeps (deliveryWake.ts), like `machine run`.
+  const sendsDocument = command === 'admin' && DOCUMENT_SENDING_ADMIN.has(rest[0] ?? '');
+  if ((args.wake || args.noWake) && command !== 'run' && command !== 'ping' && command !== 'batch-allow' && !sendsDocument) {
     const flag = args.wake ? '--wake' : '--no-wake';
-    return p(`${flag} only applies to \`machine run\`, \`machine batch-allow\` and \`machine ping\`.`, `machine ping <machine> ${flag}`, '`machine wake <machine>` wakes a peer now');
+    return p(`${flag} only applies to \`machine run\`, \`machine batch-allow\`, \`machine ping\` and the \`machine admin\` commands that send a document to a machine (allow, block, revoke, share-key, ...).`, `machine ping <machine> ${flag}`, '`machine wake <machine>` wakes a peer now');
   }
   if (!peerConnect) {
     const settings: Array<[string, unknown]> = [['--show', args.show || undefined], ['--no-shell', args.noShell || undefined], ['--type', args.type], ['--wake-mac', args.wakeMac], ['--wake-broadcast', args.wakeBroadcast], ['--wake-probe', args.wakeProbe], ['--wake-wait', args.wakeWait], ['--wake-max-unicast', args.wakeMaxUnicast], ['--wake-max-broadcast', args.wakeMaxBroadcast], ['--wake-connect-timeout', args.wakeConnectTimeout], ['--wake-settle', args.wakeSettle], ['--wake-hedge', args.wakeHedge]];

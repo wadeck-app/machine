@@ -19,9 +19,13 @@ import { readRelayAdminConfig, readRelayConfig, relayAdminFile, relayFile, write
 /** The label of the admin request: names the machine and tells it from the machine's own token in the console ("desktop admin" next to "desktop"). */
 export const adminLoginLabel = (machineName: string): string => `${deviceLabel(machineName).slice(0, 58).trim()} admin`;
 
-/** The person cannot be asked the pairing code (no terminal): the message names the commands to run. */
+/** The person cannot be asked the pairing code (no terminal): the message is the cause, `fix` the exact command to run, `detail` the longer text (the command log). */
 export class AdminLoginInputError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly fix: string,
+    readonly detail?: string,
+  ) {
     super(message);
     this.name = 'AdminLoginInputError';
   }
@@ -156,9 +160,13 @@ async function pairingFallback(configDir: string, o: AdminConsoleLoginOptions, r
     code = (await o.askPairingCode()).trim();
   } catch (e) {
     if (e instanceof PromptTimeoutError) throw e;
-    throw new AdminLoginInputError(`no pairing code could be asked (${(e as Error).message}): this relay does not support the full-access login yet, so pass a pairing code: ${fullPairingFix({ relay: relayUrl, ...(o.force ? { force: true } : {}) })}`);
+    throw new AdminLoginInputError(
+      `no pairing code could be asked (${(e as Error).message}): this relay does not support the full-access login yet.`,
+      `machine admin login <pairing-code> --relay ${relayUrl}${o.force ? ' --force' : ''}`,
+      `this relay does not support the full-access login yet, so pass a pairing code: ${fullPairingFix({ relay: relayUrl, ...(o.force ? { force: true } : {}) })}`,
+    );
   }
-  if (code.length === 0 || code.length > 32) throw new AdminLoginInputError('the pairing code is empty or longer than 32 characters: copy it again from the relay console');
+  if (code.length === 0 || code.length > 32) throw new AdminLoginInputError('the pairing code is empty or longer than 32 characters.', `machine admin login <pairing-code> --relay ${relayUrl}${o.force ? ' --force' : ''}`, 'copy the code again from the relay console');
   // Only reached with --full-access (the explicit opt-in), so a full-access pairing is accepted here.
   const login = await adminLogin(configDir, { code, relayUrl, force: o.force, client, fullAccess: true, ...(o.now ? { now: o.now } : {}) });
   if (login.scopes === null) o.say(`${FULL_ACCESS_WARNING}\n`);

@@ -246,8 +246,9 @@ describe('machine admin allow-set <machine> <set-id> --entries ...', () => {
     const id = await setId();
     const r = await allowSet('deadbeef', ['--entries', '1', '--out', join(root, 'x.json')]);
     expect(r.code).not.toBe(0);
-    expect(r.err).toContain(id.slice(0, 8));
-    expect(r.err).toMatch(/machine requests laptop/);
+    expect(r.code).toBe(3);
+    expect(r.err.split('\n').slice(1, 3)).toEqual(['[fail] no set whose id starts with "deadbeef" waits on laptop.', 'Fix: machine requests laptop']);
+    expect(id).toMatch(/^[0-9a-f-]+$/);
   });
 
   it('when the target does not list this machine as a notice recipient the policy is still signed and the failure to mark is said loudly with the fix (exit 1)', async () => {

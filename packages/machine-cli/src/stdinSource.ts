@@ -11,7 +11,7 @@ export interface StdinSourceIo {
   stdinIsTty?: boolean;
 }
 
-export type StdinRead = { ok: true; payload: Buffer } | { ok: false; kind: 'usage' | 'too-large'; message: string };
+export type StdinRead = { ok: true; payload: Buffer } | { ok: false; kind: 'too-large'; message: string } | { ok: false; kind: 'usage'; message: string; fix: string; detail?: string };
 
 const CEILING_TEXT = `${INPUT_MAX_BYTES_CEILING / 1024} KiB`;
 const tooLarge = (what: string, bytes: string): StdinRead => ({ ok: false, kind: 'too-large', message: `${what} is ${bytes}, above the ${CEILING_TEXT} that \`machine run\` can send on stdin (the hard ceiling of the protocol): send less. Nothing was sent` });
@@ -33,13 +33,13 @@ export async function readProcessStdin(): Promise<Buffer> {
 
 export async function readStdinPayload(source: string, io: StdinSourceIo): Promise<StdinRead> {
   if (source === '') {
-    return { ok: false, kind: 'usage', message: '--stdin needs a file, or - for the standard input: `machine run <machine> --stdin request.json -- <command>`' };
+    return { ok: false, kind: 'usage', message: '--stdin needs a file, or - for the standard input.', fix: 'machine run <machine> --stdin request.json -- <command>' };
   }
   if (source === '-') {
     // A terminal has no payload to give: say so instead of waiting for typed input. An injected reader (tests) is never a terminal unless said.
     const tty = io.stdinIsTty ?? (io.readStdin === undefined && process.stdin.isTTY === true);
     if (tty) {
-      return { ok: false, kind: 'usage', message: '--stdin - reads the standard input of this command, but it is a terminal: pipe the payload, for example `cat request.json | machine run <machine> --stdin - -- <command>`, or give a file with --stdin request.json. Nothing was sent' };
+      return { ok: false, kind: 'usage', message: '--stdin - reads the standard input of this command, but it is a terminal. Nothing was sent.', fix: 'cat request.json | machine run <machine> --stdin - -- <command>', detail: 'pipe the payload, or give a file with --stdin request.json' };
     }
     const payload = await (io.readStdin ?? readProcessStdin)();
     return payload.length > INPUT_MAX_BYTES_CEILING ? tooLarge('the standard input', `more than ${CEILING_TEXT}`) : { ok: true, payload };
@@ -48,11 +48,11 @@ export async function readStdinPayload(source: string, io: StdinSourceIo): Promi
   try {
     const stat = statSync(source);
     if (!stat.isFile()) {
-      return { ok: false, kind: 'usage', message: `--stdin ${source}: it is not a file; give a file, or - for the standard input. Nothing was sent` };
+      return { ok: false, kind: 'usage', message: `--stdin ${source}: it is not a file. Nothing was sent.`, fix: 'machine run <machine> --stdin request.json -- <command>', detail: 'give a file, or - for the standard input' };
     }
     size = stat.size;
   } catch (e) {
-    return { ok: false, kind: 'usage', message: `--stdin ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}); check the path, or pipe the payload with --stdin -. Nothing was sent` };
+    return { ok: false, kind: 'usage', message: `--stdin ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}). Nothing was sent.`, fix: 'cat request.json | machine run <machine> --stdin - -- <command>', detail: 'check the path, or pipe the payload with --stdin -' };
   }
   if (size > INPUT_MAX_BYTES_CEILING) {
     return tooLarge(`the file ${source}`, `${size} bytes`);
@@ -60,6 +60,6 @@ export async function readStdinPayload(source: string, io: StdinSourceIo): Promi
   try {
     return { ok: true, payload: readFileSync(source) };
   } catch (e) {
-    return { ok: false, kind: 'usage', message: `--stdin ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}). Nothing was sent` };
+    return { ok: false, kind: 'usage', message: `--stdin ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}). Nothing was sent.`, fix: 'cat request.json | machine run <machine> --stdin - -- <command>' };
   }
 }

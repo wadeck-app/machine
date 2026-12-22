@@ -5,6 +5,7 @@ import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { copyHolder } from './adminKeyCopyLedger.js';
 import { adminMachineUuid, adminRelayAccess, distributeRevocation, formatForCli, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
+import { currentDeliveryWake } from './deliveryWake.js';
 import { PromptTimeoutError } from './prompt.js';
 import { loadNetwork, registeredSerial, signAndInstallRevocation } from './network.js';
 import type { RelayClient } from './relayClient.js';
@@ -153,7 +154,7 @@ export async function runRevoke(configDir: string, o: RevokeOptions): Promise<Re
   let report: DistributionReport;
   let formatted: FormattedDistribution;
   try {
-    report = await (o.distribute ?? distributeRevocation)(configDir, peer.peerId, peer.name, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+    report = await (o.distribute ?? distributeRevocation)(configDir, peer.peerId, peer.name, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now, wake: currentDeliveryWake() }) });
     formatted = formatForCli(report, 'the revocation', retryDistribution(peer.peerId), { configDir, detail: o.detail });
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: peer.peerId, toName: peer.name, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };

@@ -58,13 +58,14 @@ function runVerify(ctx: CommandContext): number {
   }
   const file = auditLogFile(configDir);
   if (!existsSync(file) && listArchives(auditLayout(file)).archives.length === 0) {
-    return fail(`there is no audit log in ${configDir}: nothing to verify. The log is created by the daemon (\`machine daemon\`) or by the first request it handles`);
+    ctx.out.detail('the audit log is created by the daemon or by the first request it handles');
+    return ctx.out.fail(`there is no audit log in ${configDir}: nothing to verify.`, 'machine daemon', EXIT.failure);
   }
   let result;
   try {
     result = verifyAuditFiles(file, only === undefined ? {} : { only });
   } catch (e) {
-    return fail(`the audit log cannot be read: ${(e as Error).message}. Fix the permissions of ${configDir}, then run the command again`);
+    return ctx.out.fail(`the audit log cannot be read: ${(e as Error).message}.`, `fix the permissions of ${configDir}, then run \`machine audit verify\` again`, EXIT.failure);
   }
   // Every segment is a fact for the log; the screen says the verdict (and what is wrong).
   for (const seg of result.segments) ctx.out.detail(seg.ok ? `${seg.name}: ${seg.entries} entries, chain ok` : `${seg.name}: ${seg.entries} entries read, chain broken`);
@@ -117,7 +118,7 @@ async function runPrune(ctx: CommandContext): Promise<number> {
     try {
       answer = await (io.ask ?? ((label: string) => promptLine(label)))('Delete these segments (recorded in the log, cannot be undone)? [y/N] ');
     } catch (e) {
-      return fail(`no answer could be read (${(e as Error).message}): nothing was deleted. Run the command in a terminal, or add --yes in a script`);
+      return ctx.out.fail(`no answer could be read (${(e as Error).message}): nothing was deleted.`, `run the command in a terminal, or add --yes in a script: machine audit prune --keep ${keep} --yes`, EXIT.failure);
     }
     if (!/^y(es)?$/i.test(answer.trim())) {
       io.stderr('[info] nothing was deleted\n');
@@ -129,7 +130,8 @@ async function runPrune(ctx: CommandContext): Promise<number> {
     emit({ deleted: done.deleted, kept: plan.keep.length, recorded: true }, `[ok] ${done.deleted} segment(s) deleted, ${plan.keep.length} kept (recorded in the log: \`machine log --all\`)\n`);
     return EXIT.ok;
   } catch (e) {
-    return fail(`prune failed: ${(e as Error).message}. If the \`audit-pruned\` entry was already written, run the same command again: it deletes the files without writing a second entry`);
+    ctx.out.detail('if the `audit-pruned` entry was already written, running the same command again deletes the files without writing a second entry');
+    return ctx.out.fail(`prune failed: ${(e as Error).message}.`, `machine audit prune --keep ${keep} --yes`, EXIT.failure);
   }
 }
 
@@ -169,6 +171,7 @@ function runMigrate(ctx: CommandContext): number {
     for (const w of log.warnings) ctx.out.warn(w);
     return EXIT.ok;
   } catch (e) {
-    return fail(`migration failed: ${(e as Error).message}. The original audit.log is untouched until the last step; run machine audit verify`);
+    ctx.out.detail('the original audit.log is untouched until the last step');
+    return ctx.out.fail(`migration failed: ${(e as Error).message}.`, 'machine audit verify', EXIT.failure);
   }
 }

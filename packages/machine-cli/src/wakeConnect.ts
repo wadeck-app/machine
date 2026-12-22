@@ -44,9 +44,9 @@ export interface WakeSettings {
 }
 
 /** The wake block of a peer, validated again (a file edited by hand, a flag). Never throws: the message is meant for the person. */
-export function settingsFromConfig(peerName: string, wake: WakeConfig): { ok: true; settings: WakeSettings } | { ok: false; message: string } {
+export function settingsFromConfig(peerName: string, wake: WakeConfig): { ok: true; settings: WakeSettings } | { ok: false; message: string; fix: string } {
   const mac = parseMac(wake.mac);
-  if (!mac.ok) return { ok: false, message: `${mac.message}. Fix it with \`machine peer connect ${peerName} --wake-mac <aa:bb:cc:dd:ee:ff>\`` };
+  if (!mac.ok) return { ok: false, message: `${mac.message}.`, fix: `machine peer connect ${peerName} --wake-mac <aa:bb:cc:dd:ee:ff>` };
   let tuning: EffectiveTuning;
   try {
     tuning = resolveTuning({
@@ -59,18 +59,18 @@ export function settingsFromConfig(peerName: string, wake: WakeConfig): { ok: tr
       ...(wake.hedgeMs !== undefined ? { hedgeMs: wake.hedgeMs } : {}),
     });
   } catch (e) {
-    return { ok: false, message: (e as Error).message };
+    return { ok: false, message: (e as Error).message.replace(/\.?$/, '.'), fix: `machine peer connect ${peerName} --show` };
   }
   return { ok: true, settings: { mac: mac.mac, macBytes: mac.bytes, ...(wake.broadcast !== undefined ? { broadcast: wake.broadcast } : {}), tuning } };
 }
 
 /** `--wake` / `--no-wake` over the configured type. `--wake` needs a MAC (an entry with a wake block). */
-export function wakeEnabled(options: { connection: PeerConnection | undefined; wake: boolean; noWake: boolean; peerName: string }): { ok: true; enabled: boolean } | { ok: false; message: string } {
+export function wakeEnabled(options: { connection: PeerConnection | undefined; wake: boolean; noWake: boolean; peerName: string; /** The command line of the caller with this flag added (the fix of --wake with --no-wake); `machine ping <peer>` by default. */ retry?: (flag: string) => string }): { ok: true; enabled: boolean } | { ok: false; message: string; fix: string } {
   const { connection, wake, noWake, peerName } = options;
-  if (wake && noWake) return { ok: false, message: '--wake and --no-wake cannot be combined: --wake forces the wake of a peer that cannot be reached, --no-wake forbids it' };
+  if (wake && noWake) return { ok: false, message: '--wake and --no-wake cannot be combined.', fix: (options.retry ?? ((flag) => `machine ping ${peerName} ${flag}`))('--no-wake') };
   if (noWake) return { ok: true, enabled: false };
   if (wake) {
-    if (connection?.wake === undefined) return { ok: false, message: `--wake needs the MAC address of "${peerName}", and none is configured: run \`machine peer connect ${peerName} --wake-mac aa:bb:cc:dd:ee:ff\` once (the MAC is typed by you, never learned from the relay)` };
+    if (connection?.wake === undefined) return { ok: false, message: `--wake needs the MAC address of "${peerName}", and none is configured.`, fix: `machine peer connect ${peerName} --wake-mac aa:bb:cc:dd:ee:ff` };
     return { ok: true, enabled: true };
   }
   return { ok: true, enabled: connection?.type === 'ping-if-not-reachable-magic-packet' };
@@ -82,7 +82,7 @@ export interface WakeEnv {
   self: { uuid: string; name: string };
   peer: PeerToReach;
   /** Which command asked for the wake (audit). */
-  requestedBy: 'run' | 'ping' | 'wake';
+  requestedBy: 'run' | 'ping' | 'wake' | 'deliver';
   /** An explicit `machine wake`: the 60 s cooldown (made for the automatic wakes of `run` and `ping`) does not apply. The packet limits do. */
   bypassCooldown?: boolean;
   epochSeconds: () => number;

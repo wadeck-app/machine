@@ -45,6 +45,7 @@ import { MachineNameError } from './errors.js';
 import { resolveConfigDir } from './paths.js';
 import { openCliLog, type CliLog } from './cliLog.js';
 import { createOut } from './out.js';
+import { deliveryWakeFor, useDeliveryWake } from './deliveryWake.js';
 import { appVersion } from './version.js';
 import { checkDaemonVersion, daemonVersionLines, isDaemonVersionWarning } from './daemonVersionCheck.js';
 
@@ -410,6 +411,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   try {
     const configDir = resolveConfigDir(args.configDir, env);
     const ctx: CommandContext = { args, rest, io, configDir, env, fail: failPlain, emit, out };
+    // The commands that hand a signed document to a machine wake it when it sleeps, like `machine run` (deliveryWake.ts); the daemon never does. Cleared in the finally below.
+    useDeliveryWake(command === 'daemon' ? undefined : deliveryWakeFor(ctx));
 
     // Offline and read-only: before the update notice and the leftover warnings, so that its stdout and stderr hold nothing else (a tool reads them in its tests).
     if (command === 'batch-allow') return await runBatchAllow(ctx);
@@ -669,6 +672,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       return out.fail(e.short, e.fix, EXIT.failure);
     }
     if (e instanceof UsageError) return usageFail({ cause: e.message, fix: e.fix ?? 'machine --help' });
-    return fail((e as Error).message, e instanceof MachineNameError ? EXIT.usage : EXIT.failure);
+    if (e instanceof MachineNameError) return usageFail({ cause: e.message, fix: e.fix ?? `machine ${command} --name desktop`, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
+    return fail((e as Error).message, EXIT.failure);
+  } finally {
+    useDeliveryWake(undefined);
   }
 }

@@ -134,12 +134,12 @@ export function makeWakeEnv(ctx: CommandContext, trusted: TrustedPeer, options: 
 }
 
 /** The wake settings of a peer for `run` and `ping`: undefined when the connection does not wake (the type and the flags decide). Failures are returned as a message. */
-export function wakeSettingsFor(ctx: CommandContext, peer: PeerToReach, connection: PeerConnection | undefined): { ok: true; settings: WakeSettings | undefined } | { ok: false; message: string } {
-  const decision = wakeEnabled({ connection, wake: ctx.args.wake, noWake: ctx.args.noWake, peerName: peer.name });
+export function wakeSettingsFor(ctx: CommandContext, peer: PeerToReach, connection: PeerConnection | undefined, retry?: (flag: string) => string): { ok: true; settings: WakeSettings | undefined } | { ok: false; message: string; fix: string } {
+  const decision = wakeEnabled({ connection, wake: ctx.args.wake, noWake: ctx.args.noWake, peerName: peer.name, ...(retry !== undefined ? { retry } : {}) });
   if (!decision.ok) return decision;
   if (!decision.enabled || connection?.wake === undefined) return { ok: true, settings: undefined };
   const settings = settingsFromConfig(peer.name, connection.wake);
-  return settings.ok ? { ok: true, settings: settings.settings } : { ok: false, message: settings.message };
+  return settings.ok ? { ok: true, settings: settings.settings } : settings;
 }
 
 /** `connections.json` for `peer`, or a failure already reported. */
@@ -306,7 +306,8 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
     const mac = given.mac ?? current?.wake?.mac;
     if (mac === undefined && (wakeKeys.length > 0 || given.broadcast !== undefined)) {
       const flag = given.broadcast !== undefined ? '--wake-broadcast' : LABELS[wakeKeys[0] as WakeTuningField].flag;
-      return fail(`${flag} needs the MAC address of "${peer.name}", and none is configured: give --wake-mac aa:bb:cc:dd:ee:ff in the same command (the MAC is typed by you, never learned from the relay)`, EXIT.usage);
+      const value = given.broadcast !== undefined ? given.broadcast : given.tuning[wakeKeys[0] as WakeTuningField];
+      return usageFail(ctx, problem(`${flag} needs the MAC address of "${peer.name}", and none is configured.`, `machine peer connect ${peer.name} --wake-mac aa:bb:cc:dd:ee:ff ${flag} ${String(value)}`, 'give --wake-mac in the same command: the MAC is typed by you, never learned from the relay'));
     }
     let type = given.type ?? current?.type;
     let autoType = false;
@@ -314,7 +315,7 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
       type = given.mac !== undefined ? TYPE_NOTE : 'direct';
       autoType = given.mac !== undefined;
     }
-    if (type === TYPE_NOTE && mac === undefined) return fail(`--type ${TYPE_NOTE} needs the MAC address of "${peer.name}": add --wake-mac aa:bb:cc:dd:ee:ff (the MAC is typed by you, never learned from the relay)`, EXIT.usage);
+    if (type === TYPE_NOTE && mac === undefined) return usageFail(ctx, problem(`--type ${TYPE_NOTE} needs the MAC address of "${peer.name}".`, `machine peer connect ${peer.name} --type ${TYPE_NOTE} --wake-mac aa:bb:cc:dd:ee:ff`, 'the MAC is typed by you, never learned from the relay'));
 
     const next: PeerConnection = { type: type as ConnectionType };
     const shell = args.noShell ? undefined : (given.shell ?? current?.shell);
@@ -333,7 +334,7 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
       try {
         resolveTuning(Object.fromEntries(WAKE_TUNING_FIELDS.filter((f) => wake[f] !== undefined).map((f) => [f, wake[f]])));
       } catch (e) {
-        return fail((e as Error).message, EXIT.usage);
+        return usageFail(ctx, problem((e as Error).message.replace(/\.?$/, '.'), `machine peer connect ${peer.name} --show`, 'the current wake settings are listed by --show; each timing has its own --wake-* flag'));
       }
     }
 
@@ -382,7 +383,7 @@ export async function runWake(ctx: CommandContext): Promise<number> {
     return fail(`no MAC address is configured for "${peer.name}": run \`machine peer connect ${peer.name} --wake-mac aa:bb:cc:dd:ee:ff\` once (the MAC is typed by you, never learned from the relay; \`ip link\` or \`ipconfig /all\` on that machine shows it)`);
   }
   const settings = settingsFromConfig(peer.name, connection.wake);
-  if (!settings.ok) return fail(settings.message);
+  if (!settings.ok) return ctx.out.fail(settings.message, settings.fix, EXIT.failure);
   const sinks = stderrSinks(ctx, true);
   try {
     const target = await targetFor(ctx, peer, connection, sinks.warn);

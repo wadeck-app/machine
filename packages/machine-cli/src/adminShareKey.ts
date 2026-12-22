@@ -17,7 +17,8 @@ import { adminKeyFileForApproval } from './adminKeyCopy.js';
 import { copyHolder, recordCopySent } from './adminKeyCopyLedger.js';
 import { networkAliasMap } from './aliasesStore.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
-import { directDeliveryFor } from './directDelivery.js';
+import { directDeliveryFor, type DirectDelivery } from './directDelivery.js';
+import { currentDeliveryWake } from './deliveryWake.js';
 import {
   adminMachineIdentity,
   adminRelayAccess,
@@ -59,6 +60,8 @@ export interface ShareKeyOptions {
   minIterations?: number;
   /** Milliseconds, for the timed unlock that shows the cost of the floor (default `performance.now`). */
   clock?: () => number;
+  /** Tests inject the direct channel; the default is the real one of this configuration directory (woken first when the target sleeps and has a wake setup). */
+  direct?: DirectDelivery;
 }
 
 /** A refusal that ends the command as `[fail] <message>`, `Fix: <fix>`, `Details: <log>` (`out.fail`): nothing was signed or sent. */
@@ -73,7 +76,8 @@ export class ShareKeyRefusal extends Error {
 }
 
 export interface ShareKeyResult {
-  sent: Array<{ uuid: string; name: string; id: string }>;
+  /** `delivered`: the target acknowledged the copy over the direct channel. `left-at-relay`: only stored in the relay inbox, it installs it when it reads it. */
+  sent: Array<{ uuid: string; name: string; id: string; delivery: 'delivered' | 'left-at-relay' }>;
   /** The machines the person did not confirm: nothing was sent to them. */
   declined: string[];
   /** The machines that already hold a copy and were left out (no --resend): nothing was asked or sent for them. */
@@ -206,7 +210,7 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
     const registrations = trustedRegistrations(configDir, o.now());
     const report = emptyReport();
     report.machines = confirmed.length;
-    const sender = { client: access.client, adminUuid: self?.uuid ?? null, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) };
+    const sender = { client: access.client, adminUuid: self?.uuid ?? null, now: o.now, configDir, direct: o.direct ?? directDeliveryFor(configDir, { now: o.now, wake: currentDeliveryWake() }) };
     const issuedAt = o.now();
     const attempted: Array<{ uuid: string; name: string }> = [];
     for (const target of confirmed) {
@@ -230,13 +234,20 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
       recordCopySent(configDir, { uuid: target.uuid, name: target.name, adminKeyId: pin.adminKeyId, at: o.now(), via: 'share-key' });
       const warning = await o.audit({ event: 'admin-key-copy-sent', id, to: target.uuid, adminKeyId: pin.adminKeyId });
       if (warning !== undefined) o.say(`[warn] ${warning}\n`);
-      sent.push({ uuid: target.uuid, name: target.name, id });
+      sent.push({ uuid: target.uuid, name: target.name, id, delivery: (report.direct ?? []).some((d) => d.toUuid === target.uuid && d.kind === 'admin-key-copy') ? 'delivered' : 'left-at-relay' });
     }
     const missing = confirmed.filter((t) => !sent.some((s) => s.uuid === t.uuid)).map((t) => t.name);
     const formatted = formatForCli(report, 'the key copy', retryShareKey(missing.length > 0 ? missing : confirmed.map((t) => t.name)), { configDir, detail: o.detail });
     if (formatted.out) o.say(formatted.out);
     for (const s of sent) {
-      o.say(`[ok] copy delivered to "${printable(s.name)}": there, run \`machine admin key accept ${s.id}\`\n`);
+      const name = printable(s.name);
+      if (s.delivery === 'delivered') o.say(`[ok] copy delivered to "${name}": there, run \`machine admin key accept ${s.id}\`\n`);
+      else {
+        // Only a machine that could not be reached is "back" later (and wakeable); one that answered and refused, or was never dialled, reads the inbox at its next check.
+        const unreachable = (report.fallbacks ?? []).some((x) => x.toUuid === s.uuid && (x.code === 'unreachable' || x.code === 'unknown-peer' || x.code === 'no-answer'));
+        const when = unreachable ? `it installs when ${name} is back (\`machine wake ${name}\` wakes it now)` : 'it installs it at its next inbox check';
+        o.say(`[ok] copy left for "${name}" at the relay: ${when}, then run \`machine admin key accept ${s.id}\` there\n`);
+      }
     }
     if (skipped.length > 0) {
       const names = (list: string[]): string => (list.length > 0 ? list.map((n) => `"${printable(n)}"`).join(', ') : 'nobody');

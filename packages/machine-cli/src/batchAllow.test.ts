@@ -188,8 +188,7 @@ describe('machine batch-allow: usage errors exit 2', () => {
   it('- on a terminal is refused instead of waiting for typed input', async () => {
     const r = await cli(dir, ['batch-allow', 'a', '--manifest', '-', '--check', '--shell', 'sh'], undefined, { readStdin: async () => Buffer.from(''), stdinIsTty: true });
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/terminal/);
-    expect(r.err).toMatch(/pipe/);
+    expect(r.err.split('\n').slice(0, 2)).toEqual(['[fail] --manifest - reads the standard input of this command, but it is a terminal.', 'Fix: <tool> remote manifest | machine batch-allow a --manifest - --check']);
   });
 
   it('the options that talk to the target are refused with --check, by name (offline means offline)', async () => {

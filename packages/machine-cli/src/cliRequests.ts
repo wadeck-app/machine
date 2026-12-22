@@ -170,7 +170,11 @@ async function runDeny(ctx: CommandContext, id: string, reason: string | undefin
     const nowSeconds = Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
     const sent = await denyRemoteCommand(configDir, { peer: machine, id, ...(reason !== undefined ? { reason } : {}) }, nowSeconds, { allowLocal: io.allowLoopbackPeers === true, ...(args.address !== undefined ? { address: args.address } : {}) });
     if (!sent.ok) {
-      return fail(sent.message, sent.reason === 'bad-deny' || sent.reason === 'ambiguous' || sent.reason === 'bad-reason' || sent.reason === 'unknown-peer' ? EXIT.usage : EXIT.failure);
+      if (sent.reason === 'bad-deny' || sent.reason === 'ambiguous' || sent.reason === 'bad-reason' || sent.reason === 'unknown-peer') {
+        // A reason that is refused is fixed by the reason; the other refusals by the id, which `machine requests <machine>` lists.
+        return usageFail(ctx, problem(sent.message.replace(/\.?$/, '.'), sent.reason === 'bad-reason' ? `machine requests ${machine} --deny ${id} --reason "<reason>"` : sent.reason === 'unknown-peer' ? 'machine list' : `machine requests ${machine}`));
+      }
+      return fail(sent.message, EXIT.failure);
     }
     emit(sent, `[ok] denied the request ${sent.id.slice(0, 8)} held on ${sent.peer?.name ?? machine}: its caller is answered refused (denied)${reason !== undefined ? ' with your reason' : ''}\n`);
     return EXIT.ok;
@@ -178,7 +182,8 @@ async function runDeny(ctx: CommandContext, id: string, reason: string | undefin
   const client = createDaemonClient({ configDir, commands: makeCommands(configDir, appVersion) });
   const r = (await client.send('deny', { id, ...(reason !== undefined ? { reason } : {}) })) as Awaited<ReturnType<ReturnType<typeof makeCommands>['deny']>>;
   if (!r.ok) {
-    return fail(r.message, r.reason === 'bad-reason' || r.reason === 'too-short' || r.reason === 'ambiguous' ? EXIT.usage : EXIT.failure);
+    if (r.reason === 'bad-reason' || r.reason === 'too-short' || r.reason === 'ambiguous') return usageFail(ctx, problem(r.message.replace(/\.?$/, '.'), r.reason === 'bad-reason' ? `machine requests --deny ${id} --reason "<reason>"` : 'machine requests'));
+    return fail(r.message, EXIT.failure);
   }
   emit(r, `[ok] denied ${r.shell} "${r.command}" from ${r.peer.slice(0, 8)}: its caller is answered refused (denied)${reason !== undefined ? ` with your reason` : ''}
 `);

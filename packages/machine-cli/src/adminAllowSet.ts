@@ -85,7 +85,10 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     // ----- Deny: restricting, no signature, no passphrase.
     if (action.kind === 'deny') {
       const sent = toSelf ? await resolveLocal(configDir, { id: setId, deny: true, ...(args.reason !== undefined ? { reason: args.reason } : {}) }) : await resolveSetRemote(configDir, reference, { id: setId, deny: true, ...(args.reason !== undefined ? { reason: args.reason } : {}) }, now(), allowOptions);
-      if (!sent.ok) return fail(resolveFailure(sent.reason, sent.message, target.name, setId), sent.reason === 'bad-resolve' || sent.reason === 'ambiguous' ? EXIT.usage : EXIT.failure);
+      if (!sent.ok) {
+        if (sent.reason === 'bad-resolve' || sent.reason === 'ambiguous') return bad(`${target.name}: ${sent.message.replace(/\.?$/, '.')}`, `machine requests ${target.name}`, 'it lists the sets that wait, with their ids');
+        return fail(resolveFailure(sent.reason, sent.message, target.name, setId), EXIT.failure);
+      }
       emit({ kind: 'denied', machine: target.name, set: sent.ack.id, name: sent.ack.name, state: sent.ack.state, ...(args.reason !== undefined ? { reason: args.reason } : {}) }, `[ok] denied the set "${sent.ack.name}" (${sent.ack.id.slice(0, 8)}) on ${target.name}: its caller reads "denied"${args.reason !== undefined ? ` with your reason (${JSON.stringify(args.reason)})` : ''} and \`machine batch-allow --wait\` exits 5. Nothing was allowed by it\n`);
       return EXIT.ok;
     }
@@ -114,18 +117,19 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     const matches = sets.filter((s) => s.id.startsWith(setId));
     if (matches.length !== 1) {
       const waiting = sets.length === 0 ? `no set waits on ${target.name}` : `the sets that wait on ${target.name}: ${sets.map((s) => `${s.id.slice(0, 8)} "${s.name}" from ${s.peerName}`).join('; ')}`;
-      return fail(`${matches.length === 0 ? `no set whose id starts with "${setId}" waits on ${target.name}` : `"${setId}" starts ${matches.length} sets on ${target.name}: give more characters`} (${waiting}). \`machine requests ${target.name}\` lists them; a target on a build older than allow sets cannot report any (\`machine cli update\` there), and a set that was withdrawn, denied, decided or expired is not listed any more`, matches.length === 0 ? EXIT.reference : EXIT.usage);
+      ctx.out.detail(`${waiting}. \`machine requests ${target.name}\` lists them; a target on a build older than allow sets cannot report any (\`machine cli update\` there), and a set that was withdrawn, denied, decided or expired is not listed any more`);
+      return ctx.out.fail(matches.length === 0 ? `no set whose id starts with "${setId}" waits on ${target.name}.` : `"${setId}" starts ${matches.length} sets on ${target.name}: give more characters.`, `machine requests ${target.name}`, matches.length === 0 ? EXIT.reference : EXIT.usage);
     }
     const view = matches[0] as AdminSetView;
 
     // ----- What each entry is, against the policy this machine last signed for the target.
     const plan: SetEntryPlan[] = view.entries.flatMap((e) => planSetEntries([e], view.declined, current, now(), platformOfShell(e.shell), view.aliases));
     const picked = pickOf(action, plan);
-    if (!picked.ok) return fail(`${picked.message}. Nothing was signed`, EXIT.usage);
+    if (!picked.ok) return bad(`${picked.message}. Nothing was signed.`, `machine admin allow-set ${here} --entries <numbers or ids>`);
     // The aliases the owner picks by name: each must be a definition of the set that can be signed (a typo or a conflict refuses the choice).
     const aliasRows = planSetAliases(view.entries, view.aliases, current);
     const aliasPick = args.aliasPicks === undefined ? { ok: true as const, names: [] as string[] } : parseAliasPick(args.aliasPicks, aliasRows);
-    if (!aliasPick.ok) return fail(`${aliasPick.message}. Nothing was signed`, EXIT.usage);
+    if (!aliasPick.ok) return bad(`${aliasPick.message}. Nothing was signed.`, `machine admin allow-set ${here} --aliases <names>`);
     const chosenPlan = picked.indices.map((i) => plan[i - 1] as SetEntryPlan);
     const flags: LifetimeInput = { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) };
     const entries: PolicyEntry[] = [];
@@ -137,7 +141,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     let fromHint = 0;
     for (const p of chosenPlan) {
       const life = setEntryLifetime(p, flags);
-      if (!life.ok) return fail(life.message, EXIT.usage);
+      if (!life.ok) return bad(life.message.replace(/\.?$/, '.'), `machine admin allow-set ${here} ${action.kind === 'entries' ? `--entries ${action.text}` : '--all-entries'} --for 1h`);
       if (life.source === 'hint') fromHint += 1;
       const source = view.entries.find((e) => e.index === p.index);
       const built = buildAllowEntry(p.text, p.shell, life.input, now(), source?.stdin, aliases);

@@ -8,6 +8,7 @@ import { recordCopySent } from './adminKeyCopyLedger.js';
 import { sealApproval, sealBundle } from './approval.js';
 import { distributeAdminRenewal, distributeMachine, formatForCli, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor, type DirectDelivery } from './directDelivery.js';
+import { currentDeliveryWake } from './deliveryWake.js';
 import { clockText, expiryText } from './humanTime.js';
 import { PromptTimeoutError } from './prompt.js';
 import { blankBefore, createSteps, trackedSay } from './steps.js';
@@ -284,7 +285,7 @@ export type ApproveResult =
  * machine. A document handed over that way is installed by the new machine once its human confirmed the security code, so the report says "handed over".
  */
 export function directFor(configDir: string, now: () => number, via: { intro: Pick<IntroductionSource, 'deliver'>; id: string; uuid: string } | undefined): DirectDelivery {
-  const base = directDeliveryFor(configDir, { now });
+  const base = directDeliveryFor(configDir, { now, wake: currentDeliveryWake() });
   if (via === undefined) return base;
   return async (to, document) => {
     if (to.uuid !== via.uuid) return base(to, document);

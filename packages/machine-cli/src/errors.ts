@@ -9,9 +9,13 @@ export class NotInitializedError extends Error {
   }
 }
 
-/** The machine name cannot be derived or normalised: the message names the fix (`--name`). */
+/** The machine name cannot be derived or normalised: the message is the cause, `fix` the exact command (without it the caller names `--name`), `detail` the longer text (the command log). */
 export class MachineNameError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly fix?: string,
+    readonly detail?: string,
+  ) {
     super(message);
     this.name = 'MachineNameError';
   }

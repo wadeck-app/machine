@@ -143,8 +143,9 @@ describe('machine admin login', () => {
     });
     expect(r.code).toBe(2);
     expect(r.err + r.out).toContain("[warn] this relay does not support the full-access login yet");
-    expect(r.err).toMatch(/machine admin login <code>/);
-    expect(r.err).toMatch(/WITHOUT "Limited to scopes"/);
+    expect(r.err).toMatch(/^\[fail\] no pairing code could be asked \(.+\): this relay does not support the full-access login yet\.$/m);
+    expect(r.err).toContain(`Fix: machine admin login <pairing-code> --relay ${relay.url}\n`);
+    expect(r.err + r.out).toMatch(/WITHOUT "Limited to scopes"/);
   });
 });
 

@@ -24,6 +24,7 @@ import { runBlock } from './adminBlock.js';
 import { runCmdAlias } from './adminCmdAlias.js';
 import { cmdAliasWords } from './cmdAliasFlags.js';
 import { directDeliveryFor } from './directDelivery.js';
+import { currentDeliveryWake } from './deliveryWake.js';
 import { runRevoke, UnresolvedReferenceError } from './adminRevoke.js';
 import { runRename } from './adminRename.js';
 import { runAdminInvite } from './adminInvite.js';
@@ -64,10 +65,10 @@ import { failureOfError, failureOfExit, reportCliFailure, watchedAction } from '
 const epochSeconds = () => Math.floor(Date.now() / 1000);
 
 /** `--days` is an OPTIONAL explicit limit of a registration (decision 130): absent means no expiry. A bad value is a usage error naming the fix. */
-function daysOption(raw: string | undefined): { days: number | undefined } | { error: string } {
+function daysOption(raw: string | undefined, fix: string): { days: number | undefined } | { error: UsageProblem } {
   if (raw === undefined) return { days: undefined };
   const days = Number(raw);
-  if (!Number.isInteger(days) || days < 1 || days > 3650) return { error: `--days must be a whole number from 1 to 3650, got "${raw}" (leave it out for a registration with no expiry)` };
+  if (!Number.isInteger(days) || days < 1 || days > 3650) return { error: problem(`--days must be a whole number from 1 to 3650, got "${raw}".`, fix, 'leave --days out for a registration with no expiry') };
   return { days };
 }
 
@@ -191,8 +192,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     }
     if (sub === undefined) {
       // `machine admin` alone (decision 66): what waits for approval, read-only. The list of `admin approve`, without any question and without an approval.
-      if (args.reject) return fail('--reject needs the id of the candidacy: `machine admin approve <id> --reject` (`machine admin` alone only lists)', EXIT.usage);
-      if (args.days !== undefined) return fail('--days belongs to `machine admin approve <id> --days <n>` (`machine admin` alone only lists)', EXIT.usage);
+      if (args.reject) return bad(problem('--reject needs the id of the candidacy; `machine admin approve` lists them.', 'machine admin approve <id> --reject', '`machine admin` alone only lists what waits'));
+      if (args.days !== undefined) return bad(problem('--days does not apply to `machine admin` alone: it only lists.', `machine admin approve <id> --days ${args.days}`));
       const never = (what: string) => async (): Promise<string> => {
         throw new Error(`internal error: \`machine admin\` alone must not ask ${what}`);
       };
@@ -217,7 +218,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       }
     }
     if (sub === 'init') {
-      if (first !== undefined) return fail(`unexpected argument "${first}" for \`machine admin init\``, EXIT.usage);
+      if (first !== undefined) return bad(arityProblem('admin init', '', undefined, first));
       // The existing-key check comes before any question, and before the first header.
       assertCanInitAdminKey(configDir);
       const say = trackedSay(args.json ? io.stderr : io.stdout);
@@ -260,7 +261,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       try {
         declared = inputOf(args);
       } catch (e) {
-        if (e instanceof InputDeclarationError) return fail(`${e.message}. Nothing was signed`, EXIT.usage);
+        if (e instanceof InputDeclarationError) return bad(problem(`${e.message}. Nothing was signed.`, `machine admin allow ${first} --stdin text --stdin-chars letters+digits+space -- <command>`));
         throw e;
       }
       try {
@@ -395,7 +396,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       }
       // No admin relay token: the policy goes straight to the target when it can be dialled, else it is named as offline with the command that sends it later (relay-free.md section 10).
       const access = adminRelayAccess(configDir);
-      const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: epochSeconds, configDir, direct: directDeliveryFor(configDir) });
+      const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: epochSeconds, configDir, direct: directDeliveryFor(configDir, { wake: currentDeliveryWake() }) });
       const formatted = formatForCli(report, 'the signed policy', args.out ? `machine admin distribute --policy ${args.out}` : 'machine admin distribute --policy <file>', { configDir, detail: ctx.out.detail });
       if (formatted.out) io.stderr(formatted.out);
       if (formatted.failed) {
@@ -479,11 +480,11 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     if (sub === 'register') {
       if (first === undefined || second !== undefined) return bad(arityProblem('admin register', '<info.json> --out <bundle.json>', first === undefined ? 'the info.json file' : undefined, second, 'usage: machine admin register <info.json> --out <bundle.json> [--days <n>] [--secret-from <bundle.json>]'));
       // The bundle holds a pair secret: it is only ever written to a file, never to stdout or a log.
-      if (!args.out) return fail('register needs --out <bundle.json>: the bundle contains a secret and is never printed', EXIT.usage);
-      if (existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      if (!args.out) return bad(problem('`machine admin register` needs --out <bundle.json>.', `machine admin register ${first} --out bundle.json`, 'the bundle contains a secret and is never printed'));
+      if (existsSync(args.out) && !args.force) return ctx.out.fail(`${args.out} already exists.`, `machine admin register ${first} --out ${args.out} --force (or choose another file)`, EXIT.failure);
       // Everything that can be checked is checked before the admin is asked to type the passphrase.
-      const limit = daysOption(args.days);
-      if ('error' in limit) return fail(limit.error, EXIT.usage);
+      const limit = daysOption(args.days, `machine admin register ${first} --out ${args.out} --days 30`);
+      if ('error' in limit) return bad(limit.error);
       const days = limit.days;
       const reused = args.secretFrom ? readObject(args.secretFrom, 'bundle').pairSecret : undefined;
       if (args.secretFrom && typeof reused !== 'string') return fail(`${args.secretFrom} has no pair secret: pass the bundle produced by \`machine admin register\``);
@@ -498,7 +499,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       if (second !== undefined) return bad(arityProblem('admin login', '', undefined, second, 'usage: machine admin login [<code>] [--relay <url>] [--force] [--full-access]'));
       // No default relay: given with --relay, or the one of the saved admin token. Checked before a code is asked for.
       const adminRelay = args.relay ?? readRelayAdminConfig(configDir)?.relayUrl;
-      if (adminRelay === undefined) return fail('machine admin login needs the relay: `machine admin login --relay <host-or-url>`, for example --relay https://relay.example.com (the relay is named once, then the stored one is reused)', EXIT.usage);
+      if (adminRelay === undefined) return bad(problem('`machine admin login` needs the relay.', 'machine admin login --relay relay.example.com', 'the relay is a host or a URL (for example --relay https://relay.example.com); it is named once, then the stored one is reused'));
       // `warnFull`: the console login already said it (a [warn] line); the pairing code path says it here.
       const finish = (r: { relayUrl: string; label: string; scopes: string[] | null }, warnFull: boolean): number => {
         if (!existsSync(adminKeyFile(configDir))) io.stderr('[warn] this machine has no admin key yet: run `machine admin init` before `machine admin approve`\n');
@@ -510,7 +511,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         if (first !== undefined) {
           // A code: the pairing path, kept for scripts and for relays that predate the confirm-only login.
           const code = first.trim();
-          if (code.length === 0 || code.length > 32) return fail('the pairing code is empty or longer than 32 characters: copy it again from the relay console', EXIT.usage);
+          if (code.length === 0 || code.length > 32) return bad(problem('the pairing code is empty or longer than 32 characters.', `machine admin login <pairing-code> --relay ${adminRelay}`, 'copy the code again from the relay console'));
           return finish(await adminLogin(configDir, { code, relayUrl: adminRelay, force: args.force, fullAccess: args.fullAccess }), true);
         }
         // No code: the admin confirms a request in the relay console (decision 59). Ctrl-C stops the wait cleanly.
@@ -536,7 +537,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           process.removeListener('SIGINT', onSigint);
         }
       } catch (e) {
-        if (e instanceof AdminLoginInputError) return fail(e.message, EXIT.usage);
+        if (e instanceof AdminLoginInputError) return bad(problem(e.message, e.fix, e.detail));
         if (e instanceof RelayError) return fail(e.message);
         throw e;
       }
@@ -544,13 +545,13 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     if (sub === 'approve') {
       if (second !== undefined) return bad(arityProblem('admin approve', '', undefined, second, 'usage: machine admin approve [<id>] [--relay <url>] [--days <n>] [--reject]'));
       // Options of `join` are refused rather than silently ignored: the comparison of the code is never skippable.
-      if (args.yesFinalCode !== undefined) return fail('`machine admin approve` has no option to skip the comparison of the code: confirm it at the prompt, in a terminal', EXIT.usage);
-      if (args.resume || args.noWait || args.timeout !== undefined) return fail('--resume, --no-wait and --timeout belong to `machine join`, not to `machine admin approve`', EXIT.usage);
-      const limit = daysOption(args.days);
-      if ('error' in limit) return fail(limit.error, EXIT.usage);
+      if (args.yesFinalCode !== undefined) return bad(problem('`machine admin approve` has no option to skip the comparison of the code.', 'machine admin approve', 'confirm the code at the prompt, in a terminal'));
+      if (args.resume || args.noWait || args.timeout !== undefined) return bad(problem('--resume, --no-wait and --timeout belong to `machine join`, not to `machine admin approve`.', 'machine admin approve'));
+      const limit = daysOption(args.days, 'machine admin approve --days 30');
+      if ('error' in limit) return bad(limit.error);
       const days = limit.days;
-      if (args.reject && first === undefined) return fail('--reject needs the id of the candidacy to reject: run `machine admin approve` to list them', EXIT.usage);
-      if (first !== undefined && first.trim().length === 0) return fail('the candidacy id is empty', EXIT.usage);
+      if (args.reject && first === undefined) return bad(problem('--reject needs the id of the candidacy; `machine admin approve` lists them.', 'machine admin approve <id> --reject'));
+      if (first !== undefined && first.trim().length === 0) return bad(problem('the candidacy id is empty.', 'machine admin approve', 'the id is shown by `machine admin approve` (it lists the pending candidacies)'));
       try {
         const result = await runApprove(configDir, {
           introduction: introductionSourceVia(configDir),
@@ -582,7 +583,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return EXIT.ok;
       } catch (e) {
         if (first !== undefined && args.optionLike.includes(first) && e instanceof Error && e.message.startsWith('no pending candidacy matches')) {
-          return fail(`unknown option "${first}": see \`machine --help\` (and it is not the id of a pending candidacy either: run \`machine admin approve\` to list them)`, EXIT.usage);
+          return bad(problem(`unknown option "${first}": it is not the id of a pending candidacy either.`, 'machine --help', '`machine admin approve` lists the pending candidacies'));
         }
         if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
         throw e;
@@ -591,7 +592,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     if (sub === 'revoke') {
       if (first === undefined || second !== undefined) return bad(arityProblem('admin revoke', '<name|alias|uuid>', first === undefined ? 'a machine, alias or uuid' : undefined, second));
       // A revocation has no validity period: refused rather than silently ignored.
-      if (args.days !== undefined) return fail('--days does not apply to `machine admin revoke`: a revocation does not expire (it covers the registration serial it names)', EXIT.usage);
+      if (args.days !== undefined) return bad(problem('--days does not apply to `machine admin revoke`: a revocation does not expire.', `machine admin revoke ${first}`, 'a revocation covers the registration serial it names'));
       try {
         const r = await runRevoke(configDir, { reference: first, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds, verbose: args.verbose === true || args.json === true });
         emit({ revoked: r.uuid, name: r.name, serial: r.serial, distribution: r.distribution?.report ?? null }, '');
@@ -608,7 +609,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       // Decision 114: the admin re-issues the registration of a machine under a new name.
       if (first === undefined || second === undefined || rest[3] !== undefined) return bad(first === undefined || second === undefined ? problem('`machine admin rename` needs a machine and its new name.', `machine admin rename ${first ?? '<machine>'} <new-name>`) : arityProblem('admin rename', '<machine> <new-name>', undefined, rest[3]));
       // A rename keeps the expiry of the registration: refused rather than silently ignored.
-      if (args.days !== undefined) return fail('--days does not apply to `machine admin rename`: a rename keeps the expiry of the registration (`machine admin approve` renews it)', EXIT.usage);
+      if (args.days !== undefined) return bad(problem('--days does not apply to `machine admin rename`: a rename keeps the expiry of the registration.', `machine admin rename ${first} ${second}`, '`machine admin approve` renews the registration'));
       try {
         const r = await runRename(configDir, { reference: first, newName: second, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds });
         emit({ renamed: r.uuid, oldName: r.oldName, name: r.newName, serial: r.serial, resent: r.resent, distribution: r.distribution?.report ?? null }, '');
@@ -635,7 +636,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       else if (first === undefined) return bad(problem('`machine admin alias` needs an action: set, rm, list or send.', 'machine admin alias list', usage));
       else if (first !== 'set' && first !== 'rm' && first !== 'list' && first !== 'send') return bad(problem(`unknown alias action "${first}".`, 'machine admin alias list', usage));
       else return bad(problem(`wrong arguments for \`machine admin alias ${first}\`.`, first === 'set' ? 'machine admin alias set <alias> <machine>' : first === 'rm' ? 'machine admin alias rm <alias>' : `machine admin alias ${first}`, usage));
-      if (args.days !== undefined) return fail('--days does not apply to `machine admin alias`: an alias does not expire', EXIT.usage);
+      if (args.days !== undefined) return bad(problem('--days does not apply to `machine admin alias`: an alias does not expire.', `machine admin alias ${first ?? 'list'}${second === undefined ? '' : ` ${second}`}${extra === undefined ? '' : ` ${extra}`}`));
       try {
         const r = await runAliasAdmin(configDir, { ...options, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds });
         if (args.json) io.stdout(`${JSON.stringify({ serial: r.serial ?? null, aliases: r.entries, signed: r.signed, distribution: r.distribution?.report ?? null }, null, 2)}\n`);
@@ -662,7 +663,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
   if (command === 'peer') {
     const [sub, first, second] = rest;
     if (sub === 'info') {
-      if (first !== undefined) return fail(`unexpected argument "${first}" for \`machine peer info\``, EXIT.usage);
+      if (first !== undefined) return bad(arityProblem('peer info', '', undefined, first));
       const info = exportMachineInfo(configDir);
       const text = `${JSON.stringify(info, null, 2)}\n`;
       if (args.out) {
@@ -746,10 +747,11 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
   return undefined;
 }
 
+/** A declaration of the stdin payload that is valid: the fix of a refused one. */
+const STDIN_DECLARATION = '--stdin-format text --stdin-chars letters+digits+space';
+
 async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: RunReporter): Promise<number> { // run-log
   const { args, rest, io, configDir } = ctx;
-  // The refusals of the arguments are usage errors (the code of the --json document); a later failure names its own kind.
-  const usageFail = (message: string): number => (reporter.as('usage'), ctx.fail(message, EXIT.peer));
   // The command line of this run with one flag changed: the fix of a refused flag.
   const runLine = (flags: string): string => `machine run ${ref ?? '<machine>'} ${flags} -- <command>`;
   // The usage error of the command line itself: `[fail] cause`, `Fix: command`; the --json document carries "<cause> Fix: <fix>".
@@ -798,18 +800,18 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   let declared: InputDeclaration | undefined;
   if (args.stdinFormat !== undefined || args.stdinChars !== undefined || args.stdinMax !== undefined) {
     if (args.stdin === undefined) {
-      return usageFail('--stdin-format, --stdin-chars and --stdin-max declare the rule of the payload you send: add --stdin <file|-> (the payload), or remove them');
+      return usageProblemFail(problem('--stdin-format, --stdin-chars and --stdin-max declare the rule of the payload: they need --stdin.', `machine run ${ref} --stdin <file|-> -- <command>`, 'add --stdin <file|-> (the payload), or remove the declaration flags'));
     }
     if (args.stdinFormat === undefined) {
-      return usageFail('--stdin-chars and --stdin-max belong to a declaration: add --stdin-format <text|json> (the declaration is the format, the characters --stdin-chars <families> and optionally --stdin-max <n>k)');
+      return usageProblemFail(problem('--stdin-chars and --stdin-max belong to a declaration: they need --stdin-format.', `machine run ${ref} --stdin ${args.stdin} ${STDIN_DECLARATION} -- <command>`, 'the declaration is the format (--stdin-format text|json), the characters (--stdin-chars <families>) and optionally --stdin-max <n>k'));
     }
     if (args.stdinChars === undefined) {
-      return usageFail('--stdin-format needs --stdin-chars <families>: the characters your payload may contain are a whitelist you choose, there is no implicit set (letters+digits+space is a start; utf8-text allows any text; the list: machine admin allow --help)');
+      return usageProblemFail(problem('--stdin-format needs --stdin-chars <families>.', `machine run ${ref} --stdin ${args.stdin} ${STDIN_DECLARATION} -- <command>`, 'the characters your payload may contain are a whitelist you choose, there is no implicit set (letters+digits+space is a start; utf8-text allows any text; the list: machine admin allow --help)'));
     }
     try {
       declared = parseInputDeclaration({ format: args.stdinFormat, chars: args.stdinChars, ...(args.stdinMax !== undefined ? { max: args.stdinMax } : {}) }, '--stdin-format').declaration;
     } catch (e) {
-      if (e instanceof InputDeclarationError) return usageFail(`${e.message}. Nothing was sent`);
+      if (e instanceof InputDeclarationError) return usageProblemFail(problem(`${e.message}. Nothing was sent.`, `machine run ${ref} --stdin ${args.stdin} ${STDIN_DECLARATION} -- <command>`));
       throw e;
     }
   }
@@ -822,7 +824,7 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
         reporter.refusal({ type: 'refused', reason: 'input-too-large', message: read.message }, read.message, { sentInput: false });
         return ctx.fail(read.message, EXIT.peer);
       }
-      return usageFail(read.message);
+      return usageProblemFail(problem(read.message, read.fix.replaceAll('<machine>', ref), read.detail));
     }
     payload = read.payload;
   }
@@ -836,8 +838,8 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   const chosen = resolveRunShell({ explicit: args.shell, peerDefault: read.connection?.shell, platform: process.platform });
   const shell: Shell = chosen.shell;
   if (chosen.source === 'peer-default') ctx.out.detail(`shell ${shell}: the default of ${peer.name} (machine peer connect ${peer.name} --shell; --shell overrides it)`);
-  const wakeSettings = wakeSettingsFor(ctx, peer, read.connection);
-  if (!wakeSettings.ok) return fail(wakeSettings.message, EXIT.peer);
+  const wakeSettings = wakeSettingsFor(ctx, peer, read.connection, (flag) => `machine run ${ref} ${flag} -- <command>`);
+  if (!wakeSettings.ok) return usageProblemFail(problem(wakeSettings.message, wakeSettings.fix));
   // run-log: from here the run is recorded, whatever its end
   recorder.target({ self: { name: self.name, uuid: self.uuid }, peer: { name: peer.name, uuid: peer.peerId }, shell, command, wait });
   // The same resolution and connection as `machine ping` (peerConnect.ts): the address override, the pinned addresses, or the verified record of the relay.

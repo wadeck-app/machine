@@ -42,6 +42,11 @@ export interface DirectDeliveryDeps {
   now?: () => number;
   /** Longest wait for the acknowledgement (default 5 s). */
   ackTimeoutMs?: number;
+  /**
+   * A connection that wakes the peer first when it cannot be reached (deliveryWake.ts): given the peer, returns it, or undefined when this peer has no wake setup (or wake is
+   * off for this command): then `connect` is used as before. It rejects with the message of the wake that did not work. Absent: no wake (the daemon and the page).
+   */
+  wake?: (peer: PeerToReach) => (() => Promise<DeliverSession>) | undefined;
 }
 
 /** The target is a build that predates this document kind (or envelope version): the fix is on the target, not in the document. */
@@ -77,7 +82,8 @@ export function createDirectDelivery(deps: DirectDeliveryDeps): DirectDelivery {
     }
     let session: DeliverSession;
     try {
-      session = await deps.connect(peer);
+      const waking = deps.wake?.(peer);
+      session = await (waking === undefined ? deps.connect(peer) : waking());
     } catch (e) {
       return fail('unreachable', printable((e as Error).message, 400), true);
     }
@@ -147,6 +153,8 @@ export interface DirectOptions {
   /** Tests only: let a record point to loopback. */
   allowLocal?: boolean;
   now?: () => number;
+  /** The wake of the CLI command that sends (deliveryWake.ts); absent for the daemon and the page, which never wake. */
+  wake?: DirectDeliveryDeps['wake'];
 }
 
 /** The real thing for a config directory: the trusted peers of this machine, the pinned addresses or the signed address record, the mutual-TLS channel. */
@@ -156,6 +164,7 @@ export function directDeliveryFor(configDir: string, options: DirectOptions = {}
   let connect: ReturnType<typeof makeNoticeConnect> | undefined;
   return createDirectDelivery({
     now,
+    ...(options.wake !== undefined ? { wake: options.wake } : {}),
     peerOf: (uuid) => loadNetwork(configDir, now()).directory.find(uuid),
     connect: async (peer) => {
       // The lookup plus the connection is bounded as a whole; a connection that finishes after the limit is closed.

@@ -189,7 +189,11 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
   if (args.forceRegister && sub !== 'register') return usageFail(ctx, problem('--force-register only applies to `machine cli register`.', 'machine cli register --force-register'));
 
   const deps = resolveDeps(ctx);
-  const devRefusal = (): number | undefined => (isReleaseVersion(deps.version) ? undefined : fail(devBuildRefusalMessage('machine', deps.version)));
+  const devRefusal = (): number | undefined => {
+    if (isReleaseVersion(deps.version)) return undefined;
+    ctx.out.detail(devBuildRefusalMessage('machine', deps.version));
+    return ctx.out.fail(`dev build ${deps.version}: refusing to update the global install of machine.`, 'machine cli update (run it with the installed binary, not with this build)', EXIT.failure);
+  };
 
   try {
     switch (sub) {

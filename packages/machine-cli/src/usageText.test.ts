@@ -87,7 +87,7 @@ const CASES: Array<[string[], string, string]> = [
   [['requests', '--deny', '7', '--all'], '--deny names one request: it cannot be combined with --all.', 'machine requests --deny 7'],
   [['list', '--reason', 'x'], '--reason only applies to `machine requests --deny`, `machine admin block` and `machine policy block`.', 'machine requests --deny <id> --reason "<text>"'],
   [['ping', 'm', '--wake', '--no-wake'], '--wake and --no-wake cannot be combined.', 'machine ping <machine> --wake'],
-  [['list', '--wake'], '--wake only applies to `machine run`, `machine batch-allow` and `machine ping`.', 'machine ping <machine> --wake'],
+  [['list', '--wake'], '--wake only applies to `machine run`, `machine batch-allow`, `machine ping` and the `machine admin` commands that send a document to a machine (allow, block, revoke, share-key, ...).', 'machine ping <machine> --wake'],
   [['list', '--show'], '--show only applies to `machine peer connect`.', 'machine peer connect <machine> --show'],
   [['list', '--wake-mac', 'aa:bb:cc:dd:ee:ff'], '--wake-mac only applies to `machine peer connect`.', 'machine peer connect <machine> --wake-mac aa:bb:cc:dd:ee:ff'],
   [['list', '--address', 'a:1', '--address', 'b:2'], '--address can be given only once here.', 'machine peer connect <machine> --address a:1 --address b:2'],

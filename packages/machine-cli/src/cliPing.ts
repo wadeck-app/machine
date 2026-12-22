@@ -74,7 +74,7 @@ export async function runPingCommand(ctx: CommandContext): Promise<number> {
   const read = connectionOf(ctx, peer);
   if (!read.ok) return read.exit;
   const wakeSettings = wakeSettingsFor(ctx, peer, read.connection);
-  if (!wakeSettings.ok) return fail(wakeSettings.message, EXIT.usage);
+  if (!wakeSettings.ok) return ctx.out.fail(wakeSettings.message, wakeSettings.fix, EXIT.usage);
   // One wake per ping: the rounds after a wake (answered or not) connect directly, so a count of 10 never means ten wakes.
   let wakeAllowed = wakeSettings.settings !== undefined;
   let wakeSummary: WakeSummary | undefined;

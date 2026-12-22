@@ -202,10 +202,18 @@ describe('wakeEnabled: which connections may wake', () => {
   it('--wake with no MAC configured says how to set it; --wake with --no-wake is a usage error', () => {
     const r = wakeEnabled({ connection: { type: 'direct' }, wake: true, noWake: false, peerName: 'linux-box' });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/machine peer connect linux-box --wake-mac aa:bb:cc:dd:ee:ff/);
+    if (!r.ok) {
+      expect(r.message).toBe('--wake needs the MAC address of "linux-box", and none is configured.');
+      expect(r.fix).toBe('machine peer connect linux-box --wake-mac aa:bb:cc:dd:ee:ff');
+    }
     const both = wakeEnabled({ connection: undefined, wake: true, noWake: true, peerName: 'x' });
     expect(both.ok).toBe(false);
-    if (!both.ok) expect(both.message).toMatch(/--wake and --no-wake/);
+    if (!both.ok) {
+      expect(both.message).toBe('--wake and --no-wake cannot be combined.');
+      expect(both.fix).toBe('machine ping x --no-wake');
+    }
+    const run = wakeEnabled({ connection: undefined, wake: true, noWake: true, peerName: 'x', retry: (flag) => `machine run x ${flag} -- <command>` });
+    if (!run.ok) expect(run.fix).toBe('machine run x --no-wake -- <command>');
   });
 });
 
@@ -221,9 +229,13 @@ describe('settingsFromConfig', () => {
   it('refuses a bad MAC and a configuration that sends nothing, with the fix', () => {
     const bad = settingsFromConfig('box', { mac: 'zz' });
     expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.fix).toBe('machine peer connect box --wake-mac <aa:bb:cc:dd:ee:ff>');
     const none = settingsFromConfig('box', { mac: MAC, maxUnicast: 0, maxBroadcast: 0 });
     expect(none.ok).toBe(false);
-    if (!none.ok) expect(none.message).toMatch(/no packet would ever be sent/);
+    if (!none.ok) {
+      expect(none.message).toMatch(/no packet would ever be sent/);
+      expect(none.fix).toBe('machine peer connect box --show');
+    }
   });
 });
 

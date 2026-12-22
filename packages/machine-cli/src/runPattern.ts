@@ -5,7 +5,8 @@
 import { resolveRunShell, suggestPattern, SHELLS, type PatternSuggestion, type Shell } from '@wadeck-app/machine-core';
 import { connectionOf, resolveTrustedPeer } from './cliWake.js';
 import { SELF_ADVICE } from './selfAdvice.js';
-import { EXIT, type CommandContext } from './cliTypes.js';
+import { EXIT, type CommandContext, type UsageProblem } from './cliTypes.js';
+import { problem, unknownShellProblem, usageFail as printUsage } from './usageFail.js';
 
 type ShellSource = 'flag' | 'peer-default' | 'assumed';
 
@@ -80,24 +81,26 @@ function explainText(shell: Shell, source: ShellSource, peerName: string | undef
 /** `machine run [<machine>] [--shell <s>] --explain-pattern "<command>" [--json]`: offline, exit 0 with a suggestion, 1 when nothing varies. */
 export function runExplainPattern(ctx: CommandContext): number {
   const { args, rest, io } = ctx;
-  const usage = (message: string): number => ctx.fail(message, EXIT.usage);
+  const bad = (p: UsageProblem): number => printUsage(ctx, p);
   const command = args.explainPattern as string;
+  // The command line of this call: the fix of a refused flag.
+  const line = `machine run${rest[0] === undefined ? '' : ` ${rest[0]}`} --explain-pattern ${JSON.stringify(command)}`;
   if (command.length === 0) {
-    return usage('--explain-pattern needs the command to explain, as ONE quoted argument: machine run --explain-pattern "task list -p ab6b11a2"');
+    return bad(problem('--explain-pattern needs the command to explain, as ONE quoted argument.', 'machine run --explain-pattern "task list -p ab6b11a2"'));
   }
   if (args.passthrough.length > 0) {
-    return usage('give the command once: either --explain-pattern "<command>" or after `--`, not both (--explain-pattern explains, it never runs anything)');
+    return bad(problem('give the command once: either --explain-pattern "<command>" or after `--`, not both.', line, '--explain-pattern explains, it never runs anything'));
   }
   if (rest.length > 1) {
-    return usage(`unexpected argument "${rest[1] as string}": --explain-pattern takes at most one machine name (it gives the default shell of that peer)`);
+    return bad(problem(`unexpected argument "${rest[1] as string}": --explain-pattern takes at most one machine name.`, line, 'the machine only gives the default shell of that peer'));
   }
   for (const [flag, used] of RUN_ONLY_FLAGS) {
     if (used(args)) {
-      return usage(`${flag} belongs to a real run: --explain-pattern is offline and nothing is sent, so it would be ignored; remove ${flag}`);
+      return bad(problem(`${flag} belongs to a real run: --explain-pattern is offline and nothing is sent.`, line, `${flag} would be ignored: remove it`));
     }
   }
   if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) {
-    return usage(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`);
+    return bad(unknownShellProblem(args.shell, line));
   }
   let peerName: string | undefined;
   let peerDefault: Shell | undefined;

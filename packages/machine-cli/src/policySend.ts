@@ -1,6 +1,7 @@
 import type { SignedPolicy } from '@wadeck-app/machine-core';
 import { adminMachineUuid, distributePolicy, formatForCli, type AdminRelayAccess } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
+import { currentDeliveryWake } from './deliveryWake.js';
 import { writeFileAtomic } from './fsutil.js';
 import { clearCoveredNotices } from './noticesStore.js';
 
@@ -69,7 +70,7 @@ export async function sendSignedPolicy(i: SendPolicyInput): Promise<SendPolicyRe
   if (i.access !== undefined) {
     delivery = 'inbox';
     const deliver = i.distribute ?? distributePolicy;
-    const report = await deliver(i.signed, { client: i.access.client, adminPrivateKeyPkcs8: i.adminPrivateKeyPkcs8, adminUuid: adminMachineUuid(i.configDir), now: i.now, configDir: i.configDir, direct: directDeliveryFor(i.configDir, { now: i.now }) });
+    const report = await deliver(i.signed, { client: i.access.client, adminPrivateKeyPkcs8: i.adminPrivateKeyPkcs8, adminUuid: adminMachineUuid(i.configDir), now: i.now, configDir: i.configDir, direct: directDeliveryFor(i.configDir, { now: i.now, wake: currentDeliveryWake() }) });
     const retry = `machine admin distribute --policy ${i.outFile ?? i.recordFile}`;
     const formatted = formatForCli(report, 'the signed policy', retry, { configDir: i.configDir, detail: i.detail, deny: { denyPolicy: (i.signed.body.deny ?? []).length > 0, machine: i.target.name } });
     failed = formatted.failed;

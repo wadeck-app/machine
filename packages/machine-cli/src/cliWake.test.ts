@@ -164,7 +164,7 @@ describe('machine peer connect <machine> (set)', () => {
     it('a timing flag with no MAC configured says to set the MAC first', async () => {
       const r = await connect(['laptop', '--wake-probe', '8']);
       expect(r.code).toBe(2);
-      expect(r.err).toMatch(/--wake-probe needs the MAC address of "laptop".*--wake-mac/);
+      expect(r.err.split('\n').slice(0, 2)).toEqual(['[fail] --wake-probe needs the MAC address of "laptop", and none is configured.', 'Fix: machine peer connect laptop --wake-mac aa:bb:cc:dd:ee:ff --wake-probe 8']);
     });
 
     it('the automatic type with no MAC says to give one', async () => {
@@ -315,7 +315,7 @@ describe('machine peer connect <machine> --remove', () => {
 
 describe('flags are accepted only where they mean something', () => {
   it.each([
-    [['status', '--wake'], /--wake only applies to `machine run`, `machine batch-allow` and `machine ping`/],
+    [['status', '--wake'], /--wake only applies to `machine run`, `machine batch-allow`, `machine ping` and the `machine admin` commands that send a document to a machine/],
     [['run', 'laptop', '--no-wake', '--wake', '--', 'echo'], /--wake and --no-wake cannot be combined/],
     [['run', 'laptop', '--wake-probe', '5', '--', 'echo'], /--wake-probe only applies to `machine peer connect`/],
     [['ping', '--wake-mac', 'aa:bb:cc:dd:ee:01'], /--wake-mac only applies to `machine peer connect`/],

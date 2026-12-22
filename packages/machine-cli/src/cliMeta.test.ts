@@ -108,7 +108,9 @@ describe('machine cli update', () => {
     let ran = false;
     const r = await run(['cli', 'update'], { version: '0.1.0', updaterPath: join(dir, 'u.cjs'), runUpdater: async () => void (ran = true) });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/\[fail\] dev build 0\.1\.0: refusing to update the global install of machine/);
+    const lines = r.err.split('\n');
+    expect(lines[0]).toBe('[fail] dev build 0.1.0: refusing to update the global install of machine.');
+    expect(lines[1]).toBe('Fix: machine cli update (run it with the installed binary, not with this build)');
     expect(ran).toBe(false);
   });
 

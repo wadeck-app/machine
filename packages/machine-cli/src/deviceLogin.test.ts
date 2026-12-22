@@ -449,7 +449,7 @@ describe('no default relay', () => {
   it('admin login needs --relay (or a stored admin relay): usage error, no code asked', async () => {
     const r = await cli(dir, ['admin', 'login', '87654321'], forbidden('a prompt'), headless);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/admin login needs the relay/);
+    expect(r.err.split('\n').slice(0, 2)).toEqual(['[fail] `machine admin login` needs the relay.', 'Fix: machine admin login --relay relay.example.com']);
     expect(relay.requests).toHaveLength(0);
   });
 });

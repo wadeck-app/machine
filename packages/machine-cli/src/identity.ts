@@ -50,7 +50,7 @@ export function chooseMachineName(typed: string | undefined, hostname: () => str
   const raw = hostname();
   const firstLabel = raw.split('.')[0] ?? '';
   const r = normalizeMachineName(firstLabel.length > 0 ? firstLabel : raw);
-  if (!r.ok) throw new MachineNameError(`the computer name ${JSON.stringify(raw)} cannot be turned into a machine name: pass one with --name <name> (letters, digits and hyphens, for example --name desktop)`);
+  if (!r.ok) throw new MachineNameError(`the computer name ${JSON.stringify(raw)} cannot be turned into a machine name.`, undefined, 'pass one with --name <name> (letters, digits and hyphens, for example --name desktop)');
   return {
     name: r.name,
     note: `name "${r.name}" taken from the computer name "${raw}"; --name changes it`,
@@ -72,7 +72,7 @@ export function ensureMachine(configDir: string, options: { name?: string; hostn
   }
   if (existing !== undefined) {
     if (options.name !== undefined) {
-      throw new MachineNameError(`this machine is already initialized as "${existing.name}" (${existing.uuid}): --name only applies when the identity is created, its name is signed at enrollment; for a friendlier local label use \`machine alias set <label> ${existing.name}\``);
+      throw new MachineNameError(`this machine is already initialized as "${existing.name}" (${existing.uuid}): --name only applies when the identity is created.`, `machine alias set <label> ${existing.name}`, 'its name is signed at enrollment; an alias is a friendlier local label');
     }
     return { machine: existing, created: false };
   }

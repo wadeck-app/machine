@@ -166,3 +166,45 @@ describe('describeAttempt', () => {
     );
   });
 });
+
+// A sleeping target (MACH-155): the command that sends may wake it before the direct attempt (deliveryWake.ts); the dependency is a connector per peer.
+describe('direct delivery with a wake connector', () => {
+  const answered = (): DeliverSession => session(async () => ({ type: 'deliver-ack', id: DOC.body.id, outcome: 'installed' }));
+  const build = (wake: NonNullable<Parameters<typeof createDirectDelivery>[0]['wake']>) => {
+    const plain: string[] = [];
+    const delivery = createDirectDelivery({
+      peerOf: () => PEER,
+      connect: async (peer) => (plain.push(peer.name), answered()),
+      wake,
+      clock: () => 0,
+      now: () => NOW,
+    });
+    return { delivery, plain };
+  };
+
+  it('uses the connector of the wake instead of the plain connection, and the delivery is acknowledged through it', async () => {
+    const woken: string[] = [];
+    const w = build((peer) => async () => (woken.push(peer.name), answered()));
+    expect(await w.delivery(TO, DOC)).toEqual({ ok: true, outcome: 'installed', ms: 0 });
+    expect(woken).toEqual(['thinkcentre']);
+    expect(w.plain).toEqual([]);
+  });
+
+  it('a peer with no wake setup (the factory answers undefined) is connected as before', async () => {
+    const w = build(() => undefined);
+    expect(await w.delivery(TO, DOC)).toEqual({ ok: true, outcome: 'installed', ms: 0 });
+    expect(w.plain).toEqual(['thinkcentre']);
+  });
+
+  it('a wake that did not work is a fallback to the relay inbox with the message of the wake as the cause, and the target is not woken again for the next document', async () => {
+    let calls = 0;
+    const w = build(() => async () => {
+      calls++;
+      throw new Error('no answer from "thinkcentre" after 90 s and 8 packets');
+    });
+    expect(await w.delivery(TO, DOC)).toEqual({ ok: false, code: 'unreachable', cause: 'no answer from "thinkcentre" after 90 s and 8 packets', ms: 0 });
+    expect(await w.delivery(TO, DOC)).toMatchObject({ ok: false, code: 'unreachable', cause: 'no answer from "thinkcentre" after 90 s and 8 packets' });
+    expect(calls).toBe(1);
+    expect(w.plain).toEqual([]);
+  });
+});

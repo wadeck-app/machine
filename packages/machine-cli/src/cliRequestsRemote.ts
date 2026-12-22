@@ -150,7 +150,7 @@ async function askPeer(ctx: CommandContext, trusted: TrustedPeer, ask: (session:
     const read = connectionOf(ctx, peer);
     if (!read.ok) return { ok: false, error: 'its connection settings are unreadable (reported above)' };
     const wake = wakeSettingsFor(ctx, peer, read.connection);
-    if (!wake.ok) return { ok: false, error: wake.message };
+    if (!wake.ok) return { ok: false, error: `${wake.message} Fix: ${wake.fix}` };
     const sinks = stderrSinks(ctx);
     const target = await targetFor(ctx, peer, read.connection, sinks.warn);
     const { connected } = await connectWithWake(makeWakeEnv(ctx, trusted, { requestedBy: 'run', sinks, pinned: pinnedOf(read.connection) }), target, wake.settings);

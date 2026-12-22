@@ -132,7 +132,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     try {
       declared = inputOf(args);
     } catch (e) {
-      if (e instanceof InputDeclarationError) return fail(`${e.message}. Nothing was signed`, EXIT.usage);
+      if (e instanceof InputDeclarationError) return bad(problem(`${e.message}. Nothing was signed.`, `machine policy allow --stdin text --stdin-chars letters+digits+space -- <command>`));
       throw e;
     }
     const r = await runLocalAllow(configDir, {

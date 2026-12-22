@@ -15,6 +15,7 @@ import {
   type FormattedDistribution,
 } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
+import { currentDeliveryWake } from './deliveryWake.js';
 import { loadNetwork, resolveRevokedMachine } from './network.js';
 import { PromptTimeoutError } from './prompt.js';
 import type { RelayClient } from './relayClient.js';
@@ -156,7 +157,7 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
   const access = adminRelayAccess(configDir, o.client);
   let report: DistributionReport;
   try {
-    report = await (o.distribute ?? distributeAliases)(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+    report = await (o.distribute ?? distributeAliases)(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now, wake: currentDeliveryWake() }) });
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: adminMachineUuid(configDir) ?? '-', toName: 'the network aliases', kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }

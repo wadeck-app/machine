@@ -63,7 +63,7 @@ describe('machine name (decision 52)', () => {
   it('a computer name with no letter or digit fails with the fix and creates nothing', async () => {
     const r = await cli(a, ['init'], undefined, { hostname: () => '---' });
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/--name <name>/);
+    expect(r.err.split('\n').slice(0, 2)).toEqual(['[fail] the computer name "---" cannot be turned into a machine name.', 'Fix: machine init --name desktop']);
     expect(existsSync(identityFile(a))).toBe(false);
   });
 
@@ -124,7 +124,7 @@ describe('machine name (decision 52)', () => {
       expect(readMachine(a).name).toBe('work-pc');
       const again = await cli(a, ['join', '--resume', '--name', 'other'], forbidden('a prompt'), { ask: forbidden('a question') });
       expect(again.code).toBe(2);
-      expect(again.err).toMatch(/already initialized as "work-pc".*--name/s);
+      expect(again.err.split('\n').slice(0, 2)).toEqual([expect.stringMatching(/^\[fail\] this machine is already initialized as "work-pc" \(.+\): --name only applies when the identity is created\.$/), 'Fix: machine alias set <label> work-pc']);
     });
 
     it('a failure to name the machine happens before the one-shot code is spent', async () => {

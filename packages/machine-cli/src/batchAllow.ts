@@ -36,7 +36,8 @@ import type { PeerSession } from '@wadeck-app/machine-transport';
 import { allowSetOnPeer, type AllowSetCall } from './allowSetSend.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, stderrSinks, targetFor, wakeSettingsFor } from './cliWake.js';
 import { SELF_ADVICE } from './selfAdvice.js';
-import { EXIT, type CommandContext } from './cliTypes.js';
+import { EXIT, type CommandContext, type UsageProblem } from './cliTypes.js';
+import { arityProblem, problem, unknownShellProblem, usageFail as printUsage } from './usageFail.js';
 import { describeAddress } from './peerAddresses.js';
 import { readProcessStdin } from './stdinSource.js';
 import { connectWithWake } from './wakeConnect.js';
@@ -49,7 +50,7 @@ export const BATCH_PROGRESS_MS = 30_000;
 /** Said by every output that leaves a set waiting: where the owner decides it. */
 export const ADMIN_VIEW = 'the owner decides it on the Requests page of the admin machine, or with `machine requests <machine>` (lists the set) and `machine admin allow-set <machine> <set-id> --entries <numbers> | --all-entries | --deny`';
 
-type ManifestText = { ok: true; text: string } | { ok: false; kind: 'usage' | 'invalid'; message: string; errors?: ManifestError[] };
+type ManifestText = { ok: true; text: string } | { ok: false; kind: 'usage'; message: string; fix: string; detail?: string } | { ok: false; kind: 'invalid'; message: string; errors?: ManifestError[] };
 
 const invalid = (error: ManifestError): ManifestText => ({ ok: false, kind: 'invalid', message: error.message, errors: [error] });
 
@@ -67,7 +68,7 @@ async function readManifest(source: string, io: CommandContext['io']): Promise<M
     // A terminal has no manifest to give: say so instead of waiting for typed input. An injected reader (tests) is never a terminal unless said.
     const tty = io.stdinIsTty ?? (io.readStdin === undefined && process.stdin.isTTY === true);
     if (tty) {
-      return { ok: false, kind: 'usage', message: '--manifest - reads the standard input of this command, but it is a terminal: pipe the manifest, for example `<tool> remote manifest | machine batch-allow <machine> --manifest - --check`, or give a file with --manifest manifest.json' };
+      return { ok: false, kind: 'usage', message: '--manifest - reads the standard input of this command, but it is a terminal.', fix: '<tool> remote manifest | machine batch-allow <machine> --manifest - --check', detail: 'pipe the manifest, or give a file with --manifest manifest.json' };
     }
     const bytes = await (io.readStdin ?? readProcessStdin)();
     if (bytes.length > MANIFEST_MAX_BYTES) {
@@ -79,11 +80,11 @@ async function readManifest(source: string, io: CommandContext['io']): Promise<M
   try {
     const stat = statSync(source);
     if (!stat.isFile()) {
-      return { ok: false, kind: 'usage', message: `--manifest ${source}: it is not a file; give a file, or - for the standard input` };
+      return { ok: false, kind: 'usage', message: `--manifest ${source}: it is not a file.`, fix: 'machine batch-allow <machine> --manifest manifest.json --check', detail: 'give a file, or - for the standard input' };
     }
     size = stat.size;
   } catch (e) {
-    return { ok: false, kind: 'usage', message: `--manifest ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}); check the path, or pipe the manifest with --manifest -` };
+    return { ok: false, kind: 'usage', message: `--manifest ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}).`, fix: '<tool> remote manifest | machine batch-allow <machine> --manifest - --check', detail: 'check the path, or pipe the manifest with --manifest -' };
   }
   // The size is known before the read: a file of any size never fills the memory of this command.
   if (size > MANIFEST_MAX_BYTES) {
@@ -92,7 +93,7 @@ async function readManifest(source: string, io: CommandContext['io']): Promise<M
   try {
     return decode(readFileSync(source));
   } catch (e) {
-    return { ok: false, kind: 'usage', message: `--manifest ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})` };
+    return { ok: false, kind: 'usage', message: `--manifest ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}).`, fix: '<tool> remote manifest | machine batch-allow <machine> --manifest - --check' };
   }
 }
 
@@ -165,50 +166,55 @@ export function nextStep(machine: string, ack: AllowSetAck): string {
   return `ask the owner of ${machine} to decide the ${waiting} waiting ${waiting === 1 ? 'command' : 'commands'}: ${ADMIN_VIEW.replace(/<machine>/g, machine)}`;
 }
 
+/** A message of the core that ends without a full stop: the cause line of a usage error. */
+const sentence = (message: string): string => message.replace(/\.?$/, '.');
+
 export async function runBatchAllow(ctx: CommandContext): Promise<number> {
   const { args, rest, io } = ctx;
-  const usage = (message: string): number => ctx.fail(message, EXIT.usage);
+  const bad = (p: UsageProblem): number => printUsage(ctx, p);
   const machine = rest[0];
   if (machine === undefined) {
-    return usage('batch-allow needs the machine the set is for, even with --check (the command line is the one of the real call): `machine batch-allow <machine> --manifest <file|-> [--check | --status]` or `machine batch-allow <machine> --withdraw <set-id>`');
+    return bad(problem('`machine batch-allow` needs the machine the set is for, even with --check.', 'machine batch-allow <machine> --manifest <file|-> --check', 'the command line is the one of the real call: `machine batch-allow <machine> --manifest <file|-> [--check | --status]` or `machine batch-allow <machine> --withdraw <set-id>`'));
   }
   if (rest.length > 1) {
-    return usage(`unexpected argument "${rest[1]}" for \`machine batch-allow\`: give the machine, then options (the manifest is --manifest <file|->)`);
+    return bad(arityProblem('batch-allow', '<machine> --manifest <file|->', undefined, rest[1], 'give the machine, then options (the manifest is --manifest <file|->)'));
   }
   const withdrawing = args.withdraw !== undefined;
   if (args.manifest === undefined && !withdrawing) {
-    return usage('batch-allow needs --manifest <file|->: the JSON document a tool prints (`<tool> remote manifest | machine batch-allow <machine> --manifest - --check`), or --withdraw <set-id>');
+    return bad(problem('`machine batch-allow` needs --manifest <file|-> or --withdraw <set-id>.', `machine batch-allow ${machine} --manifest <file|-> --check`, 'the manifest is the JSON document a tool prints (`<tool> remote manifest | machine batch-allow <machine> --manifest - --check`)'));
   }
+  // The command line of this call up to its source: the manifest, or the set to withdraw.
+  const base = `machine batch-allow ${machine} ${withdrawing ? `--withdraw ${args.withdraw}` : `--manifest ${args.manifest}`}`;
   if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) {
-    return usage(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`);
+    return bad(unknownShellProblem(args.shell, base));
   }
   // Contradictions are named, never resolved silently.
   if (args.check) {
     const used = [args.batchStatus === true && '--status', withdrawing && '--withdraw', args.ttl !== undefined && '--ttl', args.wait !== undefined && '--wait', args.why !== undefined && '--why', args.address !== undefined && '--address', args.wake && '--wake', args.noWake && '--no-wake'].filter((x): x is string => typeof x === 'string');
     if (used.length > 0) {
-      return usage(`--check validates the manifest OFFLINE (no connection, nothing sent): ${used.join(', ')} ${used.length === 1 ? 'talks' : 'talk'} to the target. Remove ${used.length === 1 ? 'it' : 'them'}, or remove --check to send the set`);
+      return bad(problem(`--check validates the manifest OFFLINE: ${used.join(', ')} ${used.length === 1 ? 'talks' : 'talk'} to the target.`, `${base} --check`, `--check connects to nothing and sends nothing: remove ${used.length === 1 ? 'it' : 'them'}, or remove --check to send the set`));
     }
   } else if (withdrawing) {
     const used = [args.manifest !== undefined && '--manifest', args.batchStatus === true && '--status', args.ttl !== undefined && '--ttl', args.why !== undefined && '--why', args.wait !== undefined && '--wait', args.shell !== undefined && '--shell'].filter((x): x is string => typeof x === 'string');
     if (used.length > 0) {
-      return usage(`--withdraw <set-id> only needs the machine and the id (the set is the one the target stored): remove ${used.join(', ')}`);
+      return bad(problem(`--withdraw <set-id> only needs the machine and the id: remove ${used.join(', ')}.`, base, 'the set is the one the target stored'));
     }
     if (!SET_ID.test(args.withdraw as string)) {
-      return usage(`--withdraw ${JSON.stringify(printable(args.withdraw as string, 40))} is not a set id: use the id printed when the set was sent (36 characters, or its first 8 or more)`);
+      return bad(problem(`--withdraw ${JSON.stringify(printable(args.withdraw as string, 40))} is not a set id.`, `machine batch-allow ${machine} --withdraw <set-id>`, 'use the id printed when the set was sent (36 characters, or its first 8 or more)'));
     }
   } else if (args.batchStatus === true && (args.ttl !== undefined || args.why !== undefined)) {
-    return usage('--status only READS the state of a set that was sent: --ttl and --why belong to the call that sends it; remove them');
+    return bad(problem('--status only READS the state of a set that was sent: --ttl and --why belong to the call that sends it.', `${base} --status`));
   }
   let ttl: number = ALLOW_SET_TTL.defaultSeconds;
   if (args.ttl !== undefined) {
     const parsed = parseTtl(args.ttl);
-    if (!parsed.ok) return usage(parsed.message);
+    if (!parsed.ok) return bad(problem(sentence(parsed.message), `${base} --ttl 24h`));
     ttl = parsed.seconds;
   }
   let why: string | undefined;
   if (args.why !== undefined) {
     const parsed = parseSetWhy(args.why);
-    if (!parsed.ok) return usage(parsed.message);
+    if (!parsed.ok) return bad(problem(sentence(parsed.message), `${base} --why "<reason>"`));
     why = parsed.why;
   }
   let waitSeconds: number | undefined;
@@ -216,7 +222,7 @@ export async function runBatchAllow(ctx: CommandContext): Promise<number> {
     try {
       waitSeconds = parseWait(args.wait);
     } catch (e) {
-      return usage((e as Error).message);
+      return bad(problem(sentence((e as Error).message), `${base} --wait 10m`));
     }
   }
   if (args.check) {
@@ -227,12 +233,11 @@ export async function runBatchAllow(ctx: CommandContext): Promise<number> {
 
 async function runCheck(ctx: CommandContext, machine: string): Promise<number> {
   const { args, io } = ctx;
-  const usage = (message: string): number => ctx.fail(message, EXIT.usage);
   const chosen = resolveRunShell({ explicit: args.shell, platform: process.platform });
   const source = chosen.source === 'explicit' ? 'flag' : 'assumed';
   const read = await readManifest(args.manifest as string, io);
   if (!read.ok && read.kind === 'usage') {
-    return usage(read.message);
+    return printUsage(ctx, problem(read.message, read.fix.replaceAll('<machine>', machine), read.detail));
   }
   const result = read.ok ? parseManifest(read.text, chosen.shell) : { ok: false as const, errors: read.errors ?? [] };
   if (!result.ok) {
@@ -266,7 +271,6 @@ async function runCheck(ctx: CommandContext, machine: string): Promise<number> {
 
 async function runSend(ctx: CommandContext, machine: string, flags: { ttl: number; why: string | undefined; waitSeconds: number | undefined }): Promise<number> {
   const { args, io } = ctx;
-  const usage = (message: string): number => ctx.fail(message, EXIT.usage);
   const epochSeconds = (): number => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
   const json = args.json;
   // With --json every outcome is ONE document on stdout; the cause and the fix are always on stderr too.
@@ -280,7 +284,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
   if (!withdrawing) {
     const read = await readManifest(args.manifest as string, io);
     if (!read.ok) {
-      if (read.kind === 'usage') return usage(read.message);
+      if (read.kind === 'usage') return printUsage(ctx, problem(read.message, read.fix.replaceAll('<machine>', machine), read.detail));
       const errors = read.errors ?? [];
       if (json) io.stdout(`${JSON.stringify({ v: 1, ok: false, valid: false, errors }, null, 2)}\n`);
       io.stderr(`[fail] manifest not valid: ${errors.length} ${errors.length === 1 ? 'problem' : 'problems'}\n${errors.map((e) => `  - ${formatManifestError(e)}\n`).join('')}`);
@@ -308,7 +312,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     manifest = parsed.manifest;
     if (chosen.source === 'platform') {
       if (manifest.entries.some((e) => e.shellFrom === 'default')) {
-        return usage(`some entries name no shell and ${machine} has no default shell on this machine: give --shell <cmd|ps|bash|sh> now, or set it once with \`machine peer connect ${machine} --shell <shell>\` (nothing was sent: the shell is part of the entry the owner signs, it is never guessed)`);
+        return printUsage(ctx, problem(`some entries name no shell and ${machine} has no default shell on this machine.`, `machine batch-allow ${machine} --manifest ${args.manifest} --shell <cmd|ps|bash|sh>`, `or set it once with \`machine peer connect ${machine} --shell <shell>\` (nothing was sent: the shell is part of the entry the owner signs, it is never guessed)`));
       }
     } else {
       shell = { value: chosen.shell, source: chosen.source === 'explicit' ? 'flag' : 'peer-default' };
@@ -317,8 +321,11 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
       }
     }
   }
-  const wakeSettings = wakeSettingsFor(ctx, peer, connection.connection);
-  if (!wakeSettings.ok) return failWith('usage', wakeSettings.message, EXIT.peer);
+  const wakeSettings = wakeSettingsFor(ctx, peer, connection.connection, (flag) => `machine batch-allow ${machine} ${withdrawing ? `--withdraw ${args.withdraw}` : `--manifest ${args.manifest}`} ${flag}`);
+  if (!wakeSettings.ok) {
+    if (json) io.stdout(`${JSON.stringify({ v: 1, ok: false, reason: 'usage', message: `${wakeSettings.message} Fix: ${wakeSettings.fix}` }, null, 2)}\n`);
+    return ctx.out.fail(wakeSettings.message, wakeSettings.fix, EXIT.peer);
+  }
 
   const sinks = stderrSinks(ctx);
   const connect = async (): Promise<{ ok: true; session: PeerSession } | { ok: false; message: string }> => {

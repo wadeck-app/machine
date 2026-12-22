@@ -210,7 +210,7 @@ describe('machine run with a sleeping peer', () => {
     const world = wakeWorld();
     const r = await run(world, ['--wake', '--address', '127.0.0.1:1']);
     expect(r.code).toBe(255);
-    expect(r.err).toMatch(/--wake needs the MAC address of "laptop".*machine peer connect laptop --wake-mac/);
+    expect(r.err.split('\n').slice(0, 2)).toEqual(['[fail] --wake needs the MAC address of "laptop", and none is configured.', 'Fix: machine peer connect laptop --wake-mac aa:bb:cc:dd:ee:ff']);
     expect(world.sent).toEqual([]);
   });
 

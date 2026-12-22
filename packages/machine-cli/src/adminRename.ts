@@ -4,6 +4,7 @@ import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { adminMachineIdentity, adminMachineUuid, adminRelayAccess, distributeRename, distributeSelfRename, formatForCli, requireAdminKeyFile, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
+import { currentDeliveryWake } from './deliveryWake.js';
 import { NO_EXPIRY_TEXT, registrationExpiryText } from './humanTime.js';
 import { readMachine, readNameSerial, readSelfRegistration, setMachineName } from './identity.js';
 import { importPeer, installedRevocations, loadNetwork, registeredSerial, resolveRevokedMachine, trustedRegistrations } from './network.js';
@@ -141,7 +142,7 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
   const access = adminRelayAccess(configDir, o.client);
   let report: DistributionReport;
   try {
-    report = await (o.distribute ?? distributeRename)(configDir, current.body.uuid, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+    report = await (o.distribute ?? distributeRename)(configDir, current.body.uuid, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now, wake: currentDeliveryWake() }) });
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: current.body.uuid, toName: newName, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }
@@ -248,7 +249,7 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
   const access = adminRelayAccess(configDir, o.client);
   let report: DistributionReport;
   try {
-    report = await (o.distributeSelf ?? distributeSelfRename)(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: self.uuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+    report = await (o.distributeSelf ?? distributeSelfRename)(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: self.uuid, now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now, wake: currentDeliveryWake() }) });
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: self.uuid, toName: newName, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }

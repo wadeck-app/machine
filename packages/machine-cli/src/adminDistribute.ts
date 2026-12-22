@@ -1,4 +1,5 @@
 import { directDeliveryFor } from './directDelivery.js';
+import { currentDeliveryWake } from './deliveryWake.js';
 import { readFileSync } from 'node:fs';
 import { isUuid, resolveMachineRef, type SignedPolicy } from '@wadeck-app/machine-core';
 import type { Prompt } from './admin.js';
@@ -78,7 +79,7 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
     const signed = readSignedPolicy(o.policyFile);
     const key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
     o.say('Signing...\n');
-    const sender: Sender = { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) };
+    const sender: Sender = { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now, wake: currentDeliveryWake() }) };
     const report = await distributePolicy(signed, sender);
     const formatted = formatForCli(report, 'the policy', `machine admin distribute --policy ${o.policyFile}`, { configDir, detail: o.detail });
     return { what: `policy version ${signed.body.version} for ${signed.body.target}`, report, formatted };
@@ -97,7 +98,7 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
   }
   const key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
   o.say('Signing...\n');
-  const sender: Sender = { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) };
+  const sender: Sender = { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now, wake: currentDeliveryWake() }) };
   if (revoked !== undefined) {
     const report = await distributeRevocation(configDir, revoked.uuid, gone?.ok ? (gone.machine.name ?? revoked.uuid) : revoked.uuid, sender);
     return { what: `the revocation of ${revoked.uuid}`, report, formatted: formatForCli(report, 'the revocation', retryDistribution(revoked.uuid), { configDir, detail: o.detail }) };

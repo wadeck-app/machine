@@ -198,7 +198,9 @@ describe('machine batch-allow <machine> --manifest (send)', () => {
     await startTarget();
     const r = await send([], manifestFile(), {}, []);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/machine peer connect laptop --shell/);
+    const lines = r.err.split('\n');
+    expect(lines[0]).toBe('[fail] some entries name no shell and laptop has no default shell on this machine.');
+    expect(lines[1]).toMatch(/^Fix: machine batch-allow laptop --manifest .+ --shell <cmd\|ps\|bash\|sh>$/);
     expect(readAllowSets(b).sets).toHaveLength(0);
   });
 

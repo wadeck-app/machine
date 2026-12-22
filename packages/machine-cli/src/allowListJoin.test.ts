@@ -141,7 +141,8 @@ describe('Allow list step: --policy', () => {
     expect((await setup(['--policy', 'local'], human(''))).code).toBe(0);
     const again = await cliRaw(a, ['join', relay.url, '--policy', 'admin'], refuseHidden, { timing: fakeTiming(), ask: async () => '' });
     expect(again.code).toBe(2);
-    expect(again.err).toContain('`machine policy delegate`');
+    expect(again.err).toContain('--policy admin: this machine already manages its own allow list (policy mode local).');
+    expect(again.err).toContain('Fix: machine policy delegate\n');
   });
 });
 

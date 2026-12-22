@@ -95,7 +95,7 @@ describe('machine run --stdin', () => {
     const r = await run(['--stdin', '-'], ['task', 'remote-call'], { stdinIsTty: true });
     expect(r.code).toBe(255);
     expect(doc(r.out)).toMatchObject({ code: 'usage' });
-    expect(String(doc(r.out).message)).toMatch(/pipe/);
+    expect(String(doc(r.out).message)).toMatch(/Nothing was sent\. Fix: cat request\.json \| machine run laptop --stdin - -- /);
     expect(runs).toHaveLength(0);
   });
 
