@@ -4,7 +4,7 @@ import type { AllowApi } from '../lib/allowFlow.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { inMachines } from '../lib/machineFilter.js';
-import { mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
+import { machinesToHold, mergeExpired, mergeNotices, type NoticeData } from '../lib/noticeRows.js';
 import type { RemoteOutcome } from '../lib/remoteRequestsFlow.js';
 import type { Capability, RefusedGroup } from '../lib/requestsTableRows.js';
 import type { PendingRequestRow } from './requestRows.js';
@@ -62,7 +62,12 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
   const loadedMachines = useMemo(() => new Set((loaded?.outcomes ?? []).flatMap((o) => (o.ok ? [o.peer.uuid] : []))), [loaded]);
   // The countdown of a notice runs from the moment the page got it.
   const noticesFetchedAt = useMemo(() => Date.now(), [notices]);
-  const noticeRows = useMemo(() => mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, machines: chosen, allowAvailable: allow?.available === true }), [notices, self?.uuid, loadedMachines, chosen, allow?.available]);
+  // MACH-136: until the first read of a machine ends (live answer or known failure), its stored notices are not shown: the live list would replace them a moment later.
+  const { readOnce, pinNeeded, error: readError, answered } = remoteState;
+  const holdMachines = useMemo(() => machinesToHold({ peers, enabled: remoteAvailable, pinNeeded, readOnce, error: readError, answered }), [peers, remoteAvailable, pinNeeded, readOnce, readError, answered]);
+  // The held machines that have something to show once read: the table says it reads them, never that nothing is waiting.
+  const holding = useMemo(() => peers.filter((p) => holdMachines.has(p.uuid) && inMachines(chosen, p.uuid) && notices.some((n) => n.machine === p.uuid)).map((p) => p.name), [peers, holdMachines, chosen, notices]);
+  const noticeRows = useMemo(() => mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, holdMachines, machines: chosen, allowAvailable: allow?.available === true }), [notices, self?.uuid, loadedMachines, holdMachines, chosen, allow?.available]);
   const noticeHeld = useMemo<HeldRequestRow[]>(() => noticeRows.held.map((r) => ({ ...r, fetchedAtMs: noticesFetchedAt })), [noticeRows, noticesFetchedAt]);
   const expiredRows = useMemo(() => mergeExpired({ expired, machines: chosen }), [expired, chosen]);
   const rows = useMemo(() => [...ownRows, ...remoteRows, ...noticeHeld].sort((a, b) => a.secondsLeft - b.secondsLeft), [ownRows, remoteRows, noticeHeld]);
@@ -92,7 +97,7 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
   // The figure next to "Requests" in the side menu: what waits for the admin's answer (held and refused) on EVERY machine this page lists, whatever the machine filter. The shell reads
   // the local route only, so the pulled lists of the other machines reach the menu through this page. The lists a pull got stay listed when the key locks (the page says when they were
   // loaded), and the figure keeps matching what is listed. When the page goes away the indicator is cleared and the shell shows the count of the local route again.
-  const allNotices = useMemo(() => (chosen.length === 0 ? noticeRows : mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, machines: [], allowAvailable: allow?.available === true })), [chosen, noticeRows, notices, self?.uuid, loadedMachines, allow?.available]);
+  const allNotices = useMemo(() => (chosen.length === 0 ? noticeRows : mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, holdMachines, machines: [], allowAvailable: allow?.available === true })), [chosen, noticeRows, notices, self?.uuid, loadedMachines, holdMachines, allow?.available]);
   const waitingCount =
     held.length +
     pending.length +
@@ -121,5 +126,5 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
     ...pages.map((page) => ({ machine: page.machine, allow: page.allow, rows: page.pending })),
     ...noticeRows.refused.map((section) => ({ machine: section.machine, allow: { available: allow?.available === true, machine: section.machine, note: '' }, rows: section.rows })),
   ];
-  return { peers, remoteState, loaded, showSelf, rows, noticeRows, expiredRows, setItems, setErrors, setWarnings, failures, pages, reachability, refusedGroups };
+  return { peers, holding, remoteState, loaded, showSelf, rows, noticeRows, expiredRows, setItems, setErrors, setWarnings, failures, pages, reachability, refusedGroups };
 }

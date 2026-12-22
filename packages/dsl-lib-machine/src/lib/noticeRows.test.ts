@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeExpired, mergeNotices, noticeNote, noticeNoteShort, type NoticeData } from './noticeRows.js';
+import { machinesToHold, mergeExpired, mergeNotices, noticeNote, noticeNoteShort, type NoticeData } from './noticeRows.js';
 import type { InputDeclaration } from '@wadeck-app/machine-core';
 
 const SELF = '22222222-2222-4222-8222-222222222222';
@@ -22,7 +22,21 @@ const notice = (over: Partial<NoticeData> = {}): NoticeData => ({
   ...over,
 });
 
-const merge = (notices: NoticeData[], over: Partial<Parameters<typeof mergeNotices>[0]> = {}) => mergeNotices({ notices, selfUuid: SELF, loadedMachines: new Set(), machines: [], allowAvailable: true, ...over });
+const merge = (notices: NoticeData[], over: Partial<Parameters<typeof mergeNotices>[0]> = {}) => mergeNotices({ notices, selfUuid: SELF, loadedMachines: new Set(), holdMachines: new Set(), machines: [], allowAvailable: true, ...over });
+
+describe('machinesToHold', () => {
+  const base = { peers: [{ uuid: LAPTOP }, { uuid: THINK }], enabled: true, pinNeeded: false, readOnce: false, error: null, answered: [] as string[] };
+  it('while the first read is expected or running, every peer that has not answered is held', () => {
+    expect([...machinesToHold(base)]).toEqual([LAPTOP, THINK]);
+    expect([...machinesToHold({ ...base, answered: [THINK] })]).toEqual([LAPTOP]);
+  });
+  it('nothing is held once a read went through, when no read can happen (not enabled, PIN needed) or when the whole read failed', () => {
+    expect(machinesToHold({ ...base, readOnce: true }).size).toBe(0);
+    expect(machinesToHold({ ...base, enabled: false }).size).toBe(0);
+    expect(machinesToHold({ ...base, pinNeeded: true }).size).toBe(0);
+    expect(machinesToHold({ ...base, error: 'boom' }).size).toBe(0);
+  });
+});
 
 describe('command alias on a notice (read time, computed by the daemon)', () => {
   it('a held and a refused notice carry what the alias stands for, or the note why there is none, to the one Command cell', () => {
@@ -130,6 +144,12 @@ describe('mergeNotices', () => {
 
   it('the live rows win: every notice of a machine that was loaded is dropped (same request id, or a request that is no longer there)', () => {
     const { held, refused } = merge([notice(), notice({ id: 'bbbb2222-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null }), notice({ machine: THINK, machineName: 'thinkcentre', id: 'cccc3333-0000-4000-8000-000000000000' })], { loadedMachines: new Set([LAPTOP]) });
+    expect(refused).toEqual([]);
+    expect(held.map((h) => h.id)).toEqual(['cccc3333-0000-4000-8000-000000000000']);
+  });
+
+  it('a held machine shows none of its notices yet (its live answer is expected), the others stay', () => {
+    const { held, refused } = merge([notice(), notice({ id: 'bbbb2222-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null }), notice({ machine: THINK, machineName: 'thinkcentre', id: 'cccc3333-0000-4000-8000-000000000000' })], { holdMachines: new Set([LAPTOP]) });
     expect(refused).toEqual([]);
     expect(held.map((h) => h.id)).toEqual(['cccc3333-0000-4000-8000-000000000000']);
   });

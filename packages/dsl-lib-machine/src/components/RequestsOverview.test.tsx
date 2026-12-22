@@ -50,8 +50,11 @@ let calls: Call[];
 let elevate: ReturnType<typeof vi.fn>;
 let remoteAnswer: (machine: string) => unknown;
 let dismissError: string | undefined;
+// A test that controls WHEN and HOW a peek answers (a promise it resolves itself); undefined keeps the refusal above.
+let peekAnswer: ((machine: string) => Promise<unknown>) | undefined;
 
 beforeEach(() => {
+  peekAnswer = undefined;
   // The status chip is remembered in the browser storage: a chip clicked by a test must not reach the next one.
   window.localStorage.clear();
   calls = [];
@@ -66,6 +69,9 @@ beforeEach(() => {
     }
     // D-requests-peek: in these tests no peer lists this machine as a notice recipient, so the unsigned peek is refused and the Unlock offers the signed list.
     if (url === 'POST /api/modules/machine/requests/peek') {
+      if (peekAnswer !== undefined) {
+        return peekAnswer((body as { machine: string }).machine);
+      }
       throw new Error(`${(body as { machine: string }).machine === THINK ? 'thinkcentre' : 'laptop'} does not list you as a recipient of its request notices, so you may not read its requests without the admin key: add this machine with notify-to on the admin machine, or unlock the admin key to list them with a signed request`);
     }
     if (url === 'POST /api/modules/machine/requests/remote') {
@@ -100,6 +106,8 @@ const bodyRows = () => within(screen.getAllByRole('table')[0] as HTMLElement).ge
 // The command of a row; the open row of the details has none.
 const commandOf = (row: HTMLElement) => within(row).queryByTestId('command-text')?.textContent ?? '';
 const rowOf = (command: string) => bodyRows().find((r) => commandOf(r) === command) as HTMLElement;
+// The first read of the page ends (the peek is refused in these tests): the stored notices are held until then (MACH-136).
+const readOnce = () => waitFor(() => expect(screen.getAllByText('Reported').length).toBeGreaterThan(0));
 const rowCommands = () => bodyRows().map(commandOf);
 // Waiting requests are shown first; the refused ones are behind the All chip.
 const showAll = () => userEvent.click(screen.getByRole('button', { name: 'All' }));
@@ -339,6 +347,7 @@ describe('request notices (reported by other machines, no passphrase)', () => {
 
   it('shows a held notice next to the own rows, labelled with the machine that reported it, with the short status line (the full note in Details), Allow and Deny', async () => {
     render(<RequestsOverview {...props({ notices: [notice()] })} />);
+    await readOnce();
     const item = rowOf('uptime');
     expect(within(item).getByText('laptop')).toBeInTheDocument();
     // A badge, no sentence: its tooltip says what it means (the info is from the notice of the other machine, not read just now).
@@ -357,20 +366,23 @@ describe('request notices (reported by other machines, no passphrase)', () => {
 
   it('Allow of a notice row goes through the existing allow flow for the machine of the row', async () => {
     render(<RequestsOverview {...props({ notices: [notice()] })} />);
+    await readOnce();
     await userEvent.click(within(rowOf('uptime')).getByRole('button', { name: 'Allow' }));
     await waitFor(() => expect(calls.some((c) => c.url === `GET /api/modules/machine/allow/${LAPTOP}`)).toBe(true));
   });
 
-  it('shows the command as plain text: markup in it is never interpreted', () => {
+  it('shows the command as plain text: markup in it is never interpreted', async () => {
     const nasty = '<b id="x">bold</b><img src=x onerror=alert(1)>';
     const { container } = render(<RequestsOverview {...props({ held: [], notices: [notice({ command: nasty })] })} />);
+    await readOnce();
     expect(container.querySelector('b#x')).toBeNull();
     expect(container.querySelector('img')).toBeNull();
     expect(container.textContent).toContain(nasty);
   });
 
-  it('a truncated command is flagged and has no Allow button', () => {
+  it('a truncated command is flagged and has no Allow button', async () => {
     render(<RequestsOverview {...props({ notices: [notice({ commandTruncated: true })] })} />);
+    await readOnce();
     const item = rowOf('uptime');
     // The table draws the Allow of a row that cannot be allowed, disabled.
     expect(within(item).getByRole('button', { name: 'Allow' })).toBeDisabled();
@@ -412,6 +424,7 @@ describe('request notices (reported by other machines, no passphrase)', () => {
     remoteAnswer = (machine) => (machine === THINK ? live : laptopPage);
     const list = [notice({ machine: THINK, machineName: 'thinkcentre', command: 'hostname' }), notice({ id: 'dddd4444-0000-4000-8000-000000000000', command: 'gone' })];
     render(<RequestsOverview {...props({ notices: list })} />);
+    await readOnce();
     expect(screen.getAllByText('Reported')).toHaveLength(2);
     await load();
     expect(screen.queryByText('Reported')).toBeNull();
@@ -426,8 +439,75 @@ describe('request notices (reported by other machines, no passphrase)', () => {
     expect(within(rowOf('uptime')).getByText('Reported')).toBeInTheDocument();
   }, 120_000);
 
+  describe('the first read (MACH-136): stored notices of a machine are not flashed before its live answer', () => {
+    const stale = (over: Partial<NoticeData> = {}) => notice({ machine: THINK, machineName: 'thinkcentre', id: 'eeee5555-0000-4000-8000-000000000000', state: 'refused', secondsLeft: null, command: 'stale-cmd', ...over });
+    const deferred = () => {
+      let resolve!: (v: unknown) => void;
+      let reject!: (e: Error) => void;
+      const promise = new Promise<unknown>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+
+    it('before the answer no stale row of that machine shows; an ok answer then shows its live rows only', async () => {
+      const think = deferred();
+      peekAnswer = (m) => (m === THINK ? think.promise : Promise.resolve(laptopPage));
+      render(<RequestsOverview {...props({ notices: [stale(), stale({ id: 'ffff6666-0000-4000-8000-000000000000', command: 'stale-2' })] })} />);
+      await showAll();
+      await waitFor(() => expect(calls.filter((c) => c.url === 'POST /api/modules/machine/requests/peek')).toHaveLength(2));
+      expect(screen.queryByText('stale-cmd')).toBeNull();
+      expect(screen.queryByText('stale-2')).toBeNull();
+      think.resolve(thinkPage);
+      await waitFor(() => expect(rowCommands()).toContain('hostname'));
+      expect(screen.queryByText('stale-cmd')).toBeNull();
+      expect(screen.queryByText('stale-2')).toBeNull();
+      expect(screen.queryByText('Reported')).toBeNull();
+    });
+
+    it('a failed answer shows the notices of that machine as soon as the failure is known', async () => {
+      const think = deferred();
+      peekAnswer = (m) => (m === THINK ? think.promise : Promise.resolve(laptopPage));
+      render(<RequestsOverview {...props({ notices: [stale({ state: 'held', secondsLeft: 300 })] })} />);
+      await waitFor(() => expect(calls.filter((c) => c.url === 'POST /api/modules/machine/requests/peek')).toHaveLength(2));
+      expect(screen.queryByText('stale-cmd')).toBeNull();
+      think.reject(new Error('thinkcentre is offline'));
+      expect(await screen.findByText('stale-cmd')).toBeInTheDocument();
+    });
+
+    it('with nothing else on the page the table says it is reading, never that nothing is waiting', async () => {
+      const think = deferred();
+      peekAnswer = (m) => (m === THINK ? think.promise : Promise.resolve(laptopPage));
+      render(<RequestsOverview {...props({ held: [], pending: [], notices: [stale({ state: 'held', secondsLeft: 300 })] })} />);
+      await waitFor(() => expect(calls.filter((c) => c.url === 'POST /api/modules/machine/requests/peek')).toHaveLength(2));
+      expect(screen.getByText(/Reading the requests of thinkcentre/)).toBeInTheDocument();
+      expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
+      think.reject(new Error('thinkcentre is offline'));
+      expect(await screen.findByText('stale-cmd')).toBeInTheDocument();
+      expect(screen.queryByText(/Reading the requests/)).toBeNull();
+    });
+
+    it('where no read can happen (the page may not ask the others) the notices show at once', () => {
+      render(<RequestsOverview {...props({ remote: { available: false, note: '' }, notices: [stale({ state: 'held', secondsLeft: 300 })] })} />);
+      expect(rowOf('stale-cmd')).toBeInTheDocument();
+    });
+
+    it('a later read never hides the rows again', async () => {
+      peekAnswer = (m) => (m === THINK ? Promise.reject(new Error('thinkcentre is offline')) : Promise.resolve(laptopPage));
+      render(<RequestsOverview {...props({ notices: [stale({ state: 'held', secondsLeft: 300 })] })} />);
+      expect(await screen.findByText('stale-cmd')).toBeInTheDocument();
+      const never = deferred();
+      peekAnswer = () => never.promise;
+      await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(calls.filter((c) => c.url === 'POST /api/modules/machine/requests/peek').length).toBeGreaterThanOrEqual(4));
+      expect(screen.getByText('stale-cmd')).toBeInTheDocument();
+    });
+  });
+
   it('the machine filter applies to notices', async () => {
     render(<RequestsOverview {...props({ notices: [notice()] })} />);
+    await readOnce();
     await toggleMachines('thinkcentre');
     expect(screen.queryByText('uptime')).toBeNull();
     // One opening of the list per choice.
