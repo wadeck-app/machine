@@ -539,3 +539,76 @@ describe('machine admin share-key: every refusal is cause + Fix (MACH-138)', () 
     }
   });
 });
+
+describe('machine admin share-key: machines that already hold a copy are skipped, not fatal (MACH-154)', () => {
+  const holdLaptop = () => {
+    forgetApprovals();
+    recordCopySent(adminDir, { uuid: uuidOf('laptop'), name: 'laptop', adminKeyId: admin.adminKeyId, at: nowSeconds() - 600, via: 'approval' });
+  };
+
+  it('some already hold one: ONE [warn] line each, the others are asked, signed and sent, and the summary names both groups', async () => {
+    holdLaptop();
+    const t = options({ references: ['laptop', 'server'] });
+    const r = await runShareKey(adminDir, t.o);
+    const said = t.said.join('');
+    expect(said).toMatch(/^\[warn\] "laptop" already has a copy \(sent 10 min ago at \d\d:\d\d, via its approval\): skipped; --resend sends it again\n/);
+    expect(said.match(/already has a copy/g)).toHaveLength(1);
+    expect(t.asked).toHaveLength(1);
+    expect(t.asked[0]).toContain('server');
+    expect(t.passphrases()).toBe(1);
+    expect(inboxCopies('laptop')).toHaveLength(0);
+    expect(inboxCopies('server')).toHaveLength(1);
+    expect(r.sent.map((s) => s.name)).toEqual(['server']);
+    expect(r.skipped).toEqual(['laptop']);
+    expect(said).toContain('Summary: copy sent to "server"; skipped, already had a copy: "laptop"\n');
+    expect(said).not.toMatch(/Z\b/);
+  });
+
+  it('the fix of a later failure names only the machines that were not skipped', async () => {
+    holdLaptop();
+    const refusal = (await runShareKey(adminDir, options({ references: ['laptop', 'server'], ask: async () => 'n' }).o).catch((x: unknown) => x)) as ShareKeyRefusal;
+    expect(refusal.fix).toBe('run `machine admin share-key --to server` again and answer y for the machine to send to');
+  });
+
+  it('all of them hold one: [fail] listing them with --resend, nothing asked or signed', async () => {
+    forgetApprovals();
+    recordCopySent(adminDir, { uuid: uuidOf('laptop'), name: 'laptop', adminKeyId: admin.adminKeyId, at: nowSeconds() - 600, via: 'approval' });
+    recordCopySent(adminDir, { uuid: uuidOf('server'), name: 'server', adminKeyId: admin.adminKeyId, at: nowSeconds() - 7200, via: 'share-key' });
+    const t = options({ references: ['laptop', 'server'] });
+    const refusal = (await runShareKey(adminDir, t.o).catch((x: unknown) => x)) as ShareKeyRefusal;
+    expect(refusal).toBeInstanceOf(ShareKeyRefusal);
+    expect(refusal.message).toMatch(/^every named machine already received a copy of the admin key: "laptop" \(sent 10 min ago at \d\d:\d\d, via its approval\), "server" \(sent 2 h ago at \d\d:\d\d, via share-key\)\. Nothing was sent\. A copy cannot be taken back; if it was rejected, lost or the machine was reinstalled, send it again with --resend$/);
+    expect(refusal.fix).toBe('machine admin share-key --to laptop,server --resend');
+    expect(t.asked).toHaveLength(0);
+    expect(t.passphrases()).toBe(0);
+  });
+
+  it('one machine named and it holds one: [fail] with the single-machine wording and --resend for it only', async () => {
+    holdLaptop();
+    const refusal = (await runShareKey(adminDir, options().o).catch((x: unknown) => x)) as ShareKeyRefusal;
+    expect(refusal.message).toMatch(/^"laptop" already received a copy of the admin key \(sent 10 min ago at \d\d:\d\d, via its approval\): nothing was sent\. A copy cannot be taken back; if it was rejected, lost or the machine was reinstalled, send it again with --resend$/);
+    expect(refusal.fix).toBe('machine admin share-key --to laptop --resend');
+  });
+
+  it('--resend skips nobody and warns about nobody', async () => {
+    holdLaptop();
+    const t = options({ references: ['laptop', 'server'], resend: true });
+    const r = await runShareKey(adminDir, t.o);
+    expect(r.skipped).toEqual([]);
+    expect(r.sent.map((s) => s.name).sort()).toEqual(['laptop', 'server']);
+    expect(t.said.join('')).not.toContain('already has a copy');
+    expect(t.said.join('')).not.toContain('Summary:');
+  });
+
+  it('on the command line the skip is a [warn] and the exit code stays 0', async () => {
+    holdLaptop();
+    const newPass = 'a much longer passphrase 4821 for sharing';
+    const before = JSON.parse(readFileSync(adminKeyFile(adminDir), 'utf8')) as AdminKeyEnvelope;
+    writeFileSync(adminKeyFile(adminDir), `${JSON.stringify(reencryptAdminKey(before, admin.passphrase, newPass), null, 2)}\n`);
+    const r = await cli(adminDir, ['admin', 'share-key', '--to', 'laptop,server'], async () => newPass, { ask: yes });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out + r.err).toMatch(/\[warn\] "laptop" already has a copy/);
+    expect(inboxCopies('server')).toHaveLength(1);
+    expect(inboxCopies('laptop')).toHaveLength(0);
+  });
+});

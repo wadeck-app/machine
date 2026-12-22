@@ -73,7 +73,7 @@ export async function runAdminShareKey(ctx: CommandContext, io: KeyCommandIo): P
   if (references.some((r) => r.length === 0)) return usageFail(ctx, problem('--to names an empty machine.', 'machine admin share-key --to <machine>[,<machine>...]', 'write --to <machine>[,<machine>...] without an empty item'));
   try {
     const r = await runShareKey(configDir, { references, resend: args.resend, prompt: io.prompt, ask: io.ask, say: args.json ? ctx.io.stderr : ctx.io.stdout, now: io.now, audit: keyCopyAuditVia(ctx), detail: ctx.out.detail });
-    emit({ sent: r.sent, declined: r.declined, distribution: r.distribution.report }, '');
+    emit({ sent: r.sent, declined: r.declined, skipped: r.skipped, distribution: r.distribution.report }, '');
     if (r.distribution.formatted.err) ctx.io.stderr(r.distribution.formatted.err);
     // A copy that was not sent is loud: exit 1 (the ones delivered stay delivered).
     return r.distribution.formatted.failed || r.declined.length > 0 ? EXIT.failure : EXIT.ok;

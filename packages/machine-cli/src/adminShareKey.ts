@@ -28,6 +28,7 @@ import {
   type DistributionReport,
   type FormattedDistribution,
 } from './distribute.js';
+import { clockText, relativeText } from './humanTime.js';
 import { loadNetwork, trustedRegistrations } from './network.js';
 import { PromptTimeoutError } from './prompt.js';
 import type { RelayClient } from './relayClient.js';
@@ -75,11 +76,14 @@ export interface ShareKeyResult {
   sent: Array<{ uuid: string; name: string; id: string }>;
   /** The machines the person did not confirm: nothing was sent to them. */
   declined: string[];
+  /** The machines that already hold a copy and were left out (no --resend): nothing was asked or sent for them. */
+  skipped: string[];
   distribution: { report: DistributionReport; formatted: FormattedDistribution };
 }
 
 const printable = (text: string): string => text.replace(/[^\x20-\x7e]/g, '?');
-const iso = (seconds: number): string => new Date(seconds * 1000).toISOString();
+/** "10 min ago at 14:32" in local time (the clock of the person, never raw ISO Z). */
+const sentText = (held: { at: number; via: string }, now: number): string => `sent ${relativeText(held.at, now)} at ${clockText(held.at, now)}, via ${held.via === 'approval' ? 'its approval' : 'share-key'}`;
 
 export const retryShareKey = (names: string[]): string => `machine admin share-key --to ${names.join(',')}`;
 
@@ -112,25 +116,45 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
     if (targets.some((t) => t.uuid === found.uuid)) throw new ShareKeyRefusal(`"${found.name}" is named twice in --to. Nothing was signed or sent`, 'name each machine once in --to');
     targets.push({ uuid: found.uuid, name: found.name });
   }
-  // A copy cannot be recalled: a machine that already received one is not sent a second by accident.
+  // A copy cannot be recalled: a machine that already received one is not sent a second by accident. Those are SKIPPED (one [warn] each) and the others go on;
+  // only when every named machine holds one does the command fail. --resend skips nobody.
+  const held = new Map<string, { at: number; via: string }>();
   for (const target of targets) {
-    const held = copyHolder(configDir, target.uuid);
-    if (held !== undefined && !o.resend) {
-      throw new ShareKeyRefusal(
-        `"${printable(target.name)}" already received a copy of the admin key (sent ${iso(held.at)} via ${held.via === 'approval' ? 'its approval' : 'share-key'}): nothing was sent. A copy cannot be taken back; if it was rejected, lost or the machine was reinstalled, send it again with --resend`,
-        `${retryShareKey(o.references)} --resend`,
-      );
-    }
+    const h = copyHolder(configDir, target.uuid);
+    if (h !== undefined && !o.resend) held.set(target.uuid, h);
   }
+  const now = o.now();
+  if (held.size === targets.length) {
+    const resend = `machine admin share-key --to ${o.references.join(',')} --resend`;
+    const again = 'A copy cannot be taken back; if it was rejected, lost or the machine was reinstalled, send it again with --resend';
+    if (targets.length === 1) {
+      const only = targets[0] as { uuid: string; name: string };
+      throw new ShareKeyRefusal(`"${printable(only.name)}" already received a copy of the admin key (${sentText(held.get(only.uuid) as { at: number; via: string }, now)}): nothing was sent. ${again}`, resend);
+    }
+    const each = targets.map((t) => `"${printable(t.name)}" (${sentText(held.get(t.uuid) as { at: number; via: string }, now)})`).join(', ');
+    throw new ShareKeyRefusal(`every named machine already received a copy of the admin key: ${each}. Nothing was sent. ${again}`, resend);
+  }
+  const skipped: string[] = [];
+  const active: Array<{ uuid: string; name: string; reference: string }> = [];
+  targets.forEach((t, i) => {
+    const h = held.get(t.uuid);
+    if (h === undefined) active.push({ ...t, reference: o.references[i] as string });
+    else {
+      skipped.push(t.name);
+      o.say(`[warn] "${printable(t.name)}" already has a copy (${sentText(h, now)}): skipped; --resend sends it again\n`);
+    }
+  });
+  // From here on only the machines that are really addressed: retries and fixes never name a skipped one.
+  o = { ...o, references: active.map((a) => a.reference) };
   // No admin relay token: the copy goes straight to a machine that can be dialled; one that cannot is named as offline and NOT recorded as sent (relay-free.md section 10).
   const access = adminRelayAccess(configDir, o.client);
 
   // One warning line (what the copy allows, and that it cannot be taken back); the file, its KDF and the pending rule are facts for the log.
-  o.say(`Admin key copy for ${targets.map((t) => printable(t.name)).join(', ')}: with its passphrase the file can sign for the whole network; a copy cannot be taken back\n`);
-  o.detail?.(`copy of the admin key ${pin.adminKeyId} to ${targets.map((t) => `${printable(t.name)} (${t.uuid})`).join(', ')}: the file of this machine as it is, protected by its passphrase (${file.kdf.iterations} KDF iterations); each machine keeps it PENDING until its owner runs \`machine admin key accept\``);
+  o.say(`Admin key copy for ${active.map((t) => printable(t.name)).join(', ')}: with its passphrase the file can sign for the whole network; a copy cannot be taken back\n`);
+  o.detail?.(`copy of the admin key ${pin.adminKeyId} to ${active.map((t) => `${printable(t.name)} (${t.uuid})`).join(', ')}: the file of this machine as it is, protected by its passphrase (${file.kdf.iterations} KDF iterations); each machine keeps it PENDING until its owner runs \`machine admin key accept\``);
   const confirmed: Array<{ uuid: string; name: string }> = [];
   const declined: string[] = [];
-  for (const target of targets) {
+  for (const target of active) {
     let answer: string;
     try {
       answer = await o.ask(`Send an encrypted copy of the admin key to "${printable(target.name)}" (${target.uuid})? [y/N] `);
@@ -214,7 +238,11 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
     for (const s of sent) {
       o.say(`[ok] copy delivered to "${printable(s.name)}": there, run \`machine admin key accept ${s.id}\`\n`);
     }
-    return { sent, declined, distribution: { report, formatted } };
+    if (skipped.length > 0) {
+      const names = (list: string[]): string => (list.length > 0 ? list.map((n) => `"${printable(n)}"`).join(', ') : 'nobody');
+      o.say(`Summary: copy sent to ${names(sent.map((x) => x.name))}; skipped, already had a copy: ${names(skipped)}\n`);
+    }
+    return { sent, declined, skipped, distribution: { report, formatted } };
   } finally {
     key.privateKeyPkcs8.fill(0);
   }
