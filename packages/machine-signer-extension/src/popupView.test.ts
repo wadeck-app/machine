@@ -678,3 +678,88 @@ describe('the version in the popup', () => {
     expect(q(root, '#message').textContent).toMatch(/reload the extension/);
   });
 });
+
+describe('Enter in a passphrase field of the key section (MACH-162)', () => {
+  const enter = (field: HTMLElement): KeyboardEvent => {
+    const e = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    field.dispatchEvent(e);
+    return e;
+  };
+
+  it('Enter in the Unlock field sends the passphrase once and clears the field, like the button', async () => {
+    const { root, calls } = mount(base());
+    const field = q<HTMLInputElement>(root, '#unlock-passphrase');
+    field.value = 'secret pass';
+    expect(enter(field).defaultPrevented).toBe(true);
+    expect(field.value).toBe('');
+    await flush();
+    expect(calls).toEqual([['unlock', 'secret pass']]);
+  });
+
+  it('Enter while the field is empty sends nothing', async () => {
+    const { root, calls } = mount(base());
+    enter(q(root, '#unlock-passphrase'));
+    await flush();
+    expect(calls).toEqual([]);
+  });
+
+  it('Enter while composing (IME) sends nothing', async () => {
+    const { root, calls } = mount(base());
+    const field = q<HTMLInputElement>(root, '#unlock-passphrase');
+    field.value = 'pp';
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+    await flush();
+    expect(calls).toEqual([]);
+    expect(field.value).toBe('pp');
+  });
+
+  it('Enter while an unlock is running does not send a second one; the field keeps what was typed', async () => {
+    document.body.replaceChildren();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const sent: string[] = [];
+    let release: (r: CallResult) => void = () => {};
+    const actions = { unlock: (p: string) => { sent.push(p); return new Promise<CallResult>(r => { release = r; }); } } as unknown as PopupActions;
+    const popup = createPopup(document, root, actions);
+    popup.onRefresh(async () => {});
+    popup.update(base());
+    const field = q<HTMLInputElement>(root, '#unlock-passphrase');
+    field.value = 'first';
+    enter(field);
+    field.value = 'second';
+    enter(field);
+    expect(sent).toEqual(['first']);
+    expect(field.value).toBe('second');
+    release(OK);
+    await flush();
+    field.value = 'third';
+    enter(field);
+    expect(sent).toEqual(['first', 'third']);
+  });
+
+  it('a refused unlock by Enter shows the same error as the button', async () => {
+    document.body.replaceChildren();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const actions = { unlock: async (): Promise<CallResult> => ({ ok: false, code: 'wrong-passphrase', message: 'wrong passphrase, try again' }) } as unknown as PopupActions;
+    const popup = createPopup(document, root, actions);
+    popup.onRefresh(async () => popup.update(base()));
+    popup.update(base());
+    const field = q<HTMLInputElement>(root, '#unlock-passphrase');
+    field.value = 'bad';
+    enter(field);
+    await flush();
+    expect(root.textContent).toContain('wrong passphrase, try again');
+  });
+
+  it('Enter in the sign-only "Switch off" field sends the passphrase once; ignored while empty', async () => {
+    const { root, calls } = mount(base({ signOnlyWithExtension: true }));
+    const field = q<HTMLInputElement>(root, '#sign-only-passphrase');
+    enter(field);
+    field.value = 'pp';
+    enter(field);
+    await flush();
+    expect(calls).toEqual([['setSignOnly', [false, 'pp']]]);
+    expect(field.value).toBe('');
+  });
+});

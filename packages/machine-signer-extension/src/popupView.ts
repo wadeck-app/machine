@@ -152,6 +152,26 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
 
   let refreshHook: () => Promise<void> = async () => {};
 
+  // A passphrase action (Unlock, Switch off) in flight: Enter is ignored meanwhile (no double submit). Not per field: a redraw rebuilds the field.
+  let passphraseBusy = false;
+  const submitPassphrase = (pass: HTMLInputElement, send: (passphrase: string) => Promise<CallResult>): void => {
+    const passphrase = pass.value;
+    pass.value = '';
+    passphraseBusy = true;
+    void run(() => send(passphrase), refreshHook).finally(() => {
+      passphraseBusy = false;
+    });
+  };
+  // Enter in the field does what the button does, but never with an empty field, while composing (IME) or while an action runs (what was typed stays).
+  const enterSubmits = (pass: HTMLInputElement, submit: () => void): void => {
+    pass.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      if (passphraseBusy || pass.value === '') return;
+      submit();
+    });
+  };
+
   const button = (label: string, onClick: () => void, extra: Record<string, string | boolean> = {}): HTMLButtonElement => {
     const b = el(doc, 'button', { type: 'button', ...extra }, label);
     b.addEventListener('click', onClick);
@@ -435,12 +455,10 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       box.append(el(doc, 'p', {}, 'Locked.'));
       const pass = passphraseField(view, 'unlock-passphrase');
       pass.setAttribute('placeholder', 'Passphrase');
+      const unlock = (): void => submitPassphrase(pass, p => actions.unlock(p));
+      enterSubmits(pass, unlock);
       box.append(
-        el(doc, 'div', { class: 'row' }, pass, button('Unlock', () => {
-          const passphrase = pass.value;
-          pass.value = '';
-          void run(() => actions.unlock(passphrase), refreshHook);
-        }, { id: 'unlock' })),
+        el(doc, 'div', { class: 'row' }, pass, button('Unlock', unlock, { id: 'unlock' })),
         hintUnder(view, pass),
       );
     }
@@ -477,13 +495,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       content.push(el(doc, 'p', { class: 'small' }, 'On: machine pages show no passphrase field. A reminder, not a lock: a hostile page script could still draw its own.'));
       const pass = passphraseField(view, 'sign-only-passphrase');
       pass.setAttribute('placeholder', 'Passphrase to switch it off');
-      content.push(
-        el(doc, 'div', { class: 'row' }, pass, button('Switch off', () => {
-          const passphrase = pass.value;
-          pass.value = '';
-          void run(() => actions.setSignOnly(false, passphrase), refreshHook);
-        }, { id: 'sign-only-off' })),
-      );
+      const switchOff = (): void => submitPassphrase(pass, p => actions.setSignOnly(false, p));
+      enterSubmits(pass, switchOff);
+      content.push(el(doc, 'div', { class: 'row' }, pass, button('Switch off', switchOff, { id: 'sign-only-off' })));
     } else {
       content.push(el(doc, 'p', { class: 'small' }, 'Off: pages can also ask for the passphrase themselves.'));
       content.push(button('Switch on', () => void run(() => actions.setSignOnly(true), refreshHook), { id: 'sign-only-on' }));
