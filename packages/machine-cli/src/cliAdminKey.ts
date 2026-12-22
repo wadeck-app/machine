@@ -1,7 +1,7 @@
 import { runKeyAccept, runKeyList, runKeyMeasure, runKeyReencrypt, runKeyReject } from './adminKeyCommand.js';
 import { keyCopyAuditVia } from './adminKeyCopyCli.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
-import { runShareKey } from './adminShareKey.js';
+import { runShareKey, ShareKeyRefusal } from './adminShareKey.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { NotInitializedError } from './errors.js';
 import { PromptTimeoutError } from './prompt.js';
@@ -73,7 +73,8 @@ export async function runAdminShareKey(ctx: CommandContext, io: KeyCommandIo): P
     // A copy that was not sent is loud: exit 1 (the ones delivered stay delivered).
     return r.distribution.formatted.failed || r.declined.length > 0 ? EXIT.failure : EXIT.ok;
   } catch (e) {
-    if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+    if (e instanceof ShareKeyRefusal) return ctx.out.fail(e.message, e.fix, EXIT.failure);
+    if (e instanceof UnresolvedReferenceError) return ctx.out.fail(e.message, 'machine list shows the machines this machine trusts', EXIT.reference);
     if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
     if (e instanceof PromptTimeoutError) throw e;
     return fail((e as Error).message);

@@ -2,10 +2,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { adminKeyCopyDocumentId, newCandidacyRandom, reencryptAdminKey, SHARED_COPY_ITERATIONS, verifyInboxDocument, type AdminKeyEnvelope, type Json } from '@wadeck-app/machine-core';
+import { adminKeyCopyDocumentId, checkSharedPassphrase, decryptAdminKey, encryptAdminKey, newCandidacyRandom, reencryptAdminKey, SHARED_COPY_ITERATIONS, verifyInboxDocument, type AdminKeyEnvelope, type Json } from '@wadeck-app/machine-core';
 import { adminKeyFile } from './admin.js';
+import { PASSPHRASE_EXAMPLE } from './adminKeyCommand.js';
 import { copyHolder, copyLedgerFile, readCopyLedger, recordCopySent } from './adminKeyCopyLedger.js';
-import { runShareKey, type ShareKeyOptions } from './adminShareKey.js';
+import { runShareKey, ShareKeyRefusal, type ShareKeyOptions } from './adminShareKey.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
 import { relayAdminFile } from './relayStore.js';
@@ -124,14 +125,6 @@ describe('machine admin share-key: before anything is asked', () => {
     await expect(runShareKey(adminDir, t.o)).rejects.toThrow(/--to/);
   });
 
-  it('refuses a file under the shared iteration count, naming `machine admin key reencrypt`, before any question or passphrase', async () => {
-    forgetApprovals();
-    const t = options({ minIterations: SHARED_COPY_ITERATIONS });
-    await expect(runShareKey(adminDir, t.o)).rejects.toThrow(/machine admin key reencrypt/);
-    expect(t.asked).toHaveLength(0);
-    expect(t.passphrases()).toBe(0);
-  });
-
   it('refuses on a machine that holds no admin key file', async () => {
     const t = options();
     await expect(runShareKey(dirOf('laptop'), t.o)).rejects.toThrow(/no admin key/);
@@ -190,7 +183,10 @@ describe('machine admin share-key: the confirmations and the passphrase', () => 
     const weak = reencryptAdminKeyForTest(file, admin.passphrase, short);
     writeFileSync(adminKeyFile(adminDir), `${JSON.stringify(weak, null, 2)}\n`);
     const t = options({ prompt: async () => short });
-    await expect(runShareKey(adminDir, t.o)).rejects.toThrow(/at least 20.*machine admin key reencrypt.*Nothing was signed or sent/s);
+    const refusal = await runShareKey(adminDir, t.o).catch((e: unknown) => e);
+    expect(refusal).toBeInstanceOf(ShareKeyRefusal);
+    expect((refusal as ShareKeyRefusal).message).toMatch(/at least 20.*Nothing was signed or sent/s);
+    expect((refusal as ShareKeyRefusal).fix).toMatch(/machine admin key reencrypt/);
     expect(inboxCopies('laptop')).toHaveLength(0);
   });
 
@@ -277,11 +273,14 @@ describe('machine admin share-key on the command line', () => {
     expect(r.err).toMatch(/usage: machine admin share-key --to <machine>\[,<machine>\.\.\.\]/);
   });
 
-  it('with the file as it is (under the shared iteration count) it refuses and names the fix', async () => {
+  it('with the file as it is (under the shared iteration count) and the re-encryption declined, it ends as [fail] cause + Fix (exit 1) with the file untouched', async () => {
     forgetApprovals();
-    const r = await cli(adminDir, ['admin', 'share-key', '--to', 'laptop'], pass, { ask: yes });
+    const before = readFileSync(adminKeyFile(adminDir), 'utf8');
+    const answers = ['y', 'n'];
+    const r = await cli(adminDir, ['admin', 'share-key', '--to', 'laptop'], pass, { ask: async () => answers.shift() as string });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/machine admin key reencrypt/);
+    expect(readFileSync(adminKeyFile(adminDir), 'utf8')).toBe(before);
+    expect(r.err).toMatch(/^\[fail\] .*\nFix: .*machine admin key reencrypt/m);
     expect(inboxCopies('laptop')).toHaveLength(0);
   });
 
@@ -328,7 +327,6 @@ describe('machine admin revoke and a copy of the admin key', () => {
 });
 
 // A short (valid) passphrase cannot be made with `reencryptAdminKey` (it refuses under 20 characters): the test builds the weak file the way `admin init` did.
-import { encryptAdminKey, decryptAdminKey } from '@wadeck-app/machine-core';
 function reencryptAdminKeyForTest(file: AdminKeyEnvelope, oldPassphrase: string, newPassphrase: string): AdminKeyEnvelope {
   return encryptAdminKey(decryptAdminKey(file, oldPassphrase), newPassphrase);
 }
@@ -360,5 +358,153 @@ describe('machine admin share-key: the words (B3)', () => {
     const r = await runShareKey(adminDir, t.o);
     expect(r.sent.map((s) => s.name)).toEqual(['laptop']);
     expect(t.said.join('')).toContain('Wrong passphrase, try again (2 left)\nSigning...\n');
+  });
+});
+
+describe('machine admin share-key: a file under the shared cost is re-encrypted by the same command (MACH-138)', () => {
+  const NEW = 'a much longer passphrase 4821 for sharing';
+  const FLOOR = 700_000;
+
+  /** Everything the command says and every prompt label, in order: what comes BEFORE what is the point. */
+  function script(typed: string[], answers: string[] = ['y', 'y'], clockReadings: number[] = [1000, 1250]) {
+    const events: string[] = [];
+    const queue = [...typed];
+    const replies = [...answers];
+    const readings = [...clockReadings];
+    const t = options({
+      minIterations: FLOOR,
+      prompt: async (label) => (events.push(`PROMPT ${label}`), queue.shift() as string),
+      ask: async (label) => (events.push(`ASK ${label}`), replies.shift() as string),
+      say: (x) => void events.push(`SAY ${x}`),
+      clock: () => readings.shift() as number,
+    });
+    return { ...t, events, left: () => queue.length };
+  }
+  const fileNow = () => JSON.parse(readFileSync(adminKeyFile(adminDir), 'utf8')) as AdminKeyEnvelope;
+
+  it('the example phrase of the rule is itself a valid shared passphrase', () => {
+    expect(checkSharedPassphrase(PASSPHRASE_EXAMPLE)).toEqual({ ok: true });
+  });
+
+  it('one command: explains in a few lines why and what changes, shows the cost, asks y/N, re-encrypts, shares, and types the new passphrase once', async () => {
+    forgetApprovals();
+    const before = fileNow();
+    const t = script([admin.passphrase, NEW, NEW]);
+    const r = await runShareKey(adminDir, t.o);
+    expect(r.sent.map((s) => s.name)).toEqual(['laptop']);
+    // The file now holds the floor, the same key, the new passphrase only.
+    const after = fileNow();
+    expect(after.kdf.iterations).toBe(FLOOR);
+    expect(after.publicKey).toBe(before.publicKey);
+    expect(decryptAdminKey(after, NEW).publicKey).toBe(before.publicKey);
+    expect(() => decryptAdminKey(after, admin.passphrase)).toThrow(/wrong passphrase/);
+    // The copy that left is the NEW file.
+    const [entry] = inboxCopies('laptop');
+    expect(openCopy('laptop', entry?.document)).toMatchObject({ ok: true, copy: { body: { file: after } } });
+    // Three prompts only (current, new, confirm): the signing reuses the new passphrase held in memory.
+    expect(t.left()).toBe(0);
+    expect(t.passphrases()).toBe(0);
+    const text = t.events.join('');
+    expect(text).not.toContain(NEW);
+    expect(text).not.toContain(admin.passphrase);
+  });
+
+  it('says why, what changes and the cost BEFORE the y/N, and the 20-character rule with an example BEFORE the first new-passphrase prompt', async () => {
+    forgetApprovals();
+    const t = script([admin.passphrase, NEW, NEW]);
+    await runShareKey(adminDir, t.o);
+    const e = t.events;
+    const index = (needle: string) => e.findIndex((x) => x.includes(needle));
+    const why = index('A copy of the admin key file leaves this machine for good');
+    const cost = index('about 250 ms');
+    const reAsk = index('ASK Re-encrypt the admin key file now and continue? [y/N] ');
+    const rule = index('needs at least 20 characters');
+    const firstNew = index('PROMPT New admin passphrase');
+    expect(why).toBeGreaterThan(-1);
+    expect(cost).toBeGreaterThan(why);
+    expect(reAsk).toBeGreaterThan(cost);
+    expect(rule).toBeGreaterThan(-1);
+    expect(firstNew).toBeGreaterThan(rule);
+    expect(e[rule]).toContain(`"${PASSPHRASE_EXAMPLE}"`);
+    expect(e[why]).toBe(
+      'SAY This admin key file uses 600000 KDF iterations and a copy needs 700000: a stolen copy can be guessed offline, with no limit on the attempts, so a copy leaves only with the stronger protection.\n' +
+        'A copy of the admin key file leaves this machine for good. Re-encrypting replaces the file of THIS machine: the current passphrase no longer opens it, only the new one does. Copies already sent are not changed.\n\n',
+    );
+    expect(e[cost]).toBe('SAY Unlocking this key takes about 250 ms now and would take about 292 ms at 700000 iterations (an estimate, measured once on this machine).\n');
+  });
+
+  it('a wrong current passphrase is asked again with the same message as every unlock', async () => {
+    forgetApprovals();
+    const t = script(['not the passphrase of this key', admin.passphrase, NEW, NEW]);
+    await runShareKey(adminDir, t.o);
+    expect(t.events.join('')).toContain('SAY Wrong passphrase, try again (2 left)\n');
+    expect(fileNow().kdf.iterations).toBe(FLOOR);
+  });
+
+  it('declined (N): [fail] material is cause + Fix, the file is untouched and nothing is sent', async () => {
+    forgetApprovals();
+    const before = readFileSync(adminKeyFile(adminDir), 'utf8');
+    const t = script([admin.passphrase], ['y', 'n']);
+    const refusal = (await runShareKey(adminDir, t.o).catch((x: unknown) => x)) as ShareKeyRefusal;
+    expect(refusal).toBeInstanceOf(ShareKeyRefusal);
+    expect(refusal.message).toBe('the admin key file was not re-encrypted, so it cannot be copied: its cost (600000 KDF iterations) is under the 700000 a copy needs. Nothing was signed or sent');
+    expect(refusal.fix).toBe('run `machine admin share-key --to laptop` again and answer y, or run `machine admin key reencrypt` first');
+    expect(readFileSync(adminKeyFile(adminDir), 'utf8')).toBe(before);
+    expect(inboxCopies('laptop')).toHaveLength(0);
+  });
+
+  it('without a terminal for the y/N: [fail] cause + Fix naming a terminal window, the file untouched', async () => {
+    forgetApprovals();
+    const before = readFileSync(adminKeyFile(adminDir), 'utf8');
+    let asks = 0;
+    const t = script([admin.passphrase]);
+    t.o.ask = async () => {
+      if (asks++ === 0) return 'y';
+      throw new Error('no terminal');
+    };
+    const refusal = (await runShareKey(adminDir, t.o).catch((x: unknown) => x)) as ShareKeyRefusal;
+    expect(refusal).toBeInstanceOf(ShareKeyRefusal);
+    expect(refusal.message).toBe('no terminal to confirm the re-encryption of the admin key file. Nothing was signed or sent');
+    expect(refusal.fix).toBe('run `machine admin share-key --to laptop` in a terminal window');
+    expect(readFileSync(adminKeyFile(adminDir), 'utf8')).toBe(before);
+  });
+
+  it('a new passphrase that stays under 20 characters ends as [fail] with the file untouched and no passphrase printed', async () => {
+    forgetApprovals();
+    const before = readFileSync(adminKeyFile(adminDir), 'utf8');
+    const short = 'short but valid 12';
+    const t = script([admin.passphrase, short, short, short]);
+    const refusal = (await runShareKey(adminDir, t.o).catch((x: unknown) => x)) as ShareKeyRefusal;
+    expect(refusal).toBeInstanceOf(ShareKeyRefusal);
+    expect(refusal.message).toMatch(/at least 20 characters.*The file was not changed/s);
+    expect(refusal.fix).toBe('run `machine admin share-key --to laptop` again and type a new passphrase of at least 20 characters');
+    expect(readFileSync(adminKeyFile(adminDir), 'utf8')).toBe(before);
+    expect(t.events.join('')).not.toContain(short);
+  });
+
+  it('a file already at the floor is not offered anything: the existing flow, no re-encryption text', async () => {
+    forgetApprovals();
+    const t = script([admin.passphrase], ['y']);
+    t.o.minIterations = 600_000;
+    await runShareKey(adminDir, t.o);
+    expect(t.events.join('')).not.toMatch(/re-encrypt|Re-encrypt/);
+  });
+});
+
+describe('machine admin share-key: every refusal is cause + Fix (MACH-138)', () => {
+  it('the usual refusals carry a fix', async () => {
+    forgetApprovals();
+    const cases: Array<[Partial<ShareKeyOptions>, RegExp, RegExp]> = [
+      [{ references: [] }, /--to/, /machine admin share-key --to <machine>/],
+      [{ references: ['laptop', 'laptop'] }, /named twice/, /once/],
+      [{ references: ['desktop'] }, /this machine/, /another machine/],
+      [{ ask: async () => 'n' }, /nothing was sent/, /machine admin share-key --to laptop/],
+    ];
+    for (const [over, cause, fix] of cases) {
+      const refusal = (await runShareKey(adminDir, options(over).o).catch((x: unknown) => x)) as ShareKeyRefusal;
+      expect(refusal).toBeInstanceOf(ShareKeyRefusal);
+      expect(refusal.message).toMatch(cause);
+      expect(refusal.fix).toMatch(fix);
+    }
   });
 });

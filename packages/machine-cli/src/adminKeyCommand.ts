@@ -190,22 +190,46 @@ const hintLine = (file: AdminKeyEnvelope): string => {
   return hint === undefined ? '' : `Hint: ${printable(hint)}\n`;
 };
 
+/** The example of a valid KIND of passphrase shown before the first prompt (it is public: the text says not to use it). Tested against `checkSharedPassphrase`. */
+export const PASSPHRASE_EXAMPLE = 'maple river stone lamp 4821';
+
+/** The rule of a shared file, said BEFORE the first new-passphrase prompt (not after a refused attempt). */
+export const sharedPassphraseRule = (): string =>
+  `The new passphrase needs at least ${SHARED_PASSPHRASE_MIN_LENGTH} characters. A sentence of unrelated words and a number works well, for example "${PASSPHRASE_EXAMPLE}" (do not use this one).`;
+
+/** Time of one unlock at `iterations`, scaled to `target` (PBKDF2 time grows in proportion to the iterations). One place for `machine admin key measure` and `share-key`. */
+export const estimateUnlockMs = (milliseconds: number, iterations: number, target: number = SHARED_COPY_ITERATIONS): number => Math.round((milliseconds * target) / iterations);
+
+export interface ReencryptExtra {
+  /** KDF iterations of the new file (default `SHARED_COPY_ITERATIONS`; tests lower it). */
+  iterations?: number;
+  /** The current passphrase when the caller has just checked it (`share-key`): it is not asked again. */
+  currentPassphrase?: string;
+  /** `rule`: only the passphrase rule is said (the caller explained the rest). Default `full`. */
+  intro?: 'full' | 'rule';
+}
+
 /**
- * `machine admin key reencrypt` (OQ-2 option b): the same key under a new passphrase of at least 20 characters and the shared iteration count. It must run before the first
- * copy leaves this machine (`share-key` refuses otherwise). The new file is opened once before it replaces the old one, atomically: a crash keeps one or the other.
+ * `machine admin key reencrypt` (OQ-2 option b): the same key under a new passphrase of at least 20 characters and the shared iteration count. It runs before the first
+ * copy leaves this machine (`share-key` offers it itself). The new file is opened once before it replaces the old one, atomically: a crash keeps one or the other.
+ * Returns the new passphrase so that `share-key` can go on without asking it a second time (it lives in memory only).
  */
-export async function runKeyReencrypt(configDir: string, o: Pick<KeyCommandOptions, 'prompt' | 'say' | 'now'>): Promise<void> {
+export async function runKeyReencrypt(configDir: string, o: Pick<KeyCommandOptions, 'prompt' | 'say' | 'now'>, extra: ReencryptExtra = {}): Promise<string> {
   const pin = readAdminPin(configDir);
   const current = readOwnKeyFile(configDir, pin);
-  o.say(
-    [
-      `Re-encrypting ${adminKeyFile(configDir)}: the same admin key under a NEW passphrase of at least ${SHARED_PASSPHRASE_MIN_LENGTH} characters and ${SHARED_COPY_ITERATIONS} KDF iterations (now ${current.kdf.iterations}).`,
-      'A copy of this file keeps the passphrase and the cost it has when it leaves, so this is done before the first copy is sent. Copies already sent are NOT changed.',
-      '',
-      '',
-    ].join('\n'),
-  );
-  const old = await o.prompt(`${hintLine(current)}Current admin passphrase: `);
+  const iterations = extra.iterations ?? SHARED_COPY_ITERATIONS;
+  if (extra.intro !== 'rule') {
+    o.say(
+      [
+        `Re-encrypting ${adminKeyFile(configDir)}: the same admin key under a NEW passphrase and ${iterations} KDF iterations (now ${current.kdf.iterations}).`,
+        'A copy of this file keeps the passphrase and the cost it has when it leaves, so this is done before the first copy is sent. Copies already sent are NOT changed. The current passphrase no longer opens this file afterwards.',
+        '',
+        '',
+      ].join('\n'),
+    );
+  }
+  o.say(`${sharedPassphraseRule()}\n\n`);
+  const old = extra.currentPassphrase ?? (await o.prompt(`${hintLine(current)}Current admin passphrase: `));
   try {
     // Fail fast on a wrong current passphrase, before a new one is asked.
     decryptAdminKey(current, old).privateKeyPkcs8.fill(0);
@@ -230,7 +254,7 @@ export async function runKeyReencrypt(configDir: string, o: Pick<KeyCommandOptio
     chosen = first;
   }
   if (chosen === undefined) throw new Error(`${reason}. The file was not changed: run the command again`);
-  const next = reencryptAdminKey(current, old, chosen);
+  const next = reencryptAdminKey(current, old, chosen, { iterations });
   writeFileAtomic(adminKeyFile(configDir), `${JSON.stringify(next, null, 2)}\n`, 0o600);
   o.say(`[ok] ${adminKeyFile(configDir)} re-encrypted: ${next.kdf.iterations} KDF iterations, the new passphrase. The old passphrase no longer opens this file. Keep the new one: nothing else holds it\n`);
   if (hintOf(next) !== undefined) o.say('the hint was kept: check that it still reminds you of the NEW passphrase\n');
@@ -240,6 +264,7 @@ export async function runKeyReencrypt(configDir: string, o: Pick<KeyCommandOptio
       `[warn] ${holders.map((h) => `${printable(h.name)} (sent ${iso(h.at)} via ${h.via})`).join(', ')} hold an older copy of this file: it keeps the OLD passphrase and ${current.kdf.iterations} iterations, this change does not reach it. If one of them is stolen or untrusted, re-initialize (new \`machine admin init\`, enroll every machine again)\n`,
     );
   }
+  return chosen;
 }
 
 /**
@@ -262,7 +287,7 @@ export async function runKeyMeasure(
   }
   const milliseconds = Math.round(clock() - start);
   const iterations = file.kdf.iterations;
-  const estimate = Math.round((milliseconds * SHARED_COPY_ITERATIONS) / iterations);
+  const estimate = estimateUnlockMs(milliseconds, iterations);
   o.say(
     [
       `one unlock took ${milliseconds} ms on this machine (PBKDF2-SHA256, ${iterations} iterations, one derivation, node in this process).`,

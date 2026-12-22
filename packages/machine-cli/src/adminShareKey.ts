@@ -6,10 +6,13 @@ import {
   resolveMachineRef,
   sharedCopyProblem,
   SHARED_COPY_ITERATIONS,
+  SHARED_PASSPHRASE_MIN_LENGTH,
+  type AdminKeyEnvelope,
   type Json,
 } from '@wadeck-app/machine-core';
-import { readAdminPin, type Prompt } from './admin.js';
-import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { readAdminPin, unlockAdminKey, type AdminPin, type Prompt } from './admin.js';
+import { estimateUnlockMs, runKeyReencrypt, sharedPassphraseRule } from './adminKeyCommand.js';
+import { asLines, unlockAdminKeyRetry, withPassphraseRetry } from './passphraseRetry.js';
 import { adminKeyFileForApproval } from './adminKeyCopy.js';
 import { copyHolder, recordCopySent } from './adminKeyCopyLedger.js';
 import { networkAliasMap } from './aliasesStore.js';
@@ -53,6 +56,19 @@ export interface ShareKeyOptions {
   client?: RelayClient;
   /** The KDF iterations a file needs before it may be copied (default `SHARED_COPY_ITERATIONS`). Tests lower it so they do not pay the cost of the real target. */
   minIterations?: number;
+  /** Milliseconds, for the timed unlock that shows the cost of the floor (default `performance.now`). */
+  clock?: () => number;
+}
+
+/** A refusal that ends the command as `[fail] <message>`, `Fix: <fix>`, `Details: <log>` (`out.fail`): nothing was signed or sent. */
+export class ShareKeyRefusal extends Error {
+  constructor(
+    message: string,
+    readonly fix: string,
+  ) {
+    super(message);
+    this.name = 'ShareKeyRefusal';
+  }
 }
 
 export interface ShareKeyResult {
@@ -69,16 +85,16 @@ export const retryShareKey = (names: string[]): string => `machine admin share-k
 
 export async function runShareKey(configDir: string, o: ShareKeyOptions): Promise<ShareKeyResult> {
   if (o.references.length === 0) {
-    throw new Error('name the machines to send the copy to with --to: `machine admin share-key --to <machine>[,<machine>...]` (there is no --all: every copy is sent on purpose)');
+    throw new ShareKeyRefusal('no machine is named to receive the copy (--to is empty): there is no --all, every copy is sent on purpose', 'machine admin share-key --to <machine>[,<machine>...]');
   }
   requireAdminKeyFile(configDir);
   const pin = readAdminPin(configDir);
   // The file of THIS machine, checked as a receiver would check it: a damaged or foreign file is never sent.
-  const file = adminKeyFileForApproval(configDir, pin);
-  if (file === undefined) throw new Error('this machine has no encrypted admin key: nothing to send');
+  let file = adminKeyFileForApproval(configDir, pin);
+  if (file === undefined) throw new ShareKeyRefusal('this machine has no encrypted admin key: nothing to send', 'run this on the machine that holds the admin key, or accept a copy first (`machine admin key`)');
   const minimum = o.minIterations ?? SHARED_COPY_ITERATIONS;
-  const weak = sharedCopyProblem(file, minimum);
-  if (weak !== undefined) throw new Error(`${weak}. Nothing was signed or sent`);
+  // Under the floor is not a refusal here: the re-encryption is offered below, after the machines are confirmed (nothing changes for a person who changes his mind).
+  const weak = sharedCopyProblem(file, minimum) !== undefined;
 
   const network = loadNetwork(configDir, o.now());
   const self = adminMachineIdentity(configDir);
@@ -88,20 +104,21 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
   for (const reference of o.references) {
     const resolved = resolveMachineRef(reference, machines, aliases);
     if (!resolved.ok) {
-      if (self !== null && (reference.toLowerCase() === self.name || reference.toLowerCase() === self.uuid)) throw new Error(`"${printable(reference)}" is this machine: it holds the file already. Name another machine`);
+      if (self !== null && (reference.toLowerCase() === self.name || reference.toLowerCase() === self.uuid)) throw new ShareKeyRefusal(`"${printable(reference)}" is this machine: it holds the file already`, 'name another machine with --to (`machine list` shows them)');
       throw new UnresolvedReferenceError(`${resolved.message} (only machines this machine trusts can receive a copy: see \`machine list\`)`);
     }
     const found = machines.find((m) => m.uuid === resolved.uuid);
-    if (found === undefined) throw new Error(`cannot find the registration of ${resolved.uuid} in this machine's peer list: nothing was sent`);
-    if (targets.some((t) => t.uuid === found.uuid)) throw new Error(`"${found.name}" is named twice in --to: name each machine once. Nothing was signed or sent`);
+    if (found === undefined) throw new ShareKeyRefusal(`cannot find the registration of ${resolved.uuid} in this machine's peer list: nothing was sent`, 'machine list shows the machines this machine trusts; enroll the machine again if it is missing');
+    if (targets.some((t) => t.uuid === found.uuid)) throw new ShareKeyRefusal(`"${found.name}" is named twice in --to. Nothing was signed or sent`, 'name each machine once in --to');
     targets.push({ uuid: found.uuid, name: found.name });
   }
   // A copy cannot be recalled: a machine that already received one is not sent a second by accident.
   for (const target of targets) {
     const held = copyHolder(configDir, target.uuid);
     if (held !== undefined && !o.resend) {
-      throw new Error(
-        `"${printable(target.name)}" already received a copy of the admin key (sent ${iso(held.at)} via ${held.via === 'approval' ? 'its approval' : 'share-key'}): nothing was sent. A copy cannot be taken back; if it was rejected, lost or the machine was reinstalled, send it again with --resend: ${retryShareKey(o.references)} --resend`,
+      throw new ShareKeyRefusal(
+        `"${printable(target.name)}" already received a copy of the admin key (sent ${iso(held.at)} via ${held.via === 'approval' ? 'its approval' : 'share-key'}): nothing was sent. A copy cannot be taken back; if it was rejected, lost or the machine was reinstalled, send it again with --resend`,
+        `${retryShareKey(o.references)} --resend`,
       );
     }
   }
@@ -119,7 +136,7 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
       answer = await o.ask(`Send an encrypted copy of the admin key to "${printable(target.name)}" (${target.uuid})? [y/N] `);
     } catch (e) {
       if (e instanceof PromptTimeoutError) throw e;
-      throw new Error(`no terminal to confirm the copy for "${printable(target.name)}": run \`${retryShareKey(o.references)}\` in a terminal window. Nothing was signed or sent`);
+      throw new ShareKeyRefusal(`no terminal to confirm the copy for "${printable(target.name)}". Nothing was signed or sent`, `run \`${retryShareKey(o.references)}\` in a terminal window`);
     }
     if (/^\s*(y|yes)\s*$/i.test(answer)) confirmed.push(target);
     else {
@@ -127,13 +144,26 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
       o.say(`"${printable(target.name)}" was not confirmed: nothing was sent to it\n`);
     }
   }
-  if (confirmed.length === 0) throw new Error('nothing was sent: no machine was confirmed. Nothing was signed');
+  if (confirmed.length === 0) throw new ShareKeyRefusal('nothing was sent: no machine was confirmed. Nothing was signed', `run \`${retryShareKey(o.references)}\` again and answer y for the machine to send to`);
+
+  // The new passphrase typed for the re-encryption signs this very command: it is not typed a second time.
+  let preset: string | undefined;
+  if (weak) {
+    const done = await offerReencrypt(configDir, pin, file, minimum, o);
+    file = done.file;
+    preset = done.passphrase;
+  }
 
   // The passphrase is typed once (again after a typo): never sent, only checked for strength below.
   let typed = '';
   const key = await unlockAdminKeyRetry(
     configDir,
     async (label) => {
+      if (preset !== undefined) {
+        typed = preset;
+        preset = undefined;
+        return typed;
+      }
       typed = await o.prompt(label);
       return typed;
     },
@@ -143,7 +173,7 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
   try {
     const strong = checkSharedPassphrase(typed);
     if (!strong.ok) {
-      throw new Error(`${strong.message}. Run \`machine admin key reencrypt\` first, then share again. Nothing was signed or sent`);
+      throw new ShareKeyRefusal(`${strong.message}. Nothing was signed or sent`, 'run `machine admin key reencrypt` and choose a passphrase of at least 20 characters, then share again');
     }
     typed = '';
     const registrations = trustedRegistrations(configDir, o.now());
@@ -185,4 +215,54 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
   } finally {
     key.privateKeyPkcs8.fill(0);
   }
+}
+
+/**
+ * The file of this machine is under the cost a copy needs (T-131: a stolen copy can be guessed offline, with no limit on the attempts). Says why and what changes,
+ * unlocks it ONCE (the same passphrase prompts and retries as every unlock) to show what the floor costs here, asks y/N, then runs the re-encrypt step
+ * (`runKeyReencrypt`: the rule and an example are said before the first new-passphrase prompt). Returns the new file and the new passphrase (memory only).
+ */
+async function offerReencrypt(configDir: string, pin: AdminPin, file: AdminKeyEnvelope, minimum: number, o: ShareKeyOptions): Promise<{ file: AdminKeyEnvelope; passphrase: string }> {
+  const retry = retryShareKey(o.references);
+  o.say(
+    `This admin key file uses ${file.kdf.iterations} KDF iterations and a copy needs ${minimum}: a stolen copy can be guessed offline, with no limit on the attempts, so a copy leaves only with the stronger protection.\n` +
+      'A copy of the admin key file leaves this machine for good. Re-encrypting replaces the file of THIS machine: the current passphrase no longer opens it, only the new one does. Copies already sent are not changed.\n\n',
+  );
+  const clock = o.clock ?? ((): number => performance.now());
+  let current = '';
+  let milliseconds = 0;
+  await withPassphraseRetry(async () => {
+    let start = 0;
+    const pair = await unlockAdminKey(configDir, async (label) => {
+      current = await o.prompt(label);
+      start = clock();
+      return current;
+    });
+    milliseconds = Math.round(clock() - start);
+    pair.privateKeyPkcs8.fill(0);
+  }, asLines(o.say));
+  o.say(`Unlocking this key takes about ${milliseconds} ms now and would take about ${estimateUnlockMs(milliseconds, file.kdf.iterations, minimum)} ms at ${minimum} iterations (an estimate, measured once on this machine).\n`);
+  let answer: string;
+  try {
+    answer = await o.ask('Re-encrypt the admin key file now and continue? [y/N] ');
+  } catch (e) {
+    if (e instanceof PromptTimeoutError) throw e;
+    throw new ShareKeyRefusal('no terminal to confirm the re-encryption of the admin key file. Nothing was signed or sent', `run \`${retry}\` in a terminal window`);
+  }
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    throw new ShareKeyRefusal(
+      `the admin key file was not re-encrypted, so it cannot be copied: its cost (${file.kdf.iterations} KDF iterations) is under the ${minimum} a copy needs. Nothing was signed or sent`,
+      `run \`${retry}\` again and answer y, or run \`machine admin key reencrypt\` first`,
+    );
+  }
+  let passphrase: string;
+  try {
+    passphrase = await runKeyReencrypt(configDir, { prompt: o.prompt, say: o.say, now: o.now }, { iterations: minimum, currentPassphrase: current, intro: 'rule' });
+  } catch (e) {
+    if (e instanceof PromptTimeoutError) throw e;
+    throw new ShareKeyRefusal((e as Error).message, `run \`${retry}\` again and type a new passphrase of at least ${SHARED_PASSPHRASE_MIN_LENGTH} characters`);
+  }
+  const next = adminKeyFileForApproval(configDir, pin);
+  if (next === undefined) throw new ShareKeyRefusal('the re-encrypted admin key file cannot be read back. Nothing was signed or sent', 'run `machine admin key` to check the file, then share again');
+  return { file: next, passphrase };
 }
