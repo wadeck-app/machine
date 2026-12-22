@@ -70,7 +70,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         emptyMessage={emptyText}
         selectable
         batchActions={[
-          { label: 'Allow', action: 'allow', variant: 'primary', options: [...BATCH_LIFETIME_OPTIONS], moreOptions: [...BATCH_LIFETIME_MORE_OPTIONS], mode: 'some', keepSelection: true, appliesTo: 'allowable', disabledReason: 'None of the selected requests can be allowed here: a request that ended or refused cannot be answered' },
+          { label: 'Allow', action: 'allow', variant: 'primary', options: [...BATCH_LIFETIME_OPTIONS], moreOptions: [...BATCH_LIFETIME_MORE_OPTIONS], mode: 'some', keepSelection: true, appliesTo: 'allowable', disabledReason: 'Nothing to allow in the selection: a request that ended is over, and a batch needs commands ticked (open its row; renewals start unticked)' },
           { label: 'Deny', action: 'deny', variant: 'danger-outline', mode: 'some', keepSelection: true, appliesTo: 'denyable', disabledReason: 'None of the selected requests can be denied here' },
         ]}
         onBatchAction={c.a.onBatchAction}
