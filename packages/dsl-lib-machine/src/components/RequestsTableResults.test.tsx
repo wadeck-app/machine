@@ -152,7 +152,7 @@ describe('success: a toast of at most 8 words, the row leaves, no banner', () =>
     renderTable({ held: [], refused: [{ machine: THINK, allow: { available: true, machine: THINK, note: '' }, rows: [refusedRow()] }] });
     await allow('free -m');
     await done(direct);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Allowed free -m on thinkcentre'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Allowed free -m on thinkcentre for Once'));
     expect(screen.queryByText('free -m')).toBeNull();
     expect(screen.queryByText(/policy version/i)).toBeNull();
     expect(screen.queryByText(/lists it/)).toBeNull();
@@ -162,7 +162,7 @@ describe('success: a toast of at most 8 words, the row leaves, no banner', () =>
     renderTable({ held: [], refused: [{ machine: THINK, allow: { available: true, machine: THINK, note: '' }, rows: [refusedRow()] }] }, false);
     await allow('free -m');
     await done(direct);
-    expect(await screen.findByText('Allowed free -m on thinkcentre')).toBeInTheDocument();
+    expect(await screen.findByText('Allowed free -m on thinkcentre for Once')).toBeInTheDocument();
   });
 
   // #378: the Requests table lists what needs a decision or an action. An allowed request is not one: its row leaves, what the toast cannot say is ONE line above the table.

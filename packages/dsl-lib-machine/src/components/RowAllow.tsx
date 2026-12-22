@@ -8,6 +8,7 @@ import { ALLOW_LIFETIME_OPTIONS, rowAllowFlags } from '../lib/allowLifetimePref.
 import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import type { CallerAsk } from '../lib/callerAsk.js';
 import { choiceOfBatchOption } from '../lib/lifetimeChoice.js';
+import { repeatedAskHint } from '../lib/repeatedAskHint.js';
 import type { AllowDialogEvent } from './allowDialogEvent.js';
 import { InlineAllow } from './InlineAllow.js';
 import { LabelledStack } from './forks/LabelledStack.js';
@@ -17,7 +18,7 @@ import { LabelledStack } from './forks/LabelledStack.js';
 // asked for) needs one more click ("Confirm allow") while the key is unlocked.
 
 export interface RowAllowProps {
-  row: { shell: string; command: string; typed?: boolean; peer?: string; renewal?: WaitingRenewal; ask?: CallerAsk; inputDecl?: InputDeclaration };
+  row: { shell: string; command: string; /** How many times it was refused ("105 times"): a refused row only. */ countText?: string; typed?: boolean; peer?: string; renewal?: WaitingRenewal; ask?: CallerAsk; inputDecl?: InputDeclaration };
   machine: { uuid: string; name: string };
   /** The id of the lifetime of the dropdown (an option of the batch bar). */
   lifetimeId: string;
@@ -40,12 +41,15 @@ export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onE
   const flags = rowAllowFlags({ saferMode, unlocked, lifetimeId, ...(row.ask !== undefined ? { ask: row.ask } : {}) });
   const [confirmed, setConfirmed] = useState(flags.length === 0);
   const label = ALLOW_LIFETIME_OPTIONS.find((o) => o.value === lifetimeId)?.label ?? lifetimeId;
-  const oneLine = row.command.replace(/\s+/g, ' ').trim();
+  const repeatedHint = repeatedAskHint(row.countText, lifetimeId);
+  const oneLine =row.command.replace(/\s+/g, ' ').trim();
   const shown = oneLine.length > MAX_SHOWN ? `${oneLine.slice(0, MAX_SHOWN)}...` : oneLine;
   return (
     <Card padding="sm">
       <VerticalStack gap="gap-2">
         <Text size="sm" text={`Allow ${shown} on ${machine.name} for ${label}`} />
+        {/* The header dropdown "Allow for" stays switchable: the hint follows its value. */}
+        {repeatedHint !== undefined && <Text size="xs" tone="muted" text={repeatedHint} />}
         {confirmed ? (
           <InlineAllow row={row} machine={machine} choice={choiceOfBatchOption(lifetimeId)} autoSign={unlocked || viaExtension} api={api} onEvent={onEvent} onClose={onClose} onDone={onDone} {...(onAlreadyAllowed !== undefined ? { onAlreadyAllowed } : {})} />
         ) : (

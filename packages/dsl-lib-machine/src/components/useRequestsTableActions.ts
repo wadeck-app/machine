@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, type AllowApi, type AllowResult } from '../lib/allowFlow.js';
 import { dismissFailureMessage, dismissNotice } from '../lib/dismissNotice.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
-import { rowAllowFlags } from '../lib/allowLifetimePref.js';
+import { ALLOW_LIFETIME_OPTIONS, rowAllowFlags } from '../lib/allowLifetimePref.js';
 import { choiceOfBatchOption } from '../lib/lifetimeChoice.js';
 import { rowProgressOf, toastText } from '../lib/rowProgress.js';
 import { refusedKey, type Capability, type RefusedGroup, type TableRow } from '../lib/requestsTableRows.js';
@@ -100,7 +100,8 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
       refresh();
       return;
     }
-    const said = toastText(entry, answer.target.name);
+    // The lifetime signed, in the words of the "Allow for" dropdown (the Allow icon of a row signs with it).
+    const said = toastText(entry, answer.target.name, ALLOW_LIFETIME_OPTIONS.find((o) => o.value === lifetimeId)?.label ?? lifetimeId);
     const stored = deliveryNotice(answer).tone === 'warning';
     // Stored in the relay inbox: allowed, installed at the next poll of the machine (the cause is in the audit log and on the Activity page).
     refusedAllowed(key, stored ? `${said}, stored on the relay` : said, stored ? 'info' : 'success', { warning: warningOf(answer), info: prunedText(answer) });

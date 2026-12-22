@@ -91,3 +91,16 @@ describe('toastText: at most 8 words', () => {
     expect(toastText('echo a\necho b', 'm')).not.toContain('\n');
   });
 });
+
+describe('toastText with the lifetime that was signed', () => {
+  const words = (s: string): number => s.split(/\s+/).length;
+  it('says the lifetime in the words of the Allow for dropdown', () => {
+    expect(toastText('df -h', 'midgard2', '15 min')).toBe('Allowed df -h on midgard2 for 15 min');
+    expect(toastText('df -h', 'midgard2', 'Once')).toBe('Allowed df -h on midgard2 for Once');
+  });
+  it('stays at 8 words: the command gives way', () => {
+    const t = toastText('docker compose --project-name a very long command line here', 'midgard2', '15 min');
+    expect(words(t)).toBeLessThanOrEqual(8);
+    expect(t.endsWith('on midgard2 for 15 min')).toBe(true);
+  });
+});

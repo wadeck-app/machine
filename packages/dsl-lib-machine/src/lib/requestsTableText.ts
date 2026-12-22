@@ -53,7 +53,7 @@ export function batchItemsOf(list: TableRow[], allow: Capability | undefined): B
     if (r.src.kind === 'held') return [{ row: r.src.row, machine: machineOfRow(r.src.row, allow), machineRef: refOfRow(r.src.row) }];
     if (r.src.kind === 'refused') {
       const p = r.src.row;
-      return [{ row: { id: `${REFUSED_ID}${r.key}`, shell: p.shell, command: p.command, peer: p.peer, ...(p.renewal !== undefined ? { renewal: p.renewal } : {}), ...(p.inputDecl !== undefined ? { inputDecl: p.inputDecl } : {}) }, machine: r.src.group.allow.machine, machineRef: r.src.group.machine.uuid }];
+      return [{ row: { id: `${REFUSED_ID}${r.key}`, shell: p.shell, command: p.command, countText: p.countText, peer: p.peer, ...(p.renewal !== undefined ? { renewal: p.renewal } : {}), ...(p.inputDecl !== undefined ? { inputDecl: p.inputDecl } : {}) }, machine: r.src.group.allow.machine, machineRef: r.src.group.machine.uuid }];
     }
     return [];
   });

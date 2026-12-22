@@ -6,6 +6,7 @@ import { aliasesOfSelection, entryAsBatchRow } from '../lib/allowSetFlow.js';
 import { groupSelection, inputGroups, type BatchRow } from '../lib/batchAllow.js';
 import { singleRowsOf, type BatchAllowItem, type BatchSetOutcome } from '../lib/batchAllowModel.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
+import { repeatedAskHint } from '../lib/repeatedAskHint.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import type { AllowSetItem } from './requestRows.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
@@ -73,6 +74,8 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
   const count = items.length + sets.length;
   const { phase, setPhase, mounted } = useBatchAllowPhase({ api, machines, groupCount: groups.length, entriesOf });
 
+  // A refused row asked many times with a once/15 min lifetime: one line next to the picker (the options stay the owner's).
+  const repeatedHint = repeatedAskHint(items.map((i) => i.row.countText), choice.kind);
   const resolution = lifetimeInput(choice);
   const nowSeconds = Math.floor(Date.now() / 1000);
   const words = resolution.ok ? lifetimeWords(resolution.limits(nowSeconds), nowSeconds) : 'for the lifetime you enter';
@@ -194,6 +197,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
       ))}
       {sets.length > 0 && <Text size="xs" tone="muted" text="One lifetime for every entry: the hints of the callers are shown on the entries, they are not applied here." />}
       <LifetimePicker choice={choice} onChange={setChoice} busy={busy} label="How long?" quiet />
+      {repeatedHint !== undefined && <Text size="xs" tone="muted" text={repeatedHint} />}
     </ConfirmSignModal>
   );
 }

@@ -7,7 +7,7 @@ import type { BatchRow } from './batchAllow.js';
 
 /** One request to allow, with the machine it is signed for and how the progress hook names that machine. */
 export interface BatchAllowItem {
-  row: { id: string; shell: string; command: string; expanded?: string; peer?: string; renewal?: WaitingRenewal; inputDecl?: InputDeclaration };
+  row: { id: string; shell: string; command: string; /** How many times a refused request was refused ("105 times"). */ countText?: string; expanded?: string; peer?: string; renewal?: WaitingRenewal; inputDecl?: InputDeclaration };
   machine: { uuid: string; name: string };
   /** `self` for this machine, else the uuid: what the hold polling asks the daemon about. */
   machineRef: string;

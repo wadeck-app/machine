@@ -61,14 +61,16 @@ export function rowProgressOf(record: ProgressRecord, now: number): RowProgress 
 const TOAST_COMMAND_WORDS = 5;
 const TOAST_COMMAND_CHARS = 40;
 
-/** The toast of an Allow: "Allowed df -h on midgard2", 8 words at most, one line (a long command is cut). */
-export function toastText(command: string, machine: string): string {
+/** The toast of an Allow: "Allowed df -h on midgard2", 8 words at most, one line (a long command is cut). With the signed lifetime (the label of the "Allow for" dropdown) it ends "for 15 min": the command gives way. */
+export function toastText(command: string, machine: string, lifetime?: string): string {
+  const suffix = lifetime === undefined ? '' : ` for ${lifetime}`;
+  const budget = Math.max(1, TOAST_COMMAND_WORDS - (suffix === '' ? 0 : suffix.trim().split(/\s+/).length));
   const words = command.split(/\s+/).filter((w) => w !== '');
-  let shown = words.slice(0, TOAST_COMMAND_WORDS).join(' ');
-  let cut = words.length > TOAST_COMMAND_WORDS;
+  let shown = words.slice(0, budget).join(' ');
+  let cut = words.length > budget;
   if (shown.length > TOAST_COMMAND_CHARS) {
     shown = shown.slice(0, TOAST_COMMAND_CHARS);
     cut = true;
   }
-  return `Allowed ${shown}${cut ? '...' : ''} on ${machine}`;
+  return `Allowed ${shown}${cut ? '...' : ''} on ${machine}${suffix}`;
 }
