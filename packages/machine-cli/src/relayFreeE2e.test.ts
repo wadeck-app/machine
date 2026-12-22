@@ -374,7 +374,7 @@ describe('machine join --via: the whole flow with no relay', () => {
     expect(address).not.toBe('');
     const misuse = await cliRaw(c, ['status', '--log']);
     expect(misuse.code).toBe(2);
-    expect(misuse.err).toMatch(/--log only applies to `machine join --log`/);
+    expect(misuse.err).toMatch(/--log only applies to `machine join`/);
   });
 
   it('the unused helper stays honest: newCandidacyRandom is a 16 byte base64url', () => {

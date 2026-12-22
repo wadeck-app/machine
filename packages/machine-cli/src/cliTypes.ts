@@ -265,7 +265,23 @@ export interface Parsed {
   optionLike: string[];
 }
 
-export class UsageError extends Error {}
+/** A command line that is wrong: what is wrong (one sentence) and the exact command to type instead (printed as `[fail] cause`, `Fix: fix`). */
+export interface UsageProblem {
+  cause: string;
+  fix: string;
+  /** The longer explanation: kept in the command log (and shown with --verbose), never on the screen. */
+  detail?: string;
+}
+
+export class UsageError extends Error {
+  constructor(
+    message: string,
+    /** The exact command to type instead; absent: the message stands alone (a validator's error, printed with the generic fix). */
+    readonly fix?: string,
+  ) {
+    super(message);
+  }
+}
 
 export type ParsedIndex = { ok: true; index: number | undefined } | { ok: false; message: string };
 

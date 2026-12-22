@@ -1,5 +1,7 @@
 // Contextual help of the command groups (admin, peer, startup, cli, policy): `machine <group> --help`, `machine <group> help`,
 // `machine help <group>` and `machine <group> <sub> --help`. Pure text: no configuration directory, no daemon, no relay (decision 66).
+import { HELP_TOPICS } from './cliHelpTopics.js';
+import type { UsageProblem } from './cliTypes.js';
 
 interface SubHelp {
   name: string;
@@ -498,8 +500,11 @@ const find = (name: string | undefined): GroupHelp | undefined => GROUPS.find((g
  * `machine alias` (the local aliases) was removed (2026-11-29, user: "local aliases came out of your head, not my request"). Only the admin-signed network
  * aliases remain; every alias is a network alias. Exit 2 with the way out, never a silent no-op.
  */
-export const LOCAL_ALIASES_REMOVED_MESSAGE =
-  'local aliases were removed: `machine alias` no longer exists. Every alias is now a network alias, signed by the admin and the same on every machine: on the admin machine run `machine admin alias set <alias> <machine>` (`machine admin alias --help` shows the other forms); `machine list` shows the aliases of each machine. An alias left by an older build in state.json is ignored and named in a warning';
+export const LOCAL_ALIASES_REMOVED: UsageProblem = {
+  cause: 'local aliases were removed: `machine alias` no longer exists.',
+  fix: 'machine admin alias set <alias> <machine>',
+  detail: 'every alias is now a network alias, signed by the admin and the same on every machine (`machine admin alias --help` shows the other forms; `machine list` shows the aliases of each machine); an alias left by an older build in state.json is ignored and named in a warning',
+};
 
 /** The usage error of an unknown subcommand: names it, the one-line list of the group and where the help is. */
 export function unknownSubcommandMessage(group: string, sub: string | undefined): string {
@@ -540,16 +545,27 @@ function subText(g: GroupHelp, s: SubHelp): string {
 }
 
 /** The answer of a help request: text for stdout (exit 0), or a usage error for stderr (exit 2). */
-export type HelpAnswer = { kind: 'global' } | { kind: 'text'; text: string } | { kind: 'error'; message: string };
+export type HelpAnswer = { kind: 'global' } | { kind: 'text'; text: string } | { kind: 'error'; problem: UsageProblem };
+
+/** Is `name` something `machine help <name>` answers: a command group, or a topic (a command, start, options, exit-codes, <group>-reference)? */
+export function hasHelpTopic(name: string): boolean {
+  return find(name) !== undefined || Object.hasOwn(HELP_TOPICS, name);
+}
 
 function topic(group: string | undefined, sub: string | undefined): HelpAnswer {
   const g = find(group);
   if (g === undefined) {
-    return { kind: 'error', message: `unknown help topic "${group}": the command groups are ${GROUP_NAMES.join(', ')}; \`machine --help\` lists every command` };
+    const text = group === undefined ? undefined : HELP_TOPICS[group];
+    if (text !== undefined && Object.hasOwn(HELP_TOPICS, group as string) && sub === undefined) return { kind: 'text', text };
+    return { kind: 'error', problem: { cause: `unknown help topic "${[group, sub].filter((x) => x !== undefined).join(' ')}".`, fix: 'machine --help', detail: `the command groups are ${GROUP_NAMES.join(', ')}; the topics are ${Object.keys(HELP_TOPICS).join(', ')}` } };
   }
   if (sub === undefined) return { kind: 'text', text: groupText(g) };
   const s = g.subs.find((x) => x.name === sub);
-  if (s === undefined) return { kind: 'error', message: unknownSubcommandMessage(g.name, sub) };
+  if (s === undefined) {
+    // `machine peer wake` was renamed `machine wake`: a user of the old form is told, not left with a bare "unknown".
+    if (g.name === 'peer' && sub === 'wake') return { kind: 'error', problem: { cause: 'unknown peer subcommand "wake": it was renamed.', fix: 'machine wake <machine>' } };
+    return { kind: 'error', problem: { cause: `unknown ${g.name} subcommand "${sub}".`, fix: `machine ${g.name} --help`, detail: unknownSubcommandMessage(g.name, sub) } };
+  }
   return { kind: 'text', text: subText(g, s) };
 }
 
@@ -567,12 +583,14 @@ export function groupHelpText(group: string): string {
 export function helpRequest(positional: string[], helpFlag: boolean): HelpAnswer | undefined {
   const [first, second, third] = positional;
   // `machine alias ...` (any form, `--help` and `help` included) and `machine help alias`: the group was removed, say where aliases are now.
-  if (first === 'alias' || (first === 'help' && second === 'alias')) return { kind: 'error', message: LOCAL_ALIASES_REMOVED_MESSAGE };
+  if (first === 'alias' || (first === 'help' && second === 'alias')) return { kind: 'error', problem: LOCAL_ALIASES_REMOVED };
   if (first === 'help') return second === undefined ? { kind: 'global' } : topic(second, third);
   if (find(first) !== undefined) {
     if (second === 'help') return topic(first, third);
     if (helpFlag) return topic(first, second);
   }
+  // `machine ping --help`: the text of that command (a command that is not a group has a topic).
+  if (helpFlag && first !== undefined && Object.hasOwn(HELP_TOPICS, first) && second === undefined) return { kind: 'text', text: HELP_TOPICS[first] as string };
   return helpFlag ? { kind: 'global' } : undefined;
 }
 

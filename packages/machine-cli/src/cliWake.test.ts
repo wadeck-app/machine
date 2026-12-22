@@ -341,7 +341,7 @@ describe('machine peer wake (removed): fails loudly with the new command', () =>
   it('`machine peer wake --help` gives the same hint, `machine peer --help` no longer lists it', async () => {
     const h = await cli(a, ['peer', 'wake', '--help']);
     expect(h.code).toBe(2);
-    expect(h.err).toMatch(/use `machine wake <machine>`/);
+    expect(h.err).toMatch(/Fix: machine wake <machine>/);
     const g = await cli(a, ['peer', '--help']);
     expect(g.out).not.toMatch(/peer wake/);
   });

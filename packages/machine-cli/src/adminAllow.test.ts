@@ -292,6 +292,6 @@ describe('machine admin allow <machine> <command>', () => {
     expect(badShell.err).toMatch(/unknown shell "zsh"/);
     const stray = await cli(a, ['status', '--list']);
     expect(stray.code).toBe(2);
-    expect(stray.err).toMatch(/--list and --remove only apply to `machine admin allow`/);
+    expect(stray.err).toMatch(/--list does not apply to `machine status`.*Fix: machine admin allow <machine> --list/s);
   });
 });

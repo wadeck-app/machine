@@ -75,7 +75,7 @@ describe('parity guard: CLI commands against the app module', () => {
 
   it('the command list covers the global help text of cli.ts', () => {
     const whole = readText(CLI_FILE, 'cli.ts').split('const HELP = ' + String.fromCharCode(96))[1]?.split('\n' + String.fromCharCode(96) + ';')[0];
-    const help = whole?.split('\nCommands:\n')[1];
+    const help = whole?.split('\nCommands:\n')[1]?.split('\nHelp:\n')[0];
     if (help === undefined) throw new Error('parity guard cannot find the "Commands:" section of the HELP constant in cli.ts: update parity.test.ts');
     const groups = ['admin', 'peer', 'startup', 'discovery', 'cli', 'policy', 'install', 'audit'];
     const seen = new Set<string>();

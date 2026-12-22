@@ -704,7 +704,7 @@ describe('machine admin revoke', () => {
   });
 
   it('HELP says that revoke informs the other peers and names distribute', async () => {
-    const r = await cli(adminDir, ['--help']);
+    const r = await cli(adminDir, ['help', 'admin-reference']);
     expect(r.out).toMatch(/admin distribute <machine\|uuid>/);
     expect(r.out).toMatch(/admin distribute --policy/);
     expect(r.out).not.toMatch(/KNOWN LIMIT/);

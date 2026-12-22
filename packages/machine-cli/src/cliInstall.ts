@@ -1,5 +1,5 @@
 import { IDLE_MAX_MINUTES, IDLE_MIN_MINUTES, INSTALLABLES, InstallError, findInstallable, parseIdleMinutes, parseIdleRdpMinutes, parseIdleSshMinutes, parseIdleWakeGraceMinutes, IDLE_WAKE_GRACE_MAX_MINUTES, IDLE_WAKE_GRACE_MIN_MINUTES, type Installable } from '@wadeck-app/machine-core';
-import { EXIT, type CliIo, type CommandContext, type Parsed } from './cliTypes.js';
+import { EXIT, type CliIo, type CommandContext, type Parsed, type UsageProblem } from './cliTypes.js';
 import { NotInitializedError } from './errors.js';
 import { readMachine } from './identity.js';
 import { realInstallEnv, type InstallEnv } from './installEnv.js';
@@ -9,72 +9,45 @@ import { installedStatusLines, listStatuses, statusBlock, type ItemStatus } from
 // `machine install [<id> | status] [--dry-run | --check | --refresh | --remove] [--yes]`: thin front-end over installFlow.ts, installStatus.ts and the registry of machine-core.
 // LOCAL ONLY: no daemon command, peer frame or app-module route exists for it (hard rule 7: the daemon is never elevated).
 
-const USAGE = 'machine install <id> [--dry-run | --check | --refresh | --remove] [--yes] [--minutes <n>] [--rdp-minutes <n>] [--ssh-minutes <n>] [--wake-grace-minutes <n>] [--json]';
+interface IdleFlag {
+  flag: string;
+  value: (args: Parsed) => string | undefined;
+  parse: (text: string) => unknown;
+  /** What the flag sets: kept in the command log, not on the screen. */
+  what: string;
+  example: string;
+}
+
+const IDLE_FLAGS: IdleFlag[] = [
+  { flag: '--minutes', value: (a) => a.minutes, parse: parseIdleMinutes, what: `the idle time before the box suspends, ${IDLE_MIN_MINUTES} to ${IDLE_MAX_MINUTES}`, example: '30' },
+  { flag: '--rdp-minutes', value: (a) => a.rdpMinutes, parse: parseIdleRdpMinutes, what: `the input idle time from which an open RDP connection no longer keeps the box awake, ${IDLE_MIN_MINUTES} to ${IDLE_MAX_MINUTES}`, example: '20' },
+  { flag: '--ssh-minutes', value: (a) => a.sshMinutes, parse: parseIdleSshMinutes, what: `the input idle time of the tty of an ssh session from which it no longer keeps the box awake, ${IDLE_MIN_MINUTES} to ${IDLE_MAX_MINUTES}`, example: '20' },
+  { flag: '--wake-grace-minutes', value: (a) => a.wakeGraceMinutes, parse: parseIdleWakeGraceMinutes, what: `how long the box is not suspended automatically after a resume, ${IDLE_WAKE_GRACE_MIN_MINUTES} to ${IDLE_WAKE_GRACE_MAX_MINUTES}`, example: '5' },
+];
 
 /** The flags of `install` used where they do not belong, or in a combination that means nothing. Undefined when the command line is fine. */
-export function installFlagProblem(command: string, rest: string[], args: Parsed): string | undefined {
-  if (args.minutes !== undefined && !(command === 'admin' && rest[0] === 'invite')) {
+export function installFlagProblem(command: string, rest: string[], args: Parsed): UsageProblem | undefined {
+  for (const f of IDLE_FLAGS) {
+    const value = f.value(args);
+    // `machine admin invite --minutes` is the window of an introduction, not of the install.
+    if (value === undefined || (f.flag === '--minutes' && command === 'admin' && rest[0] === 'invite')) continue;
+    const fix = `machine install idle-suspend ${f.flag} ${f.example}`;
     if (command !== 'install' || rest[0] !== 'idle-suspend') {
-      return `--minutes only applies to \`machine install idle-suspend\` (the idle time before the box suspends, ${IDLE_MIN_MINUTES} to ${IDLE_MAX_MINUTES}): \`machine install idle-suspend --minutes 30\``;
+      return { cause: `${f.flag} only applies to \`machine install idle-suspend\`.`, fix, detail: `${f.flag}: ${f.what}` };
     }
     if (args.check || args.remove) {
-      return `--minutes sets what is installed: it goes with the install, --refresh or --dry-run of \`machine install idle-suspend\`, not with ${args.check ? '--check' : '--remove'}`;
+      return { cause: `${f.flag} sets what is installed: not with ${args.check ? '--check' : '--remove'}.`, fix: `machine install idle-suspend ${f.flag} ${value}`, detail: 'it goes with the install, --refresh or --dry-run of `machine install idle-suspend`' };
     }
     try {
-      parseIdleMinutes(args.minutes);
+      f.parse(value);
     } catch (e) {
       if (!(e instanceof InstallError)) {
         throw e;
       }
-      return (e as Error).message;
-    }
-  }
-  if (args.rdpMinutes !== undefined) {
-    if (command !== 'install' || rest[0] !== 'idle-suspend') {
-      return `--rdp-minutes only applies to \`machine install idle-suspend\` (the input idle time from which an open RDP connection no longer keeps the box awake, ${IDLE_MIN_MINUTES} to ${IDLE_MAX_MINUTES}): \`machine install idle-suspend --rdp-minutes 20\``;
-    }
-    if (args.check || args.remove) {
-      return `--rdp-minutes sets what is installed: it goes with the install, --refresh or --dry-run of \`machine install idle-suspend\`, not with ${args.check ? '--check' : '--remove'}`;
-    }
-    try {
-      parseIdleRdpMinutes(args.rdpMinutes);
-    } catch (e) {
-      if (!(e instanceof InstallError)) {
-        throw e;
-      }
-      return (e as Error).message;
-    }
-  }
-  if (args.sshMinutes !== undefined) {
-    if (command !== 'install' || rest[0] !== 'idle-suspend') {
-      return `--ssh-minutes only applies to \`machine install idle-suspend\` (the input idle time of the tty of an ssh session from which it no longer keeps the box awake, ${IDLE_MIN_MINUTES} to ${IDLE_MAX_MINUTES}): \`machine install idle-suspend --ssh-minutes 20\``;
-    }
-    if (args.check || args.remove) {
-      return `--ssh-minutes sets what is installed: it goes with the install, --refresh or --dry-run of \`machine install idle-suspend\`, not with ${args.check ? '--check' : '--remove'}`;
-    }
-    try {
-      parseIdleSshMinutes(args.sshMinutes);
-    } catch (e) {
-      if (!(e instanceof InstallError)) {
-        throw e;
-      }
-      return (e as Error).message;
-    }
-  }
-  if (args.wakeGraceMinutes !== undefined) {
-    if (command !== 'install' || rest[0] !== 'idle-suspend') {
-      return `--wake-grace-minutes only applies to \`machine install idle-suspend\` (how long the box is not suspended automatically after a resume, ${IDLE_WAKE_GRACE_MIN_MINUTES} to ${IDLE_WAKE_GRACE_MAX_MINUTES}): \`machine install idle-suspend --wake-grace-minutes 5\``;
-    }
-    if (args.check || args.remove) {
-      return `--wake-grace-minutes sets what is installed: it goes with the install, --refresh or --dry-run of \`machine install idle-suspend\`, not with ${args.check ? '--check' : '--remove'}`;
-    }
-    try {
-      parseIdleWakeGraceMinutes(args.wakeGraceMinutes);
-    } catch (e) {
-      if (!(e instanceof InstallError)) {
-        throw e;
-      }
-      return (e as Error).message;
+      // "<what is wrong>: for example `<command>`": the example is the fix.
+      const m = /^(.*?)(?:: for example `([^`]+)`)?$/s.exec((e as Error).message);
+      const cause = (m?.[1] ?? (e as Error).message).replace(/\.?$/, '.');
+      return { cause, fix: m?.[2] ?? fix };
     }
   }
   // `machine audit prune|migrate` also takes --yes and --dry-run (validated by the audit command itself).
@@ -82,20 +55,21 @@ export function installFlagProblem(command: string, rest: string[], args: Parsed
   // `machine batch-allow --check` validates a manifest offline: its own command refuses what does not belong to it.
   const used: string[] = [...(args.yes && !auditCommand ? ['--yes'] : []), ...(args.dryRun && !auditCommand ? ['--dry-run'] : []), ...(args.check && command !== 'batch-allow' ? ['--check'] : []), ...(args.refresh ? ['--refresh'] : [])];
   if (command !== 'install') {
-    return used.length === 0 ? undefined : `${used.join(', ')} only apply to \`machine install <id>\` (see \`machine install --help\`)`;
+    return used.length === 0 ? undefined : { cause: `${used.join(', ')} only ${used.length > 1 ? 'apply' : 'applies'} to \`machine install <id>\`.`, fix: `machine install <id> ${used[0] as string}` };
   }
   const flags = [...used, ...(args.remove ? ['--remove'] : [])];
   if (rest[0] === 'status' && flags.length > 0) {
-    return `\`machine install status\` takes no \`${flags[0] as string}\` (it only reads, and accepts --json): to act on one item run \`machine install <id> ${flags[0] as string}\``;
+    return { cause: `\`machine install status\` takes no ${flags[0] as string}.`, fix: `machine install <id> ${flags[0] as string}`, detail: 'status only reads, and accepts --json' };
   }
   if (rest.length === 0 && flags.length > 0) {
-    return `${flags[0] as string} needs an id: ${USAGE} (\`machine install\` lists the ids)`;
+    return { cause: `${flags[0] as string} needs an id.`, fix: `machine install <id> ${flags[0] as string}`, detail: '`machine install` lists the ids' };
   }
   if (args.check && flags.length > 1) {
-    return `--check only reads: it cannot be combined with ${flags.filter((f) => f !== '--check').join(' or ')}`;
+    const other = flags.filter((f) => f !== '--check');
+    return { cause: `--check only reads: it cannot be combined with ${other.join(' or ')}.`, fix: `machine install ${rest[0] as string} --check` };
   }
   if (args.refresh && args.remove) {
-    return '--refresh (writes the plan again) and --remove (removes it) cannot be combined: choose one';
+    return { cause: '--refresh (writes the plan again) and --remove (removes it) cannot be combined.', fix: `machine install ${rest[0] as string} --refresh` };
   }
   return undefined;
 }

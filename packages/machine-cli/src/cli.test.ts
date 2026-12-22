@@ -110,7 +110,6 @@ describe('machine list / resolve / alias', () => {
       expect(r.out, argv.join(' ')).toBe('');
       expect(r.err, argv.join(' ')).toMatch(/local aliases were removed/);
       expect(r.err, argv.join(' ')).toMatch(/machine admin alias set <alias> <machine>/);
-      expect(r.err, argv.join(' ')).toMatch(/machine list/);
     }
     // Nothing was stored by the refused commands.
     expect((await run('resolve', 'home')).code).toBe(3);
@@ -165,10 +164,9 @@ describe('machine usage', () => {
 
   it('machine ping is in the Getting started section and in the command list', async () => {
     const out = (await run('--help')).out;
-    const gettingStarted = out.slice(0, out.indexOf('Commands:'));
-    expect(gettingStarted).toMatch(/machine ping <machine>/);
-    expect(out).toContain("ping [<machine>] [--count <n>]");
-    expect(out).toMatch(/--count <n> +rounds of/);
+    expect(out.slice(out.indexOf('Commands:'))).toMatch(/\n {2}ping \[<machine>\] +check the path/);
+    expect((await run('help', 'ping')).out).toContain("ping [<machine>] [--count <n>]");
+    expect((await run('help', 'options')).out).toMatch(/--count <n> +rounds of/);
   });
 
   it('--version is in the help', async () => {
@@ -186,13 +184,13 @@ describe('machine usage', () => {
   it('an unknown command exits 2 and points to --help', async () => {
     const r = await run('frobnicate');
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/unknown command "frobnicate".*--help/);
+    expect(r.err).toMatch(/unknown command "frobnicate"\..*Fix: machine --help/s);
   });
 
   it('no command at all prints the help on stderr and exits 2', async () => {
     const r = await run();
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/Usage/);
+    expect(r.err).toMatch(/^\[fail\] no command given\.\nFix: machine --help\n/);
   });
 });
 
@@ -241,7 +239,7 @@ describe('machine admin', () => {
   it('refuses a passphrase given as an option and says why', async () => {
     const r = await runWith(never, 'admin', 'sign-policy', 'x.json', '--passphrase', 'hunter2');
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/passphrase.*never.*argument/is);
+    expect(r.err).toMatch(/passphrase is never taken from the command line.*Fix: machine admin sign-policy x\.json/is);
     expect(r.err).not.toContain('hunter2');
   });
 

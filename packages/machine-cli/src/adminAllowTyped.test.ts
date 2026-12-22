@@ -213,7 +213,7 @@ describe('lifetimes', () => {
     await twoMachines();
     expect((await cli(a, ['admin', 'allow', 'laptop', '--list', '--times', '2'])).err).toMatch(/cannot be combined with --list or --remove/);
     expect((await cli(a, ['admin', 'allow', 'laptop', '--remove', '--for', '2h', '--', 'x'])).err).toMatch(/cannot be combined/);
-    expect((await cli(a, ['status', '--times', '2'])).err).toMatch(/--times only applies to `machine admin allow`, `machine admin allow-set` and `machine policy allow`/);
+    expect((await cli(a, ['status', '--times', '2'])).err).toMatch(/--times only applies to `machine admin allow`, `machine admin allow-set`, `machine policy allow` and `machine run`/);
   });
 
   it('renewal: allowing the same entry with other limits replaces them and says "limits updated"; the same limits again signs nothing', async () => {
@@ -272,7 +272,7 @@ describe('--remove by number, and ambiguity', () => {
   it('--index is refused with a command, and without --remove', async () => {
     await twoMachines();
     expect((await cli(a, ['admin', 'allow', 'laptop', '--remove', '--index', '1', '--', 'uptime'])).err).toMatch(/--index replaces the command/);
-    expect((await cli(a, ['admin', 'allow', 'laptop', '--index', '1', '--', 'uptime'])).err).toMatch(/--index only applies to/);
+    expect((await cli(a, ['admin', 'allow', 'laptop', '--index', '1', '--', 'uptime'])).err).toMatch(/--index only applies with --remove/);
     expect((await cli(a, ['admin', 'allow', 'laptop', '--remove', '--index', 'x'])).err).toMatch(/--index must be the number shown by `machine allowed`/);
   });
 });

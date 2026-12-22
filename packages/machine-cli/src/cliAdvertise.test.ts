@@ -42,7 +42,7 @@ describe('machine daemon --advertise', () => {
   });
 
   it('is documented in the help', async () => {
-    const r = await cli(dir, ['--help']);
+    const r = await cli(dir, ['help', 'daemon']);
     expect(r.out).toMatch(/daemon .*--advertise <host\[:port\]>/);
   });
 });

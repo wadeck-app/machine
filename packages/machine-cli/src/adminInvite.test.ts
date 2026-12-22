@@ -87,7 +87,7 @@ describe('machine admin invite', () => {
   });
 
   it('the help keeps the safety facts the run output no longer repeats', async () => {
-    const r = await cliRaw(a, ['help']);
+    const r = await cliRaw(a, ['help', 'admin-reference']);
     expect(r.out).toMatch(/PIN ONCE \(stderr\)/);
     expect(r.out).toMatch(/after 3 wrong PINs/);
   });

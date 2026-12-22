@@ -152,7 +152,7 @@ describe('machine admin forget-relay-record', () => {
   });
 
   it('is in the help: for machines that are gone (and the too_many_machines limit), not the first-writer story', async () => {
-    const r = await cli(adminDir, ['--help']);
+    const r = await cli(adminDir, ['help', 'admin-reference']);
     expect(r.out).toMatch(/admin forget-relay-record <machine\|uuid>/);
     expect(r.out).toMatch(/too_many_machines/);
     expect(r.out).toMatch(/are gone/);

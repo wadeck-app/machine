@@ -94,7 +94,7 @@ describe('machine install (list)', () => {
     for (const flag of ['--check', '--refresh', '--remove', '--dry-run', '--yes']) {
       const r = await run(['status', flag]);
       expect(r.code, flag).toBe(2);
-      expect(r.err, flag).toMatch(/`machine install status` takes no `--/);
+      expect(r.err, flag).toMatch(/`machine install status` takes no --/);
     }
   });
 
@@ -148,7 +148,7 @@ describe('machine install: help', () => {
   });
 
   it('the global help mentions the command', async () => {
-    const r = await cli(join(root, 'none'), ['--help']);
+    const r = await cli(join(root, 'none'), ['help', 'install-reference']);
     expect(r.out).toContain('install [<id> | status] [--dry-run | --check | --refresh | --remove] [--yes]');
   });
 });
@@ -182,7 +182,7 @@ describe('machine install: usage errors (exit 2)', () => {
   it.each([['--yes'], ['--dry-run'], ['--check'], ['--refresh']])('%s on another command', async (flag) => {
     const r = await cli(dir, ['status', flag]);
     expect(r.code).toBe(2);
-    expect(r.err).toContain('only apply to `machine install <id>`');
+    expect(r.err).toMatch(/only applies to `machine install <id>`/);
   });
 
   it('--remove stays refused on commands that do not know it, and accepted here', async () => {
@@ -314,7 +314,7 @@ describe('machine install is local only (hard rule 7: the daemon is never elevat
     const src = dirname(fileURLToPath(import.meta.url));
     const sources = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
     const importers = sources.filter((f) => /from '\.{1,2}\/(?:[\w/]*\/)?(?:installFlow|installEnv|cliInstall)\.js'/.test(readFileSync(join(src, f), 'utf8'))).map((f) => f.replaceAll('\\', '/')).sort();
-    expect(importers).toEqual(['cli.ts', 'cliInstall.ts', 'cliTypes.ts', 'installFlow.ts', 'installStatus.ts', 'installTesting.ts']);
+    expect(importers).toEqual(['cli.ts', 'cliInstall.ts', 'cliTypes.ts', 'flagScope.ts', 'installFlow.ts', 'installStatus.ts', 'installTesting.ts']);
   });
 });
 

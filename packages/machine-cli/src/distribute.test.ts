@@ -586,7 +586,7 @@ describe('what the relay can read (decision 78: every document is sealed to its 
 
 describe('HELP', () => {
   it('names distribute, and says that approve, revoke and sign-policy use the relay', async () => {
-    const r = await cli(adminDir, ['--help']);
+    const r = await cli(adminDir, ['help', 'admin-reference']);
     expect(r.out).toMatch(/admin distribute <machine\|uuid>/);
     expect(r.out).toMatch(/admin distribute --policy <signed\.json>/);
     expect(r.out).toMatch(/other peers are told about the new machine through the\s+relay/);

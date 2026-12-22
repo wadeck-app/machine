@@ -68,7 +68,7 @@ describe('--minutes: usage errors (exit 2), nothing run', () => {
     [['idle-suspend', '--remove', '--ssh-minutes', '30'], /not with --remove/],
     [['suspend', '--ssh-minutes', '30'], /--ssh-minutes only applies to `machine install idle-suspend`/],
     [['status', '--ssh-minutes', '30'], /--ssh-minutes only applies to `machine install idle-suspend`/],
-    [['idle-suspend', '--wake-grace-minutes', '0'], /--wake-grace-minutes must be a whole number of minutes from 1 to 60 \(default 5\), got "0": for example `machine install idle-suspend --wake-grace-minutes 5`/],
+    [['idle-suspend', '--wake-grace-minutes', '0'], /--wake-grace-minutes must be a whole number of minutes from 1 to 60 \(default 5\), got "0"\.\nFix: machine install idle-suspend --wake-grace-minutes 5/],
     [['idle-suspend', '--wake-grace-minutes', '61'], /--wake-grace-minutes must be a whole number of minutes from 1 to 60/],
     [['idle-suspend', '--wake-grace-minutes', '5m'], /--wake-grace-minutes must be a whole number/],
     [['idle-suspend', '--wake-grace-minutes', 'abc'], /--wake-grace-minutes must be a whole number/],

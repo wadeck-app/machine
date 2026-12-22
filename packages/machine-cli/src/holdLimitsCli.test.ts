@@ -93,7 +93,7 @@ describe('machine hold-limits', () => {
   });
 
   it('refuses the flags on another command and a stray argument', async () => {
-    expect((await cli(dir, ['status', '--per-peer', '3'])).err).toMatch(/only apply to `machine hold-limits`/);
+    expect((await cli(dir, ['status', '--per-peer', '3'])).err).toMatch(/--per-peer only applies to `machine hold-limits`/);
     expect((await cli(dir, ['hold-limits', 'extra'])).err).toMatch(/unexpected argument "extra"/);
   });
 });

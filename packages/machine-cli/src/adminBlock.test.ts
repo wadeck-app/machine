@@ -291,6 +291,6 @@ describe('help (DL-14: no alias, `block` under the groups admin and policy)', ()
   });
   it('the global help names the command', async () => {
     const r = await cliRaw(a, ['--help']);
-    expect(r.out).toContain('machine admin block <machine>');
+    expect(r.out).toContain('admin block <machine> -- <command>');
   });
 });

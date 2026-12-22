@@ -82,19 +82,23 @@ describe('group help: the four forms', () => {
     const bad = await run(['help', 'frobnicate']);
     expect(bad.code).toBe(2);
     expect(bad.out).toBe('');
-    expect(bad.err).toMatch(/unknown help topic "frobnicate".*admin, peer, startup, discovery, cli, policy/);
+    expect(bad.err).toMatch(/^\[fail\] unknown help topic "frobnicate"\.\nFix: machine --help\n/);
   });
 
-  it('a non-group command keeps the global help for --help', async () => {
+  it('a non-group command prints its own text for --help and for `machine help <command>`', async () => {
     const r = await run(['ping', '--help']);
     expect(r.code).toBe(0);
-    expect(r.out).toContain('Getting started');
+    expect(r.out).toContain('ping [<machine>] [--count <n>]');
+    expect(r.out).not.toContain('Getting started');
+    expect((await run(['help', 'ping'])).out).toBe(r.out);
   });
 
   it('the global help says what a bare group does and where the group help is', async () => {
     const r = await run(['--help']);
-    expect(r.out).toMatch(/machine <group>.*current state/s);
-    expect(r.out).toMatch(/machine <group> --help/);
+    expect(r.out).toMatch(/machine help <group>/);
+    expect(r.out).toMatch(/machine <group> <subcommand> --help/);
+    // What a bare group does is in the long text of the start topic.
+    expect((await run(['help', 'start'])).out).toMatch(/machine <group>.*current state/s);
   });
 });
 
@@ -170,7 +174,8 @@ describe('typed parameters in the help (typed-parameters.md)', () => {
   it.each([
     [['admin', 'allow', '--help'], ['--times <n>', '--for <duration>', '--until <date>', '--index <n>', '<n:int(1,500)>', 'hexid(8)', 'enum(a|b)', 'never starts with "-"', '365d']],
     [['policy', 'allow', '--help'], ['--times <n> | --for <duration> | --until <date>', '--index <n>', 'PERMANENT default entries']],
-    [['--help'], ['--times <n> | --for <duration> | --until <date>', 'TYPED template', 'a typed entry is version 2', '[typed]', 'machine cli']],
+    [['help', 'admin-reference'], ['--times <n> | --for <duration> | --until <date>', 'TYPED template', 'a typed entry is version 2', 'machine cli']],
+    [['help', 'allowed'], ['[typed]']],
   ])('%j documents the lifetime, the types and the numbered removal', async (args, wanted) => {
     const r = await run(args);
     expect(r.code, r.err).toBe(0);

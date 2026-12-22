@@ -84,6 +84,11 @@ Through an introduction (`admin invite` / `join --via`) there is no security cod
 
 Technical side: threat-model.md, T-05 and "Security code on the joining machine".
 
+## Help and usage errors (batches B6, B7)
+
+- `machine --help` is one line per command, grouped (about 100 lines). The long text of every command is `machine help <command>` (also `machine <command> --help`); `machine help start` (getting started, the three kinds of code), `options`, `exit-codes` and `<group>-reference` (admin, peer, startup, discovery, cli, install, audit, policy: the earlier long text of the group) hold what the global help used to print. Group and subcommand help (`machine <group> --help`) is unchanged. Nothing was deleted: helpTopics.test.ts checks that every parsed flag is named in a help text.
+- A usage error (a flag where it does not belong, a stray argument, an unknown option or command, a flag without its value) is `[fail] <cause>.`, `Fix: <the exact command to type>` and `Details: <log>`: three lines, no usage block. The longer explanation goes to the command log (`--verbose` shows it). flagScope.ts builds them (pure); `machine run --json` also prints its error document, whose message is "<cause> Fix: <fix>". Not converted yet: the `usage: ...` lines of the commands of cliNetwork.ts, cliPolicy.ts, cliRequests.ts, cliStartup.ts (a missing or extra argument of one subcommand) and the unknown-subcommand line they print.
+
 ## Step headers (decision 67)
 
 The multi-step commands print `  Step n/N   <title>` between their steps, after a blank line (none above the first), with no separator line, and only when the path has at least 4 steps (batch B5: shorter paths print no header). Identity and the final summary are not steps. They go to the same stream as the text around them (stderr with `--json`), are plain ASCII and never reach the command log. There is no `--quiet` for these commands.

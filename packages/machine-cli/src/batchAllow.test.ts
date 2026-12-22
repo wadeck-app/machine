@@ -162,7 +162,7 @@ describe('machine batch-allow: usage errors exit 2', () => {
     ['no --manifest', ['batch-allow', 'thinkcentre', '--check'], /--manifest/],
     ['two machines', ['batch-allow', 'a', 'b', '--manifest', 'x.json', '--check'], /unexpected argument "b"/],
     ['an unknown shell', ['batch-allow', 'a', '--manifest', 'x.json', '--check', '--shell', 'zsh'], /unknown shell "zsh"/],
-    ['a command after --', ['batch-allow', 'a', '--manifest', 'x.json', '--check', '--', 'ls'], /"--" is only used by/],
+    ['a command after --', ['batch-allow', 'a', '--manifest', 'x.json', '--check', '--', 'ls'], /"--" only introduces a command line/],
     ['--manifest on another command', ['status', '--manifest', 'x.json'], /--manifest only applies to `machine batch-allow`/],
     ['--times (a run flag)', ['batch-allow', 'a', '--manifest', 'x.json', '--check', '--times', '3'], /--times only applies to/],
   ])('%s', async (_label, argv, message) => {
@@ -202,13 +202,13 @@ describe('machine batch-allow: usage errors exit 2', () => {
     // on another command they are not silently accepted
     const other = await cli(dir, ['status', '--ttl', '1h']);
     expect(other.code).toBe(2);
-    expect(other.err).toMatch(/only apply to `machine batch-allow`/);
+    expect(other.err).toMatch(/--ttl only applies to `machine batch-allow`/);
   });
 });
 
 describe('machine batch-allow in the help and the parity guard', () => {
   it('is listed in the global help, with --check and the exit codes', async () => {
-    const out = (await cli(dir, ['--help'])).out;
+    const out = (await cli(dir, ['help', 'batch-allow'])).out;
     expect(out).toMatch(/batch-allow <machine> --manifest <file\|-> \[--check \| --status\].*\[--json\]/);
     expect(out).toContain('batch-allow <machine> --withdraw <set-id>');
     expect(out).toContain('OFFLINE');

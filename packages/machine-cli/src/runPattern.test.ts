@@ -131,8 +131,8 @@ describe('machine run --explain-pattern (offline: no daemon, no relay, no key)',
     }
   });
 
-  it('is in `machine --help`, with the types, the exit codes and the counter per entry', async () => {
-    const r = await cli(a, ['--help']);
+  it('is in `machine help run`, with the types, the exit codes and the counter per entry', async () => {
+    const r = await cli(a, ['help', 'run']);
     expect(r.code).toBe(0);
     expect(r.out).toContain('--explain-pattern "<command>"');
     expect(r.out).toMatch(/hexid\(n\) uuid int\(min,max\) duration\(min,max\)/);

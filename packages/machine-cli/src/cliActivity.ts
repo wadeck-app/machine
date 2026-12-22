@@ -1,6 +1,6 @@
 import { ACTIVITY_MAX_LIMIT, formatRunTime, type ActivityEvent, type ActivityQueryText } from '@wadeck-app/machine-core';
 import { activityAnswer, type ActivityView } from './activityView.js';
-import { EXIT, type CommandContext, type Parsed } from './cliTypes.js';
+import { EXIT, type CommandContext, type Parsed, type UsageProblem } from './cliTypes.js';
 
 // `machine log`: the commands THIS machine sent (`machine run`, its outgoing run log) and received (its audit log) in one list, newest first
 // (run-log.md). Read-only, no daemon needed. Human output: at most LINE_WIDTH ASCII characters per line.
@@ -228,13 +228,13 @@ export function runActivityLog(ctx: CommandContext): number {
  * Flags are never silently ignored: the filters of `machine log` are refused on another command, and the options of `machine requests` are
  * refused on `machine log` (`--since` and `--limit` are shared and checked by cli.ts). Returns the message, or undefined.
  */
-export function logOnlyFlagProblem(command: string, args: Pick<Parsed, 'sent' | 'received' | 'machine' | 'outcome' | 'text' | 'offset' | 'history' | 'all' | 'event' | 'full' | 'peer' | 'follow'>): string | undefined {
+export function logOnlyFlagProblem(command: string, args: Pick<Parsed, 'sent' | 'received' | 'machine' | 'outcome' | 'text' | 'offset' | 'history' | 'all' | 'event' | 'full' | 'peer' | 'follow'>): UsageProblem | undefined {
   const logFlags: Array<[string, unknown]> = [['--sent', args.sent], ['--received', args.received], ['--machine', args.machine], ['--outcome', args.outcome], ['--text', args.text], ['--offset', args.offset]];
   if (command !== 'log') {
     const given = logFlags.find(([, v]) => v !== undefined);
-    return given === undefined ? undefined : `${given[0]} only applies to \`machine log\` (the commands this machine sent and received)`;
+    return given === undefined ? undefined : { cause: `${given[0]} only applies to \`machine log\`.`, fix: `machine log ${given[0]}${given[1] === true ? '' : ` ${String(given[1])}`}`, detail: '`machine log` lists the commands this machine sent and received' };
   }
-  const requestsFlags: Array<[string, unknown]> = [['--history', args.history], ['--all', args.follow ? undefined : args.all], ['--event', args.event], ['--full', args.full], ['--peer', args.peer]];
+  const requestsFlags: Array<[string, unknown, string]> = [['--history', args.history, 'machine requests --history'], ['--all', args.follow ? undefined : args.all, 'machine requests --all'], ['--event', args.event, 'machine requests --history --event <run|refused|session|document>'], ['--full', args.full, 'machine requests --full'], ['--peer', args.peer, 'machine requests --history --peer <machine>']];
   const given = requestsFlags.find(([, v]) => v !== undefined);
-  return given === undefined ? undefined : `${given[0]} does not apply to \`machine log\`: it takes --sent, --received, --machine, --since, --outcome, --text, --limit, --offset and --json (\`machine requests --history\` is the history of the requests refused by this machine)`;
+  return given === undefined ? undefined : { cause: `${given[0]} does not apply to \`machine log\`.`, fix: given[2], detail: '`machine log` takes --sent, --received, --machine, --since, --outcome, --text, --limit, --offset and --json; `machine requests --history` is the history of the requests refused by this machine' };
 }

@@ -340,7 +340,7 @@ describe('machine join and the startup at login', () => {
     it('--no-start without --auto-startup is refused (nothing to start), nothing sent', async () => {
       const r = await auto(['--no-start']);
       expect(r.code).toBe(2);
-      expect(r.err).toMatch(/--no-start on `machine join` and `machine setup` only has a meaning with --auto-startup/);
+      expect(r.err).toMatch(/--no-start needs --auto-startup on `machine join` and `machine setup`/);
       expect(stub.calls()).toEqual([]);
     });
 
