@@ -129,8 +129,8 @@ check() {
 # The packed bundle is a release build: self-check judges the install as a user would have it (updater, app-module).
 check "packed" "$VERSION" --version
 check "packed" "" --help
-check "packed" "[ok] app-module" cli self-check
-check "packed" "[ok] updater-bundle" cli self-check
+# One line since the output rework (B5): "[ok] N checks passed"; a failing check (app-module, updater-bundle...) prints its own [fail] line and exits non-zero.
+check "packed" "checks passed" cli self-check
 # Self-check has no platform package check any more: a clean install must not mention one.
 out="$("$BIN" cli self-check 2> /dev/null || true)"
 if [[ "$out" == *"leftover-platform-package"* ]]; then
