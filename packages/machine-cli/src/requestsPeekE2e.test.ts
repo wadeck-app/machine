@@ -96,7 +96,7 @@ describe('requests-peek between two daemons', () => {
     await refuseOnce(['echo', 'something']);
     const r = await cli(a, ['requests', 'laptop', '--address', addressB], async () => passphrase, { allowLoopbackPeers: true });
     expect(r.code, r.err).toBe(0);
-    expect(r.err).toMatch(/^Signing a read-only request to list the pending requests of laptop/);
+    expect(r.err).toMatch(/^\[info\] Asking laptop\.\.\.\nSigning\.\.\.\n/);
     expect(r.out).toMatch(/echo something/);
     expect(eventsOf(b).map((e) => e['event'])).toContain('requests-list');
   });

@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import { REQUESTS_LIST_MAX_GROUPS, clockSkewProblem, planSetAliases, planSetEntries, type AdminSetView, type PolicyBody, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
-import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
+import { unlockAdminKeyRetry } from './passphraseRetry.js';
+import { askFailureText, noAdminKeyText } from './requestsRemoteText.js';
 import { readPolicyRecord } from './adminAllow.js';
 import { nothingLeft, setBlockLines } from './allowSetBlock.js';
 import { platformOfShell } from './allowText.js';
@@ -30,7 +32,7 @@ interface PeerOutcome {
 }
 
 export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Promise<number> {
-  const { args, rest, io, configDir, fail, emit } = ctx;
+  const { args, rest, io, configDir, fail, emit, out } = ctx;
   const epochSeconds = () => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
   const usage = 'usage: machine requests <machine> [--limit <n>] | machine requests --all [--limit <n>] (asks the peers, admin machine only; `machine requests` alone reads this machine)';
   if (rest.length > 1) return fail(`unexpected argument "${rest[1] as string}". ${usage}`, EXIT.usage);
@@ -72,6 +74,8 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
   const outcomes: PeerOutcome[] = [];
   for (const trusted of peers) {
     const { peer } = trusted;
+    // A connection (and a wake) can take seconds: say who is being asked at once.
+    out.progress(`Asking ${peer.name}...`);
     const outcome: PeerOutcome = { name: peer.name, uuid: peer.peerId, ok: false };
     outcomes.push(outcome);
     const asked = await askPeer(ctx, trusted, (session) => peekRequestsOnPeer(session, { limit }));
@@ -85,9 +89,10 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
   }
   const signable = outcomes.filter((o) => !o.ok && haveAdminKey && (o.reason === 'not-a-recipient' || o.reason === 'peer-too-old'));
   if (signable.length > 0) {
-    // One unlock for every peer that needs it. The explanation first: what is signed, and that nothing is changed.
-    io.stderr(`Signing a read-only request to list the pending requests of ${signable.map((o) => o.name).join(', ')} (nothing is run, nothing is changed). Enter the admin passphrase to confirm, Ctrl-C to cancel.\n`);
-    const pair = await unlockAdminKey(configDir, prompt);
+    // One unlock for every peer that needs it; a wrong passphrase is asked again. What is signed is a fact for the log.
+    out.detail(`signing a read-only request to list the pending requests of ${signable.map((o) => o.name).join(', ')} (nothing is run, nothing is changed)`);
+    const pair = await unlockAdminKeyRetry(configDir, prompt, (line) => io.stderr(`${line}\n`));
+    io.stderr('Signing...\n');
     for (const outcome of signable) {
       const trusted = peers.find((t) => t.peer.peerId === outcome.uuid) as TrustedPeer;
       const asked = await askPeerForRequests(ctx, trusted, pair.privateKeyPkcs8, self.uuid, limit);
@@ -100,14 +105,16 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
     }
   } else if (!haveAdminKey && outcomes.some((o) => !o.ok && (o.reason === 'not-a-recipient' || o.reason === 'peer-too-old'))) {
     // Said once, with the way out: this machine cannot sign the list itself.
-    io.stderr('[note] this machine does not hold the admin key: it can list the requests of a machine only when that machine lists it as a notice recipient (`machine admin notify-to` on the admin machine), or from the admin machine\n');
+    const missing = noAdminKeyText();
+    out.warn(missing.cause, missing.fix);
   }
 
   const now = epochSeconds();
   const text: string[] = [];
   for (const o of outcomes) {
     if (!o.ok || o.answer === undefined) {
-      io.stderr(`[fail] ${o.name}: ${o.error ?? 'no answer'}\n`);
+      const why = askFailureText(o.name, o.error ?? 'no answer', o.reason);
+      out.fail(why.cause, why.fix, EXIT.failure);
       continue;
     }
     const a = o.answer;

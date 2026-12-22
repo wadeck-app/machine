@@ -63,7 +63,7 @@ describe('machine log', () => {
     expect(lines[2]).toMatch(/=>\s+desktop -> laptop\s+sh\s+df -h\s+refused \(not-listed\)\s+-\s+-\s+-$/);
     // An old-format line (no execMs): the run time is the whole run minus the wait, marked with ~.
     expect(lines[3]).toMatch(/=>\s+desktop -> laptop\s+sh\s+ls -l\s+ran\s+0\s+~20 ms\s+-$/);
-    expect(r.out).toMatch(/~ estimated: the whole run minus the wait/);
+    expect(r.out).toMatch(/WAITED: time held for its owner \(~ estimated\)/);
     // The columns line up: every row has its command at the same offset.
     expect(lines[2]?.indexOf('df -h')).toBe(lines[3]?.indexOf('ls -l'));
   });
@@ -193,7 +193,6 @@ describe('machine log', () => {
     const r = await cli(b, ['log']);
     expect(r.code).toBe(0);
     expect(r.err).toMatch(/\[warn\] the audit log is broken at line 2/);
-    expect(r.err).toMatch(/lines read for this page/);
     expect(r.out).toMatch(/\[UNVERIFIED\]/);
   });
 

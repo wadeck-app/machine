@@ -110,7 +110,7 @@ Numbering rule, the same everywhere: N counts the steps of the path this run tak
 | `join` | Identity, Relay login, Allow list, Candidacy posted (waiting for the admin, or approved by this machine), Security code comparison, Done (6; 5 without the comparison; `--no-wait` ends with Next steps; `join --via` has no comparison, decision 188) |
 | `admin approve` | Pending candidacy, Passphrase and signature, Security code, Documents distributed (4; 3 when nobody is left to tell) |
 | `admin init` | Admin passphrase, Done (2) |
-| `admin login` (console) | Relay login, Done (2) |
+| `admin login` (console) | none: one wait, the screen (code, page) then one `[ok]` line (changed 2026-12-22, B4: a header and a Done step around one wait were noise) |
 
 ## Testing the connection (decision 61)
 

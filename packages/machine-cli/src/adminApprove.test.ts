@@ -646,8 +646,9 @@ describe('machine admin revoke', () => {
     expect(r.code, r.err).toBe(0);
     expect(typed).toBe(1);
     expect(asked).toHaveLength(1);
-    expect(r.out).toContain(readMachine(cand).uuid);
-    expect(r.out).toMatch(/Serial\s+\d+/);
+    // The uuid, the key and the serial are facts for the log (adminRevokeText.test.ts), not for the screen.
+    expect(r.out).not.toContain(readMachine(cand).uuid);
+    expect(r.out).not.toMatch(/Serial\s+\d+/);
     expect(r.out).not.toMatch(/KNOWN LIMIT/);
     expect(r.out).toMatch(/no other machine to tell/);
     expect(relay.requests.some((q) => q.method === 'DELETE' && q.path === `/api/machines/${readMachine(cand).uuid}`)).toBe(true);

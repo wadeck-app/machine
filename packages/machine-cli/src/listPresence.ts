@@ -1,8 +1,7 @@
 import type { AddressEntry, Reachable } from '@wadeck-app/machine-core';
 import type { ListAnswer } from './commands.js';
-import { whenText } from './humanTime.js';
 import { loadNetwork } from './network.js';
-import { PeerAddressError, describeAddress, lookupPeerPresence, readPeerRecords, type PeerPresence, type PeerRef, type UseOptions } from './peerAddresses.js';
+import { PeerAddressError, lookupPeerPresence, readPeerRecords, type PeerPresence, type PeerRef, type UseOptions } from './peerAddresses.js';
 import { RelayError, createRelayClient, type RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
 
@@ -45,14 +44,6 @@ export function derivePresence(relay: PeerRelayInfo | undefined, reach: Reachabl
   if (reach === undefined || reach.state === 'unknown') return undefined;
   if (reach.state === 'direct') return { online: true, by: 'dial', checkedAt: reach.checkedAt, ms: reach.ms };
   return { online: false, by: 'dial', checkedAt: reach.checkedAt, ...(reach.lastSeenAt !== undefined ? { lastSeenAt: reach.lastSeenAt } : {}), ...(reach.cause !== undefined ? { cause: reach.cause } : {}) };
-}
-
-function ageText(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds));
-  if (s <= 120) return `${s} s`;
-  if (s < 2 * 3600) return `${Math.round(s / 60)} min`;
-  if (s < 48 * 3600) return `${Math.round(s / 3600)} h`;
-  return `${Math.round(s / 86_400)} days`;
 }
 
 export interface ListWithRelay extends Omit<ListAnswer, 'peers'> {
@@ -131,27 +122,4 @@ export async function addRelayView(configDir: string, answer: ListAnswer, now: n
     }),
     ...(relayWarning !== undefined ? { relayWarning } : {}),
   };
-}
-
-/** The text of one peer under its line: what the relay says, or why it says nothing. */
-export function relayLines(relay: PeerRelayInfo | undefined, nowSeconds: number, presence?: DialPresence): string[] {
-  const dial = presence === undefined ? [] : [presenceLine(presence, nowSeconds)];
-  if (relay === undefined) return dial;
-  const addresses = relay.addresses.map(describeAddress).join(', ');
-  const lines: string[] = [];
-  if (relay.source === 'relay') {
-    const presence = relay.online === undefined ? 'presence unknown' : relay.online ? 'online' : `offline${typeof relay.lastSeen === 'number' ? `, last seen ${whenText(relay.lastSeen, nowSeconds)}` : ''}`;
-    lines.push(`  relay: ${presence}, ${addresses}`);
-  } else if (relay.source === 'last-known') {
-    lines.push(relay.noRelay === true ? `  remembered addresses (no relay is configured${presence === undefined ? ', presence unknown' : ''}, not confirmed now): ${addresses}` : `  relay: last known addresses (not confirmed now): ${addresses}`);
-  }
-  if (relay.problem !== undefined) lines.push(`  relay: ${relay.problem}`);
-  return [...lines, ...dial];
-}
-
-function presenceLine(p: DialPresence, nowSeconds: number): string {
-  const checked = `checked ${ageText(nowSeconds - p.checkedAt)} ago`;
-  if (p.online) return `  presence: online (dialled, handshake ${p.ms ?? 0} ms, ${checked})`;
-  const seen = p.lastSeenAt === undefined ? 'never seen directly' : `last seen ${ageText(nowSeconds - p.lastSeenAt)} ago`;
-  return `  presence: offline (dialled, ${checked}, ${seen}${p.cause !== undefined ? `: ${p.cause}` : ''})`;
 }

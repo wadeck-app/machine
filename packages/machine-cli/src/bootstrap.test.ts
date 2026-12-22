@@ -607,7 +607,7 @@ describe('relay with ownership bound at approval', () => {
       // The admin machine is not a distribution subject for itself: a clear refusal, no document.
       const self = await cli(a, ['admin', 'distribute', 'desktop'], async () => passphrase);
       expect(self.code, self.err).toBe(0);
-      expect(self.out).toMatch(/this is the admin machine itself: nothing to distribute to itself/);
+      expect(self.out).toMatch(/this is the admin machine itself: nothing to send/);
       expect(relay.inbox(ua)).toEqual([]);
     });
 

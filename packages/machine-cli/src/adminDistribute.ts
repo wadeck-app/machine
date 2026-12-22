@@ -1,7 +1,8 @@
 import { directDeliveryFor } from './directDelivery.js';
 import { readFileSync } from 'node:fs';
 import { isUuid, resolveMachineRef, type SignedPolicy } from '@wadeck-app/machine-core';
-import { unlockAdminKey, type Prompt } from './admin.js';
+import type { Prompt } from './admin.js';
+import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { UnresolvedReferenceError, retryDistribution } from './adminRevoke.js';
 import {
   adminMachineIdentity,
@@ -65,7 +66,7 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
     const self = adminMachineIdentity(configDir);
     const wanted = o.reference.toLowerCase();
     if (self !== null && (wanted === self.uuid || wanted === self.name.toLowerCase())) {
-      const out = 'this is the admin machine itself: nothing to distribute to itself (the other machines learn about it when it is approved or renewed with `machine admin approve`)\n';
+      const out = 'this is the admin machine itself: nothing to send (the others learn about it with `machine admin approve`)\n';
       const report: DistributionReport = { delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 0 };
       return { what: `machine ${self.uuid}`, report, formatted: { out, err: '', failed: false } };
     }
@@ -75,8 +76,8 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
 
   if (o.policyFile !== undefined) {
     const signed = readSignedPolicy(o.policyFile);
-    o.say('Enter the admin passphrase to sign the policy document, Ctrl-C to cancel.\n');
-    const key = await unlockAdminKey(configDir, o.prompt);
+    const key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+    o.say('Signing...\n');
     const sender: Sender = { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) };
     const report = await distributePolicy(signed, sender);
     const formatted = formatForCli(report, 'the policy', `machine admin distribute --policy ${o.policyFile}`, { configDir, detail: o.detail });
@@ -94,8 +95,8 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
   if (!resolved.ok && revoked === undefined) {
     throw new UnresolvedReferenceError(`${resolved.message} (distribute takes a machine this one trusts, or a machine revoked here: name or uuid, \`machine status\` lists them)`);
   }
-  o.say('Enter the admin passphrase to sign the documents, Ctrl-C to cancel.\n');
-  const key = await unlockAdminKey(configDir, o.prompt);
+  const key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+  o.say('Signing...\n');
   const sender: Sender = { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) };
   if (revoked !== undefined) {
     const report = await distributeRevocation(configDir, revoked.uuid, gone?.ok ? (gone.machine.name ?? revoked.uuid) : revoked.uuid, sender);

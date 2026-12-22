@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startMachineDaemon, type RunningDaemon } from './daemonEntry.js';
-import { derivePresence, relayLines, type PeerRelayInfo } from './listPresence.js';
+import { derivePresence, type PeerRelayInfo } from './listPresence.js';
 import { cliRaw, ok, provision } from './testing.js';
 
 // Presence with no relay (relay-free.md section 10, role 6): derived by the short authenticated dial the reachability probe already makes (4 s limit, 4 at a time), with the age of the observation.
@@ -27,24 +27,6 @@ describe('derivePresence (pure)', () => {
   it('a relay that said nothing about presence does not hide the dial', () => {
     const relay: PeerRelayInfo = { source: 'relay', addresses: [] };
     expect(derivePresence(relay, { state: 'direct', ms: 3, checkedAt: now }, now)).toMatchObject({ online: true });
-  });
-});
-
-describe('the words', () => {
-  const now = 1_000;
-  const remembered: PeerRelayInfo = { source: 'last-known', addresses: [{ host: '192.168.1.20', port: 47921 }], seq: 1, noRelay: true };
-  it('online by dial: how it was known and how old', () => {
-    const text = relayLines(remembered, now, { online: true, by: 'dial', checkedAt: now - 8, ms: 12 }).join('\n');
-    expect(text).toMatch(/presence: online \(dialled, handshake 12 ms, checked 8 s ago\)/);
-    expect(text).not.toMatch(/presence unknown/);
-    expect(text).toMatch(/192\.168\.1\.20:47921/);
-  });
-  it('offline by dial: the cause, and the last time seen', () => {
-    const text = relayLines(remembered, now, { online: false, by: 'dial', checkedAt: now - 2, lastSeenAt: now - 7200, cause: 'connect ECONNREFUSED' }).join('\n');
-    expect(text).toMatch(/presence: offline \(dialled, checked 2 s ago, last seen 2 h ago: connect ECONNREFUSED\)/);
-  });
-  it('no relay and no dial result: still says presence unknown', () => {
-    expect(relayLines(remembered, now).join('\n')).toMatch(/presence unknown/);
   });
 });
 
@@ -72,14 +54,15 @@ describe('machine list with no relay (real daemon on loopback)', () => {
     await ok(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${daemon.peerPort}`]);
     const on = await cliRaw(a, ['list'], undefined, { allowLoopbackPeers: true });
     expect(on.code, on.err).toBe(0);
-    expect(on.out).toMatch(/presence: online \(dialled, handshake \d+ ms, checked \d+ s ago\)/);
+    expect(on.out).toMatch(/laptop \([0-9a-f]{8}\)  127\.0\.0\.1:\d+  online\n/);
+    expect(on.out).not.toMatch(/relay|dialled|presence/i);
     const json = JSON.parse((await cliRaw(a, ['list', '--json'], undefined, { allowLoopbackPeers: true })).out) as { peers: Array<{ name: string; presence?: { online: boolean; by: string } }> };
     expect(json.peers.find((p) => p.name === 'laptop')?.presence).toMatchObject({ online: true, by: 'dial' });
 
     await daemon.stop();
     daemon = undefined;
     const off = await cliRaw(a, ['list'], undefined, { allowLoopbackPeers: true });
-    expect(off.out).toMatch(/presence: offline \(dialled, checked \d+ s ago/);
+    expect(off.out).toMatch(/laptop \([0-9a-f]{8}\)  127\.0\.0\.1:\d+  offline/);
     const offJson = JSON.parse((await cliRaw(a, ['list', '--json'], undefined, { allowLoopbackPeers: true })).out) as { peers: Array<{ name: string; presence?: { online: boolean; cause?: string } }> };
     const presence = offJson.peers.find((p) => p.name === 'laptop')?.presence;
     expect(presence?.online).toBe(false);

@@ -222,7 +222,7 @@ describe('machine admin distribute on the admin machine itself', () => {
     for (const ref of ['desktop', uuidOf('desktop')]) {
       const r = await cli(adminDir, ['admin', 'distribute', ref], pass);
       expect(r.code, r.err).toBe(0);
-      expect(r.out).toMatch(/this is the admin machine itself: nothing to distribute to itself/);
+      expect(r.out).toMatch(/this is the admin machine itself: nothing to send/);
     }
     expect(relay.requests.length).toBe(mark);
   });

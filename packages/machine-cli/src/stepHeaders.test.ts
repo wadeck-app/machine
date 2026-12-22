@@ -310,12 +310,13 @@ describe('machine admin init and machine admin login', () => {
     expect(r.out + r.err).not.toMatch(/Step \d/);
   });
 
-  it('admin login confirmed in the relay console: the request, then done (2 steps)', async () => {
+  it('admin login confirmed in the relay console is one wait: no header, the screen and the result only', async () => {
     await ok(a, ['init', '--name', 'desktop']);
     const r = await cli(a, ['admin', 'login', '--relay', relay.url], undefined, { timing: fakeTiming(consoleApprovesAll) });
     expect(r.code, r.err).toBe(0);
-    expect(headers(r.out)).toEqual(['Step 1/2   Relay login', 'Step 2/2   Done']);
-    expectFramed(r.out);
+    expect(r.out + r.err).not.toMatch(/Step \d|={20}/);
+    expect(r.out).toMatch(/^  Code   \S+$/m);
+    expect(r.out).toMatch(/\[ok\] admin token "[^"]+" saved for /);
   });
 
   it('admin login with a pairing code is one action: no header', async () => {

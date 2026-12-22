@@ -165,7 +165,7 @@ describe('network aliases across the network', () => {
     await aliasAdmin(['set', 'box', 'server']);
     applyAll('laptop');
     const machines = await cli(dirOf('laptop'), ['list']);
-    expect(machines.out).toMatch(/server .*aliases: box policy/);
+    expect(machines.out).toMatch(/^server \([0-9a-f]{8}\)  aliases: box  /m);
     expect(machines.out).not.toContain('(network)');
     expect(machines.out).not.toMatch(/laptop .*aliases:/);
     expect(machines.err).toBe('');

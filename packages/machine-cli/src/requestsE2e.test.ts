@@ -72,8 +72,8 @@ describe('machine requests <machine> (the admin machine asks a peer)', () => {
     await refuseOnce(['echo', 'something']);
     await refuseOnce(['echo', 'something']);
     const r = await cli(a, ['requests', 'laptop', '--address', address], prompt);
-    // stderr holds only what is signed, said before the passphrase: no warning, no failure.
-    expect(r.err).toMatch(/^Signing a read-only request to list the pending requests of laptop/);
+    // stderr holds only the progress (who is asked, Signing...): no warning, no failure.
+    expect(r.err).toMatch(/^\[info\] Asking laptop\.\.\.\nSigning\.\.\.\n/);
     expect(r.err).not.toMatch(/\[(warn|fail)\]/);
     expect(r.code).toBe(0);
     expect(r.out).toMatch(new RegExp(`desktop +${SHELL} +2 +now +echo something$`, 'm'));

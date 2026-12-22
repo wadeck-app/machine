@@ -141,11 +141,8 @@ export function activityText(view: ActivityView, filterNote: string): string[] {
       lines.push('  [UNVERIFIED] the audit log is broken before this entry: it cannot be trusted');
     }
   }
-  lines.push('=> sent from this machine, <= received by this machine');
-  lines.push('RAN: run time of the command on the target. WAITED: time the request was held for its owner');
-  if (cells.some((c) => c.e.execDerived === true)) {
-    lines.push('~ estimated: the whole run minus the wait (the entry was written before the run time was recorded)');
-  }
+  // One legend line; an estimated RAN (`~`) is said in the same line.
+  lines.push(`=> sent, <= received. RAN: run time on the target. WAITED: time held for its owner${cells.some((c) => c.e.execDerived === true) ? ' (~ estimated)' : ''}`);
   if (page.hasMore) {
     lines.push(page.totalExact ? `[info] ${page.total - page.offset - page.items.length} more: --offset ${page.nextOffset as number} shows the next page (--limit up to ${ACTIVITY_MAX_LIMIT})` : `[info] more follow: --offset ${page.nextOffset as number} shows the next page (--limit up to ${ACTIVITY_MAX_LIMIT})`);
   }
@@ -214,7 +211,9 @@ export function runActivityLog(ctx: CommandContext): number {
   }
   const { chain } = answer.page;
   if (chain !== undefined && !chain.ok) {
-    io.stderr(`[warn] the audit log is broken at line ${chain.line}: ${chain.message}. Checked on the ${chain.checkedLines} lines read for this page (the daemon checks the whole log at start); the received entries from that line on are shown as [UNVERIFIED]. Keep a copy of ${answer.auditLogFile} for the investigation, then move it away to start a new log (the daemon refuses to start on a broken log)\n`);
+    // The cause and the fix on the screen; what was checked is a fact for the log.
+    ctx.out.detail(`audit chain checked on the ${chain.checkedLines} lines read for this page (the daemon checks the whole log at start)`);
+    ctx.out.warn(`the audit log is broken at line ${chain.line}: ${chain.message}; the received entries from there on are shown as [UNVERIFIED]`, `keep a copy of ${answer.auditLogFile} for the investigation, then move it away to start a new log (the daemon refuses to start on a broken log)`);
   }
   if (args.machine !== undefined && args.machine !== '' && answer.page.total === 0 && !answer.machines.some((m) => m.toLowerCase() === (args.machine as string).toLowerCase())) {
     io.stderr(`[warn] no machine named "${args.machine}" is known here${answer.machines.length > 0 ? ` (known: ${answer.machines.join(', ')})` : ''}: check the spelling, \`machine list\` shows the machines of the network\n`);

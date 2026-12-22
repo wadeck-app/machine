@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { keyId, mergeRevocations, resolveMachineRef, signRevocation } from '@wadeck-app/machine-core';
-import { adminKeyFile, readAdminPin, unlockAdminKey, type Prompt } from './admin.js';
+import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
+import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { copyHolder } from './adminKeyCopyLedger.js';
 import { adminMachineUuid, adminRelayAccess, distributeRevocation, formatForCli, type DistributionReport, type FormattedDistribution } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
@@ -29,6 +30,8 @@ export interface RevokeOptions {
   now: () => number;
   /** Tests inject a client; the default uses the admin token of this machine. */
   client?: RelayClient;
+  /** Tests only: replaces the delivery of the revocation. */
+  distribute?: typeof distributeRevocation;
   /** Adds the cause of each delivery under its machine (`--verbose`, `--json`). */
   verbose?: boolean;
 }
@@ -52,22 +55,14 @@ export interface RevokeIntro {
   copySentAt?: number | undefined;
 }
 
-/** What is about to be revoked: three aligned facts, and the copy warning only when a copy was sent (the details live in `machine admin revoke --help`). */
+/** What is said before the question: nothing, except the warning when a copy of the admin key was sent to the machine (uuid, key and serial go to the log). */
 export function revokeIntro(i: RevokeIntro): string {
-  const lines = ['', `  Revoke ${i.name}`, `    Machine   ${i.uuid}`, `    Key       ${i.keyId}`, `    Serial    ${i.serial}`, ''];
-  if (i.copySentAt !== undefined) {
-    const when = new Date(i.copySentAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
-    lines.push(
-      `  [warn] ${i.name} holds an encrypted copy of the admin key (sent ${when} UTC). Revoking does not recall it.`,
-      '         Passphrase of 20+ random characters: nothing more to do. Shorter one: re-initialize the admin key.',
-      '',
-    );
-  }
-  lines.push('');
-  return lines.join('\n');
+  if (i.copySentAt === undefined) return '';
+  const when = new Date(i.copySentAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  return [`[warn] ${i.name} holds an encrypted copy of the admin key (sent ${when} UTC): revoking does not recall it`, 'Fix: with a passphrase of 20+ random characters nothing more is needed; with a shorter one re-initialize the admin key', ''].join('\n');
 }
 
-export const revokeQuestion = (name: string): string => `  Revoke ${name}? [y/N] `;
+export const revokeQuestion = (name: string): string => `Revoke ${name}? [y/N] `;
 
 export interface RevokeResultInput {
   name: string;
@@ -130,7 +125,9 @@ export async function runRevoke(configDir: string, o: RevokeOptions): Promise<Re
 
   // A copy cannot be recalled (admin-key-distribution.md section 4): the screen says so BEFORE the question, only when one was sent.
   const held = copyHolder(configDir, peer.peerId);
-  o.say(revokeIntro({ name: peer.name, uuid: peer.peerId, keyId: keyId(peer.identityPublicKey), serial, copySentAt: held?.at }));
+  const intro = revokeIntro({ name: peer.name, uuid: peer.peerId, keyId: keyId(peer.identityPublicKey), serial, copySentAt: held?.at });
+  if (intro !== '') o.say(intro);
+  o.detail?.(`revoke ${peer.name}: uuid ${peer.peerId}, key ${keyId(peer.identityPublicKey)}, serial ${serial}`);
   const recipients = network.directory.machines().filter((m) => m.uuid !== peer.peerId).map((m) => ({ uuid: m.uuid, name: m.name }));
 
   let answer: string;
@@ -142,8 +139,8 @@ export async function runRevoke(configDir: string, o: RevokeOptions): Promise<Re
   }
   if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not revoked: the revocation was not confirmed. Nothing was signed');
 
-  o.say('  Admin passphrase to sign it (Ctrl-C cancels):\n');
-  const pair = await unlockAdminKey(configDir, o.prompt);
+  const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+  o.say('Signing...\n');
   // The union of what is installed AT THIS MOMENT (read inside the lock, after the prompt: an install that landed meanwhile is part of it), with a
   // version strictly above the held ones, signed and installed in one locked step.
   signAndInstallRevocation(configDir, ({ entries, version }) =>
@@ -156,7 +153,7 @@ export async function runRevoke(configDir: string, o: RevokeOptions): Promise<Re
   let report: DistributionReport;
   let formatted: FormattedDistribution;
   try {
-    report = await distributeRevocation(configDir, peer.peerId, peer.name, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
+    report = await (o.distribute ?? distributeRevocation)(configDir, peer.peerId, peer.name, { client: access.client, adminPrivateKeyPkcs8: pair.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now }) });
     formatted = formatForCli(report, 'the revocation', retryDistribution(peer.peerId), { configDir, detail: o.detail });
   } catch (e) {
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: peer.peerId, toName: peer.name, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };

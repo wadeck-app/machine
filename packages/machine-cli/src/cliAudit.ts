@@ -16,10 +16,12 @@ import { auditLogFile } from './requestsView.js';
 const MIB = 1024 * 1024;
 const mib = (bytes: number): string => (bytes / MIB).toFixed(1);
 
-function daemonGuard(ctx: CommandContext, what: string): string | undefined {
+/** The refusal while the daemon runs: it keeps the chain head of the audit log in its memory, a second writer would break the chain. Cause and fix, the why goes to the log. */
+function daemonGuard(ctx: CommandContext, what: string): number | undefined {
   const state = readDaemonState(ctx.configDir, ctx.io.startup?.isAlive);
   if (!state.running) return undefined;
-  return `the daemon of this machine is running (pid ${state.pid}) and keeps the chain head of the audit log in its memory: ${what} would write the log behind its back and break its chain. Stop it first (\`machine stop\`), run the command, then start it again`;
+  ctx.out.detail(`the daemon keeps the chain head of the audit log in its memory: ${what} would write the log behind its back and break its chain`);
+  return ctx.out.fail(`the daemon of this machine is running (pid ${state.pid}): ${what} would write the log behind its back`, 'run `machine stop`, then the command again, then start the daemon', EXIT.failure);
 }
 
 function usageValue(flag: string, text: string | undefined): number | undefined {
@@ -62,15 +64,16 @@ function runVerify(ctx: CommandContext): number {
   } catch (e) {
     return fail(`the audit log cannot be read: ${(e as Error).message}. Fix the permissions of ${configDir}, then run the command again`);
   }
-  const lines: string[] = [];
-  for (const s of result.segments) {
-    lines.push(s.ok ? `[ok] ${s.name}: ${s.entries} entries, chain ok` : `[fail] ${s.name}: ${s.entries} entries read, chain broken (see below)`);
+  // Every segment is a fact for the log; the screen says the verdict (and what is wrong).
+  for (const seg of result.segments) ctx.out.detail(seg.ok ? `${seg.name}: ${seg.entries} entries, chain ok` : `${seg.name}: ${seg.entries} entries read, chain broken`);
+  for (const w of result.warnings) ctx.out.warn(w);
+  if (!result.ok) {
+    emit(result, '');
+    ctx.out.fail(`audit log NOT verified: ${result.problems.map((p) => `${p.segment}: ${p.message}`).join('; ')}`, `keep a copy of ${auditLayout(file).archiveDir} and ${file} for the investigation`, EXIT.failure);
+    return EXIT.failure;
   }
-  for (const p of result.problems) lines.push(`[fail] ${p.segment}: ${p.message}`);
-  for (const w of result.warnings) lines.push(`[warn] ${w}`);
-  lines.push(result.ok ? `[ok] audit log verified: ${result.totalEntries} entries in ${result.segments.length} segment(s)` : `[fail] audit log NOT verified: ${result.problems.length} problem(s). Keep a copy of ${auditLayout(file).archiveDir} and ${file} for the investigation`);
-  emit(result, `${lines.join('\n')}\n`);
-  return result.ok ? EXIT.ok : EXIT.failure;
+  emit(result, `[ok] audit log verified: ${result.totalEntries} entries in ${result.segments.length} segment(s)\n`);
+  return EXIT.ok;
 }
 
 async function runPrune(ctx: CommandContext): Promise<number> {
@@ -96,19 +99,21 @@ async function runPrune(ctx: CommandContext): Promise<number> {
     emit({ deleted: 0, kept: plan.keep.length }, `[ok] nothing to prune: ${plan.keep.length} archived segment(s), at most ${keep} kept\n`);
     return EXIT.ok;
   }
-  const listing = plan.delete.map((a) => `  ${a.name}  entries #${a.firstSeq + 1}..#${a.lastSeq + 1}  ${a.oldestTs} .. ${a.newestTs}  ${(a.bytes / 1024).toFixed(0)} KiB`);
-  const intro = `will delete ${plan.delete.length} archived segment(s) (${mib(plan.deleteBytes)} MiB), the oldest, and keep the newest ${plan.keep.length}:`;
+  // One line per archive; the dates are a fact for the log.
+  const listing = plan.delete.map((a) => `  ${a.name}  #${a.firstSeq + 1}..#${a.lastSeq + 1}  ${(a.bytes / 1024).toFixed(0)} KiB`);
+  for (const a of plan.delete) ctx.out.detail(`prune: ${a.name} ${a.oldestTs} .. ${a.newestTs}`);
+  const intro = `will delete ${plan.delete.length} archived segment(s) (${mib(plan.deleteBytes)} MiB), keep the newest ${plan.keep.length}`;
   if (args.dryRun) {
-    emit({ dryRun: true, delete: plan.delete, keep: plan.keep.length }, `[info] ${intro}\n${listing.join('\n')}\n[info] --dry-run: nothing was deleted, nothing was written\n`);
+    emit({ dryRun: true, delete: plan.delete, keep: plan.keep.length }, `${intro}\n${listing.join('\n')}\ndry run: nothing was deleted\n`);
     return EXIT.ok;
   }
   const blocked = daemonGuard(ctx, 'prune');
-  if (blocked !== undefined) return fail(blocked);
+  if (blocked !== undefined) return blocked;
   io.stderr(`[info] ${intro}\n${listing.join('\n')}\n`);
   if (!args.yes) {
     let answer: string;
     try {
-      answer = await (io.ask ?? ((label: string) => promptLine(label)))('The deletion is recorded in the audit log first and cannot be undone. Delete these segments? [y/N] ');
+      answer = await (io.ask ?? ((label: string) => promptLine(label)))('Delete these segments (recorded in the log, cannot be undone)? [y/N] ');
     } catch (e) {
       return fail(`no answer could be read (${(e as Error).message}): nothing was deleted. Run the command in a terminal, or add --yes in a script`);
     }
@@ -119,7 +124,7 @@ async function runPrune(ctx: CommandContext): Promise<number> {
   }
   try {
     const done = applyAuditPrune(file, plan);
-    emit({ deleted: done.deleted, kept: plan.keep.length, recorded: true }, `[ok] ${done.deleted} segment(s) deleted after the \`audit-pruned\` entry was chained in the log (\`machine log --all\` shows it); ${plan.keep.length} kept\n`);
+    emit({ deleted: done.deleted, kept: plan.keep.length, recorded: true }, `[ok] ${done.deleted} segment(s) deleted, ${plan.keep.length} kept (recorded in the log: \`machine log --all\`)\n`);
     return EXIT.ok;
   } catch (e) {
     return fail(`prune failed: ${(e as Error).message}. If the \`audit-pruned\` entry was already written, run the same command again: it deletes the files without writing a second entry`);
@@ -144,18 +149,22 @@ function runMigrate(ctx: CommandContext): number {
   const planned = planMigrationOfFile(layout);
   if (!planned.ok) return fail(planned.message);
   const p = planned.plan;
-  const describe = `${file} (${p.entries} entries, ${mib(p.originalBytes)} MiB) into ${p.segments} segment(s) of at most ${mib(AUDIT_SEGMENT_MAX_BYTES)} MiB; the newest ${AUDIT_KEEP_TAIL_LINES} entries stay in the active file; no line is rewritten`;
+  const describe = `audit.log (${p.entries} entries, ${mib(p.originalBytes)} MiB)`;
+  ctx.out.detail(`migrate ${file} into ${p.segments} segment(s) of at most ${mib(AUDIT_SEGMENT_MAX_BYTES)} MiB; the newest ${AUDIT_KEEP_TAIL_LINES} entries stay in the active file; no line is rewritten`);
   if (args.dryRun) {
-    emit({ dryRun: true, segments: p.segments, entries: p.entries, originalSha256: p.originalSha256 }, `[info] would cut ${describe}\n[info] --dry-run: nothing was written\n`);
+    emit({ dryRun: true, segments: p.segments, entries: p.entries, originalSha256: p.originalSha256 }, `would cut ${describe} into ${p.segments} segment(s): nothing was written\n`);
     return EXIT.ok;
   }
   const blocked = daemonGuard(ctx, 'migrate');
-  if (blocked !== undefined) return fail(blocked);
+  if (blocked !== undefined) return blocked;
+  // Cutting a big log takes seconds: say what is happening at once.
+  ctx.out.progress(`Migrating ${describe}...`);
   try {
     // The log migrates itself when it opens above the limit (ROT-13): the same code runs here and at the start of the daemon.
-    const log = new FileAuditLog(file, { onNotice: (t) => ctx.io.stderr(`[info] ${t}\n`) });
+    const log = new FileAuditLog(file, { onNotice: (t) => ctx.out.detail(t) });
     const after = listArchives(layout).archives.length;
-    emit({ migrated: true, segments: after, warnings: log.warnings }, `[ok] migrated ${describe}\n${log.warnings.map((w) => `[warn] ${w}\n`).join('')}`);
+    emit({ migrated: true, segments: after, warnings: log.warnings }, `[ok] migrated into ${after} segment(s)\n`);
+    for (const w of log.warnings) ctx.out.warn(w);
     return EXIT.ok;
   } catch (e) {
     return fail(`migration failed: ${(e as Error).message}. The original audit.log is untouched until the last step; run machine audit verify`);

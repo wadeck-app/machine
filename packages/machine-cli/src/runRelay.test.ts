@@ -239,17 +239,21 @@ describe('machine list with a relay', () => {
     expect(r.out).toContain('laptop');
     expect(r.err.trim().split('\n')).toHaveLength(1);
     expect(r.err).toMatch(/^\[warn\] .*cannot reach the relay/);
-    expect(r.out).toMatch(/last known/);
+    // The last known address stays on the line, without a word about the relay (the one warning says it).
+    expect(r.out).toMatch(/laptop \([0-9a-f]{8}\)  127\.0\.0\.1:\d+/);
+    expect(r.out).not.toMatch(/relay|last known/i);
     relay = await startFakeRelay();
   });
 
-  it('a peer whose record is missing is a note on that peer, not an error', async () => {
+  it('a peer whose record is missing and that has no other address: "unknown address" and one Fix line, not an error (MACH-124)', async () => {
     joinRelay(a, relay.addMachineToken());
     const r = await cli(a, ['list']);
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/laptop.*\n.*no record published yet/);
-    expect(r.out).toMatch(/On "laptop" run `machine startup enable`/);
-    // Not a warning and not an error: the line is a plain note.
+    expect(r.out).toMatch(/^laptop \([0-9a-f]{8}\)  unknown address(  offline)?$/m);
+    expect(r.out).toContain('Fix: no address for laptop: run `machine startup enable` on it');
+    expect(r.out).not.toMatch(/relay|record published/i);
+    // Not a warning and not an error: the Fix line is a plain note.
+    
     expect(r.err).toBe('');
   });
 
@@ -263,16 +267,17 @@ describe('machine list with a relay', () => {
     const r = await cli(a, ['list']);
     expect(r.code).toBe(0);
     expect(r.out).not.toContain('10.66.66.66');
-    expect(r.out + r.err).toMatch(/refused/);
+    // A refused record is a security signal: a warning on stderr, never only in the log.
+    expect(r.err).toMatch(/^\[warn\] laptop: .*refused/m);
   });
 
-  // Presence by dialling (relay-free.md section 10) may add a `presence: ... (dialled ...)` line; nothing says the relay was asked.
+  // Presence by dialling (relay-free.md section 10) may add `online` or `offline` on a line; nothing says the relay was asked.
   it('without a relay: no warning, no request, no relay line (a dialled presence is allowed)', async () => {
     const r = await cli(a, ['list']);
     expect(r.code).toBe(0);
     expect(r.err).toBe('');
     expect(r.out).not.toMatch(/relay:|last known/);
-    expect(r.out.match(/(online|offline)/g) ?? []).toEqual(r.out.match(/presence: (online|offline) \(dialled/g)?.map((m) => m.split(' ')[1]) ?? []);
+    expect(r.out).not.toMatch(/relay|dialled|presence/i);
     expect(relay.requests).toHaveLength(0);
   });
 });

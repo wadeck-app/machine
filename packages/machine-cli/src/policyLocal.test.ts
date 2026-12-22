@@ -353,11 +353,12 @@ describe('machine status and machine list show the policy mode', () => {
     expect(json.localPolicyKeyId).toMatch(/^[0-9a-f]{32}$/);
   });
 
-  it('list shows the mode of this machine and says the mode of a peer is not known', async () => {
+  it('list shows the mode of this machine and no mode for a peer (it is not known)', async () => {
     await enable();
     const r = await cli(b, ['list']);
-    expect(r.out).toMatch(/laptop .*\[this machine\].*policy: local/);
-    expect(r.out).toMatch(/desktop .*policy: unknown/);
+    expect(r.out).toMatch(/^laptop \([0-9a-f]{8}\)  this machine, policy local$/m);
+    expect(r.out).toMatch(/^desktop \([0-9a-f]{8}\)  /m);
+    expect(r.out).not.toMatch(/desktop.*policy/);
   });
 });
 

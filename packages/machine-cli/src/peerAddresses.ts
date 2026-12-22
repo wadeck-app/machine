@@ -108,6 +108,9 @@ export function forgetPeerRecord(configDir: string, uuid: string): boolean {
 
 const lastSeenOf = (known: RememberedRecord | undefined): LastSeenRecord | undefined => (known === undefined ? undefined : { seq: known.seq, signature: known.signature });
 
+/** The problem text of a peer the relay has no record for (not a fault: `machine list` keeps it in the log, any other problem is a warning). */
+export const NO_RECORD_PROBLEM = 'no record published yet';
+
 export const describeAddress = (a: AddressEntry): string => (a.host.includes(':') ? `[${a.host}]:${a.port}` : `${a.host}:${a.port}`);
 
 const BYPASS = 'pass --address <host:port> to connect without the relay';
@@ -220,7 +223,7 @@ export async function lookupPeerPresence(configDir: string, peers: PeerRef[], cl
     const known = remembered[peer.uuid];
     const lastKnown = (problem: string): PeerPresence => (known === undefined ? { uuid: peer.uuid, name: peer.name, addresses: [], source: 'none', problem } : { uuid: peer.uuid, name: peer.name, addresses: known.addresses, source: 'last-known', seq: known.seq, problem });
     const entry = byUuid.get(peer.uuid);
-    if (entry === undefined) return lastKnown(`no record published yet: the relay lists a machine only once its daemon has published its address. ${startDaemonHint(peer.name)}, wait about a minute, then run \`machine list\` again here`);
+    if (entry === undefined) return lastKnown(`${NO_RECORD_PROBLEM}: the relay lists a machine only once its daemon has published its address. ${startDaemonHint(peer.name)}, wait about a minute, then run \`machine list\` again here`);
     const verified = accept(configDir, peer, entry.record, now, known, options);
     if (!verified.ok) return lastKnown(`address record refused: ${verified.message}`);
     toCommit[peer.uuid] = verified.entry;

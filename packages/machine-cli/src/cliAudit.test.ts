@@ -29,14 +29,12 @@ async function run(args: string[], ask?: (label: string) => Promise<string>): Pr
 }
 
 describe('machine audit verify', () => {
-  it('prints one line per segment and exits 0 on a clean log', async () => {
+  it('exits 0 on a clean log with one verdict line (the segments are in cliAuditText.test.ts)', async () => {
     rotatedLog();
     const r = await run(['audit', 'verify']);
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/\[ok\] audit\.0000000000-\d{10}\.log: \d+ entries, chain ok/);
-    expect(r.out).toMatch(/\[ok\] audit\.log: \d+ entries, chain ok/);
     expect(r.out).toMatch(/\[ok\] audit log verified/);
-    expect(r.out).toMatch(/\[warn\] .*T-27/);
+    expect(r.err).toMatch(/\[warn\] .*T-27/);
   });
 
   it('exits 1 naming the file and the entry of an edited archive, and prints JSON with --json', async () => {
@@ -45,8 +43,8 @@ describe('machine audit verify', () => {
     writeFileSync(first?.path as string, readFileSync(first?.path as string, 'utf8').replace('"n":3,', '"n":4,'));
     const r = await run(['audit', 'verify']);
     expect(r.code).toBe(1);
-    expect(r.out).toContain(`[fail] ${first?.name}`);
-    expect(r.out).toMatch(/entry #4 was modified/);
+    expect(r.err).toContain(`[fail] audit log NOT verified: ${first?.name}`);
+    expect(r.err).toMatch(/entry #4 was modified/);
     const j = await run(['audit', 'verify', '--json']);
     expect(j.code).toBe(1);
     expect((JSON.parse(j.out) as { ok: boolean }).ok).toBe(false);
@@ -55,11 +53,10 @@ describe('machine audit verify', () => {
   it('checks the active file alone with --active and one archive with --segment', async () => {
     rotatedLog();
     const arch = listArchives(auditLayout(file())).archives;
-    expect((await run(['audit', 'verify', '--active'])).out).not.toMatch(/audit\.0000/);
+    expect((await run(['audit', 'verify', '--active'])).out).toMatch(/in 1 segment\(s\)/);
     const one = await run(['audit', 'verify', '--segment', String(arch[1]?.firstSeq)]);
     expect(one.code).toBe(0);
-    expect(one.out).toContain(arch[1]?.name);
-    expect(one.out).not.toContain(arch[0]?.name);
+    expect(one.out).toMatch(/verified: \d+ entries in 1 segment\(s\)/);
     expect((await run(['audit', 'verify', '--segment', '999999'])).code).toBe(1);
   });
 

@@ -1,10 +1,14 @@
 import { WrongPassphraseError } from './admin.js';
+import { MissingAdminTokenError } from './adminApprove.js';
 import { nextBlock } from './nextBlock.js';
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
 import { parseAdvertise } from './addressDiscovery.js';
 import { adminKeyCopyStatus, pendingCopyLines } from './adminKeyCopy.js';
 import { relativeText, whenText } from './humanTime.js';
-import { addRelayView, derivePresence, relayLines } from './listPresence.js';
+import { addRelayView, derivePresence } from './listPresence.js';
+import { NO_RECORD_PROBLEM } from './peerAddresses.js';
+import { listPeerLine, listSelfLine, unknownAddressFix } from './listLines.js';
+import { ConnectionsError, readConnections } from './connectionsStore.js';
 import type { ReachabilityEntry } from './reachabilityProbe.js';
 import type { ReenrolledMachine, RevokedMachine } from './network.js';
 import { runNetworkCommand } from './cliNetwork.js';
@@ -1177,11 +1181,27 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
             io.stderr(`[warn] reachability is not shown: ${(e as Error).message}${/Unknown command/.test((e as Error).message) ? ': the running daemon is older than this CLI, run `machine cli update` and restart it' : ''}\n`);
           }
         }
-        // Every alias is a network alias (signed by the admin): shown plain.
-        const aliasText = (m: { aliases: string[] }) => (m.aliases.length ? ` aliases: ${m.aliases.join(', ')}` : '');
         // Presence by dialling where the relay said nothing (relay-free.md section 10): the probe above is the dial.
         const presenceOf = new Map(view.peers.map((p) => [p.uuid, derivePresence(p.relay, reach.get(p.uuid), nowSeconds)] as const));
-        const lines = [`${r.self.name} (${r.self.uuid}) [this machine]${aliasText(r.self)} policy: ${r.policyMode}`,...view.peers.flatMap((p) => [`${p.name} (${p.uuid})${aliasText(p)} policy: unknown`, ...(p.revocationVersionSeen === undefined ? [] : [`  revocations: version ${p.revocationVersionSeen} at the last handshake`]), ...relayLines(p.relay, nowSeconds, presenceOf.get(p.uuid)), ...(reach.has(p.uuid) ? [`  reachable: ${reach.get(p.uuid)?.text}`] : [])])];
+        // The addresses pinned by `machine peer connect` win over every other source. A damaged file is a warning here (the list stays readable), an error for `run` itself.
+        let pinned: Record<string, { addresses?: Array<{ host: string; port: number }> }> = {};
+        try {
+          pinned = readConnections(configDir).peers;
+        } catch (e) {
+          if (!(e instanceof ConnectionsError)) throw e;
+          out.warn(e.message);
+        }
+        const rows = view.peers.map((p) => ({ name: p.name, uuid: p.uuid, aliases: p.aliases, relay: p.relay, presence: presenceOf.get(p.uuid), pinned: pinned[p.uuid]?.addresses }));
+        // The facts the lines do not carry go to the log (--verbose shows them): full uuids, revocation versions, record problems, the direct probe.
+        out.detail(`list: this machine ${r.self.uuid}`);
+        for (const p of view.peers) {
+          const facts = [`uuid ${p.uuid}`, ...(p.revocationVersionSeen === undefined ? [] : [`revocations version ${p.revocationVersionSeen} at the last handshake`]), ...(p.relay?.problem === undefined ? [] : [`address: ${p.relay.problem}`]), ...(reach.has(p.uuid) ? [`reachable: ${reach.get(p.uuid)?.text}`] : [])];
+          out.detail(`list: ${p.name}: ${facts.join('; ')}`);
+          // A missing record is normal (the daemon of that machine has not published yet): the line says `unknown address` and the Fix says what to do. Any other problem (a refused record) is a security signal: always a warning.
+          if (p.relay?.problem !== undefined && !p.relay.problem.startsWith(NO_RECORD_PROBLEM)) out.warn(`${p.name}: ${p.relay.problem}`, `check the relay, or pin the address: \`machine peer connect ${p.name} --address <host:port>\``);
+        }
+        const fix = unknownAddressFix(rows.filter((row) => row.pinned?.[0] === undefined && (row.relay?.addresses.length ?? 0) === 0).map((row) => row.name));
+        const lines = [listSelfLine(r.self, r.policyMode), ...rows.map((row) => listPeerLine(row, nowSeconds)), ...(fix === undefined ? [] : [fix])];
         if (r.revocationWarning !== undefined) io.stderr(`[warn] ${r.revocationWarning}
 `);
         if (view.relayWarning !== undefined) io.stderr(`[warn] ${view.relayWarning}\n`);
@@ -1208,6 +1228,11 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     if (e instanceof WrongPassphraseError) {
       out.detail(e.message);
       return out.fail('wrong passphrase: nothing was signed or sent', 'run the command again and type the right passphrase', EXIT.failure);
+    }
+    // No admin relay token: the cause and the fix on the screen, the whole sentence in the log.
+    if (e instanceof MissingAdminTokenError) {
+      out.detail(e.message);
+      return out.fail(e.short, e.fix, EXIT.failure);
     }
     return fail((e as Error).message, e instanceof UsageError || e instanceof MachineNameError ? EXIT.usage : EXIT.failure);
   }

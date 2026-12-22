@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ListAnswer } from './commands.js';
 import { readMachine } from './identity.js';
-import { addRelayView, relayLines } from './listPresence.js';
+import { addRelayView } from './listPresence.js';
 import { commitRecords } from './peerAddresses.js';
 import { provision } from './testing.js';
 
@@ -33,14 +33,11 @@ describe('addRelayView without a relay (R-A)', () => {
     expect(view.relayWarning).toBeUndefined();
   });
 
-  it('a remembered record: last-known addresses, no online flag, and the line says no relay is configured', async () => {
+  it('a remembered record: last-known addresses, no online flag, and the relay is not named', async () => {
     commitRecords(a, { [readMachine(b).uuid]: { seq: 4, signature: 'sig', addresses: [{ host: '192.168.1.20', port: 47921 }], issuedAt: now - 60, seenAt: now - 30 } });
     const view = await addRelayView(a, answer(), now);
     const relay = view.peers[0]?.relay;
     expect(relay).toMatchObject({ source: 'last-known', seq: 4, addresses: [{ host: '192.168.1.20', port: 47921 }] });
     expect(relay?.online).toBeUndefined();
-    const text = relayLines(relay, now).join('\n');
-    expect(text).toMatch(/no relay is configured/);
-    expect(text).toMatch(/192\.168\.1\.20:47921/);
   });
 });

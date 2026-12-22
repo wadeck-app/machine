@@ -17,24 +17,15 @@ const peers = [
 const result = (r: DistributionReport, verbose = false, who = peers) => revokeResult({ name: 'yoga6', recipients: who, report: r, retry: RETRY, verbose });
 
 describe('revokeIntro', () => {
-  it('without a copy of the admin key: the facts only', () => {
-    expect(revokeIntro(base)).toBe(
-      ['', '  Revoke yoga6', '    Machine   33fb1c98-0000-4000-8000-0000000d2884', '    Key       efc5a8b2', '    Serial    1797862197', '', ''].join('\n'),
-    );
+  it('without a copy of the admin key: nothing (the facts go to the log)', () => {
+    expect(revokeIntro(base)).toBe('');
   });
 
-  it('with a copy: one warning, two lines, the date in UTC', () => {
+  it('with a copy: one [warn] and one Fix line, the date in UTC', () => {
     expect(revokeIntro({ ...base, copySentAt: Date.UTC(2026, 11, 21, 14, 9) / 1000 })).toBe(
       [
-        '',
-        '  Revoke yoga6',
-        '    Machine   33fb1c98-0000-4000-8000-0000000d2884',
-        '    Key       efc5a8b2',
-        '    Serial    1797862197',
-        '',
-        '  [warn] yoga6 holds an encrypted copy of the admin key (sent 2026-12-21 14:09 UTC). Revoking does not recall it.',
-        '         Passphrase of 20+ random characters: nothing more to do. Shorter one: re-initialize the admin key.',
-        '',
+        '[warn] yoga6 holds an encrypted copy of the admin key (sent 2026-12-21 14:09 UTC): revoking does not recall it',
+        'Fix: with a passphrase of 20+ random characters nothing more is needed; with a shorter one re-initialize the admin key',
         '',
       ].join('\n'),
     );
@@ -43,7 +34,7 @@ describe('revokeIntro', () => {
 
 describe('revokeQuestion', () => {
   it('is one short question', () => {
-    expect(revokeQuestion('yoga6')).toBe('  Revoke yoga6? [y/N] ');
+    expect(revokeQuestion('yoga6')).toBe('Revoke yoga6? [y/N] ');
   });
 });
 

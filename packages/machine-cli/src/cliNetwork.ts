@@ -6,7 +6,7 @@ import { runAllowed } from './cliAllowed.js';
 import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
 import { describeAddress, PeerAddressError } from './peerAddresses.js';
 import { adminKeyFile, assertCanInitAdminKey, pinAdminKey, signPolicyFile } from './admin.js';
-import { createSteps, trackedSay, type Steps } from './steps.js';
+import { createSteps, trackedSay } from './steps.js';
 import { createAdminKey, runJoinCommand } from './cliJoin.js';
 import { recordSignedPolicy, runAllow } from './adminAllow.js';
 import { runAllowSet } from './adminAllowSet.js';
@@ -489,8 +489,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const adminRelay = args.relay ?? readRelayAdminConfig(configDir)?.relayUrl;
       if (adminRelay === undefined) return fail('machine admin login needs the relay: `machine admin login --relay <host-or-url>`, for example --relay https://relay.example.com (the relay is named once, then the stored one is reused)', EXIT.usage);
       // `warnFull`: the console login already said it (a [warn] line); the pairing code path says it here.
-      const finish = (r: { relayUrl: string; label: string; scopes: string[] | null }, warnFull: boolean, steps?: Steps): number => {
-        steps?.begin('done');
+      const finish = (r: { relayUrl: string; label: string; scopes: string[] | null }, warnFull: boolean): number => {
         if (!existsSync(adminKeyFile(configDir))) io.stderr('[warn] this machine has no admin key yet: run `machine admin init` before `machine admin approve`\n');
         if (r.scopes === null && warnFull) io.stderr(`${FULL_ACCESS_WARNING}\n`);
         emit({ relayUrl: r.relayUrl, label: r.label, scopes: r.scopes }, `[ok] admin token "${r.label}" saved for ${r.relayUrl}${r.scopes === null ? '' : ' (MACHINE ADMIN: it cannot manage tokens)'}\n` + nextBlock([['machine admin approve', 'lists the pending candidacies']]));
@@ -507,15 +506,10 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         const controller = new AbortController();
         const onSigint = () => controller.abort();
         if (io.timing === undefined) process.once('SIGINT', onSigint);
-        // The pairing-code path above is one action and has no header; the console login is a request, a wait, then the result.
-        const say = trackedSay(args.json ? io.stderr : io.stdout);
-        const steps = createSteps(say, [
-          { key: 'login', title: 'Relay login' },
-          { key: 'done', title: 'Done' },
-        ]);
+        // One wait (the code, the approval in the console, the result): no step header, like the pairing-code path.
+        const say = args.json ? io.stderr : io.stdout;
         try {
           const timing = io.timing ?? { ...realTiming(), signal: controller.signal };
-          steps.begin('login');
           const r = await adminLoginByConsole(configDir, {
             relayUrl: adminRelay,
             force: args.force,
@@ -526,7 +520,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
             ...(args.fullAccess ? { access: 'full' as const } : {}),
             ...(io.now ? { now: io.now } : {}),
           });
-          return finish(r, false, steps);
+          return finish(r, false);
         } finally {
           process.removeListener('SIGINT', onSigint);
         }

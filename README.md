@@ -223,7 +223,7 @@ cat request.json | machine run laptop --stdin - --stdin-format json --stdin-char
 machine ping                                    # this machine -> relay, one line per step
 machine ping laptop                             # real authenticated channel to a peer; runs nothing
 machine ping laptop --count 3
-machine list                                    # this machine and its peers, online state per the relay
+machine list                                    # one line per machine: address and online state
 machine status                                  # identity, enrollment, policy, revocations
 ```
 
@@ -426,7 +426,7 @@ machine startup disable     # stop starting at login, and end the running daemon
 |---|---|---|
 | `admin login` or `setup` fails naming the `machine-admin` scope | The relay predates that scope | Update the relay. `machine admin login --full-access` is the explicit opt-in to a full-access token (nothing falls back to it by itself) |
 | Join or admin login: request denied | A different code than the one printed was clicked in the relay console, or it was denied | Run the command again and click the code printed in the terminal |
-| `no record published yet` | The relay lists a machine only once its daemon has published its address record | On the target, `machine startup enable` (or start the daemon), then `machine list` again |
+| `unknown address` in `machine list` (or `no record published yet` from `run` and `ping`) | No address is known for that machine: with a relay it lists a machine only once its daemon has published its address record | On the target, `machine startup enable` (or start the daemon), then `machine list` again; or `machine peer connect <name> --address <host:port>` |
 | `machine ping <machine>` shows an error per address | See the next three rows | `machine ping <machine> --address <host:port>` to test one address |
 | Connection refused (`ECONNREFUSED`) | The host answered, no daemon listens | Start the daemon there: `machine startup enable` |
 | Daemon not running after a reboot, `machine status` says `NOT running` (stale port file) | One known cause: the job runs the absolute path of the node that registered it, and that node is gone (`nvm uninstall`, node upgrade); `machine startup status` then warns. Not the only possible one | `orch logs --job machine` shows the error; run the job command shown by `machine startup` by hand. `machine startup enable` re-registers the job with the node that runs it (an update does it too) |

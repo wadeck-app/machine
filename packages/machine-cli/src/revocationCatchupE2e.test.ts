@@ -162,6 +162,7 @@ describe('revocation catch-up between peers', () => {
     await runHello(a, 'carol', carol);
     const later = JSON.parse((await ok(a, ['status', '--json'])).out) as { revocationVersion: number; peersBehind: unknown[] };
     expect(later.peersBehind).toEqual([]);
-    expect((await ok(a, ['list'])).out).toMatch(/carol[^\n]*\n?[^\n]*revocations: version \d+/);
+    // The version seen is a fact for the log and the JSON; `status` names who is behind.
+    expect((await ok(a, ['list'])).out).not.toMatch(/revocations: version/);
   });
 });

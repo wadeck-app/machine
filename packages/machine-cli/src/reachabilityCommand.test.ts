@@ -67,7 +67,7 @@ describe('reachability of the trusted machines', () => {
     await ok(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${target.peerPort}`]);
     const r = await cli(a, ['list'], undefined, { allowLoopbackPeers: true });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/laptop \([0-9a-f-]+\)[\s\S]*reachable: direct now \(\d+ ms, checked \d+ s ago\)/);
+    expect(r.out).toMatch(/^laptop \([0-9a-f]{8}\)  127\.0\.0\.1:\d+  online$/m);
     const json = JSON.parse((await ok(a, ['list', '--json'])).out) as { peers: Array<{ name: string; reachable?: { state: string; text: string } }> };
     expect(json.peers.find((p) => p.name === 'laptop')?.reachable).toMatchObject({ state: 'direct', text: expect.stringMatching(/^direct now \(/) });
   });
@@ -76,7 +76,7 @@ describe('reachability of the trusted machines', () => {
     await twoMachines();
     await ok(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1']);
     const r = await cli(a, ['list']);
-    expect(r.out).toMatch(/reachable: not reachable directly \((never seen directly|last seen [^;]+); relay inbox only\)/);
+    expect(r.out).toMatch(/^laptop \([0-9a-f]{8}\)  127\.0\.0\.1:1  offline/m);
     const json = JSON.parse((await ok(a, ['list', '--json'])).out) as { peers: Array<{ name: string; reachable?: { state: string; cause?: string } }> };
     const laptop = json.peers.find((p) => p.name === 'laptop')?.reachable;
     expect(laptop?.state).toBe('not-direct');

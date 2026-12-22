@@ -312,11 +312,11 @@ describe('machine admin revoke and a copy of the admin key', () => {
     const r = await cli(adminDir, ['admin', 'revoke', 'laptop'], pass, { ask: async (label) => (asked.push(label), 'y') });
     expect(r.code, r.err).toBe(0);
     const text = r.out + r.err;
-    expect(text).toMatch(/\[warn\] laptop holds an encrypted copy of the admin key.*Revoking does not recall it/s);
+    expect(text).toMatch(/\[warn\] laptop holds an encrypted copy of the admin key.*revoking does not recall it/s);
     expect(text).toMatch(/re-initialize/);
     // The warning comes before the question, so the choice is informed.
     expect(text.indexOf('encrypted copy of the admin key')).toBeLessThan(text.indexOf('laptop revoked.'));
-    expect(asked).toEqual(['  Revoke laptop? [y/N] ']);
+    expect(asked).toEqual(['Revoke laptop? [y/N] ']);
   });
 
   it('says nothing about a copy for a machine that was never sent one', async () => {

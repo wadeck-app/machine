@@ -33,6 +33,15 @@ export function missingAdminTokenMessage(configDir: string, relayUrl?: string): 
   return `no admin relay token on this machine (${relayAdminFile(configDir)} does not exist): ${ADMIN_TOKEN_WHY}. ${capitalized(adminLoginFix({ relay: relayUrl ?? '<relay-host>' }))}`;
 }
 
+/** No admin relay token (and no introduction window): `message` is the whole sentence (log, other callers); the screen says `cause` and `fix` only. */
+export class MissingAdminTokenError extends Error {
+  readonly short = 'no admin relay token on this machine';
+  constructor(message: string, readonly fix: string) {
+    super(message);
+    this.name = 'MissingAdminTokenError';
+  }
+}
+
 export interface AdminLoginOptions {
   code: string;
   relayUrl: string;
@@ -163,15 +172,15 @@ function age(nowSeconds: number, createdAt: number): string {
   return seconds < 120 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
 }
 
-function formatList(views: CandidacyView[], nowSeconds: number, verbose: boolean, readOnly = false): string {
+export function formatList(views: CandidacyView[], nowSeconds: number, verbose: boolean, readOnly = false): string {
   const lines = [readOnly ? `${views.length} pending candidac${views.length === 1 ? 'y' : 'ies'} waiting for approval:` : `${views.length} pending candidacy(ies); approve one with \`machine admin approve <id>\` (a unique prefix of the id is enough):`];
   for (const v of views) {
-    lines.push('', `  ${printable(v.id)}  ${printable(v.name)}  host ${printable(v.hostname)}  from ${printable(v.observedIp)}${v.source === 'introduction' ? ` (introduction window of this machine)  key fingerprint ${v.fingerprint ?? '(unusable key)'}` : ''}  age ${age(nowSeconds, v.createdAt)}${v.policyMode !== undefined ? `  allow list ${v.policyMode}` : ''}${verbose ? `  candidacy code ${v.code}` : ''}`);
+    lines.push(`  ${printable(v.id)}  ${printable(v.name)}  host ${printable(v.hostname)}  from ${printable(v.observedIp)}${v.source === 'introduction' ? ` (introduction window of this machine)  key fingerprint ${v.fingerprint ?? '(unusable key)'}` : ''}  age ${age(nowSeconds, v.createdAt)}${v.policyMode !== undefined ? `  allow list ${v.policyMode}` : ''}${verbose ? `  candidacy code ${v.code}` : ''}`);
     const binding = bindingWarning(v);
     if (binding !== undefined) lines.push(`    [warn] ${binding}: approving replaces that binding (the old token then no longer works for this machine)`);
     for (const b of v.blockers) lines.push(`    [warn] cannot be approved: ${b}`);
   }
-  if (readOnly) lines.push('', 'To approve one (a unique prefix of the id is enough; with a single one pending the id is optional):', '  machine admin approve [<id>]');
+  if (readOnly) lines.push('Approve: machine admin approve [<id>] (a unique prefix of the id is enough)');
   return `${lines.join('\n')}\n`;
 }
 
@@ -313,8 +322,10 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   // Both sources are read (relay-free.md 3.1): the relay when this machine has its admin token, the introduction window when its daemon has one.
   const introListed = intro === undefined ? undefined : await intro.list();
   if (config === undefined && (intro === undefined || introListed?.unavailable !== undefined)) {
-    const base = missingAdminTokenMessage(configDir, o.relayUrl ?? readRelayConfig(configDir)?.relayUrl);
-    throw new Error(introListed?.unavailable !== undefined ? `${base}. Without a relay: run \`machine admin invite\` on this machine (${introListed.unavailable})` : base);
+    const relayUrl = o.relayUrl ?? readRelayConfig(configDir)?.relayUrl;
+    const base = missingAdminTokenMessage(configDir, relayUrl);
+    const fix = `run \`machine admin login --relay ${relayUrl ?? '<relay-host>'}\` and confirm the request in the relay console${intro !== undefined ? '; without a relay, start the daemon (`machine startup enable`) and run `machine admin invite`' : ''}`;
+    throw new MissingAdminTokenError(introListed?.unavailable !== undefined ? `${base}. Without a relay: run \`machine admin invite\` on this machine (${introListed.unavailable})` : base, fix);
   }
   if (config !== undefined && o.relayUrl !== undefined && normalizeRelayUrl(o.relayUrl) !== config.relayUrl) {
     throw new Error(`the saved admin token belongs to ${config.relayUrl}, not ${normalizeRelayUrl(o.relayUrl)}: drop --relay, or replace the token: ${adminLoginFix({ relay: '<url>', force: true })}`);
