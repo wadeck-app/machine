@@ -6,6 +6,7 @@ $sources:
   allowed:
     $type: http
     url: /api/modules/machine/allowed
+    response: AllowedPage
     poll: 15s
 
 $type: PageContent

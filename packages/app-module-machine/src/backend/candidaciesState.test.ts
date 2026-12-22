@@ -302,7 +302,14 @@ describe('browser safety of the commons', () => {
     expect(sources).toContain('routeContracts.ts');
   });
 
-  it.each(sources)('%s imports nothing from node or from another package and touches no Node global', (file) => {
+  // dsl-types.ts only re-exports TYPES of the backend for `app-core-cli check` (`response:` of the views): erased at build, never loaded by the page.
+  it('dsl-types.ts holds nothing but type re-exports (so its backend paths never reach a browser)', () => {
+    const code = readFileSync(`${dir}dsl-types.ts`, 'utf8').split('\n').filter((l) => l.trim() !== '' && !l.trim().startsWith('//'));
+    expect(code.length).toBeGreaterThan(0);
+    for (const line of code) expect(line).toMatch(/^export type \{ \w+ \} from '[^']+';$/);
+  });
+
+  it.each(sources.filter((f) => f !== 'dsl-types.ts'))('%s imports nothing from node or from another package and touches no Node global', (file) => {
     const text = readFileSync(`${dir}${file}`, 'utf8');
     expect(text).not.toMatch(/from 'node:/);
     expect(text).not.toMatch(/from '@wadeck-app/);

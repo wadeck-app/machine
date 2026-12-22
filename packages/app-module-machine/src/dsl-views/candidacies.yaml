@@ -2,6 +2,7 @@ $sources:
   candidacies:
     $type: http
     url: /api/modules/machine/candidacies
+    response: CandidaciesAnswer
     poll: 30s
 
 # One component for the timeline and the table (machine:CandidaciesTable): the approval dialog lays what the page proves over the steps of the module, so both

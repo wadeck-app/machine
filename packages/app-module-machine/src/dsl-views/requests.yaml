@@ -2,11 +2,13 @@ $sources:
   requests:
     $type: http
     url: /api/modules/machine/requests
+    response: RequestsPage
     poll: 10s
   # The trusted machines (this one and its peers): the machine filter and the machines the admin machine asks for their requests.
   machines:
     $type: http
     url: /api/modules/machine/machines
+    response: MachinesPage
     # The reachability badge of the held requests follows the probe of the daemon.
     poll: 10s
 

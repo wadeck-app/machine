@@ -26,6 +26,8 @@ import { registerExtensionInstallRoute } from './extensionInstallRoute.js';
 import { registerDaemonStartRoute } from './daemonStartRoute.js';
 import { checkDenyReason, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
 import { errorBody } from './errorBody.js';
+import type { MachinesPage } from './machinesPage.js';
+import type { MachineRow } from '../commons/machinesState.js';
 
 // Backend of the machine module. Read routes, plus the routes of the Allow button (decision 76: `sensitive`, they carry only the ENCRYPTED admin key
 // and signed documents). No route here signs: signing happens in the browser (decision D25). Local-API limit, stated honestly: app-core checks only Host and
@@ -441,8 +443,9 @@ export default function register(ctx: ModuleContextLike): void {
       const notices = await noticeColumns(configDir());
       const reachability = await reachabilityColumns(configDir());
       const machines = machineRows(list).map((row) => reachability.decorate(notices.decorate(row)));
-      return reply.code(200).send({
-        machines,
+      // The decorators return the row type they receive; the notice and reachability columns they add make it a MachineRow.
+      const page: MachinesPage = {
+        machines: machines as MachineRow[],
         ...(notices.text === undefined ? {} : { noticesText: notices.text }),
         ...(notices.note === undefined ? {} : { noticesNote: notices.note }),
         ...(reachability.note === undefined ? {} : { reachableNote: reachability.note }),
@@ -453,7 +456,8 @@ export default function register(ctx: ModuleContextLike): void {
         ...(list.enrolled === true && machines.length === 1 ? { nextStep: NEXT_STEP } : {}),
         // The list carries neither presence nor addresses (machine-cli adds them in the CLI from the relay): said here so the page never guesses.
         presenceNote: 'Presence and addresses are not shown on this page: run machine list for the relay view.',
-      });
+      };
+      return reply.code(200).send(page);
     } catch (err) {
       const failure = failureOf(err);
       return reply.code(failure.status).send(failure);
