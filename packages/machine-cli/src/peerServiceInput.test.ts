@@ -42,6 +42,7 @@ async function world(entries: PolicyEntry[]) {
   const now = { value: 1_800_000_000 };
   const table = new HoldTable();
   const helds: Array<{ id: string; inputDecl?: InputDeclaration }> = [];
+  const refuseds: Array<{ id: string; inputDecl?: InputDeclaration }> = [];
   const ends: Array<{ id: string; outcome: string; failure?: { reason: string; message: string } }> = [];
   let policy: PolicyBody | undefined;
   const setPolicy = (list: PolicyEntry[]) => {
@@ -74,7 +75,7 @@ async function world(entries: PolicyEntry[]) {
       return okResult();
     },
     holds: { table, pollMs: 3 },
-    notifier: { held: (n) => void helds.push(n), refused: () => undefined, ended: (id, outcome, failure) => void ends.push({ id, outcome, ...(failure !== undefined ? { failure } : {}) }), whenIdle: async () => undefined, close: () => undefined },
+    notifier: { held: (n) => void helds.push(n), refused: (n) => void refuseds.push(n), ended: (id, outcome, failure) => void ends.push({ id, outcome, ...(failure !== undefined ? { failure } : {}) }), whenIdle: async () => undefined, close: () => undefined },
     onProblem: () => undefined,
   };
   const listener = await startPeerListener(deps, { host: '127.0.0.1', port: 0 });
@@ -92,7 +93,7 @@ async function world(entries: PolicyEntry[]) {
     session.send({ type: 'run', request: signRequest(body, a.privateKeyPkcs8), ...(travels !== undefined ? { input: Buffer.from(travels).toString('base64') } : {}) });
     return (await session.next()) as PeerAnswer;
   };
-  return { a, audit, runs, table, setPolicy, connect, run, sendRaw, now, counts, helds, ends };
+  return { a, audit, runs, table, setPolicy, connect, run, sendRaw, now, counts, helds, refuseds, ends };
 }
 
 describe('an entry that declares an input', () => {
@@ -331,6 +332,28 @@ describe('the caller declares the input as a rule', () => {
     expect(JSON.stringify(w.helds)).not.toContain('"op"');
     w.setPolicy([entry(JSON_INPUT)]);
     await pending;
+  });
+
+  // MACH-146: a refused request that is never held (no --wait) must still tell the owner which stdin rule the caller declared, in the notice and in the audit line
+  // (the pending group of `machine requests` and of the requests-list answer is built from it). Declaration only: no payload data.
+  it('not allowed, no wait: the refused notice and the refused audit line carry the declaration of the caller, never the payload', async () => {
+    const w = await world([entry(undefined, 'something else')]);
+    const s = await w.connect();
+    expect(await w.run(s, enc('{"op":"SECRETTOKENxyz"}'), { decl: DECL })).toMatchObject({ type: 'refused', reason: 'not-listed' });
+    expect(w.refuseds).toHaveLength(1);
+    expect(w.refuseds[0]?.inputDecl).toEqual(DECL);
+    const line = w.audit.find((e) => e.event === 'refused' && e.reason === 'not-listed');
+    expect(line).toMatchObject({ inputDecl: DECL, input: inputDigest(enc('{"op":"SECRETTOKENxyz"}')) });
+    expect(JSON.stringify(w.refuseds)).not.toContain('SECRETTOKEN');
+    expect(JSON.stringify(w.audit)).not.toContain('SECRETTOKEN');
+  });
+
+  it('not allowed, no payload: the refused notice and the audit line carry no declaration (unchanged)', async () => {
+    const w = await world([entry(undefined, 'something else')]);
+    const s = await w.connect();
+    expect(await w.run(s, undefined)).toMatchObject({ type: 'refused', reason: 'not-listed' });
+    expect(w.refuseds[0]).not.toHaveProperty('inputDecl');
+    expect(w.audit.find((e) => e.event === 'refused')).not.toHaveProperty('inputDecl');
   });
 
   it.each([

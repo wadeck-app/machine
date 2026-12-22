@@ -1,4 +1,4 @@
-import { appendAudit, GENESIS_HASH, summarizeRequests, type Json } from '@wadeck-app/machine-core';
+import { appendAudit, GENESIS_HASH, summarizeRequests, type InputDeclaration, type Json } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
 import { remoteRequestsPage, requestsPage, RequestsAnswerError } from './requests.js';
 
@@ -454,5 +454,24 @@ describe('history sentences of the Requests page (#321)', () => {
     expect(refused?.text).toContain(' ... ');
     expect(refused?.textTitle).toContain('update the machines (machine cli update)');
     expect(refused?.textTitle).toContain('unknown-message');
+  });
+});
+
+// MACH-146: the pending (refused, never held) row keeps the stdin rule of the caller, so the Allow of the page signs an entry WITH the declaration.
+describe('requestsPage: the stdin declaration of a refused row', () => {
+  const decl = { format: 'json' as const, maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] as InputDeclaration['chars'] };
+  const SHA = 'b'.repeat(64);
+  it('local page: built from the audit line, carried on the row and in its next command', () => {
+    const page = requestsPage(daemonAnswer(lines([{ ...refusal(-60, 'task serve -p ab6b11a2 --stdio'), input: { bytes: 4, sha256: SHA }, inputDecl: decl }])), NOW);
+    expect(page.pending[0]?.inputDecl).toEqual(decl);
+    expect(page.pending[0]?.nextCommand).toBe('machine admin allow target --shell sh --stdin json --stdin-chars letters+digits+space+json -- "task serve -p ab6b11a2 --stdio"');
+  });
+  it('a refusal without payload leaves the row without declaration', () => {
+    expect(requestsPage(daemonAnswer(lines([refusal(-60, 'df -h')])), NOW).pending[0]).not.toHaveProperty('inputDecl');
+  });
+  it('remote page: built from the requests-list group', () => {
+    const page = remoteRequestsPage({ type: 'requests-list', id: 'x', machine: { uuid: SELF, name: 'laptop' }, policyMode: 'admin', now: NOW, chain: { ok: true }, pendingTotal: 1, allowedNow: 0, truncated: false, waiting: [], pending: [{ peer: PEER, peerName: 'thinkcentre', shell: 'sh', command: 'ls', count: 105, firstSeen: NOW - 600, lastSeen: NOW - 1, reason: 'not-listed', inputDecl: decl }] }, NOW);
+    expect(page.pending[0]?.inputDecl).toEqual(decl);
+    expect(page.pending[0]?.nextCommand).toContain('--stdin json');
   });
 });

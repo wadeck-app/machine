@@ -41,6 +41,11 @@ export interface PendingGroup {
   expanded?: string;
   /** Set when `command` uses an alias the policy in force does not define (or refuses): why there is no expansion, in a sentence. Read time, never stored. */
   expansionNote?: string;
+  /**
+   * The rule the CALLER declared for the stdin payload of its last refused request (stdin-input.md, MACH-146): the declaration only, never payload data. The Allow of the row writes it
+   * into the entry, otherwise the next run ends `input-not-allowed`. Absent: the last refusal carried no payload (or an older target, which does not log it).
+   */
+  inputDecl?: InputDeclaration;
 }
 
 /** The entry a held request waits to have RENEWED (exhausted or expired): the `Renewal` of the refusal, with its words. Local data, shown to the owner only. */
@@ -418,8 +423,14 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
     if (verified && event === 'refused' && reason !== undefined && PENDING_REASONS.includes(reason) && peer !== undefined && shell !== undefined && command !== undefined) {
       const key = `${peer}\u0000${shell}\u0000${command}`;
       const group = groups.get(key);
-      if (group === undefined) groups.set(key, { peer, ...nameOf(peer), shell, command, count: 1, firstSeen: at, lastSeen: at, reason });
+      // The rule the caller declared (read like a held one: only with a payload, an invalid one is dropped); the latest refusal decides what the Allow of the row signs.
+      const inputDecl = parseHeldInput(entry['input']) === undefined ? undefined : parseHeldDeclaration(entry['inputDecl']);
+      if (group === undefined) groups.set(key, { peer, ...nameOf(peer), shell, command, count: 1, firstSeen: at, lastSeen: at, reason, ...(inputDecl !== undefined ? { inputDecl } : {}) });
       else {
+        if (at >= group.lastSeen) {
+          if (inputDecl !== undefined) group.inputDecl = inputDecl;
+          else delete group.inputDecl;
+        }
         group.count += 1;
         group.firstSeen = Math.min(group.firstSeen, at);
         group.lastSeen = Math.max(group.lastSeen, at);

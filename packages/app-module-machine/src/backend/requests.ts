@@ -78,6 +78,8 @@ export interface PendingRow {
   expanded?: string;
   /** The note that says why there is no expansion although the command uses an alias (not defined in the policy in force). */
   expansionNote?: string;
+  /** The rule the CALLER declared for the stdin of its last refused request (MACH-146): the Allow of the row writes it into the entry (otherwise the next run ends `input-not-allowed`). */
+  inputDecl?: InputDeclaration;
   countText: string;
   firstSeenText: string;
   lastSeenText: string;
@@ -114,7 +116,7 @@ export interface WaitingRow {
   renewal?: WaitingRenewal;
   /** What the caller asked the owner for (decision 96): its wish, untrusted text, only pre-fills the Allow. */
   ask?: CallerAsk;
-  /** The rule the CALLER declared for the stdin of the held request: the Allow writes it into the entry (otherwise the run ends `input-not-allowed`). */
+  /** The rule the CALLER declared for the stdin of the held (or refused) request: the Allow writes it into the entry (otherwise the run ends `input-not-allowed`). */
   inputDecl?: InputDeclaration;
 }
 
@@ -194,6 +196,8 @@ function pendingRow(g: PendingGroup, machine: { name: string; policyMode: 'admin
     command: g.command,
     ...(g.expanded !== undefined ? { expanded: g.expanded } : {}),
     ...(g.expansionNote !== undefined ? { expansionNote: g.expansionNote } : {}),
+    // The caller's stdin rule of its last refusal (MACH-146): the Allow of the row signs the entry with it.
+    ...(g.inputDecl !== undefined ? { inputDecl: g.inputDecl } : {}),
     countText: times(g.count),
     firstSeenText: ago(g.firstSeen, now),
     lastSeenText: ago(g.lastSeen, now),

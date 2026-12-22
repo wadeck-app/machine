@@ -653,9 +653,11 @@ class PeerService {
     const { renewal } = first;
     // What the audit log and the notices may say of the payload: its size and hash (R4). The bytes live in the hold table and nowhere else.
     const inputLog: Record<string, Json> = request.input !== undefined ? { input: { ...inputDigest(request.input) } } : {};
+    // Same rule as the refusals of `handleRun`: the declaration of the caller rides with the size and hash (MACH-146), so a refusal of a held request keeps it.
+    const declLog: Record<string, Json> = request.input !== undefined && request.inputDecl !== undefined ? { inputDecl: request.inputDecl as unknown as Json } : {};
     const admitted = table.admit({ id, peer: session.peerId, shell, command, now: deps.now(), requestedSeconds: waitSeconds, capSeconds: holds.capSeconds ?? DEFAULT_TARGET_WAIT_CAP_SECONDS, ...(renewal !== undefined ? { renewal } : {}), ...(ask !== undefined ? { ask } : {}), ...(request.input !== undefined ? { input: request.input } : {}), ...(request.inputDecl !== undefined ? { inputDecl: request.inputDecl } : {}) });
     if (!admitted.ok) {
-      return { kind: 'answer', answer: this.refuse(session, id, admitted.reason, admitted.message, { shell, command, ...inputLog }) };
+      return { kind: 'answer', answer: this.refuse(session, id, admitted.reason, admitted.message, { shell, command, ...inputLog, ...declLog }) };
     }
     const { hold } = admitted;
     if (!this.startMarked) {
@@ -693,7 +695,7 @@ class PeerService {
     };
     const refusal = (reason: string, text: string, allowedShells?: string[], detail: Record<string, Json> = {}): HoldOutcome => ({
       kind: 'answer',
-      answer: { ...this.refuse(session, id, reason, text, { shell, command, ...inputLog, ...detail }, allowedShells), held: info } as PeerAnswer,
+      answer: { ...this.refuse(session, id, reason, text, { shell, command, ...inputLog, ...declLog, ...detail }, allowedShells), held: info } as PeerAnswer,
     });
 
     let watch: Promise<Watched> = Promise.resolve({ kind: 'closed', error: new Error('unused') });
@@ -1285,6 +1287,9 @@ class PeerService {
     const rawInput = (message as { input?: unknown }).input;
     const signedInput = body.input;
     const inputLog: Record<string, Json> = signedInput !== undefined ? { input: { bytes: signedInput.bytes, sha256: signedInput.sha256 } } : {};
+    // The rule the caller declared (MACH-146): written next to the size and hash on every audit line of this request that has them, so a refused request that is never held
+    // still tells `machine requests` which stdin rule the Allow of the row must sign. The declaration only, never the payload.
+    const declLog: Record<string, Json> = signedInput !== undefined && body.inputDecl !== undefined ? { inputDecl: body.inputDecl as unknown as Json } : {};
     let payload: Uint8Array | undefined;
     if (rawInput !== undefined || signedInput !== undefined) {
       const mismatch = (why: string): PeerAnswer => this.refuse(session, body.id, 'input-format', why, { shell: body.shell, command: body.command, ...inputLog });
@@ -1320,19 +1325,19 @@ class PeerService {
       const policy = deps.policy();
       const policyMode = deps.policyMode?.() ?? 'admin';
       if (!policy) {
-        return { ok: false, reason: 'no-policy', message: noPolicyMessage(policyMode === 'local' ? 'local' : 'admin', deps.self.name), logged: { shell: body.shell, command: body.command, ...inputLog } };
+        return { ok: false, reason: 'no-policy', message: noPolicyMessage(policyMode === 'local' ? 'local' : 'admin', deps.self.name), logged: { shell: body.shell, command: body.command, ...inputLog, ...declLog } };
       }
       const result = authorize(policy, body.source, { shell: body.shell, command: body.command }, deps.now(), (key) => deps.usage.count(key), policyMode, deps.self.name, platform);
       if (result.allowed) {
         // The entry that matched decides what the payload may be: refused here, before the call is counted or audited as accepted, and again after a hold.
         const refusedInput = inputRefusal(result.entry, payload, body.inputDecl);
         if (refusedInput !== undefined) {
-          return { ok: false, reason: refusedInput.reason, message: refusedInput.message, logged: { shell: body.shell, command: body.command, ...inputLog, ...(refusedInput.detail !== undefined ? { detail: refusedInput.detail } : {}) } };
+          return { ok: false, reason: refusedInput.reason, message: refusedInput.message, logged: { shell: body.shell, command: body.command, ...inputLog, ...declLog, ...(refusedInput.detail !== undefined ? { detail: refusedInput.detail } : {}) } };
         }
         return { ok: true, decision: result };
       }
       // `detail` (the closest typed entry, the token and the rule that failed) goes to the LOCAL audit log only, never to the caller.
-      const logged: Record<string, Json> = { shell: body.shell, command: body.command, ...inputLog };
+      const logged: Record<string, Json> = { shell: body.shell, command: body.command, ...inputLog, ...declLog };
       if (result.detail !== undefined) {
         logged.detail = result.detail;
       }
@@ -1381,7 +1386,7 @@ class PeerService {
     if (!step.ok) {
       // A refusal an Allow could still fix, answered without a hold: the owner may want to know (the cases a hold would have kept).
       if (NOTIFIED_REASONS.includes(step.reason) && (step.allowedShells === undefined || step.allowedShells.length === 0)) {
-        this.notify((n) => n.refused({ id: body.id, peer: session.peerId, peerName: this.nameOf(session), shell: body.shell, command: body.command }));
+        this.notify((n) => n.refused({ id: body.id, peer: session.peerId, peerName: this.nameOf(session), shell: body.shell, command: body.command, ...(payload !== undefined && body.inputDecl !== undefined ? { inputDecl: body.inputDecl } : {}) }));
       }
       return this.refuse(session, body.id, step.reason, step.message, step.logged, step.allowedShells);
     }

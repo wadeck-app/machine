@@ -317,3 +317,34 @@ describe('summarizeRequests: a segment of a rotated log (audit-rotation.md ROT-9
     expect(r.pending).toHaveLength(1);
   });
 });
+
+// A refused (never held) request that carried a payload (stdin-input.md, MACH-146): the audit line holds size and hash plus the rule the CALLER declared, never
+// content. The pending group keeps that rule so the Allow of the row signs the entry WITH its stdin declaration (otherwise the next run ends `input-not-allowed`).
+describe('summarizeRequests: the stdin declaration of a refused request', () => {
+  const SHA = 'a'.repeat(64);
+  const decl: Record<string, Json> = { format: 'json', maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] };
+  const withInput = (at: number, extra: Record<string, Json> = {}) => refused(at, THINK, { command: 'task serve -p ab6b11a2 --stdio', input: { bytes: 12, sha256: SHA }, inputDecl: decl, ...extra });
+
+  it('puts the declaration on the pending group, and the allow command carries its flags', () => {
+    const r = summarizeRequests(log([withInput(0)]), base());
+    expect(r.pending[0]?.inputDecl).toEqual(decl);
+    expect(allowCommand(r.pending[0] as never, { name: 'thinkcentre', policyMode: 'admin' })).toBe('machine admin allow thinkcentre --shell sh --stdin json --stdin-chars letters+digits+space+json -- "task serve -p ab6b11a2 --stdio"');
+  });
+  it('the latest refusal decides: a later one without payload leaves the group without declaration, a later one with another declaration replaces it', () => {
+    const other: Record<string, Json> = { format: 'text', maxBytes: 1024, chars: ['letters'] };
+    expect(summarizeRequests(log([withInput(0), refused(5, THINK, { command: 'task serve -p ab6b11a2 --stdio' })]), base()).pending[0]).not.toHaveProperty('inputDecl');
+    expect(summarizeRequests(log([withInput(0), withInput(5, { inputDecl: other })]), base()).pending[0]?.inputDecl).toEqual(other);
+    expect(summarizeRequests(log([withInput(0), withInput(5)]), base()).pending[0]?.count).toBe(2);
+  });
+  it('ignores a declaration without a payload and a declaration that is not valid (an edited line), the group is still listed', () => {
+    const noPayload = summarizeRequests(log([refused(0, THINK, { inputDecl: decl })]), base());
+    expect(noPayload.pending[0]).not.toHaveProperty('inputDecl');
+    const bad = summarizeRequests(log([withInput(0, { inputDecl: { format: 'json', maxBytes: 5, chars: ['nope'] } })]), base());
+    expect(bad.pending).toHaveLength(1);
+    expect(bad.pending[0]).not.toHaveProperty('inputDecl');
+  });
+  it('carries no payload data: only the declaration is copied from the line', () => {
+    const r = summarizeRequests(log([withInput(0)]), base());
+    expect(JSON.stringify(r.pending[0])).not.toContain(SHA);
+  });
+});

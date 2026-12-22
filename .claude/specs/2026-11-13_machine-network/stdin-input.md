@@ -73,6 +73,19 @@ Decided 2026-11-28: the payload travels in the SAME `run` frame as a base64 stri
 
 A held request keeps the payload in the memory of the daemon only (the hold table, gone with the hold, with a Deny, at the deadline and at a restart). The audit line `held` carries size and hash. `machine requests` on the machine that holds it asks the daemon for the payload and shows it escaped (control characters and bidi marks as `\uXXXX`, first 4 KiB, then a cut marker), with size, first 16 hex of the hash, and the rule the caller declared as flags to add to the allow command (`--stdin json --stdin-chars letters+digits+space+json`: a proposal, the owner edits and signs; never derived from the payload). Without the daemon the row says the payload is kept in the daemon memory. The Allow of the Requests page writes the caller's declaration into the entry (2026-12-05, queue-owner report: it used to sign an entry that declared no input, so the held run ended `input-not-allowed`): the row carries `inputDecl` from the live list (`requests-list` answer, parsed strictly: an invalid declaration is refused loudly), from the daemon list and from the held notice (`request-notice` optional key `inputDecl`; an older recipient refuses the frame), and the dialog says before the passphrase that the entry accepts stdin. A refusal after the wait reaches the page with its reason and message (`request-notice-end` optional `reason` and `message`, both or neither). The Permissions badges (D2, `parsed` / `pattern`) are the deferred browser part. An Allow that lists the command without a declaration refuses the held payload (`input-not-allowed`) and drops it. The `--stdin-max` of the proposal is the declared one (the payload satisfied it, so the Allow it suggests accepts the payload). `heldInputs` is a daemon command for the terminal of the owner: no route of the browser module calls it (`heldInputsNotReachable.test.ts` of app-module-machine), and it returns the 4 KiB preview, never the full payload.
 
+## Refused requests (MACH-146, 2026-12-22)
+
+A request refused and never held (no `--wait`, or a refusal after the hold) carries the caller's declaration like a held one; before, its Allow signed an entry with no input and the next run ended `input-not-allowed`. Declaration only, never payload data, size or hash.
+
+| Where | Field |
+|---|---|
+| audit line `refused` | `inputDecl` next to `input` (only when the request had a payload) |
+| `request-notice` state `refused` | optional `inputDecl`, same rule as `held` |
+| `requests-list` `pending[]` group | optional `inputDecl` (latest refusal of the group decides); an invalid one is refused loudly (`the stdin declaration of a refused request`) |
+| page `PendingRow`, `machine requests` allow line | `inputDecl`, `declarationFlags` in the allow line, `Accepts stdin` badge |
+
+Compatibility: no frame version, optional keys. An older admin machine ignores the group key (signs no declaration, as before); an older notice recipient refuses the frame (unknown field), as for a held notice. Reasons that make a group are still `not-listed` and `no-policy` only: an `input-not-allowed` refusal makes no row.
+
 ## `machine run --json`: one document for every outcome (D5)
 
 Exit codes are unchanged (the remote code, 255 for a failure of machine, 2 for a command line that does not parse). Every outcome prints exactly one JSON document on stdout, the human text stays on stderr. Full table and pinned shape: `run-log.md`, "`machine run --json` shape". Codes, stable and never renamed: `ok`, `refused:not-allowed`, `refused:input-not-allowed`, `refused:input-too-large`, `refused:input-chars`, `refused:input-format`, `refused:other`, `unreachable`, `timeout`, `denied`, `target-too-old`, `unknown-machine`, `usage`, `failed`, `refused:input-declaration-missing` (added 2026-11-29, appended). `refused:other` and `failed` were added (decided 2026-11-28) so that no outcome is left without a code.

@@ -282,6 +282,17 @@ export function parseRequestsListAnswer(raw: unknown, expectedId: string): Parse
   for (const g of a['pending'] as Array<Record<string, unknown>>) {
     if (typeof g !== 'object' || g === null || typeof g['peer'] !== 'string' || typeof g['shell'] !== 'string' || typeof g['command'] !== 'string' || typeof g['reason'] !== 'string') return bad('a group');
     if (!isUuid(g['peer']) || !isInt(g['count']) || !isInt(g['firstSeen']) || !isInt(g['lastSeen'])) return bad('a group');
+    // The rule the caller declared for the payload of its last refused request (MACH-146): optional; another shape is another version, said loudly, never dropped
+    // (dropping it would make the Allow of the page sign an entry that declares no input).
+    let inputDecl: InputDeclaration | undefined;
+    if (g['inputDecl'] !== undefined) {
+      try {
+        assertInputDeclaration(g['inputDecl'], 'the answer');
+      } catch {
+        return bad('the stdin declaration of a refused request');
+      }
+      inputDecl = g['inputDecl'];
+    }
     pending.push({
       peer: g['peer'],
       ...(typeof g['peerName'] === 'string' ? { peerName: printable(g['peerName'], 100) } : {}),
@@ -293,6 +304,7 @@ export function parseRequestsListAnswer(raw: unknown, expectedId: string): Parse
       firstSeen: g['firstSeen'],
       lastSeen: g['lastSeen'],
       reason: printable(g['reason'], 32),
+      ...(inputDecl !== undefined ? { inputDecl } : {}),
     });
   }
   return {

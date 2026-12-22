@@ -1,4 +1,4 @@
-import type { Json } from '@wadeck-app/machine-core';
+import { parseRequestNotice, type InputDeclaration, type Json } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
 import { createRequestNotifier, type NoticePeer, type NotifierSession, type RequestNotifierDeps } from './requestNotifier.js';
 
@@ -75,6 +75,18 @@ describe('request notifier', () => {
     t.notifier.refused(request(1));
     await t.notifier.whenIdle();
     expect(t.frames[0]).toMatchObject({ type: 'request-notice', state: 'refused', deadline: null });
+  });
+
+  // MACH-146: the refused notice carries the stdin rule of the caller too (declaration only), so the Allow of the refused row signs an entry that accepts the stdin.
+  it('a refused notice carries the stdin declaration of the caller, and a frame that the recipient parses', async () => {
+    const t = setup();
+    const inputDecl = { format: 'json' as const, maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] as InputDeclaration['chars'] };
+    t.notifier.refused({ ...request(1), inputDecl });
+    t.notifier.refused(request(2));
+    await t.notifier.whenIdle();
+    expect(t.frames[0]).toMatchObject({ state: 'refused', deadline: null, inputDecl });
+    expect(parseRequestNotice(t.frames[0])).toMatchObject({ ok: true });
+    expect(t.frames[1]).not.toHaveProperty('inputDecl');
   });
 
   it('sends the end of a hold with its outcome', async () => {

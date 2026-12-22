@@ -45,3 +45,27 @@ describe('parseRequestsListAnswer keeps the stdin declaration of a held request'
     expect(!r.ok && r.message).toMatch(/stdin declaration of a held request/);
   });
 });
+
+// A refused (never held) request keeps the stdin declaration of the caller in the pending group of the answer (MACH-146). Optional key: an older admin machine
+// builds new group objects and drops it (the Allow then signs no declaration, as before); an older target never sends it.
+describe('the pending groups of the requests-list answer carry the stdin declaration', () => {
+  const decl = { format: 'json' as const, maxBytes: 65536, chars: ['json', 'utf8-text'] };
+  const group = { peer: PEER, peerName: 'laptop', shell: 'sh', command: 'task serve -p ab6b11a2 --stdio', count: 105, firstSeen: NOW - 100, lastSeen: NOW - 1, reason: 'not-listed' };
+  const wirePending = (g: unknown) => {
+    const answer = buildRequestsListAnswer({ id: ID, machine: { uuid: TARGET, name: 'target' }, policyMode: 'admin', now: NOW, chain: { ok: true }, pendingTotal: 1, allowedNow: 0, waiting: [], pending: [g as never] }, 1_048_576);
+    return JSON.parse(JSON.stringify(answer)) as Record<string, unknown>;
+  };
+  it('reads inputDecl of a group', () => {
+    const r = parseRequestsListAnswer(wirePending({ ...group, inputDecl: decl }), ID);
+    expect(r.ok && r.answer.pending[0]?.inputDecl).toEqual(decl);
+  });
+  it('a group without it stays without it (an older target)', () => {
+    const r = parseRequestsListAnswer(wirePending(group), ID);
+    expect(r.ok && r.answer.pending[0]).not.toHaveProperty('inputDecl');
+  });
+  it('refuses loudly a declaration that is not valid, never drops it', () => {
+    const r = parseRequestsListAnswer(wirePending({ ...group, inputDecl: { format: 'json', maxBytes: 5, chars: ['nope'] } }), ID);
+    expect(r).toMatchObject({ ok: false });
+    expect(!r.ok && r.message).toMatch(/stdin declaration of a refused request/);
+  });
+});

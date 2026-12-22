@@ -27,7 +27,7 @@ export interface NoticeRequest {
   renewal?: WaitingRenewal;
   /** What the caller asked the owner for (held notices only): its wish, shown as such. */
   ask?: CallerAsk;
-  /** The rule the caller declared for the stdin of the request (held notices only): the Allow of the page writes it into the entry. */
+  /** The rule the caller declared for the stdin of the request (held and refused notices): the Allow of the page writes it into the entry. */
   inputDecl?: InputDeclaration;
 }
 
@@ -348,7 +348,7 @@ export function createRequestNotifier(deps: RequestNotifierDeps): RequestNotifie
             uuid,
             'request-notice',
             request.id,
-            () => buildRequestNotice({ id: request.id, peer: request.peer, peerName: request.peerName, shell: request.shell, command: request.command, state: 'refused', deadline: null, now: deps.now() }),
+            () => buildRequestNotice({ id: request.id, peer: request.peer, peerName: request.peerName, shell: request.shell, command: request.command, state: 'refused', deadline: null, now: deps.now(), ...(request.inputDecl !== undefined ? { inputDecl: request.inputDecl } : {}) }),
             () => true,
           );
         }
