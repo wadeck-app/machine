@@ -120,7 +120,8 @@ Found by MACH-139: 115 stored notices (38 rows) of other machines were already i
 - Kept: other machines, held notices (a caller waits), `commandTruncated` notices, anything the policy still refuses or blocks.
 - Cleared only when the policy is IN FORCE: installed here, or acknowledged by the target over the direct channel (not `handedOver`: it installs after a security code). Inbox, offline and failed deliveries clear nothing.
 - Two thin callers, both `clearCoveredNotices` (`noticesStore.ts`): `sendSignedPolicy` (`admin allow`, `block`, `cmd-alias`, `allow-set`; detail log line with the count) and `submitPolicy` (page Allow). A damaged `notices.json` never fails the signing: the CLI writes the cause to the detail log, the page appends a warning to the delivery text.
-- Not done: Retry delivery and a later inbox install do not clear (the retained document is sealed, the policy it carries is not known there); the rows leave by Dismiss or after 7 days.
+- Retry delivery (MACH-147): the retained policy item also keeps the policy BODY the page verified (memory only, like the sealed document). `retryDelivery` clears with it only when the target acknowledged it directly (not handed over) AND `mayClearWith` finds it is exactly the version recorded here (`policies/<uuid>.json`). A newer, older, missing or other-machine record clears nothing; the reason, or a damaged `notices.json`, is a `[warn]` line of the retry text (the delivery never fails on it).
+- Not done: a later inbox install (or hand-over confirmed by the code) does not clear. The target installs it on its own machine and nothing tells this one which version is in force there (no installed-version report), so there is no proof to clear with; the rows leave by Dismiss or after 7 days. Closing this needs the target to report its installed version.
 
 ## Failed Allow, Deny and delivery are audited (decision 125, 2026-12-01)
 

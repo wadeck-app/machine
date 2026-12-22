@@ -7,7 +7,7 @@ import { adminKeyFile, unlockAdminKey } from './admin.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
 import { adminKeyText, allowContext, submitPolicy, type SubmitOptions } from './policyWeb.js';
-import { policyRecordFile, readPolicyRecord } from './adminAllow.js';
+import { policyRecordFile, readPolicyRecord, recordSignedPolicy } from './adminAllow.js';
 import { adminRelayAccess } from './distribute.js';
 import { keepForRetry, retainedDelivery, retryDelivery } from './deliveryRetry.js';
 import type { DirectDelivery } from './directDelivery.js';
@@ -603,7 +603,7 @@ describe('the Allow button also sends the list of notice recipients (request-not
         const signed = await offlineAnswer();
         const kept = retainedDelivery(a, readMachine(b).uuid);
         expect(kept).toMatchObject({ kind: 'policy', subject: { uuid: readMachine(b).uuid, name: 'laptop' }, retry: `machine admin distribute --policy ${policyRecordFile(a, readMachine(b).uuid)}` });
-        expect(kept?.items).toEqual([{ to: { uuid: readMachine(b).uuid, name: 'laptop' }, kind: 'policy', document: signed.document }]);
+        expect(kept?.items).toEqual([{ to: { uuid: readMachine(b).uuid, name: 'laptop' }, kind: 'policy', document: signed.document, policy: signed.policy.body }]);
       });
 
       it('Retry delivery sends the very same document when the machine is online, then forgets it', async () => {
@@ -627,6 +627,53 @@ describe('the Allow button also sends the list of notice recipients (request-not
         expect(retainedDelivery(a, readMachine(b).uuid)?.items).toHaveLength(1);
         // And it still delivers once the machine is back.
         expect(await retryDelivery(a, { uuid: readMachine(b).uuid }, now(), { direct: delivered([]) })).toMatchObject({ ok: true, machines: [{ state: 'delivered' }] });
+      });
+
+      describe('stored request notices of the target after a retried delivery (MACH-147)', () => {
+        const seed = (target: string) => {
+          for (const [n, command] of [[1, 'echo hello'], [2, 'echo other']] as const) {
+            const { type: _type, ...rest } = buildRequestNotice({ id: `3f1c2d3e-4a5b-4c6d-8e7f-${String(n).padStart(12, '0')}`, peer: '6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f', peerName: 'agent', shell: SHELL as 'cmd', command, state: 'refused', deadline: null, now: now() });
+            recordNotice(a, { ...rest, machine: target, machineName: 'laptop', receivedAt: now() }, now());
+          }
+        };
+        const stored = () => readNotices(a).map((n) => n.command);
+        const retry = () => retryDelivery(a, { uuid: readMachine(b).uuid }, now(), { direct: delivered([]) });
+
+        it('the retried policy is acknowledged by the target and is the recorded one: the notice it allows is cleared, the other stays', async () => {
+          await offlineAnswer();
+          seed(readMachine(b).uuid);
+          await retry();
+          expect(stored()).toEqual(['echo other']);
+        });
+
+        it('still offline, or handed over (installed after a security code): nothing is cleared and the document stays kept', async () => {
+          await offlineAnswer();
+          seed(readMachine(b).uuid);
+          await retryDelivery(a, { uuid: readMachine(b).uuid }, now(), { direct: unreachable([]) });
+          expect(stored()).toEqual(['echo hello', 'echo other']);
+          const handedOver: DirectDelivery = async () => ({ ok: true, outcome: 'installed', handedOver: true, ms: 5 });
+          await retryDelivery(a, { uuid: readMachine(b).uuid }, now(), { direct: handedOver });
+          expect(stored()).toEqual(['echo hello', 'echo other']);
+        });
+
+        it('a NEWER policy is recorded than the retained one: nothing is cleared and the answer says why', async () => {
+          await offlineAnswer();
+          seed(readMachine(b).uuid);
+          const newer = await browserSigns('laptop', 'echo newer');
+          recordSignedPolicy(a, newer.policy);
+          const retried = await retry();
+          expect(stored()).toEqual(['echo hello', 'echo other']);
+          expect((retried as { text: { out: string } }).text.out).toContain('[warn] the policy version 1 that was delivered is not the latest one signed here (version 2): the stored request notices were left as they are, dismiss them on the Requests page or deliver the latest policy');
+        });
+
+        it('a damaged notices file does not fail the retry: the answer warns and names the file', async () => {
+          await offlineAnswer();
+          writeFileSync(noticesFile(a), 'not json');
+          const retried = await retry();
+          expect(retried).toMatchObject({ ok: true, failed: false, machines: [{ state: 'delivered' }] });
+          expect((retried as { text: { out: string } }).text.out).toContain('[warn] the stored request notices of this machine were not cleaned after the policy (');
+          expect(readFileSync(noticesFile(a), 'utf8')).toBe('not json');
+        });
       });
 
       it('a second Allow replaces the retained policy (the newest one is what Retry delivery sends)', async () => {

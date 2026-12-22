@@ -462,7 +462,7 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
       report.offline = [{ toUuid: target.uuid, toName: target.name, kind: 'policy', cause: attempt.cause }];
       const recipient = { uuid: target.uuid, name: target.name };
       const [machine] = deliveryMachines(report, [recipient], retry);
-      keepPolicyForRetry(configDir, recipient, document as SignedDocument, machine as DeliveryMachine, retry);
+      keepPolicyForRetry(configDir, recipient, document as SignedDocument, policy.body, machine as DeliveryMachine, retry);
       return {
         ok: true,
         target,

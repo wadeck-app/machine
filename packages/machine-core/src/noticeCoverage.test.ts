@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropCoveredNotices } from './noticeCoverage.js';
+import { dropCoveredNotices, mayClearWith } from './noticeCoverage.js';
 import type { PolicyBody, PolicyEntry } from './policy.js';
 import type { StoredNotice } from './requestNotice.js';
 
@@ -111,5 +111,32 @@ describe('dropCoveredNotices', () => {
     expect(drop([], body([]))).toEqual({ list: [], removed: [] });
     const a = notice();
     expect(drop([a], body([]))).toEqual({ list: [a], removed: [] });
+  });
+});
+
+describe('mayClearWith', () => {
+  const delivered = body([], { version: 4 });
+
+  it('accepts the acknowledged policy when it is the very version that is recorded for the machine', () => {
+    expect(mayClearWith(delivered, body([], { version: 4 }))).toEqual({ ok: true });
+  });
+
+  it('refuses when a NEWER version is recorded: the acknowledged one is not the latest, the newer one may never have reached the target', () => {
+    expect(mayClearWith(delivered, body([], { version: 5 }))).toEqual({
+      ok: false,
+      reason: 'the policy version 4 that was delivered is not the latest one signed here (version 5): the stored request notices were left as they are, dismiss them on the Requests page or deliver the latest policy',
+    });
+  });
+
+  it('refuses when no record exists to compare with (nothing proves the delivered one is the latest)', () => {
+    expect(mayClearWith(delivered, undefined)).toEqual({
+      ok: false,
+      reason: 'no recorded policy for this machine to compare the delivered version 4 with: the stored request notices were left as they are, dismiss them on the Requests page',
+    });
+  });
+
+  it('refuses an OLDER record or a record of another machine (inconsistent: never cleared on a guess)', () => {
+    expect(mayClearWith(delivered, body([], { version: 3 })).ok).toBe(false);
+    expect(mayClearWith(delivered, body([], { version: 4, target: OTHER })).ok).toBe(false);
   });
 });

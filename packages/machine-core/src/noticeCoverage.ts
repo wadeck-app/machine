@@ -30,3 +30,21 @@ export function dropCoveredNotices(list: StoredNotice[], policy: PolicyBody, now
   });
   return { list: kept, removed };
 }
+
+/**
+ * Whether the stored notices may be cleared with `delivered`, a policy the target ACKNOWLEDGED (a retried delivery): only when it is exactly the policy recorded here for that
+ * machine. A newer recorded version means the acknowledged one is not the latest and the newer one is not proven in force; no record, an older one or another machine means the
+ * comparison is meaningless. Never cleared on a guess: the reason says what was left and the way out.
+ */
+export function mayClearWith(delivered: PolicyBody, recorded: PolicyBody | undefined): { ok: true } | { ok: false; reason: string } {
+  if (recorded === undefined) {
+    return { ok: false, reason: `no recorded policy for this machine to compare the delivered version ${delivered.version} with: the stored request notices were left as they are, dismiss them on the Requests page` };
+  }
+  if (recorded.target === delivered.target && recorded.version === delivered.version) {
+    return { ok: true };
+  }
+  if (recorded.target === delivered.target && recorded.version > delivered.version) {
+    return { ok: false, reason: `the policy version ${delivered.version} that was delivered is not the latest one signed here (version ${recorded.version}): the stored request notices were left as they are, dismiss them on the Requests page or deliver the latest policy` };
+  }
+  return { ok: false, reason: `the recorded policy (version ${recorded.version}) does not match the delivered version ${delivered.version}: the stored request notices were left as they are, dismiss them on the Requests page` };
+}

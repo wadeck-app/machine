@@ -1,12 +1,14 @@
 import { existsSync } from 'node:fs';
-import { isUuid, verifyDocumentEnvelope, type SignedDocument, type SignedNoticeRecipients } from '@wadeck-app/machine-core';
+import { isUuid, mayClearWith, verifyDocumentEnvelope, type PolicyBody, type SignedDocument, type SignedNoticeRecipients } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
+import { readPolicyRecord } from './adminAllow.js';
 import type { ApproveDistributeAnswer } from './approveDistribute.js';
 import type { DirectCode, DirectDelivery } from './directDelivery.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
 import { adminRelayAccess, emptyReport, formatDistribution, put, putNoticeDocument, removeRevokedFromRelay, type DeliveryContext, type DistributionFailure, type DistributionReport, type Recipient } from './distribute.js';
 import { NotInitializedError } from './errors.js';
 import { readMachine } from './identity.js';
+import { clearCoveredNotices } from './noticesStore.js';
 import type { RelayClient } from './relayClient.js';
 
 // Retry delivery (admin-ui.md, "Result and progress UX"): after an approval, a revocation, a rename or a change of the network aliases made from the page, some documents may not have reached the relay. The page
@@ -17,7 +19,9 @@ import type { RelayClient } from './relayClient.js';
 
 /** One document still to deliver. A list of notice recipients also carries the list itself (what `putNoticeDocument` records). */
 export type RetainedItem =
-  | { to: Recipient; kind: 'peer' | 'revocation' | 'self-registration' | 'aliases' | 'policy'; document: SignedDocument }
+  | { to: Recipient; kind: 'peer' | 'revocation' | 'self-registration' | 'aliases'; document: SignedDocument }
+  /** `policy`: the body the sealed document carries (the daemon cannot open it), kept to clear the stored request notices once the target acknowledges it (MACH-147). */
+  | { to: Recipient; kind: 'policy'; document: SignedDocument; policy: PolicyBody }
   | { to: Recipient; kind: 'notice-recipients'; document: SignedDocument; noticeList: SignedNoticeRecipients };
 
 export interface RetainedDelivery {
@@ -54,8 +58,8 @@ export const clearRetainedDeliveries = (): void => store.clear();
  * online. The document is already admin-signed and verified, nothing is signed here, so keeping it widens no right (hard rule 4); it lives in memory only, like every retained document.
  * A newer policy for the same machine replaces the older one; documents already retained for that machine (an approval, ...) are kept and the policy is added to them.
  */
-export function keepPolicyForRetry(configDir: string, target: Recipient, document: SignedDocument, machine: DeliveryMachine, retry: string): void {
-  const item: RetainedItem = { to: target, kind: 'policy', document };
+export function keepPolicyForRetry(configDir: string, target: Recipient, document: SignedDocument, policy: PolicyBody, machine: DeliveryMachine, retry: string): void {
+  const item: RetainedItem = { to: target, kind: 'policy', document, policy };
   const existing = retainedDelivery(configDir, target.uuid);
   if (existing === undefined) {
     keepForRetry(configDir, { kind: 'policy', subject: target, told: [target], retry, items: [item], persistent: [], removal: undefined, machines: [machine] });
@@ -176,6 +180,26 @@ export async function retryDelivery(
     go = sent.go;
     if (!sent.stored || sent.refused) remaining.push(item);
   }
+  // A retained policy that the target ACKNOWLEDGED over the direct channel (not handed over: that one installs after a security code) is in force: the stored refused notices it
+  // now allows are cleared, but only when it is still the latest policy recorded here (`mayClearWith`). The inbox gives no acknowledgement, so it clears nothing.
+  const noticeWarnings: string[] = [];
+  for (const item of entry.items) {
+    if (item.kind !== 'policy' || !(report.direct ?? []).some((d) => d.kind === 'policy' && d.toUuid === item.to.uuid && d.handedOver !== true)) continue;
+    let recorded: PolicyBody | undefined;
+    try {
+      recorded = readPolicyRecord(configDir, item.to.uuid, pin.adminPublicKey)?.body;
+    } catch (e) {
+      noticeWarnings.push(`the stored request notices of "${item.to.name}" were not cleaned after the policy (${(e as Error).message})`);
+      continue;
+    }
+    const may = mayClearWith(item.policy, recorded);
+    if (!may.ok) {
+      noticeWarnings.push(may.reason);
+      continue;
+    }
+    const cleared = clearCoveredNotices(configDir, item.policy, now);
+    if (!cleared.ok) noticeWarnings.push(`${cleared.message}; dismiss them on the Requests page or delete notices.json`);
+  }
   // The removal of the revoked machine follows the documents, as in the first run: only when the relay is usable.
   let removal: Recipient | undefined;
   if (entry.removal !== undefined) {
@@ -209,7 +233,8 @@ export async function retryDelivery(
   const still = machines.filter((m) => m.state === 'offline');
   const marked = machines.map((m): DeliveryMachine => (m.state === 'offline' ? { ...m, reason: 'still offline: signed and recorded here, not delivered yet' } : m));
   const stillOffline = still.map((m) => ({ uuid: m.uuid, name: m.name }));
-  const out = stillOffline.length === 0 ? text.out : `[warn] still offline: ${stillOffline.map((m) => m.name).join(', ')}: nothing was delivered to ${stillOffline.length === 1 ? 'it' : 'them'} by this retry. Press Retry delivery or run \`${entry.retry}\` once ${stillOffline.length === 1 ? 'it is' : 'they are'} online\n${text.out}`;
+  const outBase = stillOffline.length === 0 ? text.out : `[warn] still offline: ${stillOffline.map((m) => m.name).join(', ')}: nothing was delivered to ${stillOffline.length === 1 ? 'it' : 'them'} by this retry. Press Retry delivery or run \`${entry.retry}\` once ${stillOffline.length === 1 ? 'it is' : 'they are'} online\n${text.out}`;
+  const out = `${outBase}${noticeWarnings.map((w) => `[warn] ${w}\n`).join('')}`;
 
   keepForRetry(configDir, { ...entry, items: remaining, removal, machines });
   return { ok: true, subject: entry.subject, failed: text.failed, report, text: { out, err: text.err }, machines: marked, retry: entry.retry, ...(stillOffline.length === 0 ? {} : { stillOffline }) };
