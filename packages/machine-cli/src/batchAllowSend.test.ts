@@ -252,8 +252,9 @@ describe('machine batch-allow --wait', () => {
     const r = await send(['--wait', '30s'], manifestFile({ v: 1, name: 'x', entries: [{ id: 'a', text: 'flow status' }] }), t.io);
     expect(r.code).toBe(8);
     expect(t.clock.sleeps).toBe(6);
-    expect(r.err).toMatch(/still waiting/i);
-    expect(r.err).toMatch(/--status/);
+    expect(r.err).toContain('[info] waiting up to 30s for the owner of laptop to decide on 1 command\n');
+    expect(r.err).toMatch(/\[fail\] still waiting: no command is allowed on laptop yet and the --wait is over/);
+    expect(r.err).toMatch(/Fix: read it again: machine batch-allow laptop --manifest <file\|-> --status\n/);
     expect(readAllowSets(b).sets).toHaveLength(1);
   });
 
@@ -262,7 +263,9 @@ describe('machine batch-allow --wait', () => {
     const t = timing();
     const r = await send(['--wait', '10s'], undefined, t.io);
     expect(r.code).toBe(4);
-    expect(r.err).toMatch(/partly allowed/i);
+    expect(r.err).toMatch(/\[warn\] \d of \d commands are allowed on laptop, the others still wait for its owner\nFix: read the state again: machine batch-allow laptop --manifest <file\|-> --status\n/);
+    // The wait never starts in silence.
+    expect(r.err).toContain('[info] waiting up to 10s for the owner of laptop to decide on');
   });
 
   it('the exit code of each end of the wait (pure): granted 0, partial 4, denied 5, expired 6, withdrawn 7, nothing 8, none while time is left', () => {

@@ -9,7 +9,14 @@ import type { InboxTimer } from './inboxLoop.js';
 import { readMachine } from './identity.js';
 import { SECRETS_DIRNAME } from './paths.js';
 import { writeRelayConfig } from './relayStore.js';
+import type { CliLog } from './cliLog.js';
 import { cli, provision, storeNetworkAlias } from './testing.js';
+
+/** A fake command log: what only the log keeps (the checks of a successful `machine ping`). */
+function fakeLog(): { log: CliLog; details: string[] } {
+  const details: string[] = [];
+  return { details, log: { output: () => undefined, detail: (t) => void details.push(t), path: '/cfg/logs/day.ndjson', finish: () => undefined } };
+}
 
 // `machine ping` through the command line, against REAL daemons (two machines, mutual TLS on loopback) and the fake relay.
 // A ("desktop") is the admin and the caller, B ("laptop") runs the daemon. The policy of B is EMPTY on purpose: ping must need no allowlist entry.
@@ -75,7 +82,7 @@ describe('machine ping <machine> over a real channel', () => {
     const run = await cli(a, ['run', 'laptop', '--no-wait', '--address', address, '--shell', SHELL, '--', 'echo', 'hi']);
     expect(run.code).toBe(255);
     // B holds a policy with no entry: the ping passed without any, the command is refused.
-    expect(run.err).toMatch(/refused by laptop \(not-listed\)/);
+    expect(run.err).toMatch(/refused by laptop: not-listed:/);
   });
 
   it('--count 3: three rounds and statistics, still no audit entry', async () => {
@@ -216,18 +223,21 @@ describe('machine ping (the path to the relay)', () => {
   it('every step passes with a joined relay, a running daemon and a published record: exit 0, one line per step', async () => {
     const daemon = await startDaemon(a, [{ host: '192.168.1.20', port: 47921 }], true);
     expect(daemon.inbox).toBeDefined();
-    const r = await ping([]);
+    const logged = fakeLog();
+    const r = await ping([], { log: logged.log });
     expect(r.err).toBe('');
     expect(r.code).toBe(0);
-    const lines = r.out.trim().split('\n');
+    // ONE line for the person; the five checks are for the log (--verbose shows them).
+    expect(r.out).toMatch(/^\[ok\] relay http:\/\/127\.0\.0\.1:\d+ reachable in [\d.]+ ms; token, address record and local daemon are fine\n$/);
+    const lines = logged.details;
     expect(lines).toHaveLength(5);
     expect(lines[0]).toMatch(/^\[ok\] relay\.json: http:\/\/127\.0\.0\.1:\d+ \(token labelled "m"\)$/);
     expect(lines[1]).toMatch(/^\[ok\] relay reachable in [\d.]+ ms .*version 2099\.01\.01-1, up 60 min$/);
     expect(lines[2]).toMatch(/^\[ok\] token accepted in [\d.]+ ms, access level machine \(/);
     expect(lines[3]).toBe('[ok] local daemon is running');
     expect(lines[4]).toMatch(/^\[ok\] address record published: 192\.168\.1\.20:47921 \(seq \d+, now \(/);
-    // The token never reaches the output.
-    expect(r.out + r.err).not.toContain(relay.token);
+    // The token never reaches the output, nor the log.
+    expect(r.out + r.err + lines.join('\n')).not.toContain(relay.token);
   });
 
   it('the first machine token (machine-admin) is named as such', async () => {
@@ -235,8 +245,9 @@ describe('machine ping (the path to the relay)', () => {
     const other = await startFakeRelay({ adminScopes: ['machine-admin'] });
     try {
       writeRelayConfig(a, { relayUrl: other.url, token: other.adminToken, label: 'desktop', claimedAt: new Date().toISOString() }, false);
-      const r = await ping([]);
-      expect(r.out).toMatch(/access level machine-admin \(can approve machines, cannot manage tokens\)/);
+      const logged = fakeLog();
+      await ping([], { log: logged.log });
+      expect(logged.details.join('\n')).toMatch(/access level machine-admin \(can approve machines, cannot manage tokens\)/);
     } finally {
       await other.close();
     }

@@ -105,6 +105,7 @@ function world(options: Options) {
     sender,
     info: (line) => log.info.push(line),
     ok: (line) => log.info.push(line),
+    progress: (line) => log.info.push(line),
     warn: (line) => log.info.push(line),
     resolveTarget: async () => target(),
     connect: async (tg, opts): Promise<Connected> => {
@@ -154,6 +155,8 @@ describe('hedged first packet (decision 97): the first magic packet leaves while
     expect(r.wake).toMatchObject({ outcome: 'answered', packets: 1, hedged: true, firstPacketAtSeconds: 0.5, answeredAtSeconds: 0.8 });
     expect(said(w)).toContain('first attempt at 0.0 s, first packet at 0.5 s (hedged, attempt still pending), answered at 0.8 s');
     expect(said(w)).toMatch(/woken by broadcast \(probe window 1, 0\.3 s into its 5 s\)/);
+    // The feedback comes with the hedged packet (500 ms), once, before the answer.
+    expect(w.log.info.filter((l) => l.includes('does not answer'))).toEqual(['"linux-box" does not answer: sending Wake-on-LAN, waiting up to 90 s']);
     expect(auditEntries().map((e) => e.event)).toEqual(['wake.packet', 'wake.result']);
     expect(auditEntries()[0]).toMatchObject({ method: 'broadcast', n: 1, hedged: true });
     expect(readWakeState(dir).peers[UUID]).toEqual({ lastWakeAt: EPOCH0 });

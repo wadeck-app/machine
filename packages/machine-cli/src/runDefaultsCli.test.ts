@@ -184,20 +184,20 @@ describe('machine run: the wait is the default', () => {
   it('--no-wait refuses at once, as before, without a notice', async () => {
     const r = await run(['--no-wait']);
     expect(r.code).toBe(255);
-    expect(r.err).toContain('refused by laptop (not-listed)');
+    expect(r.err).toContain('refused by laptop: not-listed:');
     expect(r.err).not.toMatch(/waiting up to/);
   });
 
   it('--on-refusal fail is the same as --no-wait', async () => {
     const r = await run(['--on-refusal', 'fail']);
     expect(r.code).toBe(255);
-    expect(r.err).toContain('refused by laptop (not-listed)');
+    expect(r.err).toContain('refused by laptop: not-listed:');
   });
 
   it('the machine setting fail makes the refusal immediate; --wait on the command line wins over it, with no default notice', async () => {
     await cli(a, ['run-defaults', '--on-refusal', 'fail']);
     const immediate = await run([]);
-    expect(immediate.err).toContain('refused by laptop (not-listed)');
+    expect(immediate.err).toContain('refused by laptop: not-listed:');
     expect(immediate.err).not.toMatch(/waiting up to/);
     const pending = run(['--wait', '10s']);
     await denyAll(await waitingCount(1));

@@ -31,18 +31,22 @@ const kindOf = (type: string): string => KIND[type.split('(')[0] as string] ?? '
 const allowLine = (machine: string, shell: string, template: string): string => `machine admin allow ${machine} --shell ${shell} -- "${template}"`;
 
 /**
- * The one-line hint printed when a run is held or refused and its command carries a value that a typed template would cover, or undefined. It is
- * computed from the caller's own command (nothing travels), serves the NEXT call, and its wording is not a contract (decision 168).
+ * The Allow of a typed template that covers the command AND every other value of its volatile part, or undefined when nothing varies (a read-only command is
+ * generalised by the owner's Allow card itself). Computed from the caller's own command: nothing travels.
  */
-export function patternHintLine(machine: string, shell: string, command: string): string | undefined {
+export function patternAllowCommand(machine: string, shell: string, command: string): string | undefined {
   const suggestion = suggestPattern(shell, command);
   const first = suggestion?.params[0];
-  // A read-only command is generalised by the owner's Allow card itself: the caller has nothing to ask for.
   if (suggestion === undefined || first === undefined || suggestion.source !== 'volatile') {
     return undefined;
   }
-  return `[hint] "${first.sample}" looks like ${kindOf(first.type)}: one Allow can cover every value. Ask the owner to allow the pattern: ${allowLine(machine, shell, suggestion.template)} (what it accepts and refuses: machine run --explain-pattern "${command}")`;
+  return allowLine(machine, shell, suggestion.template);
 }
+
+/**
+ * The one-line hint printed when a run is held or refused and its command carries a value that a typed template would cover, or undefined. It is
+ * computed from the caller's own command (nothing travels), serves the NEXT call, and its wording is not a contract (decision 168).
+ */
 
 function explainText(shell: Shell, source: ShellSource, peerName: string | undefined, command: string, s: PatternSuggestion): string {
   const shellWhy =

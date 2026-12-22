@@ -72,16 +72,21 @@ export function resolveTrustedPeer(ctx: CommandContext, ref: string, codes: { re
 export interface WakeSinks {
   info: (line: string) => void;
   ok: (line: string) => void;
+  progress: (line: string) => void;
   warn: (line: string) => void;
 }
 
-/** Wake lines on stderr (stdout belongs to the command output): `[info]`, `[ok]`, `[warn]`. `okOnStdout`: `[ok]` lines go to stdout (ping, wake). */
+/**
+ * What a connection that may wake the peer says. Facts (`info`: addresses, packets, timings) go to the command log only (`--verbose` shows them); the person sees
+ * `progress` (one line when a wait starts, on stderr), `ok` (the result: stdout for ping and wake, else stderr; stdout belongs to the document with --json) and `warn`.
+ */
 export function stderrSinks(ctx: CommandContext, okOnStdout = false): WakeSinks {
-  const { io, args } = ctx;
+  const { io, args, out } = ctx;
   return {
-    info: (line) => io.stderr(`[info] ${line}\n`),
-    ok: (line) => (okOnStdout && !args.json ? io.stdout(`[ok] ${line}\n`) : io.stderr(`[ok] ${line}\n`)),
-    warn: (line) => io.stderr(`[warn] ${line}\n`),
+    info: (line) => out.detail(line),
+    ok: (line) => (okOnStdout && !args.json ? out.say(`[ok] ${line}`) : io.stderr(`[ok] ${line}\n`)),
+    progress: (line) => out.progress(line),
+    warn: (line) => out.warn(line),
   };
 }
 
@@ -332,11 +337,15 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
     }
 
     const saved = updateConnection(configDir, peer.peerId, () => next);
-    if (autoType) io.stderr(`[info] type set to ${TYPE_NOTE} because a MAC address was given: \`machine run\` and \`machine ping\` wake "${peer.name}" when it cannot be reached. Keep it explicit with --type direct (then --wake wakes on demand)\n`);
+    if (autoType) io.stderr(`[info] type set to ${TYPE_NOTE}: "${peer.name}" is woken when it cannot be reached (keep it off with --type direct)\n`);
+    // The names of what changed are said; the before and after go to the log (--verbose).
+    const changed: string[] = [];
     if (current !== undefined) {
       const was = (value: string | undefined): string => value ?? 'none';
       const change = (label: string, before: string | undefined, after: string | undefined): void => {
-        if (before !== after) io.stderr(`[info] ${label}: ${was(before)} -> ${was(after)}\n`);
+        if (before === after) return;
+        changed.push(label);
+        ctx.out.detail(`${label}: ${was(before)} -> ${was(after)}`);
       };
       change('type', current.type, saved.type);
       change('shell', current.shell, saved.shell);
@@ -346,7 +355,7 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
       for (const field of WAKE_TUNING_FIELDS) change(LABELS[field].label, current.wake === undefined ? undefined : valueText(field, current.wake[field]), saved.wake === undefined ? undefined : valueText(field, saved.wake[field]));
     }
     if (args.json) emit({ saved: true, ...showDocument(peer.name, peer.peerId, saved) }, '');
-    else io.stdout(`[ok] "${peer.name}": connection settings saved\n${showLines(peer.name, peer.peerId, file, saved).join('\n')}\n`);
+    else ctx.out.say(`[ok] "${peer.name}": connection settings saved (${current === undefined ? `\`machine peer connect ${peer.name} --show\` lists them` : changed.length === 0 ? 'unchanged' : `changed: ${changed.join(', ')}`})`);
     return EXIT.ok;
   } catch (e) {
     if (e instanceof ConnectionsError || e instanceof NotInitializedError) return fail(e.message);

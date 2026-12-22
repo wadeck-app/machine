@@ -69,10 +69,14 @@ describe('machine run without --address', () => {
   it('tries the addresses in order: a dead first address is reported and the second wins', async () => {
     await startLaptop([{ host: '127.0.0.1', port: 1 }, { host: '127.0.0.1' }]);
     joinRelay(a, relay.addMachineToken());
-    const r = await runHello();
+    const details: string[] = [];
+    const log = { output: () => undefined, detail: (t: string) => void details.push(t), path: '/cfg/logs/day.ndjson', finish: () => undefined };
+    const r = await cli(a, ['run', 'laptop', '--shell', SHELL, '--', 'echo', 'hello', 'from', 'laptop'], undefined, { allowLoopbackPeers: true, log });
     expect(r.code).toBe(0);
     expect(r.out.trim()).toBe('hello from laptop');
-    expect(r.err).toMatch(/\[warn\].*127\.0\.0\.1:1:/);
+    // The dead address is a fact for the log: the command worked, there is nothing to do.
+    expect(r.err).toBe('');
+    expect(details.join('\n')).toMatch(/127\.0\.0\.1:1:.*connected through 127\.0\.0\.1:\d+/);
   });
 
   it('when no published address answers, exit 255 lists each address with its reason and the way around the relay', async () => {
@@ -154,7 +158,7 @@ describe('machine run without --address', () => {
     expect(r.err).toMatch(/\[warn\].*laptop.*offline/);
     // Local time with a relative hint, never an ISO string in UTC.
     expect(r.err).not.toMatch(/20\d\d-\d\d-\d\dT/);
-    expect(r.err).toMatch(/offline \(last seen .*\(\d\d:\d\d\)\)/);
+    expect(r.err).toMatch(/offline \(last seen .*\((\d{4}-\d\d-\d\d )?\d\d:\d\d\)\)/);
   });
 
   it('a damaged peer-records.json stops the run with the file and the fix', async () => {

@@ -9,6 +9,7 @@ import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import type { InboxTimer } from './inboxLoop.js';
 import { readMachine } from './identity.js';
 import { writeRelayConfig } from './relayStore.js';
+import type { CliLog } from './cliLog.js';
 import { cli, provision } from './testing.js';
 import { wakeAuditFile } from './wakeAudit.js';
 import type { WakeSender } from './wakeSender.js';
@@ -57,7 +58,7 @@ async function startDaemon(dir: string, peerPort: number, advertise: Array<{ hos
 
 interface Wakeable {
   sent: WakeMethod[];
-  io: { wake: { sender: WakeSender; interfaces: () => LocalInterface[]; sleep: (ms: number, signal?: AbortSignal) => Promise<void>; nowMs: () => number; simulateFailure: () => 'timeout' | undefined }; allowLoopbackPeers: true };
+  io: { log?: CliLog; wake: { sender: WakeSender; interfaces: () => LocalInterface[]; sleep: (ms: number, signal?: AbortSignal) => Promise<void>; nowMs: () => number; simulateFailure: () => 'timeout' | undefined }; allowLoopbackPeers: true };
   /** Fake time, in ms. */
   now: () => number;
 }
@@ -107,6 +108,11 @@ function wakeWorld(options: { wakeAt?: number; start?: () => Promise<unknown>; a
 }
 
 const run = (world: Wakeable, args: string[] = []) => cli(a, ['run', 'laptop', ...args, '--shell', SHELL, '--', 'echo hi'], undefined, world.io);
+/** A fake command log: the facts of the wake (addresses, packets, timings) are there, not on the terminal. */
+function fakeLog(): { log: CliLog; details: string[] } {
+  const details: string[] = [];
+  return { details, log: { output: () => undefined, detail: (t) => void details.push(t), path: '/cfg/logs/day.ndjson', finish: () => undefined } };
+}
 const auditOfB = (): string => (existsSync(join(b, 'audit.log')) ? readFileSync(join(b, 'audit.log'), 'utf8') : '');
 const auditEntries = (): Array<Record<string, unknown>> => (existsSync(wakeAuditFile(a)) ? readFileSync(wakeAuditFile(a), 'utf8').trimEnd().split('\n').map((l) => (JSON.parse(l) as { entry: Record<string, unknown> }).entry) : []);
 
@@ -115,11 +121,15 @@ describe('machine run with a sleeping peer', () => {
     const port = await freePort();
     expect((await cli(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${port}`, '--wake-mac', 'aa:bb:cc:dd:ee:01'])).code).toBe(0);
     const world = wakeWorld({ wakeAt: 1, start: () => startDaemon(b, port) });
-    const r = await run(world);
-    expect(r.err).toMatch(/\[info\] "laptop" is unreachable/);
-    expect(r.err).toMatch(/\[info\] sending magic packets for aa:bb:cc:dd:ee:01: broadcast to 127\.0\.0\.255 and unicast to 127\.0\.0\.1/);
-    expect(r.err).toMatch(/\[info\] \[1\/8\] broadcast to 127\.0\.0\.255/);
-    expect(r.err).toMatch(/\[ok\] "laptop" answered after [\d.]+ s, woken by broadcast \(probe window 1/);
+    const logged = fakeLog();
+    const r = await run({ ...world, io: { ...world.io, log: logged.log } });
+    // The person sees two lines: the wait started, the peer answered. The facts are in the log.
+    expect(r.err).toMatch(/^\[info\] "laptop" does not answer: sending Wake-on-LAN, waiting up to 90 s\n\[ok\] "laptop" answered after [\d.]+ s\n$/);
+    const said = logged.details.join('\n');
+    expect(said).toMatch(/"laptop" is unreachable/);
+    expect(said).toMatch(/sending magic packets for aa:bb:cc:dd:ee:01: broadcast to 127\.0\.0\.255 and unicast to 127\.0\.0\.1/);
+    expect(said).toMatch(/\[1\/8\] broadcast to 127\.0\.0\.255/);
+    expect(said).toMatch(/"laptop" answered after [\d.]+ s, woken by broadcast \(probe window 1/);
     expect(r.out).toContain('hi');
     expect(r.code).toBe(0);
     // Broadcast first, and the answer came during its probe window: no unicast.
@@ -138,10 +148,12 @@ describe('machine run with a sleeping peer', () => {
     const port = await freePort();
     await cli(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${port}`, '--wake-mac', 'aa:bb:cc:dd:ee:01', '--wake-probe', '2']);
     const world = wakeWorld({ wakeAt: 2, start: () => startDaemon(b, port) });
-    const r = await run(world);
+    const logged = fakeLog();
+    const r = await run({ ...world, io: { ...world.io, log: logged.log } });
     expect(r.code).toBe(0);
     expect(world.sent).toEqual(['broadcast', 'unicast']);
-    expect(r.err).toMatch(/\[ok\] "laptop" answered after [\d.]+ s, woken by unicast \(probe window 2/);
+    expect(r.err).toMatch(/\[ok\] "laptop" answered after [\d.]+ s\n$/);
+    expect(logged.details.join('\n')).toMatch(/"laptop" answered after [\d.]+ s, woken by unicast \(probe window 2/);
   });
 
   it('an authentication failure never wakes: another key answers at the pinned address', async () => {
@@ -150,10 +162,11 @@ describe('machine run with a sleeping peer', () => {
     await startDaemon(a, port);
     await cli(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${port}`, '--wake-mac', 'aa:bb:cc:dd:ee:01']);
     const world = wakeWorld({ asleep: false, wakeAt: 1, start: async () => { throw new Error('a packet must not be sent'); } });
-    const r = await run(world);
+    const logged = fakeLog();
+    const r = await run({ ...world, io: { ...world.io, log: logged.log } });
     expect(r.code).toBe(255);
     expect(world.sent).toEqual([]);
-    expect(r.err).toMatch(/\[info\] not waking "laptop"/);
+    expect(logged.details.join('\n')).toMatch(/not waking "laptop"/);
     expect(r.err).toMatch(/presented key .* pinned registration/);
     expect(existsSync(wakeAuditFile(a))).toBe(false);
   });
@@ -166,7 +179,7 @@ describe('machine run with a sleeping peer', () => {
     const r = await run(world);
     expect(r.code).toBe(255);
     expect(world.sent).toEqual([]);
-    expect(r.err).toContain(`[info] "laptop" is reachable but nothing listens on 127.0.0.1:${port}: it is awake, so a magic packet would not help. Start the daemon there (\`machine startup enable\` on that machine), then run the command again`);
+    expect(r.err).toContain(`[warn] "laptop" is reachable but nothing listens on 127.0.0.1:${port}: it is awake, so a magic packet would not help. Start the daemon there (\`machine startup enable\` on that machine), then run the command again`);
     expect(r.err).toMatch(/\[fail\] cannot connect to "laptop" at its pinned address 127\.0\.0\.1:\d+ \(refused\)/);
     expect(existsSync(wakeAuditFile(a))).toBe(false);
   });
@@ -222,7 +235,7 @@ describe('machine run with a sleeping peer', () => {
     const r = await run(again);
     expect(r.code).toBe(255);
     expect(again.sent).toEqual([]);
-    expect(r.err).toMatch(/was woken [\d.]+ s ago from this machine: no new packet for another \d+ s/);
+    expect(r.err).toMatch(/\[info\] "laptop" was woken [\d.]+ s ago: waiting up to 10 s for it to answer/);
     expect(r.err).toMatch(/after 10 s and 0 packets/);
   });
 });
@@ -270,14 +283,20 @@ describe('machine ping --wake and machine wake', () => {
     const port = await freePort();
     await cli(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${port}`, '--wake-mac', 'aa:bb:cc:dd:ee:01']);
     const world = wakeWorld({ wakeAt: 1, start: () => startDaemon(b, port) });
-    const r = await cli(a, ['wake', 'laptop'], undefined, world.io);
+    const logged = fakeLog();
+    const r = await cli(a, ['wake', 'laptop'], undefined, { ...world.io, log: logged.log });
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/\[ok\] "laptop" answered after [\d.]+ s, woken by broadcast \(probe window 1, [\d.]+ s into its 5 s\)/);
+    // Two lines: the feedback (stderr) and the result (stdout).
+    expect(r.err).toMatch(/^\[info\] "laptop" does not answer: sending Wake-on-LAN, waiting up to 90 s\n$/);
+    expect(r.out).toMatch(/^\[ok\] "laptop" answered after [\d.]+ s\n$/);
+    expect(logged.details.join('\n')).toMatch(/woken by broadcast \(probe window 1, [\d.]+ s into its 5 s\)/);
     expect(world.sent).toEqual(['broadcast']);
     const awake = wakeWorld({ asleep: false });
     const again = await cli(a, ['wake', 'laptop'], undefined, awake.io);
     expect(again.code).toBe(0);
-    expect(again.out).toMatch(/\[ok\] "laptop" already answers on 127\.0\.0\.1:\d+: no packet was sent/);
+    // One line, nothing on stderr.
+    expect(again.out).toMatch(/^\[ok\] "laptop" already answers on 127\.0\.0\.1:\d+: no packet was sent\n$/);
+    expect(again.err).toBe('');
     expect(awake.sent).toEqual([]);
   });
 

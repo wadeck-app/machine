@@ -213,13 +213,15 @@ describe('onboarding with the real relay', () => {
   });
 
   it('ping (the path to the relay) on the real relay: every step answers, the access level comes from the real /api/whoami, the loopback record is a warning', async () => {
-    const r = await w.run('desktop', a, ['ping']);
+    // --verbose shows on stderr the checks that the log keeps (stdout is ONE line).
+    const r = await w.run('desktop', a, ['ping', '--verbose']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/\[ok\] relay\.json: \S+ \(token labelled "desktop"\)/);
+    expect(r.out).toMatch(/^\[ok\] relay \S+ reachable in [\d.]+ ms; token, address record and local daemon are fine\n$/);
+    expect(r.err).toMatch(/\[detail\] \[ok\] relay\.json: \S+ \(token labelled "desktop"\)/);
     // The real /api/version (public): a version string and an uptime, and a measured round trip.
-    expect(r.out).toMatch(/\[ok\] relay reachable in [\d.]+ ms \(first request: includes DNS and TLS setup\), version \S+, up /);
-    expect(r.out).toMatch(/\[ok\] token accepted in [\d.]+ ms, access level machine-admin \(can approve machines, cannot manage tokens\)/);
-    expect(r.out).toContain('[ok] local daemon is running');
+    expect(r.err).toMatch(/\[detail\] \[ok\] relay reachable in [\d.]+ ms \(first request: includes DNS and TLS setup\), version \S+, up /);
+    expect(r.err).toMatch(/\[detail\] \[ok\] token accepted in [\d.]+ ms, access level machine-admin \(can approve machines, cannot manage tokens\)/);
+    expect(r.err).toContain('[detail] [ok] local daemon is running');
     // The test daemons advertise loopback, which peers refuse: said as a warning, not a failure.
     expect(r.err).toMatch(/\[warn\] address record published: 127\.0\.0\.1:\d+ \(seq \d+, .*Peers refuse every one of these addresses/);
     // The token never reaches the output.

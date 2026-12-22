@@ -25,6 +25,8 @@ export interface Out {
   next: (steps: readonly NextStep[], title?: string) => void;
   /** `[warn] <cause>` and `Fix: <fix>` on stderr. */
   warn: (cause: string, fix?: string) => void;
+  /** A wait has started or goes on: one `[info]` line on stderr (stdout stays the result). */
+  progress: (line: string) => void;
   /** Log only; also `[detail] <text>` on stderr with --verbose. */
   detail: (text: string) => void;
   /** `[fail] <cause>`, `Fix: <fix>`, `Details: <log path>` on stderr; returns `exit` so a caller can `return out.fail(...)`. */
@@ -37,6 +39,7 @@ export function createOut(d: OutDeps): Out {
     result: (value, text) => d.stdout(d.json ? `${JSON.stringify(value, null, 2)}\n` : text),
     next: (steps, title) => d.stdout(nextBlock(steps, title)),
     warn: (cause, fix) => d.stderr(`[warn] ${cause}\n${fix === undefined ? '' : `Fix: ${fix}\n`}`),
+    progress: (line) => d.stderr(`[info] ${line}\n`),
     detail: (text) => {
       d.detail(text);
       if (d.verbose) d.stderr(`[detail] ${text}\n`);

@@ -77,11 +77,11 @@ Always-on caveat [V decision 3]: waking from power-off boots to the login screen
 What the user sees (stderr, same style as the existing `[warn]` lines):
 
 ```
-[info] "linux-box" is unreachable (192.168.1.40:47921: no answer within 3000 ms)
-[info] sending a magic packet to aa:bb:cc:dd:ee:ff on 192.168.1.255 (1/4), waiting up to 90 s
-[info] still unreachable after 15 s, packet 2/4 sent
-[ok] "linux-box" answered after 21 s (woken); running the command
+[info] "linux-box" does not answer: sending Wake-on-LAN, waiting up to 90 s
+[ok] "linux-box" answered after 21 s
 ```
+
+Two lines (since B2, 2026-12-22). The addresses, every packet and the timeline (`woken by broadcast (probe window 1, ...)`) are facts for the log (`machine cli logs`, `--verbose`). A wait never starts in silence: the first line is printed when the first packet leaves (500 ms hedge) or when the first attempt fails.
 
 Failure ends with: "no answer after 90 s and 4 packets. Wake-on-LAN gives no acknowledgement: check the target (BIOS, `ethtool <if>` shows `Wake-on: g`, sleeping rather than powered off, its daemon running at login), then `machine wake linux-box --wait 180`".
 

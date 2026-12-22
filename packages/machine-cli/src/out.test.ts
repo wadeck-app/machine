@@ -54,6 +54,14 @@ describe('out API', () => {
     expect(b.o.stdout).toBe('');
   });
 
+  it('progress tells the person a wait started: one [info] line on stderr (stdout stays the result), not a detail', () => {
+    const { out, o } = fake();
+    out.progress('waiting up to 90 s');
+    expect(o.stderr).toBe('[info] waiting up to 90 s\n');
+    expect(o.stdout).toBe('');
+    expect(o.details).toEqual([]);
+  });
+
   it('detail goes to the log only, and is mirrored on stderr with --verbose', () => {
     const quiet = fake();
     quiet.out.detail('inner state');

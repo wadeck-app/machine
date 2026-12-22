@@ -32,9 +32,9 @@ import { runAdminKeyCommand, runAdminShareKey } from './cliAdminKey.js';
 import { runAliasAdmin } from './adminAlias.js';
 import { EXIT, editExit, parseIndex, type CommandContext } from './cliTypes.js';
 import { runRemoteRequests } from './cliRequestsRemote.js';
-import { patternHintLine, runExplainPattern } from './runPattern.js';
+import { patternAllowCommand, runExplainPattern } from './runPattern.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, runPeerConnect, stderrSinks, targetFor, wakeSettingsFor } from './cliWake.js';
-import { runRefusalText } from './runRefusal.js';
+import { runRefusalShort, runRefusalText } from './runRefusal.js';
 import { SELF_ADVICE } from './selfAdvice.js';
 import { connectWithWake } from './wakeConnect.js';
 import { writeFileAtomic } from './fsutil.js';
@@ -813,7 +813,7 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   // The shell is part of the exact entry: --shell, else the default of this peer on this machine (`machine peer connect <peer> --shell`), else the platform of this machine.
   const chosen = resolveRunShell({ explicit: args.shell, peerDefault: read.connection?.shell, platform: process.platform });
   const shell: Shell = chosen.shell;
-  if (chosen.source === 'peer-default') io.stderr(`[info] shell ${shell}: the default of ${peer.name} (machine peer connect ${peer.name} --shell; --shell overrides it)\n`);
+  if (chosen.source === 'peer-default') ctx.out.detail(`shell ${shell}: the default of ${peer.name} (machine peer connect ${peer.name} --shell; --shell overrides it)`);
   const wakeSettings = wakeSettingsFor(ctx, peer, read.connection);
   if (!wakeSettings.ok) return fail(wakeSettings.message, EXIT.peer);
   // run-log: from here the run is recorded, whatever its end
@@ -822,16 +822,14 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   const sinks = stderrSinks(ctx);
   const target = await targetFor(ctx, peer, read.connection, sinks.warn);
   const { connected } = await connectWithWake(makeWakeEnv(ctx, trusted, { requestedBy: 'run', sinks, pinned: pinnedOf(read.connection) }), target, wakeSettings.settings);
-  for (const failure of connected.failures) io.stderr(`[warn] ${failure}; connected through ${describeAddress(connected.address)}
-`);
+  // An address that failed while another answered is a fact for the log, not something to act on.
+  for (const failure of connected.failures) ctx.out.detail(`${failure}; connected through ${describeAddress(connected.address)}`);
   const session = connected.session;
   // Said once: a wait nobody typed must never be a surprise (stderr only, --json keeps stdout one document). Only when the answer is not
   // immediate, so that an allowed command keeps a clean stderr (the target sends no "held" frame, and an older caller would not understand one).
   const notice = defaultWaitNotice(peer.name, wait);
-  // Discovery hint (allow-set-request.md, phase P1), computed from this command only (nothing travels) and said ONCE per run: at the wait notice, else in the
-  // refusal text. Never with --json (one document on stdout, no second contract).
-  const patternHint = args.json ? undefined : patternHintLine(peer.name, shell, command);
-  let hintPrinted = false;
+  // Discovery (allow-set-request.md, phase P1), computed from this command only (nothing travels): a typed pattern that covers every value becomes the Fix of a refusal.
+  const patternAllow = patternAllowCommand(peer.name, shell, command);
   let answer;
   try {
     // Before any request: exchange the revocation lists (a revocation the relay never delivered still reaches whoever meets a peer that has it).
@@ -846,8 +844,7 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     });
     for (const warning of catchUp.warnings) io.stderr(`[warn] ${warning}
 `);
-    if (catchUp.installed) io.stderr(`[info] ${peer.name} handed over revocations this machine did not have yet: they are installed
-`);
+    if (catchUp.installed) ctx.out.detail(`${peer.name} handed over revocations this machine did not have yet: they are installed`);
     // The request is dated now, after the connection exists: a slow connection must not age it.
     recorder.sending(); // run-log
     // One line per minute: the tick is every 30 s but the text changes once a minute (a repeated line is not printed).
@@ -865,19 +862,11 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
       ...(waitSeconds !== undefined
         ? {
             waitSeconds,
-            ...(notice !== undefined ? { notice: { afterMs: io.waitNoticeMs ?? DEFAULT_WAIT_NOTICE_DELAY_MS, onNotice: () => {
-              io.stderr(`[info] ${notice}\n`);
-              if (patternHint !== undefined) {
-                hintPrinted = true;
-                io.stderr(`${patternHint}\n`);
-              }
-            } } } : {}),
+            ...(notice !== undefined ? { notice: { afterMs: io.waitNoticeMs ?? DEFAULT_WAIT_NOTICE_DELAY_MS, onNotice: () => ctx.out.progress(notice) } } : {}),
             // stderr only: --json keeps stdout one document.
             progress: { everyMs: io.waitProgressMs ?? PROGRESS_INTERVAL_SECONDS * 1000, onTick: (left: number) => {
               const line = nextProgress(left);
-              if (line !== undefined) {
-                io.stderr(`[info] ${line}\n`);
-              }
+              if (line !== undefined) ctx.out.progress(line);
             } },
           }
         : {}),
@@ -903,17 +892,33 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     const heldNote = notHeldText !== undefined ? [`[warn] ${notHeldText}`] : [];
     // A target older than the ask refuses the 10-key body as malformed (fail closed): say what to do, not just that it is malformed.
     // A target older than the input refuses the signed body with an input as malformed (fail closed): nothing was run, say what to do.
-    const inputAdvice = payload !== undefined && answer.reason === 'malformed' ? [`[warn] ${malformedInputAdvice(peer.name)}`] : [];
-    const askAdvice = asked.ask !== undefined && answer.reason === 'malformed' ? [`[warn] ${peer.name} may be too old to read what you ask (--times, --for and --why travel in the signed request): run \`machine cli update\` ON ${peer.name}, or run without them`] : [];
+    const inputText = payload !== undefined && answer.reason === 'malformed' ? malformedInputAdvice(peer.name) : undefined;
+    const askText = asked.ask !== undefined && answer.reason === 'malformed' ? `${peer.name} may be too old to read what you ask (--times, --for and --why travel in the signed request): run \`machine cli update\` ON ${peer.name}, or run without them` : undefined;
+    const inputAdvice = inputText !== undefined ? [`[warn] ${inputText}`] : [];
+    const askAdvice = askText !== undefined ? [`[warn] ${askText}`] : [];
     // The hold limits of the target now apply to every default run: say what to do.
     const limitAdvice = waitSeconds !== undefined ? holdLimitAdvice(answer.reason, peer.name) : undefined;
     // A Deny: the text is the owner's (a peer's text reaches this terminal: control characters become `?`, T-42), and the fixed no-reason sentence already says "denied".
     const why = answer.reason === 'denied' ? (answer.message === NO_DENY_REASON_MESSAGE ? answer.message : `denied: ${printable(answer.message, MAX_DENY_REASON_LENGTH + 3)}`) : `${answer.reason}: ${answer.message}`;
     const refusedText = runRefusalText({ peerName: peer.name, why, ...(allow !== undefined ? { allow } : {}), notes: [...(limitAdvice !== undefined ? [limitAdvice] : []), ...heldNote, ...askAdvice, ...inputAdvice, ...(pending !== undefined ? [pending] : []), ...(listed !== undefined ? [listed] : [])] });
     reporter.refusal(answer, refusedText, { sentInput: payload !== undefined });
-    // The hint serves the NEXT call: only for a refusal that a pattern could have avoided (not an owner-independent one such as a malformed request).
-    const hintFits = answer.reason === 'not-listed' || answer.reason === 'denied' || answer.reason === 'no-policy';
-    return fail(patternHint !== undefined && !hintPrinted && hintFits ? `${refusedText}\n${patternHint}` : refusedText, EXIT.peer);
+    // The first advice that applies is the Fix of a refusal that is not an Allow; the others and what the policy allows go to the log.
+    const advised = [limitAdvice, askText, inputText, notHeldText, pending].filter((x): x is string => x !== undefined);
+    const adviceText = advised[0];
+    const detailNotes = [...advised.slice(1), ...(listed !== undefined ? [listed] : [])];
+    // The terminal gets the cause, one Fix and the log path; the long text is the message of the --json document (above).
+    const short = runRefusalShort({
+      peerName: peer.name,
+      why,
+      ...(allow !== undefined ? { allow } : {}),
+      ...(otherShell ? { otherShell } : {}),
+      // The pattern covers this command and every other value: only when an Allow is the fix, and only a refusal that a pattern could have avoided.
+      ...(allow !== undefined && patternAllow !== undefined ? { patternAllow } : {}),
+      ...(adviceText !== undefined ? { advice: adviceText } : {}),
+      notes: detailNotes,
+    });
+    for (const line of short.detail) ctx.out.detail(line);
+    return ctx.out.fail(short.cause, short.fix, EXIT.peer);
   }
   if (args.json) {
     reporter.result(answer);

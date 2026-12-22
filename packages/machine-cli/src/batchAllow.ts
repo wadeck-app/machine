@@ -10,6 +10,7 @@ import { readFileSync, statSync } from 'node:fs';
 import {
   ALLOW_SET_TTL,
   allowSetDigest,
+  describeSeconds,
   MANIFEST_MAX_BYTES,
   SHELLS,
   formatManifestError,
@@ -312,7 +313,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     } else {
       shell = { value: chosen.shell, source: chosen.source === 'explicit' ? 'flag' : 'peer-default' };
       if (chosen.source === 'peer-default' && manifest.entries.some((e) => e.shellFrom === 'default')) {
-        io.stderr(`[info] shell ${chosen.shell}: the default of ${peer.name} (machine peer connect ${peer.name} --shell; --shell overrides it)\n`);
+        ctx.out.detail(`shell ${chosen.shell}: the default of ${peer.name} (machine peer connect ${peer.name} --shell; --shell overrides it)`);
       }
     }
   }
@@ -324,7 +325,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     try {
       const target = await targetFor(ctx, peer, connection.connection, sinks.warn);
       const { connected } = await connectWithWake(makeWakeEnv(ctx, trusted, { requestedBy: 'run', sinks, pinned: pinnedOf(connection.connection) }), target, wakeSettings.settings);
-      for (const failure of connected.failures) io.stderr(`[warn] ${failure}; connected through ${describeAddress(connected.address)}\n`);
+      for (const failure of connected.failures) ctx.out.detail(`${failure}; connected through ${describeAddress(connected.address)}`);
       return { ok: true, session: connected.session };
     } catch (e) {
       return { ok: false, message: `cannot reach ${peer.name}: ${printable((e as Error).message, 400)}. Nothing was sent; the set is unchanged. Check \`machine ping ${peer.name}\`, or give --address <host:port>` };
@@ -358,6 +359,7 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     const sleep = io.timing?.sleep ?? ((ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)));
     const started = nowMs();
     let lastProgress = started;
+    let startSaid = false;
     for (;;) {
       const timeUp = nowMs() - started >= flags.waitSeconds * 1000;
       const end = waitEnd(ack, timeUp);
@@ -366,10 +368,15 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
         outcome = end === EXIT.ok ? 'granted' : end === BATCH_EXIT.partial ? 'partial' : end === BATCH_EXIT.denied ? 'denied' : end === BATCH_EXIT.withdrawn ? 'withdrawn' : end === BATCH_EXIT.expired ? 'expired' : 'waiting';
         break;
       }
+      // The wait is about to begin: said at once, before the first poll sleeps.
+      if (!startSaid) {
+        startSaid = true;
+        ctx.out.progress(batchWaitStart(peer.name, flags.waitSeconds, ack.entries.length));
+      }
       if (nowMs() - lastProgress >= BATCH_PROGRESS_MS) {
         lastProgress = nowMs();
         const done = ack.entries.filter((e) => isInForce(e.state)).length;
-        io.stderr(`[info] still waiting for the owner of ${peer.name}: ${done} of ${ack.entries.length} allowed (set ${ack.setId ?? '-'}, ${Math.max(0, Math.round((flags.waitSeconds * 1000 - (nowMs() - started)) / 1000))} s of --wait left)\n`);
+        ctx.out.progress(batchWaitProgress(peer.name, done, ack.entries.length, (flags.waitSeconds * 1000 - (nowMs() - started)) / 1000));
       }
       await sleep(BATCH_POLL_MS, io.timing?.signal);
       const next = await call({ kind: 'request', mode: 'status' });
@@ -405,31 +412,43 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     );
   } else {
     io.stdout(formatHuman({ machine: peer.name, mode: withdrawing ? 'withdraw' : args.batchStatus === true ? 'status' : 'submit', ack, rows, proposedAliases, setLine, step, manifestLabel: args.manifest, preview }));
-    if (outcome !== undefined && code !== EXIT.ok) {
-      io.stderr(`[${outcome === 'partial' ? 'warn' : 'fail'}] ${waitMessage(outcome, peer.name, ack)}\n`);
-    }
   }
-  if (outcome !== undefined && json && code !== EXIT.ok) {
-    io.stderr(`[${outcome === 'partial' ? 'warn' : 'fail'}] ${waitMessage(outcome, peer.name, ack)}\n`);
+  // The exit code stays the one of the outcome (waitEnd); a partial result is a warning, anything else a failure.
+  if (outcome !== undefined && code !== EXIT.ok) {
+    const end = batchWaitEnd(outcome, peer.name, ack);
+    if (outcome === 'partial') ctx.out.warn(end.cause, end.fix);
+    else ctx.out.fail(end.cause, end.fix, code);
   }
   return code;
 }
 
-function waitMessage(outcome: string, machine: string, ack: AllowSetAck): string {
+/** The line printed when the wait starts: a wait never begins in silence. */
+export function batchWaitStart(machine: string, waitSeconds: number, commands: number): string {
+  return `waiting up to ${describeSeconds(waitSeconds)} for the owner of ${machine} to decide on ${commands} ${commands === 1 ? 'command' : 'commands'}`;
+}
+
+/** The line printed every 30 s while waiting. */
+export function batchWaitProgress(machine: string, done: number, total: number, leftSeconds: number): string {
+  return `still waiting for the owner of ${machine}: ${done} of ${total} allowed (${describeSeconds(Math.max(0, Math.round(leftSeconds)))} left)`;
+}
+
+/** How a wait ends without everything allowed: the cause and the one thing to do (the exit code is the exit code, not text). */
+export function batchWaitEnd(outcome: string, machine: string, ack: AllowSetAck): { cause: string; fix: string } {
   const done = ack.entries.filter((e) => isInForce(e.state)).length;
+  const status = `read the state again: machine batch-allow ${machine} --manifest <file|-> --status`;
   switch (outcome) {
     case 'partial':
       return ack.entries.some((e) => UNDECIDED.includes(e.state))
-        ? `the wait is over and the set is only partly allowed: ${done} of ${ack.entries.length} commands are allowed on ${machine}, the others still wait for its owner (exit ${BATCH_EXIT.partial}); read the state again with \`machine batch-allow ${machine} --manifest <file|-> --status\``
-        : `the owner of ${machine} decided and the set is only partly allowed: ${done} of ${ack.entries.length} commands are allowed, the others were declined or can never be allowed (exit ${BATCH_EXIT.partial}); the states and notes are above`;
+        ? { cause: `${done} of ${ack.entries.length} commands are allowed on ${machine}, the others still wait for its owner`, fix: status }
+        : { cause: `the owner of ${machine} decided: ${done} of ${ack.entries.length} commands are allowed, the others were declined or can never be allowed`, fix: 'the states and notes are above; change what you ask for the others, then send the manifest again' };
     case 'denied':
-      return `the owner of ${machine} denied the set (exit ${BATCH_EXIT.denied})${ack.reason === undefined ? ' without a reason' : `: ${printable(ack.reason, 200)}`}; nothing was allowed by it: change what you ask, then send the manifest again`;
+      return { cause: `the owner of ${machine} denied the set${ack.reason === undefined ? ' without a reason' : `: ${printable(ack.reason, 200)}`}`, fix: 'change what you ask, then send the manifest again' };
     case 'withdrawn':
-      return `the set was withdrawn while waiting (exit ${BATCH_EXIT.withdrawn}): ask again by sending the manifest`;
+      return { cause: 'the set was withdrawn while waiting', fix: 'send the manifest again to ask again' };
     case 'expired':
-      return `the set expired on ${machine} without a decision (exit ${BATCH_EXIT.expired}): send the manifest again, with a longer --ttl if the owner needs more time`;
+      return { cause: `the set expired on ${machine} without a decision`, fix: 'send the manifest again, with a longer --ttl if the owner needs more time' };
     default:
-      return `still waiting: no command is allowed on ${machine} yet, and the --wait is over (exit ${BATCH_EXIT.waiting}); the set stays on ${machine} until it expires: read it again with \`machine batch-allow ${machine} --manifest <file|-> --status\``;
+      return { cause: `still waiting: no command is allowed on ${machine} yet and the --wait is over (the set stays there until it expires)`, fix: 'read it again: machine batch-allow ' + machine + ' --manifest <file|-> --status' };
   }
 }
 

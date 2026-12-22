@@ -7,6 +7,7 @@ import { WakeError, type WakeSummary } from './wakeConnect.js';
 import { RelayError, type RelayClient } from './relayClient.js';
 import type { RelayConfig } from './relayStore.js';
 import type { CatchUpReport } from './revocationSync.js';
+import type { Out } from './out.js';
 
 // `machine ping` (decision 61). Two forms, both read-only:
 //  - `machine ping`: the path from this machine to the relay, one check per step ([ok] / [warn] / [fail], each with cause and fix).
@@ -23,8 +24,6 @@ export interface Check {
 }
 
 const line = (c: Check): string => `[${c.status}] ${c.message}`;
-/** The human form of a check: one line. */
-export const checkLine = line;
 
 const tenth = (x: number): number => Math.round(x * 10) / 10;
 
@@ -61,6 +60,8 @@ export interface RelayPingDeps {
 export interface RelayPingReport {
   ok: boolean;
   checks: Check[];
+  /** For the one-line summary only: never part of the --json document (`{ ok, checks }`). */
+  facts: { relayUrl?: string; relayMs?: number };
 }
 
 /** The record is republished every 7 days by the daemon (relay-api.md); one more day is slack before it is called stale. */
@@ -82,6 +83,7 @@ export async function pingRelay(deps: RelayPingDeps): Promise<RelayPingReport> {
   const add = (c: Check): void => void checks.push(c);
   /** What the failed step needs and which steps were therefore not run. */
   let blocked: { needs: string; skipped: string } | undefined;
+  const facts: RelayPingReport['facts'] = {};
 
   // 1. relay.json
   let config: RelayConfig | undefined;
@@ -96,6 +98,7 @@ export async function pingRelay(deps: RelayPingDeps): Promise<RelayPingReport> {
       add({ id: 'relay-config', status: 'fail', message: 'no relay.json: this machine has not joined a relay. Run `machine join <relay>` (`machine setup <relay>` on the first machine of a network)' });
       blocked = { needs: 'a relay', skipped: 'relay, token and address record' };
     } else {
+      facts.relayUrl = config.relayUrl;
       add({ id: 'relay-config', status: 'ok', message: `relay.json: ${config.relayUrl} (token labelled "${config.label}")` });
     }
   }
@@ -112,6 +115,7 @@ export async function pingRelay(deps: RelayPingDeps): Promise<RelayPingReport> {
       if (version === undefined) {
         add({ id: 'relay', status: 'warn', message: `${config.relayUrl} answered in ${ms(took)} ms but has no /api/version: it is an older relay or not a relay at all. Check the URL in relay.json (\`machine join <relay> --force\` stores another one)` });
       } else {
+        facts.relayMs = took;
         add({ id: 'relay', status: 'ok', message: `relay reachable in ${ms(took)} ms (first request: includes DNS and TLS setup), version ${version.version}${version.uptimeSeconds === undefined ? '' : `, up ${durationText(version.uptimeSeconds)}`}` });
       }
     } catch (e) {
@@ -154,7 +158,27 @@ export async function pingRelay(deps: RelayPingDeps): Promise<RelayPingReport> {
   // 5. The address record this machine published.
   if (client !== undefined && blocked === undefined) add(await recordCheck(deps, client));
 
-  return { ok: !checks.some((c) => c.status === 'fail'), checks };
+  return { ok: !checks.some((c) => c.status === 'fail'), checks, facts };
+}
+
+/**
+ * What `machine ping` prints for the relay form. Every check goes to the command log (`--verbose` shows them). When nothing failed the person reads ONE line;
+ * a warning or a failure is its own line (it carries its cause and its fix), and a failure ends with the count and the way on. Returns the exit code.
+ */
+export function printRelayPing(report: RelayPingReport, out: Out, stderr: (text: string) => void): number {
+  for (const c of report.checks) out.detail(line(c));
+  for (const c of report.checks) {
+    if (c.status === 'warn' || c.status === 'fail') stderr(`${line(c)}\n`);
+    else if (c.status === 'info') out.say(line(c));
+  }
+  if (report.ok) {
+    const { relayUrl, relayMs } = report.facts;
+    const relay = relayUrl === undefined ? 'relay' : `relay ${relayUrl}`;
+    out.say(relayMs === undefined ? `[ok] ${relay}: no check failed` : `[ok] ${relay} reachable in ${ms(relayMs)} ms; token, address record and local daemon are fine`);
+    return 0;
+  }
+  const failed = report.checks.filter((c) => c.status === 'fail').length;
+  return out.fail(`ping: ${failed} of ${report.checks.filter((c) => c.status !== 'info').length} checks failed`, 'fix the [fail] line above, then run `machine ping` again', 1);
 }
 
 async function recordCheck(deps: RelayPingDeps, client: RelayClient): Promise<Check> {

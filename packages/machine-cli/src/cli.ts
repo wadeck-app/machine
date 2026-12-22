@@ -153,8 +153,8 @@ Commands:
                                      task list -p <p:hexid(8)>, what it accepts and refuses, and the Allow to ask the owner for (one signature for every value the
                                      types accept; the owner can still sign the exact command). Types used: hexid(n) uuid int(min,max) duration(min,max). Exit 0 with a template, 1 when
                                      nothing varies (--json: {"v":1,"ok":false,"reason":"no-variable-token"}). The shell is never guessed silently: it is printed, with where
-                                     it comes from (--shell, the default of the machine you name, or assumed). A command held or refused by \`run\` prints the same advice as one [hint]
-                                     line on stderr (never with --json). The counter of a limited entry (--times) is per entry, not per value: --times 1 on a pattern is ONE call
+                                     it comes from (--shell, the default of the machine you name, or assumed). A \`run\` refused as not-listed offers the Allow of the pattern as its
+                                     Fix: line when one fits. The counter of a limited entry (--times) is per entry, not per value: --times 1 on a pattern is ONE call
   batch-allow <machine> --manifest <file|-> [--check | --status] [--shell cmd|ps|bash|sh] [--ttl <10m..7d>] [--why <text>] [--wait <10s..60m>] [--address <host:port>] [--no-wake] [--json]
   batch-allow <machine> --withdraw <set-id> [--json]
                                      A TOOL (or an agent) asks for the whole SET of commands it needs in ONE request instead of one held request per call. The MANIFEST is JSON, at

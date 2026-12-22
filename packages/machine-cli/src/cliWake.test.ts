@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connectionsFile } from './connectionsStore.js';
 import { readMachine } from './identity.js';
+import type { CliLog } from './cliLog.js';
 import { cli, provision, storeNetworkAlias } from './testing.js';
 import type { WakeSender } from './wakeSender.js';
 import { wakeAuditFile } from './wakeAudit.js';
@@ -29,6 +30,14 @@ afterEach(() => {
 const PLATFORM_SHELL = process.platform === 'win32' ? 'cmd' : 'sh';
 const OTHER_SHELL = PLATFORM_SHELL === 'cmd' ? 'sh' : 'cmd';
 const connect = (args: string[]) => cli(a, ['peer', 'connect', ...args]);
+/** `machine peer connect` with a fake command log: what the person sees (out, err) and what only the log keeps (details). */
+const connectLogged = async (args: string[]) => {
+  const details: string[] = [];
+  const log: CliLog = { output: () => undefined, detail: (t) => void details.push(t), path: '/cfg/logs/day.ndjson', finish: () => undefined };
+  const r = await cli(a, ['peer', 'connect', ...args], undefined, { log });
+  return { ...r, details };
+};
+const lineCount = (text: string): number => text.split('\n').filter((l) => l !== '').length;
 const fileOf = (): { v: number; peers: Record<string, Record<string, unknown>> } => JSON.parse(readFileSync(connectionsFile(a), 'utf8')) as never;
 
 describe('machine peer connect <machine> --show', () => {
@@ -78,17 +87,17 @@ describe('machine peer connect <machine> --show', () => {
 
 describe('machine peer connect <machine> (set)', () => {
   it('saves under the uuid, MAC normalised, and prints what it saved with the effective values', async () => {
-    const r = await connect(['laptop', '--address', '192.168.1.40:47921', '--wake-mac', 'AA-BB-CC-DD-EE-01']);
+    const r = await connectLogged(['laptop', '--address', '192.168.1.40:47921', '--wake-mac', 'AA-BB-CC-DD-EE-01']);
     expect(r.code).toBe(0);
     expect(fileOf()).toEqual({
       v: 1,
       peers: { [laptop]: { type: 'ping-if-not-reachable-magic-packet', addresses: [{ host: '192.168.1.40', port: 47921 }], wake: { mac: 'aa:bb:cc:dd:ee:01' } } },
     });
-    expect(r.out).toMatch(/\[ok\] "laptop": connection settings saved/);
-    expect(r.out).toMatch(/wake mac\s+aa:bb:cc:dd:ee:01/);
-    // A MAC without a type turns the automatic wake on, and says so.
-    expect(r.err).toMatch(/\[info\] type set to ping-if-not-reachable-magic-packet because a MAC address was given/);
-    expect(r.err).toMatch(/--type direct/);
+    // One line, not the table of the effective values (--show prints it).
+    expect(r.out).toBe('[ok] "laptop": connection settings saved (`machine peer connect laptop --show` lists them)\n');
+    // A MAC without a type turns the automatic wake on, and says so on one line.
+    expect(r.err).toBe('[info] type set to ping-if-not-reachable-magic-packet: "laptop" is woken when it cannot be reached (keep it off with --type direct)\n');
+    expect(lineCount(r.out + r.err)).toBeLessThanOrEqual(2);
   });
 
   it('several --address are all pinned, in order', async () => {
@@ -98,16 +107,17 @@ describe('machine peer connect <machine> (set)', () => {
 
   it('a flag overrides the stored value and keeps every other: the file is not rewritten from scratch', async () => {
     await connect(['laptop', '--address', '192.168.1.40:47921', '--wake-mac', 'aa:bb:cc:dd:ee:01', '--wake-probe', '8', '--wake-wait', '120']);
-    const r = await connect(['laptop', '--wake-probe', '12', '--wake-settle', '3', '--wake-hedge', '0']);
+    const r = await connectLogged(['laptop', '--wake-probe', '12', '--wake-settle', '3', '--wake-hedge', '0']);
     expect(r.code).toBe(0);
     expect(fileOf().peers[laptop]).toEqual({
       type: 'ping-if-not-reachable-magic-packet',
       addresses: [{ host: '192.168.1.40', port: 47921 }],
       wake: { mac: 'aa:bb:cc:dd:ee:01', probeSeconds: 12, waitSeconds: 120, settleSeconds: 3, hedgeMs: 0 },
     });
-    expect(r.err).toMatch(/probe window: 8 s -> 12 s/);
-    expect(r.err).toMatch(/settle: default -> 3 s/);
-    expect(r.err).toMatch(/hedge: default -> 0 ms/);
+    // The names of what changed are said; the before and after are facts for the log.
+    expect(r.out).toBe('[ok] "laptop": connection settings saved (changed: probe window, settle, hedge)\n');
+    expect(r.err).toBe('');
+    expect(r.details).toEqual(['probe window: 8 s -> 12 s', 'settle: default -> 3 s', 'hedge: default -> 0 ms']);
   });
 
   it('--type direct keeps the settings but stops the automatic wake', async () => {
@@ -218,11 +228,12 @@ describe('machine peer connect <machine> (set)', () => {
 describe('machine peer connect <machine> --shell (the default shell of a peer)', () => {
   it('stores the shell, shows it in --show and in --json, and keeps the other settings', async () => {
     await connect(['laptop', '--address', '192.168.1.40:47921']);
-    const r = await connect(['laptop', '--shell', 'bash']);
+    const r = await connectLogged(['laptop', '--shell', 'bash']);
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/\[ok\] "laptop": connection settings saved/);
+    expect(r.out).toBe('[ok] "laptop": connection settings saved (changed: shell)\n');
     expect(fileOf().peers[laptop]).toEqual({ type: 'direct', shell: 'bash', addresses: [{ host: '192.168.1.40', port: 47921 }] });
-    expect(r.err).toMatch(/\[info\] shell: none -> bash/);
+    expect(r.err).toBe('');
+    expect(r.details).toEqual(['shell: none -> bash']);
     const show = await connect(['laptop', '--show']);
     expect(show.out).toContain('  shell             bash (machine run laptop uses it unless --shell is given)');
     const doc = JSON.parse((await connect(['laptop', '--show', '--json'])).out) as { entry: { shell: string }; shell: { effective: string; source: string } };
@@ -239,10 +250,11 @@ describe('machine peer connect <machine> --shell (the default shell of a peer)',
 
   it('--no-shell removes only the default shell', async () => {
     await connect(['laptop', '--shell', 'sh', '--address', '192.168.1.40:47921']);
-    const r = await connect(['laptop', '--no-shell']);
+    const r = await connectLogged(['laptop', '--no-shell']);
     expect(r.code).toBe(0);
     expect(fileOf().peers[laptop]).toEqual({ type: 'direct', addresses: [{ host: '192.168.1.40', port: 47921 }] });
-    expect(r.err).toMatch(/\[info\] shell: sh -> none/);
+    expect(r.out).toBe('[ok] "laptop": connection settings saved (changed: shell)\n');
+    expect(r.details).toEqual(['shell: sh -> none']);
   });
 
   it('--no-shell with no default shell says so and writes nothing', async () => {

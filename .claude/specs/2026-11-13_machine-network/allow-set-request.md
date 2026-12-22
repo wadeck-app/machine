@@ -284,8 +284,10 @@ machine run [<m>] [--shell <s>] --explain-pattern "<command>" [--json]         #
 Hint (ASCII, one line):
 
 ```
-[hint] "ab6b11a2" looks like a hex id: ask for a pattern so one Allow covers every id: machine run thinkcentre --shell sh --pattern "task list -p <p:hexid(8)>" -- "task list -p ab6b11a2"
+Fix: on the admin machine run: machine admin allow thinkcentre --shell sh -- "task list -p <p:hexid(8)>"
 ```
+
+Since B2 (2026-12-22) the pattern is the `Fix:` line of a `not-listed` refusal (the exact command only is logged), not a separate `[hint]` line, and nothing is printed while the request is held.
 
 `--explain-pattern` text (the shell is never guessed silently: `shell: sh (assumed: default of this machine; --shell or a machine name overrides)`):
 

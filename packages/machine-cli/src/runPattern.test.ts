@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startMachineDaemon } from './daemonEntry.js';
 import type { InboxTimer } from './inboxLoop.js';
+import { patternAllowCommand } from './runPattern.js';
 import { cli, provision } from './testing.js';
 
 // allow-set-request.md "Caller-proposed pattern", phase P1 (discovery, NO wire change): `machine run --explain-pattern` and the one-line hint.
@@ -145,7 +146,7 @@ describe('machine run --explain-pattern (offline: no daemon, no relay, no key)',
   });
 });
 
-describe('the one-line hint of a held or refused run', () => {
+describe('the pattern of a held or refused run', () => {
   const run = (flags: string[], command: string[]) => cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, ...flags, '--', ...command], undefined, { allowLoopbackPeers: true, waitProgressMs: 100, waitNoticeMs: 30 });
 
   type Waiting = Array<{ id: string }>;
@@ -163,30 +164,28 @@ describe('the one-line hint of a held or refused run', () => {
   }
   const hints = (err: string): string[] => err.split('\n').filter((l) => l.startsWith('[hint]'));
 
-  it('a held command with a changing value gets ONE hint on stderr, with the fix for the NEXT call; the request in flight stays exact', async () => {
+  it('a held command that is then denied: the wait notice is the only extra line, no hint is printed (a denial is not an Allow to ask for)', async () => {
     await startTarget();
     const pending = run([], ['task', 'list', '-p', 'ab6b11a2']);
     await denyOne();
     const r = await pending;
     expect(r.code).toBe(255);
-    expect(hints(r.err)).toHaveLength(1);
-    const hint = hints(r.err)[0] as string;
-    expect(hint).toContain('"ab6b11a2" looks like a hex id');
-    expect(hint).toContain(`machine admin allow laptop --shell ${SHELL} -- "${TEMPLATE}"`);
-    expect(hint).toContain(`machine run --explain-pattern "${COMMAND}"`);
-    expect(hint).not.toContain('--pattern ');
-    // Printed at the wait notice, so the refusal does not repeat it (once per run).
-    expect(r.err.indexOf('[hint]')).toBeLessThan(r.err.indexOf('refused by'));
+    expect(hints(r.err)).toHaveLength(0);
+    expect(r.err).toContain('[info] waiting up to');
     expect(r.out).toBe('');
   });
 
-  it('a refusal without a wait carries the hint in its own text (nothing else was printed before)', async () => {
+  it('a refusal that a pattern would have avoided: the Fix is the Allow of the pattern, the exact command only goes to the log; 3 lines', async () => {
     await startTarget();
-    const r = await run(['--no-wait'], ['task', 'list', '-p', 'ab6b11a2']);
+    const details: string[] = [];
+    const log = { output: () => undefined, detail: (t: string) => void details.push(t), path: '/cfg/logs/day.ndjson', finish: () => undefined };
+    const r = await cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--no-wait', '--', 'task', 'list', '-p', 'ab6b11a2'], undefined, { allowLoopbackPeers: true, log });
     expect(r.code).toBe(255);
-    expect(r.err).toContain('refused by laptop (not-listed)');
-    expect(hints(r.err)).toHaveLength(1);
-    expect(r.err.indexOf('refused by')).toBeLessThan(r.err.indexOf('[hint]'));
+    expect(r.err).toContain('refused by laptop: not-listed:');
+    expect(r.err).toContain(`Fix: on the admin machine run: machine admin allow laptop --shell ${SHELL} -- "${TEMPLATE}"\n`);
+    expect(r.err.split('\n').filter((l) => l !== '')).toHaveLength(3);
+    expect(hints(r.err)).toHaveLength(0);
+    expect(details).toContain(`the exact command only: machine admin allow laptop --shell ${SHELL} -- "${COMMAND}"`);
   });
 
   it('--json: never a hint, stdout stays one document', async () => {
@@ -213,11 +212,12 @@ describe('the one-line hint of a held or refused run', () => {
   });
 });
 
-// The owner's Allow card already pre-selects a generic entry for a read-only command, so the caller is not told to ask for a pattern there (the hint is noise).
-describe('patternHintLine only speaks about values that vary', () => {
-  it('says nothing for a read-only command the app generalises by itself, and hints for a command with an id that changes', async () => {
-    const { patternHintLine } = await import('./runPattern.js');
-    expect(patternHintLine('box', 'sh', 'systemctl status foo.service')).toBeUndefined();
-    expect(patternHintLine('box', 'sh', 'mytool run 3f2b8c1e-aaaa-4bbb-8ccc-0123456789ab')).toMatch(/^\[hint\] /);
+// The owner's Allow card already pre-selects a generic entry for a read-only command, so the caller is not told to ask for a pattern there (it would be noise).
+describe('patternAllowCommand: the Allow of the pattern, for the Fix line of a refusal', () => {
+  it('is the Allow of the template when a typed value varies, else undefined', () => {
+    expect(patternAllowCommand('laptop', 'sh', COMMAND)).toBe(`machine admin allow laptop --shell sh -- "${TEMPLATE}"`);
+    expect(patternAllowCommand('laptop', 'sh', 'echo hello')).toBeUndefined();
+    expect(patternAllowCommand('box', 'sh', 'systemctl status foo.service')).toBeUndefined();
+    expect(patternAllowCommand('box', 'sh', 'mytool run 3f2b8c1e-aaaa-4bbb-8ccc-0123456789ab')).toMatch(/^machine admin allow box --shell sh -- "mytool run <\w+:uuid>"$/);
   });
 });

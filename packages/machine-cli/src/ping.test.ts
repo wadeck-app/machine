@@ -5,7 +5,8 @@ import { NotInitializedError } from './errors.js';
 import { clockText, whenText } from './humanTime.js';
 import { AllAddressesFailedError, PeerAddressError } from './peerAddresses.js';
 import type { Connected, PeerTarget } from './peerConnect.js';
-import { explainConnectFailure, pingPeer, pingRelay, type PeerPingDeps, type RelayPingDeps } from './ping.js';
+import { explainConnectFailure, pingPeer, pingRelay, printRelayPing, type PeerPingDeps, type RelayPingDeps } from './ping.js';
+import { createOut } from './out.js';
 import { WakeError } from './wakeConnect.js';
 import { RelayError, type RelayClient, type RelayWhoami } from './relayClient.js';
 import type { CatchUpReport } from './revocationSync.js';
@@ -52,6 +53,52 @@ function relayWorld(over: { client?: Partial<RelayClient>; deps?: Partial<RelayP
 }
 
 const text = (r: { checks: Array<{ status: string; message: string }> }) => r.checks.map((c) => `[${c.status}] ${c.message}`).join('\n');
+
+/** What the person sees of a relay ping: the real printer over fake streams. */
+async function seen(world: RelayWorld) {
+  const t = { stdout: '', stderr: '', details: [] as string[] };
+  const out = createOut({ stdout: (x) => void (t.stdout += x), stderr: (x) => void (t.stderr += x), detail: (x) => void t.details.push(x), logPath: '/cfg/logs/day.ndjson', verbose: false, json: false });
+  const report = await pingRelay(world.deps);
+  const code = printRelayPing(report, out, (x) => void (t.stderr += x));
+  return { t, code, report };
+}
+const lineCount = (text: string): number => text.split('\n').filter((l) => l !== '').length;
+
+describe('machine ping (relay form): what is printed', () => {
+  it('everything passes: ONE line on stdout, nothing on stderr, every check in the log', async () => {
+    const { t, code, report } = await seen(relayWorld());
+    expect(code).toBe(0);
+    expect(t.stdout).toBe('[ok] relay https://relay.example reachable in 12.5 ms; token, address record and local daemon are fine\n');
+    expect(t.stderr).toBe('');
+    expect(lineCount(t.stdout + t.stderr)).toBe(1);
+    expect(t.details).toEqual(report.checks.map((c) => `[${c.status}] ${c.message}`));
+    expect(t.details).toHaveLength(5);
+  });
+
+  it('a warning (full access token) keeps the one ok line and adds the warning with its fix on stderr', async () => {
+    const { t, code } = await seen(relayWorld({ client: { whoami: async () => ({ scopes: null }) } }));
+    expect(code).toBe(0);
+    expect(t.stdout).toMatch(/^\[ok\] relay https:\/\/relay\.example reachable in 12\.5 ms; /);
+    expect(t.stderr).toMatch(/^\[warn\] token accepted in 12\.5 ms, access level FULL ACCESS.*machine join --force/);
+    expect(lineCount(t.stdout + t.stderr)).toBe(2);
+  });
+
+  it('a failed check: its line (cause and fix in it), then [fail] with the count, one Fix line and the log path; exit 1', async () => {
+    const { t, code } = await seen(relayWorld({ deps: { daemonRunning: async () => false } }));
+    expect(code).toBe(1);
+    expect(t.stdout).toBe('');
+    const err = t.stderr.split('\n');
+    expect(err[0]).toMatch(/^\[fail\] local daemon is not running: .*machine startup enable/);
+    expect(err.slice(1)).toEqual(['[fail] ping: 1 of 5 checks failed', 'Fix: fix the [fail] line above, then run `machine ping` again', 'Details: /cfg/logs/day.ndjson', '']);
+  });
+
+  it('no relay joined: the not-run note stays on stdout and the failed check says what to run', async () => {
+    const { t, code } = await seen(relayWorld({ deps: { readRelay: () => undefined } }));
+    expect(code).toBe(1);
+    expect(t.stdout).toMatch(/^\[info\] not run: /);
+    expect(t.stderr).toMatch(/^\[fail\] no relay\.json: this machine has not joined a relay/);
+  });
+});
 
 describe('machine ping (relay form)', () => {
   it('everything passes: one line per step, exit-worthy ok, and the token never appears', async () => {

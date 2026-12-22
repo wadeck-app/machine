@@ -93,8 +93,13 @@ export interface WakeEnv {
   interfaces: () => LocalInterface[];
   sender: WakeSender;
   /** One finished line each, without the marker. */
+  /** A fact for the log (shown with --verbose): what is sent where, every packet. */
   info: (line: string) => void;
+  /** The result of the wait, one short line. */
   ok: (line: string) => void;
+  /** Feedback while the person waits (the wake started, the settle pause): at most a few short lines. */
+  progress: (line: string) => void;
+  /** Something the person has to act on, or a failure that does not stop the wake. */
   warn: (line: string) => void;
   /** The address of the peer again (relay record). Only used when the target came from the relay. */
   resolveTarget: () => Promise<PeerTarget>;
@@ -220,6 +225,14 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
     );
   };
 
+  /** The feedback of a wait: said once, as soon as the wake starts (a hedged first packet, or the failure of the first attempt). */
+  let waitSaid = false;
+  const startWaiting = (text?: string): void => {
+    if (waitSaid) return;
+    waitSaid = true;
+    env.progress(text ?? `"${name}" does not answer: sending Wake-on-LAN, waiting up to ${tuning.waitSeconds} s`);
+  };
+
   const sendStep = async (step: { method: WakeMethod; n: number }, total: number): Promise<void> => {
     // Recomputed at each packet: the address can have changed (relay record) and the interfaces with it.
     const selected = selectWakeRoutes(env.interfaces(), hostsOf(current), settings.broadcast, name);
@@ -262,6 +275,7 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
       }
       if (candidate !== undefined && candidate.cooldown === 0 && candidate.steps.length > 0) {
         env.info(`"${name}" has not answered after ${tuning.hedgeMs} ms: sending the first magic packet now while the connection attempt goes on (hedge; \`machine peer connect ${name} --wake-hedge 0\` turns it off)`);
+        startWaiting();
         announce(candidate);
         hedged = true;
         try {
@@ -296,7 +310,7 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
     const kinds = kindsOfConnectFailure(first);
     if (kinds.includes('refused')) {
       // The host answered at TCP level: it is awake and no daemon listens. Said before anything else, with where and what to do; no (further) packet.
-      env.info(nothingListens(name, refusedAddresses(first, target)));
+      env.warn(nothingListens(name, refusedAddresses(first, target)));
       if (hedged) env.info(hedgeNote());
       throw first;
     }
@@ -319,7 +333,9 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
     if (!hedged) {
       if (cooldown > 0) {
         env.info(`"${name}" was woken ${fmt((lastWakeAt === undefined ? 0 : env.epochSeconds() - lastWakeAt))} s ago from this machine: no new packet for another ${cooldown} s (cooldown ${WAKE_COOLDOWN_SECONDS} s), waiting for it to answer`);
+        startWaiting(`"${name}" was woken ${fmt((lastWakeAt === undefined ? 0 : env.epochSeconds() - lastWakeAt))} s ago: waiting up to ${tuning.waitSeconds} s for it to answer`);
       } else {
+        startWaiting();
         announce(prepared);
       }
     }
@@ -379,17 +395,18 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
         : `after ${fmt(answer.elapsedSeconds)} s, woken by ${answer.followedBy} (probe window ${answer.window}, ${fmt(answer.intoWindowSeconds)} s into its ${tuning.probeSeconds} s)`;
     const firstPacketMs = packet1AtMs === undefined ? undefined : packet1AtMs - originMs;
     const firstPacketText = firstPacketMs === undefined ? 'no packet sent by this run' : `first packet at ${fmtAt(firstPacketMs)} s (${hedged ? 'hedged, attempt still pending' : 'after the attempt failed'})`;
-    env.ok(`"${name}" answered ${how}. Wake-on-LAN gives no acknowledgement: this names the last packet sent before the answer, it does not prove which one worked`);
+    env.info(`"${name}" answered ${how}. Wake-on-LAN gives no acknowledgement: this names the last packet sent before the answer, it does not prove which one worked`);
+    env.ok(`"${name}" answered after ${fmt(answer.elapsedSeconds)} s`);
     // The three instants, from the start of the first attempt: what the hedge gains is read here.
     env.info(`first attempt at 0.0 s, ${firstPacketText}, answered at ${fmtAt(answeredAtMs)} s`);
     // An answer that came after a refusal says nothing about the probe window: the host was already awake.
     if (answer.tight && daemonTook === undefined) {
-      env.info(
+      env.warn(
         `it answered ${fmt(answer.intoWindowSeconds)} s into a ${tuning.probeSeconds} s probe window: a slower resume would be missed. Raise the window for this peer: machine peer connect ${name} --wake-probe ${Math.min(60, tuning.probeSeconds * 2)}`,
       );
     }
     if (tuning.settleSeconds > 0) {
-      env.info(`waiting ${tuning.settleSeconds} s before the command (settleSeconds: the network of "${name}" may answer before its daemon is ready)`);
+      env.progress(`"${name}" answered: waiting ${tuning.settleSeconds} s before the command (settleSeconds)`);
       await env.sleep(tuning.settleSeconds * 1000);
     }
     const summary: WakeSummary = {

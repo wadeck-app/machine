@@ -10,6 +10,9 @@ import { readWakeState, recordWake, wakeStateFile } from './wakeState.js';
 import { wakeAuditFile } from './wakeAudit.js';
 import { WakeError, connectWithWake, settingsFromConfig, wakeEnabled, type WakeEnv } from './wakeConnect.js';
 import type { SendReport, WakeSender } from './wakeSender.js';
+import { stderrSinks } from './cliWake.js';
+import type { CommandContext } from './cliTypes.js';
+import { createOut } from './out.js';
 
 const UUID = '3f2a9c10-1b2c-4d3e-8f40-0123456789ab';
 const PEER: PeerToReach = { peerId: UUID, name: 'linux-box', identityPublicKey: 'key', pairSecret: Buffer.alloc(32) };
@@ -55,6 +58,8 @@ function world(options: Options = {}) {
     sends: [] as Array<{ method: WakeMethod; at: number; routes: WakeRoute[] }>,
     connects: [] as Array<{ at: number; host: string; timeoutMs: number | undefined }>,
     info: [] as string[],
+    ok: [] as string[],
+    progress: [] as string[],
     warn: [] as string[],
     sleeps: [] as number[],
     resolved: 0,
@@ -109,7 +114,8 @@ function world(options: Options = {}) {
     interfaces: () => options.interfaces ?? [lan],
     sender,
     info: (line) => log.info.push(line),
-    ok: (line) => log.info.push(line),
+    ok: (line) => log.ok.push(line),
+    progress: (line) => log.progress.push(line),
     warn: (line) => log.warn.push(line),
     resolveTarget: async () => {
       log.resolved++;
@@ -136,6 +142,52 @@ function world(options: Options = {}) {
 
 const auditEntries = (): Array<Record<string, unknown>> =>
   existsSync(wakeAuditFile(dir)) ? readFileSync(wakeAuditFile(dir), 'utf8').trimEnd().split('\n').map((l) => (JSON.parse(l) as { entry: Record<string, unknown> }).entry) : [];
+
+/** What the person sees (stdout, stderr) and what the log keeps, with the real sinks of the CLI over fake streams. */
+function terminal(json = false) {
+  const t = { stdout: '', stderr: '', details: [] as string[] };
+  const io = { stdout: (x: string) => void (t.stdout += x), stderr: (x: string) => void (t.stderr += x) };
+  const out = createOut({ ...io, detail: (x) => void t.details.push(x), logPath: undefined, verbose: false, json });
+  const ctx = { io, args: { json }, out } as unknown as CommandContext;
+  return { t, ctx };
+}
+const lines = (text: string): string[] => text.split('\n').filter((l) => l !== '');
+
+describe('what the person sees (stderrSinks over fake streams)', () => {
+  it('machine wake that wakes the peer: at most 2 lines, the feedback first, the result after; every fact is in the log', async () => {
+    const w = world({ upAtMs: 12_000, costMs: 1000 });
+    const { t, ctx } = terminal();
+    await connectWithWake({ ...w.env, ...stderrSinks(ctx, true) }, target(), settings({ connectTimeoutMs: 1000 }));
+    expect(t.stderr).toBe('[info] "linux-box" does not answer: sending Wake-on-LAN, waiting up to 90 s\n');
+    expect(t.stdout).toBe('[ok] "linux-box" answered after 12 s\n');
+    expect(lines(t.stderr + t.stdout).length).toBeLessThanOrEqual(2);
+    expect(t.details.join('\n')).toMatch(/sending magic packets for aa:bb:cc:dd:ee:01/);
+    expect(t.details.join('\n')).toMatch(/\[1\/8\] broadcast to 192\.168\.1\.255/);
+  });
+
+  it('machine run that wakes the peer (ok on stderr): the same two lines, nothing on stdout', async () => {
+    const w = world({ upAtMs: 12_000, costMs: 1000 });
+    const { t, ctx } = terminal();
+    await connectWithWake({ ...w.env, ...stderrSinks(ctx) }, target(), settings({ connectTimeoutMs: 1000 }));
+    expect(t.stdout).toBe('');
+    expect(t.stderr).toBe('[info] "linux-box" does not answer: sending Wake-on-LAN, waiting up to 90 s\n[ok] "linux-box" answered after 12 s\n');
+  });
+
+  it('--json keeps stdout empty: both lines go to stderr', async () => {
+    const w = world({ upAtMs: 12_000, costMs: 1000 });
+    const { t, ctx } = terminal(true);
+    await connectWithWake({ ...w.env, ...stderrSinks(ctx, true) }, target(), settings({ connectTimeoutMs: 1000 }));
+    expect(t.stdout).toBe('');
+    expect(lines(t.stderr)).toHaveLength(2);
+  });
+
+  it('a peer that answers at once says nothing', async () => {
+    const w = world({ upAtMs: 0 });
+    const { t, ctx } = terminal();
+    await connectWithWake({ ...w.env, ...stderrSinks(ctx, true) }, target(), settings());
+    expect(t.stdout + t.stderr).toBe('');
+  });
+});
 
 describe('wakeEnabled: which connections may wake', () => {
   const wake = { mac: MAC };
@@ -213,6 +265,10 @@ describe('connectWithWake', () => {
     expect(said).toMatch(/no acknowledgement/);
     // Early in its window (2 s of 5): no tuning hint.
     expect(said).not.toMatch(/--wake-probe/);
+    expect(w.log.warn).toEqual([]);
+    // What the person sees: one feedback line when the wait starts, one result line. The facts above are for the log.
+    expect(w.log.progress).toEqual(['"linux-box" does not answer: sending Wake-on-LAN, waiting up to 90 s']);
+    expect(w.log.ok).toEqual(['"linux-box" answered after 12 s']);
   });
 
   it('an answer right after the first broadcast packet sends no unicast at all', async () => {
@@ -227,8 +283,10 @@ describe('connectWithWake', () => {
     await connectWithWake(w.env, target(), settings({ connectTimeoutMs: 1000 }));
     const said = w.log.info.join('\n');
     expect(said).toMatch(/answered after 14\.2 s, woken by broadcast \(probe window 3, 4\.2 s into its 5 s\)/);
-    expect(said).toMatch(/4\.2 s into a 5 s probe window/);
-    expect(said).toMatch(/machine peer connect linux-box --wake-probe 10/);
+    expect(w.log.ok).toEqual(['"linux-box" answered after 14.2 s']);
+    // The advice is something to do: a warning, not a fact for the log.
+    expect(w.log.warn.join('\n')).toMatch(/4\.2 s into a 5 s probe window/);
+    expect(w.log.warn.join('\n')).toMatch(/machine peer connect linux-box --wake-probe 10/);
   });
 
   it('records one audit entry per packet (before it is sent) and one result: who, what, which method, how many', async () => {
@@ -292,15 +350,16 @@ describe('connectWithWake', () => {
       expect(w.log.sends).toEqual([]);
       expect(existsSync(wakeAuditFile(dir))).toBe(false);
       expect(existsSync(wakeStateFile(dir))).toBe(false);
-      const said = w.log.info.join('\n');
-      expect(said).toContain('"linux-box" is reachable but nothing listens on 192.168.1.40:47921: it is awake, so a magic packet would not help. Start the daemon there (`machine startup enable` on that machine), then run the command again');
+      // It says what to do: a warning, not a fact for the log.
+      expect(w.log.warn).toContain('"linux-box" is reachable but nothing listens on 192.168.1.40:47921: it is awake, so a magic packet would not help. Start the daemon there (`machine startup enable` on that machine), then run the command again');
+      expect(w.log.progress).toEqual([]);
     });
 
     it('a refusal mixed with a timeout is still a refusal: the host is up', async () => {
       const w = world({ down: ['timeout', 'refused'], costMs: 100 });
       await expect(connectWithWake(w.env, target(), settings())).rejects.toBeInstanceOf(AllAddressesFailedError);
       expect(w.log.sends).toEqual([]);
-      expect(w.log.info.join('\n')).toMatch(/reachable but nothing listens on 192\.168\.1\.40:47921/);
+      expect(w.log.warn.join('\n')).toMatch(/reachable but nothing listens on 192\.168\.1\.40:47921/);
     });
 
     it('one address unreachable and another refusing authentication: not woken (the peer is up)', async () => {
@@ -347,6 +406,7 @@ describe('connectWithWake', () => {
       expect(r.wake?.awakeAfterSeconds).toBeGreaterThanOrEqual(5);
       expect(r.wake?.daemonTookSeconds).toBeGreaterThanOrEqual(10);
       expect(w.log.info.join(' | ')).toMatch(/answered after 20 s \(the host was awake, the daemon took 1\d(\.\d)? s to listen\)/);
+      expect(w.log.ok).toEqual(['"linux-box" answered after 20 s']);
       expect(auditEntries().at(-1)).toMatchObject({ event: 'wake.result', outcome: 'answered' });
     });
   });
@@ -444,6 +504,8 @@ describe('connectWithWake', () => {
       expect(r.wake).toMatchObject({ outcome: 'answered', packets: 0 });
       const said = w.log.info.join('\n');
       expect(said).toMatch(/woken 20 s ago from this machine: no new packet for another 40 s/);
+      expect(w.log.progress).toEqual(['"linux-box" was woken 20 s ago: waiting up to 90 s for it to answer']);
+      expect(w.log.ok).toEqual(['"linux-box" answered after 6 s']);
       // The state is not extended by a run that sent nothing.
       expect(readWakeState(dir).peers[UUID]).toEqual({ lastWakeAt: EPOCH0 - 20 });
     });
@@ -489,7 +551,7 @@ describe('connectWithWake', () => {
       const w = world({ upAtMs: 2000, costMs: 1000 });
       await connectWithWake(w.env, target(), settings({ settleSeconds: 3 }));
       expect(w.log.sleeps.at(-1)).toBe(3000);
-      expect(w.log.info.join('\n')).toMatch(/waiting 3 s before the command \(settleSeconds: /);
+      expect(w.log.progress.at(-1)).toBe('"linux-box" answered: waiting 3 s before the command (settleSeconds)');
     });
 
     it('no settle by default', async () => {

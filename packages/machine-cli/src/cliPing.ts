@@ -8,7 +8,7 @@ import { installRevocation, loadNetwork, recordRevocationSeen, revocationState, 
 import { connectionOf, makeWakeEnv, pinnedOf, stderrSinks, wakeSettingsFor } from './cliWake.js';
 import { connectToTarget, resolvePeerTarget } from './peerConnect.js';
 import { connectWithWake, type WakeSummary } from './wakeConnect.js';
-import { checkLine, pingPeer, pingRelay } from './ping.js';
+import { pingPeer, pingRelay, printRelayPing } from './ping.js';
 import { createRelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
 import { catchUpRevocations } from './revocationSync.js';
@@ -46,14 +46,12 @@ export async function runPingCommand(ctx: CommandContext): Promise<number> {
       // The same check as the daemon client of every other command, but only the question: the daemon is never started by a ping.
       daemonRunning: () => createDaemonClient({ configDir, commands: makeCommands(configDir, appVersion) }).isRunning(),
     });
-    if (args.json) emit({ ok: report.ok, checks: report.checks }, '');
-    else for (const c of report.checks) route(ctx, checkLine(c));
-    if (!report.ok) {
-      const failed = report.checks.filter((c) => c.status === 'fail').length;
-      io.stderr(`[fail] ping: ${failed} of ${report.checks.filter((c) => c.status !== 'info').length} checks failed: fix the first [fail] line, then run \`machine ping\` again\n`);
-      return EXIT.failure;
+    // --json: the document is the output; the failure line stays on stderr.
+    if (args.json) {
+      emit({ ok: report.ok, checks: report.checks }, '');
+      return report.ok ? EXIT.ok : ctx.out.fail(`ping: ${report.checks.filter((c) => c.status === 'fail').length} of ${report.checks.filter((c) => c.status !== 'info').length} checks failed`, 'read the failed checks in "checks" of the document, then run \`machine ping\` again', EXIT.failure);
     }
-    return EXIT.ok;
+    return printRelayPing(report, ctx.out, io.stderr);
   }
 
   // ---- machine ping <machine>: the real channel to a peer ----
@@ -91,10 +89,10 @@ export async function runPingCommand(ctx: CommandContext): Promise<number> {
     clock: () => performance.now(),
     sleep: (ms) => sleep(ms),
     // The relay is asked, or --address used, by the very code `machine run` uses. The warnings of the resolution are printed by pingPeer.
-    resolveTarget: () => resolvePeerTarget(configDir, peer, { ...(args.address ? { address: args.address } : {}), pinned: pinnedOf(read.connection), now: epochSeconds(), allowLocal: io.allowLoopbackPeers === true, warn: () => undefined, info: args.json || args.verbose ? (line) => io.stderr(`[info] ${line}\n`) : () => undefined }),
+    resolveTarget: () => resolvePeerTarget(configDir, peer, { ...(args.address ? { address: args.address } : {}), pinned: pinnedOf(read.connection), now: epochSeconds(), allowLocal: io.allowLoopbackPeers === true, warn: () => undefined, info: ctx.out.detail }),
     connect: async (target, onAttempt) => {
       if (!wakeAllowed) return await connectToTarget(self.identity, peer, target, onAttempt, undefined, io.wake?.simulateFailure);
-      const env = makeWakeEnv(ctx, { self, peer }, { requestedBy: 'ping', sinks: { ...sinks, info: args.json ? (line) => io.stderr(`[info] ${line}\n`) : sinks.info }, pinned: pinnedOf(read.connection), onAttempt });
+      const env = makeWakeEnv(ctx, { self, peer }, { requestedBy: 'ping', sinks, pinned: pinnedOf(read.connection), onAttempt });
       try {
         const result = await connectWithWake(env, target, wakeSettings.settings);
         if (result.wake) {
