@@ -8,6 +8,7 @@ import { readDiscoveryMode, writeDiscoveryMode } from './discoveryStore.js';
 import { realScan } from './joinScan.js';
 import { loadNetwork } from './network.js';
 import { appVersion } from './version.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine discovery [view] | enable | disable | scan` (lan-discovery.md 7). The mode lives in <configDir>/discovery.json, read by the daemon every 2 s: no restart.
 // `enable` asks NO question: it prints what it will use and what it skips, and the firewall note of the OS (no rule is ever created, hard rule 7).
@@ -57,8 +58,8 @@ async function daemonLine(ctx: CommandContext): Promise<{ line: string; document
 export async function runDiscovery(ctx: CommandContext): Promise<number> {
   const { rest, fail, emit, configDir, out } = ctx;
   const sub = rest[0] ?? 'view';
-  if (!['view', 'enable', 'disable', 'scan'].includes(sub)) return fail(`unknown discovery command "${sub}": use one of ${SUBS} (see \`machine discovery --help\`)`, EXIT.usage);
-  if (rest.length > 1) return fail(`unexpected argument "${rest[1]}" for \`machine discovery ${sub}\`: see \`machine discovery --help\``, EXIT.usage);
+  if (!['view', 'enable', 'disable', 'scan'].includes(sub)) return usageFail(ctx, problem(`unknown discovery command "${sub}".`, 'machine discovery --help', `use one of ${SUBS}`));
+  if (rest.length > 1) return usageFail(ctx, arityProblem(`discovery ${sub}`, '', undefined, rest[1], 'see `machine discovery --help`'));
 
   if (sub === 'scan') return runScan(ctx);
 

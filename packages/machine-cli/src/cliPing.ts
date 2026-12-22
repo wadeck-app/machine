@@ -13,7 +13,7 @@ import { createRelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
 import { catchUpRevocations } from './revocationSync.js';
 import { networkAliasMap } from './aliasesStore.js';
-import { arityProblem, problem, usageFail } from './usageFail.js';
+import { arityProblem, invalidAddressProblem, problem, usageFail } from './usageFail.js';
 
 // `machine ping [<machine>] [--count <n>] [--address <host:port>] [--verbose] [--json]` (decision 61). Reads and connects only: no command is sent, no
 // policy entry is needed, no right is widened, nothing is written to the audit log (see ping.ts).
@@ -32,9 +32,9 @@ export async function runPingCommand(ctx: CommandContext): Promise<number> {
 
   // ---- machine ping: the path to the relay ----
   if (ref === undefined) {
-    if (args.count !== undefined) return fail('--count only applies to `machine ping <machine>` (the relay form is one round of checks)', EXIT.usage);
-    if (args.address !== undefined) return fail('--address only applies to `machine ping <machine>` (it replaces the address the relay gives for that machine)', EXIT.usage);
-    if (args.wake || args.noWake) return fail(`${args.wake ? '--wake' : '--no-wake'} applies to \`machine ping <machine>\` (the form without a machine only checks the path to the relay)`, EXIT.usage);
+    if (args.count !== undefined) return usageFail(ctx, problem('--count only applies to `machine ping <machine>`.', `machine ping <machine> --count ${args.count}`, 'the relay form is one round of checks'));
+    if (args.address !== undefined) return usageFail(ctx, problem('--address only applies to `machine ping <machine>`.', `machine ping <machine> --address ${args.address}`, 'it replaces the address the relay gives for that machine'));
+    if (args.wake || args.noWake) return usageFail(ctx, problem(`${args.wake ? '--wake' : '--no-wake'} applies to \`machine ping <machine>\`.`, `machine ping <machine> ${args.wake ? '--wake' : '--no-wake'}`, 'the form without a machine only checks the path to the relay'));
     const report = await pingRelay({
       now: epochSeconds,
       clock: () => performance.now(),
@@ -57,9 +57,9 @@ export async function runPingCommand(ctx: CommandContext): Promise<number> {
 
   // ---- machine ping <machine>: the real channel to a peer ----
   const counted = parsePingCount(args.count);
-  if (!counted.ok) return fail(counted.message, EXIT.usage);
+  if (!counted.ok) return usageFail(ctx, problem(counted.message.replace(/\.?$/, '.'), `machine ping ${ref} --count 4`));
   if (args.address !== undefined && !parseAddress(args.address)) {
-    return fail(`invalid --address "${args.address}": expected <host>:<port>, for example 192.168.1.20:47921 or [::1]:47921`, EXIT.usage);
+    return usageFail(ctx, invalidAddressProblem(args.address, `machine ping ${ref}`));
   }
   const self = readMachine(configDir);
   const network = loadNetwork(configDir, epochSeconds());

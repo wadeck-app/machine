@@ -55,7 +55,7 @@ import { readStdinPayload } from './stdinSource.js';
 import { inputOf } from './allowText.js';
 import { pendingPolicyLine } from './pendingPolicy.js';
 import { unknownSubcommandProblem } from './cliHelp.js';
-import { arityProblem, problem, quotingProblem, usageFail as printUsage } from './usageFail.js';
+import { arityProblem, invalidAddressProblem, problem, quotingProblem, unknownShellProblem, usageFail as printUsage } from './usageFail.js';
 import { runPolicyModeCommand } from './cliPolicy.js';
 import { failureOfError, failureOfExit, reportCliFailure, watchedAction } from './adminFailureCli.js';
 
@@ -235,7 +235,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const usage = 'usage: machine admin allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--out <file>] -- <command...> | machine admin allow <machine> --remove [--shell <shell>] (-- <command...> | --index <n>) | machine admin allow <machine> --list | machine admin allow <machine> --prune-expired [--out <file>]';
       if (first === undefined) return bad(problem('`machine admin allow` needs a machine.', 'machine admin allow <machine> -- <command>', usage));
       if (args.list && args.remove) return bad(problem('--list and --remove cannot be combined.', `machine admin allow ${first} --list`, usage));
-      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
+      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return bad(unknownShellProblem(args.shell, `machine admin allow ${first}`, '-- <command>'));
       // The command is what follows "--", or the words after the machine; sent byte for byte like `machine run`.
       const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(2);
       const parsedIndex = parseIndex(args.index);
@@ -294,7 +294,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     if (sub === 'block') {
       const usage = 'usage: machine admin block <machine> [--shell cmd|ps|bash|sh] [--reason <text>] [--out <file>] -- <command...> | machine admin block <machine> --remove [--shell <shell>] (-- <command...> | --index <n>)';
       if (first === undefined) return bad(problem('`machine admin block` needs a machine.', 'machine admin block <machine> -- <command>', usage));
-      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
+      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return bad(unknownShellProblem(args.shell, `machine admin block ${first}`, '-- <command>'));
       const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(2);
       const parsedIndex = parseIndex(args.index);
       if (!parsedIndex.ok) return bad(problem(`${parsedIndex.message}.`, `machine allowed ${first}`, usage));
@@ -750,6 +750,8 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   const { args, rest, io, configDir } = ctx;
   // The refusals of the arguments are usage errors (the code of the --json document); a later failure names its own kind.
   const usageFail = (message: string): number => (reporter.as('usage'), ctx.fail(message, EXIT.peer));
+  // The command line of this run with one flag changed: the fix of a refused flag.
+  const runLine = (flags: string): string => `machine run ${ref ?? '<machine>'} ${flags} -- <command>`;
   // The usage error of the command line itself: `[fail] cause`, `Fix: command`; the --json document carries "<cause> Fix: <fix>".
   const usageProblemFail = (p: UsageProblem): number => (reporter.as('usage'), reporter.failure(`${p.cause} Fix: ${p.fix}`), printUsage(ctx, p, EXIT.peer));
   const fail = ctx.fail;
@@ -765,21 +767,24 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   try {
     wait = resolveRunWait({ ...(args.onRefusal !== undefined ? { onRefusal: args.onRefusal } : {}), ...(args.wait !== undefined ? { wait: args.wait } : {}), ...(args.noWait ? { noWait: true } : {}) }, readRunDefaults(configDir));
   } catch (e) {
-    return usageFail((e as Error).message);
+    const fixFlags = args.onRefusal !== undefined ? '--on-refusal wait' : args.noWait ? '--no-wait' : '--wait 10m';
+    return usageProblemFail(problem(`${(e as Error).message.replace(/\.?$/, '.')}`, runLine(fixFlags)));
   }
   const waitSeconds = wait.onRefusal === 'wait' ? wait.seconds : undefined;
   // What you ask the OWNER for: checked here with the parser of `machine admin allow` before anything is read or sent; the owner decides, the target validates again.
   const asked = askFromFlags({ times: args.times, for: args.for, why: args.why });
   if (!asked.ok) {
-    return usageFail(asked.message);
+    const askFix = args.times !== undefined && args.for !== undefined ? '--for 1h' : args.why !== undefined && askFromFlags({ why: args.why }).ok === false ? '--why "<reason>"' : args.for !== undefined ? '--for 1h' : '--times 1';
+    return usageProblemFail(problem(`${asked.message.replace(/\.?$/, '.')}`, runLine(askFix)));
   }
   if (asked.ask !== undefined && waitSeconds === undefined) {
-    return usageFail('--times, --for and --why are what you ask the OWNER of the target, who only sees a request that is HELD: this run does not wait (--no-wait, --on-refusal fail or the machine setting `machine run-defaults`), so nobody would read them; remove them, or run with the wait (default) or --wait <10s..60m>');
+    const typed = [args.times !== undefined && `--times ${args.times}`, args.for !== undefined && `--for ${args.for}`, args.why !== undefined && `--why ${JSON.stringify(args.why)}`].filter((x): x is string => typeof x === 'string').join(' ');
+    return usageProblemFail(problem('--times, --for and --why are what you ask the OWNER of the target, who only sees a request that is HELD: this run does not wait (--no-wait, --on-refusal fail or the machine setting `machine run-defaults`), so nobody would read them.', runLine(`--wait 10m ${typed}`), 'remove --times, --for and --why, or run with the wait (the default) or --wait <10s..60m>'));
   }
   // An unknown --shell is refused before anything is read or sent; the shell itself is chosen below, once the connections.json of the peer is read.
-  if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return usageFail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`);
+  if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return usageProblemFail(unknownShellProblem(args.shell, `machine run ${ref}`, '-- <command>'));
   if (args.address !== undefined && !parseAddress(args.address)) {
-    return usageFail(`invalid --address "${args.address}": expected <host>:<port>, for example 192.168.1.20:47921 or [::1]:47921`);
+    return usageProblemFail(invalidAddressProblem(args.address, `machine run ${ref}`, '-- <command>'));
   }
   // The command is sent byte for byte. Several words are joined with single spaces, which is only faithful when no word
   // holds spaces or quotes: otherwise the user must quote the whole command as one argument.

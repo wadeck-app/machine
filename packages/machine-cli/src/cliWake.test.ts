@@ -183,7 +183,7 @@ describe('machine peer connect <machine> (set)', () => {
     it('nothing to set: lists what can be given', async () => {
       const r = await connect(['laptop', '--verbose']);
       expect(r.code).toBe(2);
-      expect(r.err).toMatch(/\[fail\] nothing to set\.\nFix: machine peer connect laptop --show\n/);
+      expect(r.err).toMatch(/\[fail\] nothing to set\.\nFix: machine peer connect laptop --address <host:port>\n/);
       expect(r.err).toMatch(/\[detail\].*--address.*--wake-mac.*--show.*--remove/s);
     });
 

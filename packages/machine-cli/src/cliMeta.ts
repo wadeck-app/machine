@@ -9,7 +9,7 @@ import { execNpm } from '@wadeck-app/shared-cli/NpmRunner';
 import { devBuildRefusalMessage, isReleaseVersion } from '@wadeck-app/shared-cli/ReleaseVersion';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { unknownSubcommandProblem } from './cliHelp.js';
-import { usageFail } from './usageFail.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 import { makeCommands } from './commands.js';
 import { postUpdate, type PostUpdateDeps } from './postUpdate.js';
 import { checkDaemonVersion, daemonVersionLines, isDaemonVersionWarning } from './daemonVersionCheck.js';
@@ -183,10 +183,10 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
   if (!['version', 'update', 'rollback', 'self-check', 'logs', 'post-update', 'register'].includes(sub)) {
     return usageFail(ctx, unknownSubcommandProblem('cli', sub));
   }
-  if (extra.length > 0) return fail(`unexpected argument "${extra[0]}" for \`machine cli ${sub}\`: ${USAGE}`, EXIT.usage);
-  if (args.quiet && sub !== 'self-check') return fail('--quiet only applies to `machine cli self-check`', EXIT.usage);
-  if (args.follow && sub !== 'logs') return fail('--follow only applies to `machine cli logs`', EXIT.usage);
-  if (args.forceRegister && sub !== 'register') return fail('--force-register only applies to `machine cli register`', EXIT.usage);
+  if (extra.length > 0) return usageFail(ctx, arityProblem(`cli ${sub}`, '', undefined, extra[0], USAGE));
+  if (args.quiet && sub !== 'self-check') return usageFail(ctx, problem('--quiet only applies to `machine cli self-check`.', 'machine cli self-check --quiet'));
+  if (args.follow && sub !== 'logs') return usageFail(ctx, problem('--follow only applies to `machine cli logs`.', 'machine cli logs --follow'));
+  if (args.forceRegister && sub !== 'register') return usageFail(ctx, problem('--force-register only applies to `machine cli register`.', 'machine cli register --force-register'));
 
   const deps = resolveDeps(ctx);
   const devRefusal = (): number | undefined => (isReleaseVersion(deps.version) ? undefined : fail(devBuildRefusalMessage('machine', deps.version)));

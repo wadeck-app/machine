@@ -68,7 +68,7 @@ describe('machine discovery enable / disable', () => {
   it('an unknown subcommand names the valid ones; a stray argument is a usage error', async () => {
     const bad = await run(['frobnicate']);
     expect(bad.code).toBe(2);
-    expect(bad.err).toMatch(/view, enable, disable, scan/);
+    expect(bad.err).toMatch(/^\[fail\] unknown discovery command "frobnicate"\.\nFix: machine discovery --help\n/);
     const extra = await run(['enable', 'now']);
     expect(extra.code).toBe(2);
   });

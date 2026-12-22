@@ -115,8 +115,7 @@ describe('machine requests <machine> (the admin machine asks a peer)', () => {
   it('says what is not supported remotely instead of ignoring it', async () => {
     const r = await cli(a, ['requests', 'laptop', '--history'], prompt);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/--history/);
-    expect(r.err).toMatch(/on that machine/);
+    expect(r.err).toMatch(/^\[fail\] --history, --since, --event and --peer are local only\.\nFix: machine requests --history\n/);
   });
 
   it('--json gives one document per machine', async () => {

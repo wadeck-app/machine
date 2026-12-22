@@ -35,7 +35,7 @@ import { WakeAuditError } from './wakeAudit.js';
 import { connectWithWake, settingsFromConfig, WakeError, wakeEnabled, type WakeEnv, type WakeSettings } from './wakeConnect.js';
 import { createWakeSender } from './wakeSender.js';
 import { selfMachineMessage, SELF_ADVICE, type SelfAdvice } from './selfAdvice.js';
-import { arityProblem, problem, usageFail } from './usageFail.js';
+import { arityProblem, invalidAddressProblem, problem, unknownShellProblem, usageFail } from './usageFail.js';
 
 // `machine peer connect` (how this machine reaches a peer), `machine wake`, and the wake plumbing of `machine run` and `machine ping`
 // (decision 62). The pure parts are in machine-core (wake.ts, wakeSequence.ts, connections.ts) and wakeConnect.ts.
@@ -232,46 +232,46 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
     ['hedgeMs', args.wakeHedge],
   ];
   const settingFlags = [args.type, args.wakeMac, args.wakeBroadcast, args.shell, ...(args.noShell ? ['x'] : []), ...wakeFlags.map(([, v]) => v), ...(args.addressList.length > 0 ? ['x'] : [])].filter((v) => v !== undefined);
-  if (args.shell !== undefined && args.noShell) return fail('--shell and --no-shell cannot be combined: --shell sets the default shell of that peer, --no-shell forgets it', EXIT.usage);
-  if (args.show && args.remove) return fail('--show and --remove cannot be combined: --show only reads, --remove deletes the settings of the peer', EXIT.usage);
-  if ((args.show || args.remove) && settingFlags.length > 0) return fail(`${args.show ? '--show' : '--remove'} takes no setting: give the settings in one command, then \`machine peer connect ${ref} --show\``, EXIT.usage);
+  if (args.shell !== undefined && args.noShell) return usageFail(ctx, problem('--shell and --no-shell cannot be combined.', `machine peer connect ${ref} --shell <cmd|ps|bash|sh>`, '--shell sets the default shell of that peer, --no-shell forgets it'));
+  if (args.show && args.remove) return usageFail(ctx, problem('--show and --remove cannot be combined.', `machine peer connect ${ref} --show`, '--show only reads, --remove deletes the settings of the peer'));
+  if ((args.show || args.remove) && settingFlags.length > 0) return usageFail(ctx, problem(`${args.show ? '--show' : '--remove'} takes no setting.`, `machine peer connect ${ref} ${args.show ? '--show' : '--remove'}`, 'give the settings in one command, then `--show`'));
   if (!args.show && !args.remove && settingFlags.length === 0) {
-    return usageFail(ctx, problem('nothing to set.', `machine peer connect ${ref} --show`, `${detail} (give --shell, --address, --type, --wake-mac or a timing flag: --wake-probe, --wake-wait, --wake-max-unicast, --wake-max-broadcast, --wake-connect-timeout, --wake-settle, --wake-hedge; or --show / --remove)`));
+    return usageFail(ctx, problem('nothing to set.', `machine peer connect ${ref} --address <host:port>`, `${detail} (give --shell, --address, --type, --wake-mac or a timing flag: --wake-probe, --wake-wait, --wake-max-unicast, --wake-max-broadcast, --wake-connect-timeout, --wake-settle, --wake-hedge; or --show / --remove)`));
   }
 
   // The flags are validated before anything is read or written: a typo costs nothing.
   const given: { type?: ConnectionType; addresses?: AddressEntry[]; mac?: string; broadcast?: string; shell?: Shell; tuning: Partial<Record<WakeTuningField, number>> } = { tuning: {} };
   if (args.shell !== undefined) {
-    if (!(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
+    if (!(SHELLS as readonly string[]).includes(args.shell)) return usageFail(ctx, unknownShellProblem(args.shell, `machine peer connect ${ref}`));
     given.shell = args.shell as Shell;
   }
   if (args.type !== undefined) {
-    if (!(CONNECTION_TYPES as readonly string[]).includes(args.type)) return fail(`--type must be one of ${CONNECTION_TYPES.join(', ')}, got "${args.type}"`, EXIT.usage);
+    if (!(CONNECTION_TYPES as readonly string[]).includes(args.type)) return usageFail(ctx, problem(`--type must be one of ${CONNECTION_TYPES.join(', ')}, got "${args.type}".`, `machine peer connect ${ref} --type ${CONNECTION_TYPES[0]}`));
     given.type = args.type as ConnectionType;
   }
   if (args.addressList.length > 0) {
-    if (args.addressList.length > MAX_ADDRESSES) return fail(`at most ${MAX_ADDRESSES} --address can be pinned, got ${args.addressList.length}`, EXIT.usage);
+    if (args.addressList.length > MAX_ADDRESSES) return usageFail(ctx, problem(`at most ${MAX_ADDRESSES} --address can be pinned, got ${args.addressList.length}.`, `machine peer connect ${ref} --address <host:port>`));
     const parsed: AddressEntry[] = [];
     for (const text of args.addressList) {
       const entry = parseAddress(text);
-      if (!entry) return fail(`invalid --address "${text}": expected <host>:<port>, for example 192.168.1.20:47921, laptop.example.net:47921 or [::1]:47921`, EXIT.usage);
+      if (!entry) return usageFail(ctx, invalidAddressProblem(text, `machine peer connect ${ref}`));
       if (!parsed.some((p) => p.host === entry.host && p.port === entry.port)) parsed.push(entry);
     }
     given.addresses = parsed;
   }
   if (args.wakeMac !== undefined) {
     const mac = parseMac(args.wakeMac);
-    if (!mac.ok) return fail(`--wake-mac: ${mac.message}`, EXIT.usage);
+    if (!mac.ok) return usageFail(ctx, problem(`--wake-mac: ${mac.message.replace(/\.?$/, '.')}`, `machine peer connect ${ref} --wake-mac aa:bb:cc:dd:ee:ff`));
     given.mac = mac.mac;
   }
   if (args.wakeBroadcast !== undefined) {
-    if (!isIPv4(args.wakeBroadcast)) return fail(`--wake-broadcast must be an IPv4 address such as 192.168.1.255 (the broadcast address of the LAN of the peer), got "${args.wakeBroadcast}"`, EXIT.usage);
+    if (!isIPv4(args.wakeBroadcast)) return usageFail(ctx, problem(`--wake-broadcast must be an IPv4 address, got "${args.wakeBroadcast}".`, `machine peer connect ${ref} --wake-broadcast 192.168.1.255`, 'the broadcast address of the LAN of the peer'));
     given.broadcast = args.wakeBroadcast;
   }
   for (const [field, text] of wakeFlags) {
     if (text === undefined) continue;
     const checked = checkTuning(field, text);
-    if (!checked.ok) return fail(`${LABELS[field].flag}: ${checked.message}`, EXIT.usage);
+    if (!checked.ok) return usageFail(ctx, problem(`${LABELS[field].flag}: ${checked.message.replace(/\.?$/, '.')}`, `machine peer connect ${ref} --wake-mac <mac> ${LABELS[field].flag} <value>`));
     given.tuning[field] = checked.value;
   }
 
@@ -407,7 +407,7 @@ export async function runWake(ctx: CommandContext): Promise<number> {
 export function runWakeInfo(ctx: CommandContext): number {
   const { args, rest, io, fail } = ctx;
   const ref = rest[0];
-  if (args.json) return fail('--json does not apply to `machine wake-info` (a checklist for a person: plain text)', EXIT.usage);
+  if (args.json) return usageFail(ctx, problem('--json does not apply to `machine wake-info`: it is a checklist for a person.', `machine wake-info ${ref ?? '<machine>'}`));
   if (ref === undefined || rest.length > 1) return usageFail(ctx, arityProblem('wake-info', ref === undefined ? '<machine>' : ref, ref === undefined ? 'a machine' : undefined, rest[1], 'usage: machine wake-info <machine>'));
   const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.wake);
   if ('exit' in trusted) return trusted.exit;

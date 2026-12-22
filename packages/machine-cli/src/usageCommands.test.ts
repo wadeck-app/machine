@@ -77,7 +77,7 @@ const CASES: Array<[string[], string, string]> = [
   // machine peer connect
   [['peer', 'connect'], '`machine peer connect` needs a machine.', 'machine peer connect <machine> --show'],
   [['peer', 'connect', 'a', 'b'], 'unexpected argument "b" for `machine peer connect`.', 'machine peer connect a --show'],
-  [['peer', 'connect', 'a'], 'nothing to set.', 'machine peer connect a --show'],
+  [['peer', 'connect', 'a'], 'nothing to set.', 'machine peer connect a --address <host:port>'],
   // machine admin cmd-alias / machine policy cmd-alias
   [['admin', 'cmd-alias'], '`machine admin cmd-alias` needs an operation: set, rm or list.', 'machine admin cmd-alias list <machine>'],
   [['admin', 'cmd-alias', 'frob'], 'unknown cmd-alias operation "frob".', 'machine admin cmd-alias list <machine>'],

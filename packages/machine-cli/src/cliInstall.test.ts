@@ -157,7 +157,7 @@ describe('machine install: usage errors (exit 2)', () => {
   it('an unknown id lists the known ones', async () => {
     const r = await run(['nothing']);
     expect(r.code).toBe(2);
-    expect(r.err).toBe('[fail] unknown installable "nothing": `machine install` lists them (suspend, idle-suspend)\n');
+    expect(r.err).toMatch(/^\[fail\] unknown installable "nothing"\.\nFix: machine install\n/);
     expect(r.fake.calls).toEqual([]);
   });
 

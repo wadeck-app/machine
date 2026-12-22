@@ -25,7 +25,7 @@ export async function runAdminKeyCommand(ctx: CommandContext, io: KeyCommandIo):
   const [, first, second] = rest;
   const action = first ?? 'list';
   const say = args.json ? ctx.io.stderr : ctx.io.stdout;
-  if (args.days !== undefined || args.list || args.remove) return fail('--days, --list and --remove do not apply to `machine admin key`', EXIT.usage);
+  if (args.days !== undefined || args.list || args.remove) return usageFail(ctx, problem('--days, --list and --remove do not apply to `machine admin key`.', 'machine admin key list'));
   try {
     if (action === 'list' && rest[2] === undefined) {
       const r = runKeyList(configDir, io.now());
@@ -62,15 +62,15 @@ export async function runAdminKeyCommand(ctx: CommandContext, io: KeyCommandIo):
 /** `machine admin share-key --to <machine>[,<machine>...] [--resend]`: every machine that receives a copy is named, there is no --all. */
 export async function runAdminShareKey(ctx: CommandContext, io: KeyCommandIo): Promise<number> {
   const { args, rest, configDir, fail, emit } = ctx;
-  if (args.all) return fail('unknown option "--all" for `machine admin share-key`: there is no --all, every machine that receives a copy is named with --to', EXIT.usage);
+  if (args.all) return usageFail(ctx, problem('unknown option "--all" for `machine admin share-key`.', 'machine admin share-key --to <machine>[,<machine>...]', 'there is no --all: every machine that receives a copy is named with --to'));
   if (rest[1] !== undefined || args.to === undefined || args.to.trim().length === 0) {
     const detail = 'usage: machine admin share-key --to <machine>[,<machine>...] [--resend]';
     if (rest[1] !== undefined) return usageFail(ctx, arityProblem('admin share-key', `--to ${args.to?.trim() || '<machine>'}`, undefined, rest[1], detail));
     return usageFail(ctx, problem('`machine admin share-key` needs --to.', 'machine admin share-key --to <machine>[,<machine>...]', detail));
   }
-  if (args.days !== undefined) return fail('--days does not apply to `machine admin share-key`: a copy of the admin key has no expiry of its own', EXIT.usage);
+  if (args.days !== undefined) return usageFail(ctx, problem('--days does not apply to `machine admin share-key`: a copy of the admin key has no expiry of its own.', `machine admin share-key --to ${args.to}`));
   const references = args.to.split(',').map((r) => r.trim());
-  if (references.some((r) => r.length === 0)) return fail('--to names an empty machine: write --to <machine>[,<machine>...] without an empty item', EXIT.usage);
+  if (references.some((r) => r.length === 0)) return usageFail(ctx, problem('--to names an empty machine.', 'machine admin share-key --to <machine>[,<machine>...]', 'write --to <machine>[,<machine>...] without an empty item'));
   try {
     const r = await runShareKey(configDir, { references, resend: args.resend, prompt: io.prompt, ask: io.ask, say: args.json ? ctx.io.stderr : ctx.io.stdout, now: io.now, audit: keyCopyAuditVia(ctx), detail: ctx.out.detail });
     emit({ sent: r.sent, declined: r.declined, distribution: r.distribution.report }, '');

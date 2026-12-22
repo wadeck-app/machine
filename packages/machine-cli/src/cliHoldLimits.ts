@@ -1,3 +1,4 @@
+import { problem, usageFail } from './usageFail.js';
 import { DEFAULT_HELD_PER_MACHINE, DEFAULT_HELD_PER_PEER, MAX_HELD_PER_MACHINE_SETTING, MAX_HELD_PER_PEER_SETTING, describeHoldLimit } from '@wadeck-app/machine-core';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { HoldLimitsError, clearHoldLimits, holdLimitsFile, holdLimitsView, updateHoldLimits, type HoldLimitsView } from './holdLimitsStore.js';
@@ -47,7 +48,7 @@ export async function runHoldLimits(ctx: CommandContext): Promise<number> {
   const { args, configDir, emit, fail } = ctx;
   const changing = args.perPeer !== undefined || args.perMachine !== undefined;
   if (args.reset === true && changing) {
-    return fail('--reset stands alone: it deletes the setting; to change a value run `machine hold-limits --per-peer <n>` or `--per-machine <n>` separately', EXIT.usage);
+    return usageFail(ctx, problem('--reset stands alone: it deletes the setting.', 'machine hold-limits --reset', 'to change a value run `machine hold-limits --per-peer <n>` or `--per-machine <n>` separately'));
   }
   try {
     if (args.reset === true) {
@@ -73,7 +74,7 @@ export async function runHoldLimits(ctx: CommandContext): Promise<number> {
   } catch (e) {
     if (e instanceof HoldLimitsError) {
       // violations-suppress: ts/no-err-message-direct HoldLimitsError carries the sentence for the user (path or flag, cause, fix)
-      return fail(e.message, changing ? EXIT.usage : EXIT.failure);
+      return changing ? usageFail(ctx, problem(e.message.replace(/\.?$/, '.'), args.perPeer !== undefined ? 'machine hold-limits --per-peer <n>' : 'machine hold-limits --per-machine <n>')) : fail(e.message, EXIT.failure);
     }
     throw e;
   }

@@ -1,3 +1,4 @@
+import { problem, usageFail } from './usageFail.js';
 import { IDLE_MAX_MINUTES, IDLE_MIN_MINUTES, INSTALLABLES, InstallError, findInstallable, parseIdleMinutes, parseIdleRdpMinutes, parseIdleSshMinutes, parseIdleWakeGraceMinutes, IDLE_WAKE_GRACE_MAX_MINUTES, IDLE_WAKE_GRACE_MIN_MINUTES, type Installable } from '@wadeck-app/machine-core';
 import { EXIT, type CliIo, type CommandContext, type Parsed, type UsageProblem } from './cliTypes.js';
 import { NotInitializedError } from './errors.js';
@@ -111,7 +112,7 @@ export async function runInstallCommand(ctx: CommandContext): Promise<number> {
   const id = rest[0] as string;
   const def: Installable | undefined = findInstallable(id);
   if (def === undefined) {
-    return fail(`unknown installable ${JSON.stringify(id.slice(0, 40))}: \`machine install\` lists them (${INSTALLABLES.map((d) => d.id).join(', ')})`, EXIT.usage);
+    return usageFail(ctx, problem(`unknown installable ${JSON.stringify(id.slice(0, 40))}.`, 'machine install', `\`machine install\` lists them (${INSTALLABLES.map((d) => d.id).join(', ')})`));
   }
 
   const mode: FlowOptions['mode'] = args.check ? 'check' : args.remove ? 'remove' : args.refresh ? 'refresh' : 'install';

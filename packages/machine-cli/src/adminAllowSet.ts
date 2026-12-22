@@ -37,9 +37,10 @@ import { readMachine } from './identity.js';
 import { installPolicy } from './network.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { PromptTimeoutError } from './prompt.js';
+import { parseAddress } from '@wadeck-app/machine-core';
 import { appVersion } from './version.js';
 import type { LocalSetsAnswer } from './allowSetLocal.js';
-import { arityProblem, problem, usageFail } from './usageFail.js';
+import { arityProblem, invalidAddressProblem, problem, usageFail } from './usageFail.js';
 
 // `machine admin allow-set <machine> <set-id> (--entries <numbers or ids> | --all-entries | --deny)` (allow-set-request.md, slice 2). The owner reads a set that a caller
 // asked for, signs ONE policy for the entries it picks (`nextPolicyBodyMany`: one version, one passphrase, y/N first, the same size check, the same prune of expired
@@ -68,6 +69,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
   const action: Action = args.denySet === true ? { kind: 'deny' } : args.allEntries === true ? { kind: 'all' } : args.entries !== undefined ? { kind: 'entries', text: args.entries } : { kind: 'aliases' };
   if (action.kind === 'deny' && (lifetimeGiven || args.out !== undefined)) return bad('--deny signs nothing, so it takes no lifetime and no --out.', `machine admin allow-set ${here} --deny`);
   if (args.reason !== undefined && action.kind !== 'deny') return bad('--reason belongs to --deny.', `machine admin allow-set ${here} --deny --reason "<text>"`, 'the reason is the owner\'s answer to the caller of a denied set');
+  if (args.address !== undefined && !parseAddress(args.address)) return usageFail(ctx, invalidAddressProblem(args.address, `machine admin allow-set ${here}`, args.denySet === true ? '--deny' : '--entries <numbers or ids>'));
   if (args.out !== undefined && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
   const now = epochSeconds;
   const say = args.json ? io.stderr : io.stdout;

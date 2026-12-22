@@ -89,7 +89,7 @@ export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, dep
   const say = args.json ? io.stderr : io.stdout;
 
   if (args.closeWindow === true) {
-    if (args.minutes !== undefined || args.noWait) return fail('--close takes no other option: it closes the window that is open', EXIT.usage);
+    if (args.minutes !== undefined || args.noWait) return usageFail(ctx, problem('--close takes no other option: it closes the window that is open.', 'machine admin invite --close'));
     const closed = await call<IntroductionStatusAnswer>(configDir, 'introductionClose');
     if (!closed.ok) return fail(closed.message);
     emit({ open: false }, closed.closedBecause === 'closed' ? '[ok] the introduction window is closed\n' : '[info] no introduction window was open: nothing to close\n');
@@ -100,7 +100,7 @@ export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, dep
   if (args.minutes !== undefined) {
     minutes = /^\d+$/.test(args.minutes) ? Number(args.minutes) : Number.NaN;
     const checked = introductionMinutes(minutes);
-    if (!checked.ok) return fail(checked.message, EXIT.usage);
+    if (!checked.ok) return usageFail(ctx, problem(checked.message.replace(/\.?$/, '.'), 'machine admin invite --minutes 10'));
   }
   const opened = await call<IntroductionOpenAnswer>(configDir, 'introductionOpen', minutes === undefined ? {} : { minutes });
   if (!opened.ok) return fail(opened.message);

@@ -39,13 +39,13 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
   if (rest.length > 1) return usageFail(ctx, arityProblem('requests', rest[0] as string, undefined, rest[1], detail));
   if (rest.length === 1 && args.all === true) return usageFail(ctx, problem('a machine and --all cannot be combined.', 'machine requests --all', detail));
   if (args.history === true || args.since !== undefined || args.event !== undefined || args.peer !== undefined) {
-    return fail('--history, --since, --event and --peer are local only: the history of a machine is its own audit log, run `machine requests --history` on that machine (the remote view lists the pending requests only)', EXIT.usage);
+    return usageFail(ctx, problem('--history, --since, --event and --peer are local only.', 'machine requests --history', 'the history of a machine is its own audit log: run `machine requests --history` on that machine (the remote view lists the pending requests only)'));
   }
-  if (args.all === true && args.address !== undefined) return fail('--address names the address of ONE machine: it cannot be used with --all', EXIT.usage);
+  if (args.all === true && args.address !== undefined) return usageFail(ctx, problem('--address names the address of ONE machine: it cannot be used with --all.', `machine requests <machine> --address ${args.address}`));
   let limit = REQUESTS_LIST_MAX_GROUPS;
   if (args.limit !== undefined) {
     const n = Number(args.limit);
-    if (!/^\d+$/.test(args.limit) || n < 1 || n > REQUESTS_LIST_MAX_GROUPS) return fail(`--limit must be a whole number from 1 to ${REQUESTS_LIST_MAX_GROUPS} for a remote list, got "${args.limit}"`, EXIT.usage);
+    if (!/^\d+$/.test(args.limit) || n < 1 || n > REQUESTS_LIST_MAX_GROUPS) return usageFail(ctx, problem(`--limit must be a whole number from 1 to ${REQUESTS_LIST_MAX_GROUPS} for a remote list, got "${args.limit}".`, `machine requests ${rest[0] ?? '--all'} --limit 20`));
     limit = n;
   }
 

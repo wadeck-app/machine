@@ -162,7 +162,7 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
 async function runDeny(ctx: CommandContext, id: string, reason: string | undefined): Promise<number> {
   const { args, rest, io, configDir, fail, emit } = ctx;
   if (rest.length > 1 || args.history === true || args.limit !== undefined || args.since !== undefined || args.event !== undefined || args.peer !== undefined) {
-    return fail('--deny takes only the id (and --reason): `machine requests [<machine>] --deny <id> [--reason <text>]`; the id is shown by `machine requests` (on the machine that holds it) or `machine requests <machine>`', EXIT.usage);
+    return usageFail(ctx, problem('--deny takes only the id (and --reason).', `machine requests${rest[0] === undefined ? '' : ` ${rest[0]}`} --deny ${id}`, 'the id is shown by `machine requests` (on the machine that holds it) or `machine requests <machine>`'));
   }
   if (rest.length === 1) {
     // A request held on ANOTHER machine (decision 85): sent over the authenticated channel, accepted only from a machine of its notice-recipients list. No passphrase.

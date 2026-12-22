@@ -9,7 +9,7 @@ import { readPolicyMode } from './policyMode.js';
 import { runDelegate, runLocalAllow, runLocalBlock, runLocalCmdAlias, runLocalEnable, type LocalIo } from './policyLocal.js';
 import { cmdAliasWords } from './cmdAliasFlags.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
-import { arityProblem, problem, quotingProblem, usageFail } from './usageFail.js';
+import { arityProblem, problem, quotingProblem, unknownShellProblem, usageFail } from './usageFail.js';
 
 // `machine policy local enable | local | delegate | allow` (hard rule 4 as amended): the machine manages its own allow list.
 
@@ -84,7 +84,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
 
     if (sub === 'block') {
       const blockUsage = 'usage: machine policy block [--shell cmd|ps|bash|sh] [--reason <text>] -- <command> | machine policy block --remove [--shell <shell>] (-- <command> | --index <n>)';
-      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
+      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return bad(unknownShellProblem(args.shell, 'machine policy block', '-- <command>'));
       const blockWords = args.passthrough.length > 0 ? args.passthrough : rest.slice(1);
       const blockIndex = parseIndex(args.index);
       if (!blockIndex.ok) return bad(problem(`${blockIndex.message}.`, 'machine policy allow --list', blockUsage));
@@ -111,7 +111,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     // sub === 'allow'
     const usage = 'usage: machine policy allow [--shell cmd|ps|bash|sh] [--peer <machine>] [--times <n> | --for <duration> | --until <date>] [--renew] -- <command> | machine policy allow --remove [--shell <shell>] [--peer <machine>] (-- <command> | --index <n>) | machine policy allow --list';
     if (args.list && args.remove) return bad(problem('--list and --remove cannot be combined.', 'machine policy allow --list', usage));
-    if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
+    if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return bad(unknownShellProblem(args.shell, 'machine policy allow', '-- <command>'));
     const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(1);
     const parsedIndex = parseIndex(args.index);
     const index = parsedIndex.ok ? parsedIndex.index : undefined;

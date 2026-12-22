@@ -1,3 +1,4 @@
+import { problem, usageFail } from './usageFail.js';
 import { describeRunWait, describeSeconds, parseWait, resolveRunWait, type RunDefaults, type RunWait } from '@wadeck-app/machine-core';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { RunDefaultsError, clearRunDefaults, readRunDefaults, runDefaultsFile, updateRunDefaults } from './runDefaultsStore.js';
@@ -48,7 +49,7 @@ export async function runRunDefaults(ctx: CommandContext): Promise<number> {
   const { args, configDir, emit, fail } = ctx;
   const changing = args.onRefusal !== undefined || args.wait !== undefined;
   if (args.reset === true && changing) {
-    return fail('--reset stands alone: it deletes the setting; to change a value run `machine run-defaults --on-refusal wait|fail` or `--wait <duration>` separately', EXIT.usage);
+    return usageFail(ctx, problem('--reset stands alone: it deletes the setting.', 'machine run-defaults --reset', 'to change a value run `machine run-defaults --on-refusal wait|fail` or `--wait <duration>` separately'));
   }
   const change: { onRefusal?: 'wait' | 'fail'; waitSeconds?: number } = {};
   try {
@@ -62,7 +63,7 @@ export async function runRunDefaults(ctx: CommandContext): Promise<number> {
     }
   } catch (e) {
     // violations-suppress: ts/no-err-message-direct the errors of resolveRunWait and parseWait are Errors written for the user (the flag and the fix)
-    return fail((e as Error).message, EXIT.usage);
+    return usageFail(ctx, problem(`${(e as Error).message.replace(/\.?$/, '.')}`, args.onRefusal !== undefined ? 'machine run-defaults --on-refusal wait' : 'machine run-defaults --wait 10m'));
   }
   try {
     if (args.reset === true) {
