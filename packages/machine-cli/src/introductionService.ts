@@ -309,7 +309,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
   function attach(session: PeerSession, address: string, frame: CandidacyFrame): void {
     const same = candidate !== undefined && candidate.frame.identityPublicKey === frame.identityPublicKey && candidate.frame.random === frame.random && candidate.frame.uuid === frame.uuid;
     if (!same) {
-      candidate = { id: (deps.random ?? randomBytes)(16).toString('base64url'), frame, address, createdAt: seconds(deps.nowMs()), status: 'pending', session, waiting: new Map() };
+      candidate = { id: (deps.random ?? randomBytes)(16).toString('hex'), frame, address, createdAt: seconds(deps.nowMs()), status: 'pending', session, waiting: new Map() };
       write({ event: 'introduction-accepted', keyId: tryKeyId(frame.identityPublicKey) ?? 'unknown', name: frame.name, hostname: frame.hostname, address });
     } else {
       (candidate as Candidate).session = session;

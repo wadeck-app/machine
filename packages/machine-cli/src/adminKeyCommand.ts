@@ -15,8 +15,10 @@ import {
 import { adminKeyFile, readAdminPin, type AdminPin, type Prompt } from './admin.js';
 import { adminKeyCopyStatus, storeAdminKeyCopy } from './adminKeyCopy.js';
 import { readCopyLedger } from './adminKeyCopyLedger.js';
-import { dropPendingCopy, findPendingCopy, keyFileState, readPendingStore, type PendingCopy } from './adminKeyPending.js';
+import { copyCode, dropPendingCopy, findPendingCopy, keyFileState, KeyCopyRefusal, readPendingStore, type PendingCopy } from './adminKeyPending.js';
 import { writeFileAtomic } from './fsutil.js';
+import { whenText } from './humanTime.js';
+import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
 import { PromptTimeoutError } from './prompt.js';
 
@@ -61,6 +63,8 @@ const hintOf = (file: AdminKeyEnvelope): string | undefined => {
 
 export interface PendingView {
   id: string;
+  /** What a person types: the short code (letters and digits only). */
+  code: string;
   from: string | null;
   adminKeyId: string;
   receivedAt: string;
@@ -77,14 +81,14 @@ export function runKeyList(configDir: string, now: number): { text: string; pend
   } else {
     lines.push(`${pending.length} admin key copy(ies) waiting (nothing is stored until you accept):`);
     for (const p of pending) {
-      lines.push(`  ${p.id}  from ${senderText(configDir, p.from, now)}  received ${iso(p.receivedAt)}  key ${printable(p.adminKeyId)}  ${p.file.kdf.iterations} KDF iterations`);
+      lines.push(`  ${copyCode(p)}  from ${senderText(configDir, p.from, now)}  received ${whenText(p.receivedAt, now)}  key ${printable(p.adminKeyId)}  ${p.file.kdf.iterations} KDF iterations`);
     }
-    lines.push('  accept: machine admin key accept <id>   reject: machine admin key reject <id>');
+    lines.push('  accept: machine admin key accept [<code>]   reject: machine admin key reject [<code>]   (no code: pick from the list)');
   }
   const status = adminKeyCopyStatus(configDir);
   return {
     text: `${[...lines, ...(status === undefined ? [] : [status.text])].join('\n')}\n`,
-    pending: pending.map((p) => ({ id: p.id, from: p.from, adminKeyId: p.adminKeyId, receivedAt: iso(p.receivedAt), iterations: p.file.kdf.iterations, hasHint: hintOf(p.file) !== undefined })),
+    pending: pending.map((p) => ({ id: p.id, code: copyCode(p), from: p.from, adminKeyId: p.adminKeyId, receivedAt: iso(p.receivedAt), iterations: p.file.kdf.iterations, hasHint: hintOf(p.file) !== undefined })),
     fileLine: status?.text,
   };
 }
@@ -94,16 +98,77 @@ async function audited(o: KeyCommandOptions, entry: Record<string, Json>): Promi
   if (warning !== undefined) o.say(`[warn] ${warning}\n`);
 }
 
-/** `machine admin key accept <id>`: show what arrived, ask y/N, test the passphrase if it is typed, store the file without overwriting, remove the pending copy. */
-export async function runKeyAccept(configDir: string, reference: string, o: KeyCommandOptions): Promise<void> {
+/** The sender as a person knows it: the machine name when this machine trusts it, else the uuid the document claims. */
+function senderName(configDir: string, from: string | null, now: number): string {
+  if (from === null) return 'a machine without an identity';
+  try {
+    const name = loadNetwork(configDir, now).directory.find(from)?.name;
+    if (name !== undefined) return `"${printable(name)}"`;
+  } catch {
+    // The network cannot be read: the uuid below is the only fact there is.
+  }
+  return `${from} (not a machine this machine trusts)`;
+}
+
+const ownName = (configDir: string): string => {
+  try {
+    return readMachine(configDir).name;
+  } catch {
+    return '<this machine>';
+  }
+};
+
+/** One line per waiting copy for the picker and the single-copy question. */
+const copyLine = (configDir: string, copy: PendingCopy, now: number): string => `from ${senderName(configDir, copy.from, now)}, received ${whenText(copy.receivedAt, now)}, code ${copyCode(copy)}`;
+
+/** A visible question; no terminal is a refusal that names the explicit command (the caller says which). */
+async function askVisible(o: KeyCommandOptions, label: string, whenNoTerminal: () => KeyCopyRefusal): Promise<string> {
+  try {
+    return await o.ask(label);
+  } catch (e) {
+    if (e instanceof PromptTimeoutError) throw e;
+    throw whenNoTerminal();
+  }
+}
+
+/**
+ * The copy a `machine admin key accept|reject` acts on. With a reference: that copy. Without: the only waiting copy, or the one picked by NUMBER from a numbered list
+ * (nobody has to copy an id), or a refusal that says what to do when none waits. `confirmed` is true when a question here already took the decision of the person.
+ */
+async function chooseCopy(configDir: string, reference: string | undefined, verb: 'accept' | 'reject', o: KeyCommandOptions): Promise<{ copy: PendingCopy; picked: boolean }> {
+  if (reference !== undefined) return { copy: findPendingCopy(configDir, reference, verb), picked: false };
+  const { pending } = readPendingStore(configDir);
+  if (pending.length === 0) {
+    throw new KeyCopyRefusal('no admin key copy is waiting on this machine', `ask the sender to run \`machine admin share-key --to ${ownName(configDir)}\` on the machine that holds the admin key`);
+  }
+  const now = o.now();
+  if (pending.length === 1) return { copy: pending[0] as PendingCopy, picked: false };
+  o.say(`${pending.length} admin key copies are waiting on this machine:\n${pending.map((p, i) => `  ${i + 1}  ${copyLine(configDir, p, now)}`).join('\n')}\n`);
+  const noTerminal = (): KeyCopyRefusal =>
+    new KeyCopyRefusal(`no terminal to pick a copy. Nothing was changed; ${pending.length} copies are still waiting`, `run \`machine admin key ${verb} <code>\` with one of the codes above, or run \`machine admin key ${verb}\` in a terminal window`);
+  const answer = (await askVisible(o, `Which copy do you want to ${verb}? Type its number (1-${pending.length}), Enter to cancel: `, noTerminal)).trim();
+  if (answer.length === 0) throw new KeyCopyRefusal(`no copy chosen: nothing was changed; ${pending.length} copies are still waiting`, `run \`machine admin key ${verb}\` again and type a number from 1 to ${pending.length}`);
+  const index = /^\d{1,3}$/.test(answer) ? Number(answer) : 0;
+  if (index < 1 || index > pending.length) {
+    throw new KeyCopyRefusal(`"${printable(answer).slice(0, 40)}" is not a number from 1 to ${pending.length}: nothing was changed`, `run \`machine admin key ${verb}\` again and type one of 1 to ${pending.length}, or name the copy with its code: machine admin key ${verb} <code>`);
+  }
+  return { copy: pending[index - 1] as PendingCopy, picked: true };
+}
+
+/**
+ * `machine admin key accept [<code>]`: pick the copy (the only one, a numbered choice, or the code given), show what arrived, ask y/N, test the passphrase if it is typed, store the file
+ * without overwriting, remove the pending copy.
+ */
+export async function runKeyAccept(configDir: string, reference: string | undefined, o: KeyCommandOptions): Promise<void> {
   const pin = readAdminPin(configDir);
-  const copy = findPendingCopy(configDir, reference);
+  const { copy } = await chooseCopy(configDir, reference, 'accept', o);
+  const code = copyCode(copy);
   let file: AdminKeyEnvelope;
   try {
     // Checked again now: the pin may have changed since the copy arrived.
     file = checkAdminKeyCopy(copy.file, pin.adminPublicKey);
   } catch (e) {
-    throw new Error(`${(e as Error).message}. The waiting copy ${copy.id} was KEPT, nothing was stored: reject it with \`machine admin key reject ${copy.id}\``);
+    throw new KeyCopyRefusal(`${(e as Error).message}. The waiting copy ${code} was KEPT, nothing was stored`, `machine admin key reject ${code}`);
   }
   const held = keyFileState(configDir, file);
   if (held.state === 'same') {
@@ -112,17 +177,18 @@ export async function runKeyAccept(configDir: string, reference: string, o: KeyC
     return;
   }
   if (held.state !== 'absent') {
-    throw new Error(
-      `this machine already holds an encrypted admin key file ${held.reason !== undefined ? `that ${held.reason}` : 'with other bytes than this copy'} (${adminKeyFile(configDir)}): it was KEPT and nothing was stored (a copy never overwrites). The copy ${copy.id} is still waiting: reject it with \`machine admin key reject ${copy.id}\`, or move your file away and accept again`,
+    throw new KeyCopyRefusal(
+      `this machine already holds an encrypted admin key file ${held.reason !== undefined ? `that ${held.reason}` : 'with other bytes than this copy'} (${adminKeyFile(configDir)}): it was KEPT and nothing was stored (a copy never overwrites). The copy ${code} is still waiting`,
+      `machine admin key reject ${code}, or move your file away and accept again`,
     );
   }
   const hint = hintOf(file);
   o.say(
     [
       `An encrypted copy of the admin key was sent to this machine:`,
-      `  id          ${copy.id}`,
+      `  code        ${code}`,
       `  from        ${senderText(configDir, copy.from, o.now())}`,
-      `  received    ${iso(copy.receivedAt)}`,
+      `  received    ${whenText(copy.receivedAt, o.now())}`,
       `  admin key   ${printable(copy.adminKeyId)} (the one this machine pins)`,
       `  protection  PBKDF2-SHA256, ${file.kdf.iterations} iterations, AES-256-GCM`,
       ...(hint !== undefined ? [`  hint        ${printable(hint)} (written by whoever holds the file: a reminder, not a proof)`] : []),
@@ -132,15 +198,9 @@ export async function runKeyAccept(configDir: string, reference: string, o: KeyC
       '',
     ].join('\n'),
   );
-  let answer: string;
-  try {
-    answer = await o.ask('Store this copy on this machine? [y/N] ');
-  } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
-    throw new Error(`no terminal to confirm: run \`machine admin key accept ${copy.id}\` in a terminal window. Nothing was stored; the copy is still waiting`);
-  }
+  const answer = await askVisible(o, 'Store this copy on this machine? [y/N] ', () => new KeyCopyRefusal(`no terminal to confirm. Nothing was stored; the copy ${code} is still waiting`, `run \`machine admin key accept ${code}\` in a terminal window`));
   if (!/^\s*(y|yes)\s*$/i.test(answer)) {
-    throw new Error(`not accepted: nothing was stored. The copy ${copy.id} is still waiting (\`machine admin key reject ${copy.id}\` removes it)`);
+    throw new KeyCopyRefusal(`not accepted: nothing was stored. The copy ${code} is still waiting`, `machine admin key accept ${code} stores it, machine admin key reject ${code} removes it`);
   }
   const typed = await o.prompt(`${hint !== undefined ? `Hint: ${printable(hint)}\n` : ''}Admin passphrase, to test the copy (Enter to skip the test): `);
   let tested = false;
@@ -152,23 +212,38 @@ export async function runKeyAccept(configDir: string, reference: string, o: KeyC
       pair.privateKeyPkcs8.fill(0);
       tested = true;
     } catch (e) {
-      throw new Error(`${(e as Error).message}. The copy ${copy.id} is still waiting, nothing was stored: it may be damaged, or the passphrase is not the one of this file`);
+      throw new KeyCopyRefusal(
+        `${(e as Error).message}. The copy ${code} is still waiting, nothing was stored: it may be damaged, or the passphrase is not the one of this file`,
+        `run \`machine admin key accept ${code}\` again with the passphrase of this file, or \`machine admin key reject ${code}\` to remove the copy`,
+      );
     }
   }
   const outcome = storeAdminKeyCopy(configDir, file, pin);
   if (outcome.kind !== 'stored' && outcome.kind !== 'already-here') {
-    throw new Error(`the copy could not be stored (${outcome.kind}${'reason' in outcome ? `: ${outcome.reason}` : ''}). It is still waiting: fix the cause, then run \`machine admin key accept ${copy.id}\` again`);
+    throw new KeyCopyRefusal(`the copy could not be stored (${outcome.kind}${'reason' in outcome ? `: ${outcome.reason}` : ''}). It is still waiting`, `fix the cause, then run \`machine admin key accept ${code}\` again`);
   }
   dropPendingCopy(configDir, copy.id);
   o.say(`[ok] encrypted admin key stored: ${adminKeyFile(configDir)}${tested ? ' (the passphrase opens it)' : ' (the passphrase was not tested)'}. This machine can now approve, allow and invite when the passphrase is typed\n`);
   await audited(o, { event: 'admin-key-copy-accepted', id: copy.id, adminKeyId: copy.adminKeyId, tested });
 }
 
-/** `machine admin key reject <id>`: remove a waiting copy. Nothing is stored and the key file is never touched. */
-export async function runKeyReject(configDir: string, reference: string, o: KeyCommandOptions): Promise<void> {
-  const copy: PendingCopy = findPendingCopy(configDir, reference);
+/**
+ * `machine admin key reject [<code>]`: remove a waiting copy. With a code it acts at once (the person named it). Without one, the copy is picked as in `accept` and a
+ * y/N confirms it (nothing named it). Nothing is stored and the key file is never touched.
+ */
+export async function runKeyReject(configDir: string, reference: string | undefined, o: KeyCommandOptions): Promise<void> {
+  const { copy, picked } = await chooseCopy(configDir, reference, 'reject', o);
+  const code = copyCode(copy);
+  if (reference === undefined) {
+    const lead = picked ? '' : `One admin key copy is waiting: ${copyLine(configDir, copy, o.now())}.\n`;
+    if (lead.length > 0) o.say(lead);
+    const answer = await askVisible(o, `Reject the copy ${picked ? `${code} ` : ''}from ${senderName(configDir, copy.from, o.now())}? [y/N] `, () => new KeyCopyRefusal(`no terminal to confirm. Nothing was removed; the copy ${code} is still waiting`, `run \`machine admin key reject ${code}\` (naming the copy needs no question)`));
+    if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+      throw new KeyCopyRefusal(`not rejected: nothing was removed. The copy ${code} is still waiting`, `machine admin key reject ${code} removes it, machine admin key accept ${code} stores it`);
+    }
+  }
   dropPendingCopy(configDir, copy.id);
-  o.say(`[ok] the waiting copy ${copy.id} was rejected and removed; the key file of this machine was not touched. The sender can send it again (it asks for nothing here until you accept)\n`);
+  o.say(`[ok] the waiting copy ${code} was rejected and removed; the key file of this machine was not touched. The sender can send it again (it asks for nothing here until you accept)\n`);
   await audited(o, { event: 'admin-key-copy-rejected', id: copy.id, adminKeyId: copy.adminKeyId });
 }
 

@@ -118,3 +118,29 @@ export function buildAdminKeyCopyDocument(input: AdminKeyCopyInput, adminPrivate
     adminPrivateKeyPkcs8,
   );
 }
+
+const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
+
+/** Length of the short code: 50 bits, far more than the 8 copies that can wait on a machine. */
+export const ADMIN_KEY_COPY_SHORT_CODE_LENGTH = 10;
+
+/**
+ * What a person reads and types instead of the 22-character id (which holds - and _, so a double click stops in the middle): the first 10 characters of the lowercase
+ * base32 of the same 16 hash bytes. Display only: the wire id is unchanged. An id that is not 22 base64url characters is hashed first (stable, never throws).
+ */
+export function adminKeyCopyShortCode(id: string): string {
+  const bytes = /^[A-Za-z0-9_-]{22}$/.test(id) ? Buffer.from(id, 'base64url') : createHash('sha256').update(id, 'utf8').digest().subarray(0, 16);
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5 && out.length < ADMIN_KEY_COPY_SHORT_CODE_LENGTH) {
+      out += BASE32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+    value &= (1 << bits) - 1;
+  }
+  return out;
+}

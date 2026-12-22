@@ -1,5 +1,6 @@
 import { runKeyAccept, runKeyList, runKeyMeasure, runKeyReencrypt, runKeyReject } from './adminKeyCommand.js';
 import { keyCopyAuditVia } from './adminKeyCopyCli.js';
+import { KeyCopyRefusal } from './adminKeyPending.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { runShareKey, ShareKeyRefusal } from './adminShareKey.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
@@ -17,9 +18,9 @@ export interface KeyCommandIo {
   now: () => number;
 }
 
-const KEY_USAGE_DETAIL = 'usage: machine admin key [list] | accept <id> | reject <id> | reencrypt | measure';
+const KEY_USAGE_DETAIL = 'usage: machine admin key [list] | accept [<code>] | reject [<code>] | reencrypt | measure';
 
-/** `machine admin key [list|accept <id>|reject <id>|reencrypt|measure]`: the key file of this machine and the copies other machines sent. */
+/** `machine admin key [list|accept [<code>]|reject [<code>]|reencrypt|measure]`: the key file of this machine and the copies other machines sent. */
 export async function runAdminKeyCommand(ctx: CommandContext, io: KeyCommandIo): Promise<number> {
   const { args, rest, configDir, fail, emit } = ctx;
   const [, first, second] = rest;
@@ -32,13 +33,10 @@ export async function runAdminKeyCommand(ctx: CommandContext, io: KeyCommandIo):
       emit({ pending: r.pending, adminKeyCopy: r.fileLine ?? null }, r.text);
       return EXIT.ok;
     }
-    if ((action === 'accept' || action === 'reject') && second === undefined) {
-      return usageFail(ctx, problem(`\`machine admin key ${action}\` needs the id of a copy.`, `machine admin key ${action} <id>`, `${KEY_USAGE_DETAIL} (\`machine admin key\` lists the copies that wait)`));
-    }
     if ((action === 'accept' || action === 'reject') && rest[3] === undefined) {
       const options = { prompt: io.prompt, ask: io.ask, say, now: io.now, audit: keyCopyAuditVia(ctx) };
-      if (action === 'accept') await runKeyAccept(configDir, second as string, options);
-      else await runKeyReject(configDir, second as string, options);
+      if (action === 'accept') await runKeyAccept(configDir, second, options);
+      else await runKeyReject(configDir, second, options);
       return EXIT.ok;
     }
     if (action === 'reencrypt' && second === undefined) {
@@ -52,9 +50,10 @@ export async function runAdminKeyCommand(ctx: CommandContext, io: KeyCommandIo):
     const known = ['list', 'accept', 'reject', 'reencrypt', 'measure'].includes(action);
     if (!known) return usageFail(ctx, problem(`unknown action "${action}" for \`machine admin key\`.`, 'machine admin key list', KEY_USAGE_DETAIL));
     const extra = action === 'list' ? rest[2] : action === 'accept' || action === 'reject' ? rest[3] : second;
-    return usageFail(ctx, arityProblem(`admin key ${action}`, action === 'accept' || action === 'reject' ? '<id>' : '', undefined, extra, KEY_USAGE_DETAIL));
+    return usageFail(ctx, arityProblem(`admin key ${action}`, action === 'accept' || action === 'reject' ? '[<code>]' : '', undefined, extra, KEY_USAGE_DETAIL));
   } catch (e) {
     if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof KeyCopyRefusal) return ctx.out.fail(e.message, e.fix, EXIT.failure);
     return fail((e as Error).message);
   }
 }

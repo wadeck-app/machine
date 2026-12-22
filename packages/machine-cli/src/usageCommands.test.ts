@@ -47,11 +47,9 @@ const CASES: Array<[string[], string, string]> = [
   [['log', '--follow', '--limit', '5'], '--limit needs --since with --follow.', 'machine log --follow --since 30m --limit 5'],
   [['log', '--follow', '--width', '10'], '--width needs a number of columns from 40 to 300, got "10".', 'machine log --follow --width 120'],
   // machine admin key / share-key
-  [['admin', 'key', 'accept'], '`machine admin key accept` needs the id of a copy.', 'machine admin key accept <id>'],
-  [['admin', 'key', 'reject'], '`machine admin key reject` needs the id of a copy.', 'machine admin key reject <id>'],
   [['admin', 'key', 'frob'], 'unknown action "frob" for `machine admin key`.', 'machine admin key list'],
   [['admin', 'key', 'reencrypt', 'x'], 'unexpected argument "x" for `machine admin key reencrypt`.', 'machine admin key reencrypt'],
-  [['admin', 'key', 'accept', 'a', 'b'], 'unexpected argument "b" for `machine admin key accept`.', 'machine admin key accept <id>'],
+  [['admin', 'key', 'accept', 'a', 'b'], 'unexpected argument "b" for `machine admin key accept`.', 'machine admin key accept [<code>]'],
   [['admin', 'share-key'], '`machine admin share-key` needs --to.', 'machine admin share-key --to <machine>[,<machine>...]'],
   [['admin', 'share-key', 'x', '--to', 'a'], 'unexpected argument "x" for `machine admin share-key`.', 'machine admin share-key --to a'],
   // machine admin allow-set

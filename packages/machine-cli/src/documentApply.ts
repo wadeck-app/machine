@@ -1,4 +1,4 @@
-import { canonicalize, isRevoked, openPairSecret, verifyInboxDocument, type Json, type VerifiedDocument } from '@wadeck-app/machine-core';
+import { adminKeyCopyShortCode, canonicalize, isRevoked, openPairSecret, verifyInboxDocument, type Json, type VerifiedDocument } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { addPendingCopy, keyFileState, readPendingStore } from './adminKeyPending.js';
 import type { MachineIdentity } from './identity.js';
@@ -117,7 +117,7 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
         o.audit?.({ event: 'admin-key-copy-received', id, from, adminKeyId });
       }
       const added = addPendingCopy(o.configDir, { id, from, adminKeyId, receivedAt: now, file }, now);
-      if (added === 'added') o.log?.(`[warn] an encrypted admin key copy is waiting on this machine (id ${id}): run machine admin key accept ${id}, or machine admin key reject ${id}`);
+      if (added === 'added') o.log?.(`[warn] an encrypted admin key copy is waiting on this machine (code ${adminKeyCopyShortCode(id)}): run machine admin key accept ${adminKeyCopyShortCode(id)}, or machine admin key reject ${adminKeyCopyShortCode(id)}`);
       return added === 'added' ? {} : { reason: 'already-installed' };
     }
     if (verified.revocation.body.entries.some((entry) => entry.uuid === selfUuid)) {

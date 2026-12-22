@@ -2,7 +2,7 @@ import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, unl
 import { join } from 'node:path';
 import { canonicalize, checkAdminKeyCopy, parseAdminKeyCopyText, SHARED_COPY_ITERATIONS, type AdminKeyEnvelope, type Json } from '@wadeck-app/machine-core';
 import { adminKeyFile, adminPinFile, readAdminPin, type AdminPin } from './admin.js';
-import { readPendingStore } from './adminKeyPending.js';
+import { copyCode, readPendingStore } from './adminKeyPending.js';
 import { readDaemonState } from './daemonPortFile.js';
 import { withFileLock } from './fsutil.js';
 import { SECRETS_DIRNAME } from './paths.js';
@@ -189,7 +189,7 @@ export function adminKeyCopyStatus(configDir: string): CopyStatus | undefined {
 export function pendingCopyLines(configDir: string): string[] {
   try {
     return readPendingStore(configDir).pending.map(
-      (p) => `[warn] an encrypted admin key copy is waiting on this machine (id ${p.id}, ${p.file.kdf.iterations} KDF iterations): machine admin key accept ${p.id} to store it, or machine admin key reject ${p.id}`,
+      (p) => `[warn] an encrypted admin key copy is waiting on this machine (code ${copyCode(p)}, ${p.file.kdf.iterations} KDF iterations): machine admin key accept ${copyCode(p)} to store it, or machine admin key reject ${copyCode(p)}`,
     );
   } catch (e) {
     return [`[warn] pending admin key copies could not be read: ${(e as Error).message}`];

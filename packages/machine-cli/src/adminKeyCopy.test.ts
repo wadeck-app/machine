@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { encryptAdminKey, generateSigningKeyPair, type AdminKeyEnvelope } from '@wadeck-app/machine-core';
+import { adminKeyCopyShortCode, encryptAdminKey, generateSigningKeyPair, type AdminKeyEnvelope } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { adminInit, adminKeyFile, pinAdminKey, readAdminPin } from './admin.js';
 import { adminKeyCopyStatus, adminKeyFileForApproval, describeCopyOutcome, pendingCopyLines, storeAdminKeyCopy } from './adminKeyCopy.js';
@@ -196,13 +196,15 @@ describe('pendingCopyLines: a copy that waits is never silent', () => {
     expect(pendingCopyLines(target)).toEqual([]);
   });
 
-  it('one [warn] per waiting copy, with its id and both fixes', () => {
+  it('one [warn] per waiting copy, with its short code (no - or _) and both fixes', () => {
     addPendingCopy(target, entry('AAAAAAAAAAAAAAAAAAAAAA'), 1);
     const lines = pendingCopyLines(target);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^\[warn\] an encrypted admin key copy is waiting/);
-    expect(lines[0]).toContain('machine admin key accept AAAAAAAAAAAAAAAAAAAAAA');
-    expect(lines[0]).toContain('machine admin key reject AAAAAAAAAAAAAAAAAAAAAA');
+    const code = adminKeyCopyShortCode('AAAAAAAAAAAAAAAAAAAAAA');
+    expect(lines[0]).toContain(`(code ${code}, `);
+    expect(lines[0]).toContain(`machine admin key accept ${code} to store it, or machine admin key reject ${code}`);
+    expect(lines[0]).not.toContain('AAAAAAAAAAAAAAAAAAAAAA');
     expect(lines[0]).not.toContain(envelope.ciphertext);
   });
 

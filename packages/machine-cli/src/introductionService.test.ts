@@ -327,6 +327,14 @@ describe('a candidate knocks', () => {
     expect(service.candidacies()).toHaveLength(1);
     expect(service.candidacies()[0]?.id).toBe(id);
   });
+
+  // MACH-160: the id is typed by a person (`machine admin approve <id>`): letters and digits only, so a double click selects all of it. Old base64url ids are still prefix-matched by the approver.
+  it('a candidacy id is 32 hex characters (no - or _)', async () => {
+    await boot();
+    const pin = pinOf(await openWindow());
+    await candidate(pin);
+    expect(service.candidacies()[0]?.id).toMatch(/^[0-9a-f]{32}$/);
+  });
 });
 
 describe('the decision of the approver', () => {

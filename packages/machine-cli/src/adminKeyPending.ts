@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { canonicalize, checkAdminKeyCopy, type AdminKeyEnvelope, type Json } from '@wadeck-app/machine-core';
+import { adminKeyCopyShortCode, canonicalize, checkAdminKeyCopy, type AdminKeyEnvelope, type Json } from '@wadeck-app/machine-core';
 import { adminKeyFile } from './admin.js';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 import { SECRETS_DIRNAME } from './paths.js';
@@ -12,7 +12,7 @@ import { SECRETS_DIRNAME } from './paths.js';
 /** More pending copies than this are refused: only the admin key signs one, so this is a mistake or a loop of a sender, never a crowd. */
 export const MAX_PENDING_COPIES = 8;
 export interface PendingCopy {
-  /** The id of the document (22 characters of base64url): what `machine admin key accept <id>` names. */
+  /** The id of the document (22 characters of base64url, wire id). A person types its short code (`copyCode`) or this id: `machine admin key accept <code|id>`. */
   id: string;
   /** The uuid of the sending machine, as the document claims it (null: the sender has no identity). */
   from: string | null;
@@ -87,14 +87,35 @@ export function addPendingCopy(configDir: string, copy: PendingCopy, _now: numbe
   });
 }
 
-/** One pending copy by its id or a unique prefix of it (4 characters or more). Throws with the list of ids when none or several match. */
-export function findPendingCopy(configDir: string, reference: string): PendingCopy {
+/** A refusal of `machine admin key`: the cause and the command that fixes it (printed as `[fail] cause`, `Fix: fix`, `Details: log`). */
+export class KeyCopyRefusal extends Error {
+  constructor(
+    message: string,
+    readonly fix: string,
+  ) {
+    super(message);
+    this.name = 'KeyCopyRefusal';
+  }
+}
+
+/** What a person reads and types for a waiting copy: 10 letters and digits (no - or _), see `adminKeyCopyShortCode`. The 22-character id stays accepted. */
+export const copyCode = (copy: Pick<PendingCopy, 'id'>): string => adminKeyCopyShortCode(copy.id);
+
+/**
+ * One pending copy by its full id, a unique prefix of it, or a unique prefix of its short code (4 characters or more, the code is case-insensitive). Throws a
+ * `KeyCopyRefusal` naming the codes that wait when none or several match.
+ */
+export function findPendingCopy(configDir: string, reference: string, verb: 'accept' | 'reject' = 'accept'): PendingCopy {
   const { pending } = readPendingStore(configDir);
-  if (pending.length === 0) throw new Error('no admin key copy is waiting on this machine (`machine admin key` lists them)');
-  const matches = reference.length >= 4 ? pending.filter((p) => p.id.startsWith(reference)) : [];
+  if (pending.length === 0) throw new KeyCopyRefusal('no admin key copy is waiting on this machine', 'ask the sender to run `machine admin share-key --to <this machine>`; `machine admin key` lists what waits');
+  const exact = pending.filter((p) => p.id === reference);
+  if (exact.length === 1) return exact[0] as PendingCopy;
+  const wanted = reference.toLowerCase();
+  const matches = reference.length >= 4 ? pending.filter((p) => p.id.startsWith(reference) || copyCode(p).startsWith(wanted)) : [];
   if (matches.length === 1) return matches[0] as PendingCopy;
-  const ids = pending.map((p) => p.id).join(', ');
-  throw new Error(matches.length > 1 ? `"${reference}" matches ${matches.length} waiting copies: give more characters of the id (${ids})` : `no waiting copy matches "${reference}" (waiting: ${ids}); give the id, or at least its first 4 characters`);
+  const codes = pending.map(copyCode).join(', ');
+  if (matches.length > 1) throw new KeyCopyRefusal(`"${reference}" matches ${matches.length} waiting copies (codes: ${codes})`, `machine admin key ${verb} <code> with more characters, up to the whole code (${matches.map(copyCode).join(', ')})`);
+  throw new KeyCopyRefusal(`no waiting copy matches "${reference}" (waiting: ${codes})`, `give a code of at least 4 characters, or run \`machine admin key ${verb}\` with no code to pick from the list`);
 }
 
 /** Removes a copy from the pending list. Idempotent for a copy that is already gone. */

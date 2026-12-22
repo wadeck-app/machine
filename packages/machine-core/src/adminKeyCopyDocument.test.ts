@@ -4,6 +4,7 @@ import {
   ADMIN_KEY_COPY_DOMAIN,
   ADMIN_KEY_COPY_LIFETIME_SECONDS,
   adminKeyCopyDocumentId,
+  adminKeyCopyShortCode,
   buildAdminKeyCopyDocument,
   type AdminKeyCopyBody,
 } from './adminKeyCopyDocument.js';
@@ -161,5 +162,27 @@ describe('admin-key-copy document: identity and replay', () => {
   it('the lifetime constant is shorter than what the relay keeps', () => {
     expect(ADMIN_KEY_COPY_LIFETIME_SECONDS).toBeGreaterThan(0);
     expect(ADMIN_KEY_COPY_LIFETIME_SECONDS).toBeLessThanOrEqual(30 * 86_400);
+  });
+});
+
+describe('admin-key-copy document: short code a person reads', () => {
+  it('is 10 lowercase letters and digits (no - or _), from the same 16 bytes as the id', () => {
+    // 16 zero bytes encode to base64url "AAAAAAAAAAAAAAAAAAAAAA" and to base32 "aaaaaaaa...".
+    expect(adminKeyCopyShortCode('AAAAAAAAAAAAAAAAAAAAAA')).toBe('aaaaaaaaaa');
+    // 0xff x16 is "_____________________w" in base64url; base32 of 0xff bytes is "7777...".
+    expect(adminKeyCopyShortCode('_____________________w')).toBe('7777777777');
+  });
+
+  it('never contains - or _, for any id, and is stable', () => {
+    const { file } = setup();
+    const id = adminKeyCopyDocumentId(SELF, file);
+    expect(adminKeyCopyShortCode(id)).toMatch(/^[a-z2-7]{10}$/);
+    expect(adminKeyCopyShortCode(id)).toBe(adminKeyCopyShortCode(id));
+    expect(adminKeyCopyShortCode(adminKeyCopyDocumentId(OTHER, file))).not.toBe(adminKeyCopyShortCode(id));
+  });
+
+  it('an id that is not 22 base64url characters still gets a stable code (hash of the text)', () => {
+    expect(adminKeyCopyShortCode('not an id')).toMatch(/^[a-z2-7]{10}$/);
+    expect(adminKeyCopyShortCode('not an id')).toBe(adminKeyCopyShortCode('not an id'));
   });
 });

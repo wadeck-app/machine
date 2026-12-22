@@ -189,6 +189,7 @@ export {
   ADMIN_KEY_COPY_DOMAIN,
   ADMIN_KEY_COPY_LIFETIME_SECONDS,
   adminKeyCopyDocumentId,
+  adminKeyCopyShortCode,
   buildAdminKeyCopyDocument,
   signAdminKeyCopy,
   verifyAdminKeyCopy,

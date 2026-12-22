@@ -12,6 +12,9 @@ import { readMachine } from './identity.js';
 import { exportMachineInfo } from './network.js';
 import { SECRETS_DIRNAME } from './paths.js';
 import { cli, makeAdmin, ok, type TestAdmin } from './testing.js';
+import { adminKeyCopyShortCode } from '@wadeck-app/machine-core';
+
+const codeOf = adminKeyCopyShortCode;
 
 // WP4 and WP7 of admin-key-distribution.md: `machine admin key` (list), `accept <id>`, `reject <id>`, `reencrypt`, `measure`. The receiving machine is `laptop`,
 // the machine that holds the admin key is `desktop`. Nothing here loads the machine: the iteration count of the shared target is paid in ONE test.
@@ -79,21 +82,22 @@ describe('machine admin key (list)', () => {
     expect(r.out).toMatch(/admin key copy: absent/);
   });
 
-  it('lists a waiting copy with its id, sender, key id and iterations, never the file content', async () => {
+  it('lists a waiting copy with its short code (not the id), sender, key id and iterations, never the file content', async () => {
     const id = await arrive();
     const r = await ok(laptop, ['admin', 'key']);
-    expect(r.out).toContain(id);
+    expect(r.out).toContain(`  ${codeOf(id)}  from ${SENDER}`);
+    expect(r.out).not.toContain(id);
     expect(r.out).toContain(SENDER);
     expect(r.out).toContain(admin.adminKeyId);
     expect(r.out).toContain('600000');
     expect(r.out).not.toContain(adminFile().ciphertext);
   });
 
-  it('machine status warns while a copy waits, naming the id and both commands, and stops warning once it is decided', async () => {
+  it('machine status warns while a copy waits, naming the short code and both commands, and stops warning once it is decided', async () => {
     const id = await arrive();
     const before = await ok(laptop, ['status']);
-    expect(before.out).toContain(`[warn] an encrypted admin key copy is waiting on this machine (id ${id}`);
-    expect(before.out).toContain(`machine admin key accept ${id}`);
+    expect(before.out).toContain(`[warn] an encrypted admin key copy is waiting on this machine (code ${codeOf(id)}, `);
+    expect(before.out).toContain(`machine admin key accept ${codeOf(id)} to store it`);
     await ok(laptop, ['admin', 'key', 'reject', id]);
     expect((await ok(laptop, ['status'])).out).not.toContain('is waiting on this machine');
   });
@@ -101,8 +105,8 @@ describe('machine admin key (list)', () => {
   it('--json carries the same facts and no ciphertext', async () => {
     const id = await arrive();
     const r = await ok(laptop, ['admin', 'key', '--json']);
-    const parsed = JSON.parse(r.out) as { pending: Array<{ id: string; adminKeyId: string; iterations: number }> };
-    expect(parsed.pending).toMatchObject([{ id, adminKeyId: admin.adminKeyId, iterations: 600_000 }]);
+    const parsed = JSON.parse(r.out) as { pending: Array<{ id: string; code: string; adminKeyId: string; iterations: number }> };
+    expect(parsed.pending).toMatchObject([{ id, code: codeOf(id), adminKeyId: admin.adminKeyId, iterations: 600_000 }]);
     expect(r.out).not.toContain(adminFile().ciphertext);
   });
 });
@@ -168,12 +172,12 @@ describe('machine admin key accept', () => {
     expect(readPendingStore(laptop).pending).toHaveLength(1);
   });
 
-  it('an unknown id names the ids that wait', async () => {
+  it('an unknown id names the codes that wait, with [fail] cause and Fix', async () => {
     const id = await arrive();
     const s = script([]);
     const r = await cli(laptop, ['admin', 'key', 'accept', 'zzzzzzzz'], s.prompt, { ask: s.ask });
-    expect(r.code).not.toBe(0);
-    expect(r.err).toContain(id);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(`[fail] no waiting copy matches "zzzzzzzz" (waiting: ${codeOf(id)})\nFix: `);
   });
 
   it('a unique prefix of the id is enough', async () => {
@@ -244,18 +248,24 @@ describe('machine admin key reject', () => {
     expect(auditLines(laptop)).toContain('admin-key-copy-rejected');
   });
 
-  it('an unknown id is an error naming the ids that wait, and removes nothing', async () => {
+  it('an unknown id is an error naming the codes that wait, and removes nothing', async () => {
     const id = await arrive();
     const r = await cli(laptop, ['admin', 'key', 'reject', 'zzzzzzzz']);
-    expect(r.code).not.toBe(0);
-    expect(r.err).toContain(id);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(codeOf(id));
     expect(readPendingStore(laptop).pending).toHaveLength(1);
   });
 
-  it('needs an id', async () => {
+  it('with no id and nothing waiting: [fail] cause, Fix naming the sender command', async () => {
     const r = await cli(laptop, ['admin', 'key', 'reject']);
-    expect(r.code).toBe(2);
-    expect(r.err).toMatch(/^\[fail\] `machine admin key reject` needs the id of a copy\.\nFix: machine admin key reject <id>\n/);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/^\[fail\] no admin key copy is waiting on this machine\nFix: ask the sender to run `machine admin share-key --to laptop` on the machine that holds the admin key\n/);
+  });
+
+  it('the full 22-character id keeps working', async () => {
+    const id = await arrive();
+    expect((await cli(laptop, ['admin', 'key', 'reject', id])).code).toBe(0);
+    expect(readPendingStore(laptop).pending).toHaveLength(0);
   });
 });
 

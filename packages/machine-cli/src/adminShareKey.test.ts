@@ -341,8 +341,10 @@ describe('machine admin share-key: the words (B3)', () => {
     expect(lines[0]).toBe('Admin key copy for laptop: with its passphrase the file can sign for the whole network; a copy cannot be taken back');
     expect(lines[1]).toBe('Signing...');
     // Nothing answered directly: the copy is only LEFT at the relay, and the line says so (never "delivered"); the target cannot be woken here (no wake setup).
-    expect(lines.at(-1)).toBe(`[ok] copy left for "laptop" at the relay: it installs when laptop is back (\`machine wake laptop\` wakes it now), then run \`machine admin key accept ${r.sent[0]?.id}\` there`);
+    expect(lines.at(-1)).toBe(`[ok] copy left for "laptop" at the relay: it installs when laptop is back (\`machine wake laptop\` wakes it now), then run \`machine admin key accept ${r.sent[0]?.code}\` there`);
     expect(r.sent[0]?.delivery).toBe('left-at-relay');
+    // MACH-160: the person reads and types a code with letters and digits only; the wire id stays in `id`.
+    expect(r.sent[0]?.code).toMatch(/^[a-z2-7]{10}$/);
     expect(t.said.join('')).not.toMatch(/KDF|PENDING|iterations|uuid|delivered/);
   });
 
@@ -351,7 +353,7 @@ describe('machine admin share-key: the words (B3)', () => {
     const t = options({ direct: async () => ({ ok: true, outcome: 'installed', ms: 100 }) });
     const r = await runShareKey(adminDir, t.o);
     const lines = t.said.join('').split('\n').filter((l) => l !== '');
-    expect(lines.at(-1)).toBe(`[ok] copy delivered to "laptop": there, run \`machine admin key accept ${r.sent[0]?.id}\``);
+    expect(lines.at(-1)).toBe(`[ok] copy delivered to "laptop": there, run \`machine admin key accept ${r.sent[0]?.code}\``);
     expect(r.sent[0]?.delivery).toBe('delivered');
     expect(inboxCopies('laptop')).toHaveLength(0);
   });
@@ -361,7 +363,7 @@ describe('machine admin share-key: the words (B3)', () => {
     const t = options({ direct: async () => ({ ok: false, code: 'refused', cause: 'laptop refused the document (unverified)', ms: 100 }) });
     const r = await runShareKey(adminDir, t.o);
     const lines = t.said.join('').split('\n').filter((l) => l !== '');
-    expect(lines.at(-1)).toBe(`[ok] copy left for "laptop" at the relay: it installs it at its next inbox check, then run \`machine admin key accept ${r.sent[0]?.id}\` there`);
+    expect(lines.at(-1)).toBe(`[ok] copy left for "laptop" at the relay: it installs it at its next inbox check, then run \`machine admin key accept ${r.sent[0]?.code}\` there`);
   });
 
   it('the file, the iterations and the pending rule are facts for the log', async () => {
