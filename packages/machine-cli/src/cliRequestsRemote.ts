@@ -16,6 +16,7 @@ import { loadNetwork } from './network.js';
 import { confirmFromAnswer } from './noticeRecipientsSent.js';
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import { listRequestsOnPeer, peekRequestsOnPeer, type ListRequestsResult } from './requestsRemote.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine requests <machine>` and `machine requests --all` (decision 74): the ADMIN machine asks peers for the requests they refused because
 // the command is not allowed. Read-only on both sides. The request is signed with the admin key (one passphrase for all the peers), so only the
@@ -34,9 +35,9 @@ interface PeerOutcome {
 export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Promise<number> {
   const { args, rest, io, configDir, fail, emit, out } = ctx;
   const epochSeconds = () => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
-  const usage = 'usage: machine requests <machine> [--limit <n>] | machine requests --all [--limit <n>] (asks the peers, admin machine only; `machine requests` alone reads this machine)';
-  if (rest.length > 1) return fail(`unexpected argument "${rest[1] as string}". ${usage}`, EXIT.usage);
-  if (rest.length === 1 && args.all === true) return fail(`a machine and --all cannot be combined. ${usage}`, EXIT.usage);
+  const detail = 'usage: machine requests <machine> [--limit <n>] | machine requests --all [--limit <n>] (asks the peers, admin machine only; `machine requests` alone reads this machine)';
+  if (rest.length > 1) return usageFail(ctx, arityProblem('requests', rest[0] as string, undefined, rest[1], detail));
+  if (rest.length === 1 && args.all === true) return usageFail(ctx, problem('a machine and --all cannot be combined.', 'machine requests --all', detail));
   if (args.history === true || args.since !== undefined || args.event !== undefined || args.peer !== undefined) {
     return fail('--history, --since, --event and --peer are local only: the history of a machine is its own audit log, run `machine requests --history` on that machine (the remote view lists the pending requests only)', EXIT.usage);
   }

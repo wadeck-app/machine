@@ -1,6 +1,7 @@
 import { ACTIVITY_MAX_LIMIT, formatRunTime, type ActivityEvent, type ActivityQueryText } from '@wadeck-app/machine-core';
 import { activityAnswer, type ActivityView } from './activityView.js';
 import { EXIT, type CommandContext, type Parsed, type UsageProblem } from './cliTypes.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine log`: the commands THIS machine sent (`machine run`, its outgoing run log) and received (its audit log) in one list, newest first
 // (run-log.md). Read-only, no daemon needed. Human output: at most LINE_WIDTH ASCII characters per line.
@@ -175,12 +176,12 @@ function describeFilters(query: ActivityQueryText): string {
 
 export function runActivityLog(ctx: CommandContext): number {
   const { args, rest, io, configDir, fail, emit } = ctx;
-  const usage = 'usage: machine log [--sent | --received] [--machine <name>] [--since <30m|2h|3d|date>] [--outcome <ran|refused|denied|deadline|timeout|connection-lost|error|unfinished|admin-failed>] [--text <word>] [--limit <n>] [--offset <n>] [--json]';
+  const detail = 'usage: machine log [--sent | --received] [--machine <name>] [--since <30m|2h|3d|date>] [--outcome <ran|refused|denied|deadline|timeout|connection-lost|error|unfinished|admin-failed>] [--text <word>] [--limit <n>] [--offset <n>] [--json]';
   if (rest.length > 0) {
-    return fail(`unexpected argument "${rest[0] as string}" for \`machine log\`. ${usage}`, EXIT.usage);
+    return usageFail(ctx, arityProblem('log', '', undefined, rest[0], detail));
   }
   if (args.sent === true && args.received === true) {
-    return fail(`--sent and --received contradict each other: remove one of them, or neither to see both. ${usage}`, EXIT.usage);
+    return usageFail(ctx, problem('--sent and --received contradict each other.', 'machine log --sent', `${detail} (remove one of them, or neither to see both)`));
   }
   const query: ActivityQueryText = {
     ...(args.sent === true ? { direction: 'sent' } : {}),
@@ -197,7 +198,7 @@ export function runActivityLog(ctx: CommandContext): number {
     return fail(answer.message);
   }
   if (!answer.ok) {
-    return fail(answer.reason === 'bad-query' ? `${answer.message}. ${usage}` : answer.message, answer.reason === 'bad-query' ? EXIT.usage : EXIT.failure);
+    return answer.reason === 'bad-query' ? usageFail(ctx, problem(`${answer.message}.`, 'machine help log', detail)) : fail(answer.message, EXIT.failure);
   }
 
   for (const note of answer.runLog.recounted) {

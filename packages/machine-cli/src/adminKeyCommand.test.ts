@@ -255,7 +255,7 @@ describe('machine admin key reject', () => {
   it('needs an id', async () => {
     const r = await cli(laptop, ['admin', 'key', 'reject']);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/usage: machine admin key reject <id>/);
+    expect(r.err).toMatch(/^\[fail\] `machine admin key reject` needs the id of a copy\.\nFix: machine admin key reject <id>\n/);
   });
 });
 
@@ -374,8 +374,10 @@ describe('machine admin key measure', () => {
 
 describe('usage', () => {
   it('an unknown action is a usage error naming the actions', async () => {
-    const r = await cli(laptop, ['admin', 'key', 'frobnicate']);
+    const r = await cli(laptop, ['admin', 'key', 'frobnicate', '--verbose']);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/accept.*reject.*reencrypt.*measure/s);
+    expect(r.err).toMatch(/\[fail\] unknown action "frobnicate" for `machine admin key`\.\nFix: machine admin key list\n/);
+    // The list of the actions is in the log, shown with --verbose.
+    expect(r.err).toMatch(/\[detail\].*accept.*reject.*reencrypt.*measure/s);
   });
 });

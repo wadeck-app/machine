@@ -155,9 +155,10 @@ describe('machine log --follow', () => {
     }
     const cut = await follow(a, ['--sent', '--since', '1h', '--limit', '2']);
     expect(cut.err).toMatch(/\[info\] 1 older entries match --since 1h/);
-    const bad = await follow(a, ['--limit', '2']);
+    const bad = await follow(a, ['--limit', '2', '--verbose']);
     expect(bad.code).toBe(2);
-    expect(bad.err).toMatch(/--limit only applies to the history shown first.*--since/);
+    expect(bad.err).toMatch(/\[fail\] --limit needs --since with --follow\.\nFix: machine log --follow --since 30m --limit 2\n/);
+    expect(bad.err).toMatch(/\[detail\].*--limit only applies to the history shown first/s);
   });
 
   it('waits for a log that does not exist yet and follows it from its first line', async () => {

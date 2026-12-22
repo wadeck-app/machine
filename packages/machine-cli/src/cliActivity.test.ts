@@ -161,7 +161,8 @@ describe('machine log', () => {
     const r = await cli(a, ['log', ...flags]);
     expect(r.code).toBe(2);
     expect(r.err).toMatch(message);
-    expect(r.err).toMatch(/usage: machine log/);
+    expect(r.err).toMatch(/\nFix: machine help log\n/);
+    expect(r.err).not.toMatch(/usage:/);
   });
 
   it('warns about a machine name nobody knows instead of showing an empty list silently', async () => {

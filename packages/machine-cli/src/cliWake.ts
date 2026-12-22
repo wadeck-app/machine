@@ -35,6 +35,7 @@ import { WakeAuditError } from './wakeAudit.js';
 import { connectWithWake, settingsFromConfig, WakeError, wakeEnabled, type WakeEnv, type WakeSettings } from './wakeConnect.js';
 import { createWakeSender } from './wakeSender.js';
 import { selfMachineMessage, SELF_ADVICE, type SelfAdvice } from './selfAdvice.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine peer connect` (how this machine reaches a peer), `machine wake`, and the wake plumbing of `machine run` and `machine ping`
 // (decision 62). The pure parts are in machine-core (wake.ts, wakeSequence.ts, connections.ts) and wakeConnect.ts.
@@ -218,8 +219,8 @@ function showDocument(name: string, uuid: string, connection: PeerConnection | u
 export async function runPeerConnect(ctx: CommandContext): Promise<number> {
   const { args, rest, io, configDir, fail, emit } = ctx;
   const ref = rest[1];
-  const usage = 'usage: machine peer connect <machine> [--shell cmd|ps|bash|sh | --no-shell] [--type direct|ping-if-not-reachable-magic-packet] [--address <host:port>]... [--wake-mac <mac>] [--wake-broadcast <ipv4>] [--wake-probe <s>] [--wake-wait <s>] [--wake-max-unicast <n>] [--wake-max-broadcast <n>] [--wake-connect-timeout <ms>] [--wake-settle <s>] [--wake-hedge <ms>] | machine peer connect <machine> --show | --remove';
-  if (ref === undefined || rest.length > 2) return fail(usage, EXIT.usage);
+  const detail = 'usage: machine peer connect <machine> [--shell cmd|ps|bash|sh | --no-shell] [--type direct|ping-if-not-reachable-magic-packet] [--address <host:port>]... [--wake-mac <mac>] [--wake-broadcast <ipv4>] [--wake-probe <s>] [--wake-wait <s>] [--wake-max-unicast <n>] [--wake-max-broadcast <n>] [--wake-connect-timeout <ms>] [--wake-settle <s>] [--wake-hedge <ms>] | machine peer connect <machine> --show | --remove';
+  if (ref === undefined || rest.length > 2) return usageFail(ctx, arityProblem('peer connect', ref === undefined ? '<machine> --show' : `${ref} --show`, ref === undefined ? 'a machine' : undefined, rest[2], detail));
 
   const wakeFlags: Array<[WakeTuningField, string | undefined]> = [
     ['probeSeconds', args.wakeProbe],
@@ -235,7 +236,7 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
   if (args.show && args.remove) return fail('--show and --remove cannot be combined: --show only reads, --remove deletes the settings of the peer', EXIT.usage);
   if ((args.show || args.remove) && settingFlags.length > 0) return fail(`${args.show ? '--show' : '--remove'} takes no setting: give the settings in one command, then \`machine peer connect ${ref} --show\``, EXIT.usage);
   if (!args.show && !args.remove && settingFlags.length === 0) {
-    return fail(`nothing to set: give --shell, --address, --type, --wake-mac or a timing flag (--wake-probe, --wake-wait, --wake-max-unicast, --wake-max-broadcast, --wake-connect-timeout, --wake-settle, --wake-hedge), or --show / --remove. ${usage}`, EXIT.usage);
+    return usageFail(ctx, problem('nothing to set.', `machine peer connect ${ref} --show`, `${detail} (give --shell, --address, --type, --wake-mac or a timing flag: --wake-probe, --wake-wait, --wake-max-unicast, --wake-max-broadcast, --wake-connect-timeout, --wake-settle, --wake-hedge; or --show / --remove)`));
   }
 
   // The flags are validated before anything is read or written: a typo costs nothing.
@@ -370,7 +371,7 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
 export async function runWake(ctx: CommandContext): Promise<number> {
   const { rest, fail, emit } = ctx;
   const ref = rest[0];
-  if (ref === undefined || rest.length > 1) return fail('usage: machine wake <machine> [--address <host:port>] [--json]', EXIT.usage);
+  if (ref === undefined || rest.length > 1) return usageFail(ctx, arityProblem('wake', ref === undefined ? '<machine>' : ref, ref === undefined ? 'a machine' : undefined, rest[1], 'usage: machine wake <machine> [--address <host:port>] [--json]'));
   const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.wake);
   if ('exit' in trusted) return trusted.exit;
   const { peer } = trusted;
@@ -407,7 +408,7 @@ export function runWakeInfo(ctx: CommandContext): number {
   const { args, rest, io, fail } = ctx;
   const ref = rest[0];
   if (args.json) return fail('--json does not apply to `machine wake-info` (a checklist for a person: plain text)', EXIT.usage);
-  if (ref === undefined || rest.length > 1) return fail('usage: machine wake-info <machine>', EXIT.usage);
+  if (ref === undefined || rest.length > 1) return usageFail(ctx, arityProblem('wake-info', ref === undefined ? '<machine>' : ref, ref === undefined ? 'a machine' : undefined, rest[1], 'usage: machine wake-info <machine>'));
   const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.wake);
   if ('exit' in trusted) return trusted.exit;
   const { peer } = trusted;

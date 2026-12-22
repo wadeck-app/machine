@@ -271,7 +271,7 @@ describe('machine admin share-key on the command line', () => {
   it('needs --to', async () => {
     const r = await cli(adminDir, ['admin', 'share-key']);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/usage: machine admin share-key --to <machine>\[,<machine>\.\.\.\]/);
+    expect(r.err).toMatch(/^\[fail\] `machine admin share-key` needs --to\.\nFix: machine admin share-key --to <machine>\[,<machine>\.\.\.\]\n/);
   });
 
   it('with the file as it is (under the shared iteration count) and the re-encryption declined, it ends as [fail] cause + Fix (exit 1) with the file untouched', async () => {

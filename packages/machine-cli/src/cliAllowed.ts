@@ -11,6 +11,7 @@ import { clockText, relativeText } from './humanTime.js';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
 import { networkAliasMap } from './aliasesStore.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine allowed <machine>` (decision 71): what a machine allows, read-only (no passphrase, no question, nothing sent, nothing written).
 // A peer: the last policy signed on THIS machine (the one `machine admin allow` records), because the target never sends its list (T-03: a
@@ -35,7 +36,7 @@ function peerBlocks(body: PolicyBody, nameOf: (uuid: string) => string, now: num
 export function runAllowed(ctx: CommandContext): number {
   const { args, rest, io, configDir, fail, emit } = ctx;
   const ref = rest[0];
-  if (ref === undefined || rest.length > 1) return fail(USAGE, EXIT.usage);
+  if (ref === undefined || rest.length > 1) return usageFail(ctx, arityProblem('allowed', ref === undefined ? '<machine>' : ref, ref === undefined ? 'a machine' : undefined, rest[1], USAGE));
   try {
     const now = epochSecondsOf(ctx);
     const self = readMachine(configDir);

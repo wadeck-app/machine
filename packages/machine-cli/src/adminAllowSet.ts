@@ -39,6 +39,7 @@ import { UnresolvedReferenceError } from './adminRevoke.js';
 import { PromptTimeoutError } from './prompt.js';
 import { appVersion } from './version.js';
 import type { LocalSetsAnswer } from './allowSetLocal.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine admin allow-set <machine> <set-id> (--entries <numbers or ids> | --all-entries | --deny)` (allow-set-request.md, slice 2). The owner reads a set that a caller
 // asked for, signs ONE policy for the entries it picks (`nextPolicyBodyMany`: one version, one passphrase, y/N first, the same size check, the same prune of expired
@@ -46,26 +47,27 @@ import type { LocalSetsAnswer } from './allowSetLocal.js';
 // A set grants NOTHING: the entries come from the text this machine parsed itself (never a field the target computed), and only the signed policy adds a right (hard rule 4).
 
 const SET_ID = /^[0-9a-f][0-9a-f-]{7,35}$/;
-const USAGE = 'usage: machine admin allow-set <machine> <set-id> (--entries <numbers or ids> | --all-entries | --aliases <names>) [--aliases <names>] [--times <n> | --for <duration> | --until <date>] [--out <file>] | machine admin allow-set <machine> <set-id> --deny [--reason <text>]';
+const DETAIL = 'usage: machine admin allow-set <machine> <set-id> (--entries <numbers or ids> | --all-entries | --aliases <names>) [--aliases <names>] [--times <n> | --for <duration> | --until <date>] [--out <file>] | machine admin allow-set <machine> <set-id> --deny [--reason <text>]';
 
 type Action = { kind: 'deny' } | { kind: 'entries'; text: string } | { kind: 'all' } | { kind: 'aliases' };
 
 export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (label: string) => Promise<string>): Promise<number> {
   const { args, rest, io, configDir, fail, emit } = ctx;
   const epochSeconds = (): number => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
-  const usage = (message: string): number => fail(`${message}. ${USAGE}`, EXIT.usage);
   const [, reference, setId] = rest;
-  if (reference === undefined || setId === undefined) return fail(USAGE, EXIT.usage);
-  if (rest.length > 3) return usage(`unexpected argument "${rest[3] as string}"`);
-  if (!SET_ID.test(setId)) return usage(`"${setId.slice(0, 40)}" is not a set id: give the first 8 or more characters of the id that \`machine requests ${reference}\` prints (0-9, a-f and -)`);
+  const here = `${reference ?? '<machine>'} ${setId ?? '<set-id>'}`;
+  const bad = (cause: string, fix: string, extra?: string): number => usageFail(ctx, problem(cause, fix, extra === undefined ? DETAIL : `${DETAIL} (${extra})`));
+  if (reference === undefined || setId === undefined) return usageFail(ctx, arityProblem('admin allow-set', `${here} --entries <numbers or ids>`, 'a machine and a set id', undefined, DETAIL));
+  if (rest.length > 3) return usageFail(ctx, arityProblem('admin allow-set', `${here} --entries <numbers or ids>`, undefined, rest[3] as string, DETAIL));
+  if (!SET_ID.test(setId)) return bad(`"${setId.slice(0, 40)}" is not a set id.`, `machine requests ${reference}`, 'give the first 8 or more characters of the id that `machine requests` prints: 0-9, a-f and -');
   const lifetimeGiven = [args.times, args.for, args.until].some((v) => v !== undefined);
   const chosen = [args.entries !== undefined, args.allEntries === true, args.denySet === true].filter(Boolean).length;
   // `--aliases` alone signs definitions with no entry (an alias is allowable like a command); with --entries or --all-entries it adds to them.
-  if (chosen > 1 || (chosen === 0 && args.aliasPicks === undefined)) return usage('choose what to do with the set: --entries <numbers or ids> signs those entries, --all-entries signs every entry that can be signed, --aliases <names> signs proposed command aliases (alone or with the entries), --deny refuses the whole set (`machine requests ' + reference + '` lists the entries and aliases with their numbers and names)');
-  if (args.denySet === true && args.aliasPicks !== undefined) return usage('--deny refuses the whole set: it signs nothing, so it takes no --aliases');
+  if (chosen > 1 || (chosen === 0 && args.aliasPicks === undefined)) return bad('choose what to do with the set: --entries, --all-entries, --aliases or --deny.', `machine admin allow-set ${here} --entries <numbers or ids>`, `--entries <numbers or ids> signs those entries, --all-entries signs every entry that can be signed, --aliases <names> signs proposed command aliases (alone or with the entries), --deny refuses the whole set; \`machine requests ${reference}\` lists the entries and aliases with their numbers and names`);
+  if (args.denySet === true && args.aliasPicks !== undefined) return bad('--deny signs nothing, so it takes no --aliases.', `machine admin allow-set ${here} --deny`);
   const action: Action = args.denySet === true ? { kind: 'deny' } : args.allEntries === true ? { kind: 'all' } : args.entries !== undefined ? { kind: 'entries', text: args.entries } : { kind: 'aliases' };
-  if (action.kind === 'deny' && (lifetimeGiven || args.out !== undefined)) return usage('--deny refuses the whole set: it signs nothing, so it takes no lifetime and no --out');
-  if (args.reason !== undefined && action.kind !== 'deny') return usage('--reason is the owner\'s answer to the caller of a denied set: it belongs to --deny');
+  if (action.kind === 'deny' && (lifetimeGiven || args.out !== undefined)) return bad('--deny signs nothing, so it takes no lifetime and no --out.', `machine admin allow-set ${here} --deny`);
+  if (args.reason !== undefined && action.kind !== 'deny') return bad('--reason belongs to --deny.', `machine admin allow-set ${here} --deny --reason "<text>"`, 'the reason is the owner\'s answer to the caller of a denied set');
   if (args.out !== undefined && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
   const now = epochSeconds;
   const say = args.json ? io.stderr : io.stdout;

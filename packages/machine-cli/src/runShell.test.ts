@@ -400,6 +400,6 @@ describe('machine allowed <machine>', () => {
     expect((await cli(a, ['allowed', 'nobody'])).code).toBe(3);
     const none = await cli(a, ['allowed']);
     expect(none.code).toBe(2);
-    expect(none.err).toMatch(/usage: machine allowed <machine>/);
+    expect(none.err).toMatch(/^\[fail\] `machine allowed` needs a machine\.\nFix: machine allowed <machine>\n/);
   });
 });

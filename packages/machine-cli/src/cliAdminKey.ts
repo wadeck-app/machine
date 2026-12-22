@@ -6,6 +6,7 @@ import { EXIT, type CommandContext } from './cliTypes.js';
 import { NotInitializedError } from './errors.js';
 import { PromptTimeoutError } from './prompt.js';
 import { RelayError } from './relayClient.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine admin key ...` and `machine admin share-key ...` (decision 177, admin-key-distribution.md): the command-line side of the encrypted admin key copies.
 
@@ -16,7 +17,7 @@ export interface KeyCommandIo {
   now: () => number;
 }
 
-const KEY_USAGE = 'usage: machine admin key [list] | accept <id> | reject <id> | reencrypt | measure';
+const KEY_USAGE_DETAIL = 'usage: machine admin key [list] | accept <id> | reject <id> | reencrypt | measure';
 
 /** `machine admin key [list|accept <id>|reject <id>|reencrypt|measure]`: the key file of this machine and the copies other machines sent. */
 export async function runAdminKeyCommand(ctx: CommandContext, io: KeyCommandIo): Promise<number> {
@@ -32,7 +33,7 @@ export async function runAdminKeyCommand(ctx: CommandContext, io: KeyCommandIo):
       return EXIT.ok;
     }
     if ((action === 'accept' || action === 'reject') && second === undefined) {
-      return fail(`usage: machine admin key ${action} <id> (\`machine admin key\` lists the copies that wait)`, EXIT.usage);
+      return usageFail(ctx, problem(`\`machine admin key ${action}\` needs the id of a copy.`, `machine admin key ${action} <id>`, `${KEY_USAGE_DETAIL} (\`machine admin key\` lists the copies that wait)`));
     }
     if ((action === 'accept' || action === 'reject') && rest[3] === undefined) {
       const options = { prompt: io.prompt, ask: io.ask, say, now: io.now, audit: keyCopyAuditVia(ctx) };
@@ -49,7 +50,9 @@ export async function runAdminKeyCommand(ctx: CommandContext, io: KeyCommandIo):
       return EXIT.ok;
     }
     const known = ['list', 'accept', 'reject', 'reencrypt', 'measure'].includes(action);
-    return fail(known ? KEY_USAGE : `unknown action "${action}" for \`machine admin key\`: ${KEY_USAGE}`, EXIT.usage);
+    if (!known) return usageFail(ctx, problem(`unknown action "${action}" for \`machine admin key\`.`, 'machine admin key list', KEY_USAGE_DETAIL));
+    const extra = action === 'list' ? rest[2] : action === 'accept' || action === 'reject' ? rest[3] : second;
+    return usageFail(ctx, arityProblem(`admin key ${action}`, action === 'accept' || action === 'reject' ? '<id>' : '', undefined, extra, KEY_USAGE_DETAIL));
   } catch (e) {
     if (e instanceof PromptTimeoutError) throw e;
     return fail((e as Error).message);
@@ -61,7 +64,9 @@ export async function runAdminShareKey(ctx: CommandContext, io: KeyCommandIo): P
   const { args, rest, configDir, fail, emit } = ctx;
   if (args.all) return fail('unknown option "--all" for `machine admin share-key`: there is no --all, every machine that receives a copy is named with --to', EXIT.usage);
   if (rest[1] !== undefined || args.to === undefined || args.to.trim().length === 0) {
-    return fail('usage: machine admin share-key --to <machine>[,<machine>...] [--resend]', EXIT.usage);
+    const detail = 'usage: machine admin share-key --to <machine>[,<machine>...] [--resend]';
+    if (rest[1] !== undefined) return usageFail(ctx, arityProblem('admin share-key', `--to ${args.to?.trim() || '<machine>'}`, undefined, rest[1], detail));
+    return usageFail(ctx, problem('`machine admin share-key` needs --to.', 'machine admin share-key --to <machine>[,<machine>...]', detail));
   }
   if (args.days !== undefined) return fail('--days does not apply to `machine admin share-key`: a copy of the admin key has no expiry of its own', EXIT.usage);
   const references = args.to.split(',').map((r) => r.trim());

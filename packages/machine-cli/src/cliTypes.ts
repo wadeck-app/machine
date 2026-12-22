@@ -292,7 +292,7 @@ export function parseIndex(text: string | undefined): ParsedIndex {
   }
   const n = Number(text);
   if (!/^[1-9][0-9]{0,2}$/.test(text) || n > 200) {
-    return { ok: false, message: `--index must be the number shown by \`machine allowed\` before an entry, from 1 to 200, got ${JSON.stringify(text)}` };
+    return { ok: false, message: `--index must be the number shown before an entry, from 1 to 200, got ${JSON.stringify(text)}` };
   }
   return { ok: true, index: n };
 }

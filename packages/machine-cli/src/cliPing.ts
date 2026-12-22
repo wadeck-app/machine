@@ -13,6 +13,7 @@ import { createRelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
 import { catchUpRevocations } from './revocationSync.js';
 import { networkAliasMap } from './aliasesStore.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine ping [<machine>] [--count <n>] [--address <host:port>] [--verbose] [--json]` (decision 61). Reads and connects only: no command is sent, no
 // policy entry is needed, no right is widened, nothing is written to the audit log (see ping.ts).
@@ -26,7 +27,7 @@ const route = (ctx: CommandContext, text: string): void => {
 export async function runPingCommand(ctx: CommandContext): Promise<number> {
   const { args, rest, io, configDir, fail, emit } = ctx;
   const ref = rest[0];
-  if (rest.length > 1) return fail(`unexpected argument "${rest[1]}" for \`machine ping\`: usage: machine ping [<machine>] [--count <n>] [--address <host:port>] [--verbose] [--json]`, EXIT.usage);
+  if (rest.length > 1) return usageFail(ctx, arityProblem('ping', ref === undefined ? '' : ref, undefined, rest[1], 'usage: machine ping [<machine>] [--count <n>] [--address <host:port>] [--verbose] [--json]'));
   const epochSeconds = (): number => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
 
   // ---- machine ping: the path to the relay ----

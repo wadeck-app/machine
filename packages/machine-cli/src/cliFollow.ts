@@ -12,6 +12,7 @@ import { auditLayout, listArchives, parseEdge, readFirstLine, readLines } from '
 import { auditLogFile } from './requestsView.js';
 import { RUN_LOG_FILE, runLogDir } from './runLogStore.js';
 import { join } from 'node:path';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine log --follow` (run-log.md): like `tail -f` on this machine's own logs. The audit log (what the daemon did: requests accepted and run,
 // refused, held, sessions, documents, notices) and the run log (what `machine run` sent) are polled by size and head every FOLLOW_POLL_MS. Read-only,
@@ -139,26 +140,26 @@ interface Source {
 
 export async function runActivityFollow(ctx: CommandContext): Promise<number> {
   const { args, rest, io, configDir, fail } = ctx;
-  const usage = 'usage: machine log --follow [--sent | --received] [--since <30m|2h|3d|date>] [--limit <n>] [--all] [--width <40-300>] [--json]';
+  const detail = 'usage: machine log --follow [--sent | --received] [--since <30m|2h|3d|date>] [--limit <n>] [--all] [--width <40-300>] [--json]';
   if (rest.length > 0) {
-    return fail(`unexpected argument "${rest[0] as string}" for \`machine log --follow\`. ${usage}`, EXIT.usage);
+    return usageFail(ctx, arityProblem('log --follow', '', undefined, rest[0], detail));
   }
   if (args.sent === true && args.received === true) {
-    return fail(`--sent and --received contradict each other: remove one of them, or neither to follow both. ${usage}`, EXIT.usage);
+    return usageFail(ctx, problem('--sent and --received contradict each other.', 'machine log --follow --sent', `${detail} (remove one of them, or neither to follow both)`));
   }
   const filter = ([['--machine', args.machine], ['--outcome', args.outcome], ['--text', args.text], ['--offset', args.offset]] as const).find(([, v]) => v !== undefined);
   if (filter !== undefined) {
-    return fail(`${filter[0]} does not combine with --follow: the stream shows every new entry (a pager like \`| grep\` filters it). ${usage}`, EXIT.usage);
+    return usageFail(ctx, problem(`${filter[0]} does not combine with --follow.`, 'machine log --follow', `${detail} (the stream shows every new entry; a pager like \`| grep\` filters it)`));
   }
   if (args.limit !== undefined && args.since === undefined) {
-    return fail(`--limit only applies to the history shown first, which --since asks for: add --since <30m|2h|3d|date>, or remove --limit. ${usage}`, EXIT.usage);
+    return usageFail(ctx, problem('--limit needs --since with --follow.', `machine log --follow --since 30m --limit ${args.limit}`, `${detail} (--limit only applies to the history shown first, which --since asks for)`));
   }
 
   let width: number | undefined;
   if (args.width !== undefined) {
     width = /^\d+$/.test(args.width) ? Number(args.width) : Number.NaN;
     if (!(width >= MIN_COLUMNS && width <= MAX_COLUMNS)) {
-      return fail(`--width needs a number of columns from ${MIN_COLUMNS} to ${MAX_COLUMNS}, got "${args.width}": give the width of your terminal, or leave it out to use the terminal's own. ${usage}`, EXIT.usage);
+      return usageFail(ctx, problem(`--width needs a number of columns from ${MIN_COLUMNS} to ${MAX_COLUMNS}, got "${args.width}".`, 'machine log --follow --width 120', `${detail} (give the width of your terminal, or leave it out to use the terminal's own)`));
     }
   }
 
@@ -249,7 +250,7 @@ export async function runActivityFollow(ctx: CommandContext): Promise<number> {
       return fail(answer.message);
     }
     if (!answer.ok) {
-      return fail(answer.reason === 'bad-query' ? `${answer.message}. ${usage}` : answer.message, answer.reason === 'bad-query' ? EXIT.usage : EXIT.failure);
+      return answer.reason === 'bad-query' ? usageFail(ctx, problem(`${answer.message}.`, 'machine help log', detail)) : fail(answer.message, EXIT.failure);
     }
     // Oldest first: the history flows into the stream.
     for (const e of [...answer.page.items].reverse()) {

@@ -20,3 +20,12 @@ export function arityProblem(command: string, form: string, missing: string | un
   const cause = missing !== undefined ? `\`machine ${command}\` needs ${missing}.` : `unexpected argument "${extra ?? ''}" for \`machine ${command}\`.`;
   return problem(cause, form === '' ? `machine ${command}` : `machine ${command} ${form}`, detail);
 }
+
+/** The words of a command that carry spaces or quotes: the whole command goes in ONE quoted argument. `fixPrefix` is the command up to `--`; `verb` ends the log sentence. */
+export function quotingProblem(fixPrefix: string, verb: 'allowed' | 'blocked' | 'sent'): UsageProblem {
+  return problem(
+    'the command has words with spaces or quotes: pass it as ONE quoted argument.',
+    `${fixPrefix} -- "<the whole command>"`,
+    `the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep 'foo bar' file", so that it is ${verb} exactly as written`,
+  );
+}

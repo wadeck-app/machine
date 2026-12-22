@@ -22,7 +22,7 @@ import { adminMachineUuid, adminRelayAccess, distributePolicy, formatForCli } fr
 import { storedWithBlocksNote } from './blockText.js';
 import { runBlock } from './adminBlock.js';
 import { runCmdAlias } from './adminCmdAlias.js';
-import { cmdAliasWords, CMD_ALIAS_ADMIN_USAGE } from './cmdAliasFlags.js';
+import { cmdAliasWords } from './cmdAliasFlags.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { runRevoke, UnresolvedReferenceError } from './adminRevoke.js';
 import { runRename } from './adminRename.js';
@@ -55,7 +55,7 @@ import { readStdinPayload } from './stdinSource.js';
 import { inputOf } from './allowText.js';
 import { pendingPolicyLine } from './pendingPolicy.js';
 import { unknownSubcommandProblem } from './cliHelp.js';
-import { arityProblem, problem, usageFail as printUsage } from './usageFail.js';
+import { arityProblem, problem, quotingProblem, usageFail as printUsage } from './usageFail.js';
 import { runPolicyModeCommand } from './cliPolicy.js';
 import { failureOfError, failureOfExit, reportCliFailure, watchedAction } from './adminFailureCli.js';
 
@@ -240,9 +240,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(2);
       const parsedIndex = parseIndex(args.index);
       const index = parsedIndex.ok ? parsedIndex.index : undefined;
-      if (!parsedIndex.ok) {
-        return fail(parsedIndex.message, EXIT.usage);
-      }
+      if (!parsedIndex.ok) return bad(problem(`${parsedIndex.message}.`, `machine allowed ${first}`, usage));
       if (index !== undefined && words.length > 0) {
         return bad(problem('--index replaces the command: give one or the other.', `machine admin allow ${first} --remove --index ${index}`, usage));
       }
@@ -253,7 +251,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       } else if (index === undefined) {
         if (words.length === 0) return bad(problem('`machine admin allow` needs a command.', `machine admin allow ${first} -- <command>`, usage));
         if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
-          return fail('the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep \'foo bar\' file", so that it is allowed exactly as written', EXIT.usage);
+          return bad(quotingProblem(`machine admin allow ${first}`, 'allowed'));
         }
       }
       if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
@@ -299,13 +297,13 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
       const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(2);
       const parsedIndex = parseIndex(args.index);
-      if (!parsedIndex.ok) return fail(parsedIndex.message, EXIT.usage);
+      if (!parsedIndex.ok) return bad(problem(`${parsedIndex.message}.`, `machine allowed ${first}`, usage));
       const index = parsedIndex.index;
       if (index !== undefined && words.length > 0) return bad(problem('--index replaces the command: give one or the other.', `machine admin block ${first} --remove --index ${index}`, usage));
       if (index === undefined) {
         if (words.length === 0) return bad(problem('`machine admin block` needs a command.', `machine admin block ${first} -- <command>`, usage));
         if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
-          return fail('the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep \'foo bar\' file", so that it is blocked exactly as written', EXIT.usage);
+          return bad(quotingProblem(`machine admin block ${first}`, 'blocked'));
         }
       }
       if (args.remove && args.reason !== undefined) return bad(problem('--reason is the words of a block you add: it cannot be combined with --remove.', `machine admin block ${first} --reason "<text>" -- <command>`, usage));
@@ -337,8 +335,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     }
     if (sub === 'cmd-alias') {
       // Command aliases <@name> (command-aliases.md section 7): `set <machine> <name> <text>`, `rm <machine> <name>`, `list <machine>`. Not `machine admin alias`: that one names MACHINES.
-      const parsed = cmdAliasWords(rest.slice(1), args.passthrough, CMD_ALIAS_ADMIN_USAGE, 'machine admin');
-      if (!parsed.ok) return fail(parsed.message, EXIT.usage);
+      const parsed = cmdAliasWords(rest.slice(1), args.passthrough, 'machine admin');
+      if (!parsed.ok) return bad(parsed.problem);
       if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
       try {
         const r = await runCmdAlias(configDir, {
@@ -786,7 +784,7 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   // The command is sent byte for byte. Several words are joined with single spaces, which is only faithful when no word
   // holds spaces or quotes: otherwise the user must quote the whole command as one argument.
   if (args.passthrough.length > 1 && args.passthrough.some((word) => /[\s"'`]/.test(word))) {
-    return usageFail('the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep \'foo bar\' file", so that it is sent exactly as written');
+    return usageProblemFail(quotingProblem(`machine run ${ref}`, 'sent'));
   }
   const command = args.passthrough.join(' ');
 

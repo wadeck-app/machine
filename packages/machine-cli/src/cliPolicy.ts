@@ -7,9 +7,9 @@ import { NotInitializedError } from './errors.js';
 import { EXIT, editExit, parseIndex, type CommandContext, type UsageProblem } from './cliTypes.js';
 import { readPolicyMode } from './policyMode.js';
 import { runDelegate, runLocalAllow, runLocalBlock, runLocalCmdAlias, runLocalEnable, type LocalIo } from './policyLocal.js';
-import { cmdAliasWords, CMD_ALIAS_POLICY_USAGE } from './cmdAliasFlags.js';
+import { cmdAliasWords } from './cmdAliasFlags.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
-import { arityProblem, problem, usageFail } from './usageFail.js';
+import { arityProblem, problem, quotingProblem, usageFail } from './usageFail.js';
 
 // `machine policy local enable | local | delegate | allow` (hard rule 4 as amended): the machine manages its own allow list.
 
@@ -75,8 +75,8 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
 
     if (sub === 'cmd-alias') {
       // Command aliases <@name> of THIS machine (command-aliases.md section 7): `set <name> <text>`, `rm <name>`, `list`.
-      const parsed = cmdAliasWords(rest.slice(1), args.passthrough, CMD_ALIAS_POLICY_USAGE, 'machine policy');
-      if (!parsed.ok) return fail(parsed.message, EXIT.usage);
+      const parsed = cmdAliasWords(rest.slice(1), args.passthrough, 'machine policy');
+      if (!parsed.ok) return bad(parsed.problem);
       const r = await runLocalCmdAlias(configDir, { ...local, mode: parsed.mode, ...(parsed.name !== undefined ? { name: parsed.name } : {}), ...(parsed.text !== undefined ? { text: parsed.text } : {}) });
       emit(r, '');
       return editExit(r);
@@ -87,12 +87,12 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return fail(`unknown shell "${args.shell}": expected one of ${SHELLS.join(', ')}`, EXIT.usage);
       const blockWords = args.passthrough.length > 0 ? args.passthrough : rest.slice(1);
       const blockIndex = parseIndex(args.index);
-      if (!blockIndex.ok) return fail(blockIndex.message, EXIT.usage);
+      if (!blockIndex.ok) return bad(problem(`${blockIndex.message}.`, 'machine policy allow --list', blockUsage));
       if (blockIndex.index !== undefined && blockWords.length > 0) return bad(problem('--index replaces the command: give one or the other.', `machine policy block --remove --index ${blockIndex.index}`, blockUsage));
       if (blockIndex.index === undefined) {
         if (blockWords.length === 0) return bad(problem('`machine policy block` needs a command.', 'machine policy block -- <command>', blockUsage));
         if (blockWords.length > 1 && blockWords.some((word) => /[\s"'`]/.test(word))) {
-          return fail('the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep \'foo bar\' file", so that it is blocked exactly as written', EXIT.usage);
+          return bad(quotingProblem('machine policy block', 'blocked'));
         }
       }
       if (args.remove && args.reason !== undefined) return bad(problem('--reason is the words of a block you add: it cannot be combined with --remove.', 'machine policy block --reason "<text>" -- <command>', blockUsage));
@@ -115,9 +115,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(1);
     const parsedIndex = parseIndex(args.index);
     const index = parsedIndex.ok ? parsedIndex.index : undefined;
-    if (!parsedIndex.ok) {
-      return fail(parsedIndex.message, EXIT.usage);
-    }
+    if (!parsedIndex.ok) return bad(problem(`${parsedIndex.message}.`, 'machine policy allow --list', usage));
     if (index !== undefined && words.length > 0) {
       return bad(problem('--index replaces the command: give one or the other.', `machine policy allow --remove --index ${index}`, usage));
     }
@@ -126,7 +124,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     } else if (index === undefined) {
       if (words.length === 0) return bad(problem('`machine policy allow` needs a command.', 'machine policy allow -- <command>', usage));
       if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
-        return fail('the command has words with spaces or quotes: pass the whole command as ONE quoted argument, for example -- "grep \'foo bar\' file", so that it is allowed exactly as written', EXIT.usage);
+        return bad(quotingProblem('machine policy allow', 'allowed'));
       }
     }
     const mode = args.list ? 'list' : args.remove ? 'remove' : 'allow';

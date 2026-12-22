@@ -9,6 +9,7 @@ import { EXIT, type CommandContext } from './cliTypes.js';
 import { realTiming } from './join.js';
 import { REFUSAL_TEXT, type IntroductionEvent, type IntroductionFailureCause, type IntroductionOpenAnswer, type IntroductionStatusAnswer } from './introductionService.js';
 import { appVersion } from './version.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine admin invite [--minutes n] [--no-wait] | --close` (relay-free.md 3.1, 3.2): a human on a machine of the network opens the introduction window of its daemon,
 // the PIN (4 digits) is printed ONCE on the terminal channel (stderr, like a generated passphrase: a redirected stdout never holds it), the command stays until the window ends
@@ -84,7 +85,7 @@ export function eventLine(e: IntroductionEvent): string {
 export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, deps: InviteDeps = {}): Promise<number> {
   const call = deps.call ?? daemonCall;
   const { args, rest, io, configDir, fail, emit } = ctx;
-  if (rest[1] !== undefined) return fail(`unexpected argument "${rest[1]}" for \`machine admin invite\`: usage: machine admin invite [--minutes <1..15>] [--no-wait] | machine admin invite --close`, EXIT.usage);
+  if (rest[1] !== undefined) return usageFail(ctx, arityProblem('admin invite', '', undefined, rest[1], 'usage: machine admin invite [--minutes <1..15>] [--no-wait] | machine admin invite --close'));
   const say = args.json ? io.stderr : io.stdout;
 
   if (args.closeWindow === true) {

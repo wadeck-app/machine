@@ -181,9 +181,10 @@ describe('machine peer connect <machine> (set)', () => {
     });
 
     it('nothing to set: lists what can be given', async () => {
-      const r = await connect(['laptop']);
+      const r = await connect(['laptop', '--verbose']);
       expect(r.code).toBe(2);
-      expect(r.err).toMatch(/nothing to set.*--address.*--wake-mac.*--show.*--remove/s);
+      expect(r.err).toMatch(/\[fail\] nothing to set\.\nFix: machine peer connect laptop --show\n/);
+      expect(r.err).toMatch(/\[detail\].*--address.*--wake-mac.*--show.*--remove/s);
     });
 
     it('--show and --remove with settings, and each other', async () => {

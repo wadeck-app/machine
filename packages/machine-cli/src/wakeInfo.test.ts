@@ -126,7 +126,7 @@ describe('machine wake-info <machine>', () => {
     expect(unknown.err).toMatch(/nobody/);
     const none = await cli(a, ['wake-info']);
     expect(none.code).toBe(2);
-    expect(none.err).toMatch(/usage: machine wake-info <machine>/);
+    expect(none.err).toMatch(/^\[fail\] `machine wake-info` needs a machine\.\nFix: machine wake-info <machine>\n/);
     const json = await cli(a, ['wake-info', 'laptop', '--json']);
     expect(json.code).toBe(2);
     expect(json.err).toMatch(/--json does not apply to `machine wake-info`/);
