@@ -23,7 +23,7 @@ import {
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { adminRelayError } from './adminRelay.js';
-import type { DirectCode, DirectDelivery } from './directDelivery.js';
+import type { DirectCode, DirectDelivery, DirectRefusal } from './directDelivery.js';
 import { NotInitializedError } from './errors.js';
 import { isNoRelayClient, noRelayClient } from './noRelayClient.js';
 import { exportMachineInfo, loadNetwork, revocationState, signAndInstallRevocation, trustedRegistrations, untoldPeers } from './network.js';
@@ -62,7 +62,7 @@ export interface DistributionReport {
   /** Documents the addressee took straight over the peer channel (decision 86): they are NOT in the relay inbox. Lists of notice recipients are counted in `noticeDirectNames`. */
   direct?: Array<{ toUuid: string; toName: string; kind: DocumentKind; outcome: DeliverOutcome; handedOver?: true; ms: number }>;
   /** Documents whose direct delivery did not happen, so they went to the relay inbox: with the cause, for the one-line report. */
-  fallbacks?: Array<{ toUuid: string; toName: string; kind: DocumentKind; code: DirectCode; cause: string; ms: number }>;
+  fallbacks?: Array<{ toUuid: string; toName: string; kind: DocumentKind; code: DirectCode; cause: string; ms: number; refusal?: DirectRefusal }>;
   /** The machines a list of notice recipients was delivered to directly. */
   noticeDirectNames?: string[];
   /**
@@ -174,7 +174,7 @@ export async function put(sender: DeliveryContext, report: DistributionReport, t
       }
       return true;
     }
-    (report.fallbacks ??= []).push({ toUuid: to.uuid, toName: to.name, kind, code: attempt.code, cause: attempt.cause, ms: attempt.ms });
+    (report.fallbacks ??= []).push({ toUuid: to.uuid, toName: to.name, kind, code: attempt.code, cause: attempt.cause, ms: attempt.ms, ...(attempt.refusal !== undefined ? { refusal: attempt.refusal } : {}) });
   }
   try {
     await sender.client.putInboxDocument(to.uuid, document);

@@ -83,6 +83,8 @@ export interface ShareKeyResult {
   declined: string[];
   /** The machines that already hold a copy and were left out (no --resend): nothing was asked or sent for them. */
   skipped: string[];
+  /** The machines that ANSWERED and refused the copy: `reason` is their reason code, `message` their own words. Not sent, not recorded as holding a copy. */
+  refused: Array<{ uuid: string; name: string; reason: string; message: string }>;
   distribution: { report: DistributionReport; formatted: FormattedDistribution };
 }
 
@@ -90,7 +92,35 @@ const printable = (text: string): string => text.replace(/[^\x20-\x7e]/g, '?');
 /** "10 min ago at 14:32" in local time (the clock of the person, never raw ISO Z). */
 const sentText = (held: { at: number; via: string }, now: number): string => `sent ${relativeText(held.at, now)} at ${clockText(held.at, now)}, via ${held.via === 'approval' ? 'its approval' : 'share-key'}`;
 
-export const retryShareKey = (names: string[]): string => `machine admin share-key --to ${names.join(',')}`;
+const oneLineText = (text: string): string => printable(text.replace(/\s+/g, ' ').trim());
+
+// The advice the target gives for a copy it keeps out (documentApply.ts), said from its side: "move it away (<path>) if you want this one, then ask the sender to send it again (... <this machine> --resend)".
+const TARGET_ADVICE = /\.? ?(?:A copy never overwrites: )?move it away \(([^)]*)\) if you want this one, then ask the sender to send it again \([^)]*\)$/;
+
+/** The two lines a refusal is told with: cause (the target's reason and words, "this machine" naming the target) and Fix (its advice turned to the sender). */
+export function refusalLines(x: { name: string; reason: string; message: string }): { cause: string; fix: string } {
+  const name = printable(x.name);
+  const message = oneLineText(x.message).replace(/\bthis machine\b/g, `"${name}"`);
+  const advice = TARGET_ADVICE.exec(message);
+  if (x.reason === 'install-refused' && advice !== null) {
+    return {
+      cause: `"${name}" refused the copy (${x.reason}): ${message.slice(0, advice.index)}${/A copy never overwrites: /.test(advice[0]) ? '. A copy never overwrites' : ''}`,
+      fix: `on "${name}" move it away (${advice[1]}) if you want this one, then run \`machine admin share-key --to ${name} --resend\` here`,
+    };
+  }
+  return {
+    cause: `"${name}" refused the copy (${x.reason}): ${message}`,
+    fix: `fix the cause on "${name}" (see \`machine requests\` or the activity log there), then run \`${retryShareKey([name])}\``,
+  };
+}
+
+/** The command fails (exit 1) when a refusal left no machine with the copy; delivered and left-at-relay copies stay valid. */
+export const shareKeyFailed = (r: ShareKeyResult): boolean => r.refused.length > 0 && r.sent.length === 0;
+
+/** What `--json` prints: refused machines carry the reason code and the target's own message. */
+export const shareKeyJson = (r: ShareKeyResult): Record<string, unknown> => ({ sent: r.sent, declined: r.declined, skipped: r.skipped, refused: r.refused, distribution: r.distribution.report });
+
+export const retryShareKey =(names: string[]): string => `machine admin share-key --to ${names.join(',')}`;
 
 export async function runShareKey(configDir: string, o: ShareKeyOptions): Promise<ShareKeyResult> {
   if (o.references.length === 0) {
@@ -228,7 +258,15 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
     }
     // Recorded only for a machine whose document was attempted and reached it (or the relay inbox): not after a failure, not for one that was offline (no relay: nothing holds the copy), and not for the ones after an abort.
     const failed = new Set([...report.failures.map((f) => f.toUuid), ...(report.offline ?? []).map((x) => x.toUuid)]);
-    const delivered = attempted.filter((t) => !failed.has(t.uuid));
+    // A target that ANSWERED and refused the copy (MACH-159) did not take it: it is told as refused, never as sent, and nothing is recorded for it.
+    const refusals = new Map<string, NonNullable<DistributionReport['fallbacks']>[number]>();
+    for (const f of report.fallbacks ?? []) if (f.kind === 'admin-key-copy' && f.code === 'refused' && !failed.has(f.toUuid)) refusals.set(f.toUuid, f);
+    const refused: ShareKeyResult['refused'] = [];
+    for (const target of attempted) {
+      const f = refusals.get(target.uuid);
+      if (f !== undefined) refused.push({ uuid: target.uuid, name: target.name, reason: f.refusal?.reason ?? 'refused', message: f.refusal?.message ?? f.cause });
+    }
+    const delivered = attempted.filter((t) => !failed.has(t.uuid) && !refusals.has(t.uuid));
     const sent: ShareKeyResult['sent'] = [];
     for (const target of delivered) {
       const id = adminKeyCopyDocumentId(target.uuid, file);
@@ -237,9 +275,14 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
       if (warning !== undefined) o.say(`[warn] ${warning}\n`);
       sent.push({ uuid: target.uuid, name: target.name, id, code: adminKeyCopyShortCode(id), delivery: (report.direct ?? []).some((d) => d.toUuid === target.uuid && d.kind === 'admin-key-copy') ? 'delivered' : 'left-at-relay' });
     }
-    const missing = confirmed.filter((t) => !sent.some((s) => s.uuid === t.uuid)).map((t) => t.name);
-    const formatted = formatForCli(report, 'the key copy', retryShareKey(missing.length > 0 ? missing : confirmed.map((t) => t.name)), { configDir, detail: o.detail });
-    if (formatted.out) o.say(formatted.out);
+    const missing = confirmed.filter((t) => !sent.some((s) => s.uuid === t.uuid) && !refusals.has(t.uuid)).map((t) => t.name);
+    // The refused machines are told below with their own words: the generic rows would call their copy "stored by the relay".
+    const shown: DistributionReport = { ...report, machines: report.machines - refused.length, delivered: Math.max(0, report.delivered - refused.length), ...(report.fallbacks !== undefined ? { fallbacks: report.fallbacks.filter((f) => !refusals.has(f.toUuid) || f.kind !== 'admin-key-copy') } : {}) };
+    const formatted = formatForCli(shown, 'the key copy', retryShareKey(missing.length > 0 ? missing : confirmed.filter((t) => !refusals.has(t.uuid)).map((t) => t.name)), { configDir, detail: o.detail });
+    for (const x of refused) o.detail?.(`${x.name} (${x.uuid}): admin-key-copy refused (${x.reason}): ${oneLineText(x.message)}; the document was also kept by the relay`);
+    // Every machine refused: "no other peer to inform" would be a false [ok] (the refusals are told below).
+    const rows = shown.machines === 0 && refused.length > 0 ? formatted.out.replace('[ok] no other peer to inform\n', '') : formatted.out;
+    if (rows) o.say(rows);
     for (const s of sent) {
       const name = printable(s.name);
       if (s.delivery === 'delivered') o.say(`[ok] copy delivered to "${name}": there, run \`machine admin key accept ${adminKeyCopyShortCode(s.id)}\`\n`);
@@ -250,11 +293,20 @@ export async function runShareKey(configDir: string, o: ShareKeyOptions): Promis
         o.say(`[ok] copy left for "${name}" at the relay: ${when}, then run \`machine admin key accept ${adminKeyCopyShortCode(s.id)}\` there\n`);
       }
     }
-    if (skipped.length > 0) {
+    // [warn] while another machine took the copy, [fail] when none did; the cause is the target's own reason, the Fix is its advice said to the sender.
+    const tag = sent.length > 0 ? '[warn]' : '[fail]';
+    for (const x of refused) {
+      const told = refusalLines(x);
+      o.say(`${tag} ${told.cause}\nFix: ${told.fix}\n`);
+    }
+    if (refused.length > 0) {
+      const left = sent.filter((s) => s.delivery === 'left-at-relay').length;
+      o.say(`Summary: ${sent.length - left} delivered, ${left} left at the relay, ${refused.length} refused${skipped.length > 0 ? `, ${skipped.length} skipped (already had a copy)` : ''}\n`);
+    } else if (skipped.length > 0) {
       const names = (list: string[]): string => (list.length > 0 ? list.map((n) => `"${printable(n)}"`).join(', ') : 'nobody');
       o.say(`Summary: copy sent to ${names(sent.map((x) => x.name))}; skipped, already had a copy: ${names(skipped)}\n`);
     }
-    return { sent, declined, skipped, distribution: { report, formatted } };
+    return { sent, declined, skipped, refused, distribution: { report, formatted } };
   } finally {
     key.privateKeyPkcs8.fill(0);
   }

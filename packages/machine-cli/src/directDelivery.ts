@@ -26,7 +26,13 @@ export type DirectCode = 'unknown-peer' | 'unreachable' | 'no-answer' | 'peer-to
 
 /** `peerNow`: the clock of the target (epoch seconds) when it said so in its answer; absent for an older build. */
 /** `handedOver`: given to a machine over its introduction session (relay-free.md section 10); it installs the document when its human confirmed the security code (outcome is then `installed` by convention, the sentence says the truth). */
-export type DirectAttempt = { ok: true; outcome: DeliverOutcome; handedOver?: true; ms: number; peerNow?: number } | { ok: false; code: DirectCode; cause: string; ms: number; peerNow?: number };
+export type DirectAttempt = { ok: true; outcome: DeliverOutcome; handedOver?: true; ms: number; peerNow?: number } | { ok: false; code: DirectCode; cause: string; ms: number; peerNow?: number; refusal?: DirectRefusal };
+
+/** What a target that ANSWERED and refused said: its reason code and its own message (the advice it gives rides in the message). */
+export interface DirectRefusal {
+  reason: string;
+  message: string;
+}
 
 /** Delivers one document to one machine; never throws. */
 export type DirectDelivery = (to: { uuid: string; name: string }, document: SignedDocument) => Promise<DirectAttempt>;
@@ -122,7 +128,7 @@ export function createDirectDelivery(deps: DirectDeliveryDeps): DirectDelivery {
         // A refusal for the date of the document, with the clock of the target: say which clock is off and by how much, not just "check the clocks".
         const skew = reason === 'not-yet-valid' ? clockSkewProblem(peer.name, peerNow, now()) : undefined;
         const failed = fail('refused', skew !== undefined ? `${peer.name} refused the document (not-yet-valid): ${skew}` : reason === 'unverified' ? `${peer.name} refused the document (unverified): ${UNVERIFIED_OLD_BUILD_HINT(peer.name)}; otherwise it was altered or signed by another key` : `${peer.name} refused the document (${reason}): ${text}`);
-        return peerNow !== undefined ? { ...failed, peerNow } : failed;
+        return { ...failed, ...(peerNow !== undefined ? { peerNow } : {}), refusal: { reason, message: text } };
       }
       return fail('unexpected-answer', `${peer.name} answered something that is not an acknowledgement of the document: it runs an incompatible version, run \`machine cli update\` on both machines`);
     } finally {

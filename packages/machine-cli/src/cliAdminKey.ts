@@ -2,7 +2,7 @@ import { runKeyAccept, runKeyList, runKeyMeasure, runKeyReencrypt, runKeyReject 
 import { keyCopyAuditVia } from './adminKeyCopyCli.js';
 import { KeyCopyRefusal } from './adminKeyPending.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
-import { runShareKey, ShareKeyRefusal } from './adminShareKey.js';
+import { runShareKey, shareKeyFailed, shareKeyJson, ShareKeyRefusal } from './adminShareKey.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { NotInitializedError } from './errors.js';
 import { PromptTimeoutError } from './prompt.js';
@@ -72,10 +72,10 @@ export async function runAdminShareKey(ctx: CommandContext, io: KeyCommandIo): P
   if (references.some((r) => r.length === 0)) return usageFail(ctx, problem('--to names an empty machine.', 'machine admin share-key --to <machine>[,<machine>...]', 'write --to <machine>[,<machine>...] without an empty item'));
   try {
     const r = await runShareKey(configDir, { references, resend: args.resend, prompt: io.prompt, ask: io.ask, say: args.json ? ctx.io.stderr : ctx.io.stdout, now: io.now, audit: keyCopyAuditVia(ctx), detail: ctx.out.detail });
-    emit({ sent: r.sent, declined: r.declined, skipped: r.skipped, distribution: r.distribution.report }, '');
+    emit(shareKeyJson(r), '');
     if (r.distribution.formatted.err) ctx.io.stderr(r.distribution.formatted.err);
     // A copy that was not sent is loud: exit 1 (the ones delivered stay delivered).
-    return r.distribution.formatted.failed || r.declined.length > 0 ? EXIT.failure : EXIT.ok;
+    return r.distribution.formatted.failed || r.declined.length > 0 || shareKeyFailed(r) ? EXIT.failure : EXIT.ok;
   } catch (e) {
     if (e instanceof ShareKeyRefusal) return ctx.out.fail(e.message, e.fix, EXIT.failure);
     if (e instanceof UnresolvedReferenceError) return ctx.out.fail(e.message, 'machine list shows the machines this machine trusts', EXIT.reference);

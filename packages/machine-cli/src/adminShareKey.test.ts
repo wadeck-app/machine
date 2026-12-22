@@ -6,7 +6,7 @@ import { adminKeyCopyDocumentId, checkSharedPassphrase, decryptAdminKey, encrypt
 import { adminKeyFile } from './admin.js';
 import { PASSPHRASE_EXAMPLE } from './adminKeyCommand.js';
 import { copyHolder, copyLedgerFile, readCopyLedger, recordCopySent } from './adminKeyCopyLedger.js';
-import { runShareKey, ShareKeyRefusal, type ShareKeyOptions } from './adminShareKey.js';
+import { runShareKey, shareKeyFailed, shareKeyJson, ShareKeyRefusal, type ShareKeyOptions } from './adminShareKey.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
 import { relayAdminFile } from './relayStore.js';
@@ -358,12 +358,14 @@ describe('machine admin share-key: the words (B3)', () => {
     expect(inboxCopies('laptop')).toHaveLength(0);
   });
 
-  it('a target that answered and refused is not "back": the copy is left at the relay with no wake hint', async () => {
+  it('a target that answered and refused is never "[ok]": it is refused, not sent and not recorded (MACH-159)', async () => {
     forgetApprovals();
-    const t = options({ direct: async () => ({ ok: false, code: 'refused', cause: 'laptop refused the document (unverified)', ms: 100 }) });
+    const t = options({ direct: async () => ({ ok: false, code: 'refused', cause: 'laptop refused the document (unverified): if laptop runs an older build, run `machine cli update` there; otherwise it was altered or signed by another key', ms: 100, refusal: { reason: 'unverified', message: 'x' } }) });
     const r = await runShareKey(adminDir, t.o);
-    const lines = t.said.join('').split('\n').filter((l) => l !== '');
-    expect(lines.at(-1)).toBe(`[ok] copy left for "laptop" at the relay: it installs it at its next inbox check, then run \`machine admin key accept ${r.sent[0]?.code}\` there`);
+    expect(t.said.join('')).not.toContain('[ok]');
+    expect(r.sent).toEqual([]);
+    expect(r.refused.map((x) => x.name)).toEqual(['laptop']);
+    expect(copyHolder(adminDir, uuidOf('laptop'))).toBeUndefined();
   });
 
   it('the file, the iterations and the pending rule are facts for the log', async () => {
@@ -632,5 +634,79 @@ describe('machine admin share-key: machines that already hold a copy are skipped
     expect(r.out + r.err).toMatch(/\[warn\] "laptop" already has a copy/);
     expect(inboxCopies('server')).toHaveLength(1);
     expect(inboxCopies('laptop')).toHaveLength(0);
+  });
+});
+
+describe('machine admin share-key: a target that refuses the copy is told per machine (MACH-159)', () => {
+  const FILE_EXISTS =
+    'admin key copy refused (file-exists): this machine already holds an encrypted admin key file with other bytes than this copy; it was KEPT and the copy was not stored. A copy never overwrites: move it away (C:\\cfg\\admin-key.json) if you want this one, then ask the sender to send it again (machine admin share-key --to <this machine> --resend)';
+  const refuseWith = (message: string) => async () => ({ ok: false as const, code: 'refused' as const, cause: `laptop refused the document (install-refused): ${message}`, ms: 100, refusal: { reason: 'install-refused', message } });
+  const lines = (t: ReturnType<typeof options>) => t.said.join('').split('\n').filter((l) => l !== '');
+
+  it('the only target refuses: [fail] with the target reason as cause, Fix adapted to the sender, summary, no [ok], nothing recorded', async () => {
+    forgetApprovals();
+    const t = options({ direct: refuseWith(FILE_EXISTS) });
+    const r = await runShareKey(adminDir, t.o);
+    const out = lines(t);
+    expect(out.slice(-3)).toEqual([
+      '[fail] "laptop" refused the copy (install-refused): admin key copy refused (file-exists): "laptop" already holds an encrypted admin key file with other bytes than this copy; it was KEPT and the copy was not stored. A copy never overwrites',
+      'Fix: on "laptop" move it away (C:\\cfg\\admin-key.json) if you want this one, then run `machine admin share-key --to laptop --resend` here',
+      'Summary: 0 delivered, 0 left at the relay, 1 refused',
+    ]);
+    expect(t.said.join('')).not.toContain('[ok]');
+    expect(t.said.join('')).not.toContain('left at the relay: it installs');
+    expect(r.sent).toEqual([]);
+    expect(r.refused).toEqual([{ uuid: uuidOf('laptop'), name: 'laptop', reason: 'install-refused', message: FILE_EXISTS }]);
+    expect(copyHolder(adminDir, uuidOf('laptop'))).toBeUndefined();
+    expect(t.audits).toEqual([]);
+  });
+
+  it('one refuses and one accepts: [warn] for the refusal, [ok] only for the accepted one, summary counts both', async () => {
+    forgetApprovals();
+    const t = options({
+      references: ['laptop', 'server'],
+      direct: async (to, doc) => (to.name === 'laptop' ? refuseWith(FILE_EXISTS)() : { ok: true, outcome: 'installed', ms: 100 }),
+    });
+    const r = await runShareKey(adminDir, t.o);
+    const out = lines(t);
+    expect(out.filter((l) => l.startsWith('[warn] "laptop" refused'))).toHaveLength(1);
+    expect(out.some((l) => l.startsWith('[fail]'))).toBe(false);
+    expect(out.filter((l) => l.startsWith('[ok]'))).toEqual([`[ok] copy delivered to "server": there, run \`machine admin key accept ${r.sent[0]?.code}\``]);
+    expect(out.at(-1)).toBe('Summary: 1 delivered, 0 left at the relay, 1 refused');
+    expect(r.sent.map((s) => s.name)).toEqual(['server']);
+    expect(r.refused.map((x) => x.name)).toEqual(['laptop']);
+  });
+
+  it('a refusal without the advice shape keeps the target words as cause and gets a generic Fix naming the retry', async () => {
+    forgetApprovals();
+    const t = options({ direct: refuseWith('policy refused (rollback): older') });
+    await runShareKey(adminDir, t.o);
+    const out = lines(t);
+    expect(out.slice(-3, -1)).toEqual([
+      '[fail] "laptop" refused the copy (install-refused): policy refused (rollback): older',
+      'Fix: fix the cause on "laptop" (see `machine requests` or the activity log there), then run `machine admin share-key --to laptop`',
+    ]);
+  });
+
+  it('a target that was only left at the relay still counts as left, next to a refused one', async () => {
+    forgetApprovals();
+    const t = options({ references: ['laptop', 'server'], direct: async (to) => (to.name === 'laptop' ? refuseWith(FILE_EXISTS)() : { ok: false, code: 'unreachable', cause: 'down', ms: 1 }) });
+    const r = await runShareKey(adminDir, t.o);
+    expect(lines(t).at(-1)).toBe('Summary: 0 delivered, 1 left at the relay, 1 refused');
+    expect(r.sent.map((s) => s.delivery)).toEqual(['left-at-relay']);
+  });
+
+  it('the command fails (exit 1) only when a refusal left no target accepted; --json carries refused with the reason', async () => {
+    forgetApprovals();
+    const none = await runShareKey(adminDir, options({ direct: refuseWith(FILE_EXISTS) }).o);
+    expect(shareKeyFailed(none)).toBe(true);
+    expect(JSON.parse(JSON.stringify(shareKeyJson(none)))).toMatchObject({ sent: [], refused: [{ name: 'laptop', reason: 'install-refused', message: FILE_EXISTS }] });
+    forgetApprovals();
+    const some = await runShareKey(adminDir, options({ references: ['laptop', 'server'], direct: async (to) => (to.name === 'laptop' ? refuseWith(FILE_EXISTS)() : { ok: true, outcome: 'installed', ms: 1 }) }).o);
+    expect(shareKeyFailed(some)).toBe(false);
+    forgetApprovals();
+    const plain = await runShareKey(adminDir, options().o);
+    expect(shareKeyFailed(plain)).toBe(false);
+    expect(shareKeyJson(plain)).toMatchObject({ refused: [] });
   });
 });
