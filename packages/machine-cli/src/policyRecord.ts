@@ -53,7 +53,7 @@ export function recordInstalled(configDir: string, signed: SignedPolicy): void {
   }
 }
 
-const COPY_ADVICE = 'this file is only a copy of what the target holds and is never needed to sign. Move it aside (do not delete the only copy of a signed policy): the next edit is then built on version 0, and the target refuses it with its real version if that is wrong. Reading the policy from the target is coming (MACH-174)';
+const COPY_ADVICE = 'this file is only a copy of what the target holds and is never needed to sign. Move it aside (do not delete the only copy of a signed policy): the next edit is then built on version 0, and the target refuses it with its real version if that is wrong. `machine admin policy refresh <machine>` reads the current policy from that machine and replaces this copy (the old file is kept aside, never deleted)';
 
 function parseRecord(file: string, uuid: string, adminPublicKey: string, what: string): SignedPolicy {
   let signed: SignedPolicy;

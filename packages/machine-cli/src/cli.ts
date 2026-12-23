@@ -104,6 +104,7 @@ Commands:
   admin allow-set <machine> <set-id>   decide a set of commands a caller asked for
   admin block <machine> -- <command>   refuse a command at once, never held
   admin cmd-alias                    command aliases <@name>
+  admin policy refresh <machine>     read the current policy of a machine and keep it as the copy held here
   admin distribute <machine|uuid>    send again what an approval or a revocation sends
   admin notify-to <machine>... | --list  machines that receive the notices of held requests
   admin forget-relay-record <machine|uuid>  free a place on the relay

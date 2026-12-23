@@ -139,6 +139,18 @@ const GROUPS: GroupHelp[] = [
         ],
       },
       {
+        name: 'policy',
+        usage: 'policy refresh <machine>',
+        text: 'read the policy a machine enforces NOW, from that machine, and keep it as the copy held here (what `machine allowed` shows). Use it when the copy fell behind (a change was refused as stale-base) or to check where a machine stands. Read-only on the machine',
+        options: [
+          '<machine>   name, alias, uuid or unique uuid prefix of a trusted machine; an unreachable machine is named with the next step BEFORE the passphrase (a wake address, if configured, is used first)',
+          'what happens   the admin passphrase is asked once (it signs the read request only, never sent), the answer is verified (signature of the pinned admin key, machine, version), then it replaces the copy held here atomically',
+          'what is kept   a copy that is replaced and was never confirmed installed, a pending document the machine does not hold, and a damaged copy are moved aside to `<uuid>.archived-*.json` in the policies folder, never deleted',
+          'refused   a machine in policy mode local (`machine policy delegate` there gives the list back), a machine on an older build (`machine cli update` on it), a policy signed by another admin key, a machine restored from an older copy',
+        ],
+        examples: ['machine admin policy refresh laptop'],
+      },
+      {
         name: 'allow-set',
         usage: 'allow-set <machine> <set-id> (--entries <numbers or ids> | --all-entries | --aliases <names>) [--aliases <names>] [--times <n> | --for <duration> | --until <date>] [--out <file>] | allow-set <machine> <set-id> --deny [--reason <text>]',
         text: 'decide a SET of commands that a caller asked for in one request (machine batch-allow): sign the entries you pick in ONE policy, or refuse the whole set; `machine requests <machine>` lists the sets',

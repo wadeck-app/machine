@@ -147,6 +147,29 @@ async function askPeer(ctx: CommandContext, trusted: TrustedPeer, ask: (session:
   const { io, configDir } = ctx;
   const epochSeconds = () => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
   const { peer } = trusted;
+  const asked = await withPeerSession(ctx, trusted, async (session) => {
+    const result = await ask(session);
+    if (!result.ok) return { ok: false as const, error: `${result.reason}: ${result.message}`, reason: result.reason };
+    // Which notice-recipients list this peer holds, kept for `machine admin notify-to --list`; a record that cannot be written is a warning, never a failure.
+    const recordProblem = confirmFromAnswer(configDir, peer.peerId, result.answer, epochSeconds());
+    if (recordProblem !== undefined) io.stderr(`[warn] ${recordProblem}\n`);
+    // The allow list mode the peer reports: remembered so that the commands that sign a policy for it can refuse a peer in mode local BEFORE the passphrase (MACH-168 (b)).
+    try {
+      recordPeerMode(configDir, peer.peerId, result.answer.policyMode, epochSeconds());
+    } catch (e) {
+      io.stderr(`[warn] the mode of ${peer.peerId} (${result.answer.policyMode}) could not be remembered: ${(e as Error).message}\n`);
+    }
+    return { ok: true as const, answer: result.answer };
+  });
+  return asked.ok ? asked.value : { ok: false, error: asked.error };
+}
+
+/**
+ * Connects to ONE peer (settings, wake, handshake), runs `use` on the open session and always closes it. A connection that cannot be made, or an exception of
+ * `use`, is an `error` text (never thrown): the callers say it with their own next step.
+ */
+export async function withPeerSession<T>(ctx: CommandContext, trusted: TrustedPeer, use: (session: PeerSession) => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
+  const { peer } = trusted;
   try {
     const read = connectionOf(ctx, peer);
     if (!read.ok) return { ok: false, error: 'its connection settings are unreadable (reported above)' };
@@ -156,18 +179,7 @@ async function askPeer(ctx: CommandContext, trusted: TrustedPeer, ask: (session:
     const target = await targetFor(ctx, peer, read.connection, sinks.warn);
     const { connected } = await connectWithWake(makeWakeEnv(ctx, trusted, { requestedBy: 'run', sinks, pinned: pinnedOf(read.connection) }), target, wake.settings);
     try {
-      const result = await ask(connected.session);
-      if (!result.ok) return { ok: false, error: `${result.reason}: ${result.message}`, reason: result.reason };
-      // Which notice-recipients list this peer holds, kept for `machine admin notify-to --list`; a record that cannot be written is a warning, never a failure.
-      const recordProblem = confirmFromAnswer(configDir, peer.peerId, result.answer, epochSeconds());
-      if (recordProblem !== undefined) io.stderr(`[warn] ${recordProblem}\n`);
-      // The allow list mode the peer reports: remembered so that the commands that sign a policy for it can refuse a peer in mode local BEFORE the passphrase (MACH-168 (b)).
-      try {
-        recordPeerMode(configDir, peer.peerId, result.answer.policyMode, epochSeconds());
-      } catch (e) {
-        io.stderr(`[warn] the mode of ${peer.peerId} (${result.answer.policyMode}) could not be remembered: ${(e as Error).message}\n`);
-      }
-      return { ok: true, answer: result.answer };
+      return { ok: true, value: await use(connected.session) };
     } finally {
       connected.session.close();
     }

@@ -31,6 +31,7 @@ import { runRename } from './adminRename.js';
 import { runAdminInvite } from './adminInvite.js';
 import { introductionSourceVia } from './introductionSource.js';
 import { runAdminKeyCommand, runAdminShareKey } from './cliAdminKey.js';
+import { runPolicyRefresh } from './policyRefresh.js';
 import { runAliasAdmin } from './adminAlias.js';
 import { EXIT, editExit, parseIndex, type CommandContext, type UsageProblem } from './cliTypes.js';
 import { runRemoteRequests } from './cliRequestsRemote.js';
@@ -683,6 +684,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     }
     if (sub === 'invite') return await runAdminInvite(ctx, { prompt, ask: askLine });
     if (sub === 'key') return await runAdminKeyCommand(ctx, { prompt, ask: askLine, now: epochSeconds });
+    if (sub === 'policy') return await runPolicyRefresh(ctx, prompt);
     if (sub === 'share-key') return await runAdminShareKey(ctx, { prompt, ask: askLine, now: epochSeconds });
     return bad(unknownSubcommandProblem('admin', sub));
   }

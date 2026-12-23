@@ -243,7 +243,7 @@ describe('a record written by the old code (signed, never confirmed)', () => {
       message = (e as Error).message;
     }
     expect(message).toContain('only a copy of what the target holds');
-    expect(message).toContain('MACH-174');
+    expect(message).toContain('machine admin policy refresh <machine>');
     expect(message).not.toContain('delete it, the next policy');
   });
 });

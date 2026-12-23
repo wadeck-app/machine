@@ -1,6 +1,6 @@
 # Policy read from the target (the admin builds on the target's CURRENT policy)
 
-**Status:** v0.3, 2026-12-23, MACH-174 / MACH-193. WP1 BUILT (decision 201: pending vs cache, no wire change, no document change). Frame WP BUILT (MACH-193): core types, signer, verifier, strict answer parser, `verifyFetchedBase` (checks 3 to 10), daemon handler behind `deps.policyRead` (wired in `daemonEntry.ts`), admin client `readPolicyOnPeer`. NOT built: the browser twin (`machine-webcrypto` signer domain), the wiring into Allow/Block/alias/set, `policy refresh`, review screen, cache replacement and legacy archive, the reachability probe and single unlock (check 1), texts (WP5, WP6). Until WP5 no command calls the client: the daemon answers, nothing asks. Closes the follow-up of decision 54 ("reading the policy back from the target"). Decision numbers below are proposals, to be numbered when accepted.
+**Status:** v0.4, 2026-12-23. WP5 split A to D (D-193-1). BUILT: A `fetchVerifiedBase` (`policyBase.ts`: read, verify, atomic cache replace, moved-aside rules, pending outcome, peer mode remembered) and B `machine admin policy refresh <machine>` (`policyRefresh.ts`: probe before the passphrase, one unlock, signed read). NOT built: C (CLI allow/block/cmd-alias/allow-set/prune use A; prompt order unlock, fetch, review, y/N, sign; offline = explicit choice, see below), D (page: signer domain `machine/policy-read/v1` in `machine-webcrypto` is REQUIRED because the passphrase and key live only in the browser, a backend route that forwards the signed read, `allow-context` reordered, `notes` shown), `--all`, the audit line `policy-base-refreshed`. Until C no admin edit calls A: the stale-base problem is repaired by `policy refresh`, not yet prevented. Earlier status: v0.3, MACH-174 / MACH-193. WP1 BUILT (decision 201: pending vs cache, no wire change, no document change). Frame WP BUILT (MACH-193): core types, signer, verifier, strict answer parser, `verifyFetchedBase` (checks 3 to 10), daemon handler behind `deps.policyRead` (wired in `daemonEntry.ts`), admin client `readPolicyOnPeer`. NOT built: the browser twin (`machine-webcrypto` signer domain), the wiring into Allow/Block/alias/set, `policy refresh`, review screen, cache replacement and legacy archive, the reachability probe and single unlock (check 1), texts (WP5, WP6). Until WP5 no command calls the client: the daemon answers, nothing asks. Closes the follow-up of decision 54 ("reading the policy back from the target"). Decision numbers below are proposals, to be numbered when accepted.
 **Requirement (user, 2026-12-23):** the admin works from the target's current policy, fetched from the target, verified, built upon. The local record is a cache only. Copying records from another admin machine is not an option.
 
 ## 0. Facts read in the code
@@ -152,6 +152,14 @@ Several approvals one after the other must each be built on the target's CURRENT
 | Late acknowledgement of an older document | never replaces a newer cache | `a late acknowledgement...` |
 
 Still missing until WP3: a concurrent writer OTHER than this machine leaves the cache stale; the target refuses with its version (decision 201 c) and only the fetch repairs it.
+
+## 6c. Decisions D-193-1 (task owner, reversible)
+
+- Order of work: A (`fetchVerifiedBase`), B (`policy refresh`), C (CLI flows), D (page).
+- Online target: the read is required for every path (direct, inbox, carrier, `--out`).
+- Unreachable target: wake first (if a wake address is configured), then an explicit user choice, never automatic: sign on the last verified copy (version 0, said in words, when none) and deliver by inbox, carrier or `--out`, with "the target refuses if its version moved; re-sign after `machine admin policy refresh <machine>`". `--out` and the relay-free paths stay.
+- Prompt order of the flows: unlock, read, review, y/N, sign (one unlock).
+- A, as built: a pending document the target does not hold is moved to `<uuid>.archived-v<N>.json` (not unlinked); a damaged cache to `<uuid>.archived-damaged.json`; a cache of the SAME version but another document to `archived-v<N>`. A target older than the copy keeps the copy (`kept`, warning). B probes (a connection, closed), asks the passphrase, then reads on a second connection: an idle session is not relied upon while a person types.
 
 ## 7. Open questions for the user
 
