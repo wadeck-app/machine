@@ -7,6 +7,7 @@ import { commandLines, editConsequence, editDetails, emptiedWarning } from '../l
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { cardFlags } from '../lib/quickAllow.js';
 import type { AllowedEntryData, AllowedMachineData } from './AllowedList.js';
+import { unreadBaseWarning } from '../lib/policyReadFlow.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { useAdminKey } from './useAdminKey.js';
@@ -150,6 +151,8 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
           <Text key={i} block mono size="sm" wrap="anywhere" text={l} />
         ))}
       </VerticalStack>
+      {/* Loud, never folded (MACH-174 D3 not built yet): this edit is built on the copy held here, not read from the machine. */}
+      {unreadBaseWarning([phase.context]) !== '' && <Notice variant="warning" label={unreadBaseWarning([phase.context])} />}
       {emptied !== undefined && <Notice variant="warning" label={emptied} />}
       {action === 'lifetime' && (
         <>

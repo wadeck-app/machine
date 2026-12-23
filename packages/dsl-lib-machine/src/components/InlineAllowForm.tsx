@@ -40,7 +40,9 @@ export interface InlineAllowFormProps {
   /** Under the error of the flow (not under a local one): whether the failure was recorded in the audit log (decision 125). */
   errorNote?: { recorded: boolean; text: string } | null;
   /** Called with the validated lifetime and `take`; an invalid lifetime never reaches it (the field says what to write). */
-  onSubmit: (lifetime: Extract<LifetimeResolution, { ok: true }>, take: () => string | null) => void;
+  onSubmit: (lifetime: Extract<LifetimeResolution, { ok: true }>, take: () => string | null, via: 'read' | 'copy') => void;
+  /** A second way to sign, offered only in the state where it can work (MACH-174: the target could not be read, a copy is held here): its own button, same key, same lifetime; `onSubmit` receives via 'copy'. */
+  alternative?: { label: string };
   onCancel: () => void;
   /** The text of the cancel button. */
   cancelLabel?: string;
@@ -48,7 +50,9 @@ export interface InlineAllowFormProps {
   extensionIdentity?: IdentitySource | undefined;
 }
 
-export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once', defaultChoice, fixedChoice, busy = false, error = null, errorNote = null, onSubmit, onCancel, cancelLabel = 'Cancel', extensionIdentity }: InlineAllowFormProps) {
+export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once', defaultChoice, fixedChoice, busy = false, error = null, errorNote = null, onSubmit, onCancel, cancelLabel = 'Cancel', extensionIdentity, alternative }: InlineAllowFormProps) {
+  // Which submit button was pressed: read by the one submit handler.
+  const via = useRef<'read' | 'copy'>('read');
   const [choice, setChoice] = useState<LifetimeChoice>(defaultChoice ?? { kind: defaultKind, customKind: 'duration', customText: '' });
   const [localError, setLocalError] = useState<string | null>(null);
   const passphrase = useRef<FieldSecretHandle>(null);
@@ -72,6 +76,8 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    const pressed = via.current;
+    via.current = 'read';
     if (busy) {
       return;
     }
@@ -83,13 +89,13 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
     if (viaExtension) {
       if (extensionReady) {
         setLocalError(null);
-        onSubmit(resolution, () => null);
+        onSubmit(resolution, () => null, pressed);
       }
       return;
     }
     if (adminKeyHolder.current() !== null) {
       setLocalError(null);
-      onSubmit(resolution, () => null);
+      onSubmit(resolution, () => null, pressed);
       return;
     }
     const field = passphrase.current;
@@ -102,7 +108,7 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
       const value = field.read();
       field.clear();
       return value;
-    });
+    }, pressed);
   };
 
   const shown = localError ?? error;
@@ -142,7 +148,8 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
       {shown !== null && localError === null && <AuditNoteLine note={errorNote} />}
       <HorizontalStack gap="gap-2" align="items-stretch" justify="justify-end">
         <ButtonAction label={cancelLabel} variant="secondary" size="sm" onClick={onCancel} disabled={busy} />
-        <ButtonAction type="submit" label={viaExtension ? 'Sign with extension' : 'Sign and allow'} variant="primary" size="sm" loading={busy} disabled={busy || (viaExtension && !extensionReady)} />
+        {alternative !== undefined && <ButtonAction type="submit" label={alternative.label} variant="secondary" size="sm" disabled={busy || (viaExtension && !extensionReady)} onClick={() => { via.current = 'copy'; }} />}
+        <ButtonAction type="submit" label={viaExtension ? 'Sign with extension' : alternative === undefined ? 'Sign and allow' : 'Read again and allow'} variant="primary" size="sm" loading={busy} disabled={busy || (viaExtension && !extensionReady)} />
       </HorizontalStack>
     </LabelledStack>
   );

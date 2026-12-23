@@ -1,7 +1,8 @@
 import { machinesAdminKey, listMachines, type MachinesState } from './machinesState.js';
 import { allowedKeys, emptySetsState, resolveSetStep, setRowsOf, type SetSeed, type SetsState } from './machinesRequestsSets.js';
 import { nothingRetained, offlineNext, OFFLINE_REASON, retryUuid } from './deliveryRetryMock.js';
-import type { ErrorBody, RetryDeliveryAnswerWire } from './routeContracts.js';
+import type { ErrorBody, PolicyReadAnswerWire, RetryDeliveryAnswerWire } from './routeContracts.js';
+import readBases from './scenarioSeeds/policy-read-bases.json';
 
 // The Requests page on mock data (dev-only scenarios, decision 74): this machine (midgard2, the admin machine) and its two trusted peers, each holding requests that
 // other machines asked it to run. The pure state machine behind GET /requests, POST /requests/remote, POST /deny, GET /allow/:machine and POST /allow. It answers what
@@ -50,6 +51,12 @@ export interface RequestsMachineSeed {
    * Retry delivery finds, in order (the last one repeats); `nothing-retained`: the daemon forgot the policy (it restarted), the first retry is the 409.
    */
   allowOffline?: { retries: Array<'still-offline' | 'delivered'> | 'nothing-retained' };
+  /**
+   * What reading the policy of this machine (`POST /policy-read`, MACH-174) answers; default: `fresh` (version 4, signed by the scenario key), or what the listing mode says (`unreachable`,
+   * `too-old` -> `old-build`). `none`: the machine holds no policy (version 0). `stale`: the read is fine and the Allow is then refused (the machine moved on to version 5).
+   * `copy: 'held'`: this machine also holds a copy of version 3 (the Allow context carries it): what the choice to sign on the last verified copy builds on.
+   */
+  policyRead?: { mode: 'fresh' | 'none' | 'unreachable' | 'old-build' | 'stale'; copy?: 'held' };
 }
 
 /** A policy Allow the daemon retained for Retry delivery (in memory, by target uuid), and how many retries it has had. */
@@ -242,6 +249,42 @@ export function remoteRequests(state: RequestsState, body: unknown, nowMs: numbe
 /** `POST /requests/peek` (D-requests-peek): the same page of one peer, asked without the admin key (nothing is signed; the scenario peers all list this machine as a recipient). */
 export const peekRequests = (state: RequestsState, body: unknown, nowMs: number): RequestsStep<unknown> => remoteRequests(state, body, nowMs, 'peek');
 
+/** What a read of the policy of `seed` answers when the scenario does not say: the listing mode (`unreachable`, `too-old`) or a fresh read. */
+const readModeOf = (seed: RequestsMachineSeed): NonNullable<RequestsMachineSeed['policyRead']>['mode'] =>
+  seed.policyRead?.mode ?? (seed.mode === 'unreachable' ? 'unreachable' : seed.mode === 'too-old' ? 'old-build' : 'fresh');
+
+/**
+ * `POST /policy-read` (MACH-174): the page signs the read, the daemon asks the target and verifies. The scenario checks no signature: it answers the three states of the real route
+ * (a verified base, none held, or the target cannot answer: unreachable / old build, as a STATE with the fix and the copy held here).
+ */
+export function policyRead(state: RequestsState, body: unknown): RequestsStep<PolicyReadAnswerWire> {
+  const machine = typeof body === 'object' && body !== null ? (body as { machine?: unknown }).machine : undefined;
+  const peer = state.machines.peers.find((p) => p.registration.body.uuid === machine || p.registration.body.name === machine);
+  if (peer === undefined) return { state, answer: err(404, 'unknown-peer', `"${String(machine)}" is not a trusted peer of this machine: see \`machine list\``) };
+  const { uuid, name } = peer.registration.body;
+  const seed = state.byMachine[uuid] as RequestsMachineSeed;
+  const target = { uuid, name };
+  const mode = readModeOf(seed);
+  const copy = copyOf(state, uuid);
+  const copyAnswer = { version: copy?.body.version ?? 0, current: copy };
+  const rehearse = copy === null ? `or run \`machine admin policy refresh ${name}\` once it is reachable and sign again (no copy is held here to sign on)` : `or sign on the last verified copy (version ${copy.body.version}, not read from ${name}), then run \`machine admin policy refresh ${name}\` and sign again`;
+  if (mode === 'unreachable') {
+    return { state, answer: ok({ ok: true, read: false, target, reason: 'unreachable', message: `${name} cannot be reached (connect ETIMEDOUT): its policy cannot be read now`, fix: `start ${name} and reload, ${rehearse}`, notes: [], copy: copyAnswer }) };
+  }
+  if (mode === 'old-build') {
+    return { state, answer: ok({ ok: true, read: false, target, reason: 'peer-too-old', message: `${name} runs a build that cannot tell its policy (it does not know the policy-read message)`, fix: `update it with \`machine cli update\` on that machine, ${rehearse}`, notes: [], copy: copyAnswer }) };
+  }
+  if (mode === 'none') {
+    return { state, answer: ok({ ok: true, read: true, target, version: 0, highestSeen: 0, current: null, notes: [`${name} has no policy yet (version 0): this change builds from nothing.`], cache: { change: 'none' } }) };
+  }
+  const current = BASES[uuid] ?? null;
+  const version = mode === 'stale' ? 4 : (current?.body.version ?? 0);
+  return {
+    state,
+    answer: ok({ ok: true, read: true, target, version, highestSeen: version, current, notes: [`Read the policy of ${name} (version ${version}): this change builds on it, not on a copy held here.`], cache: { change: copy === null ? 'created' : 'replaced' } }),
+  };
+}
+
 /** `POST /allow-sets/resolve`: entries marked declined, or the set denied (a scenario may refuse it, to show the failed mark). */
 export function resolveAllowSet(state: RequestsState, body: unknown): RequestsStep<unknown> {
   const seeds = Object.values(state.byMachine).flatMap((m) => m.sets ?? []);
@@ -261,6 +304,20 @@ export function denyRequest(state: RequestsState, body: unknown): RequestsStep<u
 
 const SELF_KEY = 'self';
 
+/** The policies the scenario admin key signed for the peers (version 4), as the page verifies them against the pinned key. */
+const BASES: Record<string, SignedPolicyWire> = {
+  '22222222-2222-4222-8222-222222222222': readBases.thinkcentre as SignedPolicyWire,
+  '33333333-3333-4333-8333-333333333333': readBases.macM2 as SignedPolicyWire,
+};
+type SignedPolicyWire = { body: { target: string; version: number; baseVersion: number; defaults: unknown[] }; signature: string };
+
+/** The copy of version 3 a scenario with `policyRead.copy: 'held'` keeps on this machine (the previous version of the base), signed by the same key. */
+function copyOf(state: RequestsState, target: string): SignedPolicyWire | null {
+  if (state.byMachine[target]?.policyRead?.copy !== 'held') return null;
+  const copy = (readBases.copies as Record<string, SignedPolicyWire>)[target];
+  return copy ?? null;
+}
+
 /** `GET /allow/:machine`: the context of the Allow flow: nothing signed yet on any machine (the next policy is version 1), the pinned scenario key. */
 export function allowContext(state: RequestsState, machine: string): RequestsStep<unknown> {
   const self = state.machines.admin;
@@ -270,7 +327,7 @@ export function allowContext(state: RequestsState, machine: string): RequestsSte
   const target = toSelf ? { uuid: self.uuid, name: self.name } : { uuid: (peer as NonNullable<typeof peer>).registration.body.uuid, name: (peer as NonNullable<typeof peer>).registration.body.name, identityPublicKey: (peer as NonNullable<typeof peer>).registration.body.identityPublicKey };
   return {
     state,
-    answer: ok({ ok: true, target, toSelf, policyMode: 'admin', adminKeyId: self.keyId, adminPublicKey: self.publicKey, current: null, source: 'none (no policy signed yet)', delivery: toSelf ? 'install' : 'inbox', ...(toSelf ? {} : { noticeRecipients: { selfUuid: self.uuid, current: null } }) }),
+    answer: ok({ ok: true, target, toSelf, policyMode: 'admin', adminKeyId: self.keyId, adminPublicKey: self.publicKey, ...(copyOf(state, target.uuid) === null ? { current: null, source: 'none (no policy signed yet)' } : { current: copyOf(state, target.uuid), source: 'the last one signed here' }), delivery: toSelf ? 'install' : 'inbox', ...(toSelf ? {} : { noticeRecipients: { selfUuid: self.uuid, current: null } }) }),
   };
 }
 
@@ -282,6 +339,10 @@ export function submitAllow(state: RequestsState, body: unknown): RequestsStep<u
   const target = policy.target === state.machines.admin.uuid ? state.machines.admin : state.machines.peers.find((p) => p.registration.body.uuid === policy.target)?.registration.body;
   if (seed === undefined || target === undefined) return { state, answer: err(404, 'unknown-machine', 'the policy is addressed to a machine this one does not trust') };
   const entries = policy.defaults as Array<{ shell?: unknown; command?: unknown }>;
+  // A scenario where the target moved on after the read (a second admin machine signed version 5): the daemon's refusal, in its words.
+  if (seed.policyRead?.mode === 'stale' && (policy as { baseVersion?: unknown }).baseVersion === 4) {
+    return { state, answer: err(409, 'stale-base', `the policy of "${target.name}" is at version 5 (installed on this machine), and this one was edited from version 4: reload the page and allow it again. Nothing was stored or sent`) };
+  }
   const released = seed.held.filter((h) => entries.some((e) => e.shell === h.shell && e.command === h.command)).map((h) => h.id);
   const self = target.uuid === state.machines.admin.uuid;
   // No relay and the machine cannot be reached (the scenario says so): the policy is signed and recorded here, NOT delivered, and the answer says so in the words of the daemon.

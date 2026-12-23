@@ -213,6 +213,23 @@ export interface OkAnswer {
   ok: true;
 }
 
+/** A signed document as the page and the mock carry it (the real type is `SignedPolicy`: the page verifies it against the pinned admin key before it builds on it). */
+export interface SignedPolicyLoose {
+  body: { target: string; version: number; baseVersion: number; defaults: unknown[] };
+  signature: string;
+}
+
+/** `POST /policy-read` (MACH-174): the read the page signed with the admin key IN THE BROWSER, for the machine to read. */
+export interface PolicyReadRequest {
+  machine: string;
+  request: { body: Record<string, unknown>; signature: string };
+}
+
+/** `POST /policy-read`: a verified base (`read: true`), or a target that cannot answer (`read: false`: a STATE with the fix and the copy held here, never an error). */
+export type PolicyReadAnswerWire =
+  | { ok: true; read: true; target: { uuid: string; name: string }; version: number; highestSeen: number; current: SignedPolicyLoose | null; notes: string[]; cache: { change: string } }
+  | { ok: true; read: false; target: { uuid: string; name: string }; reason: 'unreachable' | 'peer-too-old'; message: string; fix: string; notes: string[]; copy: { version: number; current: SignedPolicyLoose | null } };
+
 /** What a route answers: a status and a body (the success body, or an `ErrorBody` for any 4xx or 5xx). */
 export interface RouteAnswer<T> {
   status: number;
@@ -230,6 +247,8 @@ export interface RouteContracts {
   'POST /approval-codes': { request: { body: ApprovalCodeRequest }; answer: OkAnswer };
   'POST /delivery-retry': { request: { body: RetryDeliveryRequest }; answer: RetryDeliveryAnswerWire };
   'POST /admin-action-failed': { request: { body: AdminActionFailedRequest }; answer: OkAnswer };
+  // Not the Candidacies page: the Allow flow of the Requests page, listed here because its mock answer is guarded against the real one in routeContracts.test.ts.
+  'POST /policy-read': { request: { body: PolicyReadRequest }; answer: PolicyReadAnswerWire };
 }
 
 export type RouteKey = keyof RouteContracts;

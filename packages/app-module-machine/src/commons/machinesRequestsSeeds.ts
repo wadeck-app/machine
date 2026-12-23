@@ -32,7 +32,7 @@ const pending = (peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, c
   ...(lastSeenAgoSeconds !== undefined ? { lastSeenAgoSeconds } : {}),
 });
 
-export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-network-mixed', 'requests-network-online', 'requests-bad-placeholder'] as const;
+export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-read-none', 'requests-read-unreachable', 'requests-read-old-build', 'requests-read-stale', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-network-mixed', 'requests-network-online', 'requests-bad-placeholder'] as const;
 export type RequestsSeedName = (typeof REQUESTS_SEED_NAMES)[number];
 
 const PC_WFOLLONIER = '44444444-4444-4444-8444-444444444444';
@@ -80,6 +80,19 @@ export function requestsSeed(name: RequestsSeedName, startedAtMs: number): Reque
       break;
     case 'requests-peer-too-old':
       mac.mode = 'too-old';
+      break;
+    // MACH-174: the policy of thinkcentre is READ before an Allow is signed. It lists its requests in every one of these; only the read differs.
+    case 'requests-read-none':
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).policyRead = { mode: 'none' };
+      break;
+    case 'requests-read-unreachable':
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).policyRead = { mode: 'unreachable', copy: 'held' };
+      break;
+    case 'requests-read-old-build':
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).policyRead = { mode: 'old-build', copy: 'held' };
+      break;
+    case 'requests-read-stale':
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).policyRead = { mode: 'stale' };
       break;
     case 'requests-truncated':
       // The peer answers the 100 newest groups of 130 and says so.

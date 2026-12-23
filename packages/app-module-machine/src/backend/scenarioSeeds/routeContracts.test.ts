@@ -12,6 +12,7 @@ import type { AdminLoginAnswer } from '../../../../machine-cli/src/adminLoginFro
 import type { ApproveDistributeAnswer } from '../../../../machine-cli/src/approveDistribute.js';
 import type { DeliveryMachine } from '../../../../machine-cli/src/deliveryMachines.js';
 import type { RetryDeliveryAnswer } from '../../../../machine-cli/src/deliveryRetry.js';
+import type { PolicyReadPageAnswer } from '../../../../machine-cli/src/policyReadViaDaemon.js';
 import type { RecordedApproval } from '../approvalCodes.js';
 import type { CandidacyListView, SealedApprovalBody } from '../candidacies.js';
 import type { TimelineStepRow as RealTimelineStepRow } from '../candidacyTimeline.js';
@@ -28,6 +29,7 @@ import type {
   RetryDeliveryAnswerWire,
   RetryDeliveryRequest,
   ErrorBody,
+  PolicyReadAnswerWire,
   SignedRegistrationWire,
   TimelineStepRow,
 } from '../../commons/routeContracts.js';
@@ -72,6 +74,8 @@ export type Checks = [
   Is<Into<RenameApplyAnswer, DistributeAnswer>>,
   Is<Into<Omit<Extract<RealRenameApplyAnswer, { ok: true }>, 'report'>, Omit<RenameApplyAnswer, 'report'>>>,
   Is<Into<Omit<Extract<RealAliasesApplyAnswer, { ok: true }>, 'report'>, Omit<AliasesApplyAnswer, 'report'>>>,
+  // MACH-174: what the daemon answers to the page for a read of a policy is what the scenarios (and the page) parse.
+  Is<Into<Extract<PolicyReadPageAnswer, { ok: true }>, PolicyReadAnswerWire>>,
 ];
 
 describe('route contracts', () => {

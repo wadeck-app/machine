@@ -35,6 +35,7 @@ import { reportAdminFailure, stagedApi, withFailureReport, type AuditNote } from
 import { appFetcher, elevate } from './shellApi.js';
 import { NOTHING_SIGNED, SignerError, createExtensionBodySigner } from './signer/bodySigner.js';
 import { signerRoute } from './signer/signerRoute.js';
+import { freshContext } from './policyReadFlow.js';
 
 // The Allow button of the Requests page, without React (decision 76): what `machine admin allow <machine> --shell <s> -- <command>` does, with the admin
 // passphrase and the unlocked key living ONLY in this page.
@@ -183,6 +184,8 @@ export interface AllowResult {
   noticeRecipientsMessage?: string;
   /** The audit line of this signed policy could not be written on the admin machine: the policy IS signed and delivered, its version is missing from the history (MACH-143). */
   auditWarning?: string;
+  /** What the person must know about the base this policy was built on (read from the target, no policy yet, or NOT read: the copy held here was used by choice). Set by the page. */
+  readNotes?: string[];
 }
 
 const SKIPPED_MESSAGE = 'the list of machines that receive request notices was NOT sent with this policy: the module backend is older than this page. Update the machine module (`app-core-cli update`), or run `machine admin notify-to <machines>` on the admin machine';
@@ -215,7 +218,7 @@ export function prunedMore(result: AllowResult, nowSeconds: number = Math.floor(
  * that could not be written (MACH-149: the policy IS signed and delivered, its version is missing from the history). Empty when there is nothing to tell.
  */
 export function noticeRecipientsText(result: AllowResult): string {
-  const audit = result.auditWarning === undefined ? '' : ` [warn] ${result.auditWarning}`;
+  const audit = `${result.readNotes === undefined ? '' : result.readNotes.map((n) => ` [warn] ${n}`).join('')}${result.auditWarning === undefined ? '' : ` [warn] ${result.auditWarning}`}`;
   if (result.noticeRecipients === 'failed' || result.noticeRecipients === 'skipped') {
     return ` [warn] ${result.noticeRecipientsMessage ?? SKIPPED_MESSAGE}${audit}`;
   }
@@ -619,9 +622,9 @@ export function assertPinnedKey(key: { keyId: string; publicKey: string }, conte
  * Unlock the admin key with `passphrase`, sign the policy (and its inbox document for another machine), lock the key, and post the signed documents.
  * Throws with the actionable sentence of whoever refused: wrong passphrase, another key than the pinned one, the daemon (stale base, mode local ...).
  */
-export function signAndSubmitAllow(api: AllowApi, context: AllowContext, change: AllowChange, passphrase: string | null, now: number, onSigned?: () => void): Promise<AllowResult> {
+export function signAndSubmitAllow(api: AllowApi, context: AllowContext, change: AllowChange, passphrase: string | null, now: number, onSigned?: () => void, options: ReadOptions = { onCopy: false }): Promise<AllowResult> {
   // A refusal anywhere in the flow (the text, the base, the passphrase, the daemon) leaves ONE audit line (decision 125): the error is thrown again, with its note.
-  return trackSigning(() => withFailureReport(api, failedAllow(context, change), (at) => signAndSubmitAllowNow(stagedApi(api, at), context, change, passphrase, now, onSigned, at)));
+  return trackSigning(() => withFailureReport(api, failedAllow(context, change), (at) => signAndSubmitAllowNow(stagedApi(api, at), context, change, passphrase, now, onSigned, at, options)));
 }
 
 /** What an Allow asked, for the audit line of its failure: the machine, the shell and the command as typed. */
@@ -629,21 +632,35 @@ export function failedAllow(context: Pick<AllowContext, 'target'>, change: Pick<
   return { action: 'allow', target: { uuid: context.target.uuid, name: context.target.name }, shell: change.shell, command: change.command };
 }
 
-async function signAndSubmitAllowNow(api: AllowApi, context: AllowContext, change: AllowChange, passphrase: string | null, now: number, onSigned?: () => void, at?: (stage: 'sign') => void): Promise<AllowResult> {
-  const prepared = await prepareAllow(context, change, now);
-  if (!prepared.changed) {
-    throw new Error(`${change.shell} ${JSON.stringify(change.command)} is ${prepared.reason === 'already-allowed' ? 'already allowed' : 'not allowed'} on "${context.target.name}": nothing to sign`);
+/** `onCopy`: the person chose to sign on the copy held here without reading the target (offered only after a read that could not be done). */
+export interface ReadOptions {
+  onCopy: boolean;
+}
+
+async function signAndSubmitAllowNow(api: AllowApi, context: AllowContext, change: AllowChange, passphrase: string | null, now: number, onSigned?: () => void, at?: (stage: 'sign') => void, options: ReadOptions = { onCopy: false }): Promise<AllowResult> {
+  // What needs no key and no network: the text of the command and the shell, refused before the passphrase is asked.
+  assertChange(change.shell, change.command);
+  if (change.lifetime !== undefined) {
+    parseLifetime(change.lifetime, now);
   }
+  // What only the context decides (the delivery path, the list of notice recipients): checked before the key too, it does not depend on the base.
   const check = await checkDelivery(context);
-  // The key held in this page makes no call to the module: the signature starts here.
-  at?.('sign');
-  const body = await withSignerOrKey(api, passphrase, context, async (key) => {
+  // ONE unlock for the whole action (MACH-174): the key signs the policy-read, the page builds on the base read from the target, then the key signs the policy.
+  const signed = await withSignerOrKey(api, passphrase, context, async (key) => {
     assertPinnedKey(key, context);
-    return signDocuments(key, context, prepared.body, now, check);
+    const fresh = await freshContext(api, key, context, options);
+    const prepared = await prepareAllow(fresh.context, change, now);
+    if (!prepared.changed) {
+      throw new Error(`${change.shell} ${JSON.stringify(change.command)} is ${prepared.reason === 'already-allowed' ? 'already allowed' : 'not allowed'} on "${context.target.name}": nothing to sign`);
+    }
+    // The key held in this page makes no call to the module: the signature starts here.
+    at?.('sign');
+    return { body: await signDocuments(key, fresh.context, prepared.body, now, check), prepared, notes: fresh.notes, context: fresh.context };
   });
   // The signature is made and the key is locked: the one event of the progress that happens before the network.
   onSigned?.();
-  return withPruned(await postSigned(api, context, body), prepared.prunedExpired, prepared.prunedEntries);
+  const posted = withPruned(await postSigned(api, signed.context, signed.body), signed.prepared.prunedExpired, signed.prepared.prunedEntries);
+  return signed.notes.length === 0 ? posted : { ...posted, readNotes: signed.notes };
 }
 
 const withPruned = (result: AllowResult, prunedExpired: number | undefined, prunedEntries: PrunedEntry[] | undefined): AllowResult =>

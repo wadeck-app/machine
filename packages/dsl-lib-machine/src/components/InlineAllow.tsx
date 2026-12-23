@@ -4,6 +4,7 @@ import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFai
 import { allowRenewalOf, failedAllow, loadContext, prepareAllow, readAdminKeyHint, signAndSubmitAllow, type AllowApi, type AllowContext, type AllowResult } from '../lib/allowFlow.js';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import type { CallerAsk } from '../lib/callerAsk.js';
+import { ReadUnavailableError } from '../lib/policyReadFlow.js';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { extensionReadyIn } from '../lib/signer/extensionReady.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
@@ -50,6 +51,8 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The target could not be read (MACH-174): the card says why and, when a copy is held here, offers the explicit choice to sign on it.
+  const [unavailable, setUnavailable] = useState<ReadUnavailableError | null>(null);
   // Whether the failure shown in `error` was recorded in the audit log (decision 125).
   const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
   const mounted = useRef(true);
@@ -58,10 +61,11 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
   const choiceRef = useRef(choice);
 
   // Signs `context` with the lifetime; `take` returns the passphrase once, or null when the key held in this page signs.
-  const sign = (context: AllowContext, lifetime: Extract<LifetimeResolution, { ok: true }>, take: () => string | null) => {
+  const sign = (context: AllowContext, lifetime: Extract<LifetimeResolution, { ok: true }>, take: () => string | null, onCopy = false) => {
     // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.
     let passphrase = take();
     setError(null);
+    setUnavailable(null);
     setBusy(true);
     setPhase((p) => (p.kind === 'ready' ? p : { kind: 'signing' }));
     let signed = false;
@@ -72,9 +76,9 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
       const words = lifetimeWords(lifetime.limits(now), now);
       const what = renewal === undefined ? `${row.shell} ${JSON.stringify(row.command)}` : `renews ${row.shell} ${JSON.stringify(renewal.entry)}`;
       onEvent({ type: 'start' });
-      onEvent({ type: 'signed', summary: { short: words, full: `${what} on ${machine.name}, ${words}` } });
+      onEvent({ type: 'signed', summary: { short: words, full: `${what} on ${machine.name}, ${words}${onCopy ? ' (built on the copy held here, not read from it)' : ''}` } });
       onClose();
-    }).then(
+    }, { onCopy }).then(
       (result) => {
         passphrase = '';
         onEvent({ type: 'result', result });
@@ -90,6 +94,7 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
         }
         if (mounted.current) {
           setError(message);
+          setUnavailable(e instanceof ReadUnavailableError ? e : null);
           setAuditNote(auditNoteOf(e) ?? null);
           setBusy(false);
           // Back to the form (with the passphrase field when the key is locked now) to try again.
@@ -110,7 +115,8 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
         }
         // A permanent entry already there: nothing to sign (an entry with limits is renewed by the choice, checked again when signing).
         if (!prepared.changed) {
-          const base = `${row.shell} ${JSON.stringify(row.command)} is already allowed on "${machine.name}": nothing to sign.`;
+          // Another machine: this is the copy held here, not the policy read from it (the read needs the key); say so, with the way to refresh it.
+          const base = `${row.shell} ${JSON.stringify(row.command)} is already allowed on "${machine.name}"${context.toSelf ? '' : ` according to the copy held here, not read from it now (run \`machine admin policy refresh ${machine.name}\` if it changed elsewhere)`}: nothing to sign.`;
           if (onAlreadyAllowed === undefined) {
             setPhase({ kind: 'info', message: `${base} The list catches up at its next refresh.` });
             return;
@@ -182,7 +188,8 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
       fixedChoice={choice}
       extensionIdentity={{ adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey }}
       onCancel={onClose}
-      onSubmit={(lifetime, take) => sign(context, lifetime, take)}
+      alternative={unavailable?.canSignOnCopy === true ? { label: `Sign on the last verified copy without reading ${machine.name}` } : undefined}
+      onSubmit={(lifetime, take, via) => sign(context, lifetime, take, via === 'copy')}
     />
   );
 }

@@ -1,4 +1,4 @@
-import { allowContext, denyRequest, listRequests, resolveAllowSet, peekRequests, remoteRequests, requestsAdminKey, requestsMachines, retryAllowDelivery, submitAllow, type RequestsState, type RequestsStep } from './machinesRequestsState.js';
+import { allowContext, denyRequest, listRequests, policyRead, resolveAllowSet, peekRequests, remoteRequests, requestsAdminKey, requestsMachines, retryAllowDelivery, submitAllow, type RequestsState, type RequestsStep } from './machinesRequestsState.js';
 import { adminActionFailedAnswer } from './adminActionFailedMock.js';
 import { MODULE_PREFIX, type MockRoutes } from './mockRoutes.js';
 
@@ -27,6 +27,8 @@ export function requestsRoutes(seed: RequestsState, clock: () => number = Date.n
     [key('GET /requests')]: () => run((s) => listRequests(s, clock()), READ_MS),
     [key('GET /machines')]: () => run((s) => requestsMachines(s), READ_MS),
     [key('GET /admin-key')]: () => run((s) => requestsAdminKey(s), READ_MS),
+    // The read of the policy of a target before a change of it (MACH-174): the answer of the daemon, per scenario state.
+    [key('POST /policy-read')]: (req) => run((s) => policyRead(s, req.body), PULL_MS),
     [key('POST /requests/remote')]: (req) => run((s) => remoteRequests(s, req.body, clock()), PULL_MS),
     // The same list WITHOUT the admin key (D-requests-peek): what the page pulls while the key is locked.
     [key('POST /requests/peek')]: (req) => run((s) => peekRequests(s, req.body, clock()), PULL_MS),

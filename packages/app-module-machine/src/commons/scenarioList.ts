@@ -375,6 +375,26 @@ const requests: RequestsScenario[] = [
     hint: `Allow a request of thinkcentre (offline): Retry delivery answers that the daemon restarted and holds nothing to send again: the line says so, the terminal command is in Details and the button becomes Copy command. ${SIGN}`,
   },
   {
+    id: 'requests-read-none',
+    label: 'Requests: Allow, the machine holds no policy',
+    hint: `Allow a request of thinkcentre: its policy is READ first (it holds none, version 0), so the Allow builds from nothing and the result line says "thinkcentre has no policy yet (version 0): this change builds from nothing." ${SIGN}`,
+  },
+  {
+    id: 'requests-read-unreachable',
+    label: 'Requests: Allow, the machine cannot be read',
+    hint: `Allow a request of thinkcentre: its policy cannot be read now (unreachable). Nothing is signed; the card says why and offers "Sign on the last verified copy without reading thinkcentre" (a copy of version 3 is held here) next to "Read again and allow". Choosing the copy signs, and the result says it was NOT read. ${SIGN}`,
+  },
+  {
+    id: 'requests-read-old-build',
+    label: 'Requests: Allow, the machine runs an old build',
+    hint: `Allow a request of thinkcentre: it does not know the policy-read message. Nothing is signed; the card says to update it with \`machine cli update\` and offers the explicit choice to sign on the copy of version 3 held here. ${SIGN}`,
+  },
+  {
+    id: 'requests-read-stale',
+    label: 'Requests: Allow, the policy moved on after the read',
+    hint: `Allow a request of thinkcentre: the read gives version 4, then the daemon refuses the Allow because thinkcentre is at version 5 (another admin machine signed meanwhile): the card shows the stale-base refusal with "reload the page and allow it again". ${SIGN}`,
+  },
+  {
     id: 'requests-peer-too-old',
     label: 'Requests: a peer too old',
     hint: `mac-m2 does not know the requests-peek frame: one line "mac-m2 needs an update: its requests are not shown." with the command in its Details, instead of an empty list (no unlock needed). ${SIGN}`,

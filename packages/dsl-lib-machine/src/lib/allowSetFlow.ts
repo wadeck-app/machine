@@ -2,7 +2,8 @@ import { MAX_DOCUMENT_BYTES, canonicalize, effectiveTable, nextPolicyBody, nextP
 import type { CommandAlias, InputDeclaration, PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { stagedApi, withFailureReport } from './adminFailure.js';
 import type { BatchRow } from './batchAllow.js';
-import { assertBase, assertChange, assertPinnedKey, checkDelivery, entryOf, postSigned, prunedOf, signDocuments, trackSigning, withSignerOrKey, type AllowApi, type AllowContext, type AllowResult, type PrunedEntry } from './allowFlow.js';
+import { assertBase, assertChange, assertPinnedKey, checkDelivery, entryOf, postSigned, prunedOf, signDocuments, trackSigning, withSignerOrKey, type ReadOptions, type AllowApi, type AllowContext, type AllowResult, type PrunedEntry } from './allowFlow.js';
+import { freshContext } from './policyReadFlow.js';
 
 // The Allow of a SET of commands, without React (allow-set-request.md, slice 3). A caller asked for several commands in one request; the owner ticks the entries it accepts and ONE
 // policy is signed for them here, in the browser, with the admin key (one unlock, one version, hard rule 4): exactly what `machine admin allow-set <machine> <set> --entries ...` signs.
@@ -335,21 +336,27 @@ export interface SetAllowOutcome {
  * documents, then mark the entries that were not ticked as declined. Throws with the sentence of whoever refused BEFORE the post (the text, the base, the passphrase, the daemon);
  * a refusal leaves ONE audit line (decision 125). A mark that fails after the delivery is an outcome (`mark.status === 'failed'`), not a throw.
  */
-export function signAndSubmitSet(api: AllowApi, context: AllowContext, input: SetAllowInput, passphrase: string | null, now: number, onSigned?: () => void): Promise<SetAllowOutcome> {
+export function signAndSubmitSet(api: AllowApi, context: AllowContext, input: SetAllowInput, passphrase: string | null, now: number, onSigned?: () => void, options: ReadOptions = { onCopy: false }): Promise<SetAllowOutcome> {
   return trackSigning(() =>
     withFailureReport(api, { action: 'allow', target: { uuid: context.target.uuid, name: context.target.name } }, async (at) => {
       const staged = stagedApi(api, at);
-      const prepared = await prepareSetAllow(context, input.picked, input.lifetime, now, input.aliases);
+      // Before any key: what needs neither the key nor the network (the texts, the lifetimes, the delivery path). The base it is built on is read from the target below.
+      await prepareSetAllow(context, input.picked, input.lifetime, now, input.aliases);
       const check = await checkDelivery(context);
-      at('sign');
-      const body = await withSignerOrKey(staged, passphrase, context, async (key) => {
+      // ONE unlock (MACH-174): the key signs the policy-read, the set is built on the base read from the target, then the key signs the policy.
+      const signed = await withSignerOrKey(staged, passphrase, context, async (key) => {
         assertPinnedKey(key, context);
-        return signDocuments(key, context, prepared.body, now, check);
+        const fresh = await freshContext(staged, key, context, options);
+        const built = await prepareSetAllow(fresh.context, input.picked, input.lifetime, now, input.aliases);
+        at('sign');
+        return { prepared: built, body: await signDocuments(key, fresh.context, built.body, now, check), notes: fresh.notes, context: fresh.context };
       });
+      const { prepared, body } = signed;
       // The signature is made and the key is locked: the one event of the progress that happens before the network.
       onSigned?.();
-      const posted = await postSigned(staged, context, body);
-      const result: AllowResult = prepared.prunedExpired === 0 ? posted : { ...posted, prunedExpired: prepared.prunedExpired, prunedEntries: prepared.prunedEntries };
+      const posted = await postSigned(staged, signed.context, body);
+      const pruned: AllowResult = prepared.prunedExpired === 0 ? posted : { ...posted, prunedExpired: prepared.prunedExpired, prunedEntries: prepared.prunedEntries };
+      const result: AllowResult = signed.notes.length === 0 ? pruned : { ...pruned, readNotes: signed.notes };
       const mark = await markDeclined(api, { id: input.setId, machineRef: input.machineRef, declined: input.toDecline });
       return { result, mark, prepared };
     }),

@@ -66,3 +66,22 @@ describe('InlineAllowForm', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/Enter the admin passphrase/);
   });
 });
+
+// MACH-174 D2: the target could not be read; the alternative is a second button, only when the caller says it can work.
+describe('InlineAllowForm: the alternative way to sign (the copy held here, without reading the target)', () => {
+  it('without it there is ONE submit and it says Sign and allow', () => {
+    render(<InlineAllowForm {...props} onSubmit={vi.fn()} />);
+    expect(screen.getAllByRole('button', { name: /allow|copy/i }).map((b) => b.textContent)).toEqual(['Sign and allow']);
+  });
+
+  it('with it: the main button reads again, the alternative button says what it skips, and each reports its own way', async () => {
+    const onSubmit = vi.fn();
+    render(<InlineAllowForm {...props} onSubmit={onSubmit} alternative={{ label: 'Sign on the last verified copy without reading laptop' }} />);
+    expect(screen.queryByRole('button', { name: 'Sign and allow' })).toBeNull();
+    await userEvent.type(screen.getByLabelText('Admin passphrase'), 'abc def');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign on the last verified copy without reading laptop' }));
+    expect(onSubmit.mock.calls[0]?.[2]).toBe('copy');
+    await userEvent.click(screen.getByRole('button', { name: 'Read again and allow' }));
+    expect(onSubmit.mock.calls[1]?.[2]).toBe('read');
+  });
+});

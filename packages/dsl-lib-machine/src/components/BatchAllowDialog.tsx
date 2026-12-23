@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AuditNote } from '../lib/adminFailure.js';
 import type { AllowApi, AllowContext, AllowResult } from '../lib/allowFlow.js';
 import { aliasesOfSelection, entryAsBatchRow } from '../lib/allowSetFlow.js';
 import { groupSelection, inputGroups, type BatchRow } from '../lib/batchAllow.js';
 import { singleRowsOf, type BatchAllowItem, type BatchSetOutcome } from '../lib/batchAllowModel.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
+import { unreadBaseWarning } from '../lib/policyReadFlow.js';
 import { repeatedAskHint } from '../lib/repeatedAskHint.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import type { AllowSetItem } from './requestRows.js';
@@ -180,6 +181,8 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
       onConfirm={confirm}
       onCancel={onClose}
     >
+      {/* Loud, never folded (MACH-174 D3 not built yet): this signature is built on the copy held here, not read from the machine. */}
+      {unreadBaseWarning(contexts.values()) !== '' && <Notice variant="warning" label={unreadBaseWarning(contexts.values())} />}
       {/* Visible, not folded: the payload on stdin is part of what this signature allows (one badge per distinct declaration). */}
       {stdin.length > 0 && (
         <VerticalStack gap="gap-1">

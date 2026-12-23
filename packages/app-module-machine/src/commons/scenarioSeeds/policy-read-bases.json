@@ -1,0 +1,84 @@
+{
+  "publicKey": "vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
+  "thinkcentre": {
+    "body": {
+      "v": 1,
+      "target": "22222222-2222-4222-8222-222222222222",
+      "version": 4,
+      "baseVersion": 3,
+      "adminKeyId": "730a5edc28c2f8daf2d9dce3a01d5f20",
+      "issuedAt": 1767225600,
+      "notBefore": 1767225600,
+      "notAfter": 4102444800,
+      "defaults": [
+        {
+          "shell": "sh",
+          "command": "hostname"
+        },
+        {
+          "shell": "sh",
+          "command": "uptime"
+        }
+      ],
+      "peers": {}
+    },
+    "signature": "y-qDpMy8liUCg1uHEcuXbWLR0-RCZ0XoVbz38BdovDzAQciCH-EBlAoE-ZaRu5ooY4Ib_oUUsSSg19WptO2ECA"
+  },
+  "macM2": {
+    "body": {
+      "v": 1,
+      "target": "33333333-3333-4333-8333-333333333333",
+      "version": 4,
+      "baseVersion": 3,
+      "adminKeyId": "730a5edc28c2f8daf2d9dce3a01d5f20",
+      "issuedAt": 1767225600,
+      "notBefore": 1767225600,
+      "notAfter": 4102444800,
+      "defaults": [
+        {
+          "shell": "sh",
+          "command": "hostname"
+        }
+      ],
+      "peers": {}
+    },
+    "signature": "lgrU6RCUtzrr1moRkEvG5j7LzgWXkjBffGnmQJbyDDyCl21ZvD8Ee6ab4wheZC0P0Vzg22p5UeCB6huH3JWIAQ"
+  },
+  "copies": {
+    "22222222-2222-4222-8222-222222222222": {
+      "body": {
+        "v": 1,
+        "target": "22222222-2222-4222-8222-222222222222",
+        "version": 3,
+        "baseVersion": 2,
+        "adminKeyId": "730a5edc28c2f8daf2d9dce3a01d5f20",
+        "issuedAt": 1767225600,
+        "notBefore": 1767225600,
+        "notAfter": 4102444800,
+        "defaults": [
+          {
+            "shell": "sh",
+            "command": "hostname"
+          }
+        ],
+        "peers": {}
+      },
+      "signature": "iBoupgIELvWaMXl9TheTkWSqCw0ycKD44d3HqA7aPEBiOvLREK1FdRDSiJXRtDC9dHTAsjsp2UKzGfYzS3g0CA"
+    },
+    "33333333-3333-4333-8333-333333333333": {
+      "body": {
+        "v": 1,
+        "target": "33333333-3333-4333-8333-333333333333",
+        "version": 3,
+        "baseVersion": 2,
+        "adminKeyId": "730a5edc28c2f8daf2d9dce3a01d5f20",
+        "issuedAt": 1767225600,
+        "notBefore": 1767225600,
+        "notAfter": 4102444800,
+        "defaults": [],
+        "peers": {}
+      },
+      "signature": "Hwq71UIObDaEQwmJ-rpya2zHbKWZC5xMFBHS1bKFdW6yWait38N-LZ-GbAQ98AJLeRgljDPqZsqAeoa4HJEXCw"
+    }
+  }
+}

@@ -26,7 +26,7 @@ function context(over: Partial<AllowContext> = {}): AllowContext {
 }
 
 interface Sent { method: string; path: string; body?: unknown }
-function stubApi(answers: { get?: Record<string, unknown>; post?: unknown } = {}): AllowApi & { sent: Sent[]; elevated: number } {
+function stubApi(answers: { get?: Record<string, unknown>; post?: unknown; postByPath?: Record<string, unknown> } = {}): AllowApi & { sent: Sent[]; elevated: number } {
   const sent: Sent[] = [];
   const api = {
     sent,
@@ -47,6 +47,9 @@ function stubApi(answers: { get?: Record<string, unknown>; post?: unknown } = {}
       // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
       if (recordAuditReport(path, body)) return { ok: true };
       sent.push({ method: 'POST', path, body });
+      if (answers.postByPath?.[path] !== undefined) {
+        return answers.postByPath[path];
+      }
       if (answers.post instanceof Error) {
         throw answers.post;
       }
@@ -55,6 +58,9 @@ function stubApi(answers: { get?: Record<string, unknown>; post?: unknown } = {}
   };
   return api;
 }
+
+// The answer of POST /policy-read for a target that holds `current` (MACH-174 D2): the page builds on it, not on the copy of the context.
+const readAnswer = (current: SignedPolicy | null, notes: string[] = []) => ({ ok: true, read: true, target: { uuid: PEER, name: 'laptop' }, version: current?.body.version ?? 0, highestSeen: current?.body.version ?? 0, current, notes, cache: { change: 'none' } });
 
 describe('loadContext', () => {
   it('asks for the PIN first, then reads the context of the machine and returns it', async () => {
@@ -190,12 +196,13 @@ describe('signAndSubmitAllow', () => {
   }, 120_000);
 
   it('another machine: also posts the inbox document, which machine-core verifies for that machine, and the policy is the one in it', async () => {
-    const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: { ok: true, target: { uuid: PEER, name: 'laptop' }, version: 1, delivery: 'inbox' } });
+    const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: { ok: true, target: { uuid: PEER, name: 'laptop' }, version: 1, delivery: 'inbox' }, postByPath: { '/policy-read': readAnswer(null) } });
     const targetKeys = generateSigningKeyPair();
-    const ctx = context({ target: { uuid: PEER, name: 'laptop', identityPublicKey: targetKeys.publicKey }, toSelf: false, delivery: 'inbox', source: 'the last one signed here' });
+    const ctx = context({ target: { uuid: PEER, name: 'laptop', identityPublicKey: targetKeys.publicKey }, toSelf: false, delivery: 'inbox', source: 'the last one signed here', noticeRecipients: { selfUuid: SELF, current: null } });
     await signAndSubmitAllow(api, ctx, { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW);
-    const body = api.sent.find((s) => s.method === 'POST')?.body as { policy: SignedPolicy; document: unknown };
-    expect(Object.keys(body).sort()).toEqual(['document', 'policy']);
+    const body = api.sent.find((s) => s.method === 'POST' && s.path === '/allow')?.body as { policy: SignedPolicy; document: unknown };
+    // The list of notice recipients rides along (the context now says which machine this is): its own test is below.
+    expect(Object.keys(body).sort()).toEqual(['document', 'noticeRecipients', 'policy']);
     // Sealed to the target (decision 78): the page, the backend and the relay never carry the command in the document.
     expect(JSON.stringify(body.document)).not.toContain('uptime');
     const verified = verifyInboxDocument(body.document, { adminPublicKey: admin.publicKey, selfUuid: PEER, now: NOW, identityPrivateKeyPkcs8: targetKeys.privateKeyPkcs8 });
@@ -206,16 +213,58 @@ describe('signAndSubmitAllow', () => {
     expect(JSON.stringify(api.sent)).not.toContain(PASSPHRASE);
   }, 120_000);
 
-  describe('the list of notice recipients rides the Allow of another machine (request-notices.md)', () => {
+  describe('MACH-174 D2: another machine is read BEFORE the policy is built (one unlock: the read, then the policy)', () => {
+  const targetKeys = generateSigningKeyPair();
+  const ctxOf = (over: Partial<AllowContext> = {}) => context({ target: { uuid: PEER, name: 'laptop', identityPublicKey: targetKeys.publicKey }, toSelf: false, delivery: 'inbox', source: 'the last one signed here', noticeRecipients: { selfUuid: SELF, current: null }, ...over });
+  const forPeer = (version: number, defaults: PolicyBody['defaults'] = []): SignedPolicy => coreSignPolicy({ v: 1, target: PEER, version, baseVersion: version - 1, adminKeyId: ADMIN_KEY_ID, issuedAt: NOW - 60, notBefore: NOW - 60, notAfter: NOW + 86400, defaults, peers: {} }, admin.privateKeyPkcs8);
+  const answerOk = { ok: true, target: { uuid: PEER, name: 'laptop' }, version: 8, delivery: 'inbox' };
+  const order = (api: ReturnType<typeof stubApi>) => api.sent.filter((s) => s.method === 'POST').map((s) => s.path);
+
+  it('reads the target with the unlocked key first, builds on the base it read (not on the stale copy of the context), and says what it read', async () => {
+    const read = forPeer(7, [{ shell: SHELL, command: 'ls' }]);
+    const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: answerOk, postByPath: { '/policy-read': readAnswer(read, ['the copy held here (version 2) was replaced by the one read (version 7)']) } });
+    const result = await signAndSubmitAllow(api, ctxOf({ current: forPeer(2) }), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW);
+    expect(order(api)).toEqual(['/policy-read', '/allow']);
+    const policy = (api.sent.find((s) => s.path === '/allow')?.body as { policy: SignedPolicy }).policy;
+    expect(policy.body).toMatchObject({ version: 8, baseVersion: 7 });
+    expect(policy.body.defaults).toEqual([{ shell: SHELL, command: 'ls' }, { shell: SHELL, command: 'uptime' }]);
+    expect(result.readNotes).toEqual(['the copy held here (version 2) was replaced by the one read (version 7)']);
+    expect(noticeRecipientsText(result)).toContain('[warn] the copy held here (version 2) was replaced');
+    expect(JSON.stringify(api.sent)).not.toContain(PASSPHRASE);
+  }, 120_000);
+
+  it('an entry the read shows as already there is NOT signed again, even if the copy held here lacks it', async () => {
+    const api = stubApi({ get: { '/admin-key': { file: keyFile } }, postByPath: { '/policy-read': readAnswer(forPeer(3, [{ shell: SHELL, command: 'uptime' }])) } });
+    await expect(signAndSubmitAllow(api, ctxOf({ current: forPeer(2) }), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW)).rejects.toThrow(/already allowed on "laptop": nothing to sign/);
+    expect(order(api)).toEqual(['/policy-read']);
+  }, 120_000);
+
+  it('an unreachable target signs NOTHING: the error is the choice (the fix, the copy held), and no policy is posted', async () => {
+    const unreachable = { ok: true, read: false, target: { uuid: PEER, name: 'laptop' }, reason: 'unreachable', message: 'laptop cannot be reached (timeout): its policy cannot be read now', fix: 'start laptop and reload', notes: [], copy: { version: 2, current: forPeer(2) } };
+    const api = stubApi({ get: { '/admin-key': { file: keyFile } }, postByPath: { '/policy-read': unreachable } });
+    const error = await signAndSubmitAllow(api, ctxOf({ current: forPeer(2) }), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW).catch((e: unknown) => e);
+    expect(error).toMatchObject({ name: 'ReadUnavailableError', canSignOnCopy: true, copyVersion: 2 });
+    expect(order(api)).toEqual(['/policy-read']);
+  }, 120_000);
+
+  it('the explicit choice signs on the copy held here with no read, and the result says it was NOT read', async () => {
+    const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: { ...answerOk, version: 3 } });
+    const result = await signAndSubmitAllow(api, ctxOf({ current: forPeer(2) }), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW, undefined, { onCopy: true });
+    expect(order(api)).toEqual(['/allow']);
+    expect(result.readNotes?.[0]).toMatch(/Built on the copy held here \(version 2\), NOT read from laptop/);
+  }, 120_000);
+});
+
+describe('the list of notice recipients rides the Allow of another machine (request-notices.md)', () => {
     const targetKeys = generateSigningKeyPair();
     const inboxContext = (noticeRecipients?: AllowContext['noticeRecipients']) =>
       context({ target: { uuid: PEER, name: 'laptop', identityPublicKey: targetKeys.publicKey }, toSelf: false, delivery: 'inbox', source: 'the last one signed here', ...(noticeRecipients === undefined ? {} : { noticeRecipients }) });
     const answerOk = { ok: true, target: { uuid: PEER, name: 'laptop' }, version: 1, delivery: 'inbox' };
     const storedList = (recipients: string[] = [SELF], key = admin): SignedNoticeRecipients => coreSignList({ v: 1, adminKeyId: ADMIN_KEY_ID, serial: NOW - 500, issuedAt: NOW - 500, recipients }, key.privateKeyPkcs8);
-    const posted = (api: ReturnType<typeof stubApi>) => api.sent.find((s) => s.method === 'POST')?.body as { policy: SignedPolicy; document: unknown; noticeRecipients?: { signed: SignedNoticeRecipients; document: unknown } };
+    const posted = (api: ReturnType<typeof stubApi>) => api.sent.find((s) => s.method === 'POST' && s.path === '/allow')?.body as { policy: SignedPolicy; document: unknown; noticeRecipients?: { signed: SignedNoticeRecipients; document: unknown } };
 
     it('reuses the list stored on the admin machine as it is, sealed to the target, in the same unlock', async () => {
-      const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: { ...answerOk, noticeRecipients: 'sent' } });
+      const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: { ...answerOk, noticeRecipients: 'sent' }, postByPath: { '/policy-read': readAnswer(null) } });
       const stored = storedList();
       const result = await signAndSubmitAllow(api, inboxContext({ selfUuid: SELF, current: stored }), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW);
       const body = posted(api);
@@ -229,7 +278,7 @@ describe('signAndSubmitAllow', () => {
     }, 120_000);
 
     it('signs a new list for this machine when none is stored (serial from the clock), and the core verifier accepts it', async () => {
-      const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: { ...answerOk, noticeRecipients: 'sent' } });
+      const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: { ...answerOk, noticeRecipients: 'sent' }, postByPath: { '/policy-read': readAnswer(null) } });
       await signAndSubmitAllow(api, inboxContext({ selfUuid: SELF, current: null }), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW);
       const list = posted(api).noticeRecipients?.signed as SignedNoticeRecipients;
       expect(list.body).toMatchObject({ v: 1, adminKeyId: ADMIN_KEY_ID, serial: NOW, recipients: [SELF] });
@@ -243,17 +292,14 @@ describe('signAndSubmitAllow', () => {
       expect(api.sent).toEqual([]);
     });
 
-    it('an older module backend (no list in the context): the Allow goes through unchanged and the result says the list was not sent, with the fix', async () => {
+    it('an older module backend (no list in the context, so no uuid of this machine): the policy of the target cannot be read, so NOTHING is signed or posted, with the fix', async () => {
       const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: answerOk });
-      const result = await signAndSubmitAllow(api, inboxContext(), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW);
-      expect(Object.keys(posted(api)).sort()).toEqual(['document', 'policy']);
-      expect(result.noticeRecipients).toBe('skipped');
-      expect(result.noticeRecipientsMessage).toMatch(/machine admin notify-to/);
-      expect(result.noticeRecipientsMessage).toMatch(/app-core-cli update/);
+      await expect(signAndSubmitAllow(api, inboxContext(), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW)).rejects.toThrow(/older than this page.*app-core-cli update/s);
+      expect(api.sent.filter((s) => s.method === 'POST')).toEqual([]);
     }, 120_000);
 
     it('a list the daemon could not send is carried to the user with its own words', async () => {
-      const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: { ...answerOk, noticeRecipients: 'failed', noticeRecipientsMessage: 'the relay did not store the list: run machine admin notify-to' } });
+      const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: { ...answerOk, noticeRecipients: 'failed', noticeRecipientsMessage: 'the relay did not store the list: run machine admin notify-to' }, postByPath: { '/policy-read': readAnswer(null) } });
       const result = await signAndSubmitAllow(api, inboxContext({ selfUuid: SELF, current: storedList() }), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW);
       expect(result).toMatchObject({ noticeRecipients: 'failed', noticeRecipientsMessage: 'the relay did not store the list: run machine admin notify-to' });
     }, 120_000);
@@ -293,11 +339,11 @@ describe('signAndSubmitAllow', () => {
     await expect(signAndSubmitAllow(api, context(), { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW)).rejects.toThrow(/reload the page and allow it again/);
   }, 120_000);
 
-  it('nothing to change: no key file read, no passphrase used, nothing posted', async () => {
-    const api = stubApi();
+  it('nothing to change on the base the key was unlocked for: said as such, nothing posted (the answer needs the unlock: the base is only known after the read)', async () => {
+    const api = stubApi({ get: { '/admin-key': { file: keyFile } } });
     const ctx = context({ current: signedBase(1, [{ shell: SHELL, command: 'uptime' }]) });
     await expect(signAndSubmitAllow(api, ctx, { shell: SHELL, command: 'uptime' }, PASSPHRASE, NOW)).rejects.toThrow(/already allowed/);
-    expect(api.sent).toEqual([]);
+    expect(api.sent.filter((s) => s.method === 'POST')).toEqual([]);
   });
 
   it('an unusable key file answer says what the backend sent wrong', async () => {

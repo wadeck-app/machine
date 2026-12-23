@@ -197,4 +197,54 @@ describe('requests scenarios', () => {
     expect(call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body.pending.length).toBeGreaterThanOrEqual(2);
     expect(call(routes, 'POST /requests/remote', { body: { machine: MAC } }).body.pending.length).toBeGreaterThanOrEqual(1);
   });
+
+  // MACH-174 D2/D4: what the page reads from the target before it signs a change of another machine (POST /policy-read), one scenario per state.
+  describe('POST /policy-read (the base read from the target)', () => {
+    const read = (name: (typeof REQUESTS_SEED_NAMES)[number], machine = THINK) => call(make(name).routes, 'POST /policy-read', { body: { machine, request: { body: {}, signature: 'x' } } });
+
+    it('requests-two-peers: a fresh read answers the policy signed by the scenario admin key (version 4), and the Allow context carries NO copy', () => {
+      const answer = read('requests-two-peers');
+      expect(answer.status).toBe(200);
+      expect(answer.body).toMatchObject({ ok: true, read: true, target: { name: 'thinkcentre' }, version: 4, highestSeen: 4 });
+      expect(answer.body.current.body).toMatchObject({ target: THINK, version: 4 });
+      expect(answer.body.notes.join(' ')).toMatch(/version 4/);
+    });
+
+    it('requests-read-none: the target holds no policy: version 0, a null base and the sentence that the change builds from nothing', () => {
+      const answer = read('requests-read-none');
+      expect(answer.body).toMatchObject({ ok: true, read: true, version: 0, current: null });
+      expect(answer.body.notes).toContain('thinkcentre has no policy yet (version 0): this change builds from nothing.');
+    });
+
+    it('requests-read-unreachable: a STATE (200, read false) with the fix and the copy held, which the Allow context also carries', () => {
+      const { routes } = make('requests-read-unreachable');
+      const answer = call(routes, 'POST /policy-read', { body: { machine: THINK, request: { body: {}, signature: 'x' } } });
+      expect(answer.status).toBe(200);
+      expect(answer.body).toMatchObject({ ok: true, read: false, reason: 'unreachable', copy: { version: 3 } });
+      expect(answer.body.fix).toMatch(/start thinkcentre and reload/);
+      expect(call(routes, 'GET /allow/:machine', { params: { machine: THINK } }).body.current.body.version).toBe(3);
+    });
+
+    it('requests-read-old-build: a STATE with the update fix', () => {
+      const answer = read('requests-read-old-build');
+      expect(answer.body).toMatchObject({ ok: true, read: false, reason: 'peer-too-old' });
+      expect(answer.body.fix).toMatch(/machine cli update/);
+    });
+
+    it('requests-read-stale: the read is fine and the Allow then answers the stale-base refusal of the daemon', () => {
+      const { routes } = make('requests-read-stale');
+      expect(call(routes, 'POST /policy-read', { body: { machine: THINK, request: { body: {}, signature: 'x' } } }).body.read).toBe(true);
+      const refused = call(routes, 'POST /allow', { body: { policy: { body: { target: THINK, defaults: [{ shell: 'sh', command: 'uptime' }], baseVersion: 4 }, signature: 'x' } } });
+      expect(refused.status).toBe(409);
+      expect(refused.body.kind).toBe('stale-base');
+      expect(refused.body.message).toMatch(/is at version 5.*edited from version 4: reload the page/);
+    });
+
+    it('a peer already unreachable or too old for the listing says the same when read, and an unknown machine is refused', () => {
+      expect(read('requests-peer-unreachable', MAC).body).toMatchObject({ read: false, reason: 'unreachable' });
+      expect(read('requests-peer-too-old', MAC).body).toMatchObject({ read: false, reason: 'peer-too-old' });
+      const unknown = read('requests-two-peers', 'nobody');
+      expect(unknown.status).toBe(404);
+    });
+  });
 });

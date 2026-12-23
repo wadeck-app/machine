@@ -278,6 +278,33 @@ describe('a set inside a batch Allow (the unified table of the Requests page)', 
 });
 
 
+describe('MACH-174 D2: a set for ANOTHER machine is built on the base read from it, after the unlock and before the policy is signed', () => {
+  const peerBase = (version: number, defaults: PolicyBody['defaults'] = []): SignedPolicy =>
+    coreSignPolicy({ v: 1, target: PEER, version, baseVersion: version - 1, adminKeyId: ADMIN_KEY_ID, issuedAt: NOW - 60, notBefore: NOW - 60, notAfter: NOW + 86400, defaults, peers: {} }, admin.privateKeyPkcs8);
+  const other = (over: Partial<AllowContext> = {}) => context({ target: { uuid: PEER, name: 'laptop' }, toSelf: false, delivery: 'install', source: 'the last one signed here', noticeRecipients: { selfUuid: SELF, current: null }, ...over });
+  const input = { setId: SET_ID, machineRef: PEER, picked: [E[0] as AllowSetEntry], toDecline: [] as number[], lifetime: { mode: 'hints' } as const };
+
+  it('reads first (key file, read, policy), builds on the version it read, and carries the note to the result', async () => {
+    const read = { ok: true, read: true, target: { uuid: PEER, name: 'laptop' }, version: 6, highestSeen: 6, current: peerBase(6), notes: ['the copy held here (version 2) was replaced by the one read (version 6)'], cache: { change: 'replaced' } };
+    const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: { '/policy-read': read, '/allow': { ok: true, target: { uuid: PEER, name: 'laptop' }, version: 7, delivery: 'direct' } } });
+    const out = await signAndSubmitSet(api, other({ current: peerBase(2) }), input, PASSPHRASE, NOW);
+    adminKeyHolder.reset();
+    expect(api.sent.map((s) => `${s.method} ${s.path}`)).toEqual(['GET /admin-key', 'POST /policy-read', 'POST /allow']);
+    expect((api.sent[2]?.body as { policy: SignedPolicy }).policy.body).toMatchObject({ version: 7, baseVersion: 6 });
+    expect(out.result.readNotes).toEqual(['the copy held here (version 2) was replaced by the one read (version 6)']);
+  }, 60_000);
+
+  it('an unreachable target: the choice is the error, nothing is posted to /allow, and the passphrase did not leave', async () => {
+    const unreachable = { ok: true, read: false, target: { uuid: PEER, name: 'laptop' }, reason: 'unreachable', message: 'laptop cannot be reached', fix: 'start laptop and reload', notes: [], copy: { version: 2, current: peerBase(2) } };
+    const api = stubApi({ get: { '/admin-key': { file: keyFile } }, post: { '/policy-read': unreachable } });
+    const error = await signAndSubmitSet(api, other({ current: peerBase(2) }), input, PASSPHRASE, NOW).catch((e: unknown) => e);
+    adminKeyHolder.reset();
+    expect(error).toMatchObject({ name: 'ReadUnavailableError', canSignOnCopy: true });
+    expect(api.sent.filter((s) => s.method === 'POST').map((s) => s.path)).toEqual(['/policy-read']);
+    expect(JSON.stringify(api.sent)).not.toContain(PASSPHRASE);
+  }, 60_000);
+});
+
 describe('signAndSubmitSet with the signer extension (signOnlyWithExtension ON)', () => {
   resetExtensionRouteAfterEach();
 
