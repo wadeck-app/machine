@@ -153,7 +153,9 @@ describe('admin allow to a sleeping target', () => {
     const r = await allow(world.io);
     expect(r.code, r.err).toBe(0);
     expect(world.sent.length).toBeGreaterThan(0);
-    expect(r.err).toMatch(/\[warn\] no answer from "laptop" after 90 s and \d+ packets? /);
+    // The probe of the read wakes the machine first; its cause is part of the explicit choice (stdout), and the delivery then says its own once on stderr.
+    expect(r.out).toMatch(/\[warn\] laptop cannot be reached \(no answer from "laptop" after 90 s and \d+ packets? /);
+    expect((r.out + r.err).match(/no answer from "laptop" after 90 s/g)).toHaveLength(1);
     expect(r.out).toMatch(/^ {2}laptop +waiting: not reachable, the relay holds it until it returns$/m);
     expect(inboxPolicies()).toHaveLength(1);
   });
@@ -165,7 +167,8 @@ describe('admin allow to a sleeping target', () => {
     const r = await allow(world.io, ['--wake']);
     expect(r.code, r.err).toBe(0);
     expect(world.sent).toEqual([]);
-    expect(r.err).toBe('[warn] --wake needs the MAC address of "laptop", and none is configured.\nFix: machine peer connect laptop --wake-mac aa:bb:cc:dd:ee:ff\n');
+    // Said once, in the explicit choice (the read of the policy tried to reach the machine first), with the fix.
+    expect(r.out).toContain('--wake needs the MAC address of "laptop", and none is configured. Fix: machine peer connect laptop --wake-mac aa:bb:cc:dd:ee:ff');
     expect(inboxPolicies()).toHaveLength(1);
   });
 });

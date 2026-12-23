@@ -86,13 +86,15 @@ describe('a typed entry', () => {
     expect((r.out.match(/^ {2}refused: /gm) ?? []).length).toBe(2);
     expect(r.out).toMatch(/sanity check, not a safeguard/);
     expect(r.out).toMatch(/\[info\] typed entries or a renewed entry need a recent build on "laptop".*machine cli update/);
-    expect(r.events[0]).toMatch(/^ask:Allow this on "laptop"/);
+    // The target cannot be reached here: the explicit choice, then the ONE passphrase (it also signs), then the review and the question of the policy.
+    expect(r.events[0]).toMatch(/^ask:Sign on the last verified copy/);
     expect(r.events[1]).toMatch(/^passphrase:/);
+    expect(r.events[2]).toMatch(/^ask:Allow this on "laptop"/);
     // The summary (and the warnings) come before the question and before the passphrase prompt.
     const at = (prefix: string) => r.order.findIndex((e) => e.startsWith(prefix));
     expect(at('out:Typed entry')).toBeGreaterThan(-1);
-    expect(at('out:Typed entry')).toBeLessThan(at('ask:'));
-    expect(at('ask:')).toBeLessThan(at('passphrase:'));
+    expect(at('out:Typed entry')).toBeLessThan(at('ask:Allow'));
+    expect(at('passphrase:')).toBeLessThan(at('ask:Allow'));
     const signed = read(join(root, 'p1.json'));
     expect(signed.body.v).toBe(2);
     expect(signed.body.defaults).toEqual([{ shell: 'sh', template: 'orch logs <job:name> --tail <n:int(1,500)>' }]);
@@ -148,7 +150,7 @@ describe('a typed entry', () => {
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/\[warn\] this typed entry is on a case a type cannot make safe/);
     expect(r.out).toMatch(/Prefer an exact entry/);
-    expect(r.order.findIndex((e) => e.startsWith('out:[warn] this typed entry'))).toBeLessThan(r.order.findIndex((e) => e.startsWith('ask:')));
+    expect(r.order.findIndex((e) => e.startsWith('out:[warn] this typed entry'))).toBeLessThan(r.order.findIndex((e) => e.startsWith('ask:Allow')));
     expect(read(join(root, 'p1.json')).body.defaults).toEqual([{ shell: 'sh', template: 'sudo <c:name>' }]);
   });
 
@@ -227,9 +229,10 @@ describe('lifetimes', () => {
     const { body } = read(join(root, 'p2.json'));
     expect(body.version).toBe(2);
     expect(body.defaults).toEqual([{ shell: 'sh', command: 'uptime', limits: { maxCalls: 9 } }]);
-    const again = await allow(['--times', '9'], 'uptime', 'p3.json', forbidden('a question'));
+    const again = await allow(['--times', '9'], 'uptime', 'p3.json');
     expect(again.out).toMatch(/already allowed/);
-    expect(again.events).toEqual([]);
+    // The base is read first: the choice and the passphrase are spent, the policy question is not asked and nothing is signed.
+    expect(again.events.some((e) => e.startsWith('ask:Allow'))).toBe(false);
   });
 });
 
@@ -254,7 +257,7 @@ describe('--remove by number, and ambiguity', () => {
     await allow([], 'uptime', 'p1.json');
     const bash = await cli(a, ['admin', 'allow', 'laptop', '--shell', 'bash', '--out', join(root, 'p2.json'), '--', 'uptime'], async () => passphrase, { ask: yes });
     expect(bash.code, bash.err).toBe(0);
-    const r = await cli(a, ['admin', 'allow', 'laptop', '--remove', '--', 'uptime'], async () => passphrase, { ask: forbidden('a question') });
+    const r = await cli(a, ['admin', 'allow', 'laptop', '--remove', '--', 'uptime'], async () => passphrase, { ask: yes });
     expect(r.err).toMatch(/matches several entries/);
     expect(r.err).toMatch(/#1 sh {2}"uptime"/);
     expect(r.err).toMatch(/#2 bash {2}"uptime"/);
@@ -266,7 +269,7 @@ describe('--remove by number, and ambiguity', () => {
   it('a number that is not in the list changes nothing and says how to see the numbers', async () => {
     await twoMachines();
     await allow([], 'uptime', 'p1.json');
-    const r = await cli(a, ['admin', 'allow', 'laptop', '--remove', '--index', '7'], async () => passphrase, { ask: forbidden('a question') });
+    const r = await cli(a, ['admin', 'allow', 'laptop', '--remove', '--index', '7'], async () => passphrase, { ask: yes });
     expect(r.err).toMatch(/no entry number 7.*machine allowed/s);
     expect(r.code).toBe(1);
   });
@@ -292,7 +295,7 @@ describe('--renew: the Allow of an entry that is used up or expired (hold-for-ap
   it('without --renew the same limits sign nothing, and the message names --renew for an entry that is used up', async () => {
     await twoMachines();
     expect((await allow(['--times', '1'], 'uptime', 'p1.json')).code).toBe(0);
-    const again = await allow(['--times', '1'], 'uptime', 'p2.json', forbidden('a question'));
+    const again = await allow(['--times', '1'], 'uptime', 'p2.json');
     expect(again.out).toMatch(/already allowed/);
     expect(again.out).toMatch(/--renew/);
   });

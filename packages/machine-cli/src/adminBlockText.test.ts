@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runBlock } from './adminBlock.js';
 import type { DistributionReport } from './distribute.js';
-import { provision } from './testing.js';
+import { provision, targetHoldingCache } from './testing.js';
 
 // The words of `machine admin block`: what was decided, to whom, delivered or not. Fakes only: no relay, no daemon, no terminal.
 
@@ -46,6 +46,7 @@ function run(extra: Partial<Parameters<typeof runBlock>[1]> = {}, report: Distri
     detail: (t) => void details.push(t),
     now: () => Math.floor(Date.now() / 1000),
     distribute: async () => (events.push('distribute'), report),
+    withSession: targetHoldingCache(a, readMachine(join(root, 'b')).uuid).runner,
     ...extra,
   });
   return { done, said, details, events };
@@ -94,6 +95,6 @@ describe('machine admin block: the result', () => {
     const typed = ['nope', passphrase];
     const r = run({ prompt: async () => typed.shift() as string });
     await r.done;
-    expect(r.said.join('')).toContain('Wrong passphrase, try again (2 left)\nSigning...\n');
+    expect(r.said.join('')).toMatch(/Wrong passphrase, try again \(2 left\)\n[\s\S]*Signing\.\.\./);
   });
 });

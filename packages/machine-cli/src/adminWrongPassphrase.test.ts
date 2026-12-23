@@ -40,7 +40,8 @@ describe('wrong admin passphrase', () => {
   it('the second try is the right one: the command goes on', async () => {
     const typed = ['not the passphrase', pass];
     const r = await cliRaw(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo hi'], async () => typed.shift() as string, { ask: async () => 'y', log });
-    expect(r.out).toContain('Wrong passphrase, try again (2 left)\nSigning...\n');
+    expect(r.out).toContain('Wrong passphrase, try again (2 left)\n');
+    expect(r.out).toContain('Signing...');
     expect(r.err).not.toContain('[fail]');
   });
 });

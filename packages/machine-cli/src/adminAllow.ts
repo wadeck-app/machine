@@ -1,6 +1,7 @@
 import { guardAdminTarget } from './adminTargetGuard.js';
 import { existsSync } from 'node:fs';
-import { noCopyNotice, pendingNotice, readPolicyRecord, takeRecordNotices } from './policyRecord.js';
+import { pendingNotice, readPolicyRecord, takeRecordNotices } from './policyRecord.js';
+import { prepareEditBase, type PreparedBase, type SessionRunner } from './editBase.js';
 import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
@@ -23,8 +24,7 @@ import { networkAliasMap } from './aliasesStore.js';
 // signed with the admin passphrase and sent like `admin sign-policy` does. The admin signature, the human y/N and the
 // compare-and-set of the target are untouched: nothing widens without them.
 
-import { policyPendingFile } from './policyRecord.js';
-export { policiesDir, policyRecordFile, policyPendingFile, recordPending, recordInstalled, readPolicyRecord, readPendingPolicy } from './policyRecord.js';
+import { policyPendingFile } from './policyRecord.js';export { policiesDir, policyRecordFile, policyPendingFile, recordPending, recordInstalled, readPolicyRecord, readPendingPolicy } from './policyRecord.js';
 
 export interface AllowOptions {
   reference: string;
@@ -60,6 +60,8 @@ export interface AllowOptions {
   audit?: PolicyAuditWriter;
   /** Tests only: replaces the delivery of the signed policy. */
   distribute?: typeof distributePolicy;
+  /** Reads the policy of ANOTHER machine (connection, wake included): required for a target that is not this machine (`withPeerSession` of the command). */
+  withSession?: SessionRunner;
 }
 
 export type AllowResult =
@@ -116,7 +118,11 @@ export interface AdminEditBase {
   notes: string[];
 }
 
-export function adminEditBase(configDir: string, reference: string, now: number): AdminEditBase {
+/**
+ * `deferRemote`: an edit of ANOTHER machine does not read the copy held here (its base is the policy read from the machine, `prepareEditBase`): `current` is undefined and
+ * `notes` empty until then. Displays (`--list`, `machine allowed`) keep the copy, labelled as what it is.
+ */
+export function adminEditBase(configDir: string, reference: string, now: number, options: { deferRemote?: boolean } = {}): AdminEditBase {
   if (!existsSync(adminKeyFile(configDir))) {
     throw new Error(`this machine has no admin key (${adminKeyFile(configDir)} does not exist): run this command on the machine that holds the admin key (\`machine setup <relay>\` creates it)`);
   }
@@ -129,6 +135,7 @@ export function adminEditBase(configDir: string, reference: string, now: number)
   const target = everyone.find((m) => m.uuid === resolved.uuid) as { uuid: string; name: string };
   const toSelf = target.uuid === self.uuid;
   const nameOf = (uuid: string): string => everyone.find((m) => m.uuid === uuid)?.name ?? uuid;
+  if (!toSelf && options.deferRemote === true) return { pin, network, target, toSelf, nameOf, current: undefined, source: 'not read yet', notes: [] };
   return toSelf
     ? { pin, network, target, toSelf, nameOf, current: network.policy, source: 'installed on this machine', notes: [] }
     : remoteBase(configDir, pin, network, target, nameOf);
@@ -170,25 +177,28 @@ export function chooseTargetShell(configDir: string, o: { verb: 'allow' | 'block
 }
 
 export async function runAllow(configDir: string, o: AllowOptions): Promise<AllowResult> {
-  const { pin, network, target, toSelf, nameOf, current, source, notes } = adminEditBase(configDir, o.reference, o.now());
+  const base = adminEditBase(configDir, o.reference, o.now(), { deferRemote: o.mode !== 'list' });
+  const { pin, network, target, toSelf, nameOf } = base;
+  let { current, source, notes } = base;
 
   if (o.mode === 'list') {
+    const shown = current;
     for (const n of notes) o.say(`${n}\n`);
-    if (current === undefined) {
+    if (shown === undefined) {
       o.say(toSelf ? `Nothing is allowed on "${target.name}" yet: no policy is installed, so every command is refused.\n` : `This machine holds no copy of the policy of "${target.name}" (nothing it signed was confirmed installed there): what is allowed there is not known here. It may have one.\n`);
       return { kind: 'listed', uuid: target.uuid, version: 0 };
     }
-    o.say(`Allowed on "${target.name}" (policy version ${current.version}, ${source}):\n`);
+    o.say(`Allowed on "${target.name}" (policy version ${shown.version}, ${source}):\n`);
     // The number is the place in the list: what `--remove --index <n>` takes.
-    const numbered = (entries: PolicyEntry[], indent: string): string => entries.flatMap((e, i) => [`${indent}#${i + 1} ${entryLine(e, o.now())}`, ...expansionLines(e, current.aliases, `${indent}    `)]).join('\n');
-    o.say(current.defaults.length === 0 ? '  (nothing by default)\n' : `${numbered(current.defaults, '  ')}\n`);
-    for (const [peer, entries] of Object.entries(current.peers)) o.say(`  only for ${nameOf(peer)} (own list, it replaces the default):\n${numbered(entries, '    ')}\n`);
+    const numbered = (entries: PolicyEntry[], indent: string): string => entries.flatMap((e, i) => [`${indent}#${i + 1} ${entryLine(e, o.now())}`, ...expansionLines(e, shown.aliases, `${indent}    `)]).join('\n');
+    o.say(shown.defaults.length === 0 ? '  (nothing by default)\n' : `${numbered(shown.defaults, '  ')}\n`);
+    for (const [peer, entries] of Object.entries(shown.peers)) o.say(`  only for ${nameOf(peer)} (own list, it replaces the default):\n${numbered(entries, '    ')}\n`);
     // The blocks win over every allow above: shown after them (deny-list.md, section 5), then the size of the sealed document the next change is built from (DL-13).
-    const blocked = blockedSection(current, '  ');
+    const blocked = blockedSection(shown, '  ');
     if (blocked.length > 0) o.say(`${blocked.join('\n')}\n`);
-    if ((current.aliases ?? []).length > 0) o.say(`  Command aliases:\n${aliasListLines(commandAliasView(current), '    ').join('\n')}\n`);
-    o.say(`  ${checkPolicySize(current, target.name).line}\n`);
-    return { kind: 'listed', uuid: target.uuid, version: current.version, blocked: blockedList(current) };
+    if ((shown.aliases ?? []).length > 0) o.say(`  Command aliases:\n${aliasListLines(commandAliasView(shown), '    ').join('\n')}\n`);
+    o.say(`  ${checkPolicySize(shown, target.name).line}\n`);
+    return { kind: 'listed', uuid: target.uuid, version: shown.version, blocked: blockedList(shown) };
   }
 
   if (toSelf && network.policyMode === 'local') {
@@ -198,6 +208,14 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   const command = o.mode === 'prune' ? '' : (o.command as string);
   // Only an added entry has a shell to choose; `remove` takes every shell unless --shell narrows it. The placeholder below is never read for `remove`, `list`, `prune`.
   const shell: Shell = o.mode === 'allow' ? chooseTargetShell(configDir, { verb: 'allow', reference: o.reference, shell: o.shell, say: o.say, warn: o.warn }, target, toSelf) : (o.shell ?? 'sh');
+  // A text or a lifetime that is wrong whatever the policy says is refused BEFORE the read and the passphrase (a text with <@name> needs the aliases of the policy: checked after).
+  if (o.mode === 'allow' && !(o.command as string).includes('<@')) buildAllowEntry(o.command as string, shell, o.lifetime ?? {}, o.now(), o.input, []);
+  // ANOTHER machine: the base is the policy read from it (one unlock, also used to sign below), or, by an explicit choice, the last verified copy.
+  let prepared: PreparedBase | undefined;
+  if (!toSelf) {
+    prepared = await prepareEditBase(configDir, { pin, target }, { withSession: o.withSession, prompt: o.prompt, ask: o.ask, say: o.say, detail: o.detail, now: o.now });
+    ({ current, source, notes } = prepared);
+  }
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.
   // Command aliases are those of the policy the entry is added to: the text is read, checked and shown AFTER expansion (command-aliases.md sections 3 and 5).
   const aliases = current?.aliases ?? [];
@@ -262,7 +280,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     o.say(`[info] ${needs} need a recent build on "${target.name}": if it refuses this policy, run \`machine cli update\` there\n`);
   }
   for (const n of notes) o.say(`${n}\n`);
-  if (!toSelf && current === undefined) o.say(`${noCopyNotice(target.name)}\n`);
+  if (prepared?.fromNothing !== undefined) o.say(`${prepared.fromNothing}\n`);
   if (edit.peersWithOwnList.length > 0) {
     o.say(`[warn] these peers have their own list and are NOT affected by this change: ${edit.peersWithOwnList.map(nameOf).join(', ')}\n`);
   }
@@ -276,7 +294,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   }
   if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
 
-  const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+  const pair = prepared?.pair ?? (await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say)));
   o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8);
 

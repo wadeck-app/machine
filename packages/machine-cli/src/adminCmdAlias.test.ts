@@ -50,9 +50,10 @@ describe('machine admin cmd-alias set <machine> <name> <text>', () => {
     expect(r.code, r.err).toBe(0);
     // A new alias allows nothing by itself: one line, no review.
     expect(r.out).toContain('+ <@say> = echo hello world\n');
-    expect(r.out).not.toMatch(/widens|version \d/);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatch(/Define .*<@say>/);
+    expect(r.out).not.toMatch(/widens/);
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toMatch(/Sign on the last verified copy without reading laptop/);
+    expect(asked[1]).toMatch(/Define .*<@say>/);
     expect(prompts).toHaveLength(1);
     const signed = JSON.parse(readFileSync(file, 'utf8')) as SignedPolicy;
     expect(signed.body).toMatchObject({ v: 5, version: 2, baseVersion: 1, defaults: [{ shell: SHELL, command: 'echo listed' }], aliases: [{ name: 'say', text: 'echo hello world' }] });
@@ -114,7 +115,8 @@ describe('machine admin cmd-alias set <machine> <name> <text>', () => {
     expect(r.err).toMatch(/unknown command alias <@nope>/);
     expect(r.err).toMatch(/machine admin cmd-alias set/);
     expect(r.err).toMatch(/Nothing was signed/);
-    expect(asked).toHaveLength(0);
+    // Only the choice to sign on the last verified copy (the target cannot be reached here): the policy itself is never asked.
+    expect(asked).toHaveLength(1);
   });
 
   it('CHANGING an alias that entries use shows every use with its expansion before and after and says it widens', async () => {
@@ -151,7 +153,7 @@ describe('machine admin cmd-alias rm <machine> <name>', () => {
     expect(r.err).toContain('<@say> is used by 1 entry');
     expect(r.err).toContain('machine admin allow laptop --remove --index 2');
     expect(r.err).toMatch(/Nothing was signed/);
-    expect(asked).toHaveLength(0);
+    expect(asked).toHaveLength(1);
     expect(record().body.version).toBe(3);
   });
 

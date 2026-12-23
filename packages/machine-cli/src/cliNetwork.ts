@@ -32,6 +32,7 @@ import { runAdminInvite } from './adminInvite.js';
 import { introductionSourceVia } from './introductionSource.js';
 import { runAdminKeyCommand, runAdminShareKey } from './cliAdminKey.js';
 import { runPolicyRefresh } from './policyRefresh.js';
+import { sessionRunnerFor } from './editAccess.js';
 import { runAliasAdmin } from './adminAlias.js';
 import { EXIT, editExit, parseIndex, type CommandContext, type UsageProblem } from './cliTypes.js';
 import { runRemoteRequests } from './cliRequestsRemote.js';
@@ -279,6 +280,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           ...(args.out !== undefined ? { out: args.out } : {}),
           prompt,
           ask: askLine,
+          withSession: sessionRunnerFor(ctx, first),
           say: args.json ? io.stderr : io.stdout,
           warn: io.stderr,
           detail: ctx.out.detail,
@@ -322,6 +324,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           ...(args.out !== undefined ? { out: args.out } : {}),
           prompt,
           ask: askLine,
+          withSession: sessionRunnerFor(ctx, first),
           say: args.json ? io.stderr : io.stdout,
           warn: io.stderr,
           detail: ctx.out.detail,
@@ -350,6 +353,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           ...(args.out !== undefined ? { out: args.out } : {}),
           prompt,
           ask: askLine,
+          withSession: sessionRunnerFor(ctx, parsed.reference as string),
           say: args.json ? io.stderr : io.stdout,
           warn: io.stderr,
           detail: ctx.out.detail,

@@ -6,7 +6,7 @@ import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { adminEditBase, chooseTargetShell, policyPendingFile } from './adminAllow.js';
-import { noCopyNotice } from './policyRecord.js';
+import { prepareEditBase, type PreparedBase, type SessionRunner } from './editBase.js';
 import { expansionLines } from './allowText.js';
 import { blockLine, buildBlockEntry, overlapLines, sizeLines, typedBlockSummary } from './blockText.js';
 import { adminRelayAccess, type distributePolicy } from './distribute.js';
@@ -46,6 +46,8 @@ export interface BlockOptions {
   audit?: PolicyAuditWriter;
   /** Tests only: replaces the delivery of the signed policy. */
   distribute?: typeof distributePolicy;
+  /** Reads the policy of ANOTHER machine (connection, wake included): required for a target that is not this machine. */
+  withSession?: SessionRunner;
 }
 
 export type BlockResult =
@@ -70,7 +72,9 @@ export function unchangedBlockMessage(edit: Extract<DenyEdit, { changed: false }
 export const widensLine = (where: string): string => `[warn] this WIDENS what ${where} can run: the commands the block stopped can run again as soon as an allow entry covers them. It needs your signature, like every change that widens rights`;
 
 export async function runBlock(configDir: string, o: BlockOptions): Promise<BlockResult> {
-  const { pin, network, target, toSelf, nameOf, current, source, notes } = adminEditBase(configDir, o.reference, o.now());
+  const base = adminEditBase(configDir, o.reference, o.now(), { deferRemote: true });
+  const { pin, network, target, toSelf, nameOf } = base;
+  let { current, source, notes } = base;
   const quotedName = `"${target.name}"`;
   if (toSelf && network.policyMode === 'local') {
     throw new Error(`this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use \`machine policy block -- <command>\` on this machine, or \`machine policy delegate\` to give the list back to the admin first. Nothing was signed`);
@@ -79,6 +83,16 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   const command = o.command as string;
   // Only an added block has a shell to choose; `remove` takes every shell unless --shell narrows it. The placeholder below is never read for `remove`.
   const shell: Shell = o.mode === 'block' ? chooseTargetShell(configDir, { verb: 'block', reference: o.reference, shell: o.shell, say: o.say, warn: o.warn }, target, toSelf) : (o.shell ?? 'sh');
+  // A text or a reason that is wrong whatever the policy says is refused BEFORE the read and the passphrase (a text with <@name> needs the aliases of the policy: checked after).
+  if (o.mode === 'block' && !command.includes('<@')) {
+    nextDenyBody(undefined, { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name }, { kind: 'block', entry: buildBlockEntry(command, shell, o.reason, []) });
+  }
+  // ANOTHER machine: the base is the policy read from it (one unlock, also used to sign below), or, by an explicit choice, the last verified copy.
+  let prepared: PreparedBase | undefined;
+  if (!toSelf) {
+    prepared = await prepareEditBase(configDir, { pin, target }, { withSession: o.withSession, prompt: o.prompt, ask: o.ask, say: o.say, detail: o.detail, now: o.now });
+    ({ current, source, notes } = prepared);
+  }
   // The entry is built (and every refusal of its text or reason said) before anything else happens.
   const aliases = current?.aliases ?? [];
   const entry: DenyEntry | undefined = o.mode === 'block' ? buildBlockEntry(command, shell, o.reason, aliases) : undefined;
@@ -115,7 +129,7 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   // An older build refuses the whole document and keeps its previous list: the delivery lines and the NOT in force line say what matters.
   o.detail?.(`this policy is version ${body.v}: ${quotedName} must run a build that knows the deny list, otherwise it refuses the document and its previous list stays in force: run \`machine cli update\` there first`);
   for (const n of notes) o.say(`${n}\n`);
-  if (!toSelf && current === undefined) o.say(`${noCopyNotice(target.name)}\n`);
+  if (prepared?.fromNothing !== undefined) o.say(`${prepared.fromNothing}\n`);
 
   let answer: string;
   try {
@@ -126,7 +140,7 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   }
   if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
 
-  const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+  const pair = prepared?.pair ?? (await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say)));
   o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8);
 

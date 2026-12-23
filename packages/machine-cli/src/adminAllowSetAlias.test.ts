@@ -129,17 +129,18 @@ describe('the target and the admin read alias entries with the signed table', ()
     expect((JSON.parse(status.out) as { entries: Array<{ state: string }> }).entries.map((e) => e.state)).toEqual(['allowed', 'allowed']);
   });
 
-  it('an alias removed from the plan: the admin plan refuses an entry whose alias is not in the policy it signs, and signs nothing', async () => {
+  it('the copy held here is forgotten: the table the admin signs from is the one READ from the target (the alias is there), so the set is signed, not refused', async () => {
     await startTarget();
     await defineFlow();
     const sent = await send(ALIASED);
     const id = (JSON.parse(sent.out) as { set: { id: string } }).set.id;
-    // Another admin machine state: forget the recorded policy of the target, so the table the admin signs from is empty.
+    // Before the read of the target (MACH-174 C) this left the admin with an empty table and the set was refused; the target holds the alias, so it is the base now.
     rmSync(join(a, 'policies'), { recursive: true, force: true });
     const out = join(root, 'none.json');
     const r = await cli(a, ['admin', 'allow-set', 'laptop', id.slice(0, 8), '--address', address, '--all-entries', '--for', '2d', '--out', out], pass, { ask: yes, allowLoopbackPeers: true });
-    expect(r.code).not.toBe(0);
-    expect(r.err + r.out).toContain('machine admin cmd-alias set');
+    expect(r.code, r.err).toBe(0);
+    const signed = JSON.parse(readFileSync(out, 'utf8')) as SignedPolicy;
+    expect(signed.body).toMatchObject({ v: 5, aliases: [{ name: 'flow', text: 'echo flow' }] });
   });
 });
 

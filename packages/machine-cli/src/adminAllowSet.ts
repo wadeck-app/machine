@@ -21,13 +21,13 @@ import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { policyAuditVia } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { adminEditBase, policyPendingFile } from './adminAllow.js';
-import { noCopyNotice } from './policyRecord.js';
+import { prepareEditBase, type PreparedBase } from './editBase.js';
 import { guardAdminTarget } from './adminTargetGuard.js';
 import { platformOfShell, buildAllowEntry } from './allowText.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { setReviewScreen } from './allowSetReview.js';
 import { resolveSetRemote } from './allowSetResolveSend.js';
-import { askPeerForRequests, shiftedSets } from './cliRequestsRemote.js';
+import { askPeerForRequests, shiftedSets, withPeerSession } from './cliRequestsRemote.js';
 import { resolveTrustedPeer } from './cliWake.js';
 import { SELF_ADVICE } from './selfAdvice.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
@@ -76,8 +76,10 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     if (!existsSync(adminKeyFile(configDir))) {
       return fail(`this machine has no admin key (${adminKeyFile(configDir)} does not exist): run this command on the machine that holds the admin key (\`machine setup <relay>\` creates it)`);
     }
-    const base = adminEditBase(configDir, reference, now());
-    const { target, toSelf, current, network } = base;
+    const base = adminEditBase(configDir, reference, now(), { deferRemote: true });
+    const { target, toSelf, network } = base;
+    let { current } = base;
+    let prepared: PreparedBase | undefined;
     const allowOptions = { allowLocal: io.allowLoopbackPeers === true, ...(args.address !== undefined ? { address: args.address } : {}) };
 
     // ----- Deny: restricting, no signature, no passphrase.
@@ -115,6 +117,10 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
       guardAdminTarget({ configDir, target, toSelf, command: 'machine admin allow-set', local: `\`machine policy allow-set ${setId} --entries <numbers> | --all-entries\``, now: now(), warn: io.stderr, fresh: asked.answer.policyMode });
       if (asked.answer.setsError !== undefined) return fail(`${target.name} cannot read its allow sets: ${asked.answer.setsError}`);
       sets = shiftedSets(asked.answer, now());
+      // The base of the change is the policy the machine enforces NOW, read with the same unlocked key (it answered the read above, so it is reached); if only that read is impossible
+      // (an older build) the person chooses, explicitly, to sign on the last verified copy.
+      prepared = await prepareEditBase(configDir, { pin: base.pin, target }, { withSession: (use) => withPeerSession(ctx, trusted, use), prompt, ask, say: io.stderr, detail: ctx.out.detail, now, pair, reached: true });
+      current = prepared.current;
     }
     const matches = sets.filter((s) => s.id.startsWith(setId));
     if (matches.length !== 1) {
@@ -175,8 +181,8 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     // An older build refuses the whole document and keeps its previous list: said once, with the one fix.
     const needs = body.v === 5 ? 'command aliases' : body.v === 3 ? 'an input declaration' : body.v === 2 ? 'typed entries or a renewed entry' : undefined;
     if (needs !== undefined) say(`[info] ${needs} need a recent build on "${target.name}": if it refuses this policy, run \`machine cli update\` there\n`);
-    for (const n of base.notes) say(`${n}\n`);
-    if (!toSelf && current === undefined) say(`${noCopyNotice(target.name)}\n`);
+    for (const n of prepared?.notes ?? []) say(`${n}\n`);
+    if (prepared?.fromNothing !== undefined) say(`${prepared.fromNothing}\n`);
     if (edit.peersWithOwnList.includes(view.peer)) {
       say(`[warn] ${view.peerName} has its own list on "${target.name}": the entries signed here do NOT apply to it (they go to the default list). Allow them in its own list with \`machine policy allow --peer\` there\n`);
     } else if (edit.peersWithOwnList.length > 0) {

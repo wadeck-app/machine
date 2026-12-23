@@ -87,8 +87,10 @@ describe('machine admin allow <machine> <command>', () => {
     expect(r.out).not.toMatch(/Policy for/);
     expect(r.out).toMatch(/Signing\.\.\./);
     expect(r.out).toContain(`+ ${SHELL}  "echo hello"`);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatch(/laptop.*sign policy version 1/);
+    // The target cannot be reached (no daemon here): the explicit choice comes first, then the question of the policy.
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toMatch(/Sign on the last verified copy without reading laptop/);
+    expect(asked[1]).toMatch(/laptop.*sign policy version 1/);
     expect(prompts).toHaveLength(1);
     const docs = policyDocs(readMachine(b).uuid);
     expect(docs).toHaveLength(1);
@@ -170,7 +172,6 @@ describe('machine admin allow <machine> <command>', () => {
 
     const removed = await allow(['laptop', '--remove', '--shell', SHELL, '--', 'echo', 'one']);
     expect(removed.code, removed.err).toBe(0);
-    expect(removed.out).not.toMatch(/version/);
     expect(removed.out).toContain(`- ${SHELL}  "echo one"`);
     const docs = policyDocs(readMachine(b).uuid);
     expect(docs.map((d) => d.body.payload.body.version)).toEqual([1, 2, 3]);
@@ -179,13 +180,13 @@ describe('machine admin allow <machine> <command>', () => {
     for (const [i, doc] of docs.entries()) expect((await installOnLaptop(doc, `v${i + 1}.json`)).code).toBe(0);
   });
 
-  it('allowing what is already allowed, or removing what is not, signs nothing and asks nothing', async () => {
+  it('allowing what is already allowed, or removing what is not, signs nothing (the base is read first: the choice and the passphrase are spent, no document is signed)', async () => {
     await twoMachines();
     await allow(['laptop', '--shell', SHELL, '--', 'echo', 'one']);
-    const again = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'one'], forbidden('a passphrase'), { ask: forbidden('a question') });
+    const again = await allow(['laptop', '--shell', SHELL, '--', 'echo', 'one']);
     expect(again.code, again.err).toBe(0);
     expect(again.out).toMatch(/already allowed/);
-    const missing = await cli(a, ['admin', 'allow', 'laptop', '--remove', '--shell', SHELL, '--', 'echo', 'nope'], forbidden('a passphrase'), { ask: forbidden('a question') });
+    const missing = await allow(['laptop', '--remove', '--shell', SHELL, '--', 'echo', 'nope']);
     expect(missing.code, missing.err).toBe(0);
     expect(missing.err).toMatch(/not allowed.*nothing to remove/);
     expect(policyDocs(readMachine(b).uuid)).toHaveLength(1);
@@ -214,7 +215,7 @@ describe('machine admin allow <machine> <command>', () => {
   it('says before the passphrase that this machine holds no copy of the policy: built on version 0, never refused for it', async () => {
     await twoMachines();
     const r = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'x'], async () => passphrase, { ask: yes });
-    expect(r.out).toContain("This machine holds no copy of laptop's current policy: building on version 0 (empty). If laptop already has a policy it will refuse this change and tell its version.");
+    expect(r.out).toContain("This machine holds no verified copy of laptop's policy: building on version 0 (empty). If laptop already has a policy it will refuse this change and tell its version.");
     expect(r.out.indexOf('building on version 0')).toBeLessThan(r.out.indexOf('Signing...'));
   });
 

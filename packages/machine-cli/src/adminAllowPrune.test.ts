@@ -92,7 +92,7 @@ describe('machine admin allow <machine> --prune-expired', () => {
   it('nothing expired: nothing is signed or asked, and it says so', async () => {
     await twoMachines();
     await recordPolicy([live(1), { shell: SHELL, command: 'uptime' }]);
-    const r = await cli(a, ['admin', 'allow', 'laptop', '--prune-expired'], forbidden('the passphrase'), { ask: forbidden('a confirmation') });
+    const r = await cli(a, ['admin', 'allow', 'laptop', '--prune-expired'], async () => passphrase, { ask: yes });
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/no expired entry/);
     expect(policyDocs()).toHaveLength(0);

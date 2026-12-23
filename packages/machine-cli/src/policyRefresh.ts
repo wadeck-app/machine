@@ -1,5 +1,5 @@
 import type { SignedPolicy } from '@wadeck-app/machine-core';
-import type { PeerSession } from '@wadeck-app/machine-transport';
+import { unreachableFix, type SessionRunner } from './editBase.js';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { existsSync } from 'node:fs';
 import { clockText } from './humanTime.js';
@@ -16,8 +16,7 @@ import { arityProblem, problem, usageFail } from './usageFail.js';
 // the copy held here (the old one is moved aside, never deleted). Read-only on the target; it signs nothing but the read request. It is the explicit repair of a copy
 // that fell behind (a machine at version 55, a record at 4) and the way to check where a machine stands.
 
-/** Connects to the target (wake included) and runs `use` on the session; the real one is `withPeerSession`. Injected in tests. */
-export type SessionRunner = <T>(use: (session: PeerSession) => Promise<T>) => Promise<{ ok: true; value: T } | { ok: false; error: string }>;
+export { unreachableFix, type SessionRunner };
 
 export interface RefreshInput {
   target: { uuid: string; name: string };
@@ -33,9 +32,6 @@ export interface RefreshInput {
 export type RefreshResult =
   | { kind: 'refreshed'; outcome: Extract<FetchedBaseOutcome, { ok: true }> }
   | { kind: 'failed'; reason: string; cause: string; fix: string };
-
-/** The next step when the target cannot be reached: said before the passphrase, nothing was asked or signed. */
-export const unreachableFix = (name: string): string => `start ${name} (if a wake address is configured for it, \`machine wake ${name}\` wakes it), then run the command again. Nothing was signed`;
 
 /**
  * Probe, then ONE unlock, then the read. The probe (a connection, closed at once, the wake path included) comes BEFORE the passphrase so that nobody types it for a

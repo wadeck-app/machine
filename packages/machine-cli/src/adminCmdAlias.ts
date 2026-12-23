@@ -5,7 +5,7 @@ import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { adminEditBase, policyPendingFile } from './adminAllow.js';
-import { noCopyNotice } from './policyRecord.js';
+import { prepareEditBase, type PreparedBase, type SessionRunner } from './editBase.js';
 import { sizeLines } from './blockText.js';
 import { aliasChangeLines, aliasChecks, aliasInUseMessage, aliasListLines } from './cmdAliasText.js';
 import { adminRelayAccess, type distributePolicy } from './distribute.js';
@@ -41,6 +41,8 @@ export interface CmdAliasOptions {
   audit?: PolicyAuditWriter;
   /** Tests only: replaces the delivery of the signed policy. */
   distribute?: typeof distributePolicy;
+  /** Reads the policy of ANOTHER machine (connection, wake included): required to change a target that is not this machine. */
+  withSession?: SessionRunner;
 }
 
 export type CmdAliasResult =
@@ -61,7 +63,9 @@ export function unchangedAliasMessage(edit: Extract<CommandAliasEdit, { changed:
 }
 
 export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promise<CmdAliasResult> {
-  const { pin, network, target, toSelf, nameOf, current, source, notes } = adminEditBase(configDir, o.reference, o.now());
+  const base = adminEditBase(configDir, o.reference, o.now(), { deferRemote: o.mode !== 'list' });
+  const { pin, network, target, toSelf, nameOf } = base;
+  let { current, source, notes } = base;
   const quotedName = `"${target.name}"`;
   const list = `machine admin cmd-alias list ${o.reference}`;
 
@@ -80,6 +84,12 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   }
   guardAdminTarget({ configDir, target, toSelf, command: 'machine admin cmd-alias', local: '`machine policy cmd-alias set <name> "<text>"`', now: o.now(), warn: o.warn ?? o.say });
   const name = o.name as string;
+  // ANOTHER machine: the base is the policy read from it (one unlock, also used to sign below), or, by an explicit choice, the last verified copy.
+  let prepared: PreparedBase | undefined;
+  if (!toSelf) {
+    prepared = await prepareEditBase(configDir, { pin, target }, { withSession: o.withSession, prompt: o.prompt, ask: o.ask, say: o.say, detail: o.detail, now: o.now });
+    ({ current, source, notes } = prepared);
+  }
   const edit = nextCommandAliasBody(current, { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name }, o.mode === 'set' ? { kind: 'set', name, text: o.text as string } : { kind: 'remove', name });
   if (!edit.changed) {
     if (edit.reason === 'in-use') {
@@ -105,7 +115,7 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   size.forEach((line, i) => (i === 0 ? o.detail?.(line) : o.say(`${line}\n`)));
   o.detail?.(`this policy is version ${body.v} (it holds command aliases): ${quotedName} must run a build that knows them, otherwise it refuses the whole document (unknown field "aliases") and keeps its previous list: run \`machine cli update\` there first`);
   for (const n of notes) o.say(`${n}\n`);
-  if (!toSelf && current === undefined) o.say(`${noCopyNotice(target.name)}\n`);
+  if (prepared?.fromNothing !== undefined) o.say(`${prepared.fromNothing}\n`);
 
   let answer: string;
   try {
@@ -116,7 +126,7 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   }
   if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
 
-  const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+  const pair = prepared?.pair ?? (await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say)));
   o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8);
 

@@ -6,7 +6,7 @@ import { runAllow } from './adminAllow.js';
 import type { DistributionReport } from './distribute.js';
 import { updateConnection } from './connectionsStore.js';
 import { readMachine } from './identity.js';
-import { provision } from './testing.js';
+import { provision, targetHoldingCache } from './testing.js';
 import { WrongPassphraseError } from './admin.js';
 
 // The words of `machine admin allow`: what was decided, to whom, delivered or not. Fakes only: no relay, no daemon, no terminal (the machines are files in a temp folder).
@@ -48,6 +48,7 @@ function run(extra: Partial<Parameters<typeof runAllow>[1]> = {}, report: Distri
     detail: (t) => void details.push(t),
     now: () => Math.floor(Date.now() / 1000),
     distribute: async () => (events.push('distribute'), report),
+    withSession: targetHoldingCache(a, readMachine(join(root, 'b')).uuid).runner,
     ...extra,
   });
   return { done, said, warned, details, events };
@@ -117,7 +118,8 @@ describe('machine admin allow: the passphrase', () => {
     const r = run({ prompt: async () => typed.shift() as string });
     const result = await r.done;
     expect(result.kind).toBe('signed');
-    expect(r.said.join('')).toContain('Wrong passphrase, try again (2 left)\nWrong passphrase, try again (1 left)\nSigning...\n');
+    // The passphrase is asked BEFORE the read and the review (one unlock for the read and the signature): the retries come first, then the review, then Signing.
+    expect(r.said.join('')).toMatch(/Wrong passphrase, try again \(2 left\)\nWrong passphrase, try again \(1 left\)\n[\s\S]*Signing\.\.\./);
     expect(typed).toEqual([]);
   });
 

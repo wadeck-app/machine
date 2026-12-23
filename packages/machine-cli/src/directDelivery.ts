@@ -66,12 +66,12 @@ export const PEER_TOO_OLD_DELIVER_MESSAGE = (name: string): string => `${name} r
 /** One delivery function per command: a target that could not be reached is not tried again by the same command (a distribution sends several documents). */
 /**
  * A policy refused as stale-base carries the version the target holds ("this machine is at version N, the document was edited from version M"): the sentence that
- * says what it means and the next step. Empty for any other refusal. The fetch of the target's policy before signing (MACH-174, packages 2-3) will make this exact.
+ * says what it means and the next step. Empty for any other refusal. A direct send reads the policy first, so this is a race with another admin, or a document signed on a copy (the target was not read).
  */
 export function staleBaseNext(name: string, text: string): string {
   const m = /stale-base\)?:.*this machine is at version (\d+), the document was edited from version (\d+)/.exec(text);
   if (m === null) return '';
-  return `. ${name} is at version ${m[1]}, this machine built on ${m[2]}: the policy of ${name} will be read from ${name} in a coming update (MACH-174); until then this machine cannot edit it. Nothing signed here is in force on ${name}: it is kept as pending, not as the base of the next change`;
+  return `. ${name} is at version ${m[1]}, this machine built on ${m[2]}: the policy of ${name} moved after it was last read here: run \`machine admin policy refresh ${name}\` and sign again. Nothing signed here is in force on ${name}: it is kept as pending, not as the base of the next change`;
 }
 
 export function createDirectDelivery(deps: DirectDeliveryDeps): DirectDelivery {

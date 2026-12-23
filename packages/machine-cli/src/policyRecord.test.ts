@@ -9,7 +9,7 @@ import { staleBaseNext } from './directDelivery.js';
 import type { DistributionReport } from './distribute.js';
 import { readMachine } from './identity.js';
 import { noCopyNotice, pendingNotice, policyPendingFile, policyRecordFile, readPendingPolicy, readPolicyRecord, recordInstalled, takeRecordNotices } from './policyRecord.js';
-import { provision } from './testing.js';
+import { provision, targetHoldingCache } from './testing.js';
 
 // MACH-174, work package 1 (policy-read-from-target.md): a policy signed here is PENDING until the target acknowledges it; only an acknowledged (or locally installed)
 // policy is the cache, the base of the next edit. Fakes only: no relay, no daemon (the machines are folders in a temp dir, the delivery is a stub).
@@ -60,6 +60,7 @@ async function allow(command: string, delivery: () => DistributionReport | Promi
     now,
     audit: async () => undefined,
     distribute: async () => (say.events.push('distribute'), delivery()),
+    withSession: targetHoldingCache(a, uuid).runner,
   });
   return { result, ...say };
 }
@@ -169,16 +170,17 @@ describe('no copy of the policy of the target: said before the passphrase, built
     renameSync(policyRecordFile(a, uuid), join(root, 'moved.json'));
     rmSync(join(a, 'policies', `${uuid}.confirmed.json`));
     const r = await allow('echo one', acknowledged);
-    expect(r.said.join('')).toContain(noCopyNotice('laptop'));
+    // The target is READ: it holds nothing, said in plain words (the "no copy held here" sentence is for a target that was not read: see editBase.test.ts).
+    expect(r.said.join('')).toContain('laptop has no policy yet (version 0): this change builds from nothing.');
     expect(noCopyNotice('laptop')).toBe("This machine holds no copy of laptop's current policy: building on version 0 (empty). If laptop already has a policy it will refuse this change and tell its version.");
     expect(r.events.indexOf('prompt')).toBeGreaterThan(-1);
-    expect(r.said.join('').indexOf('building on version 0')).toBeLessThan(r.said.join('').indexOf('Signing...'));
+    expect(r.said.join('').indexOf('builds from nothing')).toBeLessThan(r.said.join('').indexOf('Signing...'));
     expect(r.result).toMatchObject({ kind: 'signed', version: 1 });
   });
 
   it('a stale-base refusal carries the target version and the next step in place', () => {
     const text = 'policy refused (stale-base): policy changed, reload: this machine is at version 55, the document was edited from version 0';
-    expect(staleBaseNext('mac-m2', text)).toContain('mac-m2 is at version 55, this machine built on 0: the policy of mac-m2 will be read from mac-m2 in a coming update (MACH-174); until then this machine cannot edit it');
+    expect(staleBaseNext('mac-m2', text)).toContain('mac-m2 is at version 55, this machine built on 0: the policy of mac-m2 moved after it was last read here: run `machine admin policy refresh mac-m2` and sign again');
     expect(staleBaseNext('mac-m2', 'policy refused (rollback): x')).toBe('');
   });
 });

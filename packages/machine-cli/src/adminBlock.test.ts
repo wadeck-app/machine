@@ -52,8 +52,9 @@ describe('machine admin block <machine> -- <command>', () => {
     expect(r.out).toContain(`+ block ${SHELL}  "echo blocked"`);
     // The size, the version and the rollout of the deny list are facts for the log, not for the screen.
     expect(r.out).not.toMatch(/KiB|version 4|in force only once/);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatch(/Block this on "laptop".*policy version 2/);
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toMatch(/Sign on the last verified copy without reading laptop/);
+    expect(asked[1]).toMatch(/Block this on "laptop".*policy version 2/);
     expect(prompts).toHaveLength(1);
     const signed = JSON.parse(readFileSync(file, 'utf8')) as SignedPolicy;
     expect(signed.body).toMatchObject({ v: 4, version: 2, baseVersion: 1, target: readMachine(b).uuid, defaults: [{ shell: SHELL, command: 'echo listed' }], deny: [{ shell: SHELL, command: 'echo blocked' }] });

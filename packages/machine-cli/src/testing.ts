@@ -12,6 +12,8 @@ import { PLACEHOLDER, registerDraft } from './approvalDraft.js';
 import { NotInitializedError } from './errors.js';
 import { exportMachineInfo, registerMachine, type MachineInfo } from './network.js';
 import { documentSealContext, openSealed, sealTo } from '@wadeck-app/machine-core';
+import type { PeerSession } from '@wadeck-app/machine-transport';
+import type { SessionRunner } from './editBase.js';
 
 // Test helpers (not shipped logic): drive the CLI in-process, and provision two machines that trust each other.
 
@@ -233,4 +235,53 @@ export function fakePromptTimer(): { timer: PromptTimer; pending: () => number; 
 export async function storeNetworkAlias(adminDir: string, passphrase: string, alias: string, uuid: string): Promise<void> {
   const key = await unlockAdminKey(adminDir, async () => passphrase);
   signAliasesFor(adminDir, { adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminPublicKey: readAdminPin(adminDir).adminPublicKey, now: Math.floor(Date.now() / 1000), entries: [{ alias, uuid }] });
+}
+
+export interface FakeTarget {
+  runner: SessionRunner;
+  /** Connections opened (a probe counts one, a read one). */
+  sessions: number;
+  /** The frames the admin sent. */
+  frames: any[];
+}
+
+/**
+ * A target machine as the admin command sees it: `reply(frame)` answers a `policy-read` frame; `online: false` cannot be reached (the wake path included). Tests only.
+ */
+export function fakeTarget(reply: (frame: any) => unknown, online = true): FakeTarget {
+  const state: FakeTarget = {
+    sessions: 0,
+    frames: [],
+    runner: async (use) => {
+      state.sessions += 1;
+      if (!online) return { ok: false, error: 'connect timed out' };
+      let pending: unknown;
+      const session = {
+        send: (frame: unknown) => {
+          state.frames.push(frame);
+          pending = reply(frame);
+        },
+        next: async () => pending,
+      } as unknown as PeerSession;
+      return { ok: true, value: await use(session) };
+    },
+  };
+  return state;
+}
+
+/** The answer of a target that enforces `document` (none: no policy yet), for the request `frame`. */
+export const policyAnswer = (frame: any, document: unknown, over: Record<string, unknown> = {}): unknown => {
+  const version = document === undefined ? 0 : (document as { body: { version: number } }).body.version;
+  return { type: 'policy-read', id: frame.request.body.id, now: Math.floor(Date.now() / 1000), mode: 'admin', version, highestSeen: version, ...(document === undefined ? {} : { document }), ...over };
+};
+
+/**
+ * A target that enforces exactly what the admin machine `adminDir` recorded for it (the file of the cache, read as is: no migration): "the target is where the
+ * admin thinks it is", so a test of the flow around the read does not need a second machine. `online: false`: unreachable. Tests only.
+ */
+export function targetHoldingCache(adminDir: string, uuid: string, online = true): FakeTarget {
+  return fakeTarget((frame) => {
+    const file = join(adminDir, 'policies', `${uuid}.json`);
+    return policyAnswer(frame, existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined);
+  }, online);
 }
