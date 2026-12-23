@@ -42,6 +42,11 @@ import {
   type StoredNotice,
   buildRequestsListAnswer,
   verifyRequestsList,
+  MAX_POLICY_READS_PER_MINUTE,
+  buildPolicyReadAnswer,
+  verifyPolicyRead,
+  type PolicyReadAnswer,
+  type PolicyReadData,
   parseRevocationHello,
   shouldSendRevocations,
   type RequestsListAnswer,
@@ -196,6 +201,15 @@ export interface PeerServiceDeps {
   carry?: CarryDeps;
   /** The `allow-set-request` and `allow-set-withdraw` frames (allow-set-request.md): sets of commands a caller asks for. A set GRANTS NOTHING. Absent: they are unknown messages, as with an older build. */
   allowSets?: AllowSetDeps;
+  /** The read-only `policy-read` frame (policy-read-from-target.md): the admin reads the signed policy this machine enforces now. Absent: it is an unknown message, as with an older build. */
+  policyRead?: PolicyReadDeps;
+}
+
+export interface PolicyReadDeps {
+  /** The pinned admin public key; undefined when this machine is not enrolled. */
+  adminPublicKey: () => string | undefined;
+  /** The policy line in force (mode, counters, signed document). Throws, with the file and the fix, when the store is inconsistent or unreadable. */
+  read: () => Omit<PolicyReadData, 'id' | 'now'>;
 }
 
 export interface AllowSetDeps {
@@ -290,7 +304,7 @@ type Announce = (outcome: NoticeOutcome, failure?: HoldFailure) => void;
 type HoldOutcome = { kind: 'decision'; decision: AllowedDecision; announce: Announce } | { kind: 'answer'; answer: PeerAnswer } | { kind: 'dropped' };
 
 /** What the service sends: the answer of a `run`, or the answer of a `requests-list` (read-only, decision 74).*/
-type ServiceAnswer = PeerAnswer | RequestsListAnswer | AllowSetAck | AllowSetResolveAck | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
+type ServiceAnswer = PeerAnswer | RequestsListAnswer | PolicyReadAnswer | AllowSetAck | AllowSetResolveAck | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
 
 
 interface SyncState {
@@ -579,7 +593,40 @@ class PeerService {
     return buildRequestsListAnswer({ id: body.id, now, ...requests.list(body.limit), ...this.setsForAdmin(now) }, (this.deps.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES) - 1024);
   }
 
-  private readonly peekLimiter = new PeerRateLimiter(MAX_REQUESTS_PEEKS_PER_MINUTE, 'requests-peek-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
+  private readonly policyReadLimiter = new PeerRateLimiter(MAX_POLICY_READS_PER_MINUTE, 'policy-read-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
+
+  /** The gates of a `policy-read` request, in the order of `requests-list`: admin signature, target, connection, start time, replay, rate, audit, then the read. */
+  private policyRead(session: PeerSession, message: unknown, policyRead: PolicyReadDeps): ServiceAnswer {
+    const now = this.deps.now();
+    const request = (message as { request?: unknown }).request;
+    const claimedId = (request as { body?: { id?: unknown } } | null)?.body?.id;
+    const id = typeof claimedId === 'string' ? claimedId : undefined;
+    const adminPublicKey = policyRead.adminPublicKey();
+    if (adminPublicKey === undefined) return this.refuse(session, id, 'no-admin', 'this machine has no admin key pinned: it cannot tell who may read its policy');
+    const verified = verifyPolicyRead(request, { adminPublicKey, selfUuid: this.deps.self.uuid, peerUuid: session.peerId, now });
+    if (!verified.ok) return this.refuse(session, id, verified.reason, verified.message);
+    const { body } = verified;
+    if (body.issuedAt < this.startedAt) return this.refuse(session, body.id, 'predates-start', 'request refused: it was issued before this machine\'s daemon started; send it again');
+    const fresh = this.replay.accept(session.peerId, body.nonce, body.expiresAt, now);
+    if (!fresh.ok) return this.refuse(session, body.id, fresh.reason, fresh.message);
+    if (this.policyReadLimiter.hit(session.peerId)) return this.refuse(session, body.id, 'rate-limited', `too many policy reads from this peer (limit ${MAX_POLICY_READS_PER_MINUTE} per minute): retry in a minute`);
+    // No audit, no disclosure: the exchange is recorded BEFORE the policy is read. The allow list itself is not copied in the log.
+    try {
+      this.recordStrict({ event: 'policy-read', source: session.peerId, id: body.id });
+    } catch (e) {
+      this.problem(`cannot write the audit log (${(e as Error).message}): policy reads are refused until it works again`);
+      return this.refuse(session, body.id, 'audit-unavailable', 'this machine cannot write its audit log; nothing was sent. Fix the disk or permissions of the machine\'s audit log');
+    }
+    try {
+      return buildPolicyReadAnswer({ id: body.id, now, ...policyRead.read() }, (this.deps.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES) - 1024);
+    } catch (e) {
+      const text = safe((e as Error).message, 400);
+      this.problem(`cannot read the policy for a policy-read (${text})`);
+      return this.refuse(session, body.id, 'policy-store-inconsistent', `${this.deps.self.name} cannot read its own policy: ${text}`);
+    }
+  }
+
+  private readonly peekLimiter =new PeerRateLimiter(MAX_REQUESTS_PEEKS_PER_MINUTE, 'requests-peek-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
 
   /**
    * `requests-peek` (D-requests-peek): the same read as `requests-list` for a machine of the admin-signed notice-recipients list, WITHOUT the admin key. Read-only.
@@ -1265,6 +1312,10 @@ class PeerService {
     // `requests-list` (decision 74): read-only, admin-signed. Without `deps.requests` it is an unknown message, exactly as for an older build.
     if (deps.requests && typeof message === 'object' && message !== null && (message as { type?: unknown }).type === 'requests-list') {
       return this.requestsList(session, message, deps.requests);
+    }
+    // `policy-read` (policy-read-from-target.md): read-only, admin-signed. Without `deps.policyRead` it is an unknown message, exactly as for an older build.
+    if (deps.policyRead && kind === 'policy-read') {
+      return this.policyRead(session, message, deps.policyRead);
     }
     // `requests-peek` (D-requests-peek): read-only, unsigned, for a machine of the signed notice-recipients list. Without `deps.requests.recipients` it is an unknown message.
     if (deps.requests?.recipients && kind === 'requests-peek') {

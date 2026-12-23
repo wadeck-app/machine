@@ -1,0 +1,51 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { assertPolicyBody, type PolicyReadData, type SignedPolicy } from '@wadeck-app/machine-core';
+import { readAdminPin } from './admin.js';
+import { activePolicyState } from './network.js';
+import type { PolicyReadDeps } from './peerService.js';
+import { policyFiles } from './policyMode.js';
+
+// What the daemon answers to a `policy-read` (policy-read-from-target.md): the policy line in force, read from the files the daemon itself enforces.
+// The signature is not checked here (the daemon verified it at install); the ADMIN verifies the document again (`verifyFetchedBase`).
+
+const REINSTALL = 'reinstall the current policy with `machine policy install <file>` (sign one with `machine admin sign-policy` on the admin machine)';
+
+/** Mode, counters and, for the admin line, the signed policy in force. Throws, naming the file and the fix, when the store contradicts itself. */
+export function readPolicyForRead(configDir: string): Omit<PolicyReadData, 'id' | 'now'> {
+  const { mode, version, highestSeen } = activePolicyState(configDir);
+  // The owner's list stays the owner's (less disclosure), and the admin cannot adopt a document signed by a local key.
+  if (mode === 'local' || version === 0) return { mode, version, highestSeen };
+  const files = policyFiles(configDir, 'admin');
+  const found: Array<{ file: string; signed: SignedPolicy }> = [];
+  for (const file of [files.denyPolicy, files.policy]) {
+    if (!existsSync(file)) continue;
+    try {
+      const signed = JSON.parse(readFileSync(file, 'utf8')) as SignedPolicy;
+      assertPolicyBody(signed.body);
+      found.push({ file, signed });
+    } catch (e) {
+      throw new Error(`${file} is not a valid policy (${(e as Error).message}): ${REINSTALL}`);
+    }
+  }
+  const current = found.sort((x, y) => y.signed.body.version - x.signed.body.version)[0];
+  if (current === undefined) throw new Error(`policy-state.json says version ${version} is applied but there is no policy file (${files.policy}): ${REINSTALL}`);
+  if (current.signed.body.version !== version) {
+    throw new Error(`${current.file} is version ${current.signed.body.version} but policy-state.json says ${version}: ${REINSTALL}`);
+  }
+  return { mode, version, highestSeen, document: current.signed };
+}
+
+export function makePolicyReadDeps(configDir: string, log: (line: string) => void): PolicyReadDeps {
+  return {
+    adminPublicKey: () => {
+      try {
+        return readAdminPin(configDir).adminPublicKey;
+      } catch (e) {
+        // Nobody may read the policy of a machine that does not know its admin: said in the daemon log, answered as `no-admin`.
+        log(`policy-read: ${(e as Error).message}`);
+        return undefined;
+      }
+    },
+    read: () => readPolicyForRead(configDir),
+  };
+}
