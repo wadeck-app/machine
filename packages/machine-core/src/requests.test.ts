@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { appendAudit, GENESIS_HASH } from './audit.js';
 import type { Json } from './canonical.js';
-import { DEFAULT_HISTORY_LIMIT, DEFAULT_PENDING_LIMIT, allowCommand, describeHistory, shellQuote, summarizeRequests, type HistoryEntry, type SummarizeOptions } from './requests.js';
+import { DEFAULT_HISTORY_LIMIT, DEFAULT_PENDING_LIMIT, allowCommand, describeHistory, localModeSetNotice, shellQuote, summarizeRequests, type HistoryEntry, type SummarizeOptions } from './requests.js';
 
 const THINK = '11111111-1111-4111-8111-111111111111';
 const LAPTOP = '22222222-2222-4222-8222-222222222222';
@@ -346,5 +346,18 @@ describe('summarizeRequests: the stdin declaration of a refused request', () => 
   it('carries no payload data: only the declaration is copied from the line', () => {
     const r = summarizeRequests(log([withInput(0)]), base());
     expect(JSON.stringify(r.pending[0])).not.toContain(SHA);
+  });
+});
+
+describe('localModeSetNotice (MACH-161)', () => {
+  it('says a set cannot be approved on a machine that manages its own list and what can be done now, never the admin command', () => {
+    const text = localModeSetNotice('thinkcentre');
+    expect(text).toContain('thinkcentre manages its own allow list (policy mode local)');
+    expect(text).toContain('cannot be approved');
+    expect(text).toContain('deny the whole set');
+    expect(text).toContain('machine policy allow');
+    expect(text).toContain('machine policy delegate');
+    expect(text).not.toContain('machine admin allow-set');
+    expect(text).not.toContain('each row');
   });
 });

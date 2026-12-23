@@ -55,7 +55,7 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
       if (!o.ok || !inMachines(chosen, o.peer.uuid)) {
         return [];
       }
-      return o.page.waiting.map((w) => ({ ...w, machine: o.page.machine, canAllow: o.page.allow.available, fetchedAtMs: loaded.atByPeer[o.peer.uuid] ?? loaded.at }));
+      return o.page.waiting.map((w) => ({ ...w, machine: o.page.machine, canAllow: o.page.allow.available, allowOffNote: o.page.allow.note, fetchedAtMs: loaded.atByPeer[o.peer.uuid] ?? loaded.at }));
     });
   }, [loaded, chosen]);
   // The notices of a machine the page has loaded live are replaced by its live rows; a machine that did not answer keeps its notices.
@@ -75,12 +75,12 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
   // The sets of commands (allow-set-request.md): this machine's own come with the page, the others from the pull. Statuses and the starting selection are computed on the admin machine.
   const setsFetchedAt = useMemo(() => Date.now(), [sets]);
   const setItems = useMemo<AllowSetItem[]>(() => {
-    const own: AllowSetItem[] = showSelf ? sets.map((set) => ({ set, machineRef: 'self', canAllow: allow?.available === true, allowNote: allow?.note ?? '', fetchedAtMs: setsFetchedAt })) : [];
+    const own: AllowSetItem[] = showSelf ? sets.map((set) => ({ set, machineRef: 'self', canAllow: allow?.available === true, allowNote: allow?.setNote ?? allow?.note ?? '', ...(allow?.setNote === undefined ? {} : { noAdminCommand: true }), fetchedAtMs: setsFetchedAt })) : [];
     const others = (loaded?.outcomes ?? []).flatMap((o) =>
-      o.ok && inMachines(chosen, o.peer.uuid) ? (o.page.sets ?? NO_SETS).map((set): AllowSetItem => ({ set, machineRef: o.peer.uuid, canAllow: o.page.allow.available, allowNote: o.page.allow.note, fetchedAtMs: loaded?.atByPeer[o.peer.uuid] ?? loaded?.at ?? Date.now() })) : [],
+      o.ok && inMachines(chosen, o.peer.uuid) ? (o.page.sets ?? NO_SETS).map((set): AllowSetItem => ({ set, machineRef: o.peer.uuid, canAllow: o.page.allow.available, allowNote: o.page.allow.setNote ?? o.page.allow.note, ...(o.page.allow.setNote === undefined ? {} : { noAdminCommand: true }), fetchedAtMs: loaded?.atByPeer[o.peer.uuid] ?? loaded?.at ?? Date.now() })) : [],
     );
     return [...own, ...others];
-  }, [sets, showSelf, allow?.available, allow?.note, setsFetchedAt, loaded, chosen]);
+  }, [sets, showSelf, allow?.available, allow?.note, allow?.setNote, setsFetchedAt, loaded, chosen]);
   const setErrors = useMemo(
     () => [...(showSelf && setsError !== '' ? [setsError] : []), ...(loaded?.outcomes ?? []).flatMap((o) => (o.ok && inMachines(chosen, o.peer.uuid) && (o.page.setsError ?? '') !== '' ? [o.page.setsError as string] : []))],
     [setsError, showSelf, loaded, chosen],

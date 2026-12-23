@@ -500,3 +500,11 @@ export function allowCommand(group: Pick<PendingGroup, 'shell' | 'command'> & { 
 export function describeHistory(h: HistoryEntry, options: { nameOf?: (uuid: string) => string | undefined } = {}): string {
   return explainHistory(h, options).text;
 }
+
+/**
+ * What the owner reads for a SET of commands asked of a machine that manages its own allow list (policy mode local, MACH-161). `machine admin allow-set` is refused there and
+ * a set has no per-row command, so no command is printed: what can be done today is said instead. Shared by the Requests page and `machine requests`.
+ */
+export function localModeSetNotice(machine: string): string {
+  return `${machine} manages its own allow list (policy mode local): this set cannot be approved on a machine that manages its own allow list yet (an admin signature would be refused). You can deny the whole set, allow single commands one by one with \`machine policy allow\` on ${machine} (it asks the local passphrase), or give the list back to the admin with \`machine policy delegate\`.`;
+}

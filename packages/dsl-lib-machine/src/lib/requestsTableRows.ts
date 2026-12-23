@@ -8,7 +8,7 @@ import { typeText, type RequestEntry } from './requestsTable.js';
 
 // The rows of the unified table of the Requests page and what is computed from them without a screen: the row model, its keys and the rows of every source (held, refused, sets).
 
-export type Capability = { available: boolean; machine: { uuid: string; name: string }; note: string };
+export type Capability = { available: boolean; machine: { uuid: string; name: string }; note: string; /** MACH-161: replaces `note` on a set card when no admin command exists for sets (policy mode local). */ setNote?: string };
 
 /** The requests refused on ONE machine (nobody waits): the machine, whether Allow is offered for it, and the rows. */
 export interface RefusedGroup {
@@ -35,6 +35,8 @@ export type TableRow = RequestEntry & {
   /** A refused row that is a notice reported by another machine: only it can be dismissed (it leaves notices.json). */
   showDismiss: boolean;
   allowable: boolean;
+  /** Why Allow is off for this row when the machine cannot sign (its note); empty: the generic reason. */
+  allowOff: string;
   denyable: boolean;
   isSet: boolean;
   src: Src;
@@ -53,7 +55,7 @@ export const refOfRow = (r: HeldRequestRow): string => r.machine?.uuid ?? 'self'
 // Short on purpose (a narrow column): whole minutes while there are many, seconds only in the last minute.
 export const leftText = (seconds: number): string => (seconds <= 0 ? 'expired' : seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min left` : seconds >= 60 ? `${Math.floor(seconds / 60)} min left` : `${seconds} s left`);
 
-const COMMON = { stateRank: 0, expired: false, showAllow: false, showDeny: false, showDismiss: false, allowable: false, denyable: false, isSet: false };
+const COMMON = { stateRank: 0, expired: false, showAllow: false, showDeny: false, showDismiss: false, allowable: false, allowOff: '', denyable: false, isSet: false };
 
 export interface RowsInput {
   /** The held rows to show (the answered ones that left are already removed). */
@@ -106,6 +108,7 @@ function heldRows(i: RowsInput): TableRow[] {
       showAllow: !isAnswered,
       showDeny: !isAnswered,
       allowable: !isAnswered && rowCanAllow && left > 0,
+      allowOff: rowCanAllow ? '' : r.allowOffNote ?? i.allow?.note ?? '',
       denyable: !isAnswered && left > 0,
       isSet: false,
       src: { kind: 'held', row: r, target, left, answered: isAnswered },
@@ -142,6 +145,7 @@ function refusedRows(i: RowsInput): TableRow[] {
         showDeny: !kept && r.notice === undefined,
         showDismiss: !kept && r.notice !== undefined,
         allowable: rowCanAllow,
+        allowOff: rowCanAllow ? '' : group.allow.note,
         denyable: true,
         src: { kind: 'refused', row: r, group },
       });
@@ -185,6 +189,7 @@ function setRows(i: RowsInput): TableRow[] {
       showDeny: !isAnswered,
       // Allow (the row icon and the bar) signs what is ticked in the open row: nothing ticked, nothing to sign.
       allowable: !isAnswered && item.canAllow && left > 0 && (i.hasSelection?.(item) ?? item.set.entries.some((e) => e.selected)),
+      allowOff: item.canAllow ? '' : item.allowNote,
       denyable: !isAnswered && left > 0,
       src: { kind: 'set', item, left, answered: isAnswered },
     };

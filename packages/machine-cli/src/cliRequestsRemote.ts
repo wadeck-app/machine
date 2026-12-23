@@ -189,11 +189,11 @@ function allowSetsSection(ctx: CommandContext, name: string, uuid: string, answe
   } catch (e) {
     io.stderr(`[warn] ${(e as Error).message}: the statuses below assume nothing is allowed yet on ${name}\n`);
   }
-  return allowSetsLines(ctx, name, current, sets, answer.setsTotal ?? sets.length, now);
+  return allowSetsLines(ctx, name, current, sets, answer.setsTotal ?? sets.length, now, answer.policyMode);
 }
 
 /** The block itself, for the sets of a peer (read over the channel) or of this machine (read from its store). `current`: the policy the statuses are computed against. */
-export function allowSetsLines(ctx: CommandContext, name: string, current: PolicyBody | undefined, sets: AdminSetView[], total: number, now: number): string[] {
+export function allowSetsLines(ctx: CommandContext, name: string, current: PolicyBody | undefined, sets: AdminSetView[], total: number, now: number, policyMode?: 'admin' | 'local'): string[] {
   const { io } = ctx;
   if (sets.length === 0) return [];
   if (total > sets.length) {
@@ -203,7 +203,7 @@ export function allowSetsLines(ctx: CommandContext, name: string, current: Polic
   const blocks = sets.flatMap((view) => {
     const plan = view.entries.flatMap((e) => planSetEntries([e], view.declined, current, now, platformOfShell(e.shell), view.aliases));
     const aliasRows = planSetAliases(view.entries, view.aliases, current);
-    return nothingLeft(plan, aliasRows) ? [] : [setBlockLines({ machine: name, view, plan, now, aliasRows })];
+    return nothingLeft(plan, aliasRows) ? [] : [setBlockLines({ machine: name, view, plan, now, aliasRows, ...(policyMode === undefined ? {} : { policyMode }) })];
   });
   if (blocks.length === 0) return [];
   return ['', `ALLOW SETS on ${name} (${blocks.length} waiting): a caller asked for a whole set of commands in one request`, ...blocks.flatMap((b) => ['', ...b])];

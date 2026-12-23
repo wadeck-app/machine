@@ -33,6 +33,8 @@ export interface HeldRequestRow {
   targetName?: string;
   /** Whether Allow is offered for the machine of this row. Default: `allow.available`. */
   canAllow?: boolean;
+  /** Why Allow is not offered for the machine of this row (the tooltip of the disabled icon). Default: the note of `allow`. */
+  allowOffNote?: string;
   /** Epoch milliseconds at which `secondsLeft` was read: the countdown runs from it. Default: when the list arrived. */
   fetchedAtMs?: number;
   /** Present: this row is a NOTICE another machine reported (not verified live); the text says by whom and when. Shown muted, the row has no "asked" text. */
@@ -100,6 +102,8 @@ export interface AllowSetItem {
   canAllow: boolean;
   /** Why not, and what to run instead (empty when it is). */
   allowNote: string;
+  /** True when no admin command exists for this set (policy mode local, MACH-161): the card prints no command, `allowNote` says what to do instead. */
+  noAdminCommand?: boolean;
   /** Epoch milliseconds at which `secondsLeft` was read. */
   fetchedAtMs: number;
 }

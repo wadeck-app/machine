@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { localModeSetNotice } from '@wadeck-app/machine-core';
 import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
 import { requestsSetsSeed } from '../../commons/machinesRequestsSetsSeed.js';
 
@@ -24,6 +25,7 @@ describe('requests-local-peer', () => {
     expect(body.policyMode).toBe('local');
     expect(body.allow.available).toBe(false);
     expect(body.allow.note).toContain('manages its own allow list (policy mode local)');
+    expect(body.allow.setNote).toBe(localModeSetNotice('thinkcentre'));
     expect(body.waiting.length).toBeGreaterThan(0);
     for (const w of body.waiting) {
       expect(w.nextWhere).toBe('Run it on thinkcentre: it manages its own allow list and asks its local passphrase.');

@@ -45,7 +45,7 @@ export function AllowSetPanel({ item, left, ticks }: AllowSetPanelProps) {
       {!canAllow && (
         <VerticalStack gap="gap-1">
           {allowNote !== '' && <Notice variant="default" label={allowNote} />}
-          <Text mono size="xs" wrap="anywhere" text={nextCommand} />
+          {item.noAdminCommand !== true && <Text mono size="xs" wrap="anywhere" text={nextCommand} />}
         </VerticalStack>
       )}
       {left <= 0 && <Notice variant="default" label="This set expired on the machine that holds it: nothing was granted. The caller sends its manifest again if it still needs it." />}

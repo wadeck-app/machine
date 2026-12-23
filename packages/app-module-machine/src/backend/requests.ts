@@ -1,4 +1,4 @@
-import { assertInputDeclaration, allowCommand, clockSkewProblem, explainHistory, parseCallerAsk, parseWaitingRenewal, type InputDeclaration, type HistoryEntry, type PendingGroup, type ReadRequestsListAnswer, type RequestsSummary, type CallerAsk, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
+import { assertInputDeclaration, allowCommand, clockSkewProblem, localModeSetNotice, explainHistory, parseCallerAsk, parseWaitingRenewal, type InputDeclaration, type HistoryEntry, type PendingGroup, type ReadRequestsListAnswer, type RequestsSummary, type CallerAsk, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
 import { NO_SETS, type LoadedSets, type SetRow } from './allowSets.js';
 import { ageText } from './candidacies.js';
 import { historyTextTitle, shortHistorySentence } from '../commons/historySentence.js';
@@ -144,6 +144,8 @@ export interface AllowCapability {
   machine: { uuid: string; name: string };
   /** Why it is not offered, and what to do instead; empty when it is. */
   note: string;
+  /** Only when a SET cannot be approved (policy mode local, MACH-161): no admin command exists for it and a set has no per-row command, so this replaces `note` on the set card. */
+  setNote?: string;
 }
 
 /** Whether this page may ask the OTHER machines for their requests (admin machine only: the request is signed with the admin key, in the browser). */
@@ -369,7 +371,7 @@ export function requestsPage(answer: unknown, nowSeconds: number, sets: LoadedSe
   return {
     machine: answer.self,
     policyMode: answer.policyMode,
-    allow: { available: allowNote === '', machine: answer.self, note: allowNote },
+    allow: { available: allowNote === '', machine: answer.self, note: allowNote, ...(answer.policyMode === 'local' ? { setNote: localModeSetNotice(answer.self.name) } : {}) },
     remote,
     // The menu number: what waits for the owner on this page. A live notice (a request held on another machine, reported here) is one of them; expired ones only offer Dismiss.
     count: summary.waiting.length + summary.pending.length + noticeRowCount(noticeParts.notices) + sets.sets.length,
@@ -427,7 +429,7 @@ export function remoteRequestsPage(answer: ReadRequestsListAnswer, nowSeconds: n
   return {
     machine: answer.machine,
     policyMode: answer.policyMode,
-    allow: { available: allowNote === '', machine: answer.machine, note: allowNote },
+    allow: { available: allowNote === '', machine: answer.machine, note: allowNote, ...(answer.policyMode === 'local' ? { setNote: localModeSetNotice(machine.name) } : {}) },
     count: answer.waiting.length + answer.pending.length + sets.sets.length,
     sets: sets.sets,
     setsError: sets.setsError,

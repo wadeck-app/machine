@@ -150,7 +150,7 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
   if (args.history !== true) {
     // The sets other machines asked THIS machine for (allow-set-request.md): read from allow-sets.json, listed so that the owner who sits here can decide them.
     const sets = localSets(ctx, nowSeconds);
-    const setsText = sets === undefined ? [] : allowSetsLines(ctx, answer.self.name, loadNetwork(configDir, nowSeconds).policy, sets.views, sets.total, nowSeconds);
+    const setsText = sets === undefined ? [] : allowSetsLines(ctx, answer.self.name, loadNetwork(configDir, nowSeconds).policy, sets.views, sets.total, nowSeconds, answer.policyMode);
     emit({ ...answer, ...(sets === undefined || sets.views.length === 0 ? {} : { sets: sets.views, setsTotal: sets.total }) }, `${[...pendingText({ machine: { name: answer.self.name, policyMode: answer.policyMode }, adminKeyHere: answer.adminKeyHere, summary, logPresent: answer.logPresent, now: nowSeconds, where: 'this machine', full: args.full === true, extraNote: limitation, notices: answer.notices }), ...setsText].join('\n')}\n`);
     return EXIT.ok;
   }

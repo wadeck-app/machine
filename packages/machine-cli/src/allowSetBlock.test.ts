@@ -21,6 +21,17 @@ function viewOf(entries: unknown[], over: { name?: string; why?: string; peerNam
 const planOf = (v: AdminSetView, policy?: PolicyBody) => planSetEntries(v.entries, v.declined, policy, NOW, 'posix');
 const lines = (v: AdminSetView, machine = 'thinkcentre'): string[] => setBlockLines({ machine, view: v, plan: planOf(v), now: NOW });
 
+describe('setBlockLines in policy mode local (MACH-161)', () => {
+  it('prints no admin command (refused on that machine), says why and what to do instead', () => {
+    const v = viewOf([{ id: 'a', shell: 'sh', text: 'flow status' }]);
+    const out = setBlockLines({ machine: 'thinkcentre', view: v, plan: planOf(v), now: NOW, policyMode: 'local' }).join('\n');
+    expect(out).not.toContain('machine admin allow-set');
+    expect(out).toContain('thinkcentre manages its own allow list (policy mode local)');
+    expect(out).toContain('machine policy delegate');
+    expect(out).toContain('flow status');
+  });
+});
+
 describe('setBlockLines', () => {
   it('stays within 100 columns even for a text of 512 characters and a why of 200: long values wrap, nothing is cut', () => {
     const long = `flow ${'x'.repeat(500)}`;

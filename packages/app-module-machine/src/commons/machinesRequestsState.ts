@@ -124,6 +124,10 @@ const allowCommandOf = (seed: RequestsMachineSeed, name: string, shell: string, 
 const nextWhereOf = (seed: RequestsMachineSeed, name: string): string => (isLocal(seed) ? `Run it on ${name}: it manages its own allow list and asks its local passphrase.` : 'Run it on the admin machine (the one that holds the admin key): it allows the command for every peer.');
 const LOCAL_NOTE = (name: string): string => `${name} manages its own allow list (policy mode local): an admin signature would be refused. Run the command shown in each row on ${name} (\`machine policy allow\`, it asks the local passphrase).`;
 
+// Copy of machine-core `localModeSetNotice` (requestsLocalModeMock.test.ts compares the two).
+const LOCAL_SET_NOTE = (name: string): string =>
+  `${name} manages its own allow list (policy mode local): this set cannot be approved on a machine that manages its own allow list yet (an admin signature would be refused). You can deny the whole set, allow single commands one by one with \`machine policy allow\` on ${name} (it asks the local passphrase), or give the list back to the admin with \`machine policy delegate\`.`;
+
 function rowsOf(seed: RequestsMachineSeed, machine: { uuid: string; name: string }, state: RequestsState, nowMs: number) {
   const elapsed = Math.floor((nowMs - state.startedAtMs) / 1000);
   const waiting = seed.held
@@ -169,7 +173,7 @@ export function listRequests(state: RequestsState, nowMs: number): RequestsStep<
     answer: ok({
       machine: { uuid: self.uuid, name: self.name },
       policyMode: own.policyMode ?? 'admin',
-      allow: { available: !isLocal(own), machine: { uuid: self.uuid, name: self.name }, note: isLocal(own) ? LOCAL_NOTE(self.name) : '' },
+      allow: { available: !isLocal(own), machine: { uuid: self.uuid, name: self.name }, note: isLocal(own) ? LOCAL_NOTE(self.name) : '', ...(isLocal(own) ? { setNote: LOCAL_SET_NOTE(self.name) } : {}) },
       remote: { available: true, note: '' },
       count: waiting.length + pending.length + sets.length,
       sets,
@@ -220,7 +224,7 @@ export function remoteRequests(state: RequestsState, body: unknown, nowMs: numbe
     answer: ok({
       machine: { uuid: peerUuid, name },
       policyMode: seed.policyMode ?? 'admin',
-      allow: { available: !isLocal(seed), machine: { uuid: peerUuid, name }, note: isLocal(seed) ? LOCAL_NOTE(name) : '' },
+      allow: { available: !isLocal(seed), machine: { uuid: peerUuid, name }, note: isLocal(seed) ? LOCAL_NOTE(name) : '', ...(isLocal(seed) ? { setNote: LOCAL_SET_NOTE(name) } : {}) },
       count: waiting.length + pending.length + sets.length,
       sets,
       setsError: seed.setsError ?? '',

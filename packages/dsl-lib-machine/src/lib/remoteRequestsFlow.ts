@@ -20,7 +20,7 @@ const GROUPS_ASKED = 50;
 export interface RemotePage {
   machine: { uuid: string; name: string };
   policyMode: 'admin' | 'local';
-  allow: { available: boolean; machine: { uuid: string; name: string }; note: string };
+  allow: { available: boolean; machine: { uuid: string; name: string }; note: string; setNote?: string };
   count: number;
   /** The sets of commands the peer holds (absent: a module backend older than the sets). */
   sets?: AllowSet[];

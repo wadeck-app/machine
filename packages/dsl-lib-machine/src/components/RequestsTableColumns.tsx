@@ -86,7 +86,7 @@ function actionsColumn(c: RequestsTableController): TableColumn<TableRow> {
       );
       return (
         <HorizontalStack align="items-center" justify="justify-end" gap="gap-1">
-          {r.showAllow && button('Allow', 'check', 'primary', 'allow', tips.allow, r.allowable ? undefined : ALLOW_OFF)}
+          {r.showAllow && button('Allow', 'check', 'primary', 'allow', tips.allow, r.allowable ? undefined : r.allowOff !== '' ? r.allowOff : ALLOW_OFF)}
           {r.showDismiss && tips.dismiss !== undefined && button('Dismiss', 'x', 'danger-outline', 'dismiss', tips.dismiss)}
           {r.showDeny && tips.deny !== undefined && button('Deny', 'x', 'danger-outline', 'deny', tips.deny, r.denyable ? undefined : DENY_OFF)}
         </HorizontalStack>

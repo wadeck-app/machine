@@ -1,4 +1,4 @@
-import { describeInput, printable, shortDigest, type AdminSetView, type AliasPlan, type SetEntryPlan, type SetEntryStatus } from '@wadeck-app/machine-core';
+import { describeInput, localModeSetNotice, printable, shortDigest, type AdminSetView, type AliasPlan, type SetEntryPlan, type SetEntryStatus } from '@wadeck-app/machine-core';
 import { relativeText } from './humanTime.js';
 
 // The text of a set that waits for the owner (allow-set-request.md): the block `machine requests <machine>` prints and the table `machine admin allow-set`
@@ -101,6 +101,8 @@ export interface SetBlockInput {
   aliasRows?: readonly AliasPlan[];
   /** Epoch seconds on THIS machine (the times of the set were shifted onto it). */
   now: number;
+  /** The policy mode of the target; `local`: no admin command is printed (MACH-161). Default `admin`. */
+  policyMode?: 'admin' | 'local';
 }
 
 /** The block of ONE set in `machine requests <machine>`: header, entries, the exact commands to decide it. */
@@ -111,6 +113,11 @@ export function setBlockLines(i: SetBlockInput): string[] {
   // What is already allowed is not a request: one line, the numbers of the others stay the original ones.
   if (left.length < i.plan.length) out.push(`    ${i.plan.length - left.length} of ${i.plan.length} entries already allowed, not listed`);
   for (const p of left) out.push(...entryLines(p, '    '));
+  // MACH-161: no admin command for a machine that manages its own list (`machine admin allow-set` is refused there): say what can be done instead.
+  if (i.policyMode === 'local') {
+    out.push(...wrapText(localModeSetNotice(machine), WIDTH, '    '));
+    return out;
+  }
   const id = short(view.id);
   out.push(`    sign:   machine admin allow-set ${machine} ${id} --entries <numbers or ids> | --all-entries`);
   if (i.aliasRows?.some((r) => r.pickable) === true) out.push(`            --aliases <names>: also (or only) sign the proposed aliases above`);

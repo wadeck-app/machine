@@ -262,6 +262,7 @@ export {
   HISTORY_KINDS,
   MAX_LIMIT,
   allowCommand,
+  localModeSetNotice,
   describeHistory,
   parseWaitingRenewal,
   printable,

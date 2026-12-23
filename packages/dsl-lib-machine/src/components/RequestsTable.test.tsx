@@ -367,6 +367,21 @@ describe('Dismiss of a refused notice row (#359)', () => {
     expect(await hoverTip(deny)).toBe('Hide this row in this browser. Nothing is signed or sent: nobody waits for an answer.');
   });
 
+  it('MACH-161: the disabled Allow of a single row names the reason (the note of the machine), not the generic text', async () => {
+    const note = 'midgard2 manages its own allow list (policy mode local): run the command shown, it asks the local passphrase on that machine';
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], allow: { ...ALLOW, available: false, note } })} />);
+    expect(await hoverTip(within(rowOf('uname -a')).getByRole('button', { name: 'Allow' }))).toBe(note);
+  });
+
+  it('MACH-161: a set of a machine that cannot approve it prints no admin command, only the note', async () => {
+    const note = 'midgard2 manages its own allow list (policy mode local): this set cannot be approved there yet';
+    render(<RequestsTable {...props({ sets: [{ ...SET_ITEM, canAllow: false, allowNote: note, noAdminCommand: true }] })} />);
+    await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
+    const card = await screen.findByTestId('set-card');
+    expect(card).toHaveTextContent(note);
+    expect(card).not.toHaveTextContent('machine admin allow-set');
+  });
+
   it('posts the machine and the id to dismiss-notice, with no passphrase, and the row leaves', async () => {
     const onRefresh = vi.fn(async () => undefined);
     render(<RequestsTable {...withNotice()} onRefresh={onRefresh} />);
