@@ -42,12 +42,12 @@ async function setup() {
 }
 
 describe('a policy body this extension cannot show never reaches the popup', () => {
-  it('a v6 policy: refused at once with the cause and the fix of the extension; no popup, no digest, nothing signed', async () => {
+  it('a v7 policy: refused at once with the cause and the fix of the extension; no popup, no digest, nothing signed', async () => {
     const s = await setup();
-    const reply = await s.core.handleExternal(page, s.message(s.body({ v: 6 })));
+    const reply = await s.core.handleExternal(page, s.message(s.body({ v: 7 })));
     expect(reply).toMatchObject({ ok: false, code: 'bad-body' });
     const text = (reply as { message: string }).message;
-    expect(text).toContain('this extension cannot show a policy of body version 6 (it reads up to 5): update the extension, then sign again');
+    expect(text).toContain('this extension cannot show a policy of body version 7 (it reads up to 6): update the extension, then sign again');
     expect(text).not.toMatch(/machine cli update/);
     expect((await s.core.view()).pending).toBeNull();
     expect(JSON.stringify(reply)).not.toMatch(/signature|digest/);

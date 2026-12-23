@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ID, NONCE, NOW, PUBLIC_KEY, U1, U2, U3, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
+import { ADMIN_ID, NONCE, NOW, PUBLIC_KEY, U1, U2, U3, aliasesBody, documentBody, noticeRecipientsBody, OP_ID, policyBody, policyOpBody, policyReadBody, policyReadsBody, policyResetsBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
 import { describePlaceholder, splitTypedText } from '../placeholderText.js';
 import { REGISTRATION_DOMAIN, POLICY_DOMAIN, REVOCATION_DOMAIN } from '../documents.js';
 import { ALIASES_DOMAIN } from '../aliases.js';
 import { NOTICE_RECIPIENTS_DOMAIN } from '../noticeRecipients.js';
 import { POLICY_READ_DOMAIN } from '../policyRead.js';
+import { POLICY_OP_DOMAIN } from '../policyOp.js';
 import { REQUESTS_LIST_DOMAIN } from '../requestsList.js';
 import { DOCUMENT_DOMAIN_V2 } from '../documents.js';
 import { summarize } from './summary.js';
@@ -251,5 +252,97 @@ describe('summarize refuses what it cannot render faithfully', () => {
 
   it('an invalid body (it never renders a body no machine would accept)', () => {
     expect(() => summarize(REVOCATION_DOMAIN, { v: 1 }, opts)).toThrow(/revocation/);
+  });
+});
+
+describe('summary of policy-op/v1 (golden)', () => {
+  it('says in plain words what is removed and blocked, on which machine and until when, and that nothing is granted', () => {
+    const s = summarize(POLICY_OP_DOMAIN, policyOpBody(), opts);
+    expect(s.text).toBe(
+      [
+        `Restrict machine ${U3}: remove 2 allowed commands and block 1 command (nothing is granted)`,
+        `Signed by admin key ${ADMIN_ID}, on machine ${U2}`,
+        'Issued 2027-01-15T08:00:00Z; the machine takes it from 2027-01-15T08:00:00Z until 2027-01-18T08:00:00Z (after that it refuses it: sign again)',
+        `Restriction id ${OP_ID}, op level 1`,
+        '  Remove from the list for every peer, and from the own lists that allow the same command: sh "uptime"',
+        `  Remove from the own list of peer ${U1}: bash "<@flow> show" (the alias stands for "/usr/bin/flow show")`,
+        '  Block (refused before any allow): bash "rm -rf /"',
+        'A restriction only removes or blocks. Lifting it needs a whole policy signed after a read of the machine',
+      ].join('\n'),
+    );
+    expect(s.widens).toBe(false);
+    expect(s.widenCount).toBe(0);
+    expect(s.complete).toBe(true);
+    expect(s.lines.some(l => l.widens)).toBe(false);
+  });
+
+  it('a scope of list is said, a singular title is worded, and every leaf changed in turn changes the summary', () => {
+    const base = summarize(POLICY_OP_DOMAIN, policyOpBody(), opts).text;
+    const scoped = policyOpBody();
+    (scoped.items as Array<Record<string, unknown>>)[0]!.scope = 'list';
+    expect(summarize(POLICY_OP_DOMAIN, scoped, opts).text).toContain('Remove from the list for every peer only: sh "uptime"');
+    const one = { ...policyOpBody(), items: [{ list: 'deny', shell: 'sh', text: 'reboot', action: 'put', expanded: 'reboot' }] };
+    expect(summarize(POLICY_OP_DOMAIN, one, opts).text.split('\n')[0]).toBe(`Restrict machine ${U3}: block 1 command (nothing is granted)`);
+    const edits: Array<(b: Record<string, unknown>) => void> = [
+      b => { b.id = 'P'.repeat(22); },
+      b => { b.target = U1; },
+      b => { b.signer = U1; },
+      b => { b.adminKeyId = 'f'.repeat(32); },
+      b => { b.issuedAt = NOW + 1; },
+      b => { b.notBefore = NOW + 1; },
+      b => { b.notAfter = NOW + 4 * 86_400; },
+      b => { (b.items as Array<Record<string, unknown>>)[0]!.text = 'uptime2'; (b.items as Array<Record<string, unknown>>)[0]!.expanded = 'uptime2'; },
+      b => { (b.items as Array<Record<string, unknown>>)[0]!.shell = 'bash'; },
+      b => { (b.items as Array<Record<string, unknown>>)[1]!.list = `peers.${U2}`; },
+      b => { (b.items as Array<Record<string, unknown>>)[1]!.expanded = '/usr/bin/other show'; },
+      b => { (b.items as Array<Record<string, unknown>>)[2]!.text = 'rm -rf /home'; (b.items as Array<Record<string, unknown>>)[2]!.expanded = 'rm -rf /home'; },
+      b => { (b.items as Array<Record<string, unknown>>).reverse(); },
+    ];
+    for (const [i, edit] of edits.entries()) {
+      const b = policyOpBody();
+      edit(b);
+      expect(summarize(POLICY_OP_DOMAIN, b, opts).text, `edit ${i}`).not.toBe(base);
+    }
+  });
+
+  it('refuses a body the target would refuse (an allow, an unblock, an unknown field) with the cause', () => {
+    expect(() => summarize(POLICY_OP_DOMAIN, { ...policyOpBody(), items: [{ list: 'defaults', shell: 'sh', text: 'uptime', action: 'put', expanded: 'uptime' }] }, opts)).toThrow(/never an op/);
+    expect(() => summarize(POLICY_OP_DOMAIN, { ...policyOpBody(), extra: 1 }, opts)).toThrow(/unknown field "extra"/);
+  });
+});
+
+describe('summary of a version 6 policy (reads and resets)', () => {
+  it('names the restrictions it folded, the digest, and says the machine drops them', () => {
+    const s = summarize(POLICY_DOMAIN, policyReadsBody(), opts);
+    expect(s.text).toContain('Policy format version 6');
+    expect(s.text).toContain('Folds 2 restrictions the machine retained (read from it before signing; the machine drops them once it installs this list)');
+    expect(s.text).toContain(`restriction ${'A'.repeat(22)}`);
+    expect(s.text).toContain(`restriction ${'B'.repeat(22)}`);
+    expect(s.text).toContain(`Digest of what was read ${'ab'.repeat(32)}`);
+  });
+
+  it('a reset names its token and says the machine drops every restriction it retained', () => {
+    const s = summarize(POLICY_DOMAIN, policyResetsBody(), opts);
+    expect(s.text).toContain(`Answers a reset of a damaged restriction store (token ${'R'.repeat(22)}): the machine drops every restriction it retained`);
+  });
+
+  it('a policy without reads or resets shows neither line, and every id and the digest changed in turn change the summary', () => {
+    expect(summarize(POLICY_DOMAIN, policyBody(), opts).text).not.toMatch(/Folds|reset/);
+    const base = summarize(POLICY_DOMAIN, policyReadsBody(), opts).text;
+    const a = policyReadsBody();
+    (a.reads as { digest: string }).digest = 'cd'.repeat(32);
+    expect(summarize(POLICY_DOMAIN, a, opts).text).not.toBe(base);
+    const b = policyReadsBody();
+    (b.reads as { ids: string[] }).ids = ['A'.repeat(22), 'C'.repeat(22)];
+    expect(summarize(POLICY_DOMAIN, b, opts).text).not.toBe(base);
+  });
+
+  it('shows at most the budget of ids and says how many more (never silent), with the complete flag false', () => {
+    const many = { ...policyReadsBody(), reads: { ids: Array.from({ length: 40 }, (_, i) => `${String(i).padStart(4, '0')}${'a'.repeat(18)}`), digest: 'ab'.repeat(32) } };
+    const s = summarize(POLICY_DOMAIN, many, opts);
+    expect(s.text).toContain('+10 more restrictions not shown');
+    expect(s.omitted).toBe(10);
+    expect(s.omittedWidening).toBe(0);
+    expect(s.complete).toBe(false);
   });
 });

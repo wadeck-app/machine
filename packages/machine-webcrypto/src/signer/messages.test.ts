@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ID, PUBLIC_KEY, U1, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
+import { ADMIN_ID, PUBLIC_KEY, U1, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyOpBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
 import { SIGNER_DOMAINS, isSignerDomain } from './domains.js';
 import { MAX_BODY_BYTES, parsePageMessage } from './messages.js';
 
 const sign = (domain: string, body: unknown, extra: Record<string, unknown> = {}) => ({ v: 1, type: 'sign', domain, body, adminKeyId: ADMIN_ID, ...extra });
 
 describe('the closed list of signing domains', () => {
-  it('is exactly the eight body domains, none of the raw domains', () => {
+  it('is exactly the nine body domains, none of the raw domains', () => {
     expect([...SIGNER_DOMAINS]).toEqual([
       'machine/policy/v1',
       'machine/registration/v1',
@@ -16,6 +16,7 @@ describe('the closed list of signing domains', () => {
       'machine/notice-recipients/v1',
       'machine/requests-list/v1',
       'machine/policy-read/v1',
+      'machine/policy-op/v1',
     ]);
     for (const raw of ['machine/pair-secret/v2', 'machine/unlock-check/v1', 'machine/policy-local/v1', 'machine/candidacy-code/v1', '', 'machine/policy/v2']) {
       expect(isSignerDomain(raw)).toBe(false);
@@ -38,6 +39,7 @@ describe('parsePageMessage: accepted messages', () => {
     ['sign notice-recipients', sign('machine/notice-recipients/v1', noticeRecipientsBody())],
     ['sign requests-list', sign('machine/requests-list/v1', requestsListBody())],
     ['sign policy-read', sign('machine/policy-read/v1', policyReadBody())],
+    ['sign policy-op', sign('machine/policy-op/v1', policyOpBody())],
     ['sign document', sign('machine/document/v2', documentBody())],
     ['sign with a label', sign('machine/revocation/v1', revocationBody(), { label: 'Revoke laptop' })],
   ])('%s', (_name, raw) => {
@@ -196,5 +198,20 @@ describe('parsePageMessage: the body', () => {
     const parsed = parsePageMessage(sign('machine/revocation/v1', 'secret-looking-text'));
     expect(JSON.stringify(parsed)).not.toContain('secret-looking-text');
     expect(U1.length).toBe(36);
+  });
+});
+
+describe('policy-op/v1 bodies', () => {
+  it('refuses, with a named cause, an allow, an unblock, an unknown field, a window above 30 days, an op above 16 KiB and a level this build does not know', () => {
+    const refused = (body: unknown): void => expect(parsePageMessage(sign('machine/policy-op/v1', body))).toMatchObject({ ok: false, code: 'bad-body' });
+    const item = (over: Record<string, unknown>) => ({ ...policyOpBody(), items: [{ list: 'defaults', shell: 'sh', text: 'uptime', action: 'remove', expanded: 'uptime', ...over }] });
+    refused(item({ list: 'defaults', action: 'put' }));
+    refused(item({ list: 'deny', action: 'remove' }));
+    refused(item({ extra: 1 }));
+    refused({ ...policyOpBody(), extra: 1 });
+    refused({ ...policyOpBody(), notAfter: (policyOpBody().notBefore as number) + 31 * 86_400 });
+    refused({ ...policyOpBody(), level: 2 });
+    refused({ ...policyOpBody(), items: [] });
+    refused({ ...policyOpBody(), items: Array.from({ length: 12 }, (_, i) => ({ list: 'deny', shell: 'sh', text: `${'x'.repeat(1500)}${i}`, action: 'put', expanded: `${'x'.repeat(1500)}${i}` })) });
   });
 });

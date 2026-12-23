@@ -191,6 +191,28 @@ function addAliasDiff(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBod
     if (!now.has(a.name)) out.add('entry', 1, `<@${a.name}> removed since version ${v} (it was ${esc(a.text)})`);
   }
 }
+/**
+ * Version 6: the restrictions the policy folded (`reads`) or the reset it answers (`resets`). Every id and the digest are on screen (a changed id changes the text), within the
+ * budget; the omitted ones are counted, never silent. Removing a retained restriction from the machine only takes rights away, so none of it is a widening line.
+ */
+function addReadsAndResets(out: SummaryBuilder, body: PolicyBody, max: number): void {
+  if (body.reads !== undefined) {
+    const { ids, digest } = body.reads;
+    out.add('note', 0, `Folds ${plural(ids.length, 'restriction')} the machine retained (read from it before signing; the machine drops them once it installs this list)`);
+    for (const id of ids.slice(0, max)) out.add('entry', 1, `restriction ${id}`);
+    const hidden = ids.length - Math.min(ids.length, max);
+    if (hidden > 0) {
+      out.omitted += hidden;
+      out.notShown.push(`${hidden} more restriction ${hidden === 1 ? 'id' : 'ids'} read`);
+      out.add('omitted', 1, `+${hidden} more ${hidden === 1 ? 'restriction' : 'restrictions'} not shown (they are named in the digest below)`);
+    }
+    out.add('field', 0, `Digest of what was read ${digest}`);
+  }
+  if (body.resets !== undefined) {
+    out.add('note', 0, `Answers a reset of a damaged restriction store (token ${body.resets}): the machine drops every restriction it retained`);
+  }
+}
+
 
 export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summary {
   const max = options.maxItemsPerSection ?? DEFAULT_MAX_ITEMS;
@@ -199,6 +221,7 @@ export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summ
   out.add('field', 0, `Signed by admin key ${body.adminKeyId}`);
   out.add('field', 0, `Issued ${iso(body.issuedAt)}; can be applied from ${iso(body.notBefore)} until ${iso(body.notAfter)}`);
   out.add('field', 0, `Policy format version ${body.v}`);
+  addReadsAndResets(out, body, max);
   const table = body.aliases ?? NO_ALIASES;
   if (options.baseline !== undefined) return summarizeAgainst(out, body, options.baseline, options, max);
   const peerIds = Object.keys(body.peers).sort();

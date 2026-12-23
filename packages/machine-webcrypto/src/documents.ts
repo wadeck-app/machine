@@ -277,8 +277,38 @@ function assertEntries(list: unknown, where: string, version: number, aliases: r
 }
 
 /** The highest policy body version this build reads (the same constants as machine-core policy.ts). */
-export const POLICY_MAX_VERSION = 5;
-const UPDATE_HINT = 'run `machine cli update` on this machine';
+export const POLICY_MAX_VERSION = 6;
+export const UPDATE_HINT = 'run `machine cli update` on this machine';
+/** The most op ids one policy names (machine-core MAX_READ_IDS). */
+export const MAX_READ_IDS = 512;
+/** An op id and a reset token: 128 random bits, 22 base64url characters (machine-core OP_ID_PATTERN). */
+export const OP_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
+
+/** `reads` and `resets` (body version 6): copy of machine-core assertReadsAndResets, message for message. */
+function assertReadsAndResets(r: Record<string, unknown>, bodyVersion: number): void {
+  const hasReads = 'reads' in r;
+  const hasResets = 'resets' in r;
+  if (hasReads && bodyVersion < 6) throw new Error(`policy: reads need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
+  if (hasResets && bodyVersion < 6) throw new Error(`policy: resets need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
+  if (bodyVersion === 6 && !hasReads && !hasResets) throw new Error('policy: a version 6 body must hold reads or resets (version 6 exists only for them): write the lowest version that holds the lists');
+  if (hasReads && hasResets) throw new Error('policy: a policy cannot hold reads and resets together: a reset replaces a store that cannot be read, so it names no retained restriction (sign the reset, then read and sign again)');
+  if (hasReads) {
+    const reads = r.reads;
+    if (typeof reads !== 'object' || reads === null || Array.isArray(reads)) throw new Error('policy: reads must be an object { ids, digest } (omit the field when no restriction was read)');
+    for (const key of Object.keys(reads)) if (key !== 'ids' && key !== 'digest') throw new Error(`policy: unknown field "${key}" in reads`);
+    const { ids, digest } = reads as { ids?: unknown; digest?: unknown };
+    if (!Array.isArray(ids)) throw new Error('policy: reads.ids must be a list of op ids');
+    if (ids.length === 0) throw new Error('policy: reads.ids is empty: omit reads when no restriction was read (a body without reads is written at its lowest version)');
+    if (ids.length > MAX_READ_IDS) throw new Error(`policy: reads names ${ids.length} op ids, the limit is ${MAX_READ_IDS}: name fewer (the others stay retained and a later policy reads them)`);
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (typeof id !== 'string' || !OP_ID_PATTERN.test(id)) throw new Error(`policy: reads.ids[${i}] must be an op id of 22 characters (A-Z a-z 0-9 _ -)`);
+      if (i > 0 && (ids[i - 1] as string) >= id) throw new Error('policy: reads.ids must be sorted and unique (the digest is computed over that order)');
+    }
+    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('policy: reads.digest must be 64 lowercase hex characters (sha256)');
+  }
+  if (hasResets && (typeof r.resets !== 'string' || !OP_ID_PATTERN.test(r.resets))) throw new Error('policy: resets must be a 22 character token (as given by `policy-read` on a damaged store)');
+}
 /** The whole body as JSON: 200 entries of 2048 characters are about 400 KiB. */
 const MAX_BODY_CHARS = 512 * 1024;
 
@@ -297,14 +327,14 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   const r = value as Record<string, unknown>;
   const fields = ['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers'];
   // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
-  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : [])];
+  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : [])];
   for (const key of Object.keys(r)) {
     if (!known.includes(key)) throw new Error(`policy: unknown field "${key}"`);
   }
   for (const key of fields) {
     if (!(key in r)) throw new Error(`policy: missing field "${key}"`);
   }
-  if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5) {
+  if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5 && r.v !== 6) {
     throw new Error(`policy: unsupported version ${String(r.v)} (this build reads versions 1 to ${readsUpTo}): ${UPDATE_HINT}`);
   }
   if (r.v > readsUpTo) {
@@ -322,6 +352,7 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   } else if (bodyVersion === 5) {
     throw new Error('policy: a version 5 body must hold aliases (version 5 exists only for them): write the lowest version that holds the lists, or add the aliases');
   }
+  assertReadsAndResets(r, bodyVersion);
   if ('deny' in r) {
     assertDeny(r.deny, bodyVersion, aliases);
     if (bodyVersion < 4) {

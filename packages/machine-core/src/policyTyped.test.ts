@@ -54,7 +54,7 @@ describe('policy body v2: the format', () => {
   });
 
   it('an unknown version is refused with the same fix', () => {
-    expect(() => assertPolicyBody(body([], { v: 6 as never }))).toThrow(/unsupported version 6.*machine cli update/);
+    expect(() => assertPolicyBody(body([], { v: 7 as never }))).toThrow(/unsupported version 7.*machine cli update/);
   });
 
   it('refuses a malformed template at load, naming the list and the cause', () => {

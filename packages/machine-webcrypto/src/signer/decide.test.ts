@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NOW, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
+import { NOW, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyOpBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
 import { OPERATION_KINDS, SIGNER_DOMAINS, type SignerDomain } from './domains.js';
 import { DOMAIN_RULES, decide, decideKeepChange } from './decide.js';
 import { summarize } from './summary.js';
@@ -13,6 +13,7 @@ const sample: Record<SignerDomain, Record<string, unknown>> = {
   'machine/notice-recipients/v1': noticeRecipientsBody(),
   'machine/requests-list/v1': requestsListBody(),
   'machine/policy-read/v1': policyReadBody(),
+  'machine/policy-op/v1': policyOpBody(),
 };
 
 describe('decide: the rule data', () => {
@@ -97,5 +98,14 @@ describe('decideKeepChange (open question 18): shortening is free, lengthening n
 
   it('a lengthening names why', () => {
     expect(decideKeepChange('5', '60').reason).toMatch(/click in the extension window/);
+  });
+});
+
+describe('decide: policy-op/v1 is a restriction', () => {
+  it('never widens, is never pulled on a timer, and its decision says it grants no right', () => {
+    expect(DOMAIN_RULES['machine/policy-op/v1']).toEqual({ widening: 'never', timerPull: false });
+    const d = decide(summarize('machine/policy-op/v1', policyOpBody(), { now: NOW }));
+    expect(d.reasons[0]).toBe('This signature grants no right');
+    expect(d.requireFullView).toBe(false);
   });
 });

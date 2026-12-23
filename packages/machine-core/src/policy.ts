@@ -94,10 +94,27 @@ export interface DenyTyped {
 export type DenyEntry = DenyExact | DenyTyped;
 
 /**
- * The lowest body version that can hold these lists: 1 exact entries only, 2 a typed entry or a renewal, 3 an input declaration, 4 a non-empty deny list,
- * 5 a non-empty table of command aliases. Older targets keep reading what they can.
+ * What a whole policy says about the retained restriction ops of its target (policy-deltas-candidate.md 2.3): the ids it folded and ONE aggregate digest over
+ * the retained ones it names. Body version 6 only.
  */
-export function policyBodyVersion(lists: PolicyEntry[][], deny?: readonly DenyEntry[], aliases?: readonly CommandAlias[]): 1 | 2 | 3 | 4 | 5 {
+export interface PolicyReads {
+  /** Op ids, sorted, unique, at least one. */
+  ids: string[];
+  /** sha256 (hex) over the sorted `id:opDigest` pairs of the RETAINED ops named (covered ids are skipped). */
+  digest: string;
+}
+
+/** The most op ids one policy names (partial reads: the others stay retained on top). 256 ids are about 7 KiB sealed. */
+export const MAX_READ_IDS = 512;
+/** An op id and a reset token: 128 random bits, 22 base64url characters. */
+export const OP_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
+
+/**
+ * The lowest body version that can hold these lists: 1 exact entries only, 2 a typed entry or a renewal, 3 an input declaration, 4 a non-empty deny list,
+ * 5 a non-empty table of command aliases, 6 reads or resets (version 6 exists only for them). Older targets keep reading what they can.
+ */
+export function policyBodyVersion(lists: PolicyEntry[][], deny?: readonly DenyEntry[], aliases?: readonly CommandAlias[], extras: { reads?: unknown; resets?: unknown } = {}): 1 | 2 | 3 | 4 | 5 | 6 {
+  if (extras.reads !== undefined || extras.resets !== undefined) return 6;
   if (aliases !== undefined && aliases.length > 0) return 5;
   if (deny !== undefined && deny.length > 0) return 4;
   if (hasInputEntry(lists)) return 3;
@@ -105,13 +122,13 @@ export function policyBodyVersion(lists: PolicyEntry[][], deny?: readonly DenyEn
 }
 
 /** The highest policy body version this build reads. */
-export const POLICY_MAX_VERSION = 5;
+export const POLICY_MAX_VERSION = 6;
 export const UPDATE_HINT = 'run `machine cli update` on this machine';
 
 export type { CommandAlias } from './commandAlias.js';
 
 export interface PolicyBody {
-  v: 1 | 2 | 3 | 4 | 5;
+  v: 1 | 2 | 3 | 4 | 5 | 6;
   /** UUID of the ONE machine this policy is written for. */
   target: string;
   version: number;
@@ -135,6 +152,10 @@ export interface PolicyBody {
    * or a request names one as a whole token `<@name>`; the text comes only from here, signed with the rest of the body, never from a request.
    */
   aliases?: CommandAlias[];
+  /** Version 6 only: the retained restriction ops this policy folded (2.3). A policy built without a fetch has none. */
+  reads?: PolicyReads;
+  /** Version 6 only: the reset token (bound to the digest of the damaged store file) this policy answers (2.3). Never together with `reads`. */
+  resets?: string;
 }
 
 export interface SignedPolicy {
@@ -317,6 +338,32 @@ function assertEntries(list: unknown, where: string, version: number, aliases: r
   }
 }
 
+/** `reads` and `resets` (body version 6, policy-deltas-candidate.md 2.3): strict, and version 6 exists only for them. */
+function assertReadsAndResets(r: Record<string, unknown>, bodyVersion: number): void {
+  const hasReads = 'reads' in r;
+  const hasResets = 'resets' in r;
+  if (hasReads && bodyVersion < 6) throw new Error(`policy: reads need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
+  if (hasResets && bodyVersion < 6) throw new Error(`policy: resets need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
+  if (bodyVersion === 6 && !hasReads && !hasResets) throw new Error('policy: a version 6 body must hold reads or resets (version 6 exists only for them): write the lowest version that holds the lists');
+  if (hasReads && hasResets) throw new Error('policy: a policy cannot hold reads and resets together: a reset replaces a store that cannot be read, so it names no retained restriction (sign the reset, then read and sign again)');
+  if (hasReads) {
+    const reads = r.reads;
+    if (typeof reads !== 'object' || reads === null || Array.isArray(reads)) throw new Error('policy: reads must be an object { ids, digest } (omit the field when no restriction was read)');
+    for (const key of Object.keys(reads)) if (key !== 'ids' && key !== 'digest') throw new Error(`policy: unknown field "${key}" in reads`);
+    const { ids, digest } = reads as { ids?: unknown; digest?: unknown };
+    if (!Array.isArray(ids)) throw new Error('policy: reads.ids must be a list of op ids');
+    if (ids.length === 0) throw new Error('policy: reads.ids is empty: omit reads when no restriction was read (a body without reads is written at its lowest version)');
+    if (ids.length > MAX_READ_IDS) throw new Error(`policy: reads names ${ids.length} op ids, the limit is ${MAX_READ_IDS}: name fewer (the others stay retained and a later policy reads them)`);
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (typeof id !== 'string' || !OP_ID_PATTERN.test(id)) throw new Error(`policy: reads.ids[${i}] must be an op id of 22 characters (A-Z a-z 0-9 _ -)`);
+      if (i > 0 && (ids[i - 1] as string) >= id) throw new Error('policy: reads.ids must be sorted and unique (the digest is computed over that order)');
+    }
+    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('policy: reads.digest must be 64 lowercase hex characters (sha256)');
+  }
+  if (hasResets && (typeof r.resets !== 'string' || !OP_ID_PATTERN.test(r.resets))) throw new Error('policy: resets must be a 22 character token (as given by `policy-read` on a damaged store)');
+}
+
 export interface PolicyReadOptions {
   /** The highest body version the reader knows (default POLICY_MAX_VERSION). A lower value simulates an older build. */
   readsUpTo?: number;
@@ -332,14 +379,14 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   const r = value as Record<string, unknown>;
   const fields = ['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers'];
   // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
-  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : [])];
+  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : [])];
   for (const key of Object.keys(r)) {
     if (!known.includes(key)) throw new Error(`policy: unknown field "${key}"`);
   }
   for (const key of fields) {
     if (!(key in r)) throw new Error(`policy: missing field "${key}"`);
   }
-  if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5) {
+  if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5 && r.v !== 6) {
     throw new Error(`policy: unsupported version ${String(r.v)} (this build reads versions 1 to ${readsUpTo}): ${UPDATE_HINT}`);
   }
   if (r.v > readsUpTo) {
@@ -357,6 +404,7 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   } else if (bodyVersion === 5) {
     throw new Error('policy: a version 5 body must hold aliases (version 5 exists only for them): write the lowest version that holds the lists, or add the aliases');
   }
+  assertReadsAndResets(r, bodyVersion);
   if ('deny' in r) {
     assertDeny(r.deny, bodyVersion, aliases);
     if (bodyVersion < 4) {

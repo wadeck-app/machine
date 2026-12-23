@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ID, NOW, policyBody, policyBodyWithAliases } from '../../test-support/signerBodies.js';
+import { ADMIN_ID, NOW, policyBody, policyBodyWithAliases, policyReadsBody } from '../../test-support/signerBodies.js';
 import { POLICY_MAX_VERSION } from '../documents.js';
 import { assertBodyForDomain } from './bodies.js';
 import { parsePageMessage, type SignPageMessage } from './messages.js';
@@ -20,19 +20,19 @@ const problem = (body: unknown): string => {
 };
 
 describe('a policy body this extension cannot show is refused loudly, with the fix of the extension', () => {
-  it('this build reads policy bodies up to version 5', () => {
-    expect(POLICY_MAX_VERSION).toBe(5);
+  it('this build reads policy bodies up to version 6', () => {
+    expect(POLICY_MAX_VERSION).toBe(6);
   });
 
-  it('a version 6 body: the cause (version 6, reads up to 5) and the fix (update the extension, then sign again)', () => {
-    const text = problem({ ...policyBodyWithAliases(), v: 6 });
-    expect(text).toBe('this extension cannot show a policy of body version 6 (it reads up to 5): update the extension, then sign again');
+  it('a version 7 body: the cause (version 7, reads up to 6) and the fix (update the extension, then sign again)', () => {
+    const text = problem({ ...policyBodyWithAliases(), v: 7 });
+    expect(text).toBe('this extension cannot show a policy of body version 7 (it reads up to 6): update the extension, then sign again');
     expect(text).not.toMatch(/machine cli update/);
   });
 
-  it('a far version and a version 6 body without aliases say the same', () => {
-    expect(problem({ ...policyBody(), v: 6 })).toMatch(/body version 6 \(it reads up to 5\): update the extension, then sign again/);
-    expect(problem({ ...policyBody(), v: 99 })).toMatch(/body version 99 \(it reads up to 5\): update the extension, then sign again/);
+  it('a far version and a version 7 body without aliases say the same', () => {
+    expect(problem({ ...policyBody(), v: 7 })).toMatch(/body version 7 \(it reads up to 6\): update the extension, then sign again/);
+    expect(problem({ ...policyBody(), v: 99 })).toMatch(/body version 99 \(it reads up to 6\): update the extension, then sign again/);
   });
 
   it('a version that is not a version at all is the page that is wrong, not the extension that is old', () => {
@@ -65,8 +65,8 @@ describe('a policy body this extension cannot show is refused loudly, with the f
     expect(text).not.toMatch(/update the extension/);
   });
 
-  it('parsePageMessage and prepareSign refuse a v6 body and a v5 body with an unknown field: no summary, no digest', async () => {
-    for (const body of [{ ...policyBodyWithAliases(), v: 6 }, { ...policyBodyWithAliases(), futureField: 1 }]) {
+  it('parsePageMessage and prepareSign refuse a v7 body and a v5 body with an unknown field: no summary, no digest', async () => {
+    for (const body of [{ ...policyBodyWithAliases(), v: 7 }, { ...policyBodyWithAliases(), futureField: 1 }]) {
       const parsed = parsePageMessage({ v: 1, type: 'sign', domain: DOMAIN, body, adminKeyId: ADMIN_ID });
       expect(parsed).toMatchObject({ ok: false, code: 'bad-body' });
       expect(JSON.stringify(parsed)).toMatch(/update the extension, then sign again/);
@@ -84,5 +84,15 @@ describe('a policy body this extension cannot show is refused loudly, with the f
     expect(prepared.prepared.summary.text).toContain('<@sbx> = "/usr/bin/sbx"');
     expect(prepared.prepared.summary.text).toContain('expands to: "/usr/bin/sbx list"');
     expect(prepared.prepared.digest).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('a version 6 policy (reads) is shown by this extension', () => {
+  it('is accepted, prepared, and a v6 field this build does not know is still refused with the fix of the extension', async () => {
+    expect(() => assertBodyForDomain(DOMAIN, policyReadsBody())).not.toThrow();
+    const prepared = await prepareSign(message(policyReadsBody()), { now: NOW });
+    expect(prepared.ok).toBe(true);
+    if (prepared.ok) expect(prepared.prepared.summary.text).toContain('Digest of what was read');
+    expect(problem({ ...policyReadsBody(), futureField: 1 })).toMatch(/"futureField".*update the extension, then sign again/);
   });
 });

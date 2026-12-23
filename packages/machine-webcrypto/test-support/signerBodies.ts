@@ -83,3 +83,35 @@ export function policyReadBody(): Record<string, unknown> {
 export function documentBody(kind = 'policy'): Record<string, unknown> {
   return { v: 2, kind, to: U2, id: DOC_ID, issuedAt: NOW, expiresAt: NOW + 86_400, payload: { sealed: 'c2VhbGVk' } };
 }
+
+export const OP_ID = 'O'.repeat(22);
+
+/** A restriction op (policy-op/v1): remove from the defaults, remove an alias-form entry from an own list, block one command. */
+export function policyOpBody(): Record<string, unknown> {
+  return {
+    v: 1,
+    level: 1,
+    id: OP_ID,
+    target: U3,
+    adminKeyId: ADMIN_ID,
+    signer: U2,
+    issuedAt: NOW,
+    notBefore: NOW,
+    notAfter: NOW + 3 * 86_400,
+    items: [
+      { list: 'defaults', shell: 'sh', text: 'uptime', action: 'remove', expanded: 'uptime', scope: 'all' },
+      { list: `peers.${U1}`, shell: 'bash', text: '<@flow> show', action: 'remove', expanded: '/usr/bin/flow show' },
+      { list: 'deny', shell: 'bash', text: 'rm -rf /', action: 'put', expanded: 'rm -rf /' },
+    ],
+  };
+}
+
+/** A version 6 policy that folded two restriction ops (`reads`). */
+export function policyReadsBody(): Record<string, unknown> {
+  return { ...policyBody(), v: 6, reads: { ids: ['A'.repeat(22), 'B'.repeat(22)], digest: 'ab'.repeat(32) } };
+}
+
+/** A version 6 policy that answers a reset of a damaged restriction store (`resets`). */
+export function policyResetsBody(): Record<string, unknown> {
+  return { ...policyBody(), v: 6, resets: 'R'.repeat(22) };
+}

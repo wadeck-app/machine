@@ -2,6 +2,7 @@ import type { RegistrationBody, RevocationBody } from '@wadeck-app/machine-core'
 import { ALIASES_DOMAIN, type AliasesBody } from '../aliases.js';
 import { DOCUMENT_DOMAIN_V2, POLICY_DOMAIN, REGISTRATION_DOMAIN, REVOCATION_DOMAIN } from '../documents.js';
 import { NOTICE_RECIPIENTS_DOMAIN, type NoticeRecipientsBody } from '../noticeRecipients.js';
+import { POLICY_OP_DOMAIN, type PolicyOpBody } from '../policyOp.js';
 import { POLICY_READ_DOMAIN, type PolicyReadBody } from '../policyRead.js';
 import { REQUESTS_LIST_DOMAIN, type RequestsListBody } from '../requestsList.js';
 import { hasNoExpiry } from '../validity.js';
@@ -88,6 +89,26 @@ function summarizePolicyRead(body: PolicyReadBody): Summary {
   return out.build(POLICY_READ_DOMAIN, false);
 }
 
+function summarizePolicyOp(body: PolicyOpBody): Summary {
+  const out = new SummaryBuilder();
+  const removed = body.items.filter(i => i.action === 'remove').length;
+  const blocked = body.items.length - removed;
+  const parts = [...(removed > 0 ? [`remove ${plural(removed, 'allowed command')}`] : []), ...(blocked > 0 ? [`block ${plural(blocked, 'command')}`] : [])];
+  out.add('title', 0, `Restrict machine ${body.target}: ${parts.join(' and ')} (nothing is granted)`);
+  out.add('field', 0, `Signed by admin key ${body.adminKeyId}, on machine ${body.signer}`);
+  out.add('field', 0, `Issued ${iso(body.issuedAt)}; the machine takes it from ${iso(body.notBefore)} until ${iso(body.notAfter)} (after that it refuses it: sign again)`);
+  out.add('field', 0, `Restriction id ${body.id}, op level ${body.level}`);
+  for (const item of body.items) {
+    const command = `${item.shell} ${esc(item.text)}${item.text === item.expanded ? '' : ` (the alias stands for ${esc(item.expanded)})`}`;
+    if (item.action === 'put') out.add('entry', 1, `Block (refused before any allow): ${command}`);
+    else if (item.list === 'defaults') {
+      out.add('entry', 1, `Remove from the list for every peer${item.scope === 'list' ? ' only' : ', and from the own lists that allow the same command'}: ${command}`);
+    } else out.add('entry', 1, `Remove from the own list of peer ${item.list.slice('peers.'.length)}: ${command}`);
+  }
+  out.add('note', 0, 'A restriction only removes or blocks. Lifting it needs a whole policy signed after a read of the machine');
+  return out.build(POLICY_OP_DOMAIN, false);
+}
+
 interface SealedDocumentBody {
   kind: string;
   to: string;
@@ -134,6 +155,8 @@ export function summarize(domain: SignerDomain, body: unknown, options: SummaryO
       return summarizeNoticeRecipients(body as NoticeRecipientsBody);
     case REQUESTS_LIST_DOMAIN:
       return summarizeRequestsList(body as RequestsListBody);
+    case POLICY_OP_DOMAIN:
+      return summarizePolicyOp(body as PolicyOpBody);
     case POLICY_READ_DOMAIN:
       return summarizePolicyRead(body as PolicyReadBody);
     case DOCUMENT_DOMAIN_V2:

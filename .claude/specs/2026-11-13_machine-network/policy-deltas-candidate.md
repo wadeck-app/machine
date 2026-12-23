@@ -1,6 +1,6 @@
 # Policy restrictions as signed increments (hybrid): design
 
-**Status:** v1.0, ready for the user, after 9 blind reviews, 2026-12-23. Spec only, nothing built. User DECISION (final, not to be reopened): HYBRID. Restrictions are isolated signed ops with no read before signing; allows and every widening are whole policies with fetch-before-sign. The ops are built, correctly. Review 9 found no fail-open in the core idea; the next step is implementation with an injected file system and property tests, not another spec review.
+**Status:** v1.0, ready for the user, after 9 blind reviews, 2026-12-23. Packages 1 (pure core) and 2 (generation primitives on an injected file system) built 2026-12-24, see section 12; nothing else. User DECISION (final, not to be reopened): HYBRID. Restrictions are isolated signed ops with no read before signing; allows and every widening are whole policies with fetch-before-sign. The ops are built, correctly. Review 9 found no fail-open in the core idea; the next step is implementation with an injected file system and property tests, not another spec review.
 
 **How to read this (for the user).**
 - Decided by you: restrictions (remove an allow entry, block) become small signed increments that need no read and reach a sleeping machine; everything that widens (allow, unblock, aliases) stays a whole signed policy built on a fresh read of the target.
@@ -359,3 +359,44 @@ Reviews 1 to 7 (v0.2 to v0.8): allow-side designs are in section 9. The restrict
 ## Not verified
 
 No code or tests run. Read this pass: `policy.ts` 400-406 (floor comment) and earlier ranges (236-262, 355-660); `policyReadView.ts` 22-36; `documentApply.ts` 116-136, 170-200; `fsutil.ts` 1-135; `inboxLoop.ts` 236-320; `network.ts` 485-560, 575-612, 66-78; `policyMode.ts` 15-42; `policyLocal.ts` (grep lines); `document.ts` 24-38, 190-198, 400-445; `directDelivery.ts` 56-64, 126-136; `carriers.md` rows and lines 15-30, 60-72; `clockSkew.ts`; `command-aliases.md`; `policy-read-from-target.md:71`. Not verified: hard links on this machine's Windows file system and on other file systems (`EPERM`/`ENOSYS`/`EXDEV` set, delete-pending and `EBUSY` behavior), whether exclusive `linkSync` is atomic with respect to antivirus on Windows, the rename step of `writeFileAtomic`, how an older build behaves with no policy file beyond `network.ts:603-609` and `policyMode.ts:19-22`, relay behavior for an unknown kind, whether `hello` carries the build, load cost of 256 signatures and of rewriting a 4 MiB generation, the canonicalizer behind `signDocument`, `readEntryText`, `policyBodyVersion` (cited from `command-aliases.md:18`), the frame cap and paging (from `policy-read-from-target.md`), the size of a sealed 64 KiB document in clear text (48 KiB is a reviewer figure), webcrypto twin, `browser-signer-extension.md`, whether the policy install path has an `already installed` check, the exact review-8 text (known only through the coordinator's summary), `getting-started.md` recovery section (searched by the option doc, none found).
+
+## 12. Decisions taken during P1 (2026-12-24, pure core, `packages/machine-core`)
+
+Built: `policyOp.ts`, `policyFold.ts`, `policyReads.ts`, `policyOpStore.ts`, body version 6 in `policy.ts`. NOT built: everything with I/O (packages 2 to 6).
+
+| # | Decision | Section |
+|---|---|---|
+| 1 | Op id and reset token: `randomBytes(16)` base64url, 22 chars (`OP_ID_PATTERN`). Op `notBefore` = `issuedAt` = now; `level` 1; signed op at most 16 KiB (checked at sign and verify) | 2.1 |
+| 2 | `verifyPolicyOp` = shape, level, mode, pinned key, signature, target; NO window (re-run at every load). The window is checked at admission only | 2.1 |
+| 3 | `text` without `<@` requires `expanded === text`; `expanded` never holds `<@`. Items carry no deny `reason` in v1 | 2.1, 2.4 |
+| 4 | Typed vs exact for a folded block: typed when `placeholderShape(line)` finds a placeholder, so a malformed placeholder is `fold-invalid`, never an exact entry | 2.4 |
+| 5 | Deny dedup key = the canonical form the policy reader uses (expansion first). A block equal to a base entry by expansion counts once; only a drifted alias counts twice | 2.2.8 |
+| 6 | Fold drops the base `reads`/`resets` and builds the lowest version; with no base it uses a skeleton (version 1, `notAfter` now + 1 h) | 2.4, 2.10 |
+| 7 | `reads`: `ids` sorted, unique, 1 to 512 (`MAX_READ_IDS`); digest = sha256 of the `id:opDigest` lines (sorted, joined by LF) of the RETAINED ops named. `reads` and `resets` together are refused (`malformed`) | 2.3 |
+| 8 | Body v6 older-reader behaviour follows aliases: unknown field first, then "unsupported version" | 2.3 |
+| 9 | Admission order: signature and shape, identity (duplicate / covered / `id-conflict`, which beat the window), window, hard cap, item alone (`fold-invalid` refused), fold with state (`deny-list-full` / `fold-invalid` deferred) | 2.6 |
+| 10 | Caps count retained ops of any kind; soft warns at the 64th, hard (256) defers `store-full`. Caps and `covered` cap are overridable in the context (tests never build 256 ops) | 2.5 |
+| 11 | Reset: the signature and window checks run with a permissive state, then token checks (clean store: `reset-not-needed`; no pending token, other token, consumed token or other file digest: `reset-stale`), then `baseVersion` must equal `resetBase` (else `stale-base` naming it). Result: base = P, ops dropped, `covered` kept, floor = max(store, resetBase, P.version), token consumed (last 64) | 2.3 |
+| 12 | A policy identical (body and signature) to the base is `already-installed` before any other check | 2.6 |
+| 13 | Deferred delivery (`documentApply`, `inboxLoop`) must map `resets` policies away from `waiting` (package 4) | 2.3 |
+
+Left to later packages: `adopts` re-adoption (package 3), `policy-read` frames and the `op-status` (package 5), review diff and `buildReads` call sites (package 6).
+
+### Decisions taken during P2 (2026-12-24, generation primitives, `machine-core/src/policyGenerations.ts`)
+
+Built: `commitGeneration`, `loadNewestGeneration`, `writeMirrorMax`/`readMirror`, `assessStore`, `probeHardLinks`, `collectGarbage`, on an injected `StoreFs`/`StoreEnv` (real adapter `machine-cli/src/storeFs.ts`, fake `machine-core/src/storeFsFake.ts`). NOT built: `installPolicy` in store mode, entering store mode from the old layout, reconcile of old-name bases, reset file and one-link reset, fingerprint, `policyReadView`, mode-switch archive (package 3); typed deferred reasons in `documentApply`/`inboxLoop` (package 4).
+
+| # | Decision | Section |
+|---|---|---|
+| 14 | `compute(current)` returns the next body or `abort`, and MUST be idempotent: after a lost race or a read-back that finds a higher generation it runs again on the new top and answers `abort` (already contained) = success for the caller, never a second commit. Package 3 builds `compute` from `admitOp`/`applyPolicyToStore` (an op by id, a policy equal to the base) | 2.7 |
+| 15 | New generation number = highest NAME present + 1, damaged or not (a reset never reuses a name). Compact JSON, one line | 2.5 |
+| 16 | Code table: EEXIST = lost race; ENOENT at link = temp swept, restart (counts as an attempt); `EACCES`/`EBUSY` transient; `EPERM` ambiguous: the probe runs once, `unsupported` only if consistent, else transient; `ENOSYS`/`ENOTSUP`/`EOPNOTSUPP`/`EXDEV` unsupported (EOPNOTSUPP added: same errno as ENOTSUP on Linux, other name in Node); any other code is loud `store-io`; an error with no errno code (a bug) is never dressed up as I/O. Transient retry: 10 attempts, 20 ms doubling to 200 ms (sleep injected, synchronous). Unverified: the code Windows returns for a link on FAT/exFAT | 2.5, 2.7 |
+| 17 | Probe = create, link, read, unlink two scratch files; the second run (1 s later) happens only when the first says unsupported, so a healthy file system pays one probe. It runs when the commit finds NO generation (entering store mode), and on the first EPERM at a link. `store-unsupported` is never stored: the next op probes again | 2.5 |
+| 18 | Errors: `StoreError.code` in `store-busy` (5 attempts lost, or the loader relisted 5 times: the daemon maps it to `deferred: store-busy`), `store-unsupported`, `store-transient` (access denied past the retries), `store-io`, `store-mirror` | 2.6 |
+| 19 | Read-back = file n+1 holds MY digest AND no higher generation is listed; a different digest is loud `store-io` (nothing acknowledged); a vanished file restarts. The orphan left by a frozen writer on a collected name stays until the next `collectGarbage` | 2.7 |
+| 20 | The mirror is written by `writeMirrorMax` after the read-back: max of each field, skipped when nothing is higher. A corrupt or unreadable mirror is NEVER overwritten (as today, `network.ts:499-504`): the commit stands and the result carries `mirror: {ok:false, message}` that the caller prints as `[warn]` (still acknowledges). Read-modify-write, so two processes can still leave a lower mirror: the floor is the max with the store (2.5) | 2.5, 2.7 |
+| 21 | `collectGarbage` (step 8) is separate from the commit and runs after the acknowledgement: keeps the 3 newest generations (never fewer than 1), sweeps `policy-store.tmp.*` and `policy-store.probe.*` older than 10 minutes, matches exact names only, reports (never throws) a file it cannot remove. The loader itself deletes nothing (this replaces "the loader removes temps" in 2.5) | 2.5, 2.7 |
+| 22 | `assessStore(loaded, mirror, {legacyPresent, effectiveVersion})` gives `ok`, `fresh`, `legacy`, `missing`, `rolled-back` (reason `generation` or `version`), `damaged`, each with cause and fix; an absent mirror `gen` skips only the generation check | 2.5 |
+| 23 | Windows residual, as written in 2.7: `syncDir` is skipped and REPORTED (`dirSync: 'skipped'`); after a power cut the last commit can be lost, and when the mirror (written atomically) is ahead `assessStore` says `rolled-back`. Tested on the fake. Question 11 stays the user's decision, not taken here | 2.7 |
+
+Verified (2026-12-24, this machine, Windows 11 NTFS): `linkSync` works on `os.tmpdir()` and on the repository volume (both `C:`): link count 2, EEXIST on an existing target, ENOENT on a missing source. Not verified: FAT/exFAT/network shares, antivirus behaviour, power-cut durability on real hardware.

@@ -3,6 +3,7 @@ import { decodeBase64urlAny, decodeBase64urlStrict } from '../base64url.js';
 import { DOCUMENT_DOMAIN_V2, POLICY_DOMAIN, POLICY_MAX_VERSION, REGISTRATION_DOMAIN, REVOCATION_DOMAIN, assertEnvelope, assertPolicyBody, assertRegistrationBody, assertRevocationBody } from '../documents.js';
 import { ALIASES_DOMAIN } from '../aliases.js';
 import { NOTICE_RECIPIENTS_DOMAIN, assertNoticeRecipientsBody } from '../noticeRecipients.js';
+import { POLICY_OP_DOMAIN, assertPolicyOpBody, assertSignedPolicyOpSize } from '../policyOp.js';
 import { POLICY_READ_DOMAIN, POLICY_READ_MAX_LIFETIME_SECONDS } from '../policyRead.js';
 import { REQUESTS_LIST_DOMAIN, REQUESTS_LIST_MAX_LIMIT } from '../requestsList.js';
 import type { SignerDomain } from './domains.js';
@@ -71,6 +72,15 @@ export function assertPolicyReadBody(value: unknown): void {
   if ((r.expiresAt as number) - (r.issuedAt as number) > POLICY_READ_MAX_LIFETIME_SECONDS) {
     throw new BodyProblem(`policy-read: it must not live longer than ${POLICY_READ_MAX_LIFETIME_SECONDS} seconds (the target refuses a longer one)`);
   }
+}
+
+/**
+ * The body of a restriction op (machine-core policyOp.ts): the strict shape, the 32 items, the 30 day window, and the signed op within 16 KiB. An allow and an unblock are
+ * refused by name: this domain never widens, so nothing in it may be able to.
+ */
+export function assertPolicyOpSignerBody(value: unknown): void {
+  assertPolicyOpBody(value);
+  assertSignedPolicyOpSize(value);
 }
 
 /** The envelope as it is signed: the payload is already sealed (`{ sealed }`), the signer cannot read it. */
@@ -150,6 +160,9 @@ export function assertBodyForDomain(domain: SignerDomain, body: unknown): void {
         return;
       case REQUESTS_LIST_DOMAIN:
         assertRequestsListBody(body);
+        return;
+      case POLICY_OP_DOMAIN:
+        assertPolicyOpSignerBody(body);
         return;
       case POLICY_READ_DOMAIN:
         assertPolicyReadBody(body);

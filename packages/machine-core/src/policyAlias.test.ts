@@ -47,8 +47,8 @@ const readError = (b: unknown, options?: { readsUpTo?: number }): string => {
 };
 
 describe('aliases: the format of the body', () => {
-  it('this build reads up to version 5; the lowest version rule gives 5 only for aliases', () => {
-    expect(POLICY_MAX_VERSION).toBe(5);
+  it('this build reads up to version 6; the lowest version rule gives 5 only for aliases', () => {
+    expect(POLICY_MAX_VERSION).toBe(6);
     expect(policyBodyVersion([[exact('sh', 'uptime')]], undefined, undefined)).toBe(1);
     expect(policyBodyVersion([[exact('sh', 'uptime')]], undefined, ALIASES)).toBe(5);
     expect(policyBodyVersion([[typed('sh', 'orch logs <j:name>')]], [{ shell: 'sh', command: 'reboot' }], ALIASES)).toBe(5);
