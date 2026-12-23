@@ -91,7 +91,7 @@ describe('machine batch-allow towards a target in policy mode local', () => {
 
     // The caller: accepted, stored, exit 0, and told (neutrally and truly) that the owner decides on that machine.
     expect(out).toMatch(/^\[ok\] set sent to laptop: local set/);
-    expect(out).toMatch(/1\. one \[cmd\] cmd one {2}waiting/);
+    expect(out).toMatch(new RegExp(`1\\. one \\[${SHELL}\\] cmd one {2}waiting`));
     expect(out).toContain('when laptop manages its own allow list (policy mode local) the owner decides it on laptop itself: `machine requests` there lists the set with the commands that work there (`machine policy allow-set`, `machine policy deny-set`)');
 
     // The owner machine: `machine requests` lists the set and prints the command that works THERE.
@@ -131,9 +131,9 @@ describe('machine batch-allow towards a target in policy mode local', () => {
     const status = await statusOf(a, 'laptop', address);
     expect(status.code, status.err).toBe(0);
     expect(status.out).toMatch(/state partial/);
-    expect(status.out).toMatch(/1\. one \[cmd\] cmd one {2}allowed/);
-    expect(status.out).toMatch(/2\. two \[cmd\] cmd two {2}declined/);
-    expect(status.out).toMatch(/3\. three \[cmd\] cmd three {2}allowed/);
+    expect(status.out).toMatch(new RegExp(`1\\. one \\[${SHELL}\\] cmd one {2}allowed`));
+    expect(status.out).toMatch(new RegExp(`2\\. two \\[${SHELL}\\] cmd two {2}declined`));
+    expect(status.out).toMatch(new RegExp(`3\\. three \\[${SHELL}\\] cmd three {2}allowed`));
   });
 
   it('--all-entries allows the whole set and the caller reads granted; the entries keep the lifetime the owner chose', async () => {
