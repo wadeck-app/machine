@@ -76,6 +76,10 @@ export function requestsListBody(): Record<string, unknown> {
   return { v: 1, id: U1, nonce: NONCE, source: U2, target: U3, limit: 50, issuedAt: NOW, expiresAt: NOW + 30 };
 }
 
+export function policyReadBody(): Record<string, unknown> {
+  return { v: 1, id: U1, nonce: NONCE, source: U2, target: U3, issuedAt: NOW, expiresAt: NOW + 30 };
+}
+
 export function documentBody(kind = 'policy'): Record<string, unknown> {
   return { v: 2, kind, to: U2, id: DOC_ID, issuedAt: NOW, expiresAt: NOW + 86_400, payload: { sealed: 'c2VhbGVk' } };
 }

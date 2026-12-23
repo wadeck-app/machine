@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { verifyFetchedBase, type SignedPolicy } from '@wadeck-app/machine-core';
 import { recordPeerMode } from './peerModes.js';
 import type { ReadPolicyResult } from './policyReadRemote.js';
-import { policiesDir, policyPendingFile, policyRecordFile, readPendingPolicy, readPolicyRecord, recordInstalled, takeRecordNotices } from './policyRecord.js';
+import { pendingNotice, policiesDir, policyPendingFile, policyRecordFile, readPendingPolicy, readPolicyRecord, recordInstalled, takeRecordNotices } from './policyRecord.js';
 
 // The base of an edit for ANOTHER machine: the policy that machine enforces NOW, read from it and verified (policy-read-from-target.md, sections 2 and 3), never
 // "the last policy signed here". ONE function for every front-end (CLI flows, `policy refresh`, the page): it takes the read as an injected function, so it holds no
@@ -124,4 +124,19 @@ export async function fetchVerifiedBase(configDir: string, input: FetchBaseInput
     ...(pendingOutcome === undefined ? {} : { pending: pendingOutcome }),
     warnings,
   };
+}
+
+/** The last verified copy held here, for the explicit choice "sign on the last verified copy without reading X": a damaged copy is not a base (said in `notes`, never silent). */
+export function copyOfTarget(configDir: string, target: { uuid: string; name: string }, adminPublicKey: string): { copy: SignedPolicy | undefined; notes: string[] } {
+  const notes: string[] = [];
+  let copy: SignedPolicy | undefined;
+  try {
+    copy = readPolicyRecord(configDir, target.uuid, adminPublicKey);
+  } catch (e) {
+    notes.push(`[warn] ${(e as Error).message}`);
+  }
+  notes.unshift(...takeRecordNotices());
+  const pending = pendingNotice(configDir, target.uuid, target.name, adminPublicKey, copy);
+  if (pending !== undefined) notes.push(pending);
+  return { copy, notes };
 }

@@ -1,6 +1,7 @@
 import { ALIASES_DOMAIN } from '../aliases.js';
 import { DOCUMENT_DOMAIN_V2, POLICY_DOMAIN, REGISTRATION_DOMAIN, REVOCATION_DOMAIN } from '../documents.js';
 import { NOTICE_RECIPIENTS_DOMAIN } from '../noticeRecipients.js';
+import { POLICY_READ_DOMAIN } from '../policyRead.js';
 import { REQUESTS_LIST_DOMAIN } from '../requestsList.js';
 import type { SummaryDomain } from './domains.js';
 import { KEEP_CHOICES, type KeepChoice } from './messages.js';
@@ -25,6 +26,7 @@ export const DOMAIN_RULES: Readonly<Record<SummaryDomain, DomainRule>> = {
   [DOCUMENT_DOMAIN_V2]: { widening: 'by-content', timerPull: false },
   [NOTICE_RECIPIENTS_DOMAIN]: { widening: 'never', timerPull: false },
   [REQUESTS_LIST_DOMAIN]: { widening: 'never', timerPull: false },
+  [POLICY_READ_DOMAIN]: { widening: 'never', timerPull: false },
   // E4: both derive pair secrets and introduce a machine: they widen, whatever the content.
   'approve-candidacy': { widening: 'always', timerPull: false },
   distribute: { widening: 'always', timerPull: false },

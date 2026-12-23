@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NOW, aliasesBody, documentBody, noticeRecipientsBody, policyBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
+import { NOW, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
 import { OPERATION_KINDS, SIGNER_DOMAINS, type SignerDomain } from './domains.js';
 import { DOMAIN_RULES, decide, decideKeepChange } from './decide.js';
 import { summarize } from './summary.js';
@@ -12,6 +12,7 @@ const sample: Record<SignerDomain, Record<string, unknown>> = {
   'machine/document/v2': documentBody('policy'),
   'machine/notice-recipients/v1': noticeRecipientsBody(),
   'machine/requests-list/v1': requestsListBody(),
+  'machine/policy-read/v1': policyReadBody(),
 };
 
 describe('decide: the rule data', () => {
@@ -77,6 +78,8 @@ describe('decide: the rule data', () => {
 
   it('the schema has no batch: the timer pull is not offered to the extension route (open question 12)', () => {
     expect(DOMAIN_RULES['machine/requests-list/v1'].timerPull).toBe(false);
+    // The read of a policy is a read: it widens nothing and is never pulled on a timer (it is asked once per edit).
+    expect(DOMAIN_RULES['machine/policy-read/v1']).toEqual({ widening: 'never', timerPull: false });
   });
 });
 

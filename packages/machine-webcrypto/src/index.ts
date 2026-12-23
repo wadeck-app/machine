@@ -25,6 +25,7 @@ export {
   signRegistration,
   signRevocation,
 } from './documents.js';
+export { POLICY_READ_DOMAIN, POLICY_READ_LIFETIME_SECONDS, newPolicyReadBody, signPolicyRead, type PolicyReadBody } from './policyRead.js';
 export { REQUESTS_LIST_DOMAIN, REQUESTS_LIST_LIFETIME_SECONDS, REQUESTS_LIST_MAX_LIMIT, newRequestsListBody, signRequestsList, type RequestsListBody } from './requestsList.js';
 export { DEFAULT_APPLY_WINDOW_SECONDS, POLICY_MAX_ENTRIES_PER_LIST, entryFromText, nextPolicyBody, nextPolicyBodyMany, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, nextPolicyBodyPruneExpired, type PolicyPrune, type EditContext, type EntryRef, type PolicyChange, type PolicyEdit, type PolicyEditEntries, type PolicyEditMany } from './policyEdit.js';
 export { withAddedAliases } from './policyEdit.js';

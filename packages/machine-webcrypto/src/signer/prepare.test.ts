@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ID, NOW, U1, aliasesBody, documentBody, noticeRecipientsBody, policyBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
+import { ADMIN_ID, NOW, U1, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
 import { canonicalize, signingInput, type Json } from '../canonical.js';
 import { hex, sha256 } from '../keys.js';
 import { SIGNER_DOMAINS, type SignerDomain } from './domains.js';
@@ -15,6 +15,7 @@ const bodies: Record<SignerDomain, () => Record<string, unknown>> = {
   'machine/document/v2': () => documentBody('policy'),
   'machine/notice-recipients/v1': noticeRecipientsBody,
   'machine/requests-list/v1': requestsListBody,
+  'machine/policy-read/v1': policyReadBody,
 };
 
 function message(domain: SignerDomain, body: unknown, extra: Record<string, unknown> = {}): SignPageMessage {

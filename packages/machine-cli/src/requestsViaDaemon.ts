@@ -19,7 +19,7 @@ export type RemoteRequestsAnswer = ListRequestsResult;
 const fail = (reason: string, message: string): RemoteRequestsAnswer => ({ ok: false, reason, message });
 
 /** The authenticated channel to a trusted peer (no wake), or the failure `unreachable` with the cause. */
-async function openPeerSession(configDir: string, identity: MachineIdentity['identity'], peer: PeerToReach, now: number): Promise<{ ok: true; session: PeerSession } | { ok: false; reason: string; message: string }> {
+export async function openPeerSession(configDir: string, identity: MachineIdentity['identity'], peer: PeerToReach, now: number): Promise<{ ok: true; session: PeerSession } | { ok: false; reason: string; message: string }> {
   let connection;
   try {
     connection = readConnections(configDir).peers[peer.peerId];

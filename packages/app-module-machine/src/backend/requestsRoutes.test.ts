@@ -233,3 +233,60 @@ describe('POST /requests/peek (the daemon asks a peer that lists this machine as
     expect(out.body.error).toBe(`because ${reason}`);
   });
 });
+
+// MACH-174 D1: the page signs a `policy-read` document with the admin key IN THE BROWSER; the daemon reads the policy the target enforces now and verifies it.
+describe('POST /policy-read (a read signed in the browser, forwarded by the daemon, answers the verified base or the choice to sign on the last copy)', () => {
+  const signed = { body: { v: 1, id: 'x', nonce: 'n', source: SELF, target: PEER, issuedAt: NOW, expiresAt: NOW + 30 }, signature: 'sig' };
+  const header = { 'x-machine-module': '1' };
+  const verified = { ok: true, read: true, target: { uuid: PEER, name: 'laptop' }, version: 3, highestSeen: 3, current: null, notes: [], cache: { change: 'replaced' } };
+  const choice = { ok: true, read: false, target: { uuid: PEER, name: 'laptop' }, reason: 'unreachable', message: 'laptop is not reachable', fix: 'start laptop and reload', notes: [], copy: { version: 2, current: null } };
+
+  it('is declared sensitive (the PIN of app-core), because it makes the daemon contact another machine', () => {
+    expect(routes().get('POST /policy-read')?.options).toEqual({ effect: 'sensitive' });
+  });
+
+  it('refuses a call that does not come from the pages of the module', async () => {
+    await withDaemon({ policyRead: verified });
+    const out = await call(routes(), 'POST /policy-read', { body: { machine: 'laptop', request: signed } });
+    expect(out.status).toBe(403);
+  });
+
+  it('refuses a body without a machine or a signed request, naming what is expected', async () => {
+    await withDaemon({ policyRead: verified });
+    const out = await call(routes(), 'POST /policy-read', { headers: header, body: { machine: 'laptop' } });
+    expect(out.status).toBe(400);
+    expect(out.body.error).toMatch(/machine.*request/s);
+  });
+
+  it('forwards the document as is and answers the verified base', async () => {
+    const seen = await withDaemon({ policyRead: verified });
+    const out = await call(routes(), 'POST /policy-read', { headers: header, body: { machine: 'laptop', request: signed } });
+    expect(seen).toEqual([{ command: 'policyRead', body: { peer: 'laptop', request: signed } }]);
+    expect(out.status).toBe(200);
+    expect(out.body).toMatchObject({ read: true, version: 3 });
+  });
+
+  it('answers an unreachable or old-build target as a STATE (200, read false, with the fix), not as an error', async () => {
+    await withDaemon({ policyRead: choice });
+    const out = await call(routes(), 'POST /policy-read', { headers: header, body: { machine: 'laptop', request: signed } });
+    expect(out.status).toBe(200);
+    expect(out.body).toMatchObject({ read: false, reason: 'unreachable', fix: 'start laptop and reload', copy: { version: 2 } });
+  });
+
+  it.each([
+    ['unknown-peer', 404],
+    ['bad-payload', 400],
+    ['wrong-target', 400],
+    ['source-mismatch', 400],
+    ['bad-signature', 403],
+    ['no-admin', 403],
+    ['rate-limited', 429],
+    ['mode-local', 502],
+  ])('maps the refusal "%s" to %i and keeps its message', async (reason, status) => {
+    await withDaemon({ policyRead: { ok: false, reason, message: `because ${reason}` } });
+    const out = await call(routes(), 'POST /policy-read', { headers: header, body: { machine: 'laptop', request: signed } });
+    expect(out.status).toBe(status);
+    expect(out.body.kind).toBe(reason);
+    expect(out.body.error).toBe(`because ${reason}`);
+  });
+});

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ID, PUBLIC_KEY, U1, aliasesBody, documentBody, noticeRecipientsBody, policyBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
+import { ADMIN_ID, PUBLIC_KEY, U1, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
 import { SIGNER_DOMAINS, isSignerDomain } from './domains.js';
 import { MAX_BODY_BYTES, parsePageMessage } from './messages.js';
 
 const sign = (domain: string, body: unknown, extra: Record<string, unknown> = {}) => ({ v: 1, type: 'sign', domain, body, adminKeyId: ADMIN_ID, ...extra });
 
 describe('the closed list of signing domains', () => {
-  it('is exactly the seven body domains, none of the raw domains', () => {
+  it('is exactly the eight body domains, none of the raw domains', () => {
     expect([...SIGNER_DOMAINS]).toEqual([
       'machine/policy/v1',
       'machine/registration/v1',
@@ -15,6 +15,7 @@ describe('the closed list of signing domains', () => {
       'machine/document/v2',
       'machine/notice-recipients/v1',
       'machine/requests-list/v1',
+      'machine/policy-read/v1',
     ]);
     for (const raw of ['machine/pair-secret/v2', 'machine/unlock-check/v1', 'machine/policy-local/v1', 'machine/candidacy-code/v1', '', 'machine/policy/v2']) {
       expect(isSignerDomain(raw)).toBe(false);
@@ -36,6 +37,7 @@ describe('parsePageMessage: accepted messages', () => {
     ['sign aliases', sign('machine/aliases/v1', aliasesBody())],
     ['sign notice-recipients', sign('machine/notice-recipients/v1', noticeRecipientsBody())],
     ['sign requests-list', sign('machine/requests-list/v1', requestsListBody())],
+    ['sign policy-read', sign('machine/policy-read/v1', policyReadBody())],
     ['sign document', sign('machine/document/v2', documentBody())],
     ['sign with a label', sign('machine/revocation/v1', revocationBody(), { label: 'Revoke laptop' })],
   ])('%s', (_name, raw) => {
@@ -177,6 +179,17 @@ describe('parsePageMessage: the body', () => {
     expect(parsePageMessage(sign('machine/requests-list/v1', many))).toMatchObject({ ok: false, code: 'bad-body' });
     const extra = { ...requestsListBody(), more: 1 };
     expect(parsePageMessage(sign('machine/requests-list/v1', extra))).toMatchObject({ ok: false, code: 'bad-body' });
+  });
+
+  it('refuses a policy-read that lives longer than 60 seconds, carries a limit, or has another version', () => {
+    const long = policyReadBody();
+    long.expiresAt = (long.issuedAt as number) + 61;
+    expect(parsePageMessage(sign('machine/policy-read/v1', long))).toMatchObject({ ok: false, code: 'bad-body' });
+    expect(parsePageMessage(sign('machine/policy-read/v1', { ...policyReadBody(), limit: 5 }))).toMatchObject({ ok: false, code: 'bad-body' });
+    expect(parsePageMessage(sign('machine/policy-read/v1', { ...policyReadBody(), v: 2 }))).toMatchObject({ ok: false, code: 'bad-body' });
+    const missing = policyReadBody();
+    delete missing.nonce;
+    expect(parsePageMessage(sign('machine/policy-read/v1', missing))).toMatchObject({ ok: false, code: 'bad-body' });
   });
 
   it('keeps the message untouched (a refusal never carries the body back)', () => {

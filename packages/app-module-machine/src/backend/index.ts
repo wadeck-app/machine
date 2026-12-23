@@ -528,7 +528,35 @@ export default function register(ctx: ModuleContextLike): void {
     { effect: 'sensitive' },
   );
 
-  // The same section WITHOUT the admin key (D-requests-peek, user rule 'listing needs no passphrase'): nothing is signed in the browser, the daemon asks the peer
+  // MACH-174 D1: before a change of ANOTHER machine, the page signs a `policy-read` document with the admin key IN THE BROWSER; the daemon asks the target for the
+  // policy it enforces now and verifies it. Read-only. An unreachable or old-build target is a STATE of the answer (200, `read: false`, with the fix), not an
+  // error: the page offers the explicit choice to sign on the last verified copy. Sensitive like /requests/remote (it makes this machine contact another one).
+  ctx.registerRoute(
+    'POST',
+    '/policy-read',
+    async (req, reply) => {
+      const refusal = checkModuleHeader(req);
+      if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
+      const { machine, request } = typeof body === 'object' && body !== null ? (body as { machine?: unknown; request?: unknown }) : {};
+      if (typeof machine !== 'string' || machine.length === 0 || typeof request !== 'object' || request === null) {
+        return reply.code(400).send(errorBody(400, 'bad_request', 'expected {"machine": "<name or uuid>", "request": <policy-read document signed with the admin key>}'));
+      }
+      try {
+        const answer = (await callDaemon(configDir(), 'policyRead', REMOTE_TIMEOUT_MS, { peer: machine, request })) as { ok?: boolean; reason?: string; message?: string };
+        if (answer.ok === true) return reply.code(200).send(answer);
+        const reason = typeof answer.reason === 'string' ? answer.reason : 'refused';
+        const status = REMOTE_STATUS[reason] ?? 502;
+        return reply.code(status).send(errorBody(status, reason, typeof answer.message === 'string' ? answer.message : 'the daemon did not answer with a policy'));
+      } catch (err) {
+        const failure = failureOf(err);
+        return reply.code(failure.status).send(failure);
+      }
+    },
+    { effect: 'sensitive' },
+  );
+
+  // The same section WITHOUT the admin key (D-requests-peek,user rule 'listing needs no passphrase'): nothing is signed in the browser, the daemon asks the peer
   // with the unsigned `requests-peek` frame and the PEER decides from the admin-signed notice-recipients list it holds. Same protection class as /requests/remote
   // (sensitive: the PIN of app-core), because it makes this machine contact another one and shows what that machine refused; no body signature exists to check,
   // so only the machine (and the limit) reach the daemon, re-built here.

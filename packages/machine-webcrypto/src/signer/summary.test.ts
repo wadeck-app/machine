@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ID, NONCE, NOW, PUBLIC_KEY, U1, U2, U3, aliasesBody, documentBody, noticeRecipientsBody, policyBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
+import { ADMIN_ID, NONCE, NOW, PUBLIC_KEY, U1, U2, U3, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
 import { describePlaceholder, splitTypedText } from '../placeholderText.js';
 import { REGISTRATION_DOMAIN, POLICY_DOMAIN, REVOCATION_DOMAIN } from '../documents.js';
 import { ALIASES_DOMAIN } from '../aliases.js';
 import { NOTICE_RECIPIENTS_DOMAIN } from '../noticeRecipients.js';
+import { POLICY_READ_DOMAIN } from '../policyRead.js';
 import { REQUESTS_LIST_DOMAIN } from '../requestsList.js';
 import { DOCUMENT_DOMAIN_V2 } from '../documents.js';
 import { summarize } from './summary.js';
@@ -199,6 +200,19 @@ describe('summary of the other domains (golden)', () => {
       [
         `Ask machine ${U3} for its held and refused requests (read-only)`,
         `Asked from machine ${U2}, at most 50 groups`,
+        'Valid for 30 seconds: from 2027-01-15T08:00:00Z until 2027-01-15T08:00:30Z',
+        `Request id ${U1}, nonce ${NONCE}`,
+      ].join('\n'),
+    );
+    expect(s.widens).toBe(false);
+  });
+
+  it('policy-read/v1', () => {
+    const s = summarize(POLICY_READ_DOMAIN, policyReadBody(), opts);
+    expect(s.text).toBe(
+      [
+        `Read the policy that machine ${U3} enforces now (read-only, nothing is changed)`,
+        `Asked from machine ${U2}`,
         'Valid for 30 seconds: from 2027-01-15T08:00:00Z until 2027-01-15T08:00:30Z',
         `Request id ${U1}, nonce ${NONCE}`,
       ].join('\n'),

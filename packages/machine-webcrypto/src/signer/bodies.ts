@@ -3,6 +3,7 @@ import { decodeBase64urlAny, decodeBase64urlStrict } from '../base64url.js';
 import { DOCUMENT_DOMAIN_V2, POLICY_DOMAIN, POLICY_MAX_VERSION, REGISTRATION_DOMAIN, REVOCATION_DOMAIN, assertEnvelope, assertPolicyBody, assertRegistrationBody, assertRevocationBody } from '../documents.js';
 import { ALIASES_DOMAIN } from '../aliases.js';
 import { NOTICE_RECIPIENTS_DOMAIN, assertNoticeRecipientsBody } from '../noticeRecipients.js';
+import { POLICY_READ_DOMAIN, POLICY_READ_MAX_LIFETIME_SECONDS } from '../policyRead.js';
 import { REQUESTS_LIST_DOMAIN, REQUESTS_LIST_MAX_LIMIT } from '../requestsList.js';
 import type { SignerDomain } from './domains.js';
 
@@ -45,6 +46,30 @@ export function assertRequestsListBody(value: unknown): void {
   if (!Number.isSafeInteger(r.expiresAt) || (r.expiresAt as number) <= (r.issuedAt as number)) throw new BodyProblem('requests-list: expiresAt must be epoch seconds after issuedAt');
   if ((r.expiresAt as number) - (r.issuedAt as number) > REQUESTS_LIST_MAX_LIFETIME) {
     throw new BodyProblem(`requests-list: it must not live longer than ${REQUESTS_LIST_MAX_LIFETIME} seconds (the peer refuses a longer one)`);
+  }
+}
+
+const POLICY_READ_FIELDS = ['v', 'id', 'nonce', 'source', 'target', 'issuedAt', 'expiresAt'];
+
+/** The body of requests-list without `limit` (machine-core policyRead.ts): the target refuses an unknown field, a longer life and a version other than 1. */
+export function assertPolicyReadBody(value: unknown): void {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new BodyProblem('policy-read: the body must be an object');
+  const r = value as Record<string, unknown>;
+  for (const key of Object.keys(r)) if (!POLICY_READ_FIELDS.includes(key)) throw new BodyProblem(`policy-read: unknown field "${key}"`);
+  for (const key of POLICY_READ_FIELDS) if (!(key in r)) throw new BodyProblem(`policy-read: missing field "${key}"`);
+  if (r.v !== 1) throw new BodyProblem(`policy-read: unsupported version ${String(r.v)} (this build reads version 1): update machine`);
+  for (const key of ['id', 'source', 'target']) {
+    if (typeof r[key] !== 'string' || !UUID.test(r[key])) throw new BodyProblem(`policy-read: ${key} must be a lowercase UUID`);
+  }
+  try {
+    decodeBase64urlStrict(r.nonce as string, 16, 'nonce');
+  } catch (e) {
+    throw new BodyProblem(`policy-read: nonce is invalid: ${(e as Error).message}`);
+  }
+  if (!Number.isSafeInteger(r.issuedAt) || (r.issuedAt as number) < 1) throw new BodyProblem('policy-read: issuedAt must be epoch seconds');
+  if (!Number.isSafeInteger(r.expiresAt) || (r.expiresAt as number) <= (r.issuedAt as number)) throw new BodyProblem('policy-read: expiresAt must be epoch seconds after issuedAt');
+  if ((r.expiresAt as number) - (r.issuedAt as number) > POLICY_READ_MAX_LIFETIME_SECONDS) {
+    throw new BodyProblem(`policy-read: it must not live longer than ${POLICY_READ_MAX_LIFETIME_SECONDS} seconds (the target refuses a longer one)`);
   }
 }
 
@@ -125,6 +150,9 @@ export function assertBodyForDomain(domain: SignerDomain, body: unknown): void {
         return;
       case REQUESTS_LIST_DOMAIN:
         assertRequestsListBody(body);
+        return;
+      case POLICY_READ_DOMAIN:
+        assertPolicyReadBody(body);
         return;
       case DOCUMENT_DOMAIN_V2:
         assertSealedDocumentBody(body);

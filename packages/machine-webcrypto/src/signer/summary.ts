@@ -2,6 +2,7 @@ import type { RegistrationBody, RevocationBody } from '@wadeck-app/machine-core'
 import { ALIASES_DOMAIN, type AliasesBody } from '../aliases.js';
 import { DOCUMENT_DOMAIN_V2, POLICY_DOMAIN, REGISTRATION_DOMAIN, REVOCATION_DOMAIN } from '../documents.js';
 import { NOTICE_RECIPIENTS_DOMAIN, type NoticeRecipientsBody } from '../noticeRecipients.js';
+import { POLICY_READ_DOMAIN, type PolicyReadBody } from '../policyRead.js';
 import { REQUESTS_LIST_DOMAIN, type RequestsListBody } from '../requestsList.js';
 import { hasNoExpiry } from '../validity.js';
 import { BodyProblem, assertBodyForDomain } from './bodies.js';
@@ -78,6 +79,15 @@ function summarizeRequestsList(body: RequestsListBody): Summary {
   return out.build(REQUESTS_LIST_DOMAIN, false);
 }
 
+function summarizePolicyRead(body: PolicyReadBody): Summary {
+  const out = new SummaryBuilder();
+  out.add('title', 0, `Read the policy that machine ${body.target} enforces now (read-only, nothing is changed)`);
+  out.add('field', 0, `Asked from machine ${body.source}`);
+  out.add('field', 0, `Valid for ${plural(body.expiresAt - body.issuedAt, 'second')}: from ${iso(body.issuedAt)} until ${iso(body.expiresAt)}`);
+  out.add('field', 0, `Request id ${body.id}, nonce ${body.nonce}`);
+  return out.build(POLICY_READ_DOMAIN, false);
+}
+
 interface SealedDocumentBody {
   kind: string;
   to: string;
@@ -124,6 +134,8 @@ export function summarize(domain: SignerDomain, body: unknown, options: SummaryO
       return summarizeNoticeRecipients(body as NoticeRecipientsBody);
     case REQUESTS_LIST_DOMAIN:
       return summarizeRequestsList(body as RequestsListBody);
+    case POLICY_READ_DOMAIN:
+      return summarizePolicyRead(body as PolicyReadBody);
     case DOCUMENT_DOMAIN_V2:
       return summarizeDocument(body as SealedDocumentBody);
   }
