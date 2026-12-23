@@ -91,6 +91,8 @@ export const PARITY: Record<string, Parity> = {
   'policy install': { kind: 'cli-only', reason: FILE_MODE },
   'policy allow': { kind: 'planned', item: 'P2.7 policy mode local', reason: 'mode local signs with a local key the webcrypto package cannot sign with yet (no LOCAL_POLICY_DOMAIN), so the page cannot do it' },
   'policy block': { kind: 'planned', item: 'P2.7 policy mode local', reason: 'mode local signs with a local key the webcrypto package cannot sign with yet' },
+  'policy allow-set': { kind: 'planned', item: 'P2.7 policy mode local', reason: 'MACH-168: the set of a machine in mode local is approved on that machine from the CLI (one review, the local passphrase); the page cannot sign with the local key yet' },
+  'policy deny-set': { kind: 'planned', item: 'P2.7 policy mode local', reason: 'MACH-168: the CLI form for the machine that holds the set (no key, no passphrase); the Requests page has its own Deny set (POST /allow-sets/resolve), not checked here for a machine in mode local' },
   'policy cmd-alias': { kind: 'planned', item: 'P2.7 policy mode local', reason: 'mode local signs with a local key the webcrypto package cannot sign with yet' },
   'policy local': { kind: 'planned', item: 'P2.7 policy mode local', reason: 'creates the local policy key with a second passphrase; webcrypto lacks the local domain, not built yet' },
   'policy delegate': { kind: 'planned', item: 'P2.7 policy mode local', reason: 'gives the list back to the admin with the local passphrase; webcrypto lacks the local domain, not built yet' },

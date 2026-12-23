@@ -53,7 +53,13 @@ export function parseRequestsPeek(message: unknown): ParsedRequestsPeek {
 export type RequestsPeekAuthorization = { ok: true } | { ok: false; reason: 'not-a-recipient' | 'recipients-unreadable'; message: string };
 
 /** Whether `peer` (the machine authenticated on the connection) is in the notice-recipients list this machine holds. `recipients` may throw (damaged file). */
-export function authorizeRequestsPeek(input: { selfName: string; peer: string; recipients: () => string[] | undefined }): RequestsPeekAuthorization {
+/** The fix of a machine that is not a notice recipient: the exact command (the caller by its name when known) and the truth that the list replaces the previous one. */
+export function notifyToFix(peerName: string | undefined): string {
+  return `on the admin machine run \`machine admin notify-to ${peerName ?? '<this machine>'} <current recipients>\` (the list REPLACES the previous one: repeat the current recipients, \`machine admin notify-to --list\` shows them)`;
+}
+
+/** `peerName`: how the directory of this machine names the peer, for the command of the fix. */
+export function authorizeRequestsPeek(input: { selfName: string; peer: string; peerName?: string; recipients: () => string[] | undefined }): RequestsPeekAuthorization {
   const { selfName: name } = input;
   let list: string[] | undefined;
   try {
@@ -65,7 +71,7 @@ export function authorizeRequestsPeek(input: { selfName: string; peer: string; r
     return { ok: false, reason: 'not-a-recipient', message: `${name} holds no notice-recipients list, so no machine may read its requests without the admin key: run \`machine admin notify-to <machines>\` then \`machine admin distribute ${name}\` on the admin machine, or unlock the admin key to list them with a signed request` };
   }
   if (!list.includes(input.peer)) {
-    return { ok: false, reason: 'not-a-recipient', message: `${name} does not list you as a recipient of its request notices, so you may not read its requests without the admin key: add this machine with \`machine admin notify-to <machines>\` on the admin machine, or unlock the admin key to list them with a signed request` };
+    return { ok: false, reason: 'not-a-recipient', message: `${name} does not list you as a recipient of its request notices, so you may not read its requests without the admin key: ${notifyToFix(input.peerName)}, or unlock the admin key to list them with a signed request` };
   }
   return { ok: true };
 }

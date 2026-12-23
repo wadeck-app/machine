@@ -51,7 +51,7 @@ describe('ExtensionStatus', () => {
     await userEvent.click(install);
     expect(install).toHaveAttribute('aria-expanded', 'true');
     expect(status).toHaveTextContent('This browser has no extension with the expected id.');
-    expect(screen.getByText(/chrome:\/\/extensions/)).toBeInTheDocument();
+    expect(screen.getAllByText(/chrome:\/\/extensions/).length).toBeGreaterThan(0);
   });
 
   it('the Install fold has a Check again button that asks the extension again (step 4 says so)', async () => {
@@ -98,9 +98,12 @@ describe('ExtensionStatus', () => {
     draw();
     const status = await screen.findByTestId('extension-status');
     await waitFor(() => expect(status).toHaveTextContent('Installed, not paired'));
+    // The next action is on the page, not only in a tooltip: what to press, where to confirm, what the line reads once done.
+    expect(status).toHaveTextContent('Press Pair, then confirm in the extension window. Once paired, this line reads "Signer extension: Paired".');
     await userEvent.click(screen.getByRole('button', { name: 'Pair' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Pair' })).toBeNull());
     expect(status).not.toHaveTextContent('not paired');
+    expect(status).not.toHaveTextContent('Once paired');
     expect(fake.received.filter((m) => (m as { type: string }).type === 'pair')).toEqual([{ v: 1, type: 'pair', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey, keyFile: fake.keyFile }]);
     expect(asked.filter((u) => !u.endsWith('/extension-install'))).toEqual(['GET /api/modules/machine/machines', 'GET /api/modules/machine/allow/self-1', 'GET /api/modules/machine/admin-key']);
   });
@@ -162,11 +165,24 @@ describe('ExtensionStatus', () => {
       expect(asked).toEqual(['GET /api/modules/machine/extension-install']);
     });
 
-    it('repoRoot unknown: names the clone in step 1, the --out stays absolute', async () => {
+    it('repoRoot unknown: a visible warning with the fix, NO relative build command on the page', async () => {
       shellAnswers({ outFolder: 'C:/cfg/signer-extension' });
       await open();
-      expect(await screen.findByText('1. Build in your machine repo clone (other page address: edit --origin):')).toBeInTheDocument();
-      expect(screen.getByText(/node "packages\/machine-signer-extension\/scripts\/build\.mjs" --origin .* --out "C:\/cfg\/signer-extension"/)).toBeInTheDocument();
+      expect(await screen.findByText(/Build command unavailable: the machine repository was not found next to the module/)).toBeInTheDocument();
+      expect(screen.queryByText(/build\.mjs/)).toBeNull();
+      expect(screen.getByText('C:/cfg/signer-extension')).toBeInTheDocument();
+    });
+
+    it('numbered steps on the page: chrome://extensions as a copy block (not a link) with the why, what to see, and the Paired outcome', async () => {
+      shellAnswers({ outFolder: 'C:/cfg/signer-extension', repoRoot: 'C:/src/machine' });
+      await open();
+      expect(await screen.findByText(/^3\. Open chrome:\/\/extensions in a new tab: browsers do not let a web page open it/)).toBeInTheDocument();
+      expect(screen.getByText('chrome://extensions')).toBeInTheDocument();
+      expect(screen.queryByRole('link')).toBeNull();
+      expect(screen.getByText('5. Click Load unpacked and select this folder:')).toBeInTheDocument();
+      expect(screen.getByText(/A Machine signer card appears with the id/)).toBeInTheDocument();
+      expect(screen.getByText(/Once done the line reads Signer extension: Paired/)).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: 'Copy' }).length).toBeGreaterThanOrEqual(4);
     });
 
     it('the module does not answer: a visible warning names the cause and the fix, no invented folder', async () => {
@@ -212,7 +228,7 @@ describe('ExtensionStatus version check', () => {
     expect(await screen.findByTestId('extension-outdated-warning')).toHaveTextContent(`your extension is ${OLD}, this page expects ${EXPECTED}.`);
     expect(screen.getByText('1. Rebuild:')).toBeInTheDocument();
     expect(screen.getByText(/C:\/src\/machine\/packages\/machine-signer-extension\/scripts\/build\.mjs" --origin .* --out "C:\/cfg\/signer-extension"/)).toBeInTheDocument();
-    expect(screen.getByText(/2\. chrome:\/\/extensions > reload/)).toBeInTheDocument();
+    expect(screen.getByText('3. Click the circular arrow on the Machine signer card.')).toBeInTheDocument();
     // The install steps (Load unpacked, extension id) are not repeated: the folder is already loaded.
     expect(screen.queryByText(/Load unpacked/)).toBeNull();
     // Read last: an open tooltip stays in the page and would repeat the sentence above.

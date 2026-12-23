@@ -1,17 +1,14 @@
 import { existsSync } from 'node:fs';
-import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
 import {
   checkPolicySize,
   nextPolicyBodyMany,
   aliasesToSign,
   effectiveTable,
   parseAliasPick,
-  parsePick,
-  parseSetView,
+  pickSetEntries,
   planSetAliases,
   planSetEntries,
   setEntryLifetime,
-  shortDigest,
   signPolicy,
   type AdminSetView,
   type LifetimeInput,
@@ -19,19 +16,20 @@ import {
   type SetEntryPlan,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, type Prompt } from './admin.js';
+import { localSets, resolveFailure, resolveLocal } from './allowSetLocalClient.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { policyAuditVia } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
-import { entryLine, expansionLines, prunedLines, platformOfShell, buildAllowEntry, renewalLines } from './allowText.js';
+import { guardAdminTarget } from './adminTargetGuard.js';
+import { platformOfShell, buildAllowEntry } from './allowText.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
-import { entryLines, setHeaderLines } from './allowSetBlock.js';
+import { setReviewScreen } from './allowSetReview.js';
 import { resolveSetRemote } from './allowSetResolveSend.js';
 import { askPeerForRequests, shiftedSets } from './cliRequestsRemote.js';
 import { resolveTrustedPeer } from './cliWake.js';
 import { SELF_ADVICE } from './selfAdvice.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
-import { makeCommands } from './commands.js';
 import { adminRelayAccess } from './distribute.js';
 import { clockText, relativeText } from './humanTime.js';
 import { readMachine } from './identity.js';
@@ -39,8 +37,6 @@ import { installPolicy } from './network.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { PromptTimeoutError } from './prompt.js';
 import { parseAddress } from '@wadeck-app/machine-core';
-import { appVersion } from './version.js';
-import type { LocalSetsAnswer } from './allowSetLocal.js';
 import { arityProblem, invalidAddressProblem, problem, usageFail } from './usageFail.js';
 
 // `machine admin allow-set <machine> <set-id> (--entries <numbers or ids> | --all-entries | --deny)` (allow-set-request.md, slice 2). The owner reads a set that a caller
@@ -95,8 +91,10 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     }
 
     if (toSelf && network.policyMode === 'local') {
-      throw new Error('this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use `machine policy allow -- <command>` on this machine, or `machine policy delegate` to give the list back to the admin first. Nothing was signed');
+      throw new Error(`this machine manages its own allow list (policy mode local): an admin signature would be refused here. Decide the set on this machine with \`machine policy allow-set ${setId} --entries <numbers> | --all-entries\` (or refuse it with \`machine policy deny-set ${setId}\`), or run \`machine policy delegate\` to give the list back to the admin first. Nothing was signed`);
     }
+    // MACH-168 (b): a target remembered as local is refused here, before the passphrase; an unknown one is a warning (the answer read below settles it before anything is signed).
+    guardAdminTarget({ configDir, target, toSelf, command: 'machine admin allow-set', local: `\`machine policy allow-set ${setId} --entries <numbers> | --all-entries\``, now: now(), warn: io.stderr });
     // No admin relay token: the policy goes straight to the target when it can be dialled, else it is signed, recorded and named as offline (relay-free.md section 10).
     const access = toSelf ? undefined : adminRelayAccess(configDir, undefined);
 
@@ -112,6 +110,8 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
       pair = await unlockAdminKeyRetry(configDir, prompt, asLines(io.stderr));
       const asked = await askPeerForRequests(ctx, trusted, pair.privateKeyPkcs8, readMachine(configDir).uuid, 1);
       if (!asked.ok) return fail(`${target.name}: ${asked.error}`, EXIT.failure);
+      // What the peer has just said wins over the record: a machine in mode local refuses the policy, the passphrase of the read above is the only one spent.
+      guardAdminTarget({ configDir, target, toSelf, command: 'machine admin allow-set', local: `\`machine policy allow-set ${setId} --entries <numbers> | --all-entries\``, now: now(), warn: io.stderr, fresh: asked.answer.policyMode });
       if (asked.answer.setsError !== undefined) return fail(`${target.name} cannot read its allow sets: ${asked.answer.setsError}`);
       sets = shiftedSets(asked.answer, now());
     }
@@ -125,7 +125,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
 
     // ----- What each entry is, against the policy this machine last signed for the target.
     const plan: SetEntryPlan[] = view.entries.flatMap((e) => planSetEntries([e], view.declined, current, now(), platformOfShell(e.shell), view.aliases));
-    const picked = pickOf(action, plan);
+    const picked = pickSetEntries(action, plan);
     if (!picked.ok) return bad(`${picked.message}. Nothing was signed.`, `machine admin allow-set ${here} --entries <numbers or ids>`);
     // The aliases the owner picks by name: each must be a definition of the set that can be signed (a typo or a conflict refuses the choice).
     const aliasRows = planSetAliases(view.entries, view.aliases, current);
@@ -160,26 +160,9 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     // ----- Show it: the set, the picked entries as signed, the difference, the size, the summary. Everything before the question and the passphrase.
     // Definitions signed alone decide nothing about the entries: the set keeps waiting (the owner allows the entries next, after the alias, never before it).
     const left = action.kind === 'aliases' ? [] : plan.filter((p) => p.pickable && !picked.indices.includes(p.index));
-    const alreadyAllowed = plan.filter((p) => p.status === 'already-allowed').length;
-    say(`${[...setHeaderLines(view, now(), ''), ...plan.flatMap((p) => entryLines(p, '  '))].join('\n')}\n\n`);
-    say(
-      [
-        ...edit.addedAliases.flatMap((d) => {
-          const by = chosenPlan.filter((p) => p.proposed?.includes(d.name) === true).map((p) => p.index);
-          return [`+ alias <@${d.name}> = ${JSON.stringify(d.text)}  (proposed by the set, ${by.length === 0 ? 'ticked alone: no entry is signed with it' : `used by ${by.length === 1 ? 'entry' : 'entries'} ${by.join(', ')}`})`];
-        }),
-        ...edit.added.flatMap((e) => [`+ ${entryLine(e, now())}`, ...expansionLines(e, aliases, '    ')]),
-        ...renewalLines(edit.renewed, now()).map((l) => l.trimStart()),
-        ...prunedLines(edit.prunedEntries, now()).map((l) => l.trimStart()),
-        `from the set "${view.name}" (${shortDigest(view.digest)}) asked by ${view.peerName}: adds ${edit.added.length}, already allowed ${alreadyAllowed}, renews ${edit.renewed.length}${left.length > 0 ? `, declines ${left.length} (entries ${left.map((p) => p.index).join(', ')}, not picked)` : ''}`,
-        chosenPlan.length === 0
-          ? 'no entry is signed: only the alias definitions above (the entries of the set keep waiting; allow them after this policy is in force)'
-          : fromHint > 0
-          ? `lifetime from the manifest for ${fromHint} entr${fromHint === 1 ? 'y' : 'ies'}: asked by the caller, not decided by you (see each line above)${fromHint < chosenPlan.length ? `; chosen by you for the ${chosenPlan.length - fromHint} other` : ''}`
-          : 'lifetime chosen by you: it applies to every picked entry',
-        '',
-      ].join('\n'),
-    );
+    const screen = setReviewScreen({ view, plan, edit, chosenPlan, picked: picked.indices, left, aliases, fromHint, now: now() });
+    say(screen.set);
+    say(screen.changes);
     ctx.out.detail(`policy of "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version}, ${body.defaults.length} default entr${body.defaults.length === 1 ? 'y' : 'ies'}; may be applied until ${clockText(body.notAfter, now())} (${relativeText(body.notAfter, now())})`);
     // The cases a type cannot make safe, read on the expansion, BEFORE the question and the passphrase (as `machine admin allow` does).
     for (const e of entries) for (const warning of unsafeTypedWarnings(e, aliases)) say(warning);
@@ -260,42 +243,4 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
     throw e;
   }
-}
-
-/** The pick of the action over the plan: `--entries` is parsed (and refused with the cause), `--all-entries` is every entry that can be signed. */
-function pickOf(action: Action, plan: SetEntryPlan[]): { ok: true; indices: number[] } | { ok: false; message: string } {
-  if (action.kind === 'entries') return parsePick(action.text, plan);
-  if (action.kind === 'aliases') return { ok: true, indices: [] };
-  const indices = plan.filter((p) => p.pickable).map((p) => p.index);
-  if (indices.length === 0) return { ok: false, message: `nothing in this set can be signed: ${plan.map((p) => `${p.index} ${p.status}${p.status === 'refused' && p.note !== undefined ? ` (${p.note})` : ''}`).join(', ')}` };
-  return { ok: true, indices };
-}
-
-/** The sets this machine holds for itself, read by the daemon when it runs (it owns the file lock order and the audit chain), in-process otherwise. */
-async function localSets(configDir: string): Promise<AdminSetView[]> {
-  const answer = await localCommand(configDir, { op: 'open' });
-  if (!answer.ok || answer.op !== 'open') throw new Error(answer.ok ? 'unexpected answer' : answer.message);
-  return answer.sets.flatMap((v) => {
-    const parsed = parseSetView(v);
-    if (parsed === undefined) throw new Error('this machine holds a set it cannot read: delete <configDir>/allow-sets.json, the callers send their manifest again');
-    return [parsed];
-  });
-}
-
-async function localCommand(configDir: string, payload: unknown): Promise<LocalSetsAnswer> {
-  const client = createDaemonClient({ configDir, commands: makeCommands(configDir, appVersion) });
-  return (await client.send('allowSetLocal', payload)) as LocalSetsAnswer;
-}
-
-async function resolveLocal(configDir: string, input: { id: string; declined?: number[]; deny?: boolean; reason?: string }): Promise<{ ok: true; ack: Extract<LocalSetsAnswer, { op: 'resolve' }>['ack'] } | { ok: false; reason: string; message: string }> {
-  const answer = await localCommand(configDir, { op: 'resolve', ...input });
-  if (!answer.ok) return answer;
-  if (answer.op !== 'resolve') return { ok: false, reason: 'unexpected-answer', message: 'unexpected answer of the daemon' };
-  return { ok: true, ack: answer.ack };
-}
-
-/** The sentence for a refused resolve: the cause of the target, and the fix when it is known. */
-function resolveFailure(reason: string, message: string, machine: string, setId: string): string {
-  const fix = reason === 'not-a-recipient' || reason === 'recipients-unreadable' ? '' : reason === 'unknown-set' || reason === 'set-closed' ? ` (\`machine requests ${machine}\` lists the sets that wait)` : '';
-  return `${machine}: ${message}${fix}${reason === 'not-a-recipient' ? ` [set ${setId.slice(0, 8)}]` : ''}`;
 }

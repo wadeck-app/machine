@@ -105,7 +105,7 @@ Commands:
   admin block <machine> -- <command>   refuse a command at once, never held
   admin cmd-alias                    command aliases <@name>
   admin distribute <machine|uuid>    send again what an approval or a revocation sends
-  admin notify-to <machine>...       machines that receive the notices of held requests
+  admin notify-to <machine>... | --list  machines that receive the notices of held requests
   admin forget-relay-record <machine|uuid>  free a place on the relay
   admin share-key --to <machine>     send the encrypted admin key to a machine
   admin key                          the admin key copies of this machine
@@ -123,6 +123,8 @@ Commands:
   policy install <signed.json>       install a signed policy
   policy local [enable]              who manages the allow list of this machine
   policy allow -- <command>          mode local: allow one command
+  policy allow-set <set-id> ...      mode local: approve a set of commands (one review, one passphrase)
+  policy deny-set <set-id>           mode local: refuse a set (no passphrase)
   policy block -- <command>          mode local: block one command
   policy cmd-alias                   mode local: command aliases
   policy delegate                    give the list back to the admin

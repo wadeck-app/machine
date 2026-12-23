@@ -7,43 +7,75 @@ const OUT = 'C:/cfg/signer-extension';
 const all = (steps: InstallStep[]): string => steps.map((s) => `${s.text}\n${s.code ?? ''}`).join('\n');
 
 describe('installSteps', () => {
-  it('repoRoot known: the build command has the ABSOLUTE script, this page origin and the absolute --out, no "open a terminal" line', () => {
-    const steps = installSteps(ORIGIN, { outFolder: OUT, repoRoot: 'C:/src/machine' });
-    expect(steps[0]?.code).toBe(`node "C:/src/machine/${BUILD_SCRIPT}" --origin ${ORIGIN} --out "${OUT}"`);
+  const info = { outFolder: OUT, repoRoot: 'C:/src/machine' };
+
+  it('repoRoot known: six numbered steps, each with the thing to do, the build command is ABSOLUTE (script, --origin of this page, --out)', () => {
+    const steps = installSteps(ORIGIN, info);
+    expect(steps.map((s) => s.text.charAt(0))).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(steps[1]?.code).toBe(`node "C:/src/machine/${BUILD_SCRIPT}" --origin ${ORIGIN} --out "${OUT}"`);
     expect(all(steps)).not.toMatch(/Open a terminal/);
-    expect(all(steps)).not.toMatch(/warning|unknown/i);
   });
 
-  it('repoRoot unknown: step 1 names the clone, relative script, still the absolute --out', () => {
+  it('step 1 is npm install of the repository (absolute --prefix), Node 24 named', () => {
+    const first = installSteps(ORIGIN, info)[0];
+    expect(first?.text).toMatch(/npm install/);
+    expect(first?.text).toMatch(/Node 24/);
+    expect(first?.code).toBe('npm install --prefix "C:/src/machine"');
+  });
+
+  it('chrome:// cannot be a link: the address is a copyable block and the step says why (browser restriction)', () => {
+    const step = installSteps(ORIGIN, info)[2];
+    expect(step?.code).toBe('chrome://extensions');
+    expect(step?.text).toMatch(/browsers do not let a web page open it/i);
+    expect(step?.text).toMatch(/new tab/i);
+  });
+
+  it('names the exact thing to click: Developer mode, Load unpacked, THIS folder as copyable code', () => {
+    const steps = installSteps(ORIGIN, info);
+    expect(steps[3]?.text).toMatch(/Developer mode/);
+    expect(steps[4]?.text).toMatch(/Load unpacked/);
+    expect(steps[4]?.code).toBe(OUT);
+  });
+
+  it('says what the human should see when each step worked, and the last step says what Paired looks like', () => {
+    const steps = installSteps(ORIGIN, info);
+    expect(steps[1]?.seen).toMatch(/built/);
+    expect(steps[3]?.seen).toMatch(/Load unpacked/);
+    expect(steps[4]?.seen).toContain(EXTENSION_ID);
+    expect(steps[5]?.text).toMatch(/Check again/);
+    expect(steps[5]?.seen).toMatch(/Installed, not paired/);
+    expect(steps[5]?.seen).toMatch(/Signer extension: Paired/);
+  });
+
+  it('repoRoot unknown: NO relative script path is shown, a warning gives the cause and the fix', () => {
     const steps = installSteps(ORIGIN, { outFolder: OUT });
-    expect(steps[0]?.text).toBe('1. Build in your machine repo clone (other page address: edit --origin):');
-    expect(steps[0]?.code).toBe(`node "${BUILD_SCRIPT}" --origin ${ORIGIN} --out "${OUT}"`);
+    expect(steps.some((s) => s.code !== undefined && s.code.includes('build.mjs'))).toBe(false);
+    expect(all(steps)).not.toMatch(/(^|[^/\\])packages\/machine-signer-extension/);
+    const warning = steps.find((s) => s.warning === true);
+    expect(warning?.text).toMatch(/machine repository was not found/);
+    expect(warning?.text).toMatch(/start the machine module from a folder inside your clone/);
   });
 
-  it('four short steps: build, load unpacked (absolute folder as code), the id, check again', () => {
-    const steps = installSteps(ORIGIN, { outFolder: OUT, repoRoot: 'C:/src/machine' });
-    expect(steps.map((s) => s.text)).toEqual([
-      '1. Build (other page address: edit --origin):',
-      '2. chrome://extensions > Developer mode > Load unpacked:',
-      `3. Extension id must be ${EXTENSION_ID}.`,
-      '4. Press Check again.',
-    ]);
-    expect(steps[1]?.code).toBe(OUT);
+  it('a relative folder from the module is refused with a warning, never shown as a path', () => {
+    const steps = installSteps(ORIGIN, { outFolder: 'cfg/signer-extension', repoRoot: 'C:/src/machine' });
+    expect(steps.some((x) => x.code?.includes('cfg/signer-extension') === true)).toBe(false);
+    expect(steps.find((s) => s.warning === true)?.text).toMatch(/not absolute.*cfg\/signer-extension/);
+    const rel = installSteps(ORIGIN, { outFolder: OUT, repoRoot: 'src/machine' });
+    expect(rel.find((s) => s.warning === true)?.text).toMatch(/not absolute.*src\/machine/);
+    expect(rel.some((s) => s.code?.includes('build.mjs') === true)).toBe(false);
   });
 
-  it('the old verbose lines are gone and every sentence stays short', () => {
-    const steps = installSteps(ORIGIN, { outFolder: OUT });
-    expect(all(steps)).not.toMatch(/different id|Not verified|Opening this page|top right/);
-    for (const step of steps) expect(step.text.split(/\s+/).length).toBeLessThanOrEqual(14);
+  it('accepts Windows, UNC and POSIX absolute paths', () => {
+    for (const root of ['C:\\src\\machine', '\\\\host\\share\\machine', '/home/me/machine']) {
+      expect(installSteps(ORIGIN, { outFolder: OUT, repoRoot: root }).some((s) => s.warning === true)).toBe(false);
+    }
   });
 
   it('the module did not answer: a warning step names the cause, and no path is invented', () => {
     const steps = installSteps(ORIGIN, { problem: 'the machine module did not say where to install (boom)' });
     expect(steps[0]).toMatchObject({ warning: true });
-    expect(steps[0]?.text).toContain('boom');
     expect(steps[0]?.text).toBe('Install folder unknown: the machine module did not say where to install (boom). Any --out folder works meanwhile.');
     expect(all(steps)).not.toContain('signer-extension"');
-    expect(steps.some((s) => s.code === undefined && s.text.includes('Load unpacked'))).toBe(true);
   });
 
   it('not loaded yet and no problem: still a warning, never a silent default', () => {
@@ -74,11 +106,14 @@ describe('pairSteps', () => {
 
 describe('updateSteps', () => {
   const V = '2026.12.19-415-06297457';
-  it('two short steps: the same absolute build command as the install (one copyable block), then the reload in chrome://extensions', () => {
+  it('rebuild with the same absolute command, open chrome://extensions (copyable), click the reload arrow, check again', () => {
     const steps = updateSteps(ORIGIN, { outFolder: OUT, repoRoot: 'C:/src/machine' });
-    expect(steps.map((s) => s.text)).toEqual(['1. Rebuild:', '2. chrome://extensions > reload (circular arrow) on Machine signer, then press Check again.']);
-    expect(steps[0]?.code).toBe(installSteps(ORIGIN, { outFolder: OUT, repoRoot: 'C:/src/machine' })[0]?.code);
-    expect(steps.filter((s) => s.code !== undefined)).toHaveLength(1);
+    expect(steps.map((s) => s.text.charAt(0))).toEqual(['1', '2', '3', '4']);
+    expect(steps[0]?.text).toBe('1. Rebuild:');
+    expect(steps[0]?.code).toBe(installSteps(ORIGIN, { outFolder: OUT, repoRoot: 'C:/src/machine' })[1]?.code);
+    expect(steps[1]?.code).toBe('chrome://extensions');
+    expect(steps[2]?.text).toMatch(/circular arrow.*Machine signer/);
+    expect(steps[3]?.text).toMatch(/Check again/);
     expect(all(steps)).not.toContain(V);
   });
 
@@ -86,5 +121,11 @@ describe('updateSteps', () => {
     const steps = updateSteps(ORIGIN, { problem: 'the module did not answer' });
     expect(steps[0]?.warning).toBe(true);
     expect(steps[0]?.text).toContain('the module did not answer');
+  });
+
+  it('repoRoot unknown: no relative build command either', () => {
+    const steps = updateSteps(ORIGIN, { outFolder: OUT });
+    expect(steps.some((s) => s.code?.includes('build.mjs') === true)).toBe(false);
+    expect(steps.find((s) => s.warning === true)?.text).toMatch(/machine repository was not found/);
   });
 });

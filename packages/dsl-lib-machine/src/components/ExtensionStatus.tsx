@@ -80,6 +80,7 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
         <Switch label="Sign with the extension" size="sm" checked={enabled} onChange={(on) => signerRoute.setEnabled(on)} />
         {(!present || outdated) && <ButtonAction label={present ? 'Update' : 'Install'} variant="link" size="sm" ariaExpanded={open} onClick={() => setToggled(!open)} />}
       </HorizontalStack>
+      {unpaired && !pairing && pairError === null && <Text tone="muted" size="sm" text={'Press Pair, then confirm in the extension window. Once paired, this line reads "Signer extension: Paired".'} />}
       {pairing && <Text tone="muted" size="sm" text="Confirm in the extension window..." />}
       {pairError !== null && <Text tone="danger" size="sm" text={pairError} />}
       {outdated && (

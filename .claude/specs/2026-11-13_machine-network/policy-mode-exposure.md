@@ -142,3 +142,7 @@ New row P1.10 "Policy mode of every machine" (S): CLI `list` / `status` / `admin
 - Whether `relay-candidacy.json` accepts an extra field, and how `--resume` rebuilds the post.
 - Whether the approve distribution sends any policy document to a new machine (the "no policy needed" line of D-6 assumes it does not).
 - No old binary was run: the old build behavior is derived from the code order.
+
+## Interim: reported mode kept on the admin machine (MACH-168, decision 200)
+
+Until R2, the admin machine remembers the `policyMode` a peer put in a `requests-list` answer (`<configDir>/peer-modes.json`, written by `machine requests` and `admin allow-set`). `admin allow | block | cmd-alias | allow-set` use it to refuse a local target before the passphrase and to warn when unknown. It is display data (T-83, T-168): nothing authorizes from it; the target still refuses a wrong-mode policy. `machine requests <m>` refreshes it. R2 replaces it with the signed record.

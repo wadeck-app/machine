@@ -1,3 +1,4 @@
+import { guardAdminTarget } from './adminTargetGuard.js';
 import type { BlockedEntryView, DenyEdit, DenyEntry, Shell } from '@wadeck-app/machine-core';
 import { blockedList, nextDenyBody, signPolicy } from '@wadeck-app/machine-core';
 import type { Prompt } from './admin.js';
@@ -73,6 +74,7 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   if (toSelf && network.policyMode === 'local') {
     throw new Error(`this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use \`machine policy block -- <command>\` on this machine, or \`machine policy delegate\` to give the list back to the admin first. Nothing was signed`);
   }
+  guardAdminTarget({ configDir, target, toSelf, command: 'machine admin block', local: '`machine policy block -- <command>`', now: o.now(), warn: o.warn ?? o.say });
   const command = o.command as string;
   // Only an added block has a shell to choose; `remove` takes every shell unless --shell narrows it. The placeholder below is never read for `remove`.
   const shell: Shell = o.mode === 'block' ? chooseTargetShell(configDir, { verb: 'block', reference: o.reference, shell: o.shell, say: o.say, warn: o.warn }, target, toSelf) : (o.shell ?? 'sh');

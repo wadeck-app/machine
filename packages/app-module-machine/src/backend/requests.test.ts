@@ -148,7 +148,7 @@ describe('requestsPage (the Requests page, local machine)', () => {
       expect(page.allow.note).toMatch(/manages its own allow list/);
       expect(page.allow.note).toMatch(/machine policy allow/);
       // MACH-161: a set has no per-row command and no admin command in this mode: its own note.
-      expect(page.allow.setNote).toMatch(/cannot be approved/);
+      expect(page.allow.setNote).toMatch(/machine policy allow-set.*machine policy deny-set/);
       expect(page.allow.setNote).not.toMatch(/machine admin allow-set/);
     });
   });
@@ -325,7 +325,7 @@ describe('remoteRequestsPage', () => {
     expect(page.allow.available).toBe(false);
     expect(page.allow.note).toMatch(/laptop manages its own allow list/);
     expect(page.waiting[0]?.nextCommand).toBe('machine policy allow --shell sh -- ls');
-    expect(page.allow.setNote).toMatch(/laptop manages its own allow list.*cannot be approved/);
+    expect(page.allow.setNote).toMatch(/laptop manages its own allow list.*machine policy allow-set/);
   });
 });
 

@@ -21,15 +21,18 @@ function viewOf(entries: unknown[], over: { name?: string; why?: string; peerNam
 const planOf = (v: AdminSetView, policy?: PolicyBody) => planSetEntries(v.entries, v.declined, policy, NOW, 'posix');
 const lines = (v: AdminSetView, machine = 'thinkcentre'): string[] => setBlockLines({ machine, view: v, plan: planOf(v), now: NOW });
 
-describe('setBlockLines in policy mode local (MACH-161)', () => {
-  it('prints no admin command (refused on that machine), says why and what to do instead', () => {
+describe('setBlockLines in policy mode local (MACH-161, MACH-168)', () => {
+  it('prints no admin command (refused on that machine), says it is decided there and prints the two commands that work there, with the real set id', () => {
     const v = viewOf([{ id: 'a', shell: 'sh', text: 'flow status' }]);
     const out = setBlockLines({ machine: 'thinkcentre', view: v, plan: planOf(v), now: NOW, policyMode: 'local' }).join('\n');
     expect(out).not.toContain('machine admin allow-set');
     expect(out).toContain('thinkcentre manages its own allow list (policy mode local)');
-    expect(out).toContain('machine policy delegate');
+    expect(out).toContain('machine policy allow-set 0a4e28ba --entries <numbers or ids> | --all-entries');
+    expect(out).toContain('machine policy deny-set 0a4e28ba [--reason <text>]');
+    expect(out).toContain('on thinkcentre');
+    expect(out).toContain('local passphrase');
     expect(out).toContain('flow status');
-  });
+});
 });
 
 describe('setBlockLines', () => {

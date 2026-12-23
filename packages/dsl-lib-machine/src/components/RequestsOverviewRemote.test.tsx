@@ -6,7 +6,7 @@ import { AbExperiments } from '@wadeck-app/dsl-ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { RequestsOverview, type RequestsOverviewProps } from './RequestsOverview.js';
-import { describedTip } from '../testTooltip.js';
+import { describedTip, hoverTip } from '../testTooltip.js';
 
 // The requests of ALL the trusted machines in ONE list (decision 74, revised): pulled by the admin page itself, signed in the browser with the unlocked key,
 // right after the unlock and every 15 s while the page is visible and the key is unlocked. No "load" button, no passphrase prompt from the timer.
@@ -172,11 +172,13 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
   });
 
   it('a peer that does not list this machine says so with the fix (from the peer), and the Unlock button then offers the signed list; the passphrase form pulls with the signature', async () => {
-    peekAnswer = (machine) => (machine === LAPTOP ? new Error('laptop does not list you as a recipient of its request notices, so you may not read its requests without the admin key: add this machine with `machine admin notify-to <machines>` on the admin machine, or unlock the admin key to list them with a signed request') : remoteAnswerOf(THINK));
+    peekAnswer = (machine) => (machine === LAPTOP ? new Error('laptop does not list you as a recipient of its request notices, so you may not read its requests without the admin key: on the admin machine run `machine admin notify-to yoga6 <current recipients>` (the list REPLACES the previous one: repeat the current recipients, `machine admin notify-to --list` shows them), or unlock the admin key to list them with a signed request') : remoteAnswerOf(THINK));
     render(<RequestsOverview {...props()} />);
     expect(await screen.findByLabelText(/^laptop: Needs admin key/, undefined, { timeout: 6_000 })).toBeInTheDocument();
     // The fix (a command) is in the tooltip of the chip only.
     expect(visibleMatches(/machine admin notify-to/)).toEqual([]);
+    // The tooltip carries the exact command and tells the list replaces the previous one.
+    expect(await hoverTip(screen.getByLabelText(/^laptop: Needs admin key/))).toContain('machine admin notify-to yoga6 <current recipients>');
     await findRow('hostname');
     await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     const dialog = await screen.findByRole('dialog');

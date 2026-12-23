@@ -203,3 +203,20 @@ describe('machine admin revoke --help', () => {
     expect(r.out).not.toContain('within 60 s of coming online');
   });
 });
+
+describe('admin notify-to help (MACH-172)', () => {
+  it.each([['help', 'admin', 'notify-to'], ['admin', 'notify-to', '--help'], ['admin', 'help', 'notify-to']])('%s %s %s prints the usage, the effect, why it matters and real examples', async (...args) => {
+    const r = await run(args);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe('');
+    expect(r.out).toContain('machine admin notify-to <machine>... | --list');
+    expect(r.out).toContain('REPLACES');
+    expect(r.out).toContain('Needs admin key');
+    expect(r.out).toContain('machine admin notify-to yoga6 midgard2');
+    expect(r.out).toContain('machine admin notify-to --list');
+  });
+
+  it('the group help lists it', async () => {
+    expect((await run(['admin', '--help'])).out).toContain('notify-to <machine>... | --list');
+  });
+});

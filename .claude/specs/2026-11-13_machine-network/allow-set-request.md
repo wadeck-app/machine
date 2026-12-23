@@ -113,7 +113,7 @@ Storage on the target: `<configDir>/allow-sets.json` (0600, no secret in it, har
 - Allow is the existing signing path: the CLI `machine admin allow-set <machine> <set-id-prefix> [--only 1,3,5 | --except 2,4] [--for <d> | --times <n> | --permanent]` and the page, both calling `nextPolicyBodyMany` (copy in `machine-webcrypto`, kept identical by the existing equality test). One passphrase, one policy version, compare-and-set on the base version (hard rule 4, decision 27).
 - A lifetime chosen by the admin applies to all selected entries unless an entry keeps its own hint; the hint is a default, never applied silently (the summary line says `lifetime from the manifest: 30d` or `chosen by you`). Flags `permanent`, 50 calls or more, more than 7 days stay `asked by the caller, not decided by you` (decision 96 colours).
 - Size: before the passphrase, `checkPolicySize` runs on the resulting body. Over the cap: refuse with the numbers and the fix (`select fewer entries`, `remove entries first`, `machine allowed <m>`), never trim silently. From 80 percent a warning. 50 entries of typical size (60 to 120 bytes each) stay well under the cap, but only the estimate decides, not this sentence.
-- Policy mode `local` (decision 68): the machine's own policy key signs, same path; the set card is then shown on the machine itself.
+- Policy mode `local` (decision 68): decided ON the machine that holds the set, see "Policy mode local" below (decisions 199, 200).
 - A manifest cannot widen a standing right: an entry whose `(shell, text)` is already allowed with the same limits is `already-allowed`, skipped, not duplicated; one with other limits is a renewal only when the admin chose it (`--renew`), as for a single Allow. Nothing is ever replaced by a set unless the admin signed that.
 - Deny or ignore: Deny of a set is restricting (no signature, no passphrase, web behind the PIN as decision 81), ends the set `denied` with the optional reason (`checkDenyReason`).
 - A set from a revoked or untrusted peer is refused at the session; revocation during the pending time ends the set `revoked` and the card says so.
@@ -156,6 +156,19 @@ Set outcomes: `granted` (every entry allowed or already-allowed), `partial`, `de
 | Requests page (phase 3) | ONE card per set: header (name, tool, caller, digest, countdown), table of entries with a checkbox (all on by default, none for a flagged entry? see open question 3), exact text, shell, lifetime hint, flags, per-entry result after the signature; actions Allow selected, Deny set; same PIN and unlock rules as the other Allow |
 | Notices | the summary frame makes the card appear without the passphrase; the content is loaded with the admin-signed `requests-list` (the card says `reported by <machine>, not verified live` until then) |
 | Allowed page, `machine allowed` | unchanged: entries show up as ordinary entries; no link to a set is stored in the policy |
+
+## Policy mode local (MACH-168, decisions 199, 200)
+
+A target in mode `local` accepts and stores a set exactly like any other (no mode check in `peerService`); verified by `batchAllowLocalModeE2e.test.ts`. An admin signature is not honored there (T-38 (d)), so the set is decided on that machine:
+
+| Command (on the machine that holds the set) | Effect |
+|---|---|
+| `machine policy allow-set <id> (--entries \| --all-entries) [--aliases] [--times \| --for \| --until]` | Same review screen as `admin allow-set` (shared `setReviewScreen`), y/N, ONE local passphrase, ONE policy signed with the local key (`signPolicy(..., 'local')`), installed here; entries not picked are marked declined through the daemon local op. Refused with the fix when the machine is in mode `admin` |
+| `machine policy deny-set <id> [--reason]` | Restricting: no key, no passphrase. Resolved by the local op `allowSetLocal`, which needs no notice-recipients list (only the holder resolves its own set) |
+
+- Admin side (decision 200): `admin allow | block | cmd-alias | allow-set` refuse a target KNOWN to be local before the passphrase, warn when its mode is unknown. The mode is what the peer reported in a `requests-list` answer, kept in `peer-modes.json` (display data, T-168). `admin allow-set` reads the set first (one passphrase), so for it a still-unknown mode is settled by that answer before anything is signed. R2 of `policy-mode-exposure.md` (signed record v2) will replace the record.
+- Caller side: the set acknowledgement is a strict frame (unknown field refused), so it does NOT carry the target mode; the caller texts (`ADMIN_VIEW`, `machine help batch-allow`) name both places.
+- Not built: browser approval (P2.7); the page text says it is CLI-only for now. Signing a local policy writes no audit line (same as `policy allow`; `admin-policy-signed` exists for admin paths only).
 
 ## Limits
 

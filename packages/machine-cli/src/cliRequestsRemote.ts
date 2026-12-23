@@ -1,3 +1,4 @@
+import { recordPeerMode } from './peerModes.js';
 import { existsSync } from 'node:fs';
 import { REQUESTS_LIST_MAX_GROUPS, clockSkewProblem, planSetAliases, planSetEntries, type AdminSetView, type PolicyBody, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
@@ -160,6 +161,12 @@ async function askPeer(ctx: CommandContext, trusted: TrustedPeer, ask: (session:
       // Which notice-recipients list this peer holds, kept for `machine admin notify-to --list`; a record that cannot be written is a warning, never a failure.
       const recordProblem = confirmFromAnswer(configDir, peer.peerId, result.answer, epochSeconds());
       if (recordProblem !== undefined) io.stderr(`[warn] ${recordProblem}\n`);
+      // The allow list mode the peer reports: remembered so that the commands that sign a policy for it can refuse a peer in mode local BEFORE the passphrase (MACH-168 (b)).
+      try {
+        recordPeerMode(configDir, peer.peerId, result.answer.policyMode, epochSeconds());
+      } catch (e) {
+        io.stderr(`[warn] the mode of ${peer.peerId} (${result.answer.policyMode}) could not be remembered: ${(e as Error).message}\n`);
+      }
       return { ok: true, answer: result.answer };
     } finally {
       connected.session.close();

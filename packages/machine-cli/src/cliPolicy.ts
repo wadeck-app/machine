@@ -7,6 +7,7 @@ import { NotInitializedError } from './errors.js';
 import { EXIT, editExit, parseIndex, type CommandContext, type UsageProblem } from './cliTypes.js';
 import { readPolicyMode } from './policyMode.js';
 import { runDelegate, runLocalAllow, runLocalBlock, runLocalCmdAlias, runLocalEnable, type LocalIo } from './policyLocal.js';
+import { runLocalAllowSet, runLocalDenySet } from './policyLocalSet.js';
 import { cmdAliasWords } from './cmdAliasFlags.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
 import { arityProblem, problem, quotingProblem, unknownShellProblem, usageFail } from './usageFail.js';
@@ -108,8 +109,38 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       return editExit(r);
     }
 
+    if (sub === 'allow-set' || sub === 'deny-set') {
+      // The sets of commands a caller asked of THIS machine (`machine batch-allow`), decided here with the local policy key (MACH-168).
+      const setUsage = 'usage: machine policy allow-set <set-id> (--entries <numbers or ids> | --all-entries | --aliases <names>) [--aliases <names>] [--times <n> | --for <duration> | --until <date>] | machine policy deny-set <set-id> [--reason <text>]';
+      const form = sub === 'allow-set' ? '<set-id> --entries <numbers or ids>' : '<set-id>';
+      if (first === undefined) return bad(arityProblem(`policy ${sub}`, form, 'the id of a set', undefined, setUsage));
+      if (second !== undefined) return bad(arityProblem(`policy ${sub}`, form, undefined, second, setUsage));
+      if (!/^[0-9a-f][0-9a-f-]{7,35}$/.test(first)) return bad(problem(`"${first.slice(0, 40)}" is not a set id.`, 'machine requests', `${setUsage} (give the first 8 or more characters of the id that \`machine requests\` prints: 0-9, a-f and -)`));
+      const lifetimeGiven = [args.times, args.for, args.until].some((v) => v !== undefined);
+      if (sub === 'deny-set') {
+        if (lifetimeGiven || args.entries !== undefined || args.allEntries === true || args.aliasPicks !== undefined) return bad(problem('`machine policy deny-set` signs nothing, so it takes no lifetime, no --entries, no --all-entries and no --aliases.', `machine policy deny-set ${first}`, setUsage));
+        const r = await runLocalDenySet(configDir, { setId: first, ...(args.reason !== undefined ? { reason: args.reason } : {}), say: local.say });
+        emit(r, '');
+        return EXIT.ok;
+      }
+      const chosen = [args.entries !== undefined, args.allEntries === true].filter(Boolean).length;
+      if (chosen > 1 || (chosen === 0 && args.aliasPicks === undefined)) {
+        return bad(problem('choose what to do with the set: --entries, --all-entries or --aliases.', `machine policy allow-set ${first} --entries <numbers or ids>`, `${setUsage} (--entries <numbers or ids> signs those entries, --all-entries signs every entry that can be signed, --aliases <names> signs proposed command aliases (alone or with the entries); \`machine requests\` lists the entries and aliases with their numbers and names; to refuse the whole set: \`machine policy deny-set ${first}\`)`));
+      }
+      if (args.reason !== undefined) return bad(problem('--reason belongs to `machine policy deny-set`.', `machine policy deny-set ${first} --reason "<text>"`, setUsage));
+      const r = await runLocalAllowSet(configDir, {
+        ...local,
+        setId: first,
+        action: args.allEntries === true ? { kind: 'all' } : args.entries !== undefined ? { kind: 'entries', text: args.entries } : { kind: 'aliases' },
+        ...(args.aliasPicks !== undefined ? { aliasPicks: args.aliasPicks } : {}),
+        lifetime: { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) },
+      });
+      emit(r, '');
+      return EXIT.ok;
+    }
+
     // sub === 'allow'
-    const usage = 'usage: machine policy allow [--shell cmd|ps|bash|sh] [--peer <machine>] [--times <n> | --for <duration> | --until <date>] [--renew] -- <command> | machine policy allow --remove [--shell <shell>] [--peer <machine>] (-- <command> | --index <n>) | machine policy allow --list';
+    const usage ='usage: machine policy allow [--shell cmd|ps|bash|sh] [--peer <machine>] [--times <n> | --for <duration> | --until <date>] [--renew] -- <command> | machine policy allow --remove [--shell <shell>] [--peer <machine>] (-- <command> | --index <n>) | machine policy allow --list';
     if (args.list && args.remove) return bad(problem('--list and --remove cannot be combined.', 'machine policy allow --list', usage));
     if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return bad(unknownShellProblem(args.shell, 'machine policy allow', '-- <command>'));
     const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(1);

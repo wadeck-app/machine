@@ -48,6 +48,17 @@ describe('requests-peek frame (unsigned, read-only, for a notice recipient)', ()
       }
     });
 
+    it('names the exact command with the caller name and says the list REPLACES the previous one (MACH-172)', () => {
+      const r = authorizeRequestsPeek({ selfName: 'laptop', peer: ME, peerName: 'yoga6', recipients: () => [OTHER] });
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.message).toContain('`machine admin notify-to yoga6 <current recipients>`');
+        expect(r.message).toContain('REPLACES');
+        expect(r.message).toContain('machine admin notify-to --list');
+        expect(r.message).toContain('recipient of its request notices');
+      }
+    });
+
     it('refuses everyone when this machine holds no list, with the fix', () => {
       const r = authorizeRequestsPeek({ selfName: 'laptop', peer: ME, recipients: () => undefined });
       expect(r).toMatchObject({ ok: false, reason: 'not-a-recipient' });

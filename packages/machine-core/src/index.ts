@@ -159,7 +159,8 @@ export {
   type StoredAllowSet,
 } from './allowSet.js';
 export { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts, usedProposals, type ProposalConflict } from './aliasProposal.js';
-export { aliasesToSign, describeEntryInput, parseAliasPick, parsePick, planSetAliases, planSetEntries, setEntryLifetime, type AliasPlan, type SetEntryPlan, type SetEntryStatus, type SetLifetime } from './allowSetAdmin.js';
+export { aliasesToSign, describeEntryInput, parseAliasPick, parsePick, pickSetEntries, planSetAliases, planSetEntries, setEntryLifetime, type AliasPlan, type SetEntryPlan, type SetEntryStatus, type SetLifetime, type SetPickAction } from './allowSetAdmin.js';
+export { adminTargetModeVerdict, type AdminTargetModeVerdict, type KnownTargetMode } from './adminTargetMode.js';
 export { suggestPattern, type PatternParam, type PatternSuggestion, type PatternUnmatched } from './suggestPattern.js';
 export {
   MANIFEST_MAX_BYTES,
@@ -602,7 +603,7 @@ export {
   type StoredNotice,
 } from './requestNotice.js';
 export { dropCoveredNotices, mayClearWith, type CoveredNotices } from './noticeCoverage.js';
-export { MAX_REQUESTS_PEEKS_PER_MINUTE, REQUESTS_PEEK_TYPE,authorizeRequestsPeek, buildRequestsPeek, parseRequestsPeek, type ParsedRequestsPeek, type RequestsPeek, type RequestsPeekAuthorization } from './requestsPeek.js';
+export { MAX_REQUESTS_PEEKS_PER_MINUTE, REQUESTS_PEEK_TYPE,authorizeRequestsPeek, notifyToFix, buildRequestsPeek, parseRequestsPeek, type ParsedRequestsPeek, type RequestsPeek, type RequestsPeekAuthorization } from './requestsPeek.js';
 export { MAX_DENY_FRAME_BYTES, buildRequestDeny, parseRequestDeny, type ParsedRequestDeny, type RequestDeny } from './requestDeny.js';
 export { CLOCK_SKEW_WARN_SECONDS, NOT_YET_VALID_LEEWAY_SECONDS, TIME_SYNC_FIX, clockSkewProblem, describeClockSkew, formatDuration, measuredSkew } from './clockSkew.js';
 export { MAX_DELIVER_FRAME_BYTES, MAX_DELIVERS_PER_MINUTE, buildDeliverDocument, parseDeliverAck, peerClock, parseDeliverDocument, type DeliverDocumentFrame, type DeliverOutcome } from './documentDelivery.js';

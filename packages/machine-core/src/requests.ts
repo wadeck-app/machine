@@ -502,9 +502,10 @@ export function describeHistory(h: HistoryEntry, options: { nameOf?: (uuid: stri
 }
 
 /**
- * What the owner reads for a SET of commands asked of a machine that manages its own allow list (policy mode local, MACH-161). `machine admin allow-set` is refused there and
- * a set has no per-row command, so no command is printed: what can be done today is said instead. Shared by the Requests page and `machine requests`.
+ * What the owner reads for a SET of commands asked of a machine that manages its own allow list (policy mode local, MACH-161, MACH-168). `machine admin allow-set` is refused there
+ * (an admin signature is not honored) and a set has no per-row command: the set is decided ON that machine with `machine policy allow-set` (one review, the LOCAL passphrase, one
+ * policy signed with the local key) or refused with `machine policy deny-set`. The page cannot do it yet (P2.7, browser local signing): said. Shared by the Requests page and `machine requests`.
  */
 export function localModeSetNotice(machine: string): string {
-  return `${machine} manages its own allow list (policy mode local): this set cannot be approved on a machine that manages its own allow list yet (an admin signature would be refused). You can deny the whole set, allow single commands one by one with \`machine policy allow\` on ${machine} (it asks the local passphrase), or give the list back to the admin with \`machine policy delegate\`.`;
+  return `${machine} manages its own allow list (policy mode local): an admin signature would be refused, so this set is decided on ${machine} itself, from the CLI (not on this page yet). Approve it there with \`machine policy allow-set <set-id> --entries <numbers> | --all-entries\` (one review, the local passphrase, one policy), or refuse it with \`machine policy deny-set <set-id>\` (no passphrase). \`machine policy delegate\` gives the whole list back to the admin.`;
 }

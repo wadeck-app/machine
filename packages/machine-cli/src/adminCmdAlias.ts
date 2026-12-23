@@ -1,3 +1,4 @@
+import { guardAdminTarget } from './adminTargetGuard.js';
 import { commandAliasView, nextCommandAliasBody, signPolicy, type CommandAliasEdit, type CommandAliasView } from '@wadeck-app/machine-core';
 import type { Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
@@ -76,6 +77,7 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   if (toSelf && network.policyMode === 'local') {
     throw new Error(`this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use \`machine policy cmd-alias ${o.mode === 'remove' ? 'rm' : 'set'} ...\` on this machine, or \`machine policy delegate\` to give the list back to the admin first. Nothing was signed`);
   }
+  guardAdminTarget({ configDir, target, toSelf, command: 'machine admin cmd-alias', local: '`machine policy cmd-alias set <name> "<text>"`', now: o.now(), warn: o.warn ?? o.say });
   const name = o.name as string;
   const edit = nextCommandAliasBody(current, { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name }, o.mode === 'set' ? { kind: 'set', name, text: o.text as string } : { kind: 'remove', name });
   if (!edit.changed) {

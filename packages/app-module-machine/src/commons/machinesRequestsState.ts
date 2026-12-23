@@ -126,7 +126,7 @@ const LOCAL_NOTE = (name: string): string => `${name} manages its own allow list
 
 // Copy of machine-core `localModeSetNotice` (requestsLocalModeMock.test.ts compares the two).
 const LOCAL_SET_NOTE = (name: string): string =>
-  `${name} manages its own allow list (policy mode local): this set cannot be approved on a machine that manages its own allow list yet (an admin signature would be refused). You can deny the whole set, allow single commands one by one with \`machine policy allow\` on ${name} (it asks the local passphrase), or give the list back to the admin with \`machine policy delegate\`.`;
+  `${name} manages its own allow list (policy mode local): an admin signature would be refused, so this set is decided on ${name} itself, from the CLI (not on this page yet). Approve it there with \`machine policy allow-set <set-id> --entries <numbers> | --all-entries\` (one review, the local passphrase, one policy), or refuse it with \`machine policy deny-set <set-id>\` (no passphrase). \`machine policy delegate\` gives the whole list back to the admin.`;
 
 function rowsOf(seed: RequestsMachineSeed, machine: { uuid: string; name: string }, state: RequestsState, nowMs: number) {
   const elapsed = Math.floor((nowMs - state.startedAtMs) / 1000);

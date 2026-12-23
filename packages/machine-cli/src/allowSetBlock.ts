@@ -1,4 +1,4 @@
-import { describeInput, localModeSetNotice, printable, shortDigest, type AdminSetView, type AliasPlan, type SetEntryPlan, type SetEntryStatus } from '@wadeck-app/machine-core';
+import { describeInput, printable, shortDigest, type AdminSetView, type AliasPlan, type SetEntryPlan, type SetEntryStatus } from '@wadeck-app/machine-core';
 import { relativeText } from './humanTime.js';
 
 // The text of a set that waits for the owner (allow-set-request.md): the block `machine requests <machine>` prints and the table `machine admin allow-set`
@@ -114,11 +114,19 @@ export function setBlockLines(i: SetBlockInput): string[] {
   if (left.length < i.plan.length) out.push(`    ${i.plan.length - left.length} of ${i.plan.length} entries already allowed, not listed`);
   for (const p of left) out.push(...entryLines(p, '    '));
   // MACH-161: no admin command for a machine that manages its own list (`machine admin allow-set` is refused there): say what can be done instead.
+  const id = short(view.id);
+  // MACH-168: decided ON that machine with its local key. The page text is the shared notice; the screen prints the commands with the real id.
   if (i.policyMode === 'local') {
-    out.push(...wrapText(localModeSetNotice(machine), WIDTH, '    '));
+    out.push(...wrapText(`${machine} manages its own allow list (policy mode local): an admin signature would be refused, so this set is decided on ${machine} itself (run these there):`, WIDTH, '    '));
+    out.push(`    approve: machine policy allow-set ${id} --entries <numbers or ids> | --all-entries`);
+    if (i.aliasRows?.some((r) => r.pickable) === true) out.push(`             --aliases <names>: also (or only) sign the proposed aliases above`);
+    out.push(`             lifetime: --for <duration> | --times <n> | --until <date>, else the hint of the entry`);
+    out.push(`             one review, the local passphrase, one policy signed with the local key`);
+    out.push(`    refuse:  machine policy deny-set ${id} [--reason <text>]`);
+    out.push(`             no signature and no passphrase: it only refuses`);
+    out.push(...wrapText('the page cannot do it yet (browser signing with the local key is not built); `machine policy delegate` gives the whole list back to the admin', WIDTH, '    '));
     return out;
   }
-  const id = short(view.id);
   out.push(`    sign:   machine admin allow-set ${machine} ${id} --entries <numbers or ids> | --all-entries`);
   if (i.aliasRows?.some((r) => r.pickable) === true) out.push(`            --aliases <names>: also (or only) sign the proposed aliases above`);
   out.push(`            lifetime: --for <duration> | --times <n> | --until <date>, else the hint of the entry`);

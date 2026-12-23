@@ -1,3 +1,4 @@
+import { recordPeerMode } from './peerModes.js';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,6 +64,8 @@ beforeEach(async () => {
   b = join(root, 'b');
   runs = [];
   passphrase = await provision(root, a, b, [{ shell: SHELL, command: 'plain command' }]);
+  // The admin machine knows b reported mode admin (MACH-168 (b): an unknown mode is a warning, which these tests are not about).
+  recordPeerMode(a, readMachine(b).uuid, 'admin', 1);
 });
 afterEach(async () => {
   while (stoppers.length > 0) await stoppers.pop()?.();

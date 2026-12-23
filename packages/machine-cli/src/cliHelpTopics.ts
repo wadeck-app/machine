@@ -138,7 +138,7 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      when every entry is allowed; 4 partly allowed (at once when the owner decided every entry), 5 denied by the owner, 6 expired, 7 withdrawn, 8 nothing allowed when the wait is over. Without --wait: exit 0 = the target
                                      answered (it does NOT mean allowed), 1 the target refused (cause and fix printed), 2 usage, 3 unknown machine, 255 unreachable or a target that is too
                                      old (\`machine cli update\` there: allow sets are never degraded to single requests). --json: one document.
-                                     The owner decides on the admin machine: \`machine requests <machine>\` lists the sets, \`machine admin allow-set\` signs or refuses one.
+                                     The owner decides on the admin machine: \`machine requests <machine>\` lists the sets, \`machine admin allow-set\` signs or refuses one. When <machine> manages its own allow list (policy mode local) the owner decides on <machine> itself: \`machine requests\` there, then \`machine policy allow-set\` (one review, the local passphrase) or \`machine policy deny-set\`; this caller text cannot tell which, it never learns the mode (the set acknowledgement is a strict frame).
                                      NOT BUILT: the Requests page card of a set, the recipient side of the summary notice (an older recipient answers unknown-message), the per-entry
                                      state already-allowed (an entry already in force reads allowed) and typed phase 2 values (path, host, ref).
 `,
@@ -477,6 +477,12 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      --remove withdraws it (by text, or --index <n>); --peer edits the own list of one registered
                                      peer (a new list copies only the PERMANENT default entries and names the ones it leaves out);
                                      --list shows what is allowed with the calls left (read-only, no passphrase, any mode)
+  policy allow-set <set-id> (--entries <numbers or ids> | --all-entries | --aliases <names>) [--times <n> | --for <duration> | --until <date>]
+                                     mode local: decide ON THIS MACHINE a set of commands a caller asked for (machine batch-allow): ONE review (every entry in
+                                     full), ONE local passphrase, ONE policy signed with the local key; the entries not picked are marked declined.
+                                     \`machine requests\` lists the sets; the Requests page cannot do it yet (browser signing with the local key is not built)
+  policy deny-set <set-id> [--reason <text>]
+                                     mode local: refuse the whole set, no signature and no passphrase; the caller reads denied and the reason
   policy block [--shell <s>] [--reason <text>] -- <command>
                                      mode local: BLOCK one command on THIS machine (exact, or typed): refused at once whatever the allow list says, never held
                                      (difference, y/N, local passphrase, signed with the local key, installed here); --remove withdraws it (by text or

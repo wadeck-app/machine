@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { LocalInterface, SignedDocument, WakeMethod } from '@wadeck-app/machine-core';
 import { startMachineDaemon, type RunningDaemon } from './daemonEntry.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
+import { recordPeerMode } from './peerModes.js';
 import { readMachine } from './identity.js';
 import type { InboxTimer } from './inboxLoop.js';
 import { cli, fakeTiming, ok } from './testing.js';
@@ -48,6 +49,8 @@ beforeEach(async () => {
   await ok(b, ['join', SECOND_CODE, '--relay', relay.url, '--no-wait']);
   expect((await cli(a, ['admin', 'approve', '--relay', relay.url], async () => passphrase, { ask: yes })).code).toBe(0);
   expect((await cli(b, ['join', '--resume'], undefined, { timing: fakeTiming(), ask: yes })).code).toBe(0);
+  // The admin machine knows laptop reported mode admin (MACH-168 (b): an unknown mode is a warning, which these tests are not about).
+  recordPeerMode(a, readMachine(b).uuid, 'admin', 1);
 });
 afterEach(async () => {
   while (stoppers.length > 0) await stoppers.pop()?.();

@@ -728,7 +728,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
 
   if (command === 'policy') {
     const [sub, first, second] = rest;
-    if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block' || sub === 'cmd-alias') return await runPolicyModeCommand(ctx, { prompt, ask: askLine });
+    if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block' || sub === 'cmd-alias' || sub === 'allow-set' || sub === 'deny-set') return await runPolicyModeCommand(ctx, { prompt, ask: askLine });
     if (sub !== 'install') return bad(unknownSubcommandProblem('policy', sub));
     if (first === undefined || second !== undefined) return bad(arityProblem('policy install', '<signed-policy.json>', first === undefined ? 'the signed-policy.json file' : undefined, second));
     const body = installPolicy(configDir, readObject(first, 'policy') as never, { now });

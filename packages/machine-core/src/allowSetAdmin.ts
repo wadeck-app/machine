@@ -222,7 +222,19 @@ export function parsePick(text: string, plan: readonly SetEntryPlan[]): PickResu
   return { ok: true, indices: [...chosen].sort((a, b) => a - b) };
 }
 
-export type SetLifetime = { ok: true; input: LifetimeInput; source: 'hint' | 'chosen' } | { ok: false; message: string };
+/** What the owner asked to sign from a set: the entries he names, every entry that can be signed, or the proposed aliases alone (no entry). */
+export type SetPickAction = { kind: 'entries'; text: string } | { kind: 'all' } | { kind: 'aliases' };
+
+/** The pick of the action over the plan: `entries` is parsed (and refused with the cause), `all` is every entry that can be signed, `aliases` picks no entry. */
+export function pickSetEntries(action: SetPickAction, plan: readonly SetEntryPlan[]): PickResult {
+  if (action.kind === 'entries') return parsePick(action.text, plan);
+  if (action.kind === 'aliases') return { ok: true, indices: [] };
+  const indices = plan.filter((p) => p.pickable).map((p) => p.index);
+  if (indices.length === 0) return { ok: false, message: `nothing in this set can be signed: ${plan.map((p) => `${p.index} ${p.status}${p.status === 'refused' && p.note !== undefined ? ` (${p.note})` : ''}`).join(', ')}` };
+  return { ok: true, indices };
+}
+
+export type SetLifetime ={ ok: true; input: LifetimeInput; source: 'hint' | 'chosen' } | { ok: false; message: string };
 
 /**
  * The lifetime that is signed for one entry. A flag of the owner (`--times`, `--for`, `--until`) wins for every picked entry and is `chosen`; else the hint of

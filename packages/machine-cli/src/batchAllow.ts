@@ -48,7 +48,7 @@ export const BATCH_POLL_MS = 5000;
 export const BATCH_PROGRESS_MS = 30_000;
 
 /** Said by every output that leaves a set waiting: where the owner decides it. */
-export const ADMIN_VIEW = 'the owner decides it on the Requests page of the admin machine, or with `machine requests <machine>` (lists the set) and `machine admin allow-set <machine> <set-id> --entries <numbers> | --all-entries | --deny`';
+export const ADMIN_VIEW = 'the owner decides it on the Requests page of the admin machine, or with `machine requests <machine>` (lists the set) and `machine admin allow-set <machine> <set-id> --entries <numbers> | --all-entries | --deny`; but when <machine> manages its own allow list (policy mode local) the owner decides it on <machine> itself: `machine requests` there lists the set with the commands that work there (`machine policy allow-set`, `machine policy deny-set`)';
 
 type ManifestText = { ok: true; text: string } | { ok: false; kind: 'usage'; message: string; fix: string; detail?: string } | { ok: false; kind: 'invalid'; message: string; errors?: ManifestError[] };
 

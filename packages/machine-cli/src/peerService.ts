@@ -26,6 +26,7 @@ import {
   MAX_REQUESTS_PEEKS_PER_MINUTE,
   REQUESTS_LIST_MAX_LIFETIME_SECONDS,
   authorizeRequestsPeek,
+  notifyToFix,
   parseRequestsPeek,
   MAX_NOTICES_PER_MINUTE,
   parseRequestDeny,
@@ -594,7 +595,7 @@ class PeerService {
     const parsed = parseRequestsPeek(message);
     if (!parsed.ok) return this.refuse(session, id, 'bad-requests-peek', `${parsed.message}: the peer runs an incompatible version`);
     const { peek } = parsed;
-    const allowed = authorizeRequestsPeek({ selfName: this.deps.self.name, peer: session.peerId, recipients });
+    const allowed = authorizeRequestsPeek({ selfName: this.deps.self.name, peer: session.peerId, peerName: this.nameOf(session), recipients });
     if (!allowed.ok) {
       if (allowed.reason === 'recipients-unreadable') this.problem(`cannot read the notice recipients (${allowed.message}): requests peeks are refused until it is fixed`);
       return this.refuse(session, peek.id, allowed.reason, allowed.message);
@@ -942,7 +943,7 @@ class PeerService {
       return this.refuse(session, undefined, 'not-a-recipient', `${name} holds no notice-recipients list, so no machine may deny its requests remotely: run \`machine admin distribute ${name}\` on the admin machine (then deny again), or ${manual}`);
     }
     if (!recipients.includes(session.peerId)) {
-      return this.refuse(session, undefined, 'not-a-recipient', `${name} does not list you as a recipient of its request notices, so you may not deny its requests: add this machine with \`machine admin notify-to <machines>\` on the admin machine, or ${manual}`);
+      return this.refuse(session, undefined, 'not-a-recipient', `${name} does not list you as a recipient of its request notices, so you may not deny its requests: ${notifyToFix(this.nameOf(session))}, or ${manual}`);
     }
     if (holds === undefined) {
       return this.refuse(session, undefined, 'not-held', `${name} does not hold requests (its daemon runs without hold support): nothing to deny`);
@@ -1086,7 +1087,7 @@ class PeerService {
       return this.refuse(session, undefined, 'not-a-recipient', `${name} holds no notice-recipients list, so no machine may resolve its sets: run \`machine admin distribute ${name}\` on the admin machine after \`machine admin notify-to <machines>\`, then resolve again`);
     }
     if (!recipients.includes(session.peerId)) {
-      return this.refuse(session, undefined, 'not-a-recipient', `${name} does not list you as a recipient of its request notices, so you may not resolve its sets: add this machine with \`machine admin notify-to <machines>\` on the admin machine (the policy you signed is not affected)`);
+      return this.refuse(session, undefined, 'not-a-recipient', `${name} does not list you as a recipient of its request notices, so you may not resolve its sets: ${notifyToFix(this.nameOf(session))} (the policy you signed is not affected)`);
     }
     const { resolve } = parsed;
     const ctx = { policy: this.deps.policy(), peer: '', now, usage: (key: string) => this.deps.usage.count(key), ...(this.deps.platform !== undefined ? { platform: this.deps.platform } : {}) };

@@ -31,7 +31,7 @@ describe('batch-allow: the human screen', () => {
 
 describe('batch-allow: where the owner decides', () => {
   it('the Requests page shows sets: the text says where, never that it does not', () => {
-    expect(ADMIN_VIEW).toBe('the owner decides it on the Requests page of the admin machine, or with `machine requests <machine>` (lists the set) and `machine admin allow-set <machine> <set-id> --entries <numbers> | --all-entries | --deny`');
-    expect(nextStep('laptop', ack({}))).toBe('ask the owner of laptop to decide the 1 waiting command: the owner decides it on the Requests page of the admin machine, or with `machine requests laptop` (lists the set) and `machine admin allow-set laptop <set-id> --entries <numbers> | --all-entries | --deny`');
+    expect(ADMIN_VIEW).toBe('the owner decides it on the Requests page of the admin machine, or with `machine requests <machine>` (lists the set) and `machine admin allow-set <machine> <set-id> --entries <numbers> | --all-entries | --deny`; but when <machine> manages its own allow list (policy mode local) the owner decides it on <machine> itself: `machine requests` there lists the set with the commands that work there (`machine policy allow-set`, `machine policy deny-set`)');
+    expect(nextStep('laptop', ack({}))).toBe('ask the owner of laptop to decide the 1 waiting command: the owner decides it on the Requests page of the admin machine, or with `machine requests laptop` (lists the set) and `machine admin allow-set laptop <set-id> --entries <numbers> | --all-entries | --deny`; but when laptop manages its own allow list (policy mode local) the owner decides it on laptop itself: `machine requests` there lists the set with the commands that work there (`machine policy allow-set`, `machine policy deny-set`)');
   });
 });

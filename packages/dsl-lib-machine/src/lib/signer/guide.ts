@@ -16,12 +16,53 @@ export interface InstallInfo {
   problem?: string | undefined;
 }
 
-/** One line of the steps: `code` is a command or a path shown apart and copyable; `warning` is a line the human must not miss. */
+/** One line of the steps: `code` is a command or a path shown apart and copyable; `warning` is a line the human must not miss; `seen` is what the human should see when the step worked. */
 export interface InstallStep {
   text: string;
   code?: string;
   warning?: boolean;
+  seen?: string;
 }
+
+/** The address of the extensions page. A web page cannot open it (observed in headless Chrome: a link, target=_blank, window.open and location.href all do nothing, silently): it is shown copyable. */
+export const EXTENSIONS_ADDRESS = 'chrome://extensions';
+
+// Windows drive (C:\ or C:/), UNC (\\host\share) or POSIX (/).
+function isAbsolutePath(path: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\') || path.startsWith('/');
+}
+
+interface Resolved {
+  out?: string;
+  repoRoot?: string;
+  /** The warnings that explain what is missing (cause and fix), shown first. */
+  warnings: InstallStep[];
+}
+
+// ONE place that decides what the steps may show as a path: an absolute folder, or a warning saying why not. A relative path is never shown.
+function resolveInfo(info: InstallInfo): Resolved {
+  const warnings: InstallStep[] = [];
+  let out: string | undefined;
+  if (info.outFolder === undefined || info.outFolder === '') {
+    warnings.push({ text: `Install folder unknown: ${info.problem ?? 'the install folder has not been loaded yet'}. Any --out folder works meanwhile.`, warning: true });
+  } else if (!isAbsolutePath(info.outFolder)) {
+    warnings.push({ text: `Install folder not absolute: the machine module gave "${info.outFolder}". Fix: update the machine module, then press Check again.`, warning: true });
+  } else out = info.outFolder;
+  let repoRoot: string | undefined;
+  if (info.repoRoot === undefined || info.repoRoot === '') {
+    if (out !== undefined || info.outFolder === undefined || info.outFolder === '') {
+      warnings.push({
+        text: 'Build command unavailable: the machine repository was not found next to the module, so no absolute path can be given. Fix: start the machine module from a folder inside your clone, then press Check again.',
+        warning: true,
+      });
+    }
+  } else if (!isAbsolutePath(info.repoRoot)) {
+    warnings.push({ text: `Repository folder not absolute: the machine module gave "${info.repoRoot}". Fix: update the machine module, then press Check again.`, warning: true });
+  } else repoRoot = info.repoRoot;
+  return { ...(out !== undefined ? { out } : {}), ...(repoRoot !== undefined ? { repoRoot } : {}), warnings };
+}
+
+const buildCommand = (origin: string, repoRoot: string, out: string | undefined): string => `node "${repoRoot}/${BUILD_SCRIPT}" --origin ${origin} --out "${out ?? '<folder>'}"`;
 
 /** A reason as one sentence: first letter up, ending with one period (the extension's own words may already end with one). */
 export function reasonLine(reason: string): string {
@@ -31,26 +72,31 @@ export function reasonLine(reason: string): string {
 }
 
 /**
- * The steps to put the extension in the browser, minimal: build, load, id, check. `origin` is the address of THIS page: the only page the build lets talk to the
- * extension (another page address needs its own --origin). The caveat "the id Chrome shows was never verified" lives in the spec, not on the page.
+ * The numbered steps to put the extension in the browser. `origin` is the address of THIS page: the only page the build lets talk to the extension (another page
+ * address needs its own --origin). No path is ever relative: when the module could not give an absolute folder, a warning says why and what to do.
  */
 export function installSteps(origin: string, info: InstallInfo): InstallStep[] {
-  const steps: InstallStep[] = [];
-  const out = info.outFolder !== undefined && info.outFolder !== '' ? info.outFolder : undefined;
-  if (out === undefined) {
-    const cause = info.problem ?? 'the install folder has not been loaded yet';
-    steps.push({ text: `Install folder unknown: ${cause}. Any --out folder works meanwhile.`, warning: true });
+  const { out, repoRoot, warnings } = resolveInfo(info);
+  const steps: InstallStep[] = [...warnings];
+  steps.push(
+    repoRoot !== undefined
+      ? { text: '1. Once: run npm install, Node 24 or later is needed (skip it if already done):', code: `npm install --prefix "${repoRoot}"` }
+      : { text: '1. Once: run npm install in your machine repository clone (Node 24 or later is needed).' },
+  );
+  if (repoRoot !== undefined) {
+    steps.push({ text: '2. Build the extension for this page address (other page address: edit --origin):', code: buildCommand(origin, repoRoot, out), seen: 'A line starting with "built" ends the output.' });
   }
-  const script = info.repoRoot !== undefined ? `${info.repoRoot}/${BUILD_SCRIPT}` : BUILD_SCRIPT;
-  const command = `node "${script}" --origin ${origin} --out "${out ?? '<folder>'}"`;
-  steps.push({
-    text: info.repoRoot !== undefined ? '1. Build (other page address: edit --origin):' : '1. Build in your machine repo clone (other page address: edit --origin):',
-    code: command,
-  });
-  steps.push(out !== undefined ? { text: '2. chrome://extensions > Developer mode > Load unpacked:', code: out } : { text: '2. chrome://extensions > Developer mode > Load unpacked, then pick the build folder.' });
-  steps.push({ text: `3. Extension id must be ${EXTENSION_ID}.` });
-  steps.push({ text: '4. Press Check again.' });
-  return steps;
+  steps.push({ text: `3. Open ${EXTENSIONS_ADDRESS} in a new tab: browsers do not let a web page open it, so copy it and paste it in the address bar.`, code: EXTENSIONS_ADDRESS });
+  steps.push({ text: '4. Turn on Developer mode (switch at the top right of that page).', seen: 'Load unpacked, Pack extension and Update buttons appear.' });
+  steps.push({ text: '5. Click Load unpacked and select this folder:', ...(out !== undefined ? { code: out } : {}), seen: `A Machine signer card appears with the id ${EXTENSION_ID}.` });
+  steps.push({ text: '6. Come back to this tab and press Check again.', seen: 'The badge reads Installed, not paired: press Pair. Once done the line reads Signer extension: Paired.' });
+  return renumber(steps);
+}
+
+// The steps keep their meaning when a build step is missing: the numbers are rewritten in order.
+function renumber(steps: InstallStep[]): InstallStep[] {
+  let n = 0;
+  return steps.map((s) => (s.warning === true ? s : { ...s, text: s.text.replace(/^\d+\./, `${++n}.`) }));
 }
 
 /** The steps to pair this page with the extension. The key id is NOT shown here: the human compares what the extension window shows with `machine status`. */
@@ -64,12 +110,15 @@ export function pairSteps(origin: string): string[] {
 }
 
 /**
- * The steps to bring an outdated extension up to date: rebuild into the same folder, reload it in the browser. One copyable command (the same as the install
- * build), no "Load unpacked" again: the folder is already loaded.
+ * The steps to bring an outdated extension up to date: rebuild into the same folder, reload it in the browser. The same absolute build command as the install,
+ * no "Load unpacked" again: the folder is already loaded.
  */
 export function updateSteps(origin: string, info: InstallInfo): InstallStep[] {
-  const build = installSteps(origin, info).filter((s) => s.warning === true || (s.code !== undefined && s.text.startsWith('1.')));
-  const steps = build.map((s) => (s.code !== undefined ? { ...s, text: '1. Rebuild:' } : s));
-  steps.push({ text: '2. chrome://extensions > reload (circular arrow) on Machine signer, then press Check again.' });
-  return steps;
+  const { out, repoRoot, warnings } = resolveInfo(info);
+  const steps: InstallStep[] = [...warnings];
+  if (repoRoot !== undefined) steps.push({ text: '1. Rebuild:', code: buildCommand(origin, repoRoot, out), seen: 'A line starting with "built" ends the output.' });
+  steps.push({ text: `2. Open ${EXTENSIONS_ADDRESS} in a new tab (browsers do not let a web page open it: copy it):`, code: EXTENSIONS_ADDRESS });
+  steps.push({ text: '3. Click the circular arrow on the Machine signer card.' });
+  steps.push({ text: '4. Come back to this tab and press Check again.', seen: 'The badge no longer reads Outdated.' });
+  return renumber(steps);
 }

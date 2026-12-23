@@ -73,7 +73,7 @@ export interface LocalIo {
 
 const isYes = (answer: string): boolean => /^\s*(y|yes)\s*$/i.test(answer);
 
-async function confirm(io: LocalIo, question: string, whatNotDone: string, command: string): Promise<void> {
+export async function confirm(io: LocalIo, question: string, whatNotDone: string, command: string): Promise<void> {
   let answer: string;
   try {
     answer = await io.ask(question);
@@ -117,7 +117,7 @@ function readKeyEnvelope(configDir: string): AdminKeyEnvelope {
 }
 
 /** The passphrase is typed now, every time; the hint (stored in clear in the key file) is shown above the prompt. */
-async function unlockLocalKey(configDir: string, expectedPublicKey: string, prompt: Prompt): Promise<SigningKeyPair> {
+export async function unlockLocalKey(configDir: string, expectedPublicKey: string, prompt: Prompt): Promise<SigningKeyPair> {
   const envelope = readKeyEnvelope(configDir);
   const file = localPolicyKeyFile(configDir);
   let hint: string | undefined;

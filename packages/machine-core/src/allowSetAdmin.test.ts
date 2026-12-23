@@ -3,7 +3,7 @@ import { authorize, type PolicyBody, type PolicyEntry } from './policy.js';
 import { parseManifest, type Manifest } from './manifest.js';
 import { nextPolicyBodyMany, entryFromText } from './policyEdit.js';
 import { parseLifetime } from './lifetime.js';
-import { parsePick, planSetEntries, setEntryLifetime } from './allowSetAdmin.js';
+import { parsePick, pickSetEntries, planSetEntries, setEntryLifetime } from './allowSetAdmin.js';
 
 // allow-set-request.md, slice 2: what the admin machine decides from a set, with no I/O: the status of every entry against its own record of the policy, the
 // numbers or ids the owner picks, and the lifetime that is signed. Nothing here adds a right: `nextPolicyBodyMany` plus the admin signature does.
@@ -157,5 +157,20 @@ describe('the subset is signed as ONE policy, and a set grants nothing until the
     expect(allowed('flow status')).toBe(true);
     expect(allowed('flow show abc --json')).toBe(true);
     expect(allowed('flow list')).toBe(false);
+  });
+});
+
+describe('pickSetEntries (shared by `machine admin allow-set` and `machine policy allow-set`)', () => {
+  const plan = planSetEntries(manifestOf([entry(), entry({ id: 'flow-list', text: 'flow list' }), entry({ id: 'flow-show', text: 'flow show <flowId:name> --json' })]).entries, [], policyOf([{ shell: 'sh', command: 'flow list' }]), NOW, 'posix');
+
+  it('entries: the parsed pick; all: every entry that can be signed; aliases: no entry', () => {
+    expect(pickSetEntries({ kind: 'entries', text: '3,1' }, plan)).toEqual({ ok: true, indices: [1, 3] });
+    expect(pickSetEntries({ kind: 'all' }, plan)).toEqual({ ok: true, indices: [1, 3] });
+    expect(pickSetEntries({ kind: 'aliases' }, plan)).toEqual({ ok: true, indices: [] });
+  });
+
+  it('all with nothing that can be signed is refused with the status of every entry', () => {
+    const none = plan.map((p) => ({ ...p, pickable: false }));
+    expect(pickSetEntries({ kind: 'all' }, none)).toMatchObject({ ok: false, message: expect.stringContaining('nothing in this set can be signed: 1 new, 2 already-allowed, 3 new') });
   });
 });

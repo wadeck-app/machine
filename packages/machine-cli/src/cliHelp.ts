@@ -196,6 +196,13 @@ const GROUPS: GroupHelp[] = [
         examples: ['machine admin distribute laptop', 'machine admin distribute --policy policy-laptop.json'],
       },
       {
+        name: 'notify-to',
+        usage: 'notify-to <machine>... | --list',
+        text: 'choose the machines that receive the notices of held requests: signs the list (admin passphrase, typed, never sent) and sends it to every trusted machine. Needed because a machine that is not on the list cannot read the requests of its peers without the admin key (the Requests page chip says "Needs admin key"). The list REPLACES the previous one: name every machine that must stay on it. This machine may name itself. Information only: it grants no right',
+        options: ['<machine>...   name, alias, uuid or unique uuid prefix of a trusted machine, or this machine by its name', '--list   show the current recipients and who holds the list (no passphrase, no signature)'],
+        examples: ['machine admin notify-to yoga6 midgard2', 'machine admin notify-to --list'],
+      },
+      {
         name: 'share-key',
         usage: 'share-key --to <machine>[,<machine>...] [--resend]',
         text: 'send the ENCRYPTED admin key to machines already enrolled, so that any of them can approve, allow and invite (a new machine gets it with its approval)',
@@ -361,6 +368,29 @@ const GROUPS: GroupHelp[] = [
           '--list   show what is allowed here, numbered, with the calls left (no passphrase)',
         ],
         examples: ['machine policy allow -- "ipconfig /all"', 'machine policy allow --peer desktop --shell ps --for 1h -- "Get-Date"', 'machine policy allow --list', 'machine policy allow --remove --index 3'],
+      },
+      {
+        name: 'allow-set',
+        usage: 'allow-set <set-id> (--entries <numbers or ids> | --all-entries | --aliases <names>) [--aliases <names>] [--times <n> | --for <duration> | --until <date>]',
+        text: 'mode local: decide ON THIS MACHINE a SET of commands that a caller asked for (machine batch-allow): ONE review screen (every entry in full), ONE local passphrase, ONE policy signed with the local policy key; `machine requests` lists the sets',
+        options: [
+          '<set-id>   the first 8 or more characters of the id that `machine requests` prints',
+          '--entries <numbers or ids>   the entries to sign: numbers (1,3), ranges (2-4) or entry ids, as listed; an entry that is already allowed, declined or refused cannot be picked; the entries you do not pick are marked declined (the caller reads them declined)',
+          '--all-entries   every entry that can be signed; no per-entry review: read the table first with `machine requests`',
+          '--aliases <names>   the proposed command aliases to sign, by name, alone or with the entries (same rules as `machine admin allow-set --help`)',
+          '--times <n> | --for <duration> | --until <date>   the lifetime of EVERY picked entry; without it each entry uses the lifetime hint of the caller (said as asked by the caller); an entry with no hint and no flag is refused (--for permanent says explicitly that it never expires)',
+          'what happens   the set and the policy difference, the size check, the unsafe-entry warnings, y/N, then the local passphrase, then the policy is installed here; a set grants nothing by itself (hard rule 4: only the policy signed with the local key does)',
+          'mode admin   refused with the fix: the owner decides on the admin machine (`machine admin allow-set <this machine> <set-id> ...`); `machine policy local enable` takes the list over',
+          'the Requests page cannot do it yet: browser signing with the local key is not built',
+        ],
+        examples: ['machine requests', 'machine policy allow-set 0a4e28ba --entries 1,3 --for 7d', 'machine policy allow-set 0a4e28ba --all-entries --for 1h'],
+      },
+      {
+        name: 'deny-set',
+        usage: 'deny-set <set-id> [--reason <text>]',
+        text: 'mode local: refuse the whole SET on this machine: no signature, no passphrase (it only restricts); the caller reads denied and the reason, and `machine batch-allow --wait` exits 5',
+        options: ['<set-id>   the first 8 or more characters of the id that `machine requests` prints', '--reason <text>   the words the caller reads (printable ASCII, at most 200 characters)'],
+        examples: ['machine policy deny-set 0a4e28ba', 'machine policy deny-set 0a4e28ba --reason "not on this machine"'],
       },
       {
         name: 'block',
@@ -603,12 +633,6 @@ export function helpRequest(positional: string[], helpFlag: boolean): HelpAnswer
   return helpFlag ? { kind: 'global' } : undefined;
 }
 
-/**
- * The commands that are listed in the global help (`machine --help`, text in cli.ts) and not in `GROUPS`: they have no group help page yet.
- * Part of the command list of the parity guard (parity.test.ts checks this list against the global help text, so a new one cannot be forgotten).
- */
-const GLOBAL_HELP_ONLY_SUBS: Record<string, string[]> = { admin: ['notify-to'] };
-
 /** The top-level commands of the global help that are not command groups (the groups are `GROUPS`). */
 export const TOP_LEVEL_COMMANDS: string[] = ['setup', 'init', 'status', 'list', 'resolve', 'allowed', 'run', 'batch-allow', 'run-defaults', 'hold-limits', 'ping', 'daemon', 'stop', 'join', 'requests', 'log', 'wake', 'wake-info', 'network'];
 
@@ -621,7 +645,6 @@ export function allCommandIds(): string[] {
   for (const g of GROUPS) {
     ids.push(g.name);
     for (const s of g.subs) ids.push(`${g.name} ${s.name}`);
-    for (const extra of GLOBAL_HELP_ONLY_SUBS[g.name] ?? []) ids.push(`${g.name} ${extra}`);
   }
   return ids;
 }

@@ -349,15 +349,17 @@ describe('summarizeRequests: the stdin declaration of a refused request', () => 
   });
 });
 
-describe('localModeSetNotice (MACH-161)', () => {
-  it('says a set cannot be approved on a machine that manages its own list and what can be done now, never the admin command', () => {
+describe('localModeSetNotice (MACH-161, MACH-168)', () => {
+  it('says the truth: approve with `machine policy allow-set` ON that machine, deny with `machine policy deny-set`, from the CLI there (not the page yet), never the admin command', () => {
     const text = localModeSetNotice('thinkcentre');
     expect(text).toContain('thinkcentre manages its own allow list (policy mode local)');
-    expect(text).toContain('cannot be approved');
-    expect(text).toContain('deny the whole set');
-    expect(text).toContain('machine policy allow');
-    expect(text).toContain('machine policy delegate');
+    expect(text).toContain('machine policy allow-set <set-id> --entries <numbers> | --all-entries');
+    expect(text).toContain('machine policy deny-set <set-id>');
+    expect(text).toContain('on thinkcentre');
+    expect(text).toContain('local passphrase');
+    expect(text).toContain('not on this page yet');
     expect(text).not.toContain('machine admin allow-set');
+    expect(text).not.toContain('cannot be approved');
     expect(text).not.toContain('each row');
   });
 });
