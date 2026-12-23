@@ -275,11 +275,12 @@ const GROUPS: GroupHelp[] = [
       },
       {
         name: 'connect',
-        usage: 'connect <machine> [--shell cmd|ps|bash|sh | --no-shell] [--address <host:port>]... [--type direct|ping-if-not-reachable-magic-packet] [--wake-mac <mac>] [--show | --remove]',
+        usage: 'connect <machine> [--network <name>] [--shell cmd|ps|bash|sh | --no-shell] [--address <host:port>]... [--type direct|ping-if-not-reachable-magic-packet] [--wake-mac <mac>] [--show | --remove]',
         text: 'how THIS machine reaches a peer: pinned addresses, Wake-on-LAN (stored locally, no secret)',
         options: [
           '--shell cmd|ps|bash|sh   default shell of `machine run <machine>` here (used when run has no --shell, else the platform of this machine); --no-shell forgets it',
           '--address <host:port>   pin an address (repeatable, up to 8); wins over the relay record',
+          '--network <name>   act on the connections file of that network (connections-<name>.json, created by a write) instead of the active one; see `machine help network`',
           '--wake-mac <aa:bb:cc:dd:ee:ff>   the MAC to wake (typed by you, never taken from the relay)',
           '--wake-broadcast <ipv4>, --wake-probe <s>, --wake-wait <s>, --wake-max-unicast <n>, --wake-max-broadcast <n>, --wake-connect-timeout <ms>, --wake-settle <s>, --wake-hedge <ms>   wake tuning (see `machine --help`)',
           '--show   the effective values; --remove   forget the settings of that peer',
@@ -609,7 +610,7 @@ export function helpRequest(positional: string[], helpFlag: boolean): HelpAnswer
 const GLOBAL_HELP_ONLY_SUBS: Record<string, string[]> = { admin: ['notify-to'] };
 
 /** The top-level commands of the global help that are not command groups (the groups are `GROUPS`). */
-export const TOP_LEVEL_COMMANDS: string[] = ['setup', 'init', 'status', 'list', 'resolve', 'allowed', 'run', 'batch-allow', 'run-defaults', 'hold-limits', 'ping', 'daemon', 'stop', 'join', 'requests', 'log', 'wake', 'wake-info'];
+export const TOP_LEVEL_COMMANDS: string[] = ['setup', 'init', 'status', 'list', 'resolve', 'allowed', 'run', 'batch-allow', 'run-defaults', 'hold-limits', 'ping', 'daemon', 'stop', 'join', 'requests', 'log', 'wake', 'wake-info', 'network'];
 
 /**
  * Every command id of the CLI, as the help prints it: a top-level command (`status`), a group alone (`admin`, which shows a read-only view) and each

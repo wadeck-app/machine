@@ -131,6 +131,8 @@ export interface Parsed {
   address?: string;
   /** Every `--address` (repeatable for `machine peer connect`, once elsewhere). */
   addressList: string[];
+  /** `machine peer connect --network <name>`: the network (connections file) the command acts on. */
+  network?: string;
   /** `machine run` and `machine ping`: wake the peer when it cannot be reached / never. */
   wake: boolean;
   noWake: boolean;

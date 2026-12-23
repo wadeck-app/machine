@@ -417,6 +417,21 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      at login, same LAN), how to find the MAC, and the \`machine peer connect\` command to run here.
                                      Plain text, reads local files only, sends nothing. Exit 0, 3 unknown machine
 `,
+  'network': `  network use <name> | list [--json] | copy <from> <to>   one COMPLETE connections file per named network
+                                     connections.json is the network "default"; the others are connections-<name>.json in the
+                                     configuration directory. A name is 1 to 24 of a-z 0-9 and hyphens (single hyphens inside).
+                                     use <name>    switch the ONE active network by hand (active-network.json, absent = default);
+                                                   every command reads only that file: never a merge, no auto-detection
+                                     list          every network, its file, the addresses pinned per peer, the active one marked
+                                     copy <from> <to>   duplicate a file, never overwrite: \`machine network copy default vissigen\`
+                                                   turns the connections.json you already have into a named network
+                                     A switch or a copy never deletes a file. A peer with no entry in the active network but
+                                     entries in another one gives a [warn] naming those networks (the relay record is then used).
+                                     \`machine peer connect <machine> --network <name> ...\` writes that file (created when new)
+                                     Examples: machine peer connect thinkcentre --network vissigen --address 192.168.1.20:47921
+                                               machine network use vissigen      machine network use home      machine network list
+                                     Exit 0, 2 usage error (an unknown network: the known ones and the creating command are named)
+`,
   'requests': `  requests [--limit <n>] [--all-segments] [--json] the commands peers asked THIS machine to run that were refused because they are not allowed, grouped
                                      by machine, shell and command (count, first and last time), newest first, with the exact command that
                                      allows each (\`machine admin allow <this machine> ...\`, or \`machine policy allow ...\` in mode local).

@@ -23,6 +23,7 @@ import { groupHelpText, helpRequest, LOCAL_ALIASES_REMOVED } from './cliHelp.js'
 import { helpFix, usageProblem } from './flagScope.js';
 import { warnLocalAliasLeftover } from './localAliasLeftover.js';
 import { runWake, runWakeInfo } from './cliWake.js';
+import { runNetworkSets } from './cliNetworkSets.js';
 import { runBatchAllow } from './batchAllow.js';
 import { runAuditCommand } from './cliAudit.js';
 import { runHoldLimits } from './cliHoldLimits.js';
@@ -116,7 +117,8 @@ Commands:
   peer                               the peers (read-only)
   peer info                          this machine's public identity
   peer import <bundle.json>          trust a peer from an admin-signed bundle
-  peer connect <machine>             how this machine reaches a peer (addresses, Wake-on-LAN, shell)
+  peer connect <machine>             how this machine reaches a peer (addresses, Wake-on-LAN, shell, --network)
+  network use|list|copy            one connections file per network (home, vissigen), switched by hand
   peer forget-record <peer>          lift the rollback check of one peer
   policy install <signed.json>       install a signed policy
   policy local [enable]              who manages the allow list of this machine
@@ -283,7 +285,8 @@ function parse(argv: string[]): Parsed {
       const v = valueOf('--address');
       out.addressList.push(v);
       out.address ??= v;
-    } else if (a === '--wake') out.wake = true;
+    } else if (a === '--network') out.network = valueOf('--network');
+    else if (a === '--wake') out.wake = true;
     else if (a === '--no-wake') out.noWake = true;
     else if (a === '--show') out.show = true;
     else if (a === '--no-shell') out.noShell = true;
@@ -478,6 +481,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     if (command === 'audit') return await runAuditCommand(ctx);
     if (command === 'wake') return await runWake(ctx);
     if (command === 'wake-info') return runWakeInfo(ctx);
+    if (command === 'network') return runNetworkSets(ctx);
     if (command === 'run-defaults') {
       return runRunDefaults(ctx);
     }

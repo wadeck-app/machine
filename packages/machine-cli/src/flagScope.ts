@@ -14,7 +14,7 @@ import { MAX_PROMPT_TIMEOUT_SECONDS } from './prompt.js';
 const DOCUMENT_SENDING_ADMIN = new Set(['allow', 'allow-set', 'block', 'cmd-alias', 'sign-policy', 'distribute', 'notify-to', 'approve', 'revoke', 'rename', 'alias', 'share-key']);
 
 /** The commands that take no argument, or at most one: a typo is refused instead of silently ignored. */
-const MAX_POSITIONAL: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, log: 0, install: 1, 'batch-allow': 1 }; // run-log
+const MAX_POSITIONAL: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, network: 3, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, log: 0, install: 1, 'batch-allow': 1 }; // run-log
 
 /** The fix of `unexpected argument` and of an unknown option: the help of the command when it has one, else the list of commands. */
 export function helpFix(command: string | undefined): string {
@@ -46,6 +46,7 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
     return p('"--" only introduces a command line on `machine run`, `machine admin|policy allow` and `machine admin|policy block`.', `machine ${line}`);
   }
   const peerConnect = command === 'peer' && rest[0] === 'connect';
+  if (args.network !== undefined && !peerConnect) return p('--network only applies to `machine peer connect <machine> --network <name> ...`.', 'machine peer connect <machine> --network <name> --address <host:port>', 'it is the network file that command acts on; `machine network use <name>` switches the active network');
   if (args.via !== undefined && command !== 'join') return p('--via only applies to `machine join`.', 'machine join --via <host:port>', 'it enrolls through a machine of the network: `machine help join`');
   if (args.log && command !== 'join') return p('--log only applies to `machine join`.', 'machine join --log', '`machine log` is the activity log of this machine, `machine join --log` the last lines of the join diagnostic log');
   if (args.closeWindow === true && !(command === 'admin' && rest[0] === 'invite')) return p('--close only applies to `machine admin invite`.', 'machine admin invite --close', 'it closes the introduction window of this machine');

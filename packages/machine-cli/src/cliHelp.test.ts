@@ -93,6 +93,16 @@ describe('group help: the four forms', () => {
     expect((await run(['help', 'ping'])).out).toBe(r.out);
   });
 
+  it('`machine help network` (and --help) explain the named networks, and peer connect documents --network', async () => {
+    const r = await run(['help', 'network']);
+    expect(r.code).toBe(0);
+    for (const needle of ['network use <name>', 'list [--json]', 'copy <from> <to>', 'connections-<name>.json', 'active-network.json', '1 to 24', 'never a merge', 'vissigen', 'home', '[warn]']) expect(r.out).toContain(needle);
+    expect((await run(['network', '--help'])).out).toBe(r.out);
+    const connect = await run(['peer', 'connect', '--help']);
+    expect(connect.code).toBe(0);
+    expect(connect.out).toContain('--network <name>');
+  });
+
   it('the global help says what a bare group does and where the group help is', async () => {
     const r = await run(['--help']);
     expect(r.out).toMatch(/machine help <group>/);

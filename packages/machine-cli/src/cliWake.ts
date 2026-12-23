@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { basename } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { isIPv4 } from 'node:net';
 import {
@@ -6,7 +8,10 @@ import {
   WAKE_TUNING_DEFAULTS,
   WAKE_TUNING_FIELDS,
   WAKE_TUNING_LIMITS,
+  DEFAULT_NETWORK,
+  addNetworkCommand,
   checkTuning,
+  networkNameProblem,
   parseAddress,
   parseMac,
   resolveMachineRef,
@@ -22,8 +27,9 @@ import {
   type WakeTuningField,
 } from '@wadeck-app/machine-core';
 import { EXIT, type CommandContext } from './cliTypes.js';
-import { connectionsFile, readConnections, removeConnection, updateConnection, ConnectionsError } from './connectionsStore.js';
+import { connectionsFileOf, networksWithPeer, readActiveNetwork, readConnections, removeConnection, updateConnection, ConnectionsError } from './connectionsStore.js';
 import { readMachine, type MachineIdentity } from './identity.js';
+import { defaultNamingHint } from './cliNetworkSets.js';
 import { loadNetwork } from './network.js';
 import { describeAddress, PeerAddressError, readPeerRecords } from './peerAddresses.js';
 import { wakeInfoText } from './wakeInfo.js';
@@ -145,7 +151,16 @@ export function wakeSettingsFor(ctx: CommandContext, peer: PeerToReach, connecti
 /** `connections.json` for `peer`, or a failure already reported. */
 export function connectionOf(ctx: CommandContext, peer: PeerToReach): { ok: true; connection: PeerConnection | undefined } | { ok: false; exit: number } {
   try {
-    return { ok: true, connection: readConnections(ctx.configDir).peers[peer.peerId] };
+    const connection = readConnections(ctx.configDir).peers[peer.peerId];
+    if (connection === undefined) {
+      // Only the active network is read (decision 198): if the peer has settings elsewhere, say so instead of silently using the relay record.
+      const active = readActiveNetwork(ctx.configDir);
+      const elsewhere = networksWithPeer(ctx.configDir, peer.peerId, active);
+      if (elsewhere.length > 0) {
+        ctx.io.stderr(`[warn] "${peer.name}" has no settings in the active network "${active}" (it has some in: ${elsewhere.join(', ')}): the relay record is used. Switch with \`machine network use <name>\` or add them with \`${addNetworkCommand(active).replace('<machine>', peer.name)}\`\n`);
+      }
+    }
+    return { ok: true, connection };
   } catch (e) {
     if (e instanceof ConnectionsError) return { ok: false, exit: ctx.fail(e.message) };
     throw e;
@@ -235,6 +250,10 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
   if (args.shell !== undefined && args.noShell) return usageFail(ctx, problem('--shell and --no-shell cannot be combined.', `machine peer connect ${ref} --shell <cmd|ps|bash|sh>`, '--shell sets the default shell of that peer, --no-shell forgets it'));
   if (args.show && args.remove) return usageFail(ctx, problem('--show and --remove cannot be combined.', `machine peer connect ${ref} --show`, '--show only reads, --remove deletes the settings of the peer'));
   if ((args.show || args.remove) && settingFlags.length > 0) return usageFail(ctx, problem(`${args.show ? '--show' : '--remove'} takes no setting.`, `machine peer connect ${ref} ${args.show ? '--show' : '--remove'}`, 'give the settings in one command, then `--show`'));
+  if (args.network !== undefined) {
+    const badName = networkNameProblem(args.network);
+    if (badName !== undefined) return usageFail(ctx, problem(`--network: ${badName}`, `machine peer connect ${ref} --network <name> ...`, "a name is 1 to 24 of a-z 0-9 and single hyphens"));
+  }
   if (!args.show && !args.remove && settingFlags.length === 0) {
     return usageFail(ctx, problem('nothing to set.', `machine peer connect ${ref} --address <host:port>`, `${detail} (give --shell, --address, --type, --wake-mac or a timing flag: --wake-probe, --wake-wait, --wake-max-unicast, --wake-max-broadcast, --wake-connect-timeout, --wake-settle, --wake-hedge; or --show / --remove)`));
   }
@@ -278,19 +297,25 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
   const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.connect);
   if ('exit' in trusted) return trusted.exit;
   const { peer } = trusted;
-  const file = connectionsFile(configDir);
 
   try {
-    const current = readConnections(configDir).peers[peer.peerId];
+    // --network selects the file (decision 198), else the active network's. A file that does not exist yet is created by a write, never by --show.
+    const network = args.network ?? readActiveNetwork(configDir);
+    const file = connectionsFileOf(configDir, network);
+    const current = readConnections(configDir, args.network).peers[peer.peerId];
     if (args.show) {
       if (args.json) emit(showDocument(peer.name, peer.peerId, current), '');
       else if (current === undefined) {
         io.stdout(`${peer.name} (${peer.peerId}): no connection settings: direct, the address comes from the relay record. Pin an address or set up Wake-on-LAN with: machine peer connect ${peer.name} --address <host:port> --wake-mac <aa:bb:cc:dd:ee:ff>\n`);
       } else io.stdout(`${showLines(peer.name, peer.peerId, file, current).join('\n')}\n`);
+      if (!args.json && args.network === undefined) {
+        const hint = defaultNamingHint(configDir);
+        if (hint !== undefined) io.stderr(hint);
+      }
       return EXIT.ok;
     }
     if (args.remove) {
-      const removed = removeConnection(configDir, peer.peerId);
+      const removed = removeConnection(configDir, peer.peerId, args.network);
       if (args.json) emit({ removed, uuid: peer.peerId, name: peer.name }, '');
       else io.stdout(removed ? `[ok] "${peer.name}": connection settings removed (addresses come from the relay record again, no Wake-on-LAN)\n` : `[info] "${peer.name}" has no connection settings: nothing to remove\n`);
       return EXIT.ok;
@@ -338,10 +363,14 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
       }
     }
 
-    const saved = updateConnection(configDir, peer.peerId, () => next);
     if (autoType) io.stderr(`[info] type set to ${TYPE_NOTE}: "${peer.name}" is woken when it cannot be reached (keep it off with --type direct)\n`);
     // The names of what changed are said; the before and after go to the log (--verbose).
     const changed: string[] = [];
+    const newNetwork = !existsSync(file);
+    const saved = updateConnection(configDir, peer.peerId, () => next, args.network);
+    if (newNetwork && args.network !== undefined && network !== DEFAULT_NETWORK) {
+      io.stderr(`[info] network "${network}" created (${basename(file)})${network === readActiveNetwork(configDir) ? '' : `; it is not the active one: \`machine network use ${network}\` switches`}\n`);
+    }
     if (current !== undefined) {
       const was = (value: string | undefined): string => value ?? 'none';
       const change = (label: string, before: string | undefined, after: string | undefined): void => {
@@ -357,7 +386,7 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
       for (const field of WAKE_TUNING_FIELDS) change(LABELS[field].label, current.wake === undefined ? undefined : valueText(field, current.wake[field]), saved.wake === undefined ? undefined : valueText(field, saved.wake[field]));
     }
     if (args.json) emit({ saved: true, ...showDocument(peer.name, peer.peerId, saved) }, '');
-    else ctx.out.say(`[ok] "${peer.name}": connection settings saved (${current === undefined ? `\`machine peer connect ${peer.name} --show\` lists them` : changed.length === 0 ? 'unchanged' : `changed: ${changed.join(', ')}`})`);
+    else ctx.out.say(`[ok] "${peer.name}": connection settings saved${args.network !== undefined ? ` in network "${network}" (${file})` : ""} (${current === undefined ? `\`machine peer connect ${peer.name} --show\` lists them` : changed.length === 0 ? 'unchanged' : `changed: ${changed.join(', ')}`})`);
     return EXIT.ok;
   } catch (e) {
     if (e instanceof ConnectionsError || e instanceof NotInitializedError) return fail(e.message);

@@ -32,6 +32,7 @@ export const PARITY: Record<string, Parity> = {
   'requests': { kind: 'module', route: ['/requests', '/requests/remote', '/requests/peek', '/hold-progress/:machine/:id', '/allow', '/deny', '/dismiss-notice'], note: 'the Requests page: list, remote list of the peers (signed, or the unsigned peek while the key is locked), hold progress, Allow, Deny, Dismiss' },
   'log': { kind: 'module', route: ['/activity'], note: 'the Activity page (the commands this machine sent and received)' },
   'wake': { kind: 'planned', item: 'P2.5 wake now + peer connect', reason: 'sends UDP packets from the backend process and needs a sensitive route; not built yet' },
+  'network': { kind: 'cli-only', reason: 'a local, manual choice of which connections file this machine uses (decision 198); a page running on the same machine has no use for switching it' },
   'wake-info': { kind: 'planned', item: 'P1.6 wake / connect view + wake-info', reason: 'a read-only checklist, not built yet' },
 
   // machine admin
