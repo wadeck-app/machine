@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
 import { entryMatches, type Shell } from '@wadeck-app/machine-core';
 import { readAdminPin } from './admin.js';
-import { policyRecordFile, readPolicyRecord } from './adminAllow.js';
+import { policyPendingFile, readPendingPolicy } from './policyRecord.js';
 import { pendingPolicyNote } from './noPolicy.js';
 
 /**
- * The extra line of a refusal printed by `machine run`: this machine signed a policy for the peer recently (the record `admin allow` /
+ * The extra line of a refusal printed by `machine run`: this machine signed a policy for the peer that the peer has not acknowledged (the PENDING file `admin allow` /
  * `admin sign-policy` writes), so the refusal is likely the relay delay. Absent when there is no record (not the admin machine), or it is
  * not a recent one. A record that cannot be read is said (a warning), never silently skipped.
  */
@@ -17,9 +17,9 @@ export function pendingPolicyLine(
   warn: (text: string) => void,
 ): string | undefined {
   if (refusal.reason !== 'no-policy' && refusal.reason !== 'not-listed') return undefined;
-  if (!existsSync(policyRecordFile(configDir, peer.uuid))) return undefined;
+  if (!existsSync(policyPendingFile(configDir, peer.uuid))) return undefined;
   try {
-    const record = readPolicyRecord(configDir, peer.uuid, readAdminPin(configDir).adminPublicKey);
+    const record = readPendingPolicy(configDir, peer.uuid, readAdminPin(configDir).adminPublicKey);
     if (record === undefined) return undefined;
     const entries = record.body.peers[refusal.selfUuid] ?? record.body.defaults;
     return pendingPolicyNote({

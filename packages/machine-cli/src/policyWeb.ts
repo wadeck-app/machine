@@ -24,7 +24,8 @@ import {
   type SignedPolicy,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
-import { policyRecordFile, readPolicyRecord, recordSignedPolicy } from './adminAllow.js';
+import { policyPendingFile, readPolicyRecord, readPendingPolicy, recordInstalled, recordPending } from './policyRecord.js';
+import { noCopyNotice, pendingNotice, takeRecordNotices } from './policyRecord.js';
 import { clearCoveredNotices } from './noticesStore.js';
 import { adminRelayError } from './adminRelay.js';
 import { describeAttempt, describeDirect, type DirectCode, type DirectDelivery } from './directDelivery.js';
@@ -44,7 +45,7 @@ import { networkAliasMap } from './aliasesStore.js';
 //
 // What this side still does, because hard rule 4 and the daemon of the target do not trust the page: it verifies the admin signature against the
 // pinned key, the target, the compare-and-set of the base version and (for another machine) the inbox document, and only then stores and delivers
-// exactly like `machine admin allow` (recordSignedPolicy, installPolicy for this machine, the relay inbox for another one).
+// exactly like `machine admin allow` (recordPending, recordInstalled for this machine, the relay inbox for another one).
 
 export type Failure = { ok: false; reason: string; message: string };
 const fail = (reason: string, message: string): Failure => ({ ok: false, reason, message });
@@ -95,8 +96,11 @@ export interface AllowContextOk {
   adminPublicKey: string;
   /** The signed policy the next one is edited from (null: none is on record, the next one is version 1). The page re-verifies its signature. */
   current: SignedPolicy | null;
+  /** `the last one signed here` is the wire name of the CACHE: the last policy this machine knows the target installed (never a signed-but-undelivered one). */
   source: 'installed on this machine' | 'the last one signed here';
   delivery: 'install' | 'inbox';
+  /** Sentences the page shows with the review, before the passphrase: a signed policy still pending delivery (not in force), a legacy record moved aside, or `no copy of the policy here: building on version 0`. */
+  notes?: string[];
   /**
    * Another machine only (request-notices.md): the list of machines that receive request notices, stored on this admin machine (null: none yet) and this machine's
    * uuid. The page seals the stored list for the target, or signs `[selfUuid]` when there is none, in the same unlock as the policy.
@@ -155,12 +159,14 @@ function readInstalledPolicy(configDir: string, adminPublicKey: string): SignedP
   return found.sort((x, y) => y.body.version - x.body.version)[0];
 }
 
-type Base = { ok: true; current: SignedPolicy | undefined; source: AllowContextOk['source'] } | Failure;
+type Base = { ok: true; current: SignedPolicy | undefined; source: AllowContextOk['source']; notes: string[] } | Failure;
 
 function baseOf(configDir: string, target: { uuid: string; name: string }, toSelf: boolean, adminPublicKey: string): Base {
   try {
-    if (toSelf) return { ok: true, current: readInstalledPolicy(configDir, adminPublicKey), source: 'installed on this machine' };
-    return { ok: true, current: readPolicyRecord(configDir, target.uuid, adminPublicKey), source: 'the last one signed here' };
+    if (toSelf) return { ok: true, current: readInstalledPolicy(configDir, adminPublicKey), source: 'installed on this machine', notes: [] };
+    const current = readPolicyRecord(configDir, target.uuid, adminPublicKey);
+    const pending = pendingNotice(configDir, target.uuid, target.name, adminPublicKey, current);
+    return { ok: true, current, source: 'the last one signed here', notes: [...takeRecordNotices(), ...(pending === undefined ? [] : [pending]), ...(current === undefined ? [noCopyNotice(target.name)] : [])] };
   } catch (e) {
     return fail('policy-record-invalid', (e as Error).message);
   }
@@ -222,6 +228,7 @@ export function allowContext(configDir: string, payload: unknown, now: number): 
     current: base.current ?? null,
     source: base.source,
     delivery: toSelf ? 'install' : 'inbox',
+    ...(base.notes.length === 0 ? {} : { notes: base.notes }),
     ...(noticeRecipients === undefined ? {} : { noticeRecipients }),
   };
 }
@@ -288,7 +295,7 @@ interface Trace {
   previous?: PolicyBody;
   /** The very policy on record, sent again. */
   retry?: boolean;
-  /** The signed policy was stored here (recordSignedPolicy or installPolicy): from then on it IS a signed version, whatever happens to the delivery. */
+  /** The signed policy was stored here (pending, or installed on this machine): a version was signed, whatever happens to the delivery. It is the BASE only once acknowledged. */
   recorded: boolean;
   handedOver?: boolean;
   /** Why a recorded policy was not delivered: the short cause, not the whole sentence with the command that finishes the job. */
@@ -389,7 +396,14 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
   if (!base.ok) return base;
   const currentVersion = base.current?.body.version ?? 0;
   // The very policy that is on record: a retry (the relay failed the first time, or the page was clicked twice). It is not a stale edit.
-  const isRetry = base.current !== undefined && canonicalize(base.current as unknown as Json) === canonicalize(policy as unknown as Json);
+  let pendingNow: SignedPolicy | undefined;
+  try {
+    pendingNow = toSelf ? undefined : readPendingPolicy(configDir, target.uuid, pin.adminPublicKey);
+  } catch (e) {
+    return fail('policy-record-invalid', (e as Error).message);
+  }
+  const same = (known: SignedPolicy | undefined): boolean => known !== undefined && canonicalize(known as unknown as Json) === canonicalize(policy as unknown as Json);
+  const isRetry = same(base.current) || same(pendingNow);
   trace.previous = base.current?.body;
   trace.retry = isRetry;
   if (isRetry && toSelf) return { ok: true, target, version: policy.body.version, delivery: 'installed', alreadyThere: true, deliveryText: installedText(target.name) };
@@ -424,18 +438,20 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     } catch (e) {
       return fail('refused', (e as Error).message);
     }
-    recordSignedPolicy(configDir, policy);
+    recordInstalled(configDir, policy);
     trace.recorded = true;
     return { ok: true, target, version: policy.body.version, delivery: 'installed', deliveryText: withNoticesWarning(installedText(target.name), clearCoveredNotices(configDir, policy.body, now)) };
   }
 
-  // The record first, like the CLI: the next edit starts from it, and `machine admin distribute --policy` can resend it.
-  recordSignedPolicy(configDir, policy);
+  // Pending first, like the CLI: `machine admin distribute --policy` can resend it. It is NOT the base of the next edit until the target acknowledges it.
+  recordPending(configDir, policy);
   trace.recorded = true;
   // Direct delivery first (decision 86): the very same sealed document, straight to the target. Only an acknowledged installation counts.
   const attempt = options.direct === undefined ? undefined : await options.direct(target, document as SignedDocument);
   if (attempt?.ok === true) {
     trace.handedOver = attempt.handedOver === true;
+    // Acknowledged installation (not a hand-over, which installs after a code is confirmed): now the cache, the base of the next edit.
+    if (attempt.handedOver !== true) recordInstalled(configDir, policy);
     const answer = {
       ok: true as const,
       target,
@@ -457,7 +473,7 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     // A machine that could not be dialled is OFFLINE (relay-free.md section 10): the decision stands, it gets the policy later. One that answered and refused, or no direct attempt at all, is a failure.
     if (attempt !== undefined && !attempt.ok && (attempt.code === 'unreachable' || attempt.code === 'no-answer')) {
       // Kept in memory for Retry delivery (#279): the document is the admin-signed one that was just verified, nothing is signed here.
-      const retry = `machine admin distribute --policy ${policyRecordFile(configDir, target.uuid)}`;
+      const retry = `machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}`;
       const report = emptyReport();
       report.machines = 1;
       report.offline = [{ toUuid: target.uuid, toName: target.name, kind: 'policy', cause: attempt.cause }];
@@ -478,7 +494,7 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     }
     const why = attempt === undefined ? 'no direct delivery is available in this process' : attempt.ok ? 'it did not install it' : attempt.cause;
     trace.cause = why;
-    return { ...fail('relay-error', `the policy is signed and recorded (version ${policy.body.version}) but "${target.name}" could not be reached directly (${why}) and this machine has no relay to keep it for later. Run \`machine admin distribute --policy ${policyRecordFile(configDir, target.uuid)}\` when "${target.name}" is online; it is safe to run again`), recorded: true };
+    return { ...fail('relay-error', `the policy is signed (version ${policy.body.version}) and kept pending, NOT in force, but "${target.name}" could not be reached directly (${why}) and this machine has no relay to keep it for later. Run \`machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}\` when "${target.name}" is online; it is safe to run again`), recorded: true };
   }
   try {
     await relayOf(access).client.putInboxDocument(target.uuid, document as SignedDocument);
@@ -488,7 +504,7 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     if (raw instanceof RelayError && raw.code === 'id_conflict') return { ok: true, target, version: policy.body.version, delivery: 'inbox', alreadyThere: true, ...fallback };
     const message = (adminRelayError(raw) as Error).message;
     trace.cause = message;
-    return { ...fail('relay-error', `the policy is signed and recorded (version ${policy.body.version}) but the relay did not store it for "${target.name}": ${message}. Run \`machine admin distribute --policy ${policyRecordFile(configDir, target.uuid)}\` to send it again; it is safe to run again`), recorded: true };
+    return { ...fail('relay-error', `the policy is signed (version ${policy.body.version}) and kept pending, NOT in force, but the relay did not store it for "${target.name}": ${message}. Run \`machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}\` to send it again; it is safe to run again`), recorded: true };
   }
 }
 

@@ -287,7 +287,7 @@ export function submitAllow(state: RequestsState, body: unknown): RequestsStep<u
   // No relay and the machine cannot be reached (the scenario says so): the policy is signed and recorded here, NOT delivered, and the answer says so in the words of the daemon.
   if (!self && (seed.mode === 'unreachable' || seed.allowOffline !== undefined)) {
     const cause = 'connect ETIMEDOUT';
-    const retry = `machine admin distribute --policy ~/.machine/policies/${target.uuid}.json`;
+    const retry = `machine admin distribute --policy ~/.machine/policies/${target.uuid}.pending.json`;
     // The daemon keeps the signed policy in memory for Retry delivery, unless it was restarted since (the scenario `nothing-retained`).
     const retained = seed.allowOffline?.retries !== 'nothing-retained';
     return {

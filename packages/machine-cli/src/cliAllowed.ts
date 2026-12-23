@@ -1,4 +1,6 @@
 import { join } from 'node:path';
+import { readAdminPin } from './admin.js';
+import { pendingNotice, takeRecordNotices } from './policyRecord.js';
 import { blockedList, commandAliasView, entryKey, resolveMachineRef, type PolicyBody, type PolicyEntry } from '@wadeck-app/machine-core';
 import { FileUsageStore } from './stores.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
@@ -70,6 +72,10 @@ export function runAllowed(ctx: CommandContext): number {
     }
 
     const record = recordedPolicy(configDir, target.uuid);
+    // A signed policy that the target never acknowledged is NOT in force and is not shown as allowed: one line says so (stdout, or stderr with --json).
+    const pendingLine = pendingNotice(configDir, target.uuid, target.name, readAdminPin(configDir).adminPublicKey, record);
+    const notes = [...takeRecordNotices(), ...(pendingLine === undefined ? [] : [pendingLine])];
+    for (const n of notes) (args.json ? io.stderr : io.stdout)(`${n}\n`);
     if (args.json) {
       emit({ uuid: target.uuid, name: target.name, source: 'signed-here', version: record?.body.version ?? 0, issuedAt: record?.body.issuedAt ?? null, defaults: record?.body.defaults ?? [], peers: record?.body.peers ?? {}, blocked: record === undefined ? [] : blockedList(record.body), ...(record === undefined || (record.body.aliases ?? []).length === 0 ? {} : { aliases: commandAliasView(record.body) }) }, '');
       return EXIT.ok;

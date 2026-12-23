@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { recordInstalled } from './policyRecord.js';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { runCli, type CliIo } from './cli.js';
 import { adminInit, adminKeyFile, readAdminPin, unlockAdminKey } from './admin.js';
 import { signAliasesFor } from './aliasesStore.js';
@@ -23,6 +24,24 @@ export async function cli(configDir: string, args: string[], prompt?: (label: st
   return cliRaw(configDir, asksAllowList ? [...args.slice(0, args.includes('--') ? args.indexOf('--') : args.length), '--policy', 'admin', ...args.slice(args.includes('--') ? args.indexOf('--') : args.length)] : args, prompt, extraIo);
 }
 
+let autoAcknowledge = false;
+/**
+ * Tests that sign several policies in a row with no network: the target "acknowledges" each one signed by `admin allow|block|cmd-alias|allow-set` (it becomes the cache, the base of
+ * the next edit, as an acknowledged delivery does). Without it a signed policy stays pending and is never a base (MACH-174, decision 201). Call with false in afterEach.
+ */
+export function acknowledgeSignedPolicies(on: boolean): void {
+  autoAcknowledge = on;
+}
+
+/** Every pending policy of `configDir` becomes the cache, as if the target had acknowledged it. */
+export function acknowledgePending(configDir: string): void {
+  const dir = join(configDir, 'policies');
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir)) {
+    if (name.endsWith('.pending.json')) recordInstalled(configDir, JSON.parse(readFileSync(join(dir, name), 'utf8')));
+  }
+}
+
 export async function cliRaw(configDir: string, args: string[], prompt?: (label: string) => Promise<string>, extraIo: Partial<CliIo> = {}): Promise<{ code: number; out: string; err: string }> {
   let out = '';
   let err = '';
@@ -30,6 +49,7 @@ export async function cliRaw(configDir: string, args: string[], prompt?: (label:
   const split = args.indexOf('--');
   const argv = split === -1 ? [...args, '--config-dir', configDir] : [...args.slice(0, split), '--config-dir', configDir, ...args.slice(split)];
   const code = await runCli(argv, { stdout: (t) => (out += t), stderr: (t) => (err += t), ...(prompt ? { prompt } : {}), discoveryScan: () => Promise.reject(new Error('a test ran a real LAN scan: inject io.discoveryScan')), discoveryEnv: { platform: 'linux', interfaces: () => ({}), categories: async () => ({ kind: 'undetectable' }) }, ...extraIo }, {});
+  if (autoAcknowledge && argv[0] === 'admin' && ['allow', 'block', 'cmd-alias', 'allow-set'].includes(argv[1] ?? '')) acknowledgePending(configDir);
   return { code, out, err };
 }
 
@@ -73,6 +93,8 @@ export async function provision(root: string, a: string, b: string, policy: Poli
   // The setup policy leaves its `admin-policy-signed` audit line (MACH-149); the tests that use this helper count the audit lines of their own, so they start from an empty log.
   rmSync(join(a, 'audit.log'), { force: true });
   await ok(b, ['policy', 'install', join(root, 'policy-b.json')]);
+  // Installing the file on B is the acknowledgement of the target: the policy signed on A is now the cache (the base) of A for B, not a pending one.
+  recordInstalled(a, JSON.parse(readFileSync(join(root, 'policy-b.json'), 'utf8')));
   // The admin passphrase, for tests that sign again from the admin machine.
   return passphrase;
 }

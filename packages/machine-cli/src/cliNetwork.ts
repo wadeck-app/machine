@@ -9,7 +9,7 @@ import { adminKeyFile, assertCanInitAdminKey, pinAdminKey, readAdminPin, signPol
 import { auditSignedPolicy, deliveryFromReport, policyAuditVia, policySignedReport } from './policyAuditCli.js';
 import { createSteps, trackedSay } from './steps.js';
 import { createAdminKey, runJoinCommand } from './cliJoin.js';
-import { readPolicyRecord, recordSignedPolicy, runAllow, ShellChoiceError } from './adminAllow.js';
+import { readPolicyRecord, recordInstalled, recordPending, runAllow, ShellChoiceError } from './adminAllow.js';
 import { runAllowSet } from './adminAllowSet.js';
 import { enableAfterJoin } from './cliStartup.js';
 import { adminLogin, runApprove } from './adminApprove.js';
@@ -386,8 +386,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       } catch (e) {
         io.stderr(`[warn] the policy on record for ${signed.body.target} could not be read (${(e as Error).message}): the audit line counts every entry as new. Fix: check that file, or run \`machine admin distribute --policy <file>\` after repairing it\n`);
       }
-      // The base of the next `machine admin allow` for this machine.
-      recordSignedPolicy(configDir, signed);
+      // Pending, never the base of the next `machine admin allow`: only an acknowledgement by the target makes it the cache (below).
+      recordPending(configDir, signed);
       // ONE audit line and ONE log line for this signed policy, whatever happens to the delivery below; a line that cannot be written is a warning (the policy IS signed).
       const auditPolicy = async (delivery: AdminPolicyDelivery, cause?: string): Promise<void> => {
         // The name is for the reader of the log: a machine with an admin key but no identity or network yet (file mode) names the target by its uuid, said in the detail log.
@@ -425,6 +425,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       if (formatted.out) io.stderr(formatted.out);
       const outcome = deliveryFromReport(report, { failed: formatted.failed, toSelf: false, errText: formatted.failed ? formatted.err : '' });
       await auditPolicy(outcome.delivery, outcome.cause);
+      if (outcome.delivery === 'acknowledged') recordInstalled(configDir, signed);
       if (formatted.failed) {
         io.stderr(formatted.err);
         return EXIT.failure;

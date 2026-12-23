@@ -6,7 +6,7 @@ import type { SignedPolicy } from '@wadeck-app/machine-core';
 import { policyRecordFile } from './adminAllow.js';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
-import { cli, provision } from './testing.js';
+import { cli, provision, acknowledgeSignedPolicies } from './testing.js';
 
 // `machine admin cmd-alias` (command-aliases.md sections 5, 6, 7, 9 item 10): the definitions of the command aliases of ONE machine, shown with EVERY use before the
 // passphrase, signed with the admin key. A is the admin machine "desktop", B is "laptop" (policy v1: `echo listed`).
@@ -23,6 +23,7 @@ let pass: string;
 let counter = 0;
 
 beforeEach(async () => {
+  acknowledgeSignedPolicies(true);
   root = mkdtempSync(join(tmpdir(), 'machine-cmdalias-'));
   a = join(root, 'a');
   b = join(root, 'b');
@@ -30,6 +31,7 @@ beforeEach(async () => {
   counter = 0;
 });
 afterEach(() => {
+  acknowledgeSignedPolicies(false);
   rmSync(root, { recursive: true, force: true });
 });
 

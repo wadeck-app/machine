@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { checkPolicySize, signPolicy, type PolicyBody, type PolicyEntry } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAdminPin, unlockAdminKey } from './admin.js';
-import { recordSignedPolicy } from './adminAllow.js';
+import { recordInstalled } from './adminAllow.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
 import { cli, fakeTiming, ok, openDocumentFor } from './testing.js';
@@ -64,7 +64,7 @@ async function recordPolicy(defaults: PolicyEntry[]): Promise<PolicyBody> {
   const pin = readAdminPin(a);
   const body: PolicyBody = { v: 1, target: readMachine(b).uuid, version: 7, baseVersion: 6, adminKeyId: pin.adminKeyId, issuedAt: now() - 7200, notBefore: now() - 7200, notAfter: now() + 86_400, defaults, peers: {} };
   const pair = await unlockAdminKey(a, async () => passphrase);
-  recordSignedPolicy(a, signPolicy(body, pair.privateKeyPkcs8));
+  recordInstalled(a, signPolicy(body, pair.privateKeyPkcs8));
   return body;
 }
 

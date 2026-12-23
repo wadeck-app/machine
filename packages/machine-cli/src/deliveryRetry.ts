@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { isUuid, mayClearWith, verifyDocumentEnvelope, type PolicyBody, type SignedDocument, type SignedNoticeRecipients } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
-import { readPolicyRecord } from './adminAllow.js';
+import { readPendingPolicy, readPolicyRecord, recordInstalled } from './policyRecord.js';
 import type { ApproveDistributeAnswer } from './approveDistribute.js';
 import type { DirectCode, DirectDelivery } from './directDelivery.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
@@ -187,7 +187,8 @@ export async function retryDelivery(
     if (item.kind !== 'policy' || !(report.direct ?? []).some((d) => d.kind === 'policy' && d.toUuid === item.to.uuid && d.handedOver !== true)) continue;
     let recorded: PolicyBody | undefined;
     try {
-      recorded = readPolicyRecord(configDir, item.to.uuid, pin.adminPublicKey)?.body;
+      // The latest policy SIGNED here: the pending one, else the cache.
+      recorded = (readPendingPolicy(configDir, item.to.uuid, pin.adminPublicKey) ?? readPolicyRecord(configDir, item.to.uuid, pin.adminPublicKey))?.body;
     } catch (e) {
       noticeWarnings.push(`the stored request notices of "${item.to.name}" were not cleaned after the policy (${(e as Error).message})`);
       continue;
@@ -197,6 +198,9 @@ export async function retryDelivery(
       noticeWarnings.push(may.reason);
       continue;
     }
+    // The retained document is the pending file of this machine (same version): acknowledged, it becomes the cache.
+    const pending = readPendingPolicy(configDir, item.to.uuid, pin.adminPublicKey);
+    if (pending !== undefined && pending.body.version === item.policy.version) recordInstalled(configDir, pending);
     const cleared = clearCoveredNotices(configDir, item.policy, now);
     if (!cleared.ok) noticeWarnings.push(`${cleared.message}; dismiss them on the Requests page or delete notices.json`);
   }

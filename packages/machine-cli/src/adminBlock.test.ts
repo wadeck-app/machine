@@ -6,7 +6,7 @@ import type { SignedPolicy } from '@wadeck-app/machine-core';
 import { policyRecordFile } from './adminAllow.js';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
-import { cli, cliRaw, provision } from './testing.js';
+import { cli, cliRaw, provision, acknowledgeSignedPolicies } from './testing.js';
 
 // `machine admin block` (deny-list.md, section 5, DL-1, DL-7, DL-8, DL-13, DL-14): the next policy of ONE machine with a block added or removed, shown as a
 // difference with the overlap and the size, confirmed, signed with the admin passphrase. A is the admin machine "desktop", B is "laptop" (policy v1: `echo listed`).
@@ -24,6 +24,7 @@ let pass: string;
 let counter = 0;
 
 beforeEach(async () => {
+  acknowledgeSignedPolicies(true);
   root = mkdtempSync(join(tmpdir(), 'machine-block-'));
   a = join(root, 'a');
   b = join(root, 'b');
@@ -31,6 +32,7 @@ beforeEach(async () => {
   counter = 0;
 });
 afterEach(() => {
+  acknowledgeSignedPolicies(false);
   rmSync(root, { recursive: true, force: true });
 });
 

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
-import { cli, fakeTiming, ok } from './testing.js';
+import { cli, fakeTiming, ok, acknowledgeSignedPolicies } from './testing.js';
 
 // `machine admin allow` with typed entries and lifetimes (typed-parameters.md, phase 1). The signed policy is read from `--out`: the inbox
 // document is sealed (decision 77), the signed file is not.
@@ -27,6 +27,7 @@ type SignedFile = { body: { v: number; version: number; issuedAt: number; defaul
 const read = (file: string): SignedFile => JSON.parse(readFileSync(file, 'utf8')) as SignedFile;
 
 beforeEach(async () => {
+  acknowledgeSignedPolicies(true);
   root = mkdtempSync(join(tmpdir(), 'machine-allow-typed-'));
   a = join(root, 'a');
   b = join(root, 'b');
@@ -35,6 +36,7 @@ beforeEach(async () => {
   relay = await startFakeRelay({ code: MACHINE_CODE, moreCodes: [SECOND_CODE], adminCode: ADMIN_CODE });
 });
 afterEach(async () => {
+  acknowledgeSignedPolicies(false);
   await relay.close();
   rmSync(root, { recursive: true, force: true });
 });

@@ -30,7 +30,7 @@ export function InstallStepList({ origin, extensionFolder, mode = 'install' }: I
           <LabelledStack as="p" direction="block">
             <Text size="sm" tone={step.warning === true ? 'danger' : undefined} text={step.text} />
           </LabelledStack>
-          {step.code !== undefined && <CodeBlock wrap ariaLabel={step.text} text={step.code} />}
+          {step.code !== undefined && <CodeBlock wrap copyPlacement="end" ariaLabel={step.text} text={step.code} />}
           {step.seen !== undefined && <Text size="sm" tone="muted" text={`You should see: ${step.seen}`} />}
         </React.Fragment>
       ))}

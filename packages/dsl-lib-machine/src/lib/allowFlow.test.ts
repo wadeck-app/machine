@@ -547,6 +547,13 @@ describe('signAndSubmitBatch (several requests, ONE unlock, one policy per machi
 });
 
 describe('prepareBatch (what the form checks before the passphrase is typed)', () => {
+  it('several selected commands on one machine make ONE policy, version +1 once', async () => {
+    const ctx = context({ current: signedBase(7, [{ shell: SHELL, command: 'ls' }]) });
+    const prepared = await prepareBatch([{ context: ctx, entries: [{ shell: SHELL, command: 'a' }, { shell: SHELL, command: 'b' }, { shell: SHELL, command: 'c' }] }], {}, NOW);
+    expect(prepared).toHaveLength(1);
+    expect([prepared[0]?.body?.baseVersion, prepared[0]?.body?.version, prepared[0]?.body?.defaults.length]).toEqual([7, 8, 4]);
+  });
+
   it('says per machine whether anything would be signed, and reads nothing', async () => {
     const ctx = context({ current: signedBase(1, [{ shell: SHELL, command: 'ls' }]) });
     const prepared = await prepareBatch([{ context: ctx, entries: [{ shell: SHELL, command: 'ls' }] }, { context: context({ target: { uuid: PEER, name: 'laptop' } }), entries: [{ shell: SHELL, command: 'ls' }] }], {}, NOW);

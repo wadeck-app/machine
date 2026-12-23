@@ -10,7 +10,7 @@ import { startMachineDaemon } from './daemonEntry.js';
 import { readMachine } from './identity.js';
 import type { InboxTimer } from './inboxLoop.js';
 import { installNoticeRecipients } from './noticeRecipientsStore.js';
-import { cli, provision } from './testing.js';
+import { cli, provision, acknowledgeSignedPolicies } from './testing.js';
 
 // #374: a batch-allow manifest may carry `<@name>` entries (command-aliases.md section 7). The target expands them with ITS signed table; the admin reads each entry in
 // alias form AND in full, and signs it in alias form inside the same policy that holds the table. A: admin "desktop", B: target "laptop".
@@ -31,6 +31,7 @@ const yes = async (): Promise<string> => 'y';
 const pass = async (): Promise<string> => passphrase;
 
 beforeEach(async () => {
+  acknowledgeSignedPolicies(true);
   root = mkdtempSync(join(tmpdir(), 'machine-allow-set-alias-'));
   a = join(root, 'a');
   b = join(root, 'b');
@@ -38,6 +39,7 @@ beforeEach(async () => {
   passphrase = await provision(root, a, b, [{ shell: SHELL, command: 'plain command' }]);
 });
 afterEach(async () => {
+  acknowledgeSignedPolicies(false);
   while (stoppers.length > 0) await stoppers.pop()?.();
   rmSync(root, { recursive: true, force: true });
 });

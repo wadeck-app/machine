@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { allowedAnswer } from './allowedAnswer.js';
-import { cli, provision } from './testing.js';
+import { acknowledgeSignedPolicies, cli, provision } from './testing.js';
 
 // Deny list, stage 2, display (deny-list.md section 5): `machine allowed` and the answer of the daemon show the Blocked entries, read-only.
 
@@ -17,12 +17,14 @@ let pass: string;
 let n = 0;
 
 beforeEach(async () => {
+  acknowledgeSignedPolicies(true);
   root = mkdtempSync(join(tmpdir(), 'machine-allowed-blocked-'));
   a = join(root, 'a');
   b = join(root, 'b');
   pass = await provision(root, a, b, [{ shell: SHELL, command: 'echo listed' }]);
 });
 afterEach(() => {
+  acknowledgeSignedPolicies(false);
   rmSync(root, { recursive: true, force: true });
 });
 

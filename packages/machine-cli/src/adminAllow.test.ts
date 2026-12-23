@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import type { CliLog } from './cliLog.js';
 import { readMachine } from './identity.js';
-import { cli, fakeTiming, ok, openDocumentFor, storeNetworkAlias } from './testing.js';
+import { cli, fakeTiming, ok, openDocumentFor, storeNetworkAlias, acknowledgePending, acknowledgeSignedPolicies } from './testing.js';
 
 // `machine admin allow` (decision 54): one command instead of a hand-written draft, `admin sign-policy --out` and `policy install`.
 
@@ -40,6 +40,7 @@ const logged = (): { details: string[]; log: CliLog } => {
 const allow = (args: string[], ask: (l: string) => Promise<string> = yes, pass: (l: string) => Promise<string> = async () => passphrase) => cli(a, ['admin', 'allow', ...args], pass, { ask });
 
 beforeEach(async () => {
+  acknowledgeSignedPolicies(true);
   root = mkdtempSync(join(tmpdir(), 'machine-allow-'));
   a = join(root, 'a');
   b = join(root, 'b');
@@ -48,6 +49,7 @@ beforeEach(async () => {
   relay = await startFakeRelay({ code: MACHINE_CODE, moreCodes: [SECOND_CODE], adminCode: ADMIN_CODE });
 });
 afterEach(async () => {
+  acknowledgeSignedPolicies(false);
   await relay.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -209,12 +211,11 @@ describe('machine admin allow <machine> <command>', () => {
     expect(r.err).toMatch(/\[warn\] shell "\w+" is a .* shell but the default shell of "laptop" on this machine is "\w+".*Fix: machine peer connect laptop --shell \w+, if the default is the wrong one/s);
   });
 
-  it('says that the machine has no policy on record: the first version assumes the target has none', async () => {
+  it('says before the passphrase that this machine holds no copy of the policy: built on version 0, never refused for it', async () => {
     await twoMachines();
-    const { details, log } = logged();
-    const r = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'x'], async () => passphrase, { ask: yes, log });
-    expect(r.out + r.err).not.toMatch(/on record/);
-    expect(details.join('\n')).toMatch(/no policy signed here for "laptop" on record.*assumes.*none/s);
+    const r = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'x'], async () => passphrase, { ask: yes });
+    expect(r.out).toContain("This machine holds no copy of laptop's current policy: building on version 0 (empty). If laptop already has a policy it will refuse this change and tell its version.");
+    expect(r.out.indexOf('building on version 0')).toBeLessThan(r.out.indexOf('Signing...'));
   });
 
   it('the human can decline: nothing is signed, nothing is sent, the passphrase is not asked', async () => {
@@ -279,7 +280,8 @@ describe('machine admin allow <machine> <command>', () => {
     const draft = join(root, 'draft.json');
     writeFileSync(draft, JSON.stringify({ v: 1, target, version: 1, baseVersion: 0, defaults: [], peers: { [readMachine(a).uuid]: [{ shell: SHELL, command: 'echo own' }] } }));
     expect((await cli(a, ['admin', 'sign-policy', draft, '--out', join(root, 's.json')], async () => passphrase)).code).toBe(0);
-    // sign-policy leaves a record, so the next allow is edited from it.
+    // The target acknowledged it (the cache): the next allow is edited from it.
+    acknowledgePending(a);
     const r = await allow(['laptop', '--shell', SHELL, '--', 'echo', 'x']);
     expect(r.code, r.err).toBe(0);
     expect(r.out + r.err).toMatch(/\[warn\].*own list.*desktop/);

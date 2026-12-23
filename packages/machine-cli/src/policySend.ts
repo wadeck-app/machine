@@ -5,6 +5,7 @@ import { directDeliveryFor } from './directDelivery.js';
 import { currentDeliveryWake } from './deliveryWake.js';
 import { writeFileAtomic } from './fsutil.js';
 import { clearCoveredNotices } from './noticesStore.js';
+import { recordInstalled, recordPending } from './policyRecord.js';
 
 // What follows the signature of a policy (`admin allow`, `admin block`, `admin cmd-alias`): the policy is installed here or delivered, and the person reads
 // the delivery lines of formatDistribution (one per machine), then at most one more line. Nothing else: the technical facts go to `detail`.
@@ -63,10 +64,14 @@ function clearNotices(i: SendPolicyInput): void {
  * cause and Fix in `err` and in `auditWarning`: the policy IS signed and delivered all the same, never reported as a failed delivery.
  */
 export async function sendSignedPolicy(i: SendPolicyInput): Promise<SendPolicyResult> {
+  // The signed document is PENDING until the target acknowledges it (never the base of an edit before): written before the delivery so that `machine admin distribute --policy` can send it again.
+  if (!i.toSelf) recordPending(i.configDir, i.signed);
   const { report, ...out } = await deliver(i);
   // No relay access and not this machine: only a file was written, nothing was delivered.
   const distributed: DistributionReport = report ?? { delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 1, offline: [{ toUuid: i.target.uuid, toName: i.target.name, kind: 'policy', cause: 'written to a file only, nothing was sent' }] };
   const { delivery, cause } = deliveryFromReport(distributed, { failed: out.failed, toSelf: i.toSelf, errText: out.err });
+  // Only an installation here or an acknowledgement by the target makes it the cache (the base of the next edit); queued, offline, handed over or refused stays pending.
+  if (delivery === 'installed' || delivery === 'acknowledged') recordInstalled(i.configDir, i.signed);
   const audit = { signed: i.signed, previous: i.previous, target: i.target, delivery, ...(cause !== undefined ? { cause } : {}) };
   // The log line is the one the Activity views show (describePolicySigned), built from the same report as the audit line.
   i.detail?.(describePolicySigned(adminPolicySignedEntry(policySignedReport(audit), new Date(i.now() * 1000).toISOString())));

@@ -20,7 +20,8 @@ import { localSets, resolveFailure, resolveLocal } from './allowSetLocalClient.j
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { policyAuditVia } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
-import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
+import { adminEditBase, policyPendingFile } from './adminAllow.js';
+import { noCopyNotice } from './policyRecord.js';
 import { guardAdminTarget } from './adminTargetGuard.js';
 import { platformOfShell, buildAllowEntry } from './allowText.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
@@ -174,9 +175,8 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     // An older build refuses the whole document and keeps its previous list: said once, with the one fix.
     const needs = body.v === 5 ? 'command aliases' : body.v === 3 ? 'an input declaration' : body.v === 2 ? 'typed entries or a renewed entry' : undefined;
     if (needs !== undefined) say(`[info] ${needs} need a recent build on "${target.name}": if it refuses this policy, run \`machine cli update\` there\n`);
-    if (!toSelf && current === undefined) {
-      ctx.out.detail(`no policy signed here for "${target.name}" on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there`);
-    }
+    for (const n of base.notes) say(`${n}\n`);
+    if (!toSelf && current === undefined) say(`${noCopyNotice(target.name)}\n`);
     if (edit.peersWithOwnList.includes(view.peer)) {
       say(`[warn] ${view.peerName} has its own list on "${target.name}": the entries signed here do NOT apply to it (they go to the default list). Allow them in its own list with \`machine policy allow --peer\` there\n`);
     } else if (edit.peersWithOwnList.length > 0) {
@@ -198,7 +198,6 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     if (pair === undefined) pair = await unlockAdminKeyRetry(configDir, prompt, asLines(say));
     say('Signing...\n');
     const signed = signPolicy(body, pair.privateKeyPkcs8);
-    recordSignedPolicy(configDir, signed);
 
     // ----- Delivery, as `machine admin allow` does it.
     const sent = await sendSignedPolicy({
@@ -213,7 +212,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
       now,
       detail: ctx.out.detail,
       outFile: args.out,
-      recordFile: policyRecordFile(configDir, target.uuid),
+      recordFile: policyPendingFile(configDir, target.uuid),
       install: () => installPolicy(configDir, signed, { now: now() }),
     });
     say(sent.out);

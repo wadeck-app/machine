@@ -6,7 +6,7 @@ import { buildRequestNotice, type StoredNotice } from '@wadeck-app/machine-core'
 import { readMachine } from './identity.js';
 import { recordNotice } from './noticesStore.js';
 import { FileAuditLog } from './stores.js';
-import { cli, provision } from './testing.js';
+import { acknowledgeSignedPolicies, cli, provision } from './testing.js';
 
 // Command aliases in the Requests view (command-aliases.md section 5): the row shows the command AS SENT and its expansion, computed on the target from its signed table.
 // B ("laptop") receives requests; A ("desktop") is the admin.
@@ -21,6 +21,7 @@ let b: string;
 let pass: string;
 
 beforeEach(async () => {
+  acknowledgeSignedPolicies(true);
   root = mkdtempSync(join(tmpdir(), 'machine-requests-alias-'));
   a = join(root, 'a');
   b = join(root, 'b');
@@ -32,6 +33,7 @@ beforeEach(async () => {
   if (installed.code !== 0) throw new Error(installed.err);
 });
 afterEach(() => {
+  acknowledgeSignedPolicies(false);
   rmSync(root, { recursive: true, force: true });
   void readMachine;
 });

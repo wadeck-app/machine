@@ -148,6 +148,11 @@ describe('machine admin allow-set <machine> <set-id> --entries ...', () => {
     // One unlock reads the set and signs the policy: the passphrase is asked once, never an argument.
     expect(prompts).toHaveLength(1);
     expect(existsSync(out)).toBe(true);
+    // Several entries, ONE signature, ONE version: base 1 (the policy of the setup) -> 2, the 2 entries added to the 1 that was there.
+    const signedBody = (JSON.parse(readFileSync(out, 'utf8')) as { body: { version: number; baseVersion: number; defaults: unknown[] } }).body;
+    expect([signedBody.baseVersion, signedBody.version, signedBody.defaults.length]).toEqual([1, 2, 3]);
+    // Signed here, not acknowledged by the target (no delivery in this test): pending, the base of the next edit is still version 1.
+    expect(existsSync(join(a, 'policies', `${readMachine(b).uuid}.pending.json`))).toBe(true);
     // Signed is not allowed: nothing runs until the target installs it.
     const before = await cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--no-wait', '--no-wake', '--', 'flow status'], undefined, { allowLoopbackPeers: true });
     expect(before.err).toMatch(/not-listed/);

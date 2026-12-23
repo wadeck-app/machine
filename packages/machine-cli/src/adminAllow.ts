@@ -1,8 +1,7 @@
 import { guardAdminTarget } from './adminTargetGuard.js';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { assertPolicyBody, blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, parseTemplate, POLICY_DOMAIN, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, verifyDocument, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
-import type { Json } from '@wadeck-app/machine-core';
+import { existsSync } from 'node:fs';
+import { noCopyNotice, pendingNotice, readPolicyRecord, takeRecordNotices } from './policyRecord.js';
+import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
@@ -13,7 +12,6 @@ import { buildAllowEntry, entryLine, expansionLines, expandedText, inputSummary,
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { adminRelayAccess, type distributePolicy } from './distribute.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
-import { writeFileAtomic } from './fsutil.js';
 import { exportMachineInfo, installPolicy, loadNetwork } from './network.js';
 import { clockText, relativeText } from './humanTime.js';
 import { PromptTimeoutError } from './prompt.js';
@@ -25,31 +23,8 @@ import { networkAliasMap } from './aliasesStore.js';
 // signed with the admin passphrase and sent like `admin sign-policy` does. The admin signature, the human y/N and the
 // compare-and-set of the target are untouched: nothing widens without them.
 
-export const policiesDir = (configDir: string): string => join(configDir, 'policies');
-/** The last policy signed here for a machine (a signed document, not a secret): the base of the next edit. */
-export const policyRecordFile = (configDir: string, uuid: string): string => join(policiesDir(configDir), `${uuid}.json`);
-
-export function recordSignedPolicy(configDir: string, signed: SignedPolicy): void {
-  mkdirSync(policiesDir(configDir), { recursive: true });
-  writeFileAtomic(policyRecordFile(configDir, signed.body.target), `${JSON.stringify(signed, null, 2)}\n`, 0o644);
-}
-
-/** The recorded policy of a machine, verified against the pinned admin key (a file edited by hand is not a base). */
-export function readPolicyRecord(configDir: string, uuid: string, adminPublicKey: string): SignedPolicy | undefined {
-  const file = policyRecordFile(configDir, uuid);
-  if (!existsSync(file)) return undefined;
-  let signed: SignedPolicy;
-  try {
-    signed = JSON.parse(readFileSync(file, 'utf8')) as SignedPolicy;
-    assertPolicyBody(signed.body);
-  } catch (e) {
-    throw new Error(`${file} is not a valid policy record (${(e as Error).message}): delete it, the next policy is then built from nothing`);
-  }
-  if (!verifyDocument(POLICY_DOMAIN, signed.body as unknown as Json, adminPublicKey, signed.signature) || signed.body.target !== uuid) {
-    throw new Error(`${file} does not match the admin key of this machine or its machine: delete it, the next policy is then built from nothing`);
-  }
-  return signed;
-}
+import { policyPendingFile } from './policyRecord.js';
+export { policiesDir, policyRecordFile, policyPendingFile, recordPending, recordInstalled, readPolicyRecord, readPendingPolicy } from './policyRecord.js';
 
 export interface AllowOptions {
   reference: string;
@@ -134,9 +109,11 @@ export interface AdminEditBase {
   target: { uuid: string; name: string };
   toSelf: boolean;
   nameOf: (uuid: string) => string;
-  /** The base of the edit: this machine's own policy when it is the target (authoritative), else the last one signed here. */
+  /** The base of the edit: this machine's own policy when it is the target (authoritative), else the CACHE (the last policy the target is known to have installed; a signed-but-undelivered one is never a base). */
   current: PolicyBody | undefined;
   source: string;
+  /** `[warn]` lines to say before the passphrase: a legacy record moved to pending (once), a signed policy still pending delivery. */
+  notes: string[];
 }
 
 export function adminEditBase(configDir: string, reference: string, now: number): AdminEditBase {
@@ -153,8 +130,15 @@ export function adminEditBase(configDir: string, reference: string, now: number)
   const toSelf = target.uuid === self.uuid;
   const nameOf = (uuid: string): string => everyone.find((m) => m.uuid === uuid)?.name ?? uuid;
   return toSelf
-    ? { pin, network, target, toSelf, nameOf, current: network.policy, source: 'installed on this machine' }
-    : { pin, network, target, toSelf, nameOf, current: readPolicyRecord(configDir, target.uuid, pin.adminPublicKey)?.body, source: 'the last one signed here' };
+    ? { pin, network, target, toSelf, nameOf, current: network.policy, source: 'installed on this machine', notes: [] }
+    : remoteBase(configDir, pin, network, target, nameOf);
+}
+
+function remoteBase(configDir: string, pin: AdminEditBase['pin'], network: AdminEditBase['network'], target: { uuid: string; name: string }, nameOf: (uuid: string) => string): AdminEditBase {
+  const cache = readPolicyRecord(configDir, target.uuid, pin.adminPublicKey);
+  const pending = pendingNotice(configDir, target.uuid, target.name, pin.adminPublicKey, cache);
+  const notes = [...takeRecordNotices(), ...(pending === undefined ? [] : [pending])];
+  return { pin, network, target, toSelf: false, nameOf, current: cache?.body, source: 'the last one this machine knows installed there', notes };
 }
 
 /** A shell that cannot be chosen for the entry: `[fail] cause` and `Fix: fix` (out.fail); nothing was signed. */
@@ -186,11 +170,12 @@ export function chooseTargetShell(configDir: string, o: { verb: 'allow' | 'block
 }
 
 export async function runAllow(configDir: string, o: AllowOptions): Promise<AllowResult> {
-  const { pin, network, target, toSelf, nameOf, current, source } = adminEditBase(configDir, o.reference, o.now());
+  const { pin, network, target, toSelf, nameOf, current, source, notes } = adminEditBase(configDir, o.reference, o.now());
 
   if (o.mode === 'list') {
+    for (const n of notes) o.say(`${n}\n`);
     if (current === undefined) {
-      o.say(`Nothing is allowed on "${target.name}" yet: no policy is on record, so every command is refused${toSelf ? '' : ` (only policies signed on this machine are on record)`}.\n`);
+      o.say(toSelf ? `Nothing is allowed on "${target.name}" yet: no policy is installed, so every command is refused.\n` : `This machine holds no copy of the policy of "${target.name}" (nothing it signed was confirmed installed there): what is allowed there is not known here. It may have one.\n`);
       return { kind: 'listed', uuid: target.uuid, version: 0 };
     }
     o.say(`Allowed on "${target.name}" (policy version ${current.version}, ${source}):\n`);
@@ -276,9 +261,8 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   if (needs !== undefined) {
     o.say(`[info] ${needs} need a recent build on "${target.name}": if it refuses this policy, run \`machine cli update\` there\n`);
   }
-  if (!toSelf && current === undefined) {
-    o.detail?.(`no policy signed here for "${target.name}" on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there`);
-  }
+  for (const n of notes) o.say(`${n}\n`);
+  if (!toSelf && current === undefined) o.say(`${noCopyNotice(target.name)}\n`);
   if (edit.peersWithOwnList.length > 0) {
     o.say(`[warn] these peers have their own list and are NOT affected by this change: ${edit.peersWithOwnList.map(nameOf).join(', ')}\n`);
   }
@@ -295,7 +279,6 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
   o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8);
-  recordSignedPolicy(configDir, signed);
 
   const then = o.mode === 'allow' ? `Then: ${runHint(configDir, target.name, target.uuid, shell, hintCommand, o.say)}` : undefined;
   const sent = await sendSignedPolicy({
@@ -310,7 +293,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     now: o.now,
     detail: o.detail,
     outFile: o.out,
-    recordFile: policyRecordFile(configDir, target.uuid),
+    recordFile: policyPendingFile(configDir, target.uuid),
     then,
     ...(o.distribute !== undefined ? { distribute: o.distribute } : {}),
     install: () => installPolicy(configDir, signed, { now: o.now() }),

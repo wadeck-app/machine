@@ -59,7 +59,7 @@ describe('daemon command allowed', () => {
     const laptop = answer.machines.find((m: any) => m.name === 'laptop');
     expect(laptop.policy).toBeNull();
     expect(laptop.problem).toMatch(/not a valid policy record/);
-    expect(laptop.problem).toContain('delete it');
+    expect(laptop.problem).toContain('only a copy of what the target holds');
   });
 
   describe('last use, from the audit log of this machine', () => {

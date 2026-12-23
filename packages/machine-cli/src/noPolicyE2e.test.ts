@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startMachineDaemon } from './daemonEntry.js';
+import { readMachine } from './identity.js';
 import type { InboxTimer } from './inboxLoop.js';
 import { cli, provision } from './testing.js';
 
@@ -21,7 +22,11 @@ beforeEach(async () => {
   a = join(root, 'a');
   b = join(root, 'b');
   await provision(root, a, b, []);
-  // The policy signed on A is "in transit": B never installed it.
+  // The policy signed on A is "in transit": B never installed it, so A holds it as PENDING (provision acknowledged it as the cache).
+  const policies = join(a, 'policies');
+  const uuid = readMachine(b).uuid;
+  renameSync(join(policies, `${uuid}.json`), join(policies, `${uuid}.pending.json`));
+  rmSync(join(policies, `${uuid}.confirmed.json`));
   rmSync(join(b, 'policy.json'));
   rmSync(join(b, 'policy-state.json'), { force: true });
 });

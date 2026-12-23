@@ -5,7 +5,8 @@ import type { Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
-import { adminEditBase, chooseTargetShell, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
+import { adminEditBase, chooseTargetShell, policyPendingFile } from './adminAllow.js';
+import { noCopyNotice } from './policyRecord.js';
 import { expansionLines } from './allowText.js';
 import { blockLine, buildBlockEntry, overlapLines, sizeLines, typedBlockSummary } from './blockText.js';
 import { adminRelayAccess, type distributePolicy } from './distribute.js';
@@ -69,7 +70,7 @@ export function unchangedBlockMessage(edit: Extract<DenyEdit, { changed: false }
 export const widensLine = (where: string): string => `[warn] this WIDENS what ${where} can run: the commands the block stopped can run again as soon as an allow entry covers them. It needs your signature, like every change that widens rights`;
 
 export async function runBlock(configDir: string, o: BlockOptions): Promise<BlockResult> {
-  const { pin, network, target, toSelf, nameOf, current, source } = adminEditBase(configDir, o.reference, o.now());
+  const { pin, network, target, toSelf, nameOf, current, source, notes } = adminEditBase(configDir, o.reference, o.now());
   const quotedName = `"${target.name}"`;
   if (toSelf && network.policyMode === 'local') {
     throw new Error(`this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use \`machine policy block -- <command>\` on this machine, or \`machine policy delegate\` to give the list back to the admin first. Nothing was signed`);
@@ -113,9 +114,8 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   size.forEach((line, i) => (i === 0 ? o.detail?.(line) : o.say(`${line}\n`)));
   // An older build refuses the whole document and keeps its previous list: the delivery lines and the NOT in force line say what matters.
   o.detail?.(`this policy is version ${body.v}: ${quotedName} must run a build that knows the deny list, otherwise it refuses the document and its previous list stays in force: run \`machine cli update\` there first`);
-  if (!toSelf && current === undefined) {
-    o.detail?.(`no policy signed here for "${target.name}" on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there`);
-  }
+  for (const n of notes) o.say(`${n}\n`);
+  if (!toSelf && current === undefined) o.say(`${noCopyNotice(target.name)}\n`);
 
   let answer: string;
   try {
@@ -129,7 +129,6 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
   o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8);
-  recordSignedPolicy(configDir, signed);
 
   const sent = await sendSignedPolicy({
     configDir,
@@ -143,7 +142,7 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
     now: o.now,
     detail: o.detail,
     outFile: o.out,
-    recordFile: policyRecordFile(configDir, target.uuid),
+    recordFile: policyPendingFile(configDir, target.uuid),
     // A block that the target does not have yet protects nothing: said in one line, whatever the way the policy goes.
     notInForce: o.mode === 'block' ? `[warn] the block is NOT in force on ${quotedName} yet` : `[warn] the block is STILL in force on ${quotedName} until it has the policy`,
     ...(o.distribute !== undefined ? { distribute: o.distribute } : {}),

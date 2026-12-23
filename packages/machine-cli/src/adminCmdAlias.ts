@@ -4,7 +4,8 @@ import type { Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
-import { adminEditBase, policyRecordFile, recordSignedPolicy } from './adminAllow.js';
+import { adminEditBase, policyPendingFile } from './adminAllow.js';
+import { noCopyNotice } from './policyRecord.js';
 import { sizeLines } from './blockText.js';
 import { aliasChangeLines, aliasChecks, aliasInUseMessage, aliasListLines } from './cmdAliasText.js';
 import { adminRelayAccess, type distributePolicy } from './distribute.js';
@@ -60,7 +61,7 @@ export function unchangedAliasMessage(edit: Extract<CommandAliasEdit, { changed:
 }
 
 export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promise<CmdAliasResult> {
-  const { pin, network, target, toSelf, nameOf, current, source } = adminEditBase(configDir, o.reference, o.now());
+  const { pin, network, target, toSelf, nameOf, current, source, notes } = adminEditBase(configDir, o.reference, o.now());
   const quotedName = `"${target.name}"`;
   const list = `machine admin cmd-alias list ${o.reference}`;
 
@@ -103,9 +104,8 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   o.detail?.(`policy of ${quotedName} (${target.uuid}): version ${body.baseVersion} -> ${body.version} (edited from ${source}); may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`);
   size.forEach((line, i) => (i === 0 ? o.detail?.(line) : o.say(`${line}\n`)));
   o.detail?.(`this policy is version ${body.v} (it holds command aliases): ${quotedName} must run a build that knows them, otherwise it refuses the whole document (unknown field "aliases") and keeps its previous list: run \`machine cli update\` there first`);
-  if (!toSelf && current === undefined) {
-    o.detail?.(`no policy signed here for ${quotedName} on record: this assumes it has none (the new policy is version 1, edited from 0). If it already has a policy signed from another machine, it refuses this one with "policy changed, reload": see its version with \`machine status\` there`);
-  }
+  for (const n of notes) o.say(`${n}\n`);
+  if (!toSelf && current === undefined) o.say(`${noCopyNotice(target.name)}\n`);
 
   let answer: string;
   try {
@@ -119,7 +119,6 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
   o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8);
-  recordSignedPolicy(configDir, signed);
 
   const sent = await sendSignedPolicy({
     configDir,
@@ -133,7 +132,7 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
     now: o.now,
     detail: o.detail,
     outFile: o.out,
-    recordFile: policyRecordFile(configDir, target.uuid),
+    recordFile: policyPendingFile(configDir, target.uuid),
     ...(o.distribute !== undefined ? { distribute: o.distribute } : {}),
     install: () => installPolicy(configDir, signed, { now: o.now() }),
   });

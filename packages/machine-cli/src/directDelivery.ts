@@ -64,6 +64,16 @@ export const UNVERIFIED_OLD_BUILD_HINT = (name: string): string => `if ${name} r
 export const PEER_TOO_OLD_DELIVER_MESSAGE = (name: string): string => `${name} runs an older build that does not know the deliver-document message: run \`machine cli update\` on ${name}`;
 
 /** One delivery function per command: a target that could not be reached is not tried again by the same command (a distribution sends several documents). */
+/**
+ * A policy refused as stale-base carries the version the target holds ("this machine is at version N, the document was edited from version M"): the sentence that
+ * says what it means and the next step. Empty for any other refusal. The fetch of the target's policy before signing (MACH-174, packages 2-3) will make this exact.
+ */
+export function staleBaseNext(name: string, text: string): string {
+  const m = /stale-base\)?:.*this machine is at version (\d+), the document was edited from version (\d+)/.exec(text);
+  if (m === null) return '';
+  return `. ${name} is at version ${m[1]}, this machine built on ${m[2]}: the policy of ${name} will be read from ${name} in a coming update (MACH-174); until then this machine cannot edit it. Nothing signed here is in force on ${name}: it is kept as pending, not as the base of the next change`;
+}
+
 export function createDirectDelivery(deps: DirectDeliveryDeps): DirectDelivery {
   const clock = deps.clock ?? (() => performance.now());
   const ackTimeoutMs = deps.ackTimeoutMs ?? DIRECT_ACK_TIMEOUT_MS;
@@ -127,7 +137,7 @@ export function createDirectDelivery(deps: DirectDeliveryDeps): DirectDelivery {
         const peerNow = peerClock(a.peerNow);
         // A refusal for the date of the document, with the clock of the target: say which clock is off and by how much, not just "check the clocks".
         const skew = reason === 'not-yet-valid' ? clockSkewProblem(peer.name, peerNow, now()) : undefined;
-        const failed = fail('refused', skew !== undefined ? `${peer.name} refused the document (not-yet-valid): ${skew}` : reason === 'unverified' ? `${peer.name} refused the document (unverified): ${UNVERIFIED_OLD_BUILD_HINT(peer.name)}; otherwise it was altered or signed by another key` : `${peer.name} refused the document (${reason}): ${text}`);
+        const failed = fail('refused', skew !== undefined ? `${peer.name} refused the document (not-yet-valid): ${skew}` : reason === 'unverified' ? `${peer.name} refused the document (unverified): ${UNVERIFIED_OLD_BUILD_HINT(peer.name)}; otherwise it was altered or signed by another key` : `${peer.name} refused the document (${reason}): ${text}${staleBaseNext(peer.name, text)}`);
         return { ...failed, ...(peerNow !== undefined ? { peerNow } : {}), refusal: { reason, message: text } };
       }
       return fail('unexpected-answer', `${peer.name} answered something that is not an acknowledgement of the document: it runs an incompatible version, run \`machine cli update\` on both machines`);

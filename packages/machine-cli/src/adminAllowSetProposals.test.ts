@@ -10,7 +10,7 @@ import { startMachineDaemon } from './daemonEntry.js';
 import { readMachine } from './identity.js';
 import type { InboxTimer } from './inboxLoop.js';
 import { installNoticeRecipients } from './noticeRecipientsStore.js';
-import { cli, provision } from './testing.js';
+import { cli, provision, acknowledgeSignedPolicies } from './testing.js';
 
 // #388: a manifest may PROPOSE command alias definitions (`aliases`). The target stores the proposal and shows it; the admin reads each definition in full with the entries
 // that use it and signs the entries AND the definitions they use in ONE v5 body; a definition no ticked entry uses is never added; a stale or conflicting one is refused.
@@ -46,6 +46,7 @@ const yes = async (): Promise<string> => 'y';
 const pass = async (): Promise<string> => passphrase;
 
 beforeEach(async () => {
+  acknowledgeSignedPolicies(true);
   root = mkdtempSync(join(tmpdir(), 'machine-allow-set-proposals-'));
   a = join(root, 'a');
   b = join(root, 'b');
@@ -53,6 +54,7 @@ beforeEach(async () => {
   passphrase = await provision(root, a, b, [{ shell: SHELL, command: 'plain command' }]);
 });
 afterEach(async () => {
+  acknowledgeSignedPolicies(false);
   while (stoppers.length > 0) await stoppers.pop()?.();
   rmSync(root, { recursive: true, force: true });
 });

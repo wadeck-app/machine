@@ -1,4 +1,5 @@
 import { directDeliveryFor } from './directDelivery.js';
+import { recordInstalled } from './policyRecord.js';
 import { currentDeliveryWake } from './deliveryWake.js';
 import { readFileSync } from 'node:fs';
 import { isUuid, resolveMachineRef, type SignedPolicy } from '@wadeck-app/machine-core';
@@ -82,6 +83,8 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
     const sender: Sender = { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now, wake: currentDeliveryWake() }) };
     const report = await distributePolicy(signed, sender);
     const formatted = formatForCli(report, 'the policy', `machine admin distribute --policy ${o.policyFile}`, { configDir, detail: o.detail });
+    // Acknowledged by the target (not merely handed over or stored): now the cache, the base of the next edit.
+    if (!formatted.failed && (report.direct ?? []).some((d) => d.kind === 'policy' && d.handedOver !== true)) recordInstalled(configDir, signed);
     return { what: `policy version ${signed.body.version} for ${signed.body.target}`, report, formatted };
   }
 

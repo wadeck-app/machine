@@ -7,14 +7,14 @@ import { adminKeyFile, unlockAdminKey } from './admin.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
 import { adminKeyText, allowContext, submitPolicy, type SubmitOptions } from './policyWeb.js';
-import { policyRecordFile, readPolicyRecord, recordSignedPolicy } from './adminAllow.js';
+import { policyPendingFile, readPendingPolicy, readPolicyRecord, recordPending } from './adminAllow.js';
 import { adminRelayAccess } from './distribute.js';
 import { keepForRetry, retainedDelivery, retryDelivery } from './deliveryRetry.js';
 import type { DirectDelivery } from './directDelivery.js';
 import { readNoticeSent } from './noticeRecipientsSent.js';
 import { noticesFile, readNotices, recordNotice } from './noticesStore.js';
 import { noticeRecipientsFile, readNoticeRecipients } from './noticeRecipientsStore.js';
-import { cli, fakeTiming, ok } from './testing.js';
+import { acknowledgePending, cli, fakeTiming, ok } from './testing.js';
 import { createRelayClient, RelayError, type RelayClient } from './relayClient.js';
 
 // The daemon side of the Allow button of the Requests page (decision 76). The BROWSER signs; these tests sign with machine-core (the browser
@@ -138,6 +138,9 @@ describe('allowContext: what the page needs before it asks the passphrase', () =
     await twoMachines();
     const first = await browserSigns('laptop', 'echo one');
     expect((await submitPolicy(a, { policy: first.policy, document: first.document }, now())).ok).toBe(true);
+    // Stored in the relay inbox is not an acknowledgement: it is the cache only once the target confirmed it.
+    expect((allowContext(a, { machine: 'laptop' }, now()) as { current: unknown }).current).toBeNull();
+    acknowledgePending(a);
     const context = allowContext(a, { machine: 'laptop' }, now());
     expect(context).toMatchObject({ ok: true, toSelf: false, delivery: 'inbox', target: { name: 'laptop' } });
     expect((context as { current: SignedPolicy }).current).toEqual(first.policy);
@@ -186,7 +189,7 @@ describe('allowContext: what the page needs before it asks the passphrase', () =
     writeFileSync(join(a, 'policies', `${readMachine(b).uuid}.json`), '{"nope":1}');
     const context = allowContext(a, { machine: 'laptop' }, now());
     expect(context).toMatchObject({ ok: false, reason: 'policy-record-invalid' });
-    expect((context as { message: string }).message).toMatch(/delete it/);
+    expect((context as { message: string }).message).toMatch(/only a copy of what the target holds/);
   });
 
   it('a bad request names the field', () => {
@@ -272,6 +275,7 @@ describe('submitPolicy: the signed document the browser produced', () => {
     const stale = await browserSigns('laptop', 'echo one');
     const fresh = await browserSigns('laptop', 'echo two');
     expect((await submitPolicy(a, { policy: fresh.policy, document: fresh.document }, now())).ok).toBe(true);
+    acknowledgePending(a);
     const answer = await submitPolicy(a, { policy: stale.policy, document: stale.document }, now());
     expect(answer).toMatchObject({ ok: false, reason: 'stale-base' });
     expect((answer as { message: string }).message).toMatch(/version 1.*reload/s);
@@ -326,7 +330,9 @@ describe('submitPolicy: the signed document the browser produced', () => {
     const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { client: dead });
     expect(answer).toMatchObject({ ok: false, reason: 'relay-error', recorded: true });
     expect((answer as { message: string }).message).toMatch(/machine admin distribute --policy .*policies/);
-    expect(readPolicyRecord(a, readMachine(b).uuid, JSON.parse(readFileSync(join(a, 'admin.json'), 'utf8')).adminPublicKey)?.body.version).toBe(1);
+    // Signed and recorded as PENDING (not in force, never a base): the cache stays empty.
+    expect(readPendingPolicy(a, readMachine(b).uuid, JSON.parse(readFileSync(join(a, 'admin.json'), 'utf8')).adminPublicKey)?.body.version).toBe(1);
+    expect(readPolicyRecord(a, readMachine(b).uuid, JSON.parse(readFileSync(join(a, 'admin.json'), 'utf8')).adminPublicKey)).toBeUndefined();
   });
 
   it('mode local on this machine: an admin signature is refused with the right command', async () => {
@@ -342,6 +348,7 @@ describe('submitPolicy: the signed document the browser produced', () => {
     await twoMachines();
     const first = await browserSigns('laptop', 'echo one');
     await submitPolicy(a, { policy: first.policy, document: first.document }, now());
+    acknowledgePending(a);
     const removal = await browserSigns('laptop', 'echo one', { edit: 'remove' });
     expect(removal.body.defaults).toEqual([]);
     expect(await submitPolicy(a, { policy: removal.policy, document: removal.document }, now())).toMatchObject({ ok: true, version: 2 });
@@ -571,9 +578,9 @@ describe('the Allow button also sends the list of notice recipients (request-not
       const text = (answer as { deliveryText: { tone: string; text: string } }).deliveryText;
       expect(text.tone).toBe('warning');
       expect(text.text).toBe(
-        `Signed and recorded here (version 1), not delivered yet: laptop cannot be reached (connect timed out). It gets the policy when you press Retry delivery, or run \`machine admin distribute --policy ${policyRecordFile(a, readMachine(b).uuid)}\`, while it is online`,
+        `Signed and recorded here (version 1), not delivered yet: laptop cannot be reached (connect timed out). It gets the policy when you press Retry delivery, or run \`machine admin distribute --policy ${policyPendingFile(a, readMachine(b).uuid)}\`, while it is online`,
       );
-      expect(readPolicyRecord(a, readMachine(b).uuid, adminPublicKey())?.body.version).toBe(1);
+      expect(readPendingPolicy(a, readMachine(b).uuid, adminPublicKey())?.body.version).toBe(1);
       expect(relay.requests.slice(mark).filter((q) => q.method === 'PUT')).toEqual([]);
     });
 
@@ -586,7 +593,7 @@ describe('the Allow button also sends the list of notice recipients (request-not
       const refused: DirectDelivery = async () => ({ ok: false, code: 'refused', cause: 'stale base', ms: 5 });
       const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: refused });
       expect(answer).toMatchObject({ ok: false, reason: 'relay-error', recorded: true });
-      expect((answer as { message: string }).message).toMatch(/signed and recorded \(version 1\).*stale base.*no relay to keep it/);
+      expect((answer as { message: string }).message).toMatch(/signed \(version 1\) and kept pending, NOT in force.*stale base.*no relay to keep it/);
     });
 
     describe('an offline policy is retained for Retry delivery (#279)', () => {
@@ -602,7 +609,7 @@ describe('the Allow button also sends the list of notice recipients (request-not
       it('the signed policy is kept as a retained delivery of kind policy, with the exact CLI command as the way out', async () => {
         const signed = await offlineAnswer();
         const kept = retainedDelivery(a, readMachine(b).uuid);
-        expect(kept).toMatchObject({ kind: 'policy', subject: { uuid: readMachine(b).uuid, name: 'laptop' }, retry: `machine admin distribute --policy ${policyRecordFile(a, readMachine(b).uuid)}` });
+        expect(kept).toMatchObject({ kind: 'policy', subject: { uuid: readMachine(b).uuid, name: 'laptop' }, retry: `machine admin distribute --policy ${policyPendingFile(a, readMachine(b).uuid)}` });
         expect(kept?.items).toEqual([{ to: { uuid: readMachine(b).uuid, name: 'laptop' }, kind: 'policy', document: signed.document, policy: signed.policy.body }]);
       });
 
@@ -659,8 +666,10 @@ describe('the Allow button also sends the list of notice recipients (request-not
         it('a NEWER policy is recorded than the retained one: nothing is cleared and the answer says why', async () => {
           await offlineAnswer();
           seed(readMachine(b).uuid);
+          // The retained policy (v1) was acknowledged since: the cache. Another one (v2) was signed here and waits: the latest signed.
+          acknowledgePending(a);
           const newer = await browserSigns('laptop', 'echo newer');
-          recordSignedPolicy(a, newer.policy);
+          recordPending(a, newer.policy);
           const retried = await retry();
           expect(stored()).toEqual(['echo hello', 'echo other']);
           expect((retried as { text: { out: string } }).text.out).toContain('[warn] the policy version 1 that was delivered is not the latest one signed here (version 2): the stored request notices were left as they are, dismiss them on the Requests page or deliver the latest policy');
@@ -759,6 +768,7 @@ describe('the audit line and the log line of a policy signed from the page (MACH
     const first = await browserSigns('laptop', 'echo one');
     const s = sinks();
     await submitPolicy(a, { policy: first.policy, document: first.document }, now(), s.options);
+    acknowledgePending(a);
     const second = await browserSigns('laptop', 'echo one', { edit: 'remove' });
     await submitPolicy(a, { policy: second.policy, document: second.document }, now(), { ...s.options, direct: direct({ ok: false, code: 'unreachable', cause: 'connect timed out', ms: 3000 }) });
     expect(s.audit[0]).toMatchObject({ delivery: 'inbox', added: 1 });
@@ -817,6 +827,7 @@ describe('the audit line and the log line of a policy signed from the page (MACH
     const fresh = await browserSigns('laptop', 'echo two');
     const s = sinks();
     await submitPolicy(a, { policy: fresh.policy, document: fresh.document }, now(), s.options);
+    acknowledgePending(a);
     const answer = (await submitPolicy(a, { policy: stale.policy, document: stale.document }, now(), s.options)) as { message: string };
     const forged = signPolicy(stale.body, generateSigningKeyPair().privateKeyPkcs8);
     await submitPolicy(a, { policy: forged, document: stale.document }, now(), s.options);
