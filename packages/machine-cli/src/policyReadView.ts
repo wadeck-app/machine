@@ -4,6 +4,7 @@ import { readAdminPin } from './admin.js';
 import { activePolicyState } from './network.js';
 import type { PolicyReadDeps } from './peerService.js';
 import { policyFiles } from './policyMode.js';
+import { nodeStoreCtx, readStoreLine, storeInvolved } from './policyStore.js';
 
 // What the daemon answers to a `policy-read` (policy-read-from-target.md): the policy line in force, read from the files the daemon itself enforces.
 // The signature is not checked here (the daemon verified it at install); the ADMIN verifies the document again (`verifyFetchedBase`).
@@ -14,7 +15,13 @@ const REINSTALL = 'reinstall the current policy with `machine policy install <fi
 export function readPolicyForRead(configDir: string): Omit<PolicyReadData, 'id' | 'now'> {
   const { mode, version, highestSeen } = activePolicyState(configDir);
   // The owner's list stays the owner's (less disclosure), and the admin cannot adopt a document signed by a local key.
-  if (mode === 'local' || version === 0) return { mode, version, highestSeen };
+  if (mode === 'local') return { mode, version, highestSeen };
+  // A target in store mode answers from the store: the effective base (the retained restrictions travel with the policy-read frames of package 5, not built), the floor
+  // max(store, mirror). A damaged, rolled-back or deleted store is the loader's error, with its fix: never a silent version 0.
+  const line = storeInvolved(configDir) ? readStoreLine(nodeStoreCtx(configDir, Math.floor(Date.now() / 1000))) : undefined;
+  if (line?.kind === 'refused') throw new Error(`policy store ${line.code}: ${line.message}`);
+  if (line?.kind === 'store') return { mode, version: line.store.version, highestSeen: line.floor, ...(line.store.base === null ? {} : { document: line.store.base }) };
+  if (version === 0) return { mode, version, highestSeen };
   const files = policyFiles(configDir, 'admin');
   const found: Array<{ file: string; signed: SignedPolicy }> = [];
   for (const file of [files.denyPolicy, files.policy]) {

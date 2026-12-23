@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { keyId, type PolicyMode } from '@wadeck-app/machine-core';
 import { SECRETS_DIRNAME } from './paths.js';
@@ -24,15 +24,39 @@ export interface PolicyFiles {
   state: string;
 }
 
-export const policyFiles = (configDir: string, mode: PolicyMode): PolicyFiles =>
+/** The file NAMES of a line (the generation store uses them on an injected file system). */
+export const policyFileNames = (mode: PolicyMode): PolicyFiles =>
   mode === 'local'
-    ? { policy: join(configDir, 'policy-local.json'), denyPolicy: join(configDir, 'policy-local-deny.json'), state: join(configDir, 'policy-local-state.json') }
-    : { policy: join(configDir, 'policy.json'), denyPolicy: join(configDir, 'policy-deny.json'), state: join(configDir, 'policy-state.json') };
+    ? { policy: 'policy-local.json', denyPolicy: 'policy-local-deny.json', state: 'policy-local-state.json' }
+    : { policy: 'policy.json', denyPolicy: 'policy-deny.json', state: 'policy-state.json' };
 
-/** The policy files of a line that exist now (both names): what a mode change moves aside. */
+export const policyFiles = (configDir: string, mode: PolicyMode): PolicyFiles => {
+  const names = policyFileNames(mode);
+  return { policy: join(configDir, names.policy), denyPolicy: join(configDir, names.denyPolicy), state: join(configDir, names.state) };
+};
+
+// The generation store of the admin line (policy-deltas-candidate.md 2.5): exact names only, so archives, temps and probes never match.
+export const STORE_GENERATION_PATTERN = /^policy-store\.\d{10}\.json$/;
+export const STORE_RESET_NAME = 'policy-store.reset.json';
+
+/** The generation files of the admin line, oldest first (names only). The local line has no store. */
+export function storeGenerationNames(configDir: string): string[] {
+  try {
+    return readdirSync(configDir).filter((n) => STORE_GENERATION_PATTERN.test(n)).sort();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw e;
+  }
+}
+
+/**
+ * The policy files of a line that exist now: what a mode change moves aside, never deletes (decision 68). The admin line includes every generation file and the
+ * reset file; the mirror (`policy-state.json`) is NOT here: it survives a mode switch so that the rollback floor does too.
+ */
 export const existingPolicyFiles = (configDir: string, mode: PolicyMode): string[] => {
   const files = policyFiles(configDir, mode);
-  return [files.policy, files.denyPolicy].filter((file) => existsSync(file));
+  const store = mode === 'admin' ? [...storeGenerationNames(configDir), STORE_RESET_NAME].map((n) => join(configDir, n)) : [];
+  return [files.policy, files.denyPolicy, ...store].filter((file) => existsSync(file));
 };
 
 export type ModeInfo = { mode: 'admin' } | { mode: 'local'; localPublicKey: string; localKeyId: string; since: number };
@@ -80,16 +104,18 @@ export function modeFileContent(info: Extract<ModeInfo, { mode: 'local' }>): str
 export function policyFingerprint(configDir: string): string {
   const admin = policyFiles(configDir, 'admin');
   const local = policyFiles(configDir, 'local');
-  const files = [policyModeFile(configDir), admin.policy, admin.denyPolicy, local.policy, local.denyPolicy];
-  return files
-    .map((file) => {
-      try {
-        const s = statSync(file);
-        return `${s.mtimeMs}:${s.size}:${s.ino}`;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return 'absent';
-        throw e;
-      }
-    })
-    .join('|');
+  // The store (2.5): the NAME of the highest generation (a commit creates a new name, so a commit always changes this) and the mirror, with size and time.
+  const top = storeGenerationNames(configDir).pop();
+  const files = [policyModeFile(configDir), admin.policy, admin.denyPolicy, local.policy, local.denyPolicy, admin.state, ...(top === undefined ? [] : [join(configDir, top)])];
+  return [top ?? 'no-store', ...files.map((file) => stat(file))].join('|');
+}
+
+function stat(file: string): string {
+  try {
+    const s = statSync(file);
+    return `${s.mtimeMs}:${s.size}:${s.ino}`;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return 'absent';
+    throw e;
+  }
 }

@@ -27,6 +27,7 @@ import { isReleaseVersion } from '@wadeck-app/shared-cli/ReleaseVersion';
 import { fileURLToPath } from 'node:url';
 import { FileAuditLog, FileUsageStore } from './stores.js';
 import { policyFingerprint } from './policyMode.js';
+import { reconcileAtStart } from './policyStore.js';
 import { makeRequestsListDeps } from './requestsView.js';
 import { makePolicyReadDeps } from './policyReadView.js';
 import { createRequestNotifier, type RequestNotifier } from './requestNotifier.js';
@@ -207,6 +208,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       }
       return cached.network;
     };
+    // A store target takes in what an older build installed under the old names (logged, never silent), then loads.
+    reconcileAtStart(configDir, now(), log);
     // Load once now so that a corrupt file stops the start instead of the first connection.
     network();
 

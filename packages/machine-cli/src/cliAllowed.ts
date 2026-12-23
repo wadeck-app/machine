@@ -1,3 +1,4 @@
+import { problemLine } from './problemLine.js';
 import { join } from 'node:path';
 import { readAdminPin } from './admin.js';
 import { pendingNotice, takeRecordNotices } from './policyRecord.js';
@@ -50,7 +51,7 @@ export function runAllowed(ctx: CommandContext): number {
     const nameOf = (uuid: string): string => everyone.find((m) => m.uuid === uuid)?.name ?? uuid;
 
     if (target.uuid === self.uuid) {
-      for (const problem of network.problems) io.stderr(`[warn] ${problem}\n`);
+      for (const problem of network.problems) io.stderr(`${problemLine(problem)}\n`);
       const body = network.policy;
       if (args.json) {
         emit({ uuid: target.uuid, name: target.name, source: 'installed', mode: network.policyMode, version: body?.version ?? 0, defaults: body?.defaults ?? [], peers: body?.peers ?? {}, blocked: body === undefined ? [] : blockedList(body), ...(body === undefined || (body.aliases ?? []).length === 0 ? {} : { aliases: commandAliasView(body) }) }, '');

@@ -1,5 +1,7 @@
 // The head of `machine status`: the state rows first (daemon, enrolled, allow list, version), then the problems with their fix. Healthy facts (config folder,
 // revocation version, discovery, audit, run settings...) are not on the screen: they go to the log, `--verbose` shows them. Pure: no I/O.
+import { problemLine } from './problemLine.js';
+
 
 export interface StatusHeadInput {
   name: string;
@@ -35,7 +37,7 @@ export function statusHead(o: StatusHeadInput): string[] {
   const width = Math.max(...rows.map(([label]) => label.length));
   const problems = [
     ...o.daemonExtra.map((l) => `  ${l}`),
-    ...o.problems.map((p) => `  [warn] ${p}`),
+    ...o.problems.map((p) => `  ${problemLine(p)}`),
     ...o.peersBehind.map((p) => `  [warn] ${p.name} announced revocation version ${p.seen} at its last handshake, ${p.ago} (this machine holds ${o.revocationVersion}): \`machine ping ${p.name}\` checks now`),
   ];
   return [`${o.name} (${o.uuid})`, ...rows.map(([label, value]) => `  ${label.padEnd(width + 3)}${value}`), ...(problems.length === 0 ? [] : ['', ...problems])];

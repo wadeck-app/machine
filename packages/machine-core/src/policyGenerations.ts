@@ -371,6 +371,8 @@ export interface CommitOptions extends RetryOptions {
   /** The mirror file (`policy-state.json`), written after the commit. */
   mirrorFile: string;
   maxAttempts?: number;
+  /** The lowest generation number to publish (P3: a recovery from a rolled-back store must land ABOVE the generation the mirror already saw). */
+  minGen?: number;
 }
 
 export type CommitResult<R> =
@@ -415,7 +417,7 @@ export function commitGeneration<R>(fs: StoreFs, env: StoreEnv, options: CommitO
     const plan = compute(current);
     if ('abort' in plan) return { status: 'aborted', attempts: attempt, result: plan.abort };
 
-    const gen = current.highestGen + 1;
+    const gen = Math.max(current.highestGen + 1, options.minGen ?? 0);
     const record: GenerationRecord = { ...plan.write, schema: GENERATION_SCHEMA, gen };
     const text = `${JSON.stringify(record)}\n`;
     const digest = sha256(text);

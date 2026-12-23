@@ -1,3 +1,4 @@
+import { problemLine } from './problemLine.js';
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
 import { DEFAULT_HISTORY_LIMIT, DEFAULT_PENDING_LIMIT, HISTORY_KINDS, MAX_LIMIT, REQUESTS_LIST_MAX_SETS, layoutHistory, layoutRequests, openSetViews, parseSetView, shellQuote, type AdminSetView, type HistoryKind, type PolicyMode, type RequestsSummary, type StoredNotice, type WaitingRequest } from '@wadeck-app/machine-core';
 import { clockText, relativeText } from './humanTime.js';
@@ -139,7 +140,7 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
   if (answer.coverage !== undefined && answer.coverage.segmentsRead < answer.coverage.segmentsTotal) {
     io.stderr(`[info] the audit log is cut into ${answer.coverage.segmentsTotal} segments: this view covers the last ${answer.coverage.windowDays ?? 30} days (${answer.coverage.segmentsRead} of ${answer.coverage.segmentsTotal} segments); older refusals: machine requests --all-segments\n`);
   }
-  for (const p of answer.problems) io.stderr(`[warn] ${p}\n`);
+  for (const p of answer.problems) io.stderr(`${problemLine(p)}\n`);
   if (answer.noticesError !== undefined) {
     io.stderr(`[warn] ${answer.noticesError}\n`);
   }

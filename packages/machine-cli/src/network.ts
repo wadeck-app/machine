@@ -32,7 +32,8 @@ import { buildDirectory, type Directory, type PairedRegistration } from './direc
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 import { readMachine, readNameSerial } from './identity.js';
 import { SECRETS_DIRNAME } from './paths.js';
-import { policyFiles, readPolicyMode, type ModeInfo } from './policyMode.js';
+import { policyFiles, readPolicyMode, storeGenerationNames, type ModeInfo } from './policyMode.js';
+import { effectivePolicy, installPolicyInStore, lineProblems, nodeStoreCtx, readStoreLine } from './policyStore.js';
 
 // What this machine knows about the network: the pinned admin key, the registrations of its peers with their pair
 // secrets, the revocations and the policy in force. Every piece is admin-signed and re-verified when loaded.
@@ -514,9 +515,18 @@ export function activePolicyState(configDir: string): PolicyState & { mode: Poli
  * Install a policy for THIS machine, signed by whoever the mode of this machine says: the pinned admin key (mode admin) or the local
  * policy key (mode local). A document of the other kind is refused (applyPolicy). Nothing changes when it is refused.
  */
-export function installPolicy(configDir: string, signed: SignedPolicy, options: { now: number }): PolicyBody {
+export function installPolicy(configDir: string, signed: SignedPolicy, options: { now: number; onWarning?: (line: string) => void }): PolicyBody {
   const info = readPolicyMode(configDir);
   const self = readMachine(configDir);
+  // A target in store mode (a generation file exists: sticky, policy-deltas-candidate.md 2.5) installs through the store. Every other target keeps today's layout, byte for byte.
+  if (info.mode === 'admin' && storeGenerationNames(configDir).length > 0) {
+    const out = installPolicyInStore(nodeStoreCtx(configDir, options.now), signed);
+    for (const warning of out.warnings) (options.onWarning ?? ((w) => process.stderr.write(`[warn] ${w}\n`)))(warning);
+    return out.body;
+  }
+  if (typeof (signed?.body as { resets?: unknown } | undefined)?.resets === 'string') {
+    throw new Error('policy refused (reset-not-needed): this machine holds no policy store (no restriction was ever admitted here), so there is nothing to reset: sign a normal policy (machine admin allow ..., after machine admin policy refresh <machine>)');
+  }
   const state = readPolicyState(configDir, info.mode);
   // Mode local needs no admin pin to verify (a machine can be local before it ever joined a network); mode admin does.
   const adminPublicKey = info.mode === 'admin' ? readAdminPin(configDir).adminPublicKey : existsSync(adminPinFile(configDir)) ? readAdminPin(configDir).adminPublicKey : '';
@@ -608,6 +618,22 @@ function loadPolicy(configDir: string, info: ModeInfo, adminPublicKey: string, p
   return (found as Array<{ body: PolicyBody }>).map((f) => f.body).sort((x, y) => y.version - x.version)[0];
 }
 
+/** The policy in force: the generation store when this admin-line target holds one (retained restrictions folded on the base), else the old layout (loadPolicy). */
+function loadPolicyInForce(configDir: string, info: ModeInfo, adminPublicKey: string, selfUuid: string, now: number, problems: string[]): PolicyBody | undefined {
+  if (info.mode === 'admin') {
+    const ctx = nodeStoreCtx(configDir, now, { targetUuid: selfUuid, adminPublicKey });
+    const line = readStoreLine(ctx);
+    problems.push(...lineProblems(line));
+    if (line.kind === 'refused') return undefined;
+    if (line.kind === 'store') {
+      const effective = effectivePolicy(ctx, line);
+      problems.push(...effective.problems);
+      return effective.policy;
+    }
+  }
+  return loadPolicy(configDir, info, adminPublicKey, problems);
+}
+
 export function loadNetwork(configDir: string, now: number): Network {
   const self = readMachine(configDir);
   const modeProblems: string[] = [];
@@ -631,7 +657,7 @@ export function loadNetwork(configDir: string, now: number): Network {
   const revocations = readRevocations(configDir);
   const directory = buildDirectory(readPeers(configDir), { adminPublicKey: pin.adminPublicKey, now, revocations, selfUuid: self.uuid });
   const problems = [...directory.problems, ...modeProblems];
-  const policy = info === 'damaged' ? undefined : loadPolicy(configDir, info, pin.adminPublicKey, problems);
+  const policy = info === 'damaged' ? undefined : loadPolicyInForce(configDir, info, pin.adminPublicKey, self.uuid, now, problems);
   return { enrolled: true, directory, policy, policyMode, ...localKey, revocations, problems };
 }
 

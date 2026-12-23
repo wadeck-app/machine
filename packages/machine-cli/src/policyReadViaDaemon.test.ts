@@ -90,7 +90,8 @@ describe('the daemon forwards the read the browser signed', () => {
 
   it('what the target answered and the admin cannot build on is a refusal with cause and fix: mode local, a document signed by another key, a restored target', async () => {
     expect(await run({ peer: 'laptop', request: await request() }, peerAnswering((frame) => policyAnswer(frame, undefined, { mode: 'local', version: 3, highestSeen: 3 })).open)).toMatchObject({ ok: false, reason: 'mode-local', message: expect.stringMatching(/machine policy delegate/) });
-    const forged = { ...atVersion(9), signature: atVersion(9).signature.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')) };
+    // flip the FIRST character: the last base64url character of a 64-byte signature carries 4 unused bits, so changing it can leave the decoded bytes (and the verdict) unchanged
+    const forged = { ...atVersion(9), signature: atVersion(9).signature.replace(/^./, (c) => (c === 'A' ? 'B' : 'A')) };
     expect(await run({ peer: 'laptop', request: await request() }, peerAnswering((frame) => policyAnswer(frame, forged)).open)).toMatchObject({ ok: false, reason: 'bad-signature' });
     expect(await run({ peer: 'laptop', request: await request() }, peerAnswering((frame) => policyAnswer(frame, atVersion(9), { highestSeen: 12 })).open)).toMatchObject({ ok: false, reason: 'restored-target' });
     expect(readPolicyRecord(a, uuid, pk)?.body.version).toBe(1);
