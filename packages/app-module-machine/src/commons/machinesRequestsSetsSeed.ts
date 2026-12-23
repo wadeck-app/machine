@@ -10,7 +10,7 @@ const THINKCENTRE = '22222222-2222-4222-8222-222222222222';
 const MAC_M2 = '33333333-3333-4333-8333-333333333333';
 const DAY = 86400;
 
-export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-after-allow', 'requests-sets-unreadable', 'requests-set-aliases'] as const;
+export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-after-allow', 'requests-sets-unreadable', 'requests-set-aliases', 'requests-local-peer', 'requests-local-self'] as const;
 export type RequestsSetsSeedName = (typeof REQUESTS_SETS_SEED_NAMES)[number];
 
 const JSON_STDIN = { format: 'json' as const, maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] };
@@ -102,6 +102,22 @@ export function requestsSetsSeed(name: RequestsSetsSeedName, startedAtMs: number
           ],
         }),
       ];
+      break;
+    case 'requests-local-peer':
+      // thinkcentre manages its own allow list (policy mode local): one held request and one set there, nothing else.
+      own.held = [];
+      own.pending = [];
+      think.policyMode = 'local';
+      think.pending = [];
+      think.held = [think.held[0] as NonNullable<typeof think.held[0]>];
+      think.sets = [taskSet('5e7a0020', { peerUuid: MAC_M2, peerName: 'mac-m2' })];
+      break;
+    case 'requests-local-self':
+      // This machine itself is in policy mode local: one held request and one set on its own page.
+      own.policyMode = 'local';
+      own.held = [own.held[0] as NonNullable<typeof own.held[0]>];
+      own.pending = [];
+      own.sets = [taskSet('5e7a0021')];
       break;
     case 'requests-sets-unreadable':
       own.sets = [];

@@ -469,6 +469,16 @@ const requestsSets: RequestsSetsScenario[] = [
     label: 'Requests: a set whose entries use command aliases',
     hint: 'The set "flow remote" has entries that use <@flow> and <@sbx> (and one that does not): the page shows the tag of an alias. ' + SIGN,
   },
+  {
+    id: 'requests-local-peer',
+    label: 'Requests: a peer in policy mode local',
+    hint: 'thinkcentre manages its own allow list (policy mode local, MACH-161): one held request and one set "task remote" asked there (listed with no unlock). Shows what the page offers for a machine that only its own local passphrase can allow. ' + SIGN,
+  },
+  {
+    id: 'requests-local-self',
+    label: 'Requests: this machine in policy mode local',
+    hint: 'This machine (midgard2) manages its own allow list (policy mode local, MACH-161): one held request and one set on its own page. ' + SIGN,
+  },
 ];
 
 // The global the page-side signer reads to use a FAKE extension in the real page (dev server only, see dsl-lib-machine lib/signer/signerRoute.ts SCENARIO_GLOBAL). Browser-safe: no import.

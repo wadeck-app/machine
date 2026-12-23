@@ -35,6 +35,8 @@ export interface PendingSeed {
 
 export interface RequestsMachineSeed {
   mode: PeerMode;
+  /** The policy mode the machine reports (default admin). In local the machine manages its own allow list: the rows tell to run the command ON it (MACH-161). */
+  policyMode?: 'admin' | 'local';
   held: HeldSeed[];
   pending: PendingSeed[];
   /** More refused groups than `pending` (the answer is cut): `pendingTotal` > `pending.length` says so. */
@@ -116,6 +118,12 @@ const err = (status: number, kind: string, message: string): { status: number; b
 
 const AGO = (s: number): string => (s < 5 ? 'now' : s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`);
 
+const isLocal = (seed: RequestsMachineSeed): boolean => seed.policyMode === 'local';
+// The wording of the real backend (requests.ts nextWhere / machine-core allowCommand).
+const allowCommandOf = (seed: RequestsMachineSeed, name: string, shell: string, command: string): string => (isLocal(seed) ? `machine policy allow --shell ${shell} -- ${command}` : `machine admin allow ${name} --shell ${shell} -- ${command}`);
+const nextWhereOf = (seed: RequestsMachineSeed, name: string): string => (isLocal(seed) ? `Run it on ${name}: it manages its own allow list and asks its local passphrase.` : 'Run it on the admin machine (the one that holds the admin key): it allows the command for every peer.');
+const LOCAL_NOTE = (name: string): string => `${name} manages its own allow list (policy mode local): an admin signature would be refused. Run the command shown in each row on ${name} (\`machine policy allow\`, it asks the local passphrase).`;
+
 function rowsOf(seed: RequestsMachineSeed, machine: { uuid: string; name: string }, state: RequestsState, nowMs: number) {
   const elapsed = Math.floor((nowMs - state.startedAtMs) / 1000);
   const waiting = seed.held
@@ -130,8 +138,8 @@ function rowsOf(seed: RequestsMachineSeed, machine: { uuid: string; name: string
       askedText: AGO(h.askedSecondsAgo + elapsed),
       askedSecondsAgo: h.askedSecondsAgo + elapsed,
       countText: 'waiting now',
-      nextCommand: `machine admin allow ${machine.name} --shell ${h.shell} -- ${h.command}`,
-      nextWhere: 'Run it on the admin machine (the one that holds the admin key): it allows the command for every peer.',
+      nextCommand: allowCommandOf(seed, machine.name, h.shell, h.command),
+      nextWhere: nextWhereOf(seed, machine.name),
       ...(h.inputDecl !== undefined ? { inputDecl: h.inputDecl } : {}),
     }))
     .sort((a, b) => a.secondsLeft - b.secondsLeft);
@@ -144,8 +152,8 @@ function rowsOf(seed: RequestsMachineSeed, machine: { uuid: string; name: string
     firstSeenText: '2 h ago',
     lastSeenText: g.lastSeenAgoSeconds === undefined ? '4 min ago' : AGO(g.lastSeenAgoSeconds),
     lastSeenAt: Math.floor(state.startedAtMs / 1000) - (g.lastSeenAgoSeconds ?? 240),
-    nextCommand: `machine admin allow ${machine.name} --shell ${g.shell} -- ${g.command}`,
-    nextWhere: 'Run it on the admin machine (the one that holds the admin key): it allows the command for every peer.',
+    nextCommand: allowCommandOf(seed, machine.name, g.shell, g.command),
+    nextWhere: nextWhereOf(seed, machine.name),
   }));
   return { waiting, pending };
 }
@@ -160,8 +168,8 @@ export function listRequests(state: RequestsState, nowMs: number): RequestsStep<
     state,
     answer: ok({
       machine: { uuid: self.uuid, name: self.name },
-      policyMode: 'admin',
-      allow: { available: true, machine: { uuid: self.uuid, name: self.name }, note: '' },
+      policyMode: own.policyMode ?? 'admin',
+      allow: { available: !isLocal(own), machine: { uuid: self.uuid, name: self.name }, note: isLocal(own) ? LOCAL_NOTE(self.name) : '' },
       remote: { available: true, note: '' },
       count: waiting.length + pending.length + sets.length,
       sets,
@@ -211,8 +219,8 @@ export function remoteRequests(state: RequestsState, body: unknown, nowMs: numbe
     state,
     answer: ok({
       machine: { uuid: peerUuid, name },
-      policyMode: 'admin',
-      allow: { available: true, machine: { uuid: peerUuid, name }, note: '' },
+      policyMode: seed.policyMode ?? 'admin',
+      allow: { available: !isLocal(seed), machine: { uuid: peerUuid, name }, note: isLocal(seed) ? LOCAL_NOTE(name) : '' },
       count: waiting.length + pending.length + sets.length,
       sets,
       setsError: seed.setsError ?? '',
