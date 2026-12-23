@@ -35,7 +35,7 @@ import { reportAdminFailure, stagedApi, withFailureReport, type AuditNote } from
 import { appFetcher, elevate } from './shellApi.js';
 import { NOTHING_SIGNED, SignerError, createExtensionBodySigner } from './signer/bodySigner.js';
 import { signerRoute } from './signer/signerRoute.js';
-import { freshContext } from './policyReadFlow.js';
+import { freshContext, freshContexts } from './policyReadFlow.js';
 
 // The Allow button of the Requests page, without React (decision 76): what `machine admin allow <machine> --shell <s> -- <command>` does, with the admin
 // passphrase and the unlocked key living ONLY in this page.
@@ -805,9 +805,9 @@ export async function prepareBatch(groups: BatchGroupInput[], lifetime: Lifetime
  * told, and the policies are posted. A machine whose post fails is reported as `failed` and does not hide the others. A machine whose entries were
  * all allowed already is `unchanged` (nothing signed for it). Throws when nothing at all is to be signed, or on a wrong passphrase.
  */
-export function signAndSubmitBatch(api: AllowApi, groups: BatchGroupInput[], lifetime: LifetimeInput, passphrase: string | null, now: number, onSigned?: () => void): Promise<BatchOutcome[]> {
+export function signAndSubmitBatch(api: AllowApi, groups: BatchGroupInput[], lifetime: LifetimeInput, passphrase: string | null, now: number, onSigned?: () => void, options: BatchReadOptions = { copyFor: new Set() }): Promise<BatchOutcome[]> {
   // A refusal of the whole batch (a text, a base, the passphrase) leaves ONE audit line (decision 125); a machine whose post fails is reported below, per machine.
-  return trackSigning(() => withFailureReport(api, failedBatch(groups), (at) => signAndSubmitBatchNow(stagedApi(api, at), groups, lifetime, passphrase, now, onSigned, at)));
+  return trackSigning(() => withFailureReport(api, failedBatch(groups), (at) => signAndSubmitBatchNow(stagedApi(api, at), groups, lifetime, passphrase, now, onSigned, at, options)));
 }
 
 /** What a batch asked: the machine when there is one, the command when there is exactly one (several commands are named in the message of the refusal, never merged into a fake command). */
@@ -818,35 +818,51 @@ export function failedBatch(groups: Array<Pick<BatchGroupInput, 'entries'> & { c
   return { action: 'allow', ...(only !== undefined ? { target: { uuid: only.context.target.uuid, name: only.context.target.name } } : {}), ...(one !== undefined ? { shell: one.shell, command: one.command } : {}) };
 }
 
-async function signAndSubmitBatchNow(api: AllowApi, groups: BatchGroupInput[], lifetime: LifetimeInput, passphrase: string | null, now: number, onSigned?: () => void, at?: (stage: 'sign') => void): Promise<BatchOutcome[]> {
-  const plans = await planBatch(groups, lifetime, now);
-  const changed = plans.filter((p) => p.body !== undefined);
-  if (changed.length === 0) {
-    throw new Error(`the selected commands are already allowed on ${plans.map((p) => `"${p.context.target.name}"`).join(', ')}: nothing to sign`);
+/** `copyFor`: the machines (uuids) the person chose to sign on the copy held here, without reading them; every other machine is read. */
+export interface BatchReadOptions {
+  copyFor: ReadonlySet<string>;
+}
+
+async function signAndSubmitBatchNow(api: AllowApi, groups: BatchGroupInput[], lifetime: LifetimeInput, passphrase: string | null, now: number, onSigned?: () => void, at?: (stage: 'sign') => void, options: BatchReadOptions = { copyFor: new Set() }): Promise<BatchOutcome[]> {
+  // Before any key: what the policies can refuse on the copy held here (a text, a list over the limit, a base the pinned key did not sign). What it says is "allowed already" is NOT trusted:
+  // only this machine's own policy (installed here) can end the batch without a key; for the others the verified read decides.
+  const early = await planBatch(groups, lifetime, now);
+  if (groups.every((g) => g.context.toSelf) && early.every((p) => p.body === undefined)) {
+    throw new Error(`the selected commands are already allowed on ${early.map((p) => `"${p.context.target.name}"`).join(', ')}: nothing to sign`);
   }
   const bodies = new Map<BatchPlan, AllowPost>();
   at?.('sign');
-  // Setting ON: every document (policy, sealed document, notice recipients) of every machine goes in ONE `sign-many` message: ONE click in the extension window, whatever the
-  // number of machines. The signer is the one admin key of the first machine; a machine pinned to another admin key fails `assertPinnedKey` before anything is sent.
-  await withSignerOrKey(api, passphrase, (changed[0] as BatchPlan).context, async (key) => {
-    for (const plan of changed) assertPinnedKey(key, plan.context);
+  // ONE unlock (MACH-174): the key signs the policy-read of every other machine (with the extension: ONE sign-many for all the reads), the batch is built on the bases read, then the
+  // key signs every document (ONE sign-many with the extension). The signer is the one admin key of the first machine; a machine pinned to another admin key fails `assertPinnedKey`.
+  const signed = await withSignerOrKey(api, passphrase, (groups[0] as BatchGroupInput).context, async (key) => {
+    for (const group of groups) assertPinnedKey(key, group.context);
+    const fresh = await freshContexts(api, key, groups.map((g) => g.context), options);
+    const plans = await planBatch(groups.map((g, i) => ({ ...g, context: (fresh[i] as { context: AllowContext }).context })), lifetime, now);
+    const changed = plans.filter((p) => p.body !== undefined);
+    if (changed.length === 0) {
+      throw new Error(`the selected commands are already allowed on ${plans.map((p) => `"${p.context.target.name}"`).join(', ')} (according to the policy just read): nothing to sign`);
+    }
     const posts = await signDocumentsMany(
       key,
       changed.map((plan) => ({ context: plan.context, policyBody: plan.body as PolicyBody, check: (plan as { check: DeliveryCheck }).check })),
       now,
     );
     changed.forEach((plan, i) => bodies.set(plan, posts[i] as AllowPost));
+    return { plans, notes: fresh.map((f) => f.notes) };
   });
+  const { plans, notes } = signed;
   onSigned?.();
   return Promise.all(
-    plans.map(async (plan): Promise<BatchOutcome> => {
+    plans.map(async (plan, i): Promise<BatchOutcome> => {
       const machine = { uuid: plan.context.target.uuid, name: plan.context.target.name };
       const body = bodies.get(plan);
       if (body === undefined) {
         return { status: 'unchanged', machine, message: `the selected commands are already allowed on "${machine.name}": nothing to sign` };
       }
       try {
-        return { status: 'posted', machine, result: withPruned(await postSigned(api, plan.context, body), plan.prunedExpired, plan.prunedEntries) };
+        const posted = withPruned(await postSigned(api, plan.context, body), plan.prunedExpired, plan.prunedEntries);
+        const own = notes[i] ?? [];
+        return { status: 'posted', machine, result: own.length === 0 ? posted : { ...posted, readNotes: own } };
       } catch (e) {
         // This machine post failed, the others are not affected: ONE audit line for it (decision 125), with what was allowed there when it is one command.
         const one = plan.entries.length === 1 ? plan.entries[0] : undefined;

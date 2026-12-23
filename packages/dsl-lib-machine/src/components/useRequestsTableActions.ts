@@ -72,7 +72,12 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     if (warning === '' && info === '') return;
     const text = warning !== '' ? warning : info;
     const lines = [...(warning !== '' && info !== '' ? [info] : []), ...more];
-    s.setResult((prev) => (prev !== null && prev.text === text ? prev : { tone: warning !== '' ? 'warning' : 'success', text, ...(lines.length > 0 ? { details: lines } : {}) }));
+    // Several machines of one batch answer one after the other: a warning that is not told yet is ADDED to the one on screen, never replaces it (a signature built on a copy that was not read must stay visible).
+    s.setResult((prev) => {
+      if (prev !== null && prev.text.includes(text)) return prev;
+      const merged = prev !== null && prev.tone === 'warning' && warning !== '' ? `${prev.text.replace(/\.$/, '')}. ${text}` : text;
+      return { tone: warning !== '' ? 'warning' : 'success', text: merged, ...(lines.length > 0 ? { details: lines } : {}) };
+    });
   };
 
   const allowed = (row: HeldRequestRow, answer: AllowResult) => {

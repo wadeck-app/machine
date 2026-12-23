@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AuditNote } from '../lib/adminFailure.js';
 import type { AllowApi, AllowContext, AllowResult } from '../lib/allowFlow.js';
 import { aliasesOfSelection, entryAsBatchRow } from '../lib/allowSetFlow.js';
 import { groupSelection, inputGroups, type BatchRow } from '../lib/batchAllow.js';
 import { singleRowsOf, type BatchAllowItem, type BatchSetOutcome } from '../lib/batchAllowModel.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
-import { unreadBaseWarning } from '../lib/policyReadFlow.js';
+import { BatchReadUnavailableError } from '../lib/policyReadFlow.js';
 import { repeatedAskHint } from '../lib/repeatedAskHint.js';
 import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import type { AllowSetItem } from './requestRows.js';
@@ -60,6 +60,8 @@ const NO_SELECTIONS: Readonly<Record<string, SetSelection>> = {};
 export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECTIONS, onSetsDone, onSetsSigned, entryOf, initialChoice, autoSign = false, api, onEvent, onDone, onClose }: BatchAllowDialogProps) {
   const [error, setError] = useState<string | null>(null);
   const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
+  // Machines that could not be read (MACH-174): nothing was signed; the dialog lists each with its fix and, when every one holds a copy, offers the explicit choice to sign on those copies.
+  const [unreadable, setUnreadable] = useState<BatchReadUnavailableError | null>(null);
   // What the owner ticked in the open rows of the sets, as it was at the click: the dialog reads it, it changes nothing.
   const selectionOf = (i: AllowSetItem): SetSelection => selections[i.set.id] ?? EMPTY_SELECTION;
   const setRows: BatchRow[] = sets.flatMap((i) => selectionOf(i).picked.map((e) => entryAsBatchRow(i.set, e)));
@@ -99,7 +101,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
   }
 
   const { contexts, hint } = phase;
-  const confirm = (take: () => string | null) => {
+  const confirm = (take: () => string | null, copyFor: ReadonlySet<string> = new Set()) => {
     // Nothing ticked anywhere, or an invalid lifetime, stops here before the passphrase is taken: the field keeps what was typed and nothing is signed.
     if (groups.length === 0) {
       setError('Tick at least one entry or alias to allow it, or cancel. Nothing was signed.');
@@ -112,6 +114,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
     // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.
     const passphrase = take();
     setError(null);
+    setUnreadable(null);
     setPhase({ kind: 'signing', contexts, hint });
     submitBatchAllow({
       api,
@@ -127,7 +130,9 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
       onDone,
       onSetsDone,
       onClose,
-      onRefused: (message, note) => {
+      copyFor,
+      onRefused: (message, note, cause) => {
+        setUnreadable(cause instanceof BatchReadUnavailableError ? cause : null);
         setError(message);
         setAuditNote(note);
         setPhase({ kind: 'ready', contexts, hint });
@@ -178,11 +183,10 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
       hint={hint ?? null}
       extensionSigning
       extensionIdentity={{ adminKeyId: (contexts.values().next().value as AllowContext).adminKeyId, adminPublicKey: (contexts.values().next().value as AllowContext).adminPublicKey }}
-      onConfirm={confirm}
+      onConfirm={(take) => confirm(take)}
+      alternative={unreadable?.canSignOnCopy === true ? { label: `Sign on the last verified copy without reading ${unreadable.machines.map((m) => m.target.name).join(', ')}`, retryLabel: 'Read again and allow', onConfirm: (take) => confirm(take, new Set(unreadable.machines.map((m) => m.target.uuid))) } : undefined}
       onCancel={onClose}
     >
-      {/* Loud, never folded (MACH-174 D3 not built yet): this signature is built on the copy held here, not read from the machine. */}
-      {unreadBaseWarning(contexts.values()) !== '' && <Notice variant="warning" label={unreadBaseWarning(contexts.values())} />}
       {/* Visible, not folded: the payload on stdin is part of what this signature allows (one badge per distinct declaration). */}
       {stdin.length > 0 && (
         <VerticalStack gap="gap-1">

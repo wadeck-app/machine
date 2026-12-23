@@ -30,7 +30,8 @@ export function useBatchAllowPhase({ api, machines, groupCount, entriesOf }: Bat
           if (!mounted.current) {
             return;
           }
-          if (prepared.every((p) => !p.changed)) {
+          // Only this machine's own policy (installed here) can end the batch before the key is used; for the others "already allowed" on the copy held here is NOT trusted: the read decides.
+          if (prepared.every((p) => !p.changed) && [...contexts.values()].every((c) => c.toSelf)) {
             setPhase({ kind: 'info', message: `The selected commands are already allowed on ${prepared.map((p) => `"${p.machine.name}"`).join(', ')}: nothing to sign.` });
             return;
           }

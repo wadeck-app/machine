@@ -28,10 +28,13 @@ function context(over: Partial<AllowContext> = {}): AllowContext {
   return { ok: true, target: { uuid: TARGET, name: 'desktop' }, toSelf: true, policyMode: 'admin', adminKeyId: ADMIN_KEY_ID, adminPublicKey: admin.publicKey, current: policy(), source: 'installed on this machine', delivery: 'install', ...over };
 }
 
+// MACH-174 D3: the answer of POST /policy-read for a target that holds `current`.
+const readOf = (current: SignedPolicy | null) => ({ ok: true, read: true, target: { uuid: TARGET, name: 'laptop' }, version: current?.body.version ?? 0, highestSeen: current?.body.version ?? 0, current, notes: [], cache: { change: 'none' } });
+
 const ref = (index: number, text: string, peerUuid = ''): EditRef => ({ shell: 'sh', text, index, peerUuid });
 
 interface Sent { method: string; path: string; body?: unknown }
-function stubApi(post: unknown = { ok: true, target: { uuid: TARGET, name: 'desktop' }, version: 5, delivery: 'installed' }): AllowApi & { sent: Sent[] } {
+function stubApi(post: unknown = { ok: true, target: { uuid: TARGET, name: 'desktop' }, version: 5, delivery: 'installed' }, read?: unknown): AllowApi & { sent: Sent[] } {
   const sent: Sent[] = [];
   return {
     sent,
@@ -47,6 +50,7 @@ function stubApi(post: unknown = { ok: true, target: { uuid: TARGET, name: 'desk
       // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
       if (recordAuditReport(path, body)) return { ok: true };
       sent.push({ method: 'POST', path, body });
+      if (path === '/policy-read' && read !== undefined) return read;
       if (post instanceof Error) {
         throw post;
       }
@@ -169,10 +173,12 @@ describe('signAndSubmitEdit: signs in the page and posts only signed documents',
   it('a new lifetime for a selection signs ONE renewal policy; for another machine the sealed inbox document rides with it', async () => {
     const peerKeys = generateSigningKeyPair();
     const other = context({ toSelf: false, delivery: 'inbox', target: { uuid: TARGET, name: 'laptop', identityPublicKey: peerKeys.publicKey }, noticeRecipients: { selfUuid: PEER, current: null } });
-    const api = stubApi({ ok: true, target: { uuid: TARGET, name: 'laptop' }, version: 5, delivery: 'inbox' });
-    const prepared = await prepareEdit(other, 4, [ref(1, 'a'), ref(2, 'b')], { kind: 'lifetime', lifetime: { times: '7' } }, NOW);
-    await signAndSubmitEdit(api, other, prepared, PASSPHRASE, NOW);
-    const posts = api.sent.filter((s) => s.method === 'POST');
+    const api = stubApi({ ok: true, target: { uuid: TARGET, name: 'laptop' }, version: 5, delivery: 'inbox' }, readOf(policy()));
+    const refs = [ref(1, 'a'), ref(2, 'b')];
+    const action = { kind: 'lifetime', lifetime: { times: '7' } } as const;
+    const prepared = await prepareEdit(other, 4, refs, action, NOW);
+    await signAndSubmitEdit(api, other, prepared, PASSPHRASE, NOW, undefined, { onCopy: false, rebuild: (fresh) => prepareEdit(fresh, 4, refs, action, NOW) });
+    const posts = api.sent.filter((s) => s.method === 'POST' && s.path === '/allow');
     expect(posts).toHaveLength(1);
     const body = posts[0]?.body as { policy: SignedPolicy; document?: unknown; noticeRecipients?: unknown };
     expect(body.document).toBeDefined();
@@ -200,6 +206,49 @@ describe('signAndSubmitEdit: signs in the page and posts only signed documents',
   });
 });
 
+
+describe('MACH-174 D3: the edit of another machine is rebuilt on the policy READ from it', () => {
+  const peerKeys = generateSigningKeyPair();
+  const other = () => context({ toSelf: false, delivery: 'inbox', target: { uuid: TARGET, name: 'laptop', identityPublicKey: peerKeys.publicKey }, noticeRecipients: { selfUuid: PEER, current: null } });
+  const refs = [ref(1, 'a')];
+  const action = { kind: 'delete' } as const;
+  const rebuild = (fresh: AllowContext) => prepareEdit(fresh, 4, refs, action, NOW);
+
+  it('reads first, then signs the body rebuilt on the base it read, and says what it read', async () => {
+    const read = { ...readOf(policy()), notes: ['the copy held here (version 3) was replaced by the one read (version 4)'] };
+    const api = stubApi({ ok: true, target: { uuid: TARGET, name: 'laptop' }, version: 5, delivery: 'inbox' }, read);
+    const prepared = await prepareEdit(other(), 4, refs, action, NOW);
+    const result = await signAndSubmitEdit(api, other(), prepared, PASSPHRASE, NOW, undefined, { onCopy: false, rebuild });
+    expect(api.sent.filter((s) => s.method === 'POST').map((s) => s.path)).toEqual(['/policy-read', '/allow']);
+    expect(result.readNotes).toEqual(['the copy held here (version 3) was replaced by the one read (version 4)']);
+  }, 120_000);
+
+  it('the machine moved on (the read is another version than the page shows): REFUSED with the fix, nothing is posted to /allow, the indexes of the page mean nothing there', async () => {
+    const api = stubApi({ ok: true }, readOf(signedBase(6, [exact('x'), exact('y')])));
+    const prepared = await prepareEdit(other(), 4, refs, action, NOW);
+    await expect(signAndSubmitEdit(api, other(), prepared, PASSPHRASE, NOW, undefined, { onCopy: false, rebuild })).rejects.toThrow(/changed since this page was read.*version 4.*version 6.*Refresh the page/s);
+    expect(api.sent.filter((s) => s.path === '/allow')).toEqual([]);
+  }, 120_000);
+
+  it('an unreachable machine signs nothing: the error is the choice, and the explicit choice signs the prepared copy with the loud note', async () => {
+    const unreachable = { ok: true, read: false, target: { uuid: TARGET, name: 'laptop' }, reason: 'unreachable', message: 'laptop cannot be reached', fix: 'start laptop and reload', notes: [], copy: { version: 4, current: policy() } };
+    const api = stubApi({ ok: true, target: { uuid: TARGET, name: 'laptop' }, version: 5, delivery: 'inbox' }, unreachable);
+    const prepared = await prepareEdit(other(), 4, refs, action, NOW);
+    const error = await signAndSubmitEdit(api, other(), prepared, PASSPHRASE, NOW, undefined, { onCopy: false, rebuild }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ name: 'ReadUnavailableError', canSignOnCopy: true });
+    expect(api.sent.filter((s) => s.path === '/allow')).toEqual([]);
+    adminKeyHolder.reset();
+    const result = await signAndSubmitEdit(api, other(), prepared, PASSPHRASE, NOW, undefined, { onCopy: true });
+    expect(result.readNotes?.[0]).toMatch(/Built on the copy held here \(version 4\), NOT read from laptop/);
+  }, 120_000);
+
+  it('another machine asked without a way to rebuild is refused loudly (never signed on the copy by accident)', async () => {
+    const api = stubApi({ ok: true }, readOf(policy()));
+    const prepared = await prepareEdit(other(), 4, refs, action, NOW);
+    await expect(signAndSubmitEdit(api, other(), prepared, PASSPHRASE, NOW)).rejects.toThrow(/internal error.*rebuild/s);
+    expect(api.sent.filter((s) => s.method === 'POST')).toEqual([]);
+  });
+});
 
 describe('signAndSubmitEdit with the signer extension (signOnlyWithExtension ON)', () => {
   resetExtensionRouteAfterEach();

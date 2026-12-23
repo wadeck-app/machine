@@ -54,9 +54,10 @@ export interface RequestsMachineSeed {
   /**
    * What reading the policy of this machine (`POST /policy-read`, MACH-174) answers; default: `fresh` (version 4, signed by the scenario key), or what the listing mode says (`unreachable`,
    * `too-old` -> `old-build`). `none`: the machine holds no policy (version 0). `stale`: the read is fine and the Allow is then refused (the machine moved on to version 5).
-   * `copy: 'held'`: this machine also holds a copy of version 3 (the Allow context carries it): what the choice to sign on the last verified copy builds on.
+   * `copy: 'held'`: this machine also holds a copy of version 3 (the Allow context carries it): what the choice to sign on the last verified copy builds on. `copy: 'current'`: the copy IS the
+   * policy read (version 4), the case of the Allowed page, which lists the copy held here.
    */
-  policyRead?: { mode: 'fresh' | 'none' | 'unreachable' | 'old-build' | 'stale'; copy?: 'held' };
+  policyRead?: { mode: 'fresh' | 'none' | 'unreachable' | 'old-build' | 'stale'; copy?: 'held' | 'current' };
 }
 
 /** A policy Allow the daemon retained for Retry delivery (in memory, by target uuid), and how many retries it has had. */
@@ -309,11 +310,13 @@ const BASES: Record<string, SignedPolicyWire> = {
   '22222222-2222-4222-8222-222222222222': readBases.thinkcentre as SignedPolicyWire,
   '33333333-3333-4333-8333-333333333333': readBases.macM2 as SignedPolicyWire,
 };
-type SignedPolicyWire = { body: { target: string; version: number; baseVersion: number; defaults: unknown[] }; signature: string };
+export type SignedPolicyWire = { body: { target: string; version: number; baseVersion: number; defaults: unknown[] }; signature: string };
 
 /** The copy of version 3 a scenario with `policyRead.copy: 'held'` keeps on this machine (the previous version of the base), signed by the same key. */
-function copyOf(state: RequestsState, target: string): SignedPolicyWire | null {
-  if (state.byMachine[target]?.policyRead?.copy !== 'held') return null;
+export function copyOf(state: RequestsState, target: string): SignedPolicyWire | null {
+  const kind = state.byMachine[target]?.policyRead?.copy;
+  if (kind === 'current') return BASES[target] ?? null;
+  if (kind !== 'held') return null;
   const copy = (readBases.copies as Record<string, SignedPolicyWire>)[target];
   return copy ?? null;
 }

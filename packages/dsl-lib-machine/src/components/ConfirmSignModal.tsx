@@ -80,6 +80,11 @@ export interface ConfirmSignModalProps {
   autoFocusCancel?: boolean;
   /** Called with `take` when the person confirms; `take()` returns the typed passphrase and empties the field, or null when the admin key is unlocked in this page (no passphrase then). */
   onConfirm: (take: () => string | null) => void;
+  /**
+   * A second way to sign, offered only in the state where it can work (MACH-174: a machine could not be read and a copy is held here): its own button next to the confirm one, the
+   * same key, the same passphrase field; it calls its own `onConfirm`. The confirm button then reads `retryLabel` ("Read again and allow") when given.
+   */
+  alternative?: { label: string; onConfirm: (take: () => string | null) => void; retryLabel?: string };
   onCancel: () => void;
   /**
    * True: the caller signs through `withSignerOrKey`, so with `signOnlyWithExtension` ON this dialog has NO passphrase field: the extension signs (its popup shows what, a click signs),
@@ -92,8 +97,10 @@ export interface ConfirmSignModalProps {
   extensionIdentity?: IdentitySource | undefined;
 }
 
-export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, errorNote = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, onCancel, extensionSigning = false, extensionFolder, extensionIdentity }: ConfirmSignModalProps) {
+export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, errorNote = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, alternative, onCancel, extensionSigning = false, extensionFolder, extensionIdentity }: ConfirmSignModalProps) {
   const passphrase = useRef<FieldSecretHandle>(null);
+  // Which of the two sign buttons was pressed: read by the one submit handler.
+  const viaAlternative = useRef(false);
   const { attachBody, heightPx } = useKeptFormHeight(busy);
   const route = useSignerRoute();
   // The extension route (setting ON): no passphrase field, no page-held key. Supported only by the callers that say so; the others are blocked with the way out.
@@ -114,7 +121,12 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
   const unlocked = held && !askEveryTime;
   const compact = summary !== undefined || consequence !== undefined || folded !== undefined;
 
-  const { submit, shown, localError } = useSignSubmit({ busy, viaSetting, extensionReady, askEveryTime, checkBeforeSigning, onConfirm, passphrase, error });
+  const { submit, shown, localError } = useSignSubmit({ busy, viaSetting, extensionReady, askEveryTime, checkBeforeSigning, onConfirm: (take) => {
+      const alt = viaAlternative.current;
+      viaAlternative.current = false;
+      if (alt && alternative !== undefined) alternative.onConfirm(take);
+      else onConfirm(take);
+    }, passphrase, error });
   // The note belongs to the error of the flow, not to a local one (an empty passphrase): it says nothing about a failure that was never attempted.
   const note = localError === null ? <AuditNoteLine note={errorNote} /> : null;
   const content = (
@@ -161,7 +173,8 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
         <>
           {/* Cancel is the default focus (autoFocus): Enter without thinking must never sign. */}
           <ButtonAction label={needsPassphrase ? cancelLabel : 'Close'} variant="secondary" onClick={cancel} disabled={!cancellable} autoFocus={autoFocusCancel || !needsPassphrase} />
-          {needsPassphrase && <ButtonAction type="submit" form={FORM_ID} label={viaExtension ? 'Sign with extension' : confirmLabel} variant={confirmVariant} disabled={busy || confirmDisabled || viaSetting && !extensionReady} />}
+          {needsPassphrase && alternative !== undefined && <ButtonAction type="submit" form={FORM_ID} label={alternative.label} variant="secondary" disabled={busy || confirmDisabled || viaSetting && !extensionReady} onClick={() => { viaAlternative.current = true; }} />}
+          {needsPassphrase && <ButtonAction type="submit" form={FORM_ID} label={viaExtension ? 'Sign with extension' : alternative?.retryLabel ?? confirmLabel} variant={confirmVariant} disabled={busy || confirmDisabled || viaSetting && !extensionReady} />}
         </>
       }
       // Escape, the cross and the backdrop ask to close: not while the signature is made (the buttons are off too).

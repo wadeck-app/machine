@@ -1,5 +1,5 @@
 import { generateSigningKeyPair, keyId, signNoticeRecipients as coreSignList, verifyInboxDocument, type SignedNoticeRecipients } from '@wadeck-app/machine-core';
-import { DOCUMENT_DOMAIN_V2, MESSAGE_TYPES, POLICY_DOMAIN, verifyBody } from '@wadeck-app/machine-webcrypto';
+import { DOCUMENT_DOMAIN_V2, MESSAGE_TYPES, POLICY_DOMAIN, POLICY_READ_DOMAIN, verifyBody } from '@wadeck-app/machine-webcrypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from '../allowFlow.js';
 import { recordAuditReport } from '../auditReports.testUtil.js';
@@ -25,6 +25,11 @@ function api(): AllowApi {
     },
     async post(path: string, body: unknown) {
       if (recordAuditReport(path, body)) return { ok: true };
+      // MACH-174: the page reads the policy of another machine first (the read is signed by the extension too).
+      if (path === '/policy-read') {
+        const machine = (body as { machine: string }).machine;
+        return { ok: true, read: true, target: { uuid: machine, name: 'laptop' }, version: 0, highestSeen: 0, current: null, notes: [], cache: { change: 'none' } };
+      }
       posted.push({ path, body: body as Record<string, unknown> });
       return { ok: true, target: { uuid: PEERS[0], name: 'laptop' }, version: 1, delivery: 'inbox' };
     },
@@ -62,9 +67,10 @@ describe('Allow with the extension: ONE confirmation for the policy, its sealed 
   it('a new notice list: 4 documents, one window, one message, the same post as before', async () => {
     const ctx = inbox(PEERS[0] as string, { selfUuid: SELF, current: null });
     await signAndSubmitAllow(api(), ctx, { shell: 'sh', command: 'uptime' }, null, NOW);
-    expect(fake.shown).toHaveLength(1);
+    // MACH-174: one extra confirmation for the read (a policy-read is one `sign`), then ONE window for every document.
+    expect(fake.shown).toHaveLength(2);
     expect(sentManies()).toHaveLength(1);
-    expect(sentSigns()).toHaveLength(0);
+    expect(sentSigns()).toHaveLength(1);
     const body = posted[0]?.body as { policy: { body: never; signature: string }; document: unknown; noticeRecipients: { signed: SignedNoticeRecipients; document: unknown } };
     expect(Object.keys(body).sort()).toEqual(['document', 'noticeRecipients', 'policy']);
     expect(await verifyBody(POLICY_DOMAIN, body.policy as never, fake.publicKey)).toBe(true);
@@ -81,25 +87,28 @@ describe('Allow with the extension: ONE confirmation for the policy, its sealed 
     const adminKey = await storedKey();
     const stored = coreSignList({ v: 1, adminKeyId: fake.keyId, serial: NOW - 500, issuedAt: NOW - 500, recipients: [SELF] }, adminKey);
     await signAndSubmitAllow(api(), inbox(PEERS[0] as string, { selfUuid: SELF, current: stored }), { shell: 'sh', command: 'uptime' }, null, NOW);
-    expect(fake.shown).toHaveLength(1);
+    expect(fake.shown).toHaveLength(2);
     const message = sentManies()[0] as { items: Array<{ kind: string; domain?: string }> };
     expect(message.items.filter((i) => i.kind === 'sign').map((i) => i.domain)).toEqual([POLICY_DOMAIN]);
     expect((posted[0]?.body as { noticeRecipients: { signed: unknown } }).noticeRecipients.signed).toEqual(stored);
   });
 
-  it('no notice list in the context: policy and sealed copy only, still one confirmation', async () => {
-    await signAndSubmitAllow(api(), inbox(PEERS[0] as string), { shell: 'sh', command: 'uptime' }, null, NOW);
-    expect(fake.shown).toHaveLength(1);
-    expect(Object.keys(posted[0]?.body ?? {}).sort()).toEqual(['document', 'policy']);
+  it('no notice list in the context (an older module backend): the policy of the target cannot be read, so NOTHING is signed, the extension is not asked, and the fix is said', async () => {
+    await expect(signAndSubmitAllow(api(), inbox(PEERS[0] as string), { shell: 'sh', command: 'uptime' }, null, NOW)).rejects.toThrow(/older than this page.*app-core-cli update/s);
+    expect(fake.shown).toHaveLength(0);
+    expect(posted).toEqual([]);
   });
 
   it('a batch over 3 machines: ONE confirmation for every document of every machine', async () => {
     const groups = PEERS.map((uuid) => ({ context: inbox(uuid, { selfUuid: SELF, current: null }), entries: [{ shell: 'sh', command: 'uptime' }, { shell: 'sh', command: 'df' }] }));
     const outcomes = await signAndSubmitBatch(api(), groups, { kind: 'once' } as never, null, NOW);
     expect(outcomes.map((o) => o.status)).toEqual(['posted', 'posted', 'posted']);
-    expect(fake.shown).toHaveLength(1);
-    expect(sentManies()).toHaveLength(1);
-    expect((sentManies()[0] as { items: unknown[] }).items).toHaveLength(12);
+    // The reads of the 3 machines are ONE sign-many (one extra confirmation), the documents another.
+    expect(fake.shown).toHaveLength(2);
+    expect(sentManies()).toHaveLength(2);
+    const readItems = (sentManies()[0] as { items: Array<{ domain?: string }> }).items;
+    expect(readItems.map((i) => i.domain)).toEqual([POLICY_READ_DOMAIN, POLICY_READ_DOMAIN, POLICY_READ_DOMAIN]);
+    expect((sentManies()[1] as { items: unknown[] }).items).toHaveLength(12);
     expect(posted).toHaveLength(3);
     for (const p of posted) expect(Object.keys(p.body).sort()).toEqual(['document', 'noticeRecipients', 'policy']);
   });

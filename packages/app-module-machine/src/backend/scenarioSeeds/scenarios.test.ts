@@ -4,7 +4,7 @@ import { compileRoutes, defineScenarios, matchScenarioRoute, type ScenarioDefini
 import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import { describe, expect, it } from 'vitest';
 import { INTRODUCTION_SEED_NAMES } from '../../commons/candidaciesIntroductionMock.js';
-import { REQUESTS_SEED_NAMES } from '../../commons/machinesRequestsSeeds.js';
+import { ALLOWED_SEED_NAMES, REQUESTS_SEED_NAMES } from '../../commons/machinesRequestsSeeds.js';
 import { REQUESTS_SETS_SEED_NAMES } from '../../commons/machinesRequestsSetsSeed.js';
 import { MACHINES_SEED_NAMES } from '../../commons/machinesSeeds.js';
 import { SCENARIOS as scenarios, SCENARIO_PASSPHRASE } from '../../commons/scenarioList.js';
@@ -84,7 +84,8 @@ describe('the list of scenarios', () => {
     expect(onPage('/candidacies').map((s) => s.id)).toEqual(CANDIDACY_SEEDS);
     expect(onPage('/').map((s) => s.id)).toEqual([...MACHINES_SEED_NAMES]);
     expect(onPage('/requests').map((s) => s.id)).toEqual([...REQUESTS_SEED_NAMES, 'requests-long-command', 'requests-history', 'requests-notices', ...REQUESTS_SETS_SEED_NAMES, 'signer-extension-absent', 'signer-extension-present']);
-    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length + REQUESTS_SEED_NAMES.length + REQUESTS_SETS_SEED_NAMES.length + 6);
+    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length + REQUESTS_SEED_NAMES.length + REQUESTS_SETS_SEED_NAMES.length + 6 + ALLOWED_SEED_NAMES.length);
+    expect(onPage('/allowed').map((s) => s.id)).toEqual([...ALLOWED_SEED_NAMES]);
     expect(onPage('/activity').map((s) => s.id)).toEqual(['activity-several']);
   });
 

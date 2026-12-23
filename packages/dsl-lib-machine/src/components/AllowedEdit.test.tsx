@@ -89,6 +89,8 @@ const page = (): AllowedPageData => {
 interface Call { url: string; body?: unknown }
 let calls: Call[];
 let postAnswer: unknown;
+// MACH-174 D3: what POST /policy-read answers for another machine (default: the policy the page shows, read fresh).
+let readAnswer: (() => unknown) | undefined;
 let contextOver: (uuid: string, c: Record<string, unknown>) => Record<string, unknown>;
 
 beforeEach(() => {
@@ -100,6 +102,7 @@ beforeEach(() => {
   pageOver = (m) => m;
   postAnswer = { ok: true, target: { uuid: SELF, name: 'desktop' }, version: 5, delivery: 'installed', deliveryText: { tone: 'success', text: 'Installed on desktop (this machine)' } };
   contextOver = (_uuid, c) => c;
+  readAnswer = undefined;
   const fetcher = async (url: string, _p?: Record<string, string>, body?: unknown) => {
     mine.push({ url, body });
     if (url === 'GET /api/modules/machine/allowed') {
@@ -124,6 +127,9 @@ beforeEach(() => {
     }
     if (url === 'GET /api/modules/machine/admin-key') {
       return { file: keyFile };
+    }
+    if (url === 'POST /api/modules/machine/policy-read') {
+      return readAnswer !== undefined ? readAnswer() : { ok: true, read: true, target: { uuid: LAPTOP, name: 'laptop' }, version: laptop.body.version, highestSeen: laptop.body.version, current: laptop, notes: [], cache: { change: 'none' } };
     }
     if (url === 'POST /api/modules/machine/allow') {
       if (postAnswer instanceof Error) {
@@ -301,6 +307,39 @@ describe('delete one row', () => {
     expect(body.policy.body).toMatchObject({ target: LAPTOP, version: 3, baseVersion: 2 });
     expect(body.document).toBeDefined();
     expect(within(await screen.findByRole('group', { name: 'Last change' })).getByRole('status')).toHaveTextContent('laptop is not reachable directly');
+  });
+});
+
+describe('MACH-174 D3: another machine is read first', () => {
+  it('a machine that cannot be read: nothing is posted, the dialog says why and offers the copy only because one is held; choosing it signs and the result says it was not read', async () => {
+    const user = userEvent.setup();
+    await unlock();
+    readAnswer = () => ({ ok: true, read: false, target: { uuid: LAPTOP, name: 'laptop' }, reason: 'unreachable', message: 'laptop cannot be reached (timeout): its policy cannot be read now', fix: 'start laptop and reload', notes: [], copy: { version: 2, current: laptop } });
+    postAnswer = { ok: true, target: { uuid: LAPTOP, name: 'laptop' }, version: 3, delivery: 'inbox' };
+    render(<Host />);
+    await opened();
+    await user.click(screen.getByRole('tab', { name: /^laptop/ }));
+    await user.click(await screen.findByRole('button', { name: 'Delete df -h' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
+    expect(await screen.findByText(/laptop cannot be reached.*Nothing was signed.*Start laptop and reload/s)).toBeInTheDocument();
+    expect(posts()).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Read again and sign' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sign on the last verified copy without reading laptop' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
+  it('no copy held: the choice to sign on a copy is NOT offered (it could only fail)', async () => {
+    const user = userEvent.setup();
+    await unlock();
+    readAnswer = () => ({ ok: true, read: false, target: { uuid: LAPTOP, name: 'laptop' }, reason: 'peer-too-old', message: 'laptop runs a build that cannot tell its policy', fix: 'update it with machine cli update on that machine', notes: [], copy: { version: 0, current: null } });
+    render(<Host />);
+    await opened();
+    await user.click(screen.getByRole('tab', { name: /^laptop/ }));
+    await user.click(await screen.findByRole('button', { name: 'Delete df -h' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
+    expect(await screen.findByText(/cannot tell its policy.*Update it with machine cli update/s)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /last verified copy/ })).toBeNull();
+    expect(posts()).toHaveLength(0);
   });
 });
 

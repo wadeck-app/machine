@@ -32,11 +32,22 @@ const pending = (peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, c
   ...(lastSeenAgoSeconds !== undefined ? { lastSeenAgoSeconds } : {}),
 });
 
-export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-read-none', 'requests-read-unreachable', 'requests-read-old-build', 'requests-read-stale', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-network-mixed', 'requests-network-online', 'requests-bad-placeholder'] as const;
+export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-read-none', 'requests-read-unreachable', 'requests-read-unreachable-nocopy', 'requests-read-old-build', 'requests-read-stale', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-network-mixed', 'requests-network-online', 'requests-bad-placeholder'] as const;
 export type RequestsSeedName = (typeof REQUESTS_SEED_NAMES)[number];
 
 const PC_WFOLLONIER = '44444444-4444-4444-8444-444444444444';
 const PI_LAB = '55555555-5555-4555-8555-555555555555';
+
+export const ALLOWED_SEED_NAMES = ['allowed-read-fresh', 'allowed-read-unreachable', 'allowed-read-old-build'] as const;
+export type AllowedSeedName = (typeof ALLOWED_SEED_NAMES)[number];
+
+/** The Allowed page scenarios (MACH-174 D3): thinkcentre lists the copy held here (version 4, the policy it holds); only the read of it differs. */
+export function allowedSeed(name: AllowedSeedName, startedAtMs: number): RequestsState {
+  const state = requestsSeed('requests-two-peers', startedAtMs);
+  const think = state.byMachine[THINKCENTRE] as RequestsMachineSeed;
+  think.policyRead = { mode: name === 'allowed-read-fresh' ? 'fresh' : name === 'allowed-read-unreachable' ? 'unreachable' : 'old-build', copy: 'current' };
+  return state;
+}
 
 /** What the probe of the daemon says of a peer in a scenario of the network states: `seenAgoSeconds` is the check (direct) or the last direct contact (not direct); absent: never seen. */
 function probe(peer: PeerEntry, nowSeconds: number, state: 'direct' | 'not-direct', seenAgoSeconds?: number): PeerEntry {
@@ -87,6 +98,9 @@ export function requestsSeed(name: RequestsSeedName, startedAtMs: number): Reque
       break;
     case 'requests-read-unreachable':
       (byMachine[THINKCENTRE] as RequestsMachineSeed).policyRead = { mode: 'unreachable', copy: 'held' };
+      break;
+    case 'requests-read-unreachable-nocopy':
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).policyRead = { mode: 'unreachable' };
       break;
     case 'requests-read-old-build':
       (byMachine[THINKCENTRE] as RequestsMachineSeed).policyRead = { mode: 'old-build', copy: 'held' };

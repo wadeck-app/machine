@@ -2,7 +2,7 @@ import { encryptAdminKey, generateSigningKeyPair, keyId, signPolicy as coreSignP
 import { unlockAdminKey, type UnlockedAdminKey } from '@wadeck-app/machine-webcrypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AllowApi, AllowContext } from './allowFlow.js';
-import { ReadUnavailableError, freshContext, unreadBaseWarning } from './policyReadFlow.js';
+import { ReadUnavailableError, freshContext } from './policyReadFlow.js';
 
 // MACH-174 D2: what the page does with the key it holds BEFORE it builds a change of another machine: sign a policy-read, ask the daemon, use the verified base.
 
@@ -93,17 +93,5 @@ describe('freshContext', () => {
 
   it('refuses an answer that is not a policy-read answer', async () => {
     await expect(freshContext(apiAnswering({ ok: true, nope: 1 }), key, other(), { onCopy: false })).rejects.toThrow(/unexpected answer.*update the machine module/s);
-  });
-});
-
-describe('unreadBaseWarning (batch Allow and the Allowed edit still build on the copy held here: said loudly)', () => {
-  it('names every other machine and the command that refreshes the copy', () => {
-    const text = unreadBaseWarning([{ toSelf: false, target: { uuid: PEER, name: 'laptop' } }, { toSelf: false, target: { uuid: SELF, name: 'nas' } }, { toSelf: false, target: { uuid: PEER, name: 'laptop' } }]);
-    expect(text).toMatch(/NOT read from laptop, nas/);
-    expect(text).toMatch(/machine admin policy refresh laptop/);
-  });
-
-  it('says nothing for this machine alone: its policy is installed here', () => {
-    expect(unreadBaseWarning([{ toSelf: true, target: { uuid: SELF, name: 'desktop' } }])).toBe('');
   });
 });

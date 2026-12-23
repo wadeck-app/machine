@@ -7,7 +7,7 @@ import { commandLines, editConsequence, editDetails, emptiedWarning } from '../l
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { cardFlags } from '../lib/quickAllow.js';
 import type { AllowedEntryData, AllowedMachineData } from './AllowedList.js';
-import { unreadBaseWarning } from '../lib/policyReadFlow.js';
+import { ReadUnavailableError } from '../lib/policyReadFlow.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { useAdminKey } from './useAdminKey.js';
@@ -45,6 +45,8 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
   const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
   const [busy, setBusy] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  // The machine could not be read (MACH-174): the dialog says why and, when a copy is held here, offers the explicit choice to sign on it.
+  const [unavailable, setUnavailable] = useState<ReadUnavailableError | null>(null);
   const { unlocked } = useAdminKey();
   const refs = useMemo(() => rows.map(refOf), [rows]);
   const resolution = useMemo(() => lifetimeInput(choice), [choice]);
@@ -71,7 +73,7 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
   const emptied = action === 'delete' ? emptiedWarning(prepared, rows, name) : undefined;
   const details = editDetails(prepared, machine);
 
-  const confirm = (take: () => string | null) => {
+  const confirm = (take: () => string | null, onCopy = false) => {
     if (action === 'lifetime' && !resolution.ok) {
       setError(resolution.message);
       return;
@@ -98,13 +100,16 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
     // The passphrase is a local variable of this call: read and cleared from the field at once, never stored, never passed anywhere but the signature.
     let passphrase = take();
     setError(null);
+    setUnavailable(null);
     setBusy(true);
     const now = Math.floor(Date.now() / 1000);
     const { context: ctx } = phase;
     // A lifetime change signs what the person sees NOW: the policy is prepared again from the choice at the time of the signature.
     const run = async () => {
       const toSign = action === 'lifetime' && resolution.ok ? await prepareEdit(ctx, machine.version ?? 0, refs, { kind: 'lifetime', lifetime: resolution.flags }, now) : prepared;
-      return { toSign, result: await signAndSubmitEdit(api, ctx, toSign, passphrase, now) };
+      // Another machine: the edit is rebuilt on the policy READ from it (same entries, same action, same version as the page shows), never signed on the copy unless chosen.
+      const edit: EditAction = action === 'lifetime' && resolution.ok ? { kind: 'lifetime', lifetime: resolution.flags } : { kind: 'delete' };
+      return { toSign, result: await signAndSubmitEdit(api, ctx, toSign, passphrase, now, undefined, { onCopy, rebuild: (fresh) => prepareEdit(fresh, machine.version ?? 0, refs, edit, now) }) };
     };
     run().then(
       ({ toSign, result }) => {
@@ -120,6 +125,7 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
         }
         if (mounted.current) {
           setError(message);
+          setUnavailable(e instanceof ReadUnavailableError ? e : null);
           setAuditNote(auditNoteOf(e) ?? null);
           setBusy(false);
         }
@@ -144,6 +150,7 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
       extensionSigning
       extensionIdentity={{ adminKeyId: phase.context.adminKeyId, adminPublicKey: phase.context.adminPublicKey }}
       onConfirm={confirm}
+      alternative={unavailable?.canSignOnCopy === true ? { label: `Sign on the last verified copy without reading ${name}`, retryLabel: 'Read again and sign', onConfirm: (take) => confirm(take, true) } : undefined}
       onCancel={onClose}
     >
       <VerticalStack gap="gap-0.5" role="group" ariaLabel="Commands">
@@ -151,8 +158,6 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
           <Text key={i} block mono size="sm" wrap="anywhere" text={l} />
         ))}
       </VerticalStack>
-      {/* Loud, never folded (MACH-174 D3 not built yet): this edit is built on the copy held here, not read from the machine. */}
-      {unreadBaseWarning([phase.context]) !== '' && <Notice variant="warning" label={unreadBaseWarning([phase.context])} />}
       {emptied !== undefined && <Notice variant="warning" label={emptied} />}
       {action === 'lifetime' && (
         <>

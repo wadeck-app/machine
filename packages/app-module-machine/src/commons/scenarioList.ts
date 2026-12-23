@@ -4,8 +4,9 @@ import { candidaciesRoutes } from './candidaciesMock.js';
 import { introductionRoutes, type IntroductionSeedName } from './candidaciesIntroductionMock.js';
 import type { CandidaciesState } from './candidaciesState.js';
 import { machinesRoutes } from './machinesMock.js';
+import { allowedRoutes } from './machinesAllowedMock.js';
 import { requestsRoutes } from './machinesRequestsMock.js';
-import { requestsSeed, type RequestsSeedName } from './machinesRequestsSeeds.js';
+import { allowedSeed, requestsSeed, type AllowedSeedName, type RequestsSeedName } from './machinesRequestsSeeds.js';
 import { requestsLongSeed } from './machinesRequestsLongSeed.js';
 import { requestsHistorySeed } from './machinesRequestsHistorySeed.js';
 import { requestsNoticesSeed } from './machinesRequestsNoticesSeed.js';
@@ -345,6 +346,31 @@ const machines: MachinesScenario[] = [
   },
 ];
 
+interface AllowedScenario {
+  id: AllowedSeedName;
+  label: string;
+  hint: string;
+}
+
+// The Allowed page (`/allowed`, MACH-174 D3): thinkcentre lists the policy held here (version 4: "hostname", "uptime"); Delete or Change lifetime reads the machine first.
+const allowed: AllowedScenario[] = [
+  {
+    id: 'allowed-read-fresh',
+    label: 'Allowed: delete or change a lifetime, the machine is read first',
+    hint: `Open the thinkcentre tab, delete "uptime" (or change its lifetime): the key signs a read of thinkcentre first, the edit is rebuilt on the policy read (version 4), then signed. Nothing else leaves the page. ${SIGN}`,
+  },
+  {
+    id: 'allowed-read-unreachable',
+    label: 'Allowed: the machine cannot be read',
+    hint: `Delete "uptime" on the thinkcentre tab: thinkcentre cannot be read, nothing is signed, the dialog says why and offers "Sign on the last verified copy without reading thinkcentre" (the copy listed here is version 4) next to "Read again and sign". ${SIGN}`,
+  },
+  {
+    id: 'allowed-read-old-build',
+    label: 'Allowed: the machine runs an old build',
+    hint: `Delete "uptime" on the thinkcentre tab: thinkcentre does not know the policy-read message, nothing is signed, the dialog says to update it and offers the explicit choice to sign on the copy listed here. ${SIGN}`,
+  },
+];
+
 interface RequestsScenario {
   id: RequestsSeedName;
   label: string;
@@ -383,6 +409,11 @@ const requests: RequestsScenario[] = [
     id: 'requests-read-unreachable',
     label: 'Requests: Allow, the machine cannot be read',
     hint: `Allow a request of thinkcentre: its policy cannot be read now (unreachable). Nothing is signed; the card says why and offers "Sign on the last verified copy without reading thinkcentre" (a copy of version 3 is held here) next to "Read again and allow". Choosing the copy signs, and the result says it was NOT read. ${SIGN}`,
+  },
+  {
+    id: 'requests-read-unreachable-nocopy',
+    label: 'Requests: Allow, the machine cannot be read and no copy is held',
+    hint: `Allow a request of thinkcentre, alone or in a batch with mac-m2 (select several rows): thinkcentre cannot be read and this machine holds no copy of its policy. Nothing is signed; the dialog says why and offers NO way to sign on a copy (it could only be refused), only "Read again". A batch also reads mac-m2, which answers. ${SIGN}`,
   },
   {
     id: 'requests-read-old-build',
@@ -549,6 +580,13 @@ const ALL_SCENARIOS: readonly ScenarioDef[] = [
     // The relay part of the page is the empty one (nothing pending): what is shown here is the window above it.
     // The approval of the machine that joined uses the throwaway admin key and the machines of a relay scenario (mac-m2 joins, thinkcentre is trusted): the window routes override the relay ones they share.
     create: () => ({ routes: { ...candidaciesRoutes(empty as CandidaciesState, () => Date.now() / 1000), ...introductionRoutes(s.id, () => Date.now() / 1000, approveResultDelivered as CandidaciesState) } }),
+  })),
+  ...allowed.map((s) => ({
+    id: s.id,
+    label: s.label,
+    hint: s.hint,
+    pages: ['/allowed'],
+    create: () => ({ routes: allowedRoutes(allowedSeed(s.id, Date.now())) }),
   })),
   ...requests.map((s) => ({
     id: s.id,

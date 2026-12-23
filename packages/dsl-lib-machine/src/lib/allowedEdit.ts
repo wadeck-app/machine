@@ -1,6 +1,7 @@
 import type { PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { describeLimits, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, parseLifetime, type EntryRef, type LifetimeInput, type LifetimeLimits } from '@wadeck-app/machine-webcrypto';
 import { stagedApi, withFailureReport } from './adminFailure.js';
+import { freshContext } from './policyReadFlow.js';
 import { assertBase, assertPinnedKey, checkDelivery, deliveryNotice, noticeRecipientsText, postSigned, signDocuments, trackSigning, withSignerOrKey, type AllowApi, type AllowContext, type AllowResult } from './allowFlow.js';
 
 // The delete and the change of lifetime of the Allowed page, without React (decision 112). The same path as the Allow button (decisions 76 and 92):
@@ -120,26 +121,41 @@ export async function prepareEdit(context: AllowContext, expectedVersion: number
 }
 
 /**
- * Signs the prepared policy with the admin key (the passphrase, or the key held in this page when `passphrase` is null) and posts the signed documents.
- * `onSigned` is told once the signature is made and the key locked, before anything goes to the network. Throws with the sentence of whoever refused:
- * a wrong passphrase, a locked key, another key than the pinned one, the daemon (a stale base, mode local ...).
+ * What the edit needs to build on the policy READ from another machine (MACH-174 D3). `onCopy`: the person chose the copy held here without reading it. `rebuild`: the same
+ * edit (the same entries, the same action, the version the page shows) computed on the context that was read: the body signed is never the one prepared on the copy.
  */
-export function signAndSubmitEdit(api: AllowApi, context: AllowContext, prepared: EditPrepared, passphrase: string | null, now: number, onSigned?: () => void): Promise<AllowResult> {
+export interface EditReadOptions {
+  onCopy: boolean;
+  rebuild?: (fresh: AllowContext) => Promise<EditPrepared>;
+}
+
+/**
+ * Signs the policy with the admin key (the passphrase, or the key held in this page when `passphrase` is null) and posts the signed documents. For another machine the key
+ * first signs a policy-read and the edit is rebuilt on the base read (`options.rebuild`; the version the page shows must still be the one read: indexes of entries mean nothing
+ * on another list). `onSigned` is told once the signature is made and the key locked, before anything goes to the network. Throws with the sentence of whoever refused:
+ * a wrong passphrase, a locked key, another key than the pinned one, a machine that cannot be read (`ReadUnavailableError`), the daemon (a stale base, mode local ...).
+ */
+export function signAndSubmitEdit(api: AllowApi, context: AllowContext, prepared: EditPrepared, passphrase: string | null, now: number, onSigned?: () => void, options: EditReadOptions = { onCopy: false }): Promise<AllowResult> {
   // A refusal anywhere (the base, the passphrase, the daemon) leaves ONE audit line (decision 125); the error is thrown again, with its note.
   return trackSigning(() => withFailureReport(api, failedEdit(context, prepared.kind, prepared.entries.map((e) => e.ref)), async (at) => {
     const staged = stagedApi(api, at);
     const check = await checkDelivery(context);
+    if (!context.toSelf && !options.onCopy && options.rebuild === undefined) {
+      throw new Error('internal error: the edit of another machine was asked without a way to rebuild it on the policy read from it. Reload the page and report it');
+    }
     at('sign');
-    const body = await withSignerOrKey(staged, passphrase, context, async (key) => {
+    const signed = await withSignerOrKey(staged, passphrase, context, async (key) => {
       assertPinnedKey(key, context);
-      return signDocuments(key, context, prepared.body, now, check);
+      const fresh = await freshContext(staged, key, context, { onCopy: options.onCopy });
+      const built = context.toSelf || options.onCopy ? prepared : await (options.rebuild as (c: AllowContext) => Promise<EditPrepared>)(fresh.context);
+      return { body: await signDocuments(key, fresh.context, built.body, now, check), context: fresh.context, notes: fresh.notes };
     });
     onSigned?.();
-    return postSigned(staged, context, body);
+    const result = await postSigned(staged, signed.context, signed.body);
+    return signed.notes.length === 0 ? result : { ...result, readNotes: signed.notes };
   }));
 }
 
-/** What an edit of the allowed list asked, for the audit line of its failure: the machine, and the shell and text when it is one entry. */
 export function failedEdit(context: Pick<AllowContext, 'target'>, kind: EditAction['kind'], refs: Array<Pick<EditRef, 'shell' | 'text'>>): { action: 'unallow' | 'allow-edit'; target: { uuid: string; name: string }; shell?: string; command?: string } {
   const one = refs.length === 1 ? refs[0] : undefined;
   return { action: kind === 'delete' ? 'unallow' : 'allow-edit', target: { uuid: context.target.uuid, name: context.target.name }, ...(one !== undefined ? { shell: one.shell, command: one.text } : {}) };

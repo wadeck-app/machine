@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { allowedRoutes } from '../../commons/machinesAllowedMock.js';
 import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
-import { REQUESTS_SEED_NAMES, requestsSeed } from '../../commons/machinesRequestsSeeds.js';
+import { allowedSeed, REQUESTS_SEED_NAMES, requestsSeed } from '../../commons/machinesRequestsSeeds.js';
 
 // The Requests scenarios answer what the real routes answer (the shapes the page parses: remoteRequestsPage, requestsPage, AllowContext, AllowResult).
 
@@ -15,6 +16,34 @@ function call(routes: ReturnType<typeof requestsRoutes>, route: string, input: {
   return handler({ params: input.params ?? {}, body: input.body }) as { status?: number; body: any };
 }
 const make = (name: (typeof REQUESTS_SEED_NAMES)[number], now = { ms: START }) => ({ now, routes: requestsRoutes(requestsSeed(name, START), () => now.ms) });
+
+describe('allowed scenarios (MACH-174 D3)', () => {
+  const allowedCall = (name: Parameters<typeof allowedSeed>[0], route: string, input: { params?: Record<string, string>; body?: unknown } = {}) => {
+    const handler = allowedRoutes(allowedSeed(name, START), () => START)[route.replace(' ', ` ${P}`)];
+    if (handler === undefined) throw new Error(`no route ${route}`);
+    return handler({ params: input.params ?? {}, body: input.body }) as { status?: number; body: any };
+  };
+
+  it('GET /allowed lists the copy held for thinkcentre (version 4, two entries it can edit) and nothing for the others', () => {
+    const { body } = allowedCall('allowed-read-fresh', 'GET /allowed');
+    const think = body.machines.find((m: { name: string }) => m.name === 'thinkcentre');
+    expect(think).toMatchObject({ version: 4, canEdit: true, source: 'signed-here' });
+    expect(think.entries.map((e: { text: string }) => e.text)).toEqual(['hostname', 'uptime']);
+    expect(body.machines.find((m: { name: string }) => m.name === 'mac-m2').entries).toEqual([]);
+  });
+
+  it('the Allow context carries the SAME copy (version 4), so the edit prepared on it matches the version the page shows', () => {
+    const { body } = allowedCall('allowed-read-fresh', 'GET /allow/:machine', { params: { machine: THINK } });
+    expect(body.current.body.version).toBe(4);
+  });
+
+  it('the read of thinkcentre follows the scenario: fresh, unreachable, old build', () => {
+    const read = (name: Parameters<typeof allowedSeed>[0]) => allowedCall(name, 'POST /policy-read', { body: { machine: THINK, request: { body: {}, signature: 'x' } } }).body;
+    expect(read('allowed-read-fresh')).toMatchObject({ read: true, version: 4 });
+    expect(read('allowed-read-unreachable')).toMatchObject({ read: false, reason: 'unreachable', copy: { version: 4 } });
+    expect(read('allowed-read-old-build')).toMatchObject({ read: false, reason: 'peer-too-old', copy: { version: 4 } });
+  });
+});
 
 describe('requests scenarios', () => {
   it('GET /requests: this machine with its own held and refused requests, remote and allow available', () => {
@@ -223,6 +252,14 @@ describe('requests scenarios', () => {
       expect(answer.body).toMatchObject({ ok: true, read: false, reason: 'unreachable', copy: { version: 3 } });
       expect(answer.body.fix).toMatch(/start thinkcentre and reload/);
       expect(call(routes, 'GET /allow/:machine', { params: { machine: THINK } }).body.current.body.version).toBe(3);
+    });
+
+    it('requests-read-unreachable-nocopy: a STATE with no copy (version 0) and a fix that says no copy is held here, and the Allow context carries none', () => {
+      const { routes } = make('requests-read-unreachable-nocopy');
+      const answer = call(routes, 'POST /policy-read', { body: { machine: THINK, request: { body: {}, signature: 'x' } } });
+      expect(answer.body).toMatchObject({ read: false, reason: 'unreachable', copy: { version: 0, current: null } });
+      expect(answer.body.fix).toMatch(/no copy is held here to sign on/);
+      expect(call(routes, 'GET /allow/:machine', { params: { machine: THINK } }).body.current).toBeNull();
     });
 
     it('requests-read-old-build: a STATE with the update fix', () => {

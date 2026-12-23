@@ -457,11 +457,17 @@ describe('signAndSubmitBatch (several requests, ONE unlock, one policy per machi
   const targetKeys = generateSigningKeyPair();
   const laptopContext = (over: Partial<AllowContext> = {}) => context({ target: { uuid: PEER, name: 'laptop', identityPublicKey: targetKeys.publicKey }, toSelf: false, delivery: 'inbox', source: 'the last one signed here', noticeRecipients: { selfUuid: SELF, current: null }, ...over });
   const answerFor = (uuid: string, name: string, delivery: 'installed' | 'inbox') => ({ ok: true, target: { uuid, name }, version: 1, delivery });
-  const batchApi = (post?: (path: string, body: unknown) => unknown) => {
+  const batchApi = (post?: (path: string, body: unknown) => unknown, read: (machine: string) => unknown = () => readAnswer(null)) => {
     const api = stubApi({ get: { '/admin-key': { file: keyFile } } });
     api.post = async (path: string, body: unknown) => {
       if (recordAuditReport(path, body)) return { ok: true };
       api.sent.push({ method: 'POST', path, body });
+      // MACH-174 D3: every other machine of a batch is read first (the key signed the read).
+      if (path === '/policy-read') {
+        const answer = read((body as { machine: string }).machine);
+        if (answer instanceof Error) throw answer;
+        return answer;
+      }
       const policy = (body as { policy: SignedPolicy }).policy;
       const answer = post?.(path, body);
       if (answer instanceof Error) {
@@ -471,7 +477,7 @@ describe('signAndSubmitBatch (several requests, ONE unlock, one policy per machi
     };
     return api;
   };
-  const posts = (api: ReturnType<typeof stubApi>) => api.sent.filter((s) => s.method === 'POST').map((s) => s.body as { policy: SignedPolicy; document?: unknown });
+  const posts = (api: ReturnType<typeof stubApi>) => api.sent.filter((s) => s.method === 'POST' && s.path === '/allow').map((s) => s.body as { policy: SignedPolicy; document?: unknown });
   const keyReads = (api: ReturnType<typeof stubApi>) => api.sent.filter((s) => s.method === 'GET' && s.path === '/admin-key').length;
   const E = (command: string, shell = SHELL) => ({ shell, command });
 
@@ -584,11 +590,83 @@ describe('signAndSubmitBatch (several requests, ONE unlock, one policy per machi
     expect(api.sent).toEqual([]);
   });
 
-  it('an older module backend (no notice list in the context): the result of that machine says the list was not sent', async () => {
+  it('an older module backend (no notice list, so no uuid of this machine) cannot have its policy read: refused naming the machine, nothing posted', async () => {
     const api = batchApi();
     const { noticeRecipients: _omit, ...older } = laptopContext();
-    const outcomes = await signAndSubmitBatch(api, [{ context: older as AllowContext, entries: [E('ls')] }], {}, PASSPHRASE, NOW);
-    expect(outcomes[0]).toMatchObject({ status: 'posted', result: { noticeRecipients: 'skipped' } });
+    await expect(signAndSubmitBatch(api, [{ context: older as AllowContext, entries: [E('ls')] }], {}, PASSPHRASE, NOW)).rejects.toThrow(/on "laptop": the module backend is older than this page/);
+    expect(posts(api)).toHaveLength(0);
+  }, 120_000);
+});
+
+describe('MACH-174 D3: a batch reads every other machine first, in ONE unlock', () => {
+  const targetKeys = generateSigningKeyPair();
+  const laptopContext = (over: Partial<AllowContext> = {}) => context({ target: { uuid: PEER, name: 'laptop', identityPublicKey: targetKeys.publicKey }, toSelf: false, delivery: 'inbox', source: 'the last one signed here', noticeRecipients: { selfUuid: SELF, current: null }, ...over });
+  const NAS = '44444444-4444-4444-8444-444444444444';
+  const nasContext = () => laptopContext({ target: { uuid: NAS, name: 'nas', identityPublicKey: targetKeys.publicKey } });
+  const E = (command: string) => ({ shell: SHELL, command });
+  const peerBase = (target: string, version: number, defaults: PolicyBody['defaults'] = []): SignedPolicy =>
+    coreSignPolicy({ v: 1, target, version, baseVersion: version - 1, adminKeyId: ADMIN_KEY_ID, issuedAt: NOW - 60, notBefore: NOW - 60, notAfter: NOW + 86400, defaults, peers: {} }, admin.privateKeyPkcs8);
+  const readOf = (target: string, name: string, current: SignedPolicy | null, notes: string[] = []) => ({ ok: true, read: true, target: { uuid: target, name }, version: current?.body.version ?? 0, highestSeen: current?.body.version ?? 0, current, notes, cache: { change: 'none' } });
+  const unreachable = (target: string, name: string, copy: SignedPolicy | null) => ({ ok: true, read: false, target: { uuid: target, name }, reason: 'unreachable', message: `${name} cannot be reached (timeout): its policy cannot be read now`, fix: `start ${name} and reload`, notes: [], copy: { version: copy?.body.version ?? 0, current: copy } });
+  const api = (read: (machine: string) => unknown) => {
+    const a = stubApi({ get: { '/admin-key': { file: keyFile } } });
+    a.post = async (path: string, body: unknown) => {
+      a.sent.push({ method: 'POST', path, body });
+      if (path === '/policy-read') return read((body as { machine: string }).machine);
+      const target = (body as { policy: SignedPolicy }).policy.body.target;
+      return { ok: true, target: { uuid: target, name: target === PEER ? 'laptop' : target === NAS ? 'nas' : 'desktop' }, version: 9, delivery: 'inbox' };
+    };
+    return a;
+  };
+  const paths = (a: ReturnType<typeof stubApi>) => a.sent.filter((s) => s.method === 'POST').map((s) => s.path);
+  const keyReads = (a: ReturnType<typeof stubApi>) => a.sent.filter((s) => s.method === 'GET' && s.path === '/admin-key').length;
+
+  it('reads each OTHER machine once (not this one), then signs every policy on the base it read, with ONE key read', async () => {
+    const laptopBase = peerBase(PEER, 6, [{ shell: SHELL, command: 'ls' }]);
+    const a = api((m) => (m === PEER ? readOf(PEER, 'laptop', laptopBase, ['the copy held here (version 2) was replaced by the one read (version 6)']) : readOf(NAS, 'nas', null, ['nas has no policy yet (version 0): this change builds from nothing.'])));
+    const outcomes = await signAndSubmitBatch(a, [{ context: context(), entries: [E('uptime')] }, { context: laptopContext({ current: peerBase(PEER, 2) }), entries: [E('uptime')] }, { context: nasContext(), entries: [E('uptime')] }], {}, PASSPHRASE, NOW);
+    expect(paths(a).filter((p) => p === '/policy-read')).toHaveLength(2);
+    expect(paths(a).slice(0, 2)).toEqual(['/policy-read', '/policy-read']);
+    expect(keyReads(a)).toBe(1);
+    const laptopPolicy = (a.sent.find((s) => s.path === '/allow' && (s.body as { policy: SignedPolicy }).policy.body.target === PEER)?.body as { policy: SignedPolicy }).policy;
+    expect(laptopPolicy.body).toMatchObject({ version: 7, baseVersion: 6 });
+    expect(outcomes.map((o) => (o.status === 'posted' ? o.result.readNotes : undefined))).toEqual([undefined, ['the copy held here (version 2) was replaced by the one read (version 6)'], ['nas has no policy yet (version 0): this change builds from nothing.']]);
+    expect(JSON.stringify(a.sent)).not.toContain(PASSPHRASE);
+  }, 120_000);
+
+  it('an entry the READ shows as already allowed is reported unchanged for that machine only, even if the copy held here lacked it', async () => {
+    const a = api(() => readOf(PEER, 'laptop', peerBase(PEER, 3, [{ shell: SHELL, command: 'uptime' }])));
+    const outcomes = await signAndSubmitBatch(a, [{ context: context(), entries: [E('uptime')] }, { context: laptopContext({ current: peerBase(PEER, 2) }), entries: [E('uptime')] }], {}, PASSPHRASE, NOW);
+    expect(outcomes.map((o) => o.status)).toEqual(['posted', 'unchanged']);
+  }, 120_000);
+
+  it('everything already allowed on THIS machine only: nothing to sign and no key read (its policy is installed here, nothing to verify)', async () => {
+    const a = api(() => { throw new Error('no read expected'); });
+    const ctx = context({ current: signedBase(1, [{ shell: SHELL, command: 'ls' }]) });
+    await expect(signAndSubmitBatch(a, [{ context: ctx, entries: [E('ls')] }], {}, PASSPHRASE, NOW)).rejects.toThrow(/already allowed.*nothing to sign/s);
+    // Only the audit line of the refusal may leave: no read, no key file, no policy.
+    expect(a.sent.filter((s) => s.path === '/policy-read' || s.path === '/allow' || s.path === '/admin-key')).toEqual([]);
+  });
+
+  it('one machine unreachable among several: NOTHING is signed or posted, and the error lists that machine with its fix and whether a copy exists', async () => {
+    const a = api((m) => (m === PEER ? readOf(PEER, 'laptop', peerBase(PEER, 6)) : unreachable(NAS, 'nas', peerBase(NAS, 3))));
+    const error = await signAndSubmitBatch(a, [{ context: laptopContext(), entries: [E('uptime')] }, { context: nasContext(), entries: [E('uptime')] }], {}, PASSPHRASE, NOW).catch((e: unknown) => e);
+    expect(error).toMatchObject({ name: 'BatchReadUnavailableError', canSignOnCopy: true, machines: [{ target: { name: 'nas' }, reason: 'unreachable', fix: 'start nas and reload', copyVersion: 3, canSignOnCopy: true }] });
+    expect((error as Error).message).toMatch(/nas cannot be reached.*Nothing was signed/s);
+    expect(paths(a).filter((p) => p === '/allow')).toEqual([]);
+  }, 120_000);
+
+  it('an unreachable machine with NO copy held: the batch offers no way to sign on a copy (it could only fail)', async () => {
+    const a = api((m) => (m === PEER ? readOf(PEER, 'laptop', peerBase(PEER, 6)) : unreachable(NAS, 'nas', null)));
+    const error = await signAndSubmitBatch(a, [{ context: laptopContext(), entries: [E('uptime')] }, { context: nasContext(), entries: [E('uptime')] }], {}, PASSPHRASE, NOW).catch((e: unknown) => e);
+    expect(error).toMatchObject({ name: 'BatchReadUnavailableError', canSignOnCopy: false });
+  }, 120_000);
+
+  it('the explicit choice for the unreachable machine reads the others, signs the unreachable one on its copy, and says so in ITS result only', async () => {
+    const a = api((m) => (m === PEER ? readOf(PEER, 'laptop', peerBase(PEER, 6)) : (() => { throw new Error('nas must not be read when the copy is chosen'); })()));
+    const outcomes = await signAndSubmitBatch(a, [{ context: laptopContext(), entries: [E('uptime')] }, { context: nasContext(), entries: [E('uptime')] }], {}, PASSPHRASE, NOW, undefined, { copyFor: new Set([NAS]) });
+    expect(paths(a).filter((p) => p === '/policy-read')).toHaveLength(1);
+    expect(outcomes.map((o) => (o.status === 'posted' ? (o.result.readNotes ?? []).join('|') : o.status))).toEqual(['', expect.stringMatching(/Built on the copy held here \(version 0\), NOT read from nas/)]);
   }, 120_000);
 });
 
