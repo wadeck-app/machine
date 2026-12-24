@@ -117,6 +117,7 @@ Getting started (one command per machine; the name of a machine is the computer 
 `,
   'batch-allow': `  batch-allow <machine> --manifest <file|-> [--check | --status] [--shell cmd|ps|bash|sh] [--ttl <10m..7d>] [--why <text>] [--wait <10s..60m>] [--address <host:port>] [--no-wake] [--json]
   batch-allow <machine> --withdraw <set-id> [--json]
+                                     --allow-msys-paths: an entry that names the Git for Windows folder (C:/Program Files/Git/...) is refused (Git Bash rewrote a "/path" before the manifest was made); the flag sends it anyway, with a warning
                                      A TOOL (or an agent) asks for the whole SET of commands it needs in ONE request instead of one held request per call. The MANIFEST is JSON, at
                                      most 64 KiB, 50 entries: {"v":1,"name":"task remote","entries":[{"id":"flow-status","text":"flow status","why":"list the flows","times":50}]}.
                                      A tool prints it (\`<tool> remote manifest\`) and pipes it: \`<tool> remote manifest | machine batch-allow <machine> --manifest - --check\`.

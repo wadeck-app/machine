@@ -256,3 +256,24 @@ describe('machine batch-allow towards a target in policy mode local', () => {
     expect(loadNetwork(a, nowSeconds()).policy?.defaults.map((e) => e.command)).toEqual(['cmd one', 'cmd two', 'cmd three']);
   });
 });
+
+// MACH-243: the local owner is guarded like the admin: an entry holding the Git for Windows folder is refused before the question and the passphrase.
+describe('machine policy allow-set and the Git Bash path rewrite', () => {
+  it('refuses, then goes on with --allow-msys-paths', async () => {
+    await enableLocal(b);
+    const address = await startDaemon(b);
+    const file = join(root, 'rw.json');
+    writeFileSync(file, JSON.stringify({ v: 1, name: 'msys', tool: 'task 2026.12.1', entries: [{ id: 'rw', text: 'cat C:/Program Files/Git/Users/wadeck/x.txt' }] }));
+    const sent = await cli(a, ['batch-allow', 'laptop', '--manifest', file, '--address', address, '--no-wake', '--shell', SHELL, '--allow-msys-paths'], undefined, { allowLoopbackPeers: true });
+    expect(sent.code, sent.err).toBe(0);
+    const id = (readAllowSets(b).sets[0]?.id ?? '').slice(0, 8);
+    const labels: string[] = [];
+    const refused = await cli(b, ['policy', 'allow-set', id, '--all-entries', '--for', '1h'], typed(labels), { ask: async () => { throw new Error('the question must not be asked'); } });
+    expect(refused.code).not.toBe(0);
+    expect(refused.err).toContain('Nothing was signed');
+    expect(refused.err).toContain('/Users/wadeck/x.txt');
+    expect(labels).toEqual([]);
+    const acknowledged = await cli(b, ['policy', 'allow-set', id, '--all-entries', '--for', '1h', '--allow-msys-paths'], typed(), { ask: async () => 'n' });
+    expect(acknowledged.err).toContain('[warn]');
+  });
+});

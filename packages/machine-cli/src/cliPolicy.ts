@@ -3,6 +3,7 @@ import { runRequests } from './cliRequests.js';
 import { REQUESTS_FULL } from './pendingHint.js';
 import { InputDeclarationError, SHELLS, type Shell } from '@wadeck-app/machine-core';
 import { inputOf } from './allowText.js';
+import { msysGuard } from './msysGuard.js';
 import type { Prompt } from './admin.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { NotInitializedError } from './errors.js';
@@ -92,6 +93,12 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       const blockIndex = parseIndex(args.index);
       if (!blockIndex.ok) return bad(problem(`${blockIndex.message}.`, 'machine policy allow --list', blockUsage));
       if (blockIndex.index !== undefined && blockWords.length > 0) return bad(problem('--index replaces the command: give one or the other.', `machine policy block --remove --index ${blockIndex.index}`, blockUsage));
+      // A text that Git Bash rewrote ("/path" into "C:/Program Files/Git/path") is refused before anything is read or signed (and before the quoting check), unless acknowledged.
+      if (blockIndex.index === undefined && blockWords.length > 0) {
+        const msys = msysGuard(blockWords.join(' '), { verb: 'policy-block', reference: '', acknowledged: args.allowMsysPaths === true });
+        if (msys.kind === 'refuse') return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
+        if (msys.kind === 'warn') ctx.io.stderr(msys.text);
+      }
       if (blockIndex.index === undefined) {
         if (blockWords.length === 0) return bad(problem('`machine policy block` needs a command.', 'machine policy block -- <command>', blockUsage));
         if (blockWords.length > 1 && blockWords.some((word) => /[\s"'`]/.test(word))) {
@@ -135,6 +142,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
         setId: first,
         action: args.allEntries === true ? { kind: 'all' } : args.entries !== undefined ? { kind: 'entries', text: args.entries } : { kind: 'aliases' },
         ...(args.aliasPicks !== undefined ? { aliasPicks: args.aliasPicks } : {}),
+        ...(args.allowMsysPaths === true ? { allowMsysPaths: true } : {}),
         lifetime: { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) },
       });
       emit(r, '');
@@ -151,6 +159,12 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     if (!parsedIndex.ok) return bad(problem(`${parsedIndex.message}.`, 'machine policy allow --list', usage));
     if (index !== undefined && words.length > 0) {
       return bad(problem('--index replaces the command: give one or the other.', `machine policy allow --remove --index ${index}`, usage));
+    }
+    // A text that Git Bash rewrote ("/path" into "C:/Program Files/Git/path") is refused before anything is read or signed (and before the quoting check), unless acknowledged.
+    if (index === undefined && words.length > 0) {
+      const msys = msysGuard(words.join(' '), { verb: 'policy-allow', reference: '', acknowledged: args.allowMsysPaths === true });
+      if (msys.kind === 'refuse') return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
+      if (msys.kind === 'warn') ctx.io.stderr(msys.text);
     }
     if (args.list) {
       if (words.length > 0 || args.peer !== undefined) return bad(problem('--list takes no command and no --peer.', 'machine policy allow --list', usage));

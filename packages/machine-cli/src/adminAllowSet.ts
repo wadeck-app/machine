@@ -1,3 +1,4 @@
+import { msysGuard } from './msysGuard.js';
 import { existsSync } from 'node:fs';
 import {
   checkPolicySize,
@@ -147,6 +148,12 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     const defined = aliasesToSign(plan, picked.indices, view.aliases, aliasPick.names);
     const aliases = effectiveTable(current?.aliases, defined);
     let fromHint = 0;
+    // Git Bash rewrote a "/path" before the set was made: refused before anything is built, shown or asked, unless --allow-msys-paths (then one warning per entry).
+    for (const p of chosenPlan) {
+      const msys = msysGuard(p.text, { verb: 'allow-set', reference: here, acknowledged: args.allowMsysPaths === true });
+      if (msys.kind === 'refuse') return ctx.out.fail(`entry ${p.index}: ${msys.cause}`, msys.fix, EXIT.usage);
+      if (msys.kind === 'warn') io.stderr(`entry ${p.index}: ${msys.text}`);
+    }
     for (const p of chosenPlan) {
       const life = setEntryLifetime(p, flags);
       if (!life.ok) return bad(life.message.replace(/\.?$/, '.'), `machine admin allow-set ${here} ${action.kind === 'entries' ? `--entries ${action.text}` : '--all-entries'} --for 1h`);

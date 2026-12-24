@@ -245,6 +245,7 @@ function parse(argv: string[]): Parsed {
     else if (a === '--full') out.full = true;
     else if (a === '--all-segments') out.allSegments = true;
     else if (a === '--wait') out.wait = valueOf('--wait');
+    else if (a === '--allow-msys-paths') out.allowMsysPaths = true;
     else if (a === '--on-refusal') out.onRefusal = valueOf('--on-refusal');
     else if (a === '--reset') out.reset = true;
     else if (a === '--per-peer') out.perPeer = valueOf('--per-peer');

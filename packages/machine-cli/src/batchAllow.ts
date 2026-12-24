@@ -35,6 +35,7 @@ import {
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import { allowSetOnPeer, type AllowSetCall } from './allowSetSend.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, stderrSinks, targetFor, wakeSettingsFor } from './cliWake.js';
+import { msysGuard } from './msysGuard.js';
 import { SELF_ADVICE } from './selfAdvice.js';
 import { EXIT, type CommandContext, type UsageProblem } from './cliTypes.js';
 import { arityProblem, problem, unknownShellProblem, usageFail as printUsage } from './usageFail.js';
@@ -167,6 +168,17 @@ export function nextStep(machine: string, ack: AllowSetAck): string {
 }
 
 /** A message of the core that ends without a full stop: the cause line of a usage error. */
+// A command a manifest holds with the Git for Windows folder in it was rewritten by Git Bash somewhere before the file: the owner would be asked to sign it.
+// Refused before anything is resolved or sent (the first entry says why), unless --allow-msys-paths; then each one is a warning.
+function msysOfManifest(ctx: CommandContext, machine: string, manifest: Manifest): number | undefined {
+  for (const e of manifest.entries) {
+    const guard = msysGuard(e.text, { verb: 'batch-allow', reference: machine, acknowledged: ctx.args.allowMsysPaths === true });
+    if (guard.kind === 'refuse') return ctx.out.fail(`entry ${e.index} (${e.id}): ${guard.cause}`, guard.fix, EXIT.usage);
+    if (guard.kind === 'warn') ctx.io.stderr(`entry ${e.index} (${e.id}): ${guard.text}`);
+  }
+  return undefined;
+}
+
 const sentence = (message: string): string => message.replace(/\.?$/, '.');
 
 export async function runBatchAllow(ctx: CommandContext): Promise<number> {
@@ -247,6 +259,8 @@ async function runCheck(ctx: CommandContext, machine: string): Promise<number> {
     io.stderr(`[fail] manifest not valid: ${result.errors.length} ${result.errors.length === 1 ? 'problem' : 'problems'}\n${result.errors.map((e) => `  - ${formatManifestError(e)}\n`).join('')}`);
     return EXIT.failure;
   }
+  const msysRefusal = msysOfManifest(ctx, machine, result.manifest);
+  if (msysRefusal !== undefined) return msysRefusal;
   const summary = summarizeManifest(result.manifest);
   if (args.json) {
     io.stdout(`${JSON.stringify({ v: 1, valid: true, machine, shell: { value: chosen.shell, source }, summary }, null, 2)}\n`);
@@ -310,6 +324,8 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
       return EXIT.failure;
     }
     manifest = parsed.manifest;
+    const msysRefusal = msysOfManifest(ctx, machine, manifest);
+    if (msysRefusal !== undefined) return msysRefusal;
     if (chosen.source === 'platform') {
       if (manifest.entries.some((e) => e.shellFrom === 'default')) {
         return printUsage(ctx, problem(`some entries name no shell and ${machine} has no default shell on this machine.`, `machine batch-allow ${machine} --manifest ${args.manifest} --shell <cmd|ps|bash|sh>`, `or set it once with \`machine peer connect ${machine} --shell <shell>\` (nothing was sent: the shell is part of the entry the owner signs, it is never guessed)`));

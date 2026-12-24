@@ -114,8 +114,8 @@ describe('every CLI call path sends its detail to the log', () => {
       for (const line of readFileSync(join(src, f), 'utf8').split('\n')) if (/\bformatForCli\(/.test(line) && !/^\s*(import|export|\/\/)/.test(line) && !/function formatForCli/.test(line) && !/^import /.test(line)) calls.push(`${f}: ${line.trim()}`);
     }
     // policySend (admin allow, allow-set, block, cmd-alias), adminAlias, adminApprove (x2), adminDistribute (x3), adminNotifyTo, adminRename (x2), adminRevoke (x2), adminShareKey, cliNetwork, adminRestrictionOp, policyOps
-    // 17 before B3; admin allow, block, cmd-alias and allow-set now share the ONE call of policySend.ts. +2 for the restriction ops (adminRestrictionOp, policyOps).
-    expect(calls).toHaveLength(16);
+    // 17 before B3; admin allow, block, cmd-alias and allow-set now share the ONE call of policySend.ts (16), +2 restriction ops (adminRestrictionOp, policyOps) already counted, +1 for the allow write op (adminAllowOp, MACH-239).
+    expect(calls).toHaveLength(17);
     expect(calls.filter((c) => !/detail: (o|i|ctx\.out)\.detail/.test(c))).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { nextBlock } from './nextBlock.js';
 import { existsSync, readFileSync } from 'node:fs';
-import { MSYS_ACK_ENV, msysGuard } from './msysGuard.js';
+import { msysGuard } from './msysGuard.js';
 import { askFromFlags, runStoppedByLimitText, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunShell, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
@@ -254,7 +254,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       // Git Bash rewrote a "/path" argument into "C:/Program Files/Git/path": signing it is refused before anything is read (and before the quoting check, whose
       // message would hide the cause), unless acknowledged.
       if (!args.list && args.pruneExpired !== true && index === undefined && words.length > 0) {
-        const msys = msysGuard(words.join(' '), { verb: 'allow', reference: first, acknowledged: process.env[MSYS_ACK_ENV] === '1' });
+        const msys = msysGuard(words.join(' '), { verb: 'allow', reference: first, acknowledged: args.allowMsysPaths === true });
         if (msys.kind === 'refuse') return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
         if (msys.kind === 'warn') io.stderr(msys.text);
       }
@@ -315,6 +315,12 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       if (!parsedIndex.ok) return bad(problem(`${parsedIndex.message}.`, `machine allowed ${first}`, usage));
       const index = parsedIndex.index;
       if (index !== undefined && words.length > 0) return bad(problem('--index replaces the command: give one or the other.', `machine admin block ${first} --remove --index ${index}`, usage));
+      // Same guard as `admin allow`: a text that Git Bash rewrote is refused before anything is read or signed (and before the quoting check, whose message would hide the cause), unless acknowledged.
+      if (index === undefined && words.length > 0) {
+        const msys = msysGuard(words.join(' '), { verb: 'block', reference: first, acknowledged: args.allowMsysPaths === true });
+        if (msys.kind === 'refuse') return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
+        if (msys.kind === 'warn') io.stderr(msys.text);
+      }
       if (index === undefined) {
         if (words.length === 0) return bad(problem('`machine admin block` needs a command.', `machine admin block ${first} -- <command>`, usage));
         if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {

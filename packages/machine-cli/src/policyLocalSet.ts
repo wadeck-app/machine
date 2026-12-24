@@ -1,3 +1,4 @@
+import { msysGuard } from './msysGuard.js';
 import {
   DEFAULT_APPLY_WINDOW_SECONDS,
   aliasesToSign,
@@ -42,6 +43,8 @@ export interface LocalAllowSetOptions extends LocalIo {
   /** `--aliases <names>`: proposed aliases to sign alone or with the entries. */
   aliasPicks?: string;
   lifetime?: LifetimeInput;
+  /** `--allow-msys-paths`: sign an entry that really names the Git for Windows folder. */
+  allowMsysPaths?: boolean;
 }
 
 export type LocalAllowSetResult =
@@ -88,6 +91,12 @@ export async function runLocalAllowSet(configDir: string, o: LocalAllowSetOption
   const aliases = effectiveTable(current?.aliases, defined);
   const entries: PolicyEntry[] = [];
   let fromHint = 0;
+  // Git Bash rewrote a "/path" before the set was made: refused before anything is built, shown or asked, unless --allow-msys-paths (then one warning per entry).
+  for (const p of chosenPlan) {
+    const msys = msysGuard(p.text, { verb: 'allow-set', reference: `${self.name} ${view.id.slice(0, 8)}`, acknowledged: o.allowMsysPaths === true });
+    if (msys.kind === 'refuse') throw new Error(`entry ${p.index}: ${msys.cause} Fix: ${msys.fix.replace(/machine admin allow-set \S+ (\S+) --deny/, 'machine policy deny-set $1')}`);
+    if (msys.kind === 'warn') o.warn(`entry ${p.index}: ${msys.text}`);
+  }
   for (const p of chosenPlan) {
     const life = setEntryLifetime(p, flags);
     if (!life.ok) throw new Error(`${life.message.replace(/\.?$/, '.')} Nothing was signed. Fix: machine policy allow-set ${view.id.slice(0, 8)} --entries ${picked.indices.join(',')} --for 1h`);

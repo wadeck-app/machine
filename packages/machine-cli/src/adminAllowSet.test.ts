@@ -393,3 +393,24 @@ describe('machine admin allow-set on the machine that HOLDS the set (the admin m
     expect(log).not.toContain(passphrase);
   });
 });
+
+// MACH-243: a set whose entry holds the Git for Windows folder (Git Bash rewrote a "/path" before the manifest was made) is refused at signing time, unless --allow-msys-paths.
+describe('machine admin allow-set and the Git Bash path rewrite', () => {
+  const REWRITTEN = { v: 1, name: 'msys', tool: 'task 2026.12.1', entries: [{ id: 'rw', text: 'cat C:/Program Files/Git/Users/wadeck/x.txt' }] };
+
+  it('refuses the entry before any question or passphrase (cause, real path, flag), then signs with --allow-msys-paths', async () => {
+    await startTarget();
+    const sent = await cli(a, ['batch-allow', 'laptop', '--manifest', manifestFile(REWRITTEN), '--address', address, '--no-wake', '--shell', SHELL, '--json', '--allow-msys-paths'], undefined, { allowLoopbackPeers: true });
+    expect(sent.code, sent.err).toBe(0);
+    const id = (JSON.parse(sent.out) as { set: { id: string } }).set.id;
+    // The admin passphrase is spent once to read the set from another machine; the question and the signature are never reached.
+    const refused = await allowSet(id, ['--all-entries', '--for', '1h'], forbidden('the confirmation'), pass);
+    expect(refused.code).not.toBe(0);
+    expect(refused.err).toContain('Nothing was signed');
+    expect(refused.err).toContain('/Users/wadeck/x.txt');
+    expect(refused.err).toContain('--allow-msys-paths');
+    const acknowledged = await allowSet(id, ['--all-entries', '--for', '1h', '--allow-msys-paths'], no, pass);
+    expect(acknowledged.err).toContain('[warn]');
+    expect(acknowledged.err).not.toContain('add --allow-msys-paths');
+  });
+});
