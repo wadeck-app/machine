@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_KEEP, KEEP_PRESETS, MAX_CUSTOM_DURATIONS, MAX_CUSTOM_MINUTES, MIN_CUSTOM_MINUTES, formatCountdown, keepChoices, keepMs, longestKeepMs, parseCustomMinutes, parseKeep } from './keepTiming.js';
+import { DEFAULT_KEEP, EXTENSION_DEFAULT_KEEP, KEEP_PRESETS, MAX_CUSTOM_DURATIONS, MAX_CUSTOM_MINUTES, MIN_CUSTOM_MINUTES, formatCountdown, keepChoices, keepMs, longestKeepMs, parseCustomMinutes, parseKeep } from './keepTiming.js';
 import { KEEP_CHOICES } from './messages.js';
 
 describe('the presets are the ones of the page key chip', () => {
@@ -13,6 +13,9 @@ describe('the presets are the ones of the page key chip', () => {
       ['ask', 'Ask every time', null],
     ]);
     expect(DEFAULT_KEEP).toBe('5');
+    // The extension starts at 1 h (a passphrase typed in a popup is not retyped every 5 min); the page chip stays at 5 min.
+    expect(EXTENSION_DEFAULT_KEEP).toBe('60');
+    expect(KEEP_PRESETS.map(p => p.value)).toContain(EXTENSION_DEFAULT_KEEP);
   });
 
   it('the protocol list (messages.ts) is derived from the presets: one source', () => {

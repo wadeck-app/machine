@@ -6,9 +6,9 @@ const PUBLIC_KEY = 'A'.repeat(43);
 const paired = (): StoredState => ({ ...EMPTY_STATE, paired: true, keyId: KEY_ID, publicKey: PUBLIC_KEY, origins: ['http://localhost:5173'], keyFile: '{"v":2}', signOnlyWithExtension: true, keep: '45', customMinutes: [45] });
 
 describe('parseStoredState', () => {
-  it('first run (nothing stored) is the empty state: not paired, 5 min, no custom duration, sign-only OFF', () => {
+  it('first run (nothing stored) is the empty state: not paired, 1 h, no custom duration, sign-only OFF', () => {
     expect(parseStoredState(undefined)).toEqual(EMPTY_STATE);
-    expect(EMPTY_STATE).toMatchObject({ paired: false, keep: '5', customMinutes: [], signOnlyWithExtension: false, origins: [], keyFile: null });
+    expect(EMPTY_STATE).toMatchObject({ paired: false, keep: '60', customMinutes: [], signOnlyWithExtension: false, origins: [], keyFile: null });
   });
 
   it('reads back what it was given (round trip)', () => {

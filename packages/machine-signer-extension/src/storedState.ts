@@ -1,5 +1,5 @@
 import type { PolicyBody } from '@wadeck-app/machine-core';
-import { KEEP_PRESETS, assertBodyForDomain, MAX_CUSTOM_DURATIONS, MAX_CUSTOM_MINUTES, MIN_CUSTOM_MINUTES, DEFAULT_KEEP, keepChoices, type KeepSetting } from '@wadeck-app/machine-webcrypto';
+import { KEEP_PRESETS, assertBodyForDomain, MAX_CUSTOM_DURATIONS, MAX_CUSTOM_MINUTES, MIN_CUSTOM_MINUTES, EXTENSION_DEFAULT_KEEP, keepChoices, type KeepSetting } from '@wadeck-app/machine-webcrypto';
 
 // What the extension keeps on disk (`chrome.storage.local`). NEVER the passphrase and NEVER the key: the encrypted key file (already readable on disk by a
 // same-user process, AR-7, and useless without the passphrase) and settings. Strict: a stored value that does not fit is a loud error, not a default.
@@ -43,7 +43,7 @@ export const EMPTY_STATE: StoredState = {
   origins: [],
   signOnlyWithExtension: false,
   keyFile: null,
-  keep: DEFAULT_KEEP,
+  keep: EXTENSION_DEFAULT_KEEP,
   customMinutes: [],
   baselines: {},
 };

@@ -1,5 +1,5 @@
 import {
-  DEFAULT_KEEP,
+  EXTENSION_DEFAULT_KEEP,
   KEEP_PRESETS,
   POLICY_DOMAIN,
   MAX_CUSTOM_DURATIONS,
@@ -550,9 +550,9 @@ export function createSignerCore(deps: SignerCoreDeps) {
       const customMinutes = st.customMinutes.filter(m => m !== minutes);
       if (st.keep === String(minutes)) {
         // The duration in use goes away: the default replaces it, said out loud (the held key, if any, now follows the default).
-        holder.setKeep(DEFAULT_KEEP);
-        await persist({ ...st, customMinutes, keep: DEFAULT_KEEP });
-        return { ok: true, message: `${minutes} minutes was the duration in use: "Keep unlocked for" is back to ${keepChoices([]).find(o => o.value === DEFAULT_KEEP)?.label ?? DEFAULT_KEEP}` };
+        holder.setKeep(EXTENSION_DEFAULT_KEEP);
+        await persist({ ...st, customMinutes, keep: EXTENSION_DEFAULT_KEEP });
+        return { ok: true, message: `${minutes} minutes was the duration in use: "Keep unlocked for" is back to ${keepChoices([]).find(o => o.value === EXTENSION_DEFAULT_KEEP)?.label ?? EXTENSION_DEFAULT_KEEP}` };
       }
       await persist({ ...st, customMinutes });
       return { ok: true };

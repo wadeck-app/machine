@@ -14,7 +14,11 @@ export const KEEP_PRESETS = [
 /** What a PAGE may name in `setKeepUnlocked`: the presets only (the user durations are the extension's). */
 export type KeepChoice = (typeof KEEP_PRESETS)[number]['value'];
 
+/** The PAGE default (key chip, holder reset): short, the page cannot tell how long the user wants the key open. */
 export const DEFAULT_KEEP: KeepChoice = '5';
+
+/** The EXTENSION first default: 1 h, because the passphrase is typed in a popup and retyping it every 5 min is the main friction. Stored states are never migrated: a stored '5' stays (a chosen 5 cannot be told from the old default). */
+export const EXTENSION_DEFAULT_KEEP: KeepChoice = '60';
 
 /** Bounds of a user-defined duration, in whole minutes. The maximum is explicit: no setting makes the key open-ended (4 h, 2026-12-09 recommendation, open for the owner). */
 export const MIN_CUSTOM_MINUTES = 1;

@@ -33,6 +33,7 @@ export { summarize, type LineKind, type PolicyBaselineInfo, type Summary, type S
 export { DOMAIN_RULES, decide, decideKeepChange, type DomainRule, type KeepChangeDecision, type SignDecision } from './decide.js';
 export {
   DEFAULT_KEEP,
+  EXTENSION_DEFAULT_KEEP,
   KEEP_PRESETS,
   MAX_CUSTOM_DURATIONS,
   MAX_CUSTOM_MINUTES,

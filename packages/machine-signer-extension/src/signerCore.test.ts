@@ -545,8 +545,8 @@ describe('the unlock timing is the one of the page, with the user durations', ()
   it('removing the duration in use falls back to the default, and says so', async () => {
     const s = await setup({ custom: [45], keep: '45' });
     const r = await s.core.removeCustomMinutes(45);
-    expect(r).toMatchObject({ ok: true, message: expect.stringMatching(/5 min/) });
-    expect(s.storage.saves.at(-1)).toMatchObject({ keep: '5', customMinutes: [] });
+    expect(r).toMatchObject({ ok: true, message: expect.stringMatching(/1 h/) });
+    expect(s.storage.saves.at(-1)).toMatchObject({ keep: '60', customMinutes: [] });
     expect(await s.core.removeCustomMinutes(45)).toMatchObject({ ok: false });
   });
 
