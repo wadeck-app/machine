@@ -2,7 +2,11 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  buildDocument,
   buildPolicyOp,
+  documentId,
+  type Json,
+  type SignedDocument,
   generateSigningKeyPair,
   keyId,
   policyBodyVersion,
@@ -28,6 +32,8 @@ export interface StoreFixture {
   adminKeyId: string;
   policy(version: number, defaults: PolicyEntry[], over?: Partial<PolicyBody>): SignedPolicy;
   op(items: OpItem[], over?: { id?: string; now?: number }): SignedPolicyOp;
+  /** The sealed, admin-signed document envelope of a payload for THIS machine (what the relay inbox or `deliver-document` carries). */
+  document(kind: 'policy' | 'policy-op', payload: SignedPolicy | SignedPolicyOp, over?: { id?: string; now?: number; signer?: Uint8Array }): SignedDocument;
 }
 
 export function makeStoreFixture(prefix = 'machine-store-'): StoreFixture {
@@ -50,6 +56,14 @@ export function makeStoreFixture(prefix = 'machine-store-'): StoreFixture {
       return signPolicyOp(
         buildPolicyOp({ target: machine.uuid, adminKeyId, signer: machine.uuid, now: over.now ?? NOW, items, id: over.id ?? `${String(++counter).padStart(22, '0')}` }),
         admin.privateKeyPkcs8,
+      );
+    },
+    document(kind, payload, over = {}) {
+      const at = over.now ?? NOW;
+      const id = over.id ?? documentId(`fixture:${kind}:${String(++counter)}:${JSON.stringify(payload.signature)}`);
+      return buildDocument(
+        { kind, to: machine.uuid, id, issuedAt: at, expiresAt: at + 3600, payload: payload as unknown as Json, recipientIdentityPublicKey: machine.identity.publicKey },
+        over.signer ?? admin.privateKeyPkcs8,
       );
     },
   };

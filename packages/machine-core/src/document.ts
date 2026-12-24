@@ -8,6 +8,7 @@ import { verifyRevocation, type SignedRevocation } from './revocation.js';
 import { assertAliasesBody, verifyAliases, type SignedAliases } from './aliases.js';
 import { assertNoticeRecipientsBody, verifyNoticeRecipients, type SignedNoticeRecipients } from './noticeRecipients.js';
 import { assertAdminKeyCopyPayload, verifyAdminKeyCopy, type SignedAdminKeyCopy } from './adminKeyCopyDocument.js';
+import type { SignedPolicyOp } from './policyOp.js';
 import { openSealed, sealTo } from './seal.js';
 import { signDocument, verifyDocument as verifySigned } from './signed.js';
 
@@ -24,7 +25,7 @@ export const DOCUMENT_DOMAIN = 'machine/document/v1';
 /** Signature domain of the version 2 envelope (sealed payload). */
 export const DOCUMENT_DOMAIN_V2 = 'machine/document/v2';
 export const DOCUMENT_VERSION = 2;
-export const DOCUMENT_KINDS = ['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases', 'admin-key-copy'] as const;
+export const DOCUMENT_KINDS = ['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases', 'admin-key-copy', 'policy-op'] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 /** What the relay accepts for one document. */
 export const MAX_DOCUMENT_BYTES = 64 * 1024;
@@ -211,7 +212,7 @@ function parsePeerPayload(payload: unknown): PeerPayload {
   return payload as unknown as PeerPayload;
 }
 
-function parseSignedPayload(payload: unknown, kind: 'policy' | 'revocation' | 'notice-recipients' | 'aliases'): { body: Record<string, unknown>; signature: string } {
+function parseSignedPayload(payload: unknown, kind: 'policy' | 'revocation' | 'notice-recipients' | 'aliases' | 'policy-op'): { body: Record<string, unknown>; signature: string } {
   if (!isObject(payload)) throw new Error(`document: the payload of a ${kind} document must be an object`);
   assertKeys(payload, ['body', 'signature'], `document ${kind} payload`);
   if (!isObject(payload.body) || typeof payload.signature !== 'string') throw new Error(`document ${kind} payload: expected a signed ${kind} ({ body, signature })`);
@@ -231,6 +232,10 @@ function assertPayloadShape(kind: DocumentKind, payload: unknown): void {
     assertAliasesBody(parseSignedPayload(payload, 'aliases').body);
   } else if (kind === 'admin-key-copy') {
     assertAdminKeyCopyPayload(payload);
+  } else if (kind === 'policy-op') {
+    // The shape of the op itself (level first, then fields) and its signature are judged at admission (`verifyPolicyOp`), which names the reason: a newer op level must
+    // reach it as `unknown-level` and not be turned into `malformed` here.
+    parseSignedPayload(payload, 'policy-op');
   } else parseSignedPayload(payload, 'revocation');
 }
 
@@ -351,7 +356,9 @@ export type VerifiedDocument =
   | { ok: true; kind: 'self-registration'; body: DocumentBody; registration: RegistrationBody; signedRegistration: SignedRegistration }
   | { ok: true; kind: 'aliases'; body: DocumentBody; aliases: SignedAliases }
   /** An encrypted copy of the admin key file: verified, NOT stored (the receiver keeps it pending until a human accepts it). */
-  | { ok: true; kind: 'admin-key-copy'; body: DocumentBody; copy: SignedAdminKeyCopy };
+  | { ok: true; kind: 'admin-key-copy'; body: DocumentBody; copy: SignedAdminKeyCopy }
+  /** One restriction op, NOT yet judged: its signature, level, target and window are checked at admission (`admitOp`), which names the reason. */
+  | { ok: true; kind: 'policy-op'; body: DocumentBody; op: SignedPolicyOp };
 
 /** `signed` is true when the admin signature was verified before the failure: only then does the failure say something about a document of the admin (and not about junk or a forgery). */
 export type DocumentResult = VerifiedDocument | { ok: false; reason: DocumentFailure; message: string; signed: boolean };
@@ -520,6 +527,7 @@ export function verifyDocument(signed: unknown, ctx: VerifyDocumentContext): Doc
     if (!checkedCopy.ok) return fail('invalid-payload', `document ${body.id} carries an admin key copy that is not valid: ${checkedCopy.message}`);
     return { ok: true, kind: 'admin-key-copy', body, copy };
   }
+  if (body.kind === 'policy-op') return { ok: true, kind: 'policy-op', body, op: plain as unknown as SignedPolicyOp };
   const revocation = plain as unknown as SignedRevocation;
   const checked = verifyRevocation(revocation, { adminPublicKey: ctx.adminPublicKey });
   if (!checked.ok) return fail('invalid-payload', `document ${body.id} carries a revocation list that is not valid (${checked.reason}): ${checked.message}`);

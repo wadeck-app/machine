@@ -243,6 +243,9 @@ export class Applier {
         return this.mergeInner(doc.inner.entries ?? []) ? 'installed' : 'already-installed';
       case 'policy':
         return this.decidePolicy(doc);
+      case 'policy-op':
+        // Same: an op is retained until a whole policy reads it, not replaced by serial or version (timelines never generate one).
+        throw new Error(`document ${doc.id} is a policy-op: the replication simulation does not model it (timelines never generate one)`);
       case 'admin-key-copy':
         // Not part of the replication study (a one-shot document for one addressee, kept pending until a human accepts it): loud, never a silent guess.
         throw new Error(`document ${doc.id} is an admin-key-copy: the replication simulation does not model it (timelines never generate one)`);

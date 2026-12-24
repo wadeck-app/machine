@@ -316,6 +316,13 @@ describe('buildDocument (kinds peer, policy, revocation)', () => {
     await expect(buildDocument(input, s.key)).rejects.toThrow(/admin-key-copy.*machine admin share-key/);
   });
 
+  it('knows the policy-op kind but does not build one yet: the page signs restrictions as whole policies until the op builders exist (policy-deltas-candidate.md package 6)', async () => {
+    const s = await setup();
+    const to = uuid();
+    const input = { kind: 'policy-op', to, id: coreDocumentId('o'), issuedAt: NOW, expiresAt: NOW + 1000, payload: { body: {}, signature: 'x' }, recipientIdentityPublicKey: s.admin.publicKey } as unknown as DocumentInput;
+    await expect(buildDocument(input, s.key)).rejects.toThrow(/does not build policy-op documents.*whole policy/);
+  });
+
   describe('aliases document (network aliases, decision 116)', () => {
     it('is built, sealed to the addressee and opened by machine-core, which verifies the list against the admin key', async () => {
       const s = await setup();

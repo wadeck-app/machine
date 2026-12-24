@@ -5,6 +5,7 @@ import { writeFileAtomic } from './fsutil.js';
 import type { MachineIdentity } from './identity.js';
 import { createDocumentApplier, safe } from './documentApply.js';
 import { pollDelayMs } from './noPolicy.js';
+import type { StoreCtx } from './policyStore.js';
 import { RelayError, type InboxEntry, type InboxOutcome, type RelayClient } from './relayClient.js';
 
 // The receiving side of distribution.md. The daemon sends a heartbeat every 60 s; when the relay says documents are waiting (and
@@ -67,6 +68,8 @@ export interface InboxLoopOptions {
   onRevocationInstalled?: () => void;
   /** Called after a document changed what this machine trusts or may run (a new peer, a policy, a revocation): the daemon drops its network cache, so the change applies now and not up to 5 seconds later. */
   onInstalled?: () => void;
+  /** Tests: the store context of an op admission (a file system that fails on purpose). */
+  storeContext?: (configDir: string, now: number) => StoreCtx;
   /** Tests: size of the set of installed ids. */
   handledCap?: number;
 }
@@ -267,6 +270,7 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
     log: o.log,
     // A failed write throws: the document is then neither remembered nor acknowledged, and the next round handles it again.
     audit: (entry) => o.audit.write({ ts: new Date(o.now() * 1000).toISOString(), ...entry }),
+    ...(o.storeContext ? { storeContext: o.storeContext } : {}),
     ...(o.onInstalled ? { onInstalled: o.onInstalled } : {}),
     ...(o.onRevocationInstalled ? { onRevocationInstalled: o.onRevocationInstalled } : {}),
   });
@@ -296,7 +300,15 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
         await dropUnverified(entry.id, result.reason);
         return 'other';
       case 'deferred':
-        keep(entry.id, result.kind, 'not-yet-valid', `inbox: document ${entry.id} (${result.kind}) is not valid yet: ${safe(result.message)}. It stays in the inbox and is looked at again at every round`);
+        // The reason is typed (documentApply.ts): the audit line and the log name the real cause, and the message carries the fix.
+        keep(
+          entry.id,
+          result.kind,
+          result.reason,
+          result.reason === 'not-yet-valid'
+            ? `inbox: document ${entry.id} (${result.kind}) is not valid yet: ${safe(result.message)}. It stays in the inbox and is looked at again at every round`
+            : `inbox: document ${entry.id} (${result.kind}) is HELD (${result.reason}): ${safe(result.message, 600)}. It stays in the inbox and is looked at again at every round`,
+        );
         return 'other';
       case 'unopenable':
         // Not remembered, not deleted: the admin may be able to fix and send again, and a document that cannot be opened must not vanish quietly.

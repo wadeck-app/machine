@@ -575,7 +575,7 @@ describe('machine admin share-key: machines that already hold a copy are skipped
     const t = options({ references: ['laptop', 'server'] });
     const r = await runShareKey(adminDir, t.o);
     const said = t.said.join('');
-    expect(said).toMatch(/^\[warn\] "laptop" already has a copy \(sent 10 min ago at \d\d:\d\d, via its approval\): skipped; --resend sends it again\n/);
+    expect(said).toMatch(/^\[warn\] "laptop" already has a copy \(sent 10 min ago at (?:\d{4}-\d\d-\d\d )?\d\d:\d\d, via its approval\): skipped; --resend sends it again\n/);
     expect(said.match(/already has a copy/g)).toHaveLength(1);
     expect(t.asked).toHaveLength(1);
     expect(t.asked[0]).toContain('server');
@@ -601,7 +601,7 @@ describe('machine admin share-key: machines that already hold a copy are skipped
     const t = options({ references: ['laptop', 'server'] });
     const refusal = (await runShareKey(adminDir, t.o).catch((x: unknown) => x)) as ShareKeyRefusal;
     expect(refusal).toBeInstanceOf(ShareKeyRefusal);
-    expect(refusal.message).toMatch(/^every named machine already received a copy of the admin key: "laptop" \(sent 10 min ago at \d\d:\d\d, via its approval\), "server" \(sent 2 h ago at \d\d:\d\d, via share-key\)\. Nothing was sent\. A copy cannot be taken back; if it was rejected, lost or the machine was reinstalled, send it again with --resend$/);
+    expect(refusal.message).toMatch(/^every named machine already received a copy of the admin key: "laptop" \(sent 10 min ago at (?:\d{4}-\d\d-\d\d )?\d\d:\d\d, via its approval\), "server" \(sent 2 h ago at (?:\d{4}-\d\d-\d\d )?\d\d:\d\d, via share-key\)\. Nothing was sent\. A copy cannot be taken back; if it was rejected, lost or the machine was reinstalled, send it again with --resend$/);
     expect(refusal.fix).toBe('machine admin share-key --to laptop,server --resend');
     expect(t.asked).toHaveLength(0);
     expect(t.passphrases()).toBe(0);
@@ -610,7 +610,7 @@ describe('machine admin share-key: machines that already hold a copy are skipped
   it('one machine named and it holds one: [fail] with the single-machine wording and --resend for it only', async () => {
     holdLaptop();
     const refusal = (await runShareKey(adminDir, options().o).catch((x: unknown) => x)) as ShareKeyRefusal;
-    expect(refusal.message).toMatch(/^"laptop" already received a copy of the admin key \(sent 10 min ago at \d\d:\d\d, via its approval\): nothing was sent\. A copy cannot be taken back; if it was rejected, lost or the machine was reinstalled, send it again with --resend$/);
+    expect(refusal.message).toMatch(/^"laptop" already received a copy of the admin key \(sent 10 min ago at (?:\d{4}-\d\d-\d\d )?\d\d:\d\d, via its approval\): nothing was sent\. A copy cannot be taken back; if it was rejected, lost or the machine was reinstalled, send it again with --resend$/);
     expect(refusal.fix).toBe('machine admin share-key --to laptop --resend');
   });
 

@@ -1274,7 +1274,8 @@ class PeerService {
         }
         return this.refuseDelivery(session, 'unverified', `the document is not a valid document of this machine's admin (${safe(result.reason, 40)}): it was altered, signed by another key, or is not a document`, { kind: result.kind });
       case 'deferred':
-        return this.refuseDelivery(session, 'not-yet-valid', safe(result.message, 600), { kind: result.kind, id: result.id });
+        // The typed reason travels as the refusal reason: the sender stores the document in the relay inbox, where it is held and retried.
+        return this.refuseDelivery(session, result.reason, safe(result.message, 600), { kind: result.kind, id: result.id });
       case 'waiting':
         return this.refuseDelivery(session, 'waiting-predecessor', safe(result.message, 600), { kind: result.kind, id: result.id });
       case 'unopenable':

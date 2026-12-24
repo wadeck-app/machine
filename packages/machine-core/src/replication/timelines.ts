@@ -77,7 +77,8 @@ export function randomTimeline(seed: number, o: RandomOptions = {}): Timeline {
   const initial = { awake: [...awake], links: [...links].map((l) => l.split('|') as [string, string]) };
   // `admin-key-copy` is not simulated: it is a one-shot document for ONE addressee that is never replaced or superseded, so the serial and version models below
   // do not describe it (it is delivered, then accepted or rejected by a human). Naming the kinds keeps the generated timelines of the study unchanged.
-  const kinds = o.kinds ?? DOCUMENT_KINDS.filter((kind) => kind !== 'admin-key-copy');
+  // `policy-op` is left out for the same reason (an op is retained and dropped by `reads`, not replaced by a serial or a version).
+  const kinds = o.kinds ?? DOCUMENT_KINDS.filter((kind) => kind !== 'admin-key-copy' && kind !== 'policy-op');
   const msgWeight = o.msgWeight ?? 0.3;
   const conn: ConnEvent[] = [];
   const msgs: MsgEvent[] = [];

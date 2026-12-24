@@ -27,9 +27,12 @@ import {
   type PolicyBody,
   type SignedPolicy,
   type SignedPolicyOp,
+  type StoreCaps,
   type StoreEnv,
   type StoreFs,
+  PROBE_GAP_MS,
 } from '@wadeck-app/machine-core';
+import { DeferredError } from './deferredError.js';
 import { readAdminPin } from './admin.js';
 import { readMachine } from './identity.js';
 import { policyFileNames, storeGenerationNames } from './policyMode.js';
@@ -53,6 +56,8 @@ export interface StoreCtx {
   targetUuid: string;
   /** Epoch seconds. */
   now: number;
+  /** Caps of the retained ops (tests lower them: nobody builds 256 ops). */
+  caps?: StoreCaps;
 }
 
 const codeOf = (e: unknown): string => (typeof e === 'object' && e !== null && typeof (e as { code?: unknown }).code === 'string' ? (e as { code: string }).code : '');
@@ -317,7 +322,23 @@ export function lineProblems(line: StoreLine): string[] {
 
 const arr = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-function recordOf(store: OpStore, previous?: GenerationRecord): GenerationBody {
+/** One row of the status log (`admissions`, the last 512) that the `op-status` frame (package 5) reads. Never a command text. */
+export interface AdmissionRow {
+  id: string;
+  outcome: 'admitted' | 'refused';
+  reason?: string;
+  time: number;
+}
+/** An op that is held (`deferred`, at most 256) with the reason it is held for. */
+export interface DeferredRow {
+  id: string;
+  reason: string;
+  since: number;
+}
+export const ADMISSION_ROWS = 512;
+export const DEFERRED_ROWS = 256;
+
+function recordOf(store: OpStore, previous?: GenerationRecord, rows: { admissions?: unknown[]; deferred?: unknown[] } = {}): GenerationBody {
   return {
     version: store.version,
     highestSeen: store.highestSeen,
@@ -325,8 +346,8 @@ function recordOf(store: OpStore, previous?: GenerationRecord): GenerationBody {
     ops: store.ops,
     covered: store.covered,
     resetsConsumed: store.resetsConsumed,
-    admissions: arr(previous?.admissions),
-    deferred: arr(previous?.deferred),
+    admissions: rows.admissions ?? arr(previous?.admissions),
+    deferred: rows.deferred ?? arr(previous?.deferred),
   };
 }
 
@@ -373,7 +394,27 @@ function afterCommit(ctx: StoreCtx, warnings: string[]): void {
   }
 }
 
-const refusal = (line: Extract<StoreLine, { kind: 'refused' }>): Error => new Error(`policy store ${line.code}: ${line.message}`);
+/** A refused store line is a state that is cured outside the document (a repaired or restored file): the document is DEFERRED, never an endless error. */
+const refusal = (line: Extract<StoreLine, { kind: 'refused' }>): Error => new DeferredError(line.code, `policy store ${line.code}: ${line.message}`);
+
+/**
+ * The daemon must not stall its event loop on a busy store (spec 2.7 step 4): the blocking back-off of the commit is cut to `budgetMs` IN TOTAL, then the commit
+ * fails `store-busy` (deferred, retried at the next round). The one-second probe gap of an unsupported file system is not a back-off and is let through.
+ */
+export function withSleepBudget(env: StoreEnv, budgetMs: number): StoreEnv {
+  let spent = 0;
+  return {
+    ...env,
+    sleep: (ms) => {
+      if (ms >= PROBE_GAP_MS) return env.sleep(ms);
+      if (spent + ms > budgetMs) {
+        throw new StoreError('store-busy', `policy store: still busy after ${spent} ms (a scanner, a backup tool or another writer holds it): the document stays queued and is tried again at the next round`);
+      }
+      spent += ms;
+      return env.sleep(ms);
+    },
+  };
+}
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------
 // Whole policy
@@ -546,10 +587,28 @@ export function admitOpToStore(ctx: StoreCtx, signedOp: SignedPolicyOp): StoreAd
     } else {
       return held(line.code === 'store-io' ? 'store-io' : line.code, line.message);
     }
-    const admission = admitOp(store, signedOp, { adminPublicKey: ctx.adminPublicKey, targetUuid: ctx.targetUuid, now: ctx.now, mode: 'admin' });
+    const admission = admitOp(store, signedOp, { adminPublicKey: ctx.adminPublicKey, targetUuid: ctx.targetUuid, now: ctx.now, mode: 'admin', ...(ctx.caps === undefined ? {} : { caps: ctx.caps }) });
     const out: StoreAdmission = { status: admission.status, ...(admission.reason === undefined ? {} : { reason: admission.reason }), ack: admission.ack, message: admission.message, warnings: [...warnings, ...admission.warnings], entered: false };
-    if (admission.status !== 'admitted') return { abort: out };
-    return { write: recordOf(admission.store, previous), result: out };
+    const adm = arr(previous?.admissions) as AdmissionRow[];
+    const def = arr(previous?.deferred) as DeferredRow[];
+    // Past admitOp the signature is verified, so the id is the admin's and may be recorded (a forged op is never a row).
+    const id = signedOp.body.id;
+    if (admission.status === 'admitted') {
+      return { write: recordOf(admission.store, previous, { admissions: [...adm, { id, outcome: 'admitted', time: ctx.now }].slice(-ADMISSION_ROWS), deferred: def.filter((d) => d.id !== id) }), result: out };
+    }
+    // Rows exist only in store mode (a target in the old layout has no generation to hold them: the audit line is its record), and only once per outcome: a held op
+    // looked at every round must not rewrite a generation every round.
+    if (line.kind !== 'store') return { abort: out };
+    if (admission.status === 'refused' && (admission.reason === 'expired' || admission.reason === 'fold-invalid')) {
+      if (adm.some((r) => r.id === id && r.outcome === 'refused' && r.reason === admission.reason)) return { abort: out };
+      return { write: recordOf(store, previous, { admissions: [...adm, { id, outcome: 'refused', reason: admission.reason, time: ctx.now }].slice(-ADMISSION_ROWS), deferred: def.filter((d) => d.id !== id) }), result: out };
+    }
+    if (admission.status === 'deferred' && admission.reason !== undefined) {
+      const held = def.find((d) => d.id === id);
+      if (held?.reason === admission.reason) return { abort: out };
+      return { write: recordOf(store, previous, { deferred: [...def.filter((d) => d.id !== id), { id, reason: admission.reason, since: held?.since ?? ctx.now }].slice(-DEFERRED_ROWS) }), result: out };
+    }
+    return { abort: out };
   });
   if (result.status === 'aborted') return { ...result.result, entered: false };
   const out = { ...result.result, gen: result.gen, entered };

@@ -112,6 +112,10 @@ describe('deliver-document (decision 86)', () => {
     [{ status: 'not-enrolled' }, 'not-enrolled', /admin key/],
     [{ status: 'blocked', reason: 'invalid-admin-key', message: 'the pinned key is broken' }, 'invalid-admin-key', /broken/],
     [{ status: 'deferred', reason: 'not-yet-valid', kind: 'policy', id: 'x', message: 'dated in the future' }, 'not-yet-valid', /future/],
+    // P4: the typed reason of a held restriction travels as the refusal reason (the sender then keeps the document in the relay inbox, where it is held and retried).
+    [{ status: 'deferred', reason: 'store-full', kind: 'policy-op', id: 'x', message: 'this machine already retains 256 restrictions: sign a whole policy that reads them' }, 'store-full', /whole policy/],
+    [{ status: 'deferred', reason: 'store-damaged', kind: 'policy-op', id: 'x', message: 'policy-store.0000000003.json is damaged' }, 'store-damaged', /damaged/],
+    [{ status: 'refused', reason: 'expired', kind: 'policy-op', id: 'x', message: 'sign it again (a new op with a new window)' }, 'expired', /sign it again/],
     [{ status: 'waiting', reason: 'waiting-predecessor', kind: 'policy', id: 'x', message: 'version 1 is not installed', version: 2, baseVersion: 1 }, 'waiting-predecessor', /not installed/],
     [{ status: 'unopenable', kind: 'peer', id: 'x', message: 'cannot open the sealed pair secret' }, 'cannot-open', /sealed/],
     [{ status: 'error', kind: 'policy', id: 'x', message: 'disk full' }, 'cannot-apply', /disk full/],

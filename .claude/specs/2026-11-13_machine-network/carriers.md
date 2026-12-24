@@ -1,217 +1,250 @@
 # Carriers: online machines keep documents for the offline ones
 
-**Status:** DESIGN; WP-1 (wire frames, signed ack), WP-2 (store: inventory, tombstones, snapshot), WP-3 (round planner) and WP-4 (carrier choice) BUILT in `machine-core` (pure, 2026-12-22), nothing wired: no listener, sender, file or daemon use yet, so no behaviour changed (decision 191, threat rows T-156 to T-164). Closes the wire gaps left open by decision 175 and completes the carrier model of [peer-fallback.md](peer-fallback.md) Part 1 (decision 174, strategy A of [replication-algorithm.md](replication-algorithm.md)): those two decide WHAT a carrier is; this file decides who stores what at signing time, how it is handed over, and what the admin prints.
+**Status:** DESIGN v1.0 (MACH-119, 2026-12-24). BUILT in `machine-core` (pure, nothing wired, no behaviour changed): WP-1 wire frames and signed ack, WP-2 store, WP-3 round planner, WP-4 carrier choice (decision 191, rows T-156 to T-164). Everything else below is NOT built. Completes decisions 174/175 ([peer-fallback.md](peer-fallback.md) Part 1, [replication-algorithm.md](replication-algorithm.md) strategy A): those decide WHAT a carrier is; this file decides who stores what, how it is handed over, what the admin sees, and how `policy-op` restrictions ([policy-deltas-candidate.md](policy-deltas-candidate.md)) ride on it.
 
-**User requirement (2026-12-21, angry):** `machine admin approve` printed "stored by the relay for mac-m2, pc-wfollonier" while thinkcentre and yoga6 were online. Delivery must not depend on the relay nor on the admin machine staying up ("any machine can do what the relay does", "distributed and resilient").
+**Requirement (user, 2026-12-21):** `machine admin approve` printed "stored by the relay" while two machines were online. Delivery must depend neither on the relay nor on the admin machine staying up.
 
-## PARTIAL-DELIVERY WARNING (read before building)
+## PARTIAL-DELIVERY WARNING
 
-The admin line `held by ...` is true only when the hand-over exists. Build order in section 9 puts the admin report LAST (WP-9): printing "held by thinkcentre" before a carrier can hand the document over would be a false assurance (P-2).
+The admin line `held by ...` is true only once a carrier can hand the document over. Build order (section 10) puts the admin report after the round client: printing "held by thinkcentre" earlier is a false assurance (P-2). The "applied" status is true only with the target's signed ack, never with a carrier's claim.
 
-## 1. Facts read in the code (2026-12-21)
+## 1. User stories
+
+1. **Sign while the target sleeps.** I allow or restrict a command on mac-m2, which is asleep. The passphrase is asked once; I am not told to "come back later".
+2. **My admin machine goes off.** The admin machine hands the signed documents to the machines that are online (thinkcentre, yoga6) and may then be switched off or restarted: nothing is lost (today a restart loses them, `deliveryRetry.ts:17-18,45`).
+3. **Two machines hold it.** Each holds a sealed copy it can neither read nor change. If one is switched off, the other still has it.
+4. **The target wakes.** mac-m2 starts, asks its peers (and the relay if any) what they hold for it, checks the admin signature itself, applies it, and tells them to drop their copies.
+5. **I see where it is.** `machine status` and the Documents page show, per machine and document: `sent` (signed here, no one confirmed), `held by thinkcentre, yoga6` (those machines said so), `delivered` (the target has it but cannot apply it yet, with the reason), `applied` (the target signed that it applied it), `refused` (cause and fix), `expired` (30 days passed, fix: `machine admin distribute <machine>`).
+6. **A restriction.** A restriction I signed for a sleeping machine reaches it as soon as it meets any holder, within the document life (30 days). I am told when it is not applied yet and when it expired.
+
+## 2. Facts read in the code (2026-12-24)
 
 | Topic | Fact |
 |---|---|
-| Build and seal | Every document is built by `buildDocument` (`machine-core/document.ts`): envelope `{kind, to, id, issuedAt, expiresAt, payload}`, payload sealed to the addressee identity key (decision 78), signed by the admin key (pinned). Kinds: `peer`, `policy`, `revocation`, `notice-recipients`, `self-registration`, `aliases`, `admin-key-copy`. At most 64 KiB, at most 30 days of life. Ids are `documentId(<stable string>)`: a retry builds the same id and the same dates |
-| Who sends today | `put()` in `machine-cli/distribute.ts`, one call per (addressee, document), shared by the CLI, the page routes (`approveDistribute`, `deliveryRetry`, revoke, alias) and `adminRelayFree`. Order: direct `deliver-document` to the ADDRESSEE (`directDelivery.ts`, one attempt, 3 s connect, 5 s ack) then the relay inbox; no relay and unreachable = `report.offline` and the "run `machine admin distribute` later" warning |
-| What the admin prints | `formatDistribution`: "N document(s) stored by the relay for M machine(s)" (the sentence of the complaint: it counts every fallback, whatever the other machines did) and `offlineLines` ("carriers are not built yet") |
-| Offline machine gets documents from | the relay inbox only (inbox loop, `inboxLoop.ts`, heartbeat poll, ids installed kept in `inbox-state.json`, cap 2048) |
-| Daemon-initiated sessions | None for documents. The daemon dials a peer only for the on-demand reachability probe (T-49, handshake only), notices (T-43) and `machine run/ping`. The revocation catch-up (`hello`) runs only inside a session a CLI command opened (`catchUpRevocations`, `cliNetwork.ts`, `cliPing.ts`), so peers carry revocations only when someone runs a command |
-| Applier | ONE function `createDocumentApplier` (`documentApply.ts`) used by the inbox loop, `deliver-document` and the introduction session: pinned admin signature, `to` = self, kind, expiry, revoked registrations, sealed payload opened with the identity key, per-kind install rule. Statuses: `installed`, `already-installed`, `refused`, `unverified`, `deferred` (not yet valid), `waiting` (policy whose base is missing, `waiting-predecessor`), `blocked`, `unopenable`, `not-enrolled` |
-| `deliver-document` | Any trusted, non-revoked peer may send it (T-47, `peerService.ts` `deliverFrame`), 30 per peer per minute, answered `deliver-ack {id, outcome, peerNow}` (UNSIGNED, but the channel authenticates the addressee) |
-| `carry-put` | BUILT, receive side only: `peerService.ts` `carryPutFrame`, after the hello, 30 per peer per minute, frame at most 64 KiB + 512 B, `machine-core/carry.ts` `CarryStore` (32 per addressee, 256 and 4 MiB in all, evicted ids remembered, no purge for a revoked addressee). In memory only; `deps.carry` is not set by `machine daemon`; nothing SENDS it; it is answered by silence |
-| Idempotence and order, per kind (inside the seal, the carrier cannot read it) | `peer`: idempotent by id and serials. `policy`: compare-and-set on `baseVersion`, lower version refused, missing base = `waiting`. `revocation`: grow-only union, wins over an older `peer`. `aliases`, `self-registration`: highest serial replaces (`compareAliases`, `registrationReplaces`). `notice-recipients`: replace-newer. `admin-key-copy`: stored pending by id, applied by a human |
+| Documents | `DOCUMENT_KINDS` includes `policy-op` (`document.ts:28`); 64 KiB max (`:31`); life at most 30 days, one constant (`:38,196`). Envelope (`kind`, `to`, `id`, `issuedAt`, `expiresAt`) is signed and readable by a carrier; payload sealed to the addressee (decision 78) |
+| Relay inbox | Inbox loop: id already handled -> relay copy deleted as `superseded` (`inboxLoop.ts:284-288`); `unverified` (includes an unknown kind on an old build, inferred) -> deleted (`:244-247,299-301`); `deferred` and `waiting` -> kept and looked at every round (`:302-324`); `refused` -> audited and deleted (`:249-256,325-327`); `installed`/`already-installed` -> remembered in `inbox-state.json` (cap `MAX_HANDLED_IDS` 2048, `:29`) and deleted (`:332-341`) |
+| Admin retry | `deliveryRetry.ts` keeps the documents in a process-memory `Map` (`:17-18,45`), re-verifies them before sending (`:158-167`), keeps what was not stored (`:173-182`). It also keeps the policy body, only to clear request notices once the target acknowledges (`:23-24,183-205`). Offline machines stay "not settled" (`:90-91`) |
+| Direct delivery | `DirectCode` = `unknown-peer`, `unreachable`, `no-answer`, `peer-too-old`, `refused`, `unexpected-answer` (`directDelivery.ts:25`); refusals by the target are `REFUSAL_CODES` (`deliveryRetry.ts:95`) |
+| Receive side | `deliver-document`: trusted non-revoked peer, rate limited (`peerService.ts:1177-1201`). Typed refusals: deferred reason or `waiting-predecessor` are answered as the refusal reason (`:1276-1280`); the sender then falls back to the inbox. `carry-put`: after hello, rate limited before parsing, for self goes to the applier and the ack is dropped silently (`:1210-1232`), otherwise into `CarryStore` (`:1233-1239`) |
+| Unknown frame | An unknown message type is answered `unknown-message` (`peerService.ts:1327`); `deliver-document` is an unknown message when `deps.documents` is absent (`:1307`) |
+| Applier | One function for inbox, direct and carry paths. `policy-op` goes to `admit` (`documentApply.ts:151-172,208`): `admitted` -> `installed`, `duplicate`/`covered` -> `already-installed` (`:167`), typed deferred reasons -> `deferred` (`:170`). Id handling in `applyDelivered` records no handled id (`peerService.ts:1243-1288`; inference: the handled set is private to `inboxLoop.ts:185`) |
+| Store as built | 32 per addressee, 256 documents, 4 MiB (`carry.ts:14-17`); eviction by oldest, whatever the kind (`:162-167`, `evictOldest` body not read); `NOT_CARRIED_KINDS = ['admin-key-copy']` only (`carryPlan.ts:14`), so `policy-op` is already carried by the planner |
+| Wake | Wake-on-LAN for delivery exists for the CLI only; "the daemon and the page never wake" (`deliveryWake.ts:8-11`) |
+| Old builds | An old build answers `unverified` to an unknown kind, a newer one `unknown-kind` -> `peer-too-old`; an op through the relay inbox to an old build is deleted (policy-deltas-candidate.md section 7, lines 221-222, decision 41 line 436; not re-read in code) |
 
-## 2. What is already safe to carry
+## 3. Model
 
-| Property | Why a carrier can neither read nor forge |
-|---|---|
-| Confidentiality | payload sealed to the addressee (ephemeral X25519, HKDF, AES-GCM, context = kind, addressee, id) |
-| Integrity | admin signature over the whole body, sealed blob included: one flipped bit fails `verifyDocumentEnvelope` |
-| Addressee binding | `to` is signed; only the addressee holds the key that opens the payload |
-| Staleness | `expiresAt`, and the per-kind rules above, are applied by the ADDRESSEE with its own state, never by the carrier |
-| Duplicates | `inbox-state.json` plus the per-kind rules: a second arrival is `already-installed` or `superseded` |
+### 3.1 What a carrier stores
 
-A carrier can therefore withhold, delay, replay, and learn metadata (T-128); it can do nothing else.
+The signed, sealed document exactly as built by the admin machine, plus signed acks and a small tombstone list. A carrier can neither read (sealed to the addressee), forge (admin signature over the sealed blob), nor alter (one flipped bit fails `verifyDocumentEnvelope`); it can withhold, delay, replay and see the envelope (T-124 to T-128). It stores every kind except `admin-key-copy` (D-C8), including `revocation` and `policy-op`.
 
-## 3. Design
+### 3.2 Who may be a carrier (D-C10)
 
-### 3.1 Who stores what (D-C1)
+- Eligible: any trusted, non-revoked peer that answers a carry frame (so its build supports it), minus the addressee. Not "the admin machine only": a machine needs no admin key to hold a sealed document.
+- Two local switches, both visible in `machine status`: `carry-hold` on the carrier (off: it answers `carry-stored refused: not-a-carrier` with the fix) and `carry-exclude <machine>` at the origin (never chosen). The default is Q1.
+- Limits per carrier (existing, `carry.ts:14-24`): 32 per addressee, 256 documents, 4 MiB, 64 KiB each, 128 ids and 128 acks per `carry-have`. Life: `min(expiresAt) + 30 s` skew, never extended, so never beyond the 30 days of the envelope (`document.ts:38`).
+- New (D-C12): `revocation` and `policy-op` are evicted last. A carrier full of them answers `refused: quota` (visible to the admin) instead of dropping one. Reason: a restriction must not be pushed out by older allows, and the carrier can see the kind.
 
-- At signing time the origin (any machine holding the admin key: decision 23, 176) runs the direct delivery as today. Every document whose delivery did not end `installed` or `already-installed` because the addressee could not be reached (`unreachable`, `no-answer`, `peer-too-old`, `deferred`) becomes a CARRIED document. A document the addressee REFUSED for its content (`bad-signature`, `wrong-mode`, `install-refused`...) is never carried: it would be refused again.
-- Carriers = the origin itself plus every trusted, non-revoked peer that answered the distribution (the machines it just delivered to, and any other trusted peer that completes a handshake within 3 s), minus the addressee. At most 8 (P-4).
-- Each carrier receives, in ONE session, a `carry-put` for every carried document, whatever its addressee. A carrier is told nothing else.
-- The relay stays an additional carrier: when the origin has a relay token the document also goes to the inbox as today, whether or not a carrier took it. Not required: with no relay the carriers are the only path.
-- `admin-key-copy` is NOT carried in v1 (a copy is human-initiated, `--resend` exists, and a carrier would learn which machine holds one). One filter to remove if the owner wants it.
-- Revoked addressee: no document is built for it (unchanged); the revocation document goes to the OTHER machines.
+### 3.3 Hand-over protocol
 
-### 3.2 Where, and how much (D-C2)
+Frames are the built ones (section 9.1); mapping to the generic API of section 5: `hold` = `carry-put`, `have` = `carry-have`, `get` = `carry-want` + `carry-doc`, `ack` = `carry-ack`. All run inside an authenticated session after `hello` and the revocation merge.
 
-- `<configDir>/carry.json`: the held documents as received (sealed, signed: not secret, mode 0600 anyway), the signed acks (3.5) and the evicted ids with their expiry. Atomic write (temp file, rename), coalesced to one write per 5 s. Separate from `inbox-state.json`, policy and identity files.
-- Bounds unchanged from decision 174: 32 per addressee, 256 documents, 4 MiB, 64 KiB each, life at most `expiresAt` (30 days). Acks: 256 kept until their document expires + 2 skews. Evicted ids: 1024.
-- Load verifies every document again with `checkCarriedDocument` (a file edited by a same-user process loses the edited documents): an invalid entry is dropped and counted, never silently: `[warn] carry.json: N document(s) dropped (cause), fix: nothing to do, the document is served by the other carriers or the relay`. An unreadable file is moved to `carry.json.bad` and named; the daemon still starts with an empty store.
-- Sweep of expired documents at every session and every hour.
+1. The returning machine (or any dialer) sends `carry-have`; the listener answers with its own, its documents for the dialer first (`carryHaveFor`).
+2. Each side applies the peer's acks (verified against the addressee registration; unverifiable ones are ignored).
+3. The side that holds documents for the other pushes: for its own addressee `deliver-document` (applier at once, `deliver-ack`), otherwise `carry-put` answered by `carry-stored`. At most 32 per session, oldest `issuedAt` first (D-C20), sequentially, so a whole policy reaches the target before its successor in the same session.
+4. The other side pulls what it lacks with `carry-want`.
+5. The addressee signs a `carry-ack` for `installed`, `already-installed`, `superseded` and sends it in the same session; the carrier that just delivered drops its copy on the `deliver-ack`, the others on the gossiped ack.
 
-### 3.3 Hand-over (D-C3)
+**Exactly once (effect), at least once (delivery).** Duplicates are normal; the effect happens once because of the document id plus the target's own state: a handled id (`inboxLoop.ts:284-288`), policy `baseVersion`, serial rules, grow-only revocations, op `duplicate`/`covered`. Today the handled set belongs to the inbox loop only (`:185`): D-C15 makes ONE handled set shared by the inbox, `deliver-document` and carry paths, so a relay copy arriving after a carrier copy is `superseded` and deleted without running an installer.
 
-A hand-over runs inside an authenticated session, after `hello` AND after the revocation catch-up of that session converged (a revoked peer is closed before any carry frame). Whoever dials runs it; ONE session serves both directions because the dialer drives it.
+**Refusal back-off (D-C13).** A document that the target does not ack stays held, so it must not be re-offered at every meeting. Per (carrier, peer, id): content refusal (`refused`, `unverified`, `unknown-version`, `peer-too-old`): again after 1 h, doubling up to 24 h; typed deferred reason (`store-*`, `not-yet-valid`): 10 minutes; `waiting-predecessor`: only after its predecessor was handed over, else 10 minutes. The back-off is in memory (a restart retries once: harmless).
 
-| Step | Frame | Notes |
+**Ack outcomes (D-C14).** Ack only after the applier said `installed` or `already-installed` (for ops: after the read-back of the commit, decision 44). Never for `deferred`, `waiting`, `refused`. The reason of a held or refused document reaches the admin through the live `op-status` / `policy-read` frames (policy-deltas-candidate.md line 173, display only), not through acks (D-C24).
+
+**Offline 30 days or more.** The document expires at `expiresAt`; carriers drop it (+ skew); the origin marks the row `expired` with the fix `machine admin distribute <machine>` (passphrase, signs fresh documents). The envelope is not extended (v3 envelope refused in decision 174). What this means for restrictions is Q2.
+
+### 3.4 Discovery, wake, gossip
+
+- Origin at signing: dials the addressee (direct, optional CLI wake as today), then every trusted peer (3 s each, as in the v0 design): those that answer `carry-stored` are the holders, at most 8 peers plus the origin's own copy (`chooseCarriers`, built).
+- Returning machine: on start, resume, first LAN `announce`: dials every trusted non-revoked peer with a known address, recently seen first, sequentially, 3 s each; then every 10 minutes (jitter) only while it holds something for someone, per-peer back-off 5 to 60 minutes (D-C4, unchanged).
+- Wake (D-C18): a carrier never wakes a machine. Only the admin CLI may, at signing, with `--wake` (`deliveryWake.ts:8-11`). A woken target dials its peers itself.
+- Gossip (D-C17): no holder list travels. A carrier's claim `held by X` comes from its `carry-stored` and is refreshed when its id shows in that carrier's `carry-have`; it is displayed as "reported by". The only gossiped proof is the signed ack.
+
+### 3.5 Admin status and the origin copy (D-C16, D-C23)
+
+- The origin keeps its own copy in `carry.json` (it is a carrier too), replacing the memory-only `Map` of `deliveryRetry.ts`: the "Retry delivery" button survives a restart. Extra data not inside the sealed document (the policy body that clears request notices, `deliveryRetry.ts:23-24,183-205`; the notice list) goes to a sidecar `carry-origin.json` at the origin, keyed by document id, dropped with the copy.
+- When the origin sees a verified ack for a `policy` it holds the sidecar of, it clears the covered notices under the same `mayClearWith` rule as the direct path, not before.
+- Status derivation, per (machine, document): `sent` = signed, zero confirmations; `held by` = carriers that answered `carry-stored` (named, with age of the claim); `delivered` = target answered a deferred/waiting reason live; `applied` = verified signed ack or direct `deliver-ack` `installed`/`already-installed`; `refused` = target refusal with cause; `expired` = `expiresAt` passed without ack.
+- Text, parity rule: one `formatDistribution` for CLI and page (unchanged from the old 3.7 design, example kept in section 9.3).
+
+## 4. Threats (proposed rows, to add to threat-model.md after T-171)
+
+Existing rows still hold: T-122 flood, T-123 disk, T-124 tamper, T-125 replay, T-126 withhold, T-127 ack, T-128 metadata, T-129 frame before hello, T-130 no purge, T-156 to T-164.
+
+| Row | Concern | Control | Residual |
+|---|---|---|---|
+| T-172 | A carrier withholds only restrictions or revocations (kind is readable) while handing over allows | Several carriers plus the relay inbox; the admin sees `applied` only on a signed ack and warns when a `policy-op`/`revocation` has no ack after 24 h and 20 days (D-C23) | All carriers of one document hostile: waits for the relay or expiry; shown as not applied, never as done |
+| T-173 | Eviction pushes a restriction out of a full carrier (flood of genuine old documents, or many allows) | Protected kinds evicted last, `refused: quota` named to the admin (D-C12); replays are only genuine admin-signed documents, so the flood is bounded by what the admin signed (inference) | A carrier full of protected documents refuses new ones: other carriers/relay |
+| T-174 | Re-offer loop: a document the target refuses is offered at every meeting (CPU, audit lines, rate limit hit) | Per (carrier, peer, id) back-off (D-C13), 30 per minute limiter, one audit line per round and peer | A bounded retry per day per document |
+| T-175 | Metadata: a carrier learns WHEN a machine came back and which documents it pulled and acked | Extension of T-128/T-160, to the user's own machines; no payload, ids and kinds only | Accepted, listed in Q1 as a reason for `carry-exclude` |
+| T-176 | A carrier lies in `carry-stored` (claims to hold, or to have delivered) so the admin believes it is safe | "held by" is displayed as a claim; `applied` needs the target's signature; the origin keeps its own copy | The admin may over-trust `held by`: the doc says "reported by" |
+| T-177 | A carrier machine is compromised (full local access) | It holds only sealed signed documents; it can delete, delay, replay, learn the envelope, never read or forge; a revoked carrier is closed at the revocation merge (T-159/T-161) | Same as T-126 |
+| T-178 | Ordering: a policy v7 held by carrier C and its predecessor v6 held by D; or a gap | Oldest-first sequential hand-over per session (D-C20); the target asks every peer; `waiting-predecessor` is not acked and is re-offered after the predecessor (D-C13); ops are idempotent by op id (inference from decision 44) | The gap closes when any holder of v6 meets the target; shown as `delivered: waiting` |
+| T-179 | Old build: an op or unknown kind is refused or, via the relay, deleted, so the restriction is silently lost | Carriers delete only on a verified ack, never on refusal: the copy stays (safer than the relay, which deletes, `inboxLoop.ts:299-301`); the capability gate of policy-deltas 7 stays for the relay path; the admin sees `refused: peer-too-old` with `machine cli update on <machine>` | The restriction is not effective until the target is updated: said in the row |
+| T-180 | Start window: the target accepts a command in the seconds before its first round, with a restriction still held by a peer | Optional bounded start barrier (Q3); the same window exists today with the relay inbox (poll interval) | Accepted unless Q3 chooses a barrier |
+
+## 5. Interplay
+
+### 5.1 Relay inbox (both present)
+
+The origin puts the document in the inbox AND hands it to carriers when a relay token exists (old D-C1). Whichever arrives first is applied; the second is `already-installed` (shared handled set, D-C15) and is acked: the inbox copy is deleted as `superseded` (`inboxLoop.ts:333-339`), the carriers drop on the signed ack. The relay is "one more carrier whose ack is a deletion". No relay: carriers only; no change to the relay protocol.
+
+### 5.2 `policy-op` restrictions (guarantee level)
+
+- Carried as any kind (the planner does not filter it, `carryPlan.ts:14`); a carrier holds it sealed and does not know it is a restriction beyond `kind`.
+- Guarantee: eventual application while the document is valid (at most 30 days) provided the target meets at least one holder (or the relay with the capability gate); not a time bound; not a guarantee against a machine offline longer than the life. Shown to the admin as `applied` / `not applied yet` / `expired`, never silently.
+- Restrictions beat concurrent allows once both are applied (fold, policy-deltas), so order of arrival does not matter between ops; whole policies keep `baseVersion` rules.
+- Fixes: protected eviction (D-C12), no deletion on refusal (T-179), expiry warning (T-172), start barrier option (Q3), `op-status` for live reasons (policy-deltas P5).
+- A restriction that expired unapplied needs a fresh signature (`machine admin distribute`, or a whole policy that reads the target's state first, `policy-read-from-target.md`).
+
+### 5.3 Future distributed mode (MACH-171) and the generic API
+
+No file of this spec mentions MACH-171 (grep, 2026-12-24): the API below is my proposal for "store-and-forward brick", not checked against its requirements (D-C22). `CarryStore<E>` in `machine-core`, pure, with injected `verifyEnvelope(e, ctx)`, `kindRules` (carried kinds, protected kinds, caps) and `verifyAck`:
+
+```
+hold(e)  -> stored | duplicate | refused(reason, message)
+have(for?, limit) -> { held: id[], acks: Ack[] }
+get(id)  -> e | refused
+ack(a)   -> verified | unverifiable | invalid      (drops the copy)
+```
+
+- Reuse: task, queue, flow documents are new kinds with a `to` (one named addressee), an `id` and an `expiresAt`; they get hand-over, quotas, back-off, status for free.
+- Not provided: competing consumers or "exactly one of N takes the task" (the ack is per addressee), ordering across ids, delivery without an expiry. A queue needs its own claim protocol on top.
+- Wire names stay `carry-*`; the current store imports `verifyDocumentEnvelope` directly (`carry.ts:3`), so the injection is a refactor (WP-5).
+
+## 6. Migration and old builds
+
+- No envelope change, no new document kind (carry frames are not documents).
+- Old build as carrier: answers `unknown-message` (`peerService.ts:1327`) -> not a carrier for that session, the sender names it (`machine cli update on <m>`) and still uses the relay.
+- Old build as addressee: unknown kind refused or `unverified`; the carrier keeps the copy (no deletion); the admin sees the refusal (T-179).
+- Old admin machine: keeps printing "stored by the relay" (cosmetic).
+- `carry.json` carries `v: 1`. A file with a newer `v` is left untouched, named in a `[warn]` with the fix (update), and the daemon holds nothing for that run (D-C19); a damaged file moves to `carry.json.bad` (built store rule, 3.2).
+- Switch-on is gradual: nothing changes until WP-6 wires the listener; the origin fan-out (WP-10) is the last behaviour change on the signing path.
+
+## 7. Decisions taken here
+
+Kept from v0: D-C1 (origin + answering peers, at most 8 peers), D-C2 (`carry.json`, bounds of decision 174, re-verified at load), D-C3 (`carry-have` hand-over, `deliver-document` for the addressee), D-C4 (daemon rounds), D-C5 (signed ack, no GC by "newer"), D-C6 (no purge for a revoked addressee, never a carrier), D-C7 (`held by` report), D-C8 (`admin-key-copy` not carried), D-C9 (`carry-stored`). New:
+
+| # | Decision | Why |
 |---|---|---|
-| 1 | dialer sends `carry-have { held: id[<=128], acks: SignedAck[<=128] }` | ids of the documents it holds and the signed acks it holds (strategy A, tombstones); the listener answers with its own `carry-have` |
-| 2 | each side drops what an ack covers (3.5) | |
-| 3 | dialer pushes what the listener lacks, at most 32 per session | for a document whose `to` is the LISTENER: existing `deliver-document` (applier runs at once, `deliver-ack` outcome); for any other addressee: `carry-put`, answered by `carry-stored { id, status }` (new, replaces silence) |
-| 4 | dialer pulls what it lacks, at most 32, its own addressee first | new `carry-want { id }`, answered by `carry-doc { document }` or `refused`; a document for the dialer goes through the applier, any other is stored |
-| 5 | the addressee side signs `carry-ack` for each `installed`, `already-installed` or `superseded` outcome and sends it in the same session | a carrier that handed the document over drops its own copy on the `deliver-ack` it just read, without waiting |
+| D-C10 | Any trusted non-revoked peer that speaks carry frames may hold; local `carry-hold` off switch and origin `carry-exclude`; default per Q1 | A carrier needs no key; the user keeps control per machine |
+| D-C11 | `policy-op` carried like any kind; the capability gate protects the relay path only | A carrier deletes only on a verified ack, so it cannot lose an op the way the relay does |
+| D-C12 | `revocation` and `policy-op` evicted last; full -> `refused: quota`, never silent | Security documents must not lose to allows; kind is visible to the carrier |
+| D-C13 | Per (carrier, peer, id) re-offer back-off: 1 h doubling to 24 h for refusals, 10 min deferred, after-predecessor for waiting | Not acked means held, not "offer forever" |
+| D-C14 | Ack only after `installed`/`already-installed` (ops: after read-back); never for deferred, waiting, refused | A false ack makes carriers drop the only copy |
+| D-C15 | One handled-id set shared by inbox, direct and carry paths | Relay and carrier copies of one id apply once |
+| D-C16 | Origin copy lives in `carry.json` with sidecar `carry-origin.json`; `deliveryRetry` reads it | Survives restart; notice clearing needs data outside the sealed document |
+| D-C17 | No gossip of holder lists; "held by" is a claim, only the signed ack proves | A list can lie and leaks more metadata |
+| D-C18 | Carriers and the daemon never wake machines | Hard rule of decision 62, T-164 |
+| D-C19 | `carry.json` has `v`; newer version untouched and named | A downgrade must not destroy held documents |
+| D-C20 | Hand-over: oldest `issuedAt` first, sequential, cap 32 per session | Predecessor policy arrives before its successor |
+| D-C21 | Carrier life = envelope `expiresAt` + skew, never extended; past it the origin shows `expired` | The envelope cap is 30 days (`document.ts:196`), a longer life needs a v3 envelope (refused, decision 174) |
+| D-C22 | Generic `CarryStore<E>` with injected verifiers; wire names unchanged; no queue semantics | Reuse for MACH-171 without a second store |
+| D-C23 | Status vocabulary `sent`, `held by`, `delivered`, `applied`, `refused`, `expired`; warning when a restriction or revocation has no ack after 24 h and again 10 days before expiry | The user asked for sent/held/delivered/applied |
+| D-C24 | Held/refused reasons come from live `op-status`/`policy-read`, not from acks | Acks stay final-only; reasons are display only |
 
-- Both sides run the same code, so after any session the pair holds the union (bounded) and the addressee has what its peer held for it.
-- `waiting` (policy whose base is missing) and `deferred` are NOT acked: the document stays held, and the addressee buffers up to 8 waiting policies (Q5 of decision 174) so it is not re-offered in a loop.
-- `refused` is NEVER acked (3.5).
-- A `carry-have` with more than the caps is refused (`bad-carry`); a peer that never sends it is simply not a carrier for the session.
+## 8. Open for the user
 
-### 3.4 Who dials (D-C4, reversible, the missing trigger)
+Product choices, risks to you, or load on your machines. Each with a recommendation.
 
-Documents move only when two machines meet, and the daemon opens no session by itself today. New: a pure scheduler (`machine-core`, clock and random injected) decides, the daemon performs.
+**Q1. Who holds documents, and how often do machines call each other?**
+Load: a small file (at most 4 MiB), a timer, and a handshake with each trusted peer every 10 minutes ONLY while the machine holds something for someone, plus at start, resume and when a peer appears. Privacy: a holder learns who is offline, which kinds, and when a machine came back.
+| Option | Does | Pro | Con |
+|---|---|---|---|
+| A. On everywhere, local off switch, `carry-exclude` at the origin | Every trusted machine holds and dials by default | Works with no setup, best resilience | A laptop on battery or a work machine takes part until you switch it off |
+| B. Opt-in per machine (`machine carry on`) | Only machines you enable | No surprise load | A forgotten machine means fewer holders and the old "stored by the relay" outcome |
+| C. A: on, but rounds only on events (start, resume, announce), no 10-minute timer | Less traffic | Lower battery cost | A machine that stays up and meets a returning peer only through the timer would not give the document until an event |
+Recommendation: A, with the timer only while something is held, the switch visible in `machine status`. Not measured on a real machine (no benchmark without your approval).
 
-| Trigger | Action |
-|---|---|
-| daemon start, resume from sleep (a jump of the monotonic clock), first LAN `announce` heard from a peer | one round now: dial every trusted non-revoked peer with a known address, one at a time, 3 s each |
-| periodic | every 10 minutes with 20 percent jitter, only when this machine holds a document for someone or has never completed a round since start |
-| a peer unreachable | back off per peer: 5, 10, 20, 40 minutes, then 60 |
-| after every signing by this machine | the fan-out of 3.1 |
+**Q2. A restriction for a machine offline more than 30 days.**
+Documents live at most 30 days. If the machine returns later, the restriction is gone and the earlier allow is still in force until you sign again.
+| Option | Does | Pro | Con |
+|---|---|---|---|
+| A. Accept, show it | Row `expired` + warnings (24 h, 10 days before) + fix command | No protocol change | A restriction can silently lapse if you ignore the warnings |
+| B. Re-sign by the admin machine when it sees the target return | Prompts a passphrase to sign fresh documents | Closes the gap | Needs the admin machine online and you at the keyboard |
+| C. Longer life | Envelope v3, up to 90 days | Fewer lapses | Refused in decision 174; changes the format |
+Recommendation: A now (visible, no new right), B later as a prompt on the page.
 
-- Never a wake-on-LAN packet (T-164, hard rule of decision 62: the caller asks). At most one dial per peer per 5 minutes. A setting `carry-sync.json` (local file) turns the periodic round off; `machine status` says so.
-- A round writes ONE audit line per peer (`carry-synced`: peer, sent, received, dropped counts), never a payload.
+**Q3. Start window of a returning machine.**
+A returning machine may accept a command in the first seconds, before its first round gives it a restriction held by a peer. The relay has the same window today.
+| Option | Does | Pro | Con |
+|---|---|---|---|
+| A. No barrier | Runs accepted at once | No delay | Window of seconds |
+| B. Bounded barrier | After start or resume, runs wait up to 5 s for the first round when a known peer was reachable last time | Closes most of the window | Up to 5 s delay at boot or wake |
+| C. Wait for a full round | Runs wait until the round ends | Closest to complete | Can hang with no peer; refused for that reason |
+Recommendation: B. I did not read how the daemon accepts runs at start (section 11).
 
-### 3.5 Verification, acknowledgement, garbage collection (D-C5)
+**Q4. Should a holder wake a sleeping machine for the documents it holds?**
+Waking is done only by the admin CLI at signing today. A holder waking machines would power on your computers at night.
+| Option | Does | Pro | Con |
+|---|---|---|---|
+| A. Never (D-C18) | The machine receives when it wakes by itself or you wake it | No surprise power use | Delivery waits |
+| B. Holder wakes after 1 h, once | Magic packet from the holder | Faster | Load and noise on your network, new trust surface (T-164) |
+Recommendation: A.
 
-- The addressee verifies a handed-over document with the SAME applier as the inbox loop (no new trust): admin signature, `to`, kind, id, expiry, per-kind rules. A carrier may also check the envelope (3.2) but never the payload.
-- `carry-ack { id, to, outcome, exp, sig }`: `sig` = Ed25519 identity key of the addressee over canonical JSON of `{v:1, id, to, outcome, exp}` with domain `machine/carry-ack/v1` (`exp` = the document `expiresAt`). Carriers verify it against the registration they hold for `to`; an ack for an addressee they do not know cannot be verified and is ignored (the copy stays until expiry). Closes the open item of decision 175 and T-127.
-- Only a document the addressee VERIFIED is acked (`installed`, `already-installed`, `superseded`). An ack for a refused id is never produced: a tampered copy must not make carriers drop the genuine one.
-- A carrier drops a copy on: a verified ack, expiry (+30 s skew), quota eviction. It does NOT drop on "a newer document of the same kind": serials and versions are inside the seal (replication-algorithm.md F2), and `issuedAt` order is unsafe for policies and revocations. Growth is bounded by the 32-per-addressee cap instead.
-- Acks are kept and exchanged until the document expires, so a resurrected copy is dropped again (harmless in any case: the addressee refuses it, `handled` and the per-kind rules).
+## 9. Existing design details (built or kept)
 
-### 3.6 Ordering, replay, revoked machines (D-C6)
+### 9.1 Wire details fixed by WP-1 and WP-2 (2026-12-22)
 
-- Arrival order does not matter: the addressee's applier gives the same final state for any order (replication-algorithm.md P2, scenarios S-1 to S-7).
-- A stale or replayed document is a no-op: lower policy version refused, revocations only grow, serials only rise, an id already handled is `already-installed`. After 2048 newer handled ids an old id is re-evaluated by the per-kind rules, not by the id (same as the relay today).
-- A revoked machine: its sessions are refused by every peer that learned the revocation, so nothing is handed to it and no document is pushed to it. Carriers keep documents addressed to it until expiry (no purge: a later re-registration has a higher serial hidden in the seal, F5). It is never chosen as a carrier and gets no `carry-put`.
+- `carry-have { held: id[<=128], acks: CarryAck[<=128] }`, `carry-want { id }`, `carry-doc { document }`, `carry-stored { id, status: stored|duplicate|refused, reason?, message? }` (reason up to 64 and message up to 512 characters, both required for `refused`, forbidden otherwise), `carry-ack { acks: CarryAck[1..128] }`. Every frame at most 64 KiB + 512 B, size checked before the fields, no unknown field, no duplicate id in `held`. `carry-put` unchanged (`peerService.ts:1210-1240`).
+- `CarryAck { v: 1, id, to, outcome, exp, sig }`; `sig` = identity-key signature of canonical `{v, id, to, outcome, exp}` under domain `machine/carry-ack/v1`. Verdicts `verified`, `unverifiable` (no registration for `to`), `invalid`; a refusal outcome can neither be built nor parsed.
+- Tombstones keyed by (addressee, id); a tombstoned id is refused with reason `acked`. A copy for a revoked addressee is held, never offered. Inventory = the 128 most recent offerable documents (by `issuedAt`, documents for the peer first) and the 128 most recent acks.
+- `serialize()` / `restore(data, ctx, identityKeyOf)` re-verify everything (acks first) and return counts of dropped entries; a non-snapshot throws (caller moves the file to `carry.json.bad`). Evicted ids capped at 1024, acks at 256.
 
-### 3.7 What the admin prints (D-C7)
+### 9.2 Planner and carrier choice (WP-3, WP-4)
 
-One line per machine that did not take the document directly, naming WHO holds it:
+- `planCarryRound`: revoked peer -> `refused`; otherwise applies the peer acks, returns `push` (at most 32, the peer's own as `deliver-document`, the rest `carry-put`) and `want` (at most 32), each with `truncated`. Push order: documents for the peer, then oldest `issuedAt`, then id.
+- `chooseCarriers`: eligible = answered, trusted, not revoked, not the origin, not the addressee; `delivery` before `handshake`, then uuid; at most 8 peers, the origin keeps its own copy in addition (so `held by` can name 9). Carried outcomes: `unreachable`, `no-answer`, `peer-too-old`, `deferred`; any other counts as a content refusal and is reported.
+- Oracle: `selectPush` is plugged into the strategy-A simulator, same held/installed/handled/sent counts on 60 random and 60 converging timelines and S-1, S-3, S-4, S-5, partition. S-2, S-6, S-7 have no function in `replication/scenarios.ts` (not verified that the oracle reproduces them). `policy-op` is excluded from the simulator (policy-deltas decision 48).
+
+### 9.3 Admin text (unchanged D-C7)
 
 ```
 [ok] approval of yoga6 delivered to thinkcentre, midgard2 (direct)
 [ok] not online, held for them:
-       mac-m2           held by thinkcentre, midgard2, this machine
+       mac-m2           held by thinkcentre, midgard2, this machine (reported by them)
        pc-wfollonier    held by thinkcentre, midgard2, this machine and the relay
 [warn] mac-m2 is held by 1 machine only (this machine): run `machine admin distribute mac-m2` when another machine is online
 ```
 
-- A carrier is named only when it answered `carry-stored`; a carrier that refused or timed out is named with the cause (full, too old, rate limited).
-- Zero carriers and no relay: today's `[warn] offline, not told yet` line, with the same retry command.
-- "this machine" is a carrier because the origin stores its own copy: it replaces the memory-only `Retry delivery` buffer, so the document survives a daemon restart.
-- `machine status` and the Documents page (documents-tracking.md `via: { carrier }` plug-in) show, per offline machine: documents pending, held by whom, oldest expiry. A machine that reports `installed` makes the line disappear.
-- The page and the CLI print from the same `formatDistribution` (parity rule): ONE change in `put()` serves approve, allow, revoke, alias, rename, retry.
+A carrier is named only after `carry-stored`; a refusing or timed-out one is named with the cause. Zero carriers and no relay: today's `offline, not told yet` line.
 
-## 4. Threats
+## 10. Work packages, build order
 
-Existing rows still apply: T-122 (flood), T-123 (disk), T-124 (tamper), T-125 (replay), T-126 (withhold), T-127 (ack, wire now specified here), T-128 (metadata), T-129 (frame before handshake), T-130 (no purge). New rows are in [threat-model.md](threat-model.md) T-156 to T-164; summary:
+TDD (P-7): every row is a failing test first, saved red. Pure logic in `machine-core`; I/O behind an injected file system (as `carry.json` and the generation store) and an injected `PeerSession` fake with a controllable clock; no real network, no timer, no stress run. The e2e tests use in-process daemons on isolated config dirs.
 
-| Row | Concern | Control |
-|---|---|---|
-| T-156 | carrier tampers or withholds | sealed and signed; several carriers (up to 8) plus the relay; the admin sees how many hold it |
-| T-157 | storage exhaustion | caps (3.2), only trusted non-revoked peers, only admin-signed documents, one-file load re-verification |
-| T-158 | replay of old documents | applier rules, persisted store re-verified, acks, expiry |
-| T-159 | revoked machine as carrier | closed before any carry frame; never chosen; harmless copies |
-| T-160 | metadata: who is offline | accepted extension of AR-4/T-128, to the user's own machines |
-| T-161 | a carrier that is the revoked machine | hello and revocation merge before carry; it cannot forge; withholding covered by T-156 |
-| T-162 | forged or early ack | signature domain, verified registration, no ack for refusals |
-| T-163 | new parse surface | new frames only after hello and merged revocations, fixed fields, bounded, rate limited |
-| T-164 | daemon-initiated dialing | per-peer interval and backoff, no wake, address rules of T-33, off switch |
-
-## 5. Hard rules check
-
-| Rule | Check |
-|---|---|
-| 1 listener parses nothing before authentication | No new listener, no new exception. Every new frame (`carry-have`, `carry-want`, `carry-doc`, `carry-ack`, `carry-stored`) is read inside an authenticated session after the `hello` and the revocation merge, fixed fields, bounded. The new dialer is OUTBOUND (precedent: notices, T-43) |
-| 2 local token never authorizes a peer | Unchanged: carry frames are authorized by the session identity and the admin signature only |
-| 3 no free command on the wire | No command or request is added; documents are data |
-| 4 widening needs the admin signature | A carried document installs only through the applier after its admin signature; carrying and handing over grant nothing; the ack, the store and the schedule are not rights |
-| 5 relay never trusted | Unchanged; the relay becomes optional, never required |
-| 7 daemon not elevated, no remote quit | No frame restarts or quits the daemon; the dialer is a daemon timer |
-| 8 no secret in logs | Audit lines carry uuids, kinds, ids, counts, outcomes; `carry.json` holds sealed documents and signed acks only; tests grep the audit and the `[warn]` lines for payload bytes |
-| 9, 10 | No command is run; T-156 to T-164 are `Planned`, none `Open` (rule 10 holds) |
-| 11 nothing readable by the relay or a carrier | Documents are sealed to the addressee before they leave the origin: a carrier holds exactly what the relay holds |
-
-## 6. Decisions taken here (reversible, logged; irreversible ones: section 10)
-
-| # | Decision |
-|---|---|
-| D-C1 | carriers = origin + every answering trusted peer, max 8; relay still added when configured |
-| D-C2 | persisted `carry.json`, bounds of decision 174, re-verified at load |
-| D-C3 | hand-over via `carry-have`, `deliver-document` for the addressee, `carry-put`/`carry-want`/`carry-doc` otherwise, at most 32 per session |
-| D-C4 | daemon rounds: start, resume, announce, 10 min, backoff, no wake |
-| D-C5 | signed `carry-ack`, domain `machine/carry-ack/v1`; no GC by "newer of the same kind" |
-| D-C6 | no purge for a revoked addressee, never a carrier |
-| D-C7 | `held by` report; same function for CLI and page |
-| D-C8 | `admin-key-copy` not carried in v1 |
-| D-C9 | `carry-put` answered by `carry-stored` (the silent answer of decision 175 cannot feed the report) |
-
-## 7. Compatibility
-
-An older build answers `unknown-message` to every new frame: the sender names it (`machine cli update on <m>`), treats it as no carrier and still uses the relay inbox. An older admin machine keeps printing "stored by the relay" (cosmetic). No envelope change (no v3): the format stays as decision 174 decided.
-
-## 8. Test strategy (TDD, P-7, the pure core first)
-
-Every row of section 9 is a failing test first, saved red. The scenario tests reuse the simulator of `replication/` (strategy A) as the oracle: the real planner must produce the same held and installed state on the same seeds. No real network, no stress run; the e2e tests use in-process daemons with a controllable clock and isolated config dirs and ports.
-
-## 9. Work packages
-
-| WP | Where | Tests (file: test name) | Notes |
+| WP | Where | Tests (file: test) | Notes |
 |---|---|---|---|
-| 1 wire and ack (BUILT) | `machine-core/carryWire.ts`, `carryAck.ts` | `carryWire.test.ts`: parses `carry-have` with 128+128, refuses 129, refuses unknown field, refuses a frame over the cap; `carryAck.test.ts`: ack by the addressee verifies, another id/to/outcome/exp fails, a wrong signer fails, outcome `refused` cannot be built, an ack for an unknown addressee is "unverifiable", never "accepted" | Frames in P-2 form: refusal names cause and fix |
-| 2 store (BUILT) | `machine-core/carry.ts` (extend) | `carryStore.test.ts`: inventory is capped 128/128, ack from a wrong signer is ignored, a verified ack drops the copy and keeps a tombstone until expiry, a tombstoned id is not stored again, `serialize` then `restore` re-verifies every document and drops a tampered one with its count, a document for a revoked addressee is held but never offered | Pure, no I/O |
-| 3 planner (BUILT) | `machine-core/carryRound.ts` | `carryRound.test.ts`: pushes at most 32, addressee-self first, never to a revoked peer; `carryReplication.test.ts`: planner equals strategy A on 60 seeds (S-1 to S-7, partition, hostile peer) | Oracle: `replication/strategyIdSet.ts`; see 9.2 |
-| 4 carrier choice (BUILT) | `machine-core/carryPlan.ts` | `carryPlan.test.ts`: addressee is never its own carrier, a revoked machine is never chosen, at most 8, `admin-key-copy` filtered, a content refusal is not carried, an unreachable addressee is, zero carriers is reported as zero | Feeds WP-9; see 9.2 |
-| 5 persistence | `machine-cli/carryFile.ts` | `carryFile.test.ts`: write is atomic, coalesced, mode 0600 on POSIX, a corrupt file is moved to `.bad` and named, a damaged document is dropped with the warning text, daemon starts empty | Wires `deps.carry` in `daemonEntry.ts` |
-| 6 listener | `machine-cli/peerService.ts` | `carryFrames.test.ts`: `carry-have` before the hello refused, carry frames refused before the revocation merge, from a revoked peer the session is closed, unknown field refused, over 128 ids refused, 30 per minute then `rate-limited` audited once, `carry-put` answered `carry-stored`, `carry-want` of an unknown id refused | Same shape as the `carry-put` tests |
-| 7 round client | `machine-cli/carrySync.ts` | `carryE2e.test.ts`: A signs, B offline, carriers C and D; B connects to C, installs, signs the ack, C drops, D drops when it meets B; the same with NO relay; with a relay that drops the inbox; a revoked carrier is refused; a tampered copy is refused and not acked; waiting policy is not acked; relay copy arrives later as `already-installed` | Uses `createDocumentApplier` |
-| 8 scheduler | `machine-core/carrySchedule.ts`, daemon timer | `carrySchedule.test.ts`: round at start, at resume, on announce; one dial per peer per 5 min; backoff 5 to 60; periodic round only with something held; never calls the wake path; off switch honoured; revoked peer never dialed | Fake clock and random |
-| 9 admin report | `machine-cli/distribute.ts`, `adminRelayFree` | `distributeCarry.test.ts`: two online carriers print `mac-m2   held by thinkcentre, yoga6` (exact text), relay adds `and the relay`, one carrier prints the `[warn]`, none and no relay prints the old offline line, a refused carrier is named with the cause, CLI and page routes print the same text; `deliveryRetry.test.ts`: a retry after a daemon restart still finds the held copy | LAST, only with WP-7 |
-| 10 status | `machine status`, documents ledger | `carryStatus.test.ts`: held for others, per machine, oldest expiry; the line disappears after the addressee's ack; `via carrier` shown in the Documents ledger | documents-tracking.md plug-in |
-| 11 audit | `peerService`, `carrySync` | `carryAudit.test.ts`: one line per round and per peer, none carries payload bytes, rate-limit lines once a minute | Hard rule 8 |
-| 12 docs | threat model | rows T-156 to T-164 already written; update to "Built" per WP | Spec follows the code in the same step |
+| 1-4 BUILT | `machine-core/carryWire.ts`, `carryAck.ts`, `carry.ts`, `carryRound.ts`, `carryPlan.ts` | existing | See 9 |
+| 5 store changes | `machine-core/carry.ts` | `carryStore.test.ts`: a full store keeps `revocation` and `policy-op`, evicts older `policy` first; all-protected full answers `quota` not eviction; `verifyEnvelope` and `kindRules` injected (a fake kind `task` is held, acked, expired) | D-C12, D-C22; read `evictOldest` first |
+| 6 persistence | `machine-cli/carryFile.ts`, `daemonEntry.ts` | `carryFile.test.ts`: atomic coalesced write, mode 0600 (POSIX), newer `v` untouched and named, damaged file to `.bad`, tampered entry dropped with count and cause | Fake fs; wires `deps.carry` |
+| 7 shared handled ids and ack mapping | `machine-cli/handledIds.ts`, `inboxLoop.ts`, `peerService.ts` | `handledShared.test.ts`: id applied by `deliver-document` is `superseded` when the relay offers it; `ackOutcome.test.ts`: `installed`, `already-installed`, op `duplicate`/`covered` ack; `deferred`, `waiting`, `refused` do not | D-C14, D-C15; touches inbox state format: migrate `inbox-state.json` unchanged |
+| 8 listener | `peerService.ts` | `carryFrames.test.ts`: frames before hello or revocation merge refused; revoked peer closed; unknown field, over 128 ids, 30 per minute refused; `carry-put` answered `carry-stored` (also for the addressee, which today answers nothing, `:1231`); `carry-want` of an unknown id refused; `carry-hold` off answers `refused: not-a-carrier` | Same shape as the `carry-put` tests |
+| 9 round client and back-off | `machine-cli/carrySync.ts`, `machine-core/carryBackoff.ts` | `carryE2e.test.ts`: A signs, B offline, C and D hold; B meets C, installs, acks, C and D drop; with no relay; with a relay inbox that also holds it (second copy `already-installed`, deleted `superseded`); revoked carrier refused; tampered copy refused and not acked; waiting policy not acked, predecessor first in the same session; old build refusal backs off 1 h, 2 h, ... 24 h (fake clock); a `policy-op` for an old build is kept | Oracle: 9.2 |
+| 10 scheduler and barrier | `machine-core/carrySchedule.ts`, daemon | `carrySchedule.test.ts`: round at start, resume, announce; one dial per peer per 5 min; backoff 5 to 60; periodic only with something held; never calls the wake path; off switch; revoked peer never dialed; `carry-exclude` honoured; barrier (if Q3 = B) releases after 5 s or the first round | Fake clock and random; U-1 (idle-suspend) test: a carry session is not activity |
+| 11 origin fan-out | `machine-cli/distribute.ts`, `deliveryRetry.ts`, `carryOrigin.ts` | `distributeCarry.test.ts`: own copy persisted, `Retry delivery` after a daemon restart still finds it (red today: `deliveryRetry.ts:45`); fan-out to carriers after a direct failure only for carried outcomes; sidecar cleared with the document; notices cleared only on a verified ack for a policy | D-C16; replaces the memory `Map` |
+| 12 admin report and status | `distribute.ts`, `machine status`, Documents ledger | `distributeReport.test.ts`: exact texts of 9.3, `held by` named only after `carry-stored`, claims shown "reported by", `applied` only on a signed ack, `expired` row with the fix, warning at 24 h and 10 days; CLI and page print the same text | LAST with 9 and 11, P-2 |
+| 13 ops integration | `distribute.ts`, `policyOpsDelivery` (P5/P6 of policy-deltas) | `carryOps.test.ts`: a `policy-op` is carried; refused by an old target stays held and shows `refused: peer-too-old` with the fix; `op-status` live reason shown as `delivered`; an expired op shows `expired` | Depends on policy-deltas P5/P6 |
+| 14 audit and threat rows | `peerService`, `carrySync`, threat-model.md | `carryAudit.test.ts`: one line per round and peer, no payload bytes, rate-limit once a minute | Rows T-172 to T-180 move from Planned to Built per WP, spec updated in the same step |
 
-### 9.1 Wire details fixed by WP-1 and WP-2 (2026-12-22)
+Count: 10 packages to build (5 to 14), 4 already built. Irreversible cost: none (no envelope or document format change).
 
-- `carry-have { held: id[<=128], acks: CarryAck[<=128] }`, `carry-want { id }`, `carry-doc { document }`, `carry-stored { id, status: stored|duplicate|refused, reason?, message? }` (reason up to 64 and message up to 512 characters, both required for `refused`, forbidden otherwise), `carry-ack { acks: CarryAck[1..128] }` (the signed acks of step 5; the same `CarryAck` objects also travel in `carry-have`). Every frame at most 64 KiB + 512 B, size checked before the fields, no unknown field, no duplicate id in `held`. `carry-put` is unchanged.
-- `CarryAck { v: 1, id, to, outcome, exp, sig }`; `sig` = identity-key signature of canonical `{v, id, to, outcome, exp}` under `machine/carry-ack/v1`. Verdicts: `verified`, `unverifiable` (no registration for `to`), `invalid`; a refusal outcome can neither be built nor parsed.
-- Tombstones are keyed by (addressee, id): an ack drops only the copy held for the SAME addressee, and one addressee's ack never shadows or blocks another addressee's document with the same id (an addressee signs for any id it saw). A tombstoned document is refused by `put` with reason `acked`. A copy for a revoked addressee (`isRevokedAddressee`) is held, never offered, listed in the inventory or served to `carry-want`. Inventory = the 128 most recent offerable documents (by `issuedAt`) and the 128 most recent acks.
-- `serialize()` gives `{ documents, acks, evicted: [id, expiresAt][] }`; `restore(data, ctx, identityKeyOf)` re-verifies everything (acks first, so an acked document is not restored), returns `{ documents, acks, dropped, causes }` and throws on a non-snapshot (the caller moves the file to `carry.json.bad`). Evicted ids are capped at 1024, acks at 256.
+## 11. Not verified
 
-### 9.2 Planner and carrier choice, as built (WP-3, WP-4, 2026-12-22)
-
-- `planCarryRound({ store, peer, isRevokedPeer, theirHave, identityKeyOf })`: a revoked peer gives `refused` (`revoked-peer`, nothing planned). Otherwise it applies the peer acks to the store (the only mutation; unverifiable, invalid and expired acks are listed with their message, known ones counted), then returns `push` (at most 32: the peer's own documents as `deliver-document`, the others as `carry-put`) and `want` (at most 32 ids), each with a `truncated` flag.
-- Push order: documents addressed to the peer, then oldest `issuedAt`, then id. Not pushed: ids the peer lists, documents covered by a peer ack for the same (addressee, id), documents of a revoked addressee (the store never offers them). Want: ids the peer listed, in its order, that are neither held, acked, nor evicted here.
-- `carryHaveFor(store, peer)` builds our `carry-have` with the documents addressed to the peer FIRST: the dialer cannot read an addressee from an id, so "own addressee first" in step 4 is the listener's ordering.
-- `selectPush` and `selectWant` are the pure selections; the oracle test plugs `selectPush` into the simulator in place of the diff of strategy A and requires the same held, installed, handled and sent counts on 60 random timelines, 60 converging timelines and the scenarios S-1, S-3, S-4, S-5, partition.
-- `chooseCarriers({ origin, documents, candidates, isTrusted, isRevoked })`: eligible = answered (`delivery` or `handshake`), trusted, not revoked, not the origin, not the addressee of that document. Order: `delivery` before `handshake`, then uuid; at most 8 PEERS, and the origin keeps its own copy in addition (decision of this step: the cap of 8 counts peers, so `held by` can name 9 machines). Result per document: `carried` (`peers`, `origin`, `holders`, `noPeer`, `message`) or `skipped` (`delivered`, `refused`, `not-carried-kind`, `revoked-addressee`, with message). Carried outcomes: `unreachable`, `no-answer`, `peer-too-old`, `deferred`; any other unknown outcome counts as a content refusal and is reported, not carried.
-- Not covered by name: `replication/scenarios.ts` has no function for S-2, S-6 and S-7, so the oracle compares only the scenarios listed above plus the random timelines (not verified that these reproduce S-2, S-6, S-7). Step 5 (which applier status makes an ack) stays with WP-7.
-
-## 10. Unknowns and open questions
-
-Decided by me (reversible, logged in section 6): everything else.
-
-Unknown, to verify before building (not security decisions):
-
-| # | Unknown | How |
-|---|---|---|
-| U-1 | A carry round or a `carry-synced` audit line may count as activity for `machine install idle-suspend` (it reads the audit log and the connections) and keep a box awake | read `idleDecision` and the script's anchors; add a test that a carry session is not activity; do NOT run it on a real box without asking |
-| U-2 | A laptop on battery or a phone-hotspot link: ten-minute rounds may be unwelcome | the off switch exists; the real cost is measured only with the user's approval (no benchmark) |
-| U-3 | The `PeerSession` of the daemon-side dialer supports several request/answer pairs after `hello` (`cliNetwork.ts` does it for `run`); the dialer reuses `connectToPeer`, not verified for 32 consecutive frames | unit test with a fake session first |
-| U-4 | Per-kind install rules for `notice-recipients` and `self-registration` against the (serial, id) rank rule (Q3 of decision 174) are still unchecked: a duplicate of equal serial may be `same` and not acked | read both installers; until then they are acked as `already-installed` only |
-| U-5 | No behaviour verified on a real network or on the four real machines | run the e2e on isolated dirs first; a real run needs the user's go |
-
-Irreversible or security questions for the owner: none new. Two are inherited and stay as decided in 174: a carrier learns the pending map of the other machines (T-160, extension of AR-4/T-128 to the user's own machines), and a machine offline more than 30 days still needs `machine admin distribute` (an expiry longer than 30 days needs a v3 envelope, refused in decision 174).
+- `CarryStore.evictOldest` body (`carry.ts:177-190`) and `admitOp` not read: protected-kind eviction and op idempotence by id are inferences from the cited lines and from policy-deltas decisions 44 and 48.
+- Whether the daemon accepts runs immediately after start (Q3), and what `discoveryService.ts` / `peerAddresses.ts` do on `announce`: not read.
+- That `deliver-document` does not record handled ids: inferred from `peerService.ts:1243-1288` and `inboxLoop.ts:185` only.
+- Old-build behaviour on an unknown kind is quoted from policy-deltas-candidate.md section 7, not re-verified in `directDelivery.ts`.
+- MACH-171: no spec file mentions it; the generic API is untested against its needs.
+- Real costs of ten-minute rounds on a laptop (U-2), idle-suspend interplay (U-1), the `PeerSession` supporting 32 consecutive frames (U-3), per-kind rules for `notice-recipients` and `self-registration` against the ack (U-4), any run on real machines (U-5): unchanged from v0, nothing measured or run.
+- No test was run; no code was changed.

@@ -78,7 +78,10 @@ describe('GET /introduction/candidates', () => {
       source: 'introduction',
     });
     expect(out.body.candidates[0].code).toMatch(/^[A-Z0-9-]+$/);
-    expect(JSON.stringify(out.body)).not.toMatch(/pin|passphrase|secret/i);
+    // property NAMES only: the values hold random base64 that can contain "pin" by chance (flaky in CI run 413)
+    const names: string[] = [];
+    JSON.stringify(out.body, (name, value) => { names.push(name); return value; });
+    expect(names.join(' ')).not.toMatch(/pin|passphrase|secret/i);
   });
 
   it('an empty window lists nothing', async () => {

@@ -98,6 +98,18 @@ describe('direct delivery', () => {
     expect(r).toMatchObject({ ok: false, code: 'peer-too-old', cause: expect.stringMatching(/thinkcentre runs a build that does not know the document kind policy.*machine cli update` on thinkcentre/) });
   });
 
+  it('a build that predates the policy-op kind answers unknown-kind: too old, the cause names the kind, and nothing was applied (the caller keeps the restriction off the inbox until the target is known capable)', async () => {
+    const opDoc = { ...DOC, body: { ...DOC.body, kind: 'policy-op' } } as typeof DOC;
+    const w = make({ answer: async () => ({ type: 'refused', reason: 'unknown-kind', message: 'document refused: this machine runs a build that does not know the document kind "policy-op" (it was sent by a newer machine): run `machine cli update` on this machine' }) });
+    const r = await w.delivery(TO, opDoc);
+    expect(r).toMatchObject({ ok: false, code: 'peer-too-old', cause: expect.stringMatching(/thinkcentre runs a build that does not know the document kind policy-op.*machine cli update` on thinkcentre/) });
+  });
+
+  it('a target that HOLDS a restriction (store-full) answers a refusal with the typed reason and its fix, which the caller shows', async () => {
+    const w = make({ answer: async () => ({ type: 'refused', reason: 'store-full', message: 'this machine already retains 256 restrictions: sign a whole policy that reads them' }) });
+    expect(await w.delivery(TO, DOC)).toMatchObject({ ok: false, code: 'refused', cause: expect.stringMatching(/refused the document \(store-full\).*whole policy/), refusal: { reason: 'store-full' } });
+  });
+
   it('an unverified answer carries the hint that an older build gives the same answer', async () => {
     const w = make({ answer: async () => ({ type: 'refused', reason: 'unverified', message: "the document is not a valid document of this machine's admin (malformed): it was altered, signed by another key, or is not a document" }) });
     const r = await w.delivery(TO, DOC);

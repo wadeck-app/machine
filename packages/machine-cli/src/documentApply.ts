@@ -1,4 +1,6 @@
-import { adminKeyCopyShortCode, canonicalize, isRevoked, openPairSecret, verifyInboxDocument, type Json, type VerifiedDocument } from '@wadeck-app/machine-core';
+import { StoreError, adminKeyCopyShortCode, canonicalize, isRevoked, openPairSecret, verifyInboxDocument, type Json, type StoreCaps, type VerifiedDocument } from '@wadeck-app/machine-core';
+import { DEFERRED_REASONS, DeferredError, type DeferredReason } from './deferredError.js';
+import { admitOpToStore, nodeStoreCtx, withSleepBudget, type StoreCtx } from './policyStore.js';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { addPendingCopy, keyFileState, readPendingStore } from './adminKeyPending.js';
 import type { MachineIdentity } from './identity.js';
@@ -28,8 +30,8 @@ export type ApplyResult =
   | { status: 'blocked'; reason: 'invalid-admin-key'; message: string }
   /** Not a document of the admin (junk, a forgery, another id than announced): nothing is said about it beyond the reason. */
   | { status: 'unverified'; reason: string; kind: string; id: string | undefined }
-  /** Valid, but not yet: the clock (of either machine) has not reached it. */
-  | { status: 'deferred'; reason: 'not-yet-valid'; kind: string; id: string; message: string }
+  /** Valid, but it cannot be applied NOW for a cause that may pass (the clock, a full or damaged store): kept, looked at again, with the typed reason and the fix in the message. */
+  | { status: 'deferred'; reason: DeferredReason; kind: string; id: string; message: string }
   /** A policy whose predecessor is not installed here yet. */
   | { status: 'waiting'; reason: 'waiting-predecessor'; kind: string; id: string; message: string; version: number; baseVersion: number }
   /** The sealed pair secret does not open with this identity key: nothing is installed, and the document must not vanish quietly. */
@@ -51,7 +53,14 @@ export interface DocumentApplierOptions {
   log?: (line: string) => void;
   /** Writes one line of the audit log (the caller adds the date). Only for the lines that mean something beyond "document accepted": ids and results, never a secret. */
   audit?: (entry: Record<string, Json>) => void;
+  /** Longest total wait for a busy policy store before a document is deferred `store-busy` (default 250 ms: the daemon never stalls on it). */
+  storeWaitMs?: number;
+  /** Tests: the store context of an op admission (a fake file system), and lower caps of the retained ops. */
+  storeContext?: (configDir: string, now: number) => StoreCtx;
+  storeCaps?: StoreCaps;
 }
+
+export const STORE_WAIT_MS = 250;
 
 export type DocumentApplier = (document: unknown, expectedId?: string) => ApplyResult;
 
@@ -63,7 +72,7 @@ function describeKind(document: unknown): string {
 export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplier {
   const selfUuid = o.self.uuid;
 
-  const install = (verified: VerifiedDocument, networkPolicy: unknown): { reason?: string } => {
+  const install = (verified: Exclude<VerifiedDocument, { kind: 'policy-op' }>, networkPolicy: unknown): { reason?: string } => {
     const now = o.now();
     if (verified.kind === 'peer') {
       const pairSecret = openPairSecret(verified, o.self.identity.privateKeyPkcs8);
@@ -73,7 +82,7 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
     }
     if (verified.kind === 'policy') {
       try {
-        installPolicy(o.configDir, verified.policy, { now });
+        installPolicy(o.configDir, verified.policy, { now, storeWaitMs: o.storeWaitMs ?? STORE_WAIT_MS });
       } catch (e) {
         // The same policy again (a second document carrying what is already in force) is not an alarm.
         const sameAsInForce = networkPolicy !== undefined && canonicalize(networkPolicy as Json) === canonicalize(verified.policy.body as unknown as Json);
@@ -131,6 +140,37 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
     return installed.changed ? {} : { reason: 'already-installed' };
   };
 
+  /** What a thrown error means for the document: a state cured elsewhere is DEFERRED (typed), anything else is trouble of this machine. */
+  const fromThrown = (e: unknown, kind: string, id: string): ApplyResult | undefined => {
+    if (e instanceof DeferredError) return { status: 'deferred', reason: e.reason, kind, id, message: e.message };
+    if (e instanceof StoreError && (e.code === 'store-busy' || e.code === 'store-unsupported')) return { status: 'deferred', reason: e.code, kind, id, message: e.message };
+    return undefined;
+  };
+
+  /** One restriction op: verified by the envelope, admitted through the generation store (single writer rule, spec 2.7, 2.9). Acknowledged only after the read-back of the commit. */
+  const admit = (verified: Extract<VerifiedDocument, { kind: 'policy-op' }>, kind: string, id: string): ApplyResult => {
+    const now = o.now();
+    let admission: ReturnType<typeof admitOpToStore>;
+    try {
+      const base = o.storeContext?.(o.configDir, now) ?? nodeStoreCtx(o.configDir, now, { targetUuid: selfUuid, adminPublicKey: readAdminPin(o.configDir).adminPublicKey });
+      admission = admitOpToStore({ ...base, env: withSleepBudget(base.env, o.storeWaitMs ?? STORE_WAIT_MS), ...(o.storeCaps === undefined ? {} : { caps: o.storeCaps }) }, verified.op);
+    } catch (e) {
+      return fromThrown(e, kind, id) ?? { status: 'error', kind, id, message: (e as Error).message };
+    }
+    for (const w of admission.warnings) o.log?.(w.startsWith('[warn]') ? w : `[warn] ${w}`);
+    if (admission.status === 'admitted') {
+      // Ids and counts only: never the command text.
+      o.audit?.({ event: 'policy-op-admitted', id: verified.op.body.id, gen: admission.gen ?? 0, entered: admission.entered, items: verified.op.body.items.length });
+      o.onInstalled?.();
+      return { status: 'installed', kind, id };
+    }
+    if (admission.status === 'duplicate' || admission.status === 'covered') return { status: 'already-installed', kind, id };
+    const reason = admission.reason ?? 'unknown';
+    if (admission.status === 'refused') return { status: 'refused', reason, kind, id, message: admission.message };
+    if ((DEFERRED_REASONS as readonly string[]).includes(reason)) return { status: 'deferred', reason: reason as DeferredReason, kind, id, message: admission.message };
+    return { status: 'error', kind, id, message: `restriction held for an unknown reason (${reason}): ${admission.message}` };
+  };
+
   return (document, expectedId) => {
     const kind = describeKind(document);
     const claimed = (document as { body?: { id?: unknown } } | null)?.body?.id;
@@ -165,10 +205,13 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
       return { status: 'unverified', reason: 'id-mismatch', kind, id: expectedId };
     }
     const id = verified.body.id;
+    if (verified.kind === 'policy-op') return admit(verified, kind, id);
     let outcome: { reason?: string };
     try {
       outcome = install(verified, network.policy);
     } catch (e) {
+      const typed = fromThrown(e, kind, id);
+      if (typed !== undefined) return typed;
       const message = (e as Error).message;
       if (/not-yet-valid/.test(message)) {
         return { status: 'deferred', reason: 'not-yet-valid', kind, id, message };
@@ -176,7 +219,8 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
       if (/^cannot open the sealed pair secret/.test(message)) {
         return { status: 'unopenable', kind, id, message };
       }
-      if (verified.kind === 'policy' && /policy refused \(stale-base\)/.test(message) && verified.policy.body.baseVersion > (network.policy?.version ?? 0)) {
+      // A reset policy is never "waiting": its base is compared with the reset base of the damaged store, which no predecessor can supply (2.3).
+      if (verified.kind === 'policy' && typeof (verified.policy.body as { resets?: unknown }).resets !== 'string' && /policy refused \(stale-base\)/.test(message) && verified.policy.body.baseVersion > (network.policy?.version ?? 0)) {
         return {
           status: 'waiting',
           reason: 'waiting-predecessor',

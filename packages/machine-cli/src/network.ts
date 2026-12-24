@@ -33,7 +33,7 @@ import { withFileLock, writeFileAtomic } from './fsutil.js';
 import { readMachine, readNameSerial } from './identity.js';
 import { SECRETS_DIRNAME } from './paths.js';
 import { policyFiles, readPolicyMode, storeGenerationNames, type ModeInfo } from './policyMode.js';
-import { effectivePolicy, installPolicyInStore, lineProblems, nodeStoreCtx, readStoreLine } from './policyStore.js';
+import { effectivePolicy, installPolicyInStore, lineProblems, nodeStoreCtx, readStoreLine, withSleepBudget } from './policyStore.js';
 
 // What this machine knows about the network: the pinned admin key, the registrations of its peers with their pair
 // secrets, the revocations and the policy in force. Every piece is admin-signed and re-verified when loaded.
@@ -515,12 +515,14 @@ export function activePolicyState(configDir: string): PolicyState & { mode: Poli
  * Install a policy for THIS machine, signed by whoever the mode of this machine says: the pinned admin key (mode admin) or the local
  * policy key (mode local). A document of the other kind is refused (applyPolicy). Nothing changes when it is refused.
  */
-export function installPolicy(configDir: string, signed: SignedPolicy, options: { now: number; onWarning?: (line: string) => void }): PolicyBody {
+export function installPolicy(configDir: string, signed: SignedPolicy, options: { now: number; onWarning?: (line: string) => void; storeWaitMs?: number }): PolicyBody {
   const info = readPolicyMode(configDir);
   const self = readMachine(configDir);
   // A target in store mode (a generation file exists: sticky, policy-deltas-candidate.md 2.5) installs through the store. Every other target keeps today's layout, byte for byte.
   if (info.mode === 'admin' && storeGenerationNames(configDir).length > 0) {
-    const out = installPolicyInStore(nodeStoreCtx(configDir, options.now), signed);
+    const storeCtx = nodeStoreCtx(configDir, options.now);
+    // The daemon passes a wait budget: a busy store defers the document (store-busy) instead of stalling the event loop.
+    const out = installPolicyInStore(options.storeWaitMs === undefined ? storeCtx : { ...storeCtx, env: withSleepBudget(storeCtx.env, options.storeWaitMs) }, signed);
     for (const warning of out.warnings) (options.onWarning ?? ((w) => process.stderr.write(`[warn] ${w}\n`)))(warning);
     return out.body;
   }
