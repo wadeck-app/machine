@@ -1,10 +1,11 @@
+import { lifeWord } from '@wadeck-app/machine-core/src/lifeStatus.js';
 import { agoText } from './agoText.js';
 
 // The model of the ONE table of the Requests page, without React: one entry per request, whatever its state.
 
 export type RequestState = 'waiting' | 'answered' | 'refused';
 
-export const STATE_LABEL: Readonly<Record<RequestState, string>> = { waiting: 'Waiting now', answered: 'Answered just now', refused: 'Refused' };
+export const STATE_LABEL: Readonly<Record<RequestState, string>> = { waiting: lifeWord('waiting'), answered: lifeWord('answered'), refused: lifeWord('refused') };
 
 export type RequestEntry = {
   /** Unique in the table; what the checkbox and the sort use. */
@@ -59,7 +60,7 @@ export const typeText = (entry: Pick<RequestEntry, 'kind' | 'commandCount'>): st
 /** The word of the Type badge. */
 export const typeBadge = (kind: RequestEntry['kind']): string => (kind === 'single' ? 'Single' : 'Batch');
 
-/** A request answered a moment ago was waiting: it stays under "Waiting now". */
+/** A request answered a moment ago was waiting: it stays under "Waiting". */
 export function filterEntries<E extends Pick<RequestEntry, 'state' | 'command' | 'searchText'>>(entries: E[], filter: { state: StateFilter; query: string }): E[] {
   return entries.filter((e) => (filter.state === 'all' || (filter.state === 'waiting' ? e.state !== 'refused' : e.state === 'refused')) && entryMatches(e, filter.query));
 }

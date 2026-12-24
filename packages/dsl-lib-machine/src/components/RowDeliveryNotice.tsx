@@ -2,7 +2,7 @@ import React from 'react';
 import { Notice, Text } from '@wadeck-app/dsl-ui';
 import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import { outcomeOf } from '../lib/deliveryOutcome.js';
-import { offlineDetails, offlineLine } from '../lib/deliverySummary.js';
+import { offlineDetails, offlineFailure, offlineLine } from '../lib/deliverySummary.js';
 import { DetailedNotice } from './DetailedNotice.js';
 import { useOfflineRetry } from './useOfflineRetry.js';
 
@@ -46,7 +46,7 @@ export function RowDeliveryNotice({ api, result, onDelivered, onDismiss }: RowDe
 
   return (
     <>
-      <DetailedNotice variant="warning" label={line} details={details.join('\n')} {...(action !== undefined ? { action } : {})} secondaryAction={dismiss} />
+      <DetailedNotice variant="warning" label={line} {...(!restarted ? { next: offlineFailure(result).next } : {})} details={details.join('\n')} {...(action !== undefined ? { action } : {})} secondaryAction={dismiss} />
       {problem !== undefined && <Notice variant="danger" label={problem} />}
       {copyNote !== undefined && <Text tone={copyNote.ok ? 'success' : 'danger'} size="sm" text={copyNote.text} />}
     </>

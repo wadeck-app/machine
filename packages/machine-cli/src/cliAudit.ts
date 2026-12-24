@@ -70,6 +70,7 @@ function runVerify(ctx: CommandContext): number {
   // Every segment is a fact for the log; the screen says the verdict (and what is wrong).
   for (const seg of result.segments) ctx.out.detail(seg.ok ? `${seg.name}: ${seg.entries} entries, chain ok` : `${seg.name}: ${seg.entries} entries read, chain broken`);
   for (const w of result.warnings) ctx.out.warn(w);
+  for (const i of result.infos) ctx.out.progress(i);
   if (!result.ok) {
     emit(result, '');
     ctx.out.fail(`audit log NOT verified: ${result.problems.map((p) => `${p.segment}: ${p.message}`).join('; ')}`, `keep a copy of ${auditLayout(file).archiveDir} and ${file} for the investigation`, EXIT.failure);

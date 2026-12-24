@@ -1,8 +1,10 @@
 import { problemLine } from './problemLine.js';
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
-import { DEFAULT_HISTORY_LIMIT, DEFAULT_PENDING_LIMIT, HISTORY_KINDS, MAX_LIMIT, REQUESTS_LIST_MAX_SETS, layoutHistory, layoutRequests, openSetViews, parseSetView, shellQuote, type AdminSetView, type HistoryKind, type PolicyMode, type RequestsSummary, type StoredNotice, type WaitingRequest } from '@wadeck-app/machine-core';
+import { DEFAULT_HISTORY_LIMIT, DEFAULT_PENDING_LIMIT, HISTORY_KINDS, MAX_LIMIT, REQUESTS_LIST_MAX_SETS, layoutHistory, layoutRequests, layoutSignedHere, openSetViews, parseSetView, shellQuote, type AdminSetView, type HistoryKind, type PolicyMode, type RequestsSummary, type StoredNotice, type WaitingRequest } from '@wadeck-app/machine-core';
 import { clockText, relativeText } from './humanTime.js';
 import { allowSetsLines } from './cliRequestsRemote.js';
+import { readAdminPin } from './admin.js';
+import { signedHereRows } from './signedHere.js';
 import { readAllowSets } from './allowSetsStore.js';
 import { loadNetwork } from './network.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
@@ -55,7 +57,7 @@ export interface PendingText {
   notices?: StoredNotice[];
 }
 
-/** The listing of one machine (machine-core layoutRequests): header, WAITING NOW, REFUSED, Notes. The same for `machine requests`, `<machine>` and `--all`. */
+/** The listing of one machine (machine-core layoutRequests): header, WAITING, REFUSED, Notes. The same for `machine requests`, `<machine>` and `--all`. */
 export function pendingText(v: PendingText): string[] {
   const local = v.where === 'this machine';
   return layoutRequests({
@@ -152,7 +154,9 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
     // The sets other machines asked THIS machine for (allow-set-request.md): read from allow-sets.json, listed so that the owner who sits here can decide them.
     const sets = localSets(ctx, nowSeconds);
     const setsText = sets === undefined ? [] : allowSetsLines(ctx, answer.self.name, loadNetwork(configDir, nowSeconds).policy, sets.views, sets.total, nowSeconds, answer.policyMode);
-    emit({ ...answer, ...(sets === undefined || sets.views.length === 0 ? {} : { sets: sets.views, setsTotal: sets.total }) }, `${[...pendingText({ machine: { name: answer.self.name, policyMode: answer.policyMode }, adminKeyHere: answer.adminKeyHere, summary, logPresent: answer.logPresent, now: nowSeconds, where: 'this machine', full: args.full === true, extraNote: limitation, notices: answer.notices }), ...setsText].join('\n')}\n`);
+    // What this machine signed for the others (admin machine only), in the words of the page: Signed, Not delivered: <cause>, Installed.
+    const signed = answer.adminKeyHere ? signedHere(ctx, nowSeconds) : [];
+    emit({ ...answer, ...(sets === undefined || sets.views.length === 0 ? {} : { sets: sets.views, setsTotal: sets.total }), ...(signed.length === 0 ? {} : { signedHere: signed }) }, `${[...pendingText({ machine: { name: answer.self.name, policyMode: answer.policyMode }, adminKeyHere: answer.adminKeyHere, summary, logPresent: answer.logPresent, now: nowSeconds, where: 'this machine', full: args.full === true, extraNote: limitation, notices: answer.notices }), ...setsText, ...(signed.length === 0 ? [] : ['', ...layoutSignedHere(signed)])].join('\n')}\n`);
     return EXIT.ok;
   }
   emit(answer, `${layoutHistory({ machineName: answer.self.name, now: nowSeconds, history: summary.history, historyTotal: summary.historyTotal, logPresent: answer.logPresent, full: args.full === true, when: ago, limitation }).join('\n')}\n`);
@@ -192,6 +196,17 @@ async function runDeny(ctx: CommandContext, id: string, reason: string | undefin
 }
 
 export { DEFAULT_HISTORY_LIMIT, DEFAULT_PENDING_LIMIT };
+
+/** The policies this machine signed for the other machines; a record that cannot be read is said on stderr with its fix (the rest of the view is still shown). */
+function signedHere(ctx: CommandContext, now: number): ReturnType<typeof signedHereRows> {
+  try {
+    const directory = loadNetwork(ctx.configDir, now).directory;
+    return signedHereRows(ctx.configDir, readAdminPin(ctx.configDir).adminPublicKey, (uuid) => directory.find(uuid)?.name ?? `${uuid.slice(0, 8)} (not a trusted machine)`);
+  } catch (e) {
+    ctx.io.stderr(`[warn] what this machine signed for the others cannot be listed: ${(e as Error).message}\n`);
+    return [];
+  }
+}
 
 /** The open sets held by this machine, or undefined when its store cannot be read (said on stderr with the fix: the rest of the view is still shown). */
 function localSets(ctx: CommandContext, now: number): { views: AdminSetView[]; total: number } | undefined {

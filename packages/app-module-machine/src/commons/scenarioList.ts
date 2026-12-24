@@ -403,6 +403,21 @@ const requests: RequestsScenario[] = [
     hint: `Allow a request of thinkcentre (offline): Retry delivery answers that the daemon restarted and holds nothing to send again: the line says so, the terminal command is in Details and the button becomes Copy command. ${SIGN}`,
   },
   {
+    id: 'requests-allow-stale-base',
+    label: 'Requests: Allow, the target changed after the read (stale base)',
+    hint: `Allow a request of thinkcentre: its policy is read (version 4), signed as version 5, then thinkcentre refuses the delivery because it is at version 7 now (another admin machine signed). The row says Not delivered with the cause and the next step IN the row, and the button Reload and allow again (no Retry: the same document would be refused again); the line above the table says the same. ${SIGN}`,
+  },
+  {
+    id: 'requests-allow-install-refused',
+    label: 'Requests: Allow, the target refuses the document',
+    hint: `Allow a request of thinkcentre: it ANSWERS the delivery and refuses (its clock is 4 min behind). The row says Not delivered with the reason and the command that reads what it holds (Copy command); never "See Details". ${SIGN}`,
+  },
+  {
+    id: 'requests-allow-asleep',
+    label: 'Requests: Allow, the target is asleep',
+    hint: `Allow a request of thinkcentre: a wake packet got no answer. The row says it did not wake with Retry delivery (the daemon kept the policy); the first retry finds it still asleep, the second delivers. ${SIGN}`,
+  },
+  {
     id: 'requests-read-none',
     label: 'Requests: Allow, the machine holds no policy',
     hint: `Allow a request of thinkcentre: its policy is READ first (it holds none, version 0), so the Allow builds from nothing and the result line says "thinkcentre has no policy yet (version 0): this change builds from nothing." ${SIGN}`,
@@ -450,7 +465,7 @@ const requests: RequestsScenario[] = [
   {
     id: 'requests-only-waiting',
     label: 'Requests: only waiting requests',
-    hint: `Callers wait on every machine, nothing was refused earlier: every row is Waiting now with its countdown. Tick several rows: Allow signs one policy per machine, Deny asks one reason for all. ${SIGN}`,
+    hint: `Callers wait on every machine, nothing was refused earlier: every row is Waiting with its countdown. Tick several rows: Allow signs one policy per machine, Deny asks one reason for all. ${SIGN}`,
   },
   {
     id: 'requests-many-rows',

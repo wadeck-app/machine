@@ -2,7 +2,7 @@ import { encryptAdminKey, generateSigningKeyPair, keyId, signPolicy as coreSignP
 import { describe, expect, it } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi, AllowContext } from './allowFlow.js';
-import { defaultTicks, entryAsBatchRow, entryLimits, markDeclined, prepareSetAllow, resolveSet, selectionOf, signAndSubmitSet, type AllowSetEntry } from './allowSetFlow.js';
+import { defaultTicks, entryAsBatchRow, entryLimits, markDeclined, partlyAllowed, prepareSetAllow, resolveSet, selectionOf, signAndSubmitSet, type AllowSetEntry } from './allowSetFlow.js';
 import { recordAuditReport } from './auditReports.testUtil.js';
 import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
@@ -315,5 +315,15 @@ describe('signAndSubmitSet with the signer extension (signOnlyWithExtension ON)'
     expect(fake.shown.map((s) => s.domain)).toEqual(['machine/policy/v1']);
     expect(api.sent.map((s) => `${s.method} ${s.path}`)).toEqual(['POST /allow', 'POST /allow-sets/resolve']);
     assertNoPassphraseSent(fake);
+  });
+});
+
+describe('partlyAllowed: the life word of a set some of whose entries are already in force', () => {
+  it('counts the entries already allowed out of all of them', () => {
+    expect(partlyAllowed([entry(1, 'a', { status: 'already-allowed' }), entry(2, 'b', { status: 'new' }), entry(3, 'c', { status: 'renew' })])).toEqual({ done: 1, of: 3 });
+  });
+  it('none allowed, or everything allowed: not partly (the plain Waiting word, or the row is gone)', () => {
+    expect(partlyAllowed([entry(1, 'a'), entry(2, 'b')])).toBeUndefined();
+    expect(partlyAllowed([entry(1, 'a', { status: 'already-allowed' })])).toBeUndefined();
   });
 });

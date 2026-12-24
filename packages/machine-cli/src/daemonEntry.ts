@@ -19,7 +19,7 @@ import { networkInterfaces } from 'node:os';
 import { createCategoryReader } from './discoveryCategories.js';
 import { createDiscoveryService, realDiscoverySocket, type DiscoveryService, type DiscoverySocketFactory } from './discoveryService.js';
 import { readDiscoveryMode, writeDiscovered } from './discoveryStore.js';
-import type { CategoryRead, NetworkInterfacesShape } from '@wadeck-app/machine-core';
+import type { CategoryRead, Json, NetworkInterfacesShape } from '@wadeck-app/machine-core';
 import { createHoldLimitsReader } from './holdLimitsStore.js';
 import { startPeerListener, type PeerServiceDeps, type ServicedPeerListener } from './peerService.js';
 import { createRelayClient, type RelayClient } from './relayClient.js';
@@ -31,6 +31,7 @@ import { registerOnStart, type RegisterOnStartOptions } from './appCoreRegistrat
 import { isReleaseVersion } from '@wadeck-app/shared-cli/ReleaseVersion';
 import { fileURLToPath } from 'node:url';
 import { FileAuditLog, FileUsageStore } from './stores.js';
+import { LastUseStore } from './lastUseStore.js';
 import { policyFingerprint } from './policyMode.js';
 import { reconcileAtStart } from './policyStore.js';
 import { makeRequestsListDeps } from './requestsView.js';
@@ -136,6 +137,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let discovery: DiscoveryService | undefined;
   // The audit log is opened after the kit daemon (it evicts the previous one first): the report of a failed admin action waits for it, and says so when it is asked too early.
   let auditLog: FileAuditLog | undefined;
+  // The usage stats (last-use.json): the last accepted use of each allowed command, kept after the audit journal is pruned. Display data: a failure is a [warn].
+  let lastUse: LastUseStore | undefined;
   // Can this machine reach each peer directly (decision 86): probes only while the page or the CLI asked recently.
   let reachability: ReachabilityProbe | undefined;
   const started = (): ReachabilityProbe => {
@@ -161,6 +164,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         inbox?.stop();
         carryRuntime?.stop();
         listener?.close();
+        lastUse?.close();
         removeDaemonPortFile(configDir, process.pid);
         process.removeListener('exit', onProcessExit);
         markStopped();
@@ -211,6 +215,18 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     const audit = new FileAuditLog(join(configDir, 'audit.log'), { onNotice: (line) => log(line) });
     for (const warning of audit.warnings) log(warning.startsWith('[warn]') ? warning : `[warn] ${warning}`);
     auditLog = audit;
+    try {
+      lastUse = LastUseStore.open(join(configDir, 'last-use.json'), join(configDir, 'audit.log'), { warn: (text) => log(`[warn] ${text}`) });
+    } catch (e) {
+      log(`[warn] the usage stats of the Allowed page could not be opened (${(e as Error).message}): the last use of the allowed commands is not shown. Fix the cause named above, then restart the daemon (\`machine stop\`, \`machine daemon\`); no command is affected`);
+    }
+    // The peer service writes the audit line of an accepted request through this sink: the same line feeds the usage stats, after it is durable.
+    const peerAudit = {
+      write: (entry: Record<string, Json>): void => {
+        audit.write(entry);
+        if (entry['event'] === 'accepted') lastUse?.recordAccepted(entry, audit.lastSeq());
+      },
+    };
     const usage = new FileUsageStore(join(configDir, 'usage.json'));
 
     let cached: { at: number; network: Network; policyKey: string } | undefined;
@@ -332,7 +348,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         policy: () => network().policy,
         policyMode: () => network().policyMode,
         usage,
-        audit,
+        audit: peerAudit,
         now,
         revocation: {
           state: () => revocationState(configDir),

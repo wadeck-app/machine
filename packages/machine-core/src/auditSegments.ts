@@ -298,10 +298,13 @@ export function verifyJunction(
 export type SegmentInput = { name: string; lines: readonly string[] };
 export type SegmentReport = { name: string; ok: boolean; entries: number; firstSeq?: number; lastSeq?: number };
 export type SetWarning = { kind: 'head-missing'; message: string };
+/** A fact worth saying that is not a problem: shown as `[info]`, never as a warning. */
+export type SetInfo = { kind: 'older-prunes-aged-out'; message: string };
 export type SegmentSetResult = {
   ok: boolean;
   problems: Problem[];
   warnings: SetWarning[];
+  infos: SetInfo[];
   segments: SegmentReport[];
   totalEntries: number;
 };
@@ -387,13 +390,24 @@ export function verifyAuditSegments(segments: readonly SegmentInput[], options: 
 
   // history lost at the head: warning only, unless an audit-pruned entry covers it
   const warnings: SetWarning[] = [];
+  const infos: SetInfo[] = [];
   const head = ends.find((e): e is SegmentEnds => e !== null);
   if (head && head.firstSeq > 0) {
     const pruned = seals.filter((s) => s.event === 'audit-pruned');
+    // One seal that ends exactly at the head is enough (WP A1): with a prune every day the seals of the older prunes
+    // lived in archives that were pruned too, so the walk back to entry 1 must not be required.
     let cur = pruned.find((s) => s.lastHash === head.firstPrev && asNumber(s.lastSeq) === head.firstSeq - 1);
     while (cur && (asNumber(cur.firstSeq) ?? -1) > 0) {
       const wantLast = (cur.firstSeq as number) - 1;
-      cur = pruned.find((s) => asNumber(s.lastSeq) === wantLast);
+      const older = pruned.find((s) => asNumber(s.lastSeq) === wantLast);
+      if (!older) {
+        infos.push({
+          kind: 'older-prunes-aged-out',
+          message: `entries 0..${wantLast} were pruned earlier and the audit-pruned entries that recorded it left with their own archives (older than the retention): the chain from ${head.name} on is intact and the last prune is recorded`,
+        });
+        break;
+      }
+      cur = older;
     }
     if (!cur) {
       warnings.push({
@@ -403,7 +417,7 @@ export function verifyAuditSegments(segments: readonly SegmentInput[], options: 
     }
   }
 
-  return { ok: problems.length === 0, problems, warnings, segments: reports, totalEntries: total };
+  return { ok: problems.length === 0, problems, warnings, infos, segments: reports, totalEntries: total };
 }
 
 // ---------------------------------------------------------------- retention (ROT-4, ROT-6)
@@ -479,6 +493,125 @@ export function planPrune(archives: readonly PruneCandidate[], keep: number, via
       via,
     },
     steps: ['write-audit-pruned-entry', 'delete-archives-and-sidecars'],
+  };
+}
+
+// ---------------------------------------------------------------- age based prune (D-7-2..D-7-5, D-7-11, D-7-15, D-7-16)
+
+/** D-7-2: archives whose newest entry is older than this many days are deleted by the daemon. Per archive, never per entry (Q-A1). */
+export const AUDIT_RETENTION_DAYS = 90;
+/** D-7-16: a sweep that deletes more archives than this is unusual (a rotation produces about one archive a day at most, a sweep removes the one that aged out). */
+export const AUDIT_USUAL_SWEEP_ARCHIVES = 2;
+/** D-7-16: a sweep that removes more days of history than this is unusual. */
+export const AUDIT_USUAL_SWEEP_SPAN_DAYS = 7;
+
+const DAY_MS = 86_400_000;
+
+export type AgePruneOptions = {
+  /** The clock of the daemon (epoch ms). */
+  nowMs: number;
+  /** The `ts` (epoch ms) of the newest entry of the whole log (the active file included): the clock guard compares the clock with it. */
+  newestEntryMs: number;
+  days: number;
+  /** The archive folder, only to name the files in messages. */
+  archiveDir: string;
+  via: string;
+};
+
+export type AgePrunePlan =
+  | {
+      ok: true;
+      delete: PruneCandidate[];
+      keep: PruneCandidate[];
+      deleteBytes: number;
+      files: string[];
+      seal: Extract<SealFields, { event: 'audit-pruned' }> | null;
+      steps: ('write-audit-pruned-entry' | 'delete-archives-and-sidecars')[];
+      /** Why something that could have been deleted was not (each names the path, the command to run and what is kept). Never silent. */
+      warnings: string[];
+      /** Set when the sweep removes more than usual (D-7-16): the [warn] to log. Null when usual or when nothing is deleted. */
+      unusual: string | null;
+    }
+  | { ok: false; message: string };
+
+function tsMs(text: string): number | null {
+  const ms = Date.parse(text);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * The age based prune: the OLDEST CONTIGUOUS PREFIX of archives whose last entry (`newestTs`) is older than `days`, one seal for the range.
+ * Never the active file (not a candidate) and never the newest archive (opening the log needs it). Age is the `ts` of the last entry, never
+ * the mtime or the name. Nothing is deleted when: the clock is earlier than the newest entry of the log (clock set back), an archive is
+ * not contiguous with the next one (a gap: restore it first), or an archive has no readable `ts` (the run stops before it).
+ * A clock set far FORWARD cannot be detected without a trusted time (Q-R1, accepted): the size guard `unusual` makes it visible.
+ */
+export function planAgePrune(archives: readonly PruneCandidate[], options: AgePruneOptions): AgePrunePlan {
+  const { nowMs, newestEntryMs, days, archiveDir, via } = options;
+  if (!Number.isInteger(days) || days < 1) return { ok: false, message: `retention ${String(days)} days is invalid: it must be a whole number of days, 1 or more (the default is ${AUDIT_RETENTION_DAYS})` };
+  if (!Number.isFinite(nowMs)) return { ok: false, message: `the clock value ${String(nowMs)} is invalid: it must be a time in milliseconds. Check the system date, then run \`machine status\`` };
+  if (!Number.isFinite(newestEntryMs)) return { ok: false, message: `the time of the newest audit entry ${String(newestEntryMs)} is invalid: it must be a time in milliseconds` };
+  const sorted = [...archives].sort((a, b) => a.firstSeq - b.firstSeq);
+  const nothing = (warnings: string[]): AgePrunePlan => ({ ok: true, delete: [], keep: sorted, deleteBytes: 0, files: [], seal: null, steps: [], warnings, unusual: null });
+  const path = (a: PruneCandidate): string => `${archiveDir}/${a.name}`;
+  if (sorted.length < 2) return nothing([]);
+
+  // Clock guard: the clock is earlier than something already written, so it was set back; every age computed from it is wrong.
+  let newestSeen = newestEntryMs;
+  for (const a of sorted) newestSeen = Math.max(newestSeen, tsMs(a.newestTs) ?? Number.NEGATIVE_INFINITY);
+  if (nowMs < newestSeen) {
+    return nothing([`the clock (${new Date(nowMs).toISOString()}) is earlier than the newest audit entry (${new Date(newestSeen).toISOString()}): the system date was probably set back, so the age of the archives in ${archiveDir} cannot be trusted and nothing was deleted (all ${sorted.length} archives kept). Fix the system date; the sweep runs again by itself, and \`machine audit verify\` checks the log`]);
+  }
+
+  const cutoff = nowMs - days * DAY_MS;
+  const warnings: string[] = [];
+  // The newest archive is never a candidate.
+  const candidates = sorted.slice(0, -1);
+  const run: PruneCandidate[] = [];
+  for (const a of candidates) {
+    const ms = tsMs(a.newestTs);
+    if (ms === null) {
+      warnings.push(`the last entry of ${path(a)} has no readable time (${JSON.stringify(a.newestTs)}): it is kept, with every archive after it, whatever its age. Check it with \`machine audit verify --segment ${a.firstSeq}\`; it is deleted by the next sweep once it reads`);
+      break;
+    }
+    if (ms >= cutoff) break;
+    run.push(a);
+  }
+  if (run.length === 0) return nothing(warnings);
+
+  // The deleted run and the archive after it must be contiguous: one audit-pruned entry cannot describe a range with a hole.
+  const next = sorted[run.length] as PruneCandidate;
+  const chain = [...run, next];
+  for (let i = 1; i < chain.length; i++) {
+    const a = chain[i - 1] as PruneCandidate;
+    const b = chain[i] as PruneCandidate;
+    if (b.firstSeq !== a.lastSeq + 1) {
+      return nothing([...warnings, `${path(a)} and ${path(b)} are not contiguous (entries #${a.lastSeq + 2}..#${b.firstSeq} are missing), so the archives past the retention cannot be sealed as one range: nothing was deleted (all ${sorted.length} archives kept). Restore the missing archive in ${archiveDir}, then run \`machine audit verify\`; the sweep runs again by itself`]);
+    }
+  }
+
+  const first = run[0] as PruneCandidate;
+  const last = run[run.length - 1] as PruneCandidate;
+  const kept = sorted.slice(run.length);
+  const spanFrom = tsMs(first.oldestTs);
+  const spanTo = tsMs(last.newestTs);
+  const spanDays = spanFrom === null || spanTo === null ? null : (spanTo - spanFrom) / DAY_MS;
+  const entries = run.reduce((n, a) => n + a.entries, 0);
+  const tooMany = run.length > AUDIT_USUAL_SWEEP_ARCHIVES;
+  const tooLong = spanDays !== null && spanDays > AUDIT_USUAL_SWEEP_SPAN_DAYS;
+  const unusual = tooMany || tooLong
+    ? `a sweep removed more than usual: ${run.length} archives (#${first.firstSeq + 1}..#${last.lastSeq + 1}, ${entries} entries, ${first.oldestTs} .. ${last.newestTs}${spanDays === null ? '' : `, about ${Math.round(spanDays)} days of history`}) from ${archiveDir}. Usual is at most ${AUDIT_USUAL_SWEEP_ARCHIVES} archives and ${AUDIT_USUAL_SWEEP_SPAN_DAYS} days. It is normal after the daemon was stopped for a long time; otherwise the system clock may be set too far ahead: check the date, then run \`machine log --all\` (the removal is recorded there as an audit-pruned entry)`
+    : null;
+  return {
+    ok: true,
+    delete: run,
+    keep: kept,
+    deleteBytes: run.reduce((n, a) => n + a.bytes, 0),
+    files: run.flatMap((a) => [a.name, `${a.name}.meta.json`]),
+    seal: { event: 'audit-pruned', firstSeq: first.firstSeq, lastSeq: last.lastSeq, lastHash: last.lastHash, entries, oldestTs: first.oldestTs, newestTs: last.newestTs, via },
+    steps: ['write-audit-pruned-entry', 'delete-archives-and-sidecars'],
+    warnings,
+    unusual,
   };
 }
 

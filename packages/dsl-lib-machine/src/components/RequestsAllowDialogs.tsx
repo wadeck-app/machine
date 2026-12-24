@@ -1,7 +1,7 @@
 import React from 'react';
 import { entryTextOf } from '../lib/genericAllow.js';
 import { machineOfRow, refOfRow, refusedKey, REFUSED_ID, type RefusedGroup } from '../lib/requestsTableRows.js';
-import { toastText } from '../lib/rowProgress.js';
+import { failureBannerText, toastText } from '../lib/rowProgress.js';
 import { BatchAllowDialog } from './BatchAllowDialog.js';
 import type { PendingRequestRow } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
@@ -43,7 +43,7 @@ function RefusedAllow({ c, saferMode, target }: { c: RequestsTableController; sa
       api={c.api}
       onEvent={(event) => {
         // The row stays in the table until its machine answered: a failure after the signature is told in the line above the table.
-        if (event.type === 'failed') c.s.setResult({ tone: 'danger', text: `Allow of ${row.command} on ${group.allow.machine.name} failed: ${event.message}` });
+        if (event.type === 'failed') c.s.setResult({ tone: 'danger', text: failureBannerText(row.command, group.allow.machine.name, event.message) });
       }}
       onClose={() => c.s.setSelectedRefused(null)}
       onAlreadyAllowed={() => c.a.alreadyAllowed(row, group)}
@@ -73,7 +73,7 @@ function BatchAllow({ c, refusedKeys }: { c: RequestsTableController; refusedKey
         if (!item.row.id.startsWith(REFUSED_ID)) {
           c.progress.handle(item.row as HeldRequestRow, item.machine, item.machineRef, event);
         } else if (event.type === 'failed') {
-          c.s.setResult({ tone: 'danger', text: `Allow of ${item.row.command} on ${item.machine.name} failed: ${event.message}` });
+          c.s.setResult({ tone: 'danger', text: failureBannerText(item.row.command, item.machine.name, event.message) });
         }
       }}
       onDone={(item, answer) => {

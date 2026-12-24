@@ -17,7 +17,7 @@ describe('the unified table of the Requests page', () => {
   });
 
   it('names the three states as the page does', () => {
-    expect(STATE_LABEL).toEqual({ waiting: 'Waiting now', answered: 'Answered just now', refused: 'Refused' });
+    expect(STATE_LABEL).toEqual({ waiting: 'Waiting', answered: 'Answered', refused: 'Refused' });
   });
 
   it('the Asked cell is the relative age, with the exact time as its title', () => {
@@ -31,7 +31,7 @@ describe('the unified table of the Requests page', () => {
     expect(askedCell(entry({ askedAtMs: undefined, askedFallback: '' }), 5).text).toBe('unknown');
   });
 
-  it('the state filter keeps answered rows under Waiting now (they were waiting a moment ago)', () => {
+  it('the state filter keeps answered rows under Waiting (they were waiting a moment ago)', () => {
     const rows = [entry({ key: 'a', state: 'waiting' }), entry({ key: 'b', state: 'answered' }), entry({ key: 'c', state: 'refused' })];
     expect(filterEntries(rows, { state: 'all', query: '' }).map((r) => r.key)).toEqual(['a', 'b', 'c']);
     expect(filterEntries(rows, { state: 'waiting', query: '' }).map((r) => r.key)).toEqual(['a', 'b']);

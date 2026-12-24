@@ -69,11 +69,11 @@ describe('direct delivery first, end to end', () => {
     await ok(a, ['peer', 'connect', 'laptop', '--address', address]);
     const pending = cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--wait', '30s', '--json', '--', 'echo', 'direct-ok'], undefined, { allowLoopbackPeers: true, waitProgressMs: 100 });
     let listed = await cli(a, ['requests', 'laptop', '--address', address], async () => passphrase);
-    for (let i = 0; i < 100 && !/WAITING NOW/.test(listed.out); i++) {
+    for (let i = 0; i < 100 && !/WAITING/.test(listed.out); i++) {
       await new Promise((resolve) => setTimeout(resolve, 30));
       listed = await cli(a, ['requests', 'laptop', '--address', address], async () => passphrase);
     }
-    expect(listed.out).toMatch(/WAITING NOW/);
+    expect(listed.out).toMatch(/WAITING/);
 
     const allowed = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo direct-ok'], async () => passphrase, { ask: yes });
     expect(allowed.code, allowed.err).toBe(0);

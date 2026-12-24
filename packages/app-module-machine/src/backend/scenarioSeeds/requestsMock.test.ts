@@ -1,3 +1,4 @@
+import { offlineKindOf, parseDeliveryFailure } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
 import { allowedRoutes } from '../../commons/machinesAllowedMock.js';
 import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
@@ -132,6 +133,46 @@ describe('requests scenarios', () => {
     expect(answer.body.deliveryText).toEqual({ tone: 'warning', text: expect.stringMatching(/^Signed and recorded here \(version 1\), not delivered yet: mac-m2 cannot be reached \(.+\)\. It gets the policy when you press Retry delivery, or run `machine admin distribute --policy .+\.json`, while it is online$/) });
     // Nothing was installed there: no held request of mac-m2 was released.
     expect(call(routes, 'POST /requests/remote', { body: { machine: MAC } }).status).toBe(502);
+  });
+
+  // T2 / T11 (allow-flow-ux.md): the delivery failures the page must show IN the row. The mock cannot import machine-core (browser-safe), so its sentences are literals: this reads them back
+  // with the REAL parser, so a reworded sentence of the daemon (machine-core deliveryFailureSentence) breaks here, never silently on the page.
+  describe('an Allow whose delivery FAILS (T2): the sentences are the ones of the daemon table', () => {
+    const allow = (routes: ReturnType<typeof requestsRoutes>) => call(routes, 'POST /allow', { body: { policy: { body: { target: THINK, version: 5, baseVersion: 4, defaults: [{ shell: 'sh', command: 'journalctl -n 50' }] }, signature: 'x' } } });
+
+    it('requests-allow-stale-base: 409 stale-base, both versions in the sentence, nothing released', () => {
+      const { routes } = make('requests-allow-stale-base');
+      const out = allow(routes);
+      expect(out.status).toBe(409);
+      expect(out.body.kind).toBe('stale-base');
+      expect(parseDeliveryFailure(out.body.message)).toMatchObject({ kind: 'stale-base', machine: 'thinkcentre', version: 5, remoteVersion: 7, action: { kind: 'allow-again' } });
+      expect(call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body.waiting.map((w: { command: string }) => w.command)).toContain('journalctl -n 50');
+      // The second Allow (the page reads the target again first) is accepted: the way out the row offers works.
+      expect(allow(routes).body).toMatchObject({ ok: true, delivery: 'direct' });
+    });
+
+    it('requests-allow-install-refused: 409 delivery-refused with the reason and the command that reads what the target holds', () => {
+      const { routes } = make('requests-allow-install-refused');
+      const out = allow(routes);
+      expect(out.status).toBe(409);
+      expect(out.body.kind).toBe('delivery-refused');
+      expect(parseDeliveryFailure(out.body.message)).toMatchObject({ kind: 'refused', machine: 'thinkcentre', version: 5, command: 'machine admin policy refresh thinkcentre', action: { kind: 'copy-command' } });
+    });
+
+    it('requests-allow-asleep: an offline result whose cause is a wake attempt (asleep), Retry delivery works: still asleep, then delivered', () => {
+      const { routes } = make('requests-allow-asleep');
+      const out = allow(routes);
+      expect(out.body).toMatchObject({ ok: true, delivery: 'offline' });
+      expect(offlineKindOf(out.body.fallback.cause)).toBe('asleep');
+      const retry = () => call(routes, 'POST /delivery-retry', { body: { uuid: THINK } });
+      expect(retry().body.stillOffline).toBeDefined();
+      expect(retry().body.machines).toMatchObject([{ state: 'delivered' }]);
+    });
+
+    it('the plain offline scenario stays offline, not asleep', () => {
+      const { routes } = make('requests-allow-offline');
+      expect(offlineKindOf(allow(routes).body.fallback.cause)).toBe('offline');
+    });
   });
 
   describe('an Allow to a machine that went offline, then Retry delivery (#279)', () => {

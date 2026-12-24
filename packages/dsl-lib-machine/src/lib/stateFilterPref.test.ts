@@ -15,7 +15,7 @@ const broken: StyleStorage = {
   },
 };
 
-describe('state filter preference (chips All / Waiting now / Refused) of the Requests page', () => {
+describe('state filter preference (chips All / Waiting / Refused) of the Requests page', () => {
   it('the key is scoped to the Requests page', () => {
     expect(STATE_FILTER_KEY).toBe('machine:requests:stateFilter');
   });
@@ -40,7 +40,7 @@ describe('state filter preference (chips All / Waiting now / Refused) of the Req
   it('a corrupt value falls back to the default and is reported', () => {
     const r = readStateFilter(memory({ [STATE_FILTER_KEY]: '{"x":1}' }), 'waiting');
     expect(r.state).toBe('waiting');
-    expect(r.problem).toMatch(/not one of All, Waiting now, Refused/);
+    expect(r.problem).toMatch(/not one of All, Waiting, Refused/);
   });
 
   it('an unreadable or unwritable storage is reported, never thrown', () => {

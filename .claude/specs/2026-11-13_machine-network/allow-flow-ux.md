@@ -204,3 +204,19 @@ Created 2026-12-24 (title prefix `[allow-flow T<n>]`):
 7. Decided 2026-12-24 (T5 built on it). Deny icon on a Refused row: rename to Hide with another icon, plain-language label and reason.
 8. **Sidebar badge.** Decided 2026-12-24: it counts rows; confirm what the real backend returns before any change (T8).
 9. **Extension npm install button / notice-recipients page action.** Decided 2026-12-24: separate tasks after T1-T6: server-side npm install button (MACH-173), notice-recipients page action (MACH-172 part 3). An extension update button now exists (MACH-203).
+
+## Build notes (2026-12-24: T11 scenarios 1-3, T1, T2, T3)
+
+Deviations and facts found while building. Real Chrome and a real daemon were not used (dev-server scenarios, headless agent-browser).
+
+| Topic | Fact |
+|---|---|
+| T1 already built | D2/D3 of `policy-read-from-target.md` (commits 2dbc4e8, e13e25c) already read the target before a single Allow, batch, allow-set and Allowed edit. Added here: a target that refuses the delivery as stale-base drops the pending record of that version (`dropPendingVersion`, page route `policyWeb.ts` only), kind `stale-base`, sentence names both versions. Not done: the CLI paths (`admin allow` ...) keep the refused policy as pending. |
+| Pending label | "pending, not yet confirmed by <machine>" is shown in `machine requests` (SIGNED HERE) and in the Details of a not-delivered row. The Allowed page shows no pending state (not built). |
+| T2 table | `machine-core/src/deliveryFailure.ts`: kinds offline, asleep, refused, stale-base, relay-refused, no-route; one line, one next step, one action each. The daemon writes the sentence, the page parses it back (message text only: the page receives no `kind`). Retry delivery is offered only for offline/asleep (the daemon keeps that policy). |
+| asleep | The page and daemon never send a wake packet. `asleep` is recognised only from a wake wording in the cause (`offlineKindOf`); with the real daemon it can only appear if a cause carries it. Scenario `requests-allow-asleep` simulates it. |
+| Inbox case | A result `delivery: inbox` still reads as done (row leaves). Not changed. |
+| Browser bundle | `machine-core` barrel imports `node:crypto`: the page imports `lifeStatus.js` and `deliveryFailure.js` by path (`@wadeck-app/machine-core/src/<file>.js`), guarded by `dsl-lib-machine/src/lib/browserSafeImports.test.ts`. |
+| T3 words | Table `machine-core/src/lifeStatus.ts`. Added two words outside the life: `Refused` (refused earlier, nobody waits) and `Answered`. Page: "Waiting now" -> "Waiting", "Answered just now" -> "Answered", Not signed / Not confirmed / Not released -> `Failed`, a denied hold -> `Denied`. Sets with entries already in force: chip `Partly allowed`, line "n of m allowed", full label in the tooltip (narrow column at 1024 px). CLI: `WAITING` section and "N waiting" header; new `SIGNED HERE` section (Signed, Not delivered: cause, Installed) from the policy records and the audit log. Not built: Delivered, Signed and Expired are table words with no page state yet. |
+| Defect found | `deliveryConfirmed` (`policyRecord.ts`) reads audit lines as `{event,...}` but the log stores `{seq,prev,entry,hash}`: it can never confirm a legacy record. Not fixed (new `deliveryOf` reads the real shape). |
+| Scenarios | Added `requests-allow-stale-base` (refused once, the second Allow succeeds), `requests-allow-install-refused`, `requests-allow-asleep`. T11 gaps 4-12 not built; no `check:layout` case added. |

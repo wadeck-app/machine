@@ -82,7 +82,7 @@ describe('request notices between two daemons', () => {
     const notices = await until('the notice at the recipient', () => noticesAt(a), (n) => n.length === 1);
     expect(notices[0]).toMatchObject({ id, machineName: 'laptop', machine: readMachine(b).uuid, peerName: 'desktop', shell: SHELL, command: 'echo hello-notice', state: 'held' });
     const text = await cli(a, ['requests']);
-    expect(text.out).toMatch(/WAITING NOW/);
+    expect(text.out).toMatch(/WAITING/);
     expect(text.out).toMatch(/laptop +[0-9a-f]{8} +desktop/);
     expect(text.out).toContain('allow: machine admin allow laptop');
     expect(text.out).toContain('not verified live');

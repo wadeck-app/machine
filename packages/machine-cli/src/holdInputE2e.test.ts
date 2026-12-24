@@ -55,7 +55,7 @@ describe('machine requests shows the payload of a held request', () => {
     const pending = cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--wait', '10s', '--stdin', '-', '--stdin-format', 'json', '--stdin-chars', 'letters+digits+space+punct', '--stdin-max', '4k', '--json', '--', 'task remote-call'], undefined, { allowLoopbackPeers: true, readStdin: async () => Buffer.from(PAYLOAD) });
     const id = await waitingId();
     const listing = await cli(b, ['requests']);
-    expect(listing.out).toMatch(/WAITING NOW/);
+    expect(listing.out).toMatch(/WAITING/);
     expect(listing.out).toMatch(/stdin of [0-9a-f]{8}: \d+ bytes, sha256 [0-9a-f]{16}/);
     // the line feed is shown as an escape (the escaping of bidi and control characters is tested in machine-core)
     expect(listing.out).toContain('\\n');

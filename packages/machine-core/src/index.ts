@@ -95,6 +95,7 @@ export { MAX_ASK_WHY, ASK_LARGE_TIMES, askAllowFlags, askFromFlags, askRisk, ask
 export { describeLimits, limitsEqual, MAX_LIFETIME_SECONDS, MAX_TIMES, parseLifetime, type LifetimeInput, type LifetimeLimits } from './lifetime.js';
 export { allowedLists, blockedList, commandAliasView, type CommandAliasView, type AllowedEntryView, type AllowedListView, type BlockedEntryView } from './allowedList.js';
 export { lastAcceptedUses, useKey, type LastUses } from './allowedUse.js';
+export { acceptedUseOf, foldAcceptedUses, lastUseKey, lookupLastUses, type FoldedUses } from './lastUse.js';
 export { MAX_READ_ONLY_TEXT, READ_ONLY_COMMANDS, SECRET_NAME_MARKERS, classifyReadOnly, type ReadOnlyRule, type ReadOnlyVerdict } from './readOnly.js';
 export { proposeGenericEntry, type GenericParam, type GenericProposal } from './genericReadOnly.js';
 export {
@@ -226,6 +227,12 @@ export {
   AUDIT_KEEP_TAIL_LINES,
   AUDIT_KEEP_TAIL_MAX_BYTES,
   AUDIT_SEGMENT_MAX_BYTES,
+  AUDIT_RETENTION_DAYS,
+  AUDIT_USUAL_SWEEP_ARCHIVES,
+  AUDIT_USUAL_SWEEP_SPAN_DAYS,
+  planAgePrune,
+  type AgePrunePlan,
+  type AgePruneOptions,
   archiveName,
   archiveSidecarName,
   buildSealLine,
@@ -253,6 +260,7 @@ export {
   type SegmentReport,
   type SegmentSetResult,
   type SegmentVerification,
+  type SetInfo as AuditSegmentInfo,
   type SetWarning as AuditSegmentWarning,
 } from './auditSegments.js';
 export { HISTORY_KIND_TITLES, explainHistory, type ExplainOptions, type HistoryExplanation, type HistoryTone } from './explainHistory.js';
@@ -939,3 +947,6 @@ export {
 export { buildResetBody, describeOpState, restrictionItems, type OpStateContext, type OpStateText, type RestrictionItems, type RestrictionRequest, type ResetContext as RestrictionResetContext } from './restrictionOp.js';
 export { BACKOFF_CONTENT_MAX_MS, BACKOFF_CONTENT_MIN_MS, BACKOFF_DEFERRED_MAX_MS, BACKOFF_DEFERRED_MS, CarryBackoff, classifyCarryRefusal, type CarryRefusalClass } from './carryBackoff.js';
 export { BARRIER_MS, CHECK_MS, CarryScheduler, DOCUMENT_STORED_MIN_MS, PEER_MIN_INTERVAL_MS, WAKE_GAP_MS, type CarryDialOutcome, type CarryScheduleDeps, type CarryTrigger } from './carrySchedule.js';
+export { DELIVERY_FAILURE_KINDS, deliveryFailureOf, deliveryFailureSentence, offlineKindOf, parseDeliveryFailure, type DeliveryAction, type DeliveryFailureFacts, type DeliveryFailureKind, type DeliveryFailureView } from './deliveryFailure.js';
+export { LIFE_STATES, lifeLabel, lifeWord, type LifeDetail, type LifeState } from './lifeStatus.js';
+export { layoutSignedHere, type SignedHereRow } from './signedHere.js';

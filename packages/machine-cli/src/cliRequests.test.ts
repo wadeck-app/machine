@@ -229,12 +229,12 @@ describe('machine requests: held requests (run --wait)', () => {
     const r = await run('requests');
     expect(r.code, r.err).toBe(0);
     const out = r.out;
-    expect(out.split('\n')[0]).toBe('target (admin mode): 1 waiting now, 2 refused (not allowed)');
+    expect(out.split('\n')[0]).toBe('target (admin mode): 1 waiting, 2 refused (not allowed)');
     expect(out).toMatch(new RegExp(`abcdef12 +${PEER.slice(0, 8)} +sh +7 min +60 s ago +uptime -p$`, 'm'));
     expect(out).toContain('  allow: machine admin allow target --shell sh -- "uptime -p"');
     expect(out).toContain('deny: machine requests --deny <id> [--reason <text>]');
     // The waiting section comes before the refused ones.
-    expect(out.indexOf('WAITING NOW')).toBeLessThan(out.indexOf('REFUSED'));
+    expect(out.indexOf('WAITING')).toBeLessThan(out.indexOf('REFUSED'));
   });
 
   it('does not list a request whose deadline passed', async () => {

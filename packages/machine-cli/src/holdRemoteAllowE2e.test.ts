@@ -64,7 +64,7 @@ describe('allowing from the admin machine a command that the target holds', () =
 
     // The admin machine sees what its own run waits for, on the target.
     let listed = await cli(a, ['requests', 'laptop', '--address', address], async () => passphrase);
-    for (let i = 0; i < 100 && !/WAITING NOW/.test(listed.out); i++) {
+    for (let i = 0; i < 100 && !/WAITING/.test(listed.out); i++) {
       await new Promise((resolve) => setTimeout(resolve, 30));
       listed = await cli(a, ['requests', 'laptop', '--address', address], async () => passphrase);
     }

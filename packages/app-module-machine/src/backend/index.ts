@@ -71,6 +71,7 @@ const ALLOW_STATUS: Record<string, number> = {
   'unknown-machine': 404,
   'bad-signature': 403,
   'stale-base': 409,
+  'delivery-refused': 409,
   'mode-local': 409,
   'no-admin-key': 409,
   'no-admin-token': 409,

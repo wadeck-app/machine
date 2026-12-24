@@ -8,6 +8,7 @@ import { readMachine } from './identity.js';
 import { provision } from './testing.js';
 import { REMOTE_VIEW_LINE } from './allowedView.js';
 import { editRights } from './allowedAnswer.js';
+import { LastUseStore } from './lastUseStore.js';
 
 // The `allowed` command of the daemon (the Allowed page of the module): the data of `machine allowed <machine>` for every machine, read-only.
 
@@ -62,23 +63,57 @@ describe('daemon command allowed', () => {
     expect(laptop.problem).toContain('only a copy of what the target holds');
   });
 
-  describe('last use, from the audit log of this machine', () => {
-    const accepted = (ts: string, source: string, command: string): string => JSON.stringify({ seq: 0, prev: 'p', hash: 'h', entry: { ts, event: 'accepted', source, id: 'i', shell: 'sh', command } });
+  describe('last use, from the usage stats of this machine (last-use.json, spec section 3)', () => {
+    const accepted = (seq: number, ts: string, source: string, command: string): string => JSON.stringify({ seq, prev: 'p', hash: 'h', entry: { ts, event: 'accepted', source, id: 'i', shell: 'sh', command } });
+    const selfOf = async (): Promise<any> => ((await makeCommands(b, 'test').allowed()) as any).machines.find((m: any) => m.isSelf);
+    const buildStore = (): void => {
+      LastUseStore.open(join(b, 'last-use.json'), join(b, 'audit.log')).close();
+    };
 
-    it('the installed entries carry their last accepted use, the scan says it is complete, an unused entry has none', async () => {
+    it('the installed entries carry their last accepted use, the store says it is complete, an unused entry has none', async () => {
       const admin = readMachine(a).uuid;
-      writeFileSync(join(b, 'audit.log'), `${accepted('2026-11-10T10:00:00.000Z', admin, 'ls')}
-${accepted('2026-11-20T10:00:00.000Z', admin, 'ls')}
+      writeFileSync(join(b, 'audit.log'), `${accepted(0, '2026-11-10T10:00:00.000Z', admin, 'ls')}
+${accepted(1, '2026-11-20T10:00:00.000Z', admin, 'ls')}
 `);
-      const laptop = ((await makeCommands(b, 'test').allowed()) as any).machines.find((m: any) => m.isSelf);
+      buildStore();
+      const laptop = await selfOf();
       expect(laptop.policy.lists[0].entries[0].lastUsedAt).toBe(Date.parse('2026-11-20T10:00:00.000Z') / 1000);
       expect(laptop.policy.lists[0].entries[1].lastUsedAt).toBeUndefined();
-      expect(laptop.lastUse).toMatchObject({ complete: true, damaged: 0, scanned: 2 });
+      expect(laptop.lastUse).toMatchObject({ complete: true });
+      expect(laptop.lastUse.since).toBeUndefined();
     });
 
-    it('no audit log yet: nothing was used, said as a fact of the scan', async () => {
-      const laptop = ((await makeCommands(b, 'test').allowed()) as any).machines.find((m: any) => m.isSelf);
-      expect(laptop.lastUse).toMatchObject({ complete: true, scanned: 0 });
+    it('the date survives the deletion of the whole audit log (the point of the store)', async () => {
+      const admin = readMachine(a).uuid;
+      writeFileSync(join(b, 'audit.log'), `${accepted(0, '2026-11-10T10:00:00.000Z', admin, 'ls')}
+`);
+      buildStore();
+      rmSync(join(b, 'audit.log'));
+      const laptop = await selfOf();
+      expect(laptop.policy.lists[0].entries[0].lastUsedAt).toBe(Date.parse('2026-11-10T10:00:00.000Z') / 1000);
+    });
+
+    it('a store built from a journal that no longer starts at entry 1 is not complete and says since when', async () => {
+      const admin = readMachine(a).uuid;
+      writeFileSync(join(b, 'audit.log'), `${accepted(40, '2026-11-10T10:00:00.000Z', admin, 'uptime')}
+`);
+      buildStore();
+      const laptop = await selfOf();
+      expect(laptop.lastUse).toMatchObject({ complete: false, since: '2026-11-10T10:00:00.000Z' });
+    });
+
+    it('no store yet: said with the file and the fix, no date is shown, never "never used"', async () => {
+      const answer = (await makeCommands(b, 'test').allowed()) as any;
+      const laptop = answer.machines.find((m: any) => m.isSelf);
+      expect(laptop.lastUse).toBeUndefined();
+      expect(laptop.policy.lists[0].entries[0].lastUsedAt).toBeUndefined();
+      expect(answer.warnings.join('\n')).toContain(join(b, 'last-use.json'));
+      expect(answer.warnings.join('\n')).toContain('machine daemon');
+    });
+
+    it('an empty store (a daemon that started on a machine without audit log): nothing was used, complete', async () => {
+      buildStore();
+      expect((await selfOf()).lastUse).toMatchObject({ complete: true });
     });
 
     it('a policy signed here for another machine has no last use: the audit of that machine is on that machine', async () => {

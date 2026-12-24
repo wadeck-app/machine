@@ -1,6 +1,6 @@
 # Audit journal retention (90 days) and usage stats
 
-**Status:** SPEC ONLY (MACH-7, 2026-12-24). Nothing built. `file:line` is the working tree of 2026-12-24 (paths under `packages/`). `[I]` = inferred from code read, `[?]` = not verified. Supersedes ROT-6 and Q1 of `audit-rotation.md` and D2b of `audit-rotation-open-points.md`.
+**Status:** A1-A4 built 2026-12-24 (see 1.6); A5-A9 NOT built: nothing deletes an archive yet. `file:line` is the working tree of 2026-12-24 (paths under `packages/`). `[I]` = inferred from code read, `[?]` = not verified. Supersedes ROT-6 and Q1 of `audit-rotation.md` and D2b of `audit-rotation-open-points.md`.
 
 ## 0. Decision of the user (2026-12-24, via the coordinator)
 
@@ -45,16 +45,31 @@ Consequence: anything the product shows that must outlive 90 days cannot be deri
 | D-7-8 | Concurrent `machine audit` CLI: `verify` is read-only and may meet a vanished archive: re-list once on ENOENT, say "archive pruned during the read", never fail. `prune` and `migrate` keep the daemon guard (D-7-1); with auto prune a manual `prune` is only a way to shrink below 90 days. The guard check is a read of the daemon state, a start right after it is a pre-existing window, not made worse [?] | `cliAudit.ts:113`, `cliAudit.ts:66-69` |
 | D-7-9 | Readers (Activity lazy chain, Requests, Allowed, `deliveryConfirmed`, `--follow`): an ENOENT on an archive that is no longer in a fresh listing is the end of history, not an error. Today it is `audit-log-unreadable` | `activityLogs.ts:330-333`, `policyRecord.ts:99-101` |
 | D-7-10 | Windows: `unlinkSync` can fail (EBUSY, EPERM: antivirus, indexer, an open reader) [?: whether Node's open uses FILE_SHARE_DELETE was not verified]. Each file is deleted in its own try/catch: the seal is already written, the file stays, the next sweep retries; the failure is a `[warn]` naming the file and the cause, and `machine status` says "N archive(s) past retention could not be deleted". Order stays archive then sidecar; an orphan sidecar is removed by the next sweep | partial delete is safe because the seal exists first (`auditSegments.ts:441-442`) |
-| D-7-11 | Clock guard: no sweep when `now` is more than 1 day BEFORE the `ts` of the last entry (clock set back): `[warn]`, retry later. A clock set far forward cannot be detected without a trusted time: residual, accepted only if the user says so (Q-R1). The seal records `oldestTs`, `newestTs`, `via`, so the loss is visible | `auditSegments.ts:471-479` |
+| D-7-11 | Clock guard (revised by Q-R1): no sweep when `now` is earlier (no tolerance) than the newest `ts` of the log or of any archive: `[warn]`, retry later. A clock set far forward cannot be detected without a trusted time: residual, accepted (Q-R1) and made visible by D-7-16. The seal records `oldestTs`, `newestTs`, `via`, so the loss is visible | `auditSegments.ts:471-479` |
 | D-7-12 | `wake-audit.log` (same class, own folder `wake-audit-archive/`): same rule, but its writers are fresh instances under `<file>.lock` (`wakeAudit.ts:15-18`), so its sweep runs under `withFileLock(wakeFile)` with a fresh `FileAuditLog`, never on the daemon's instance. Product answer in Q-A3 | the daemon holds no head of that file |
 | D-7-13 | Never deleted by any sweep: the active file, the newest archive, the chain head, every `audit-rotated`/`audit-pruned`/`audit-migrated` seal still in a retained segment, `migration.json`, the stats store of section 3 | seals are chained entries inside segments; they leave only with their segment |
 | D-7-14 | New notice: every sweep that deletes says it in the daemon log (`audit: pruned N archives (#a..#b, oldest ts .. newest ts), recorded in entry #n`). Rotation notice `(nothing is deleted)` at `stores.ts:272` becomes `(archives older than 90 days are deleted by the daemon)` | never silent (P-2) |
+
+### 1.3b Decisions recorded while building A1-A4 and A2
+
+| # | Decision | Reason |
+|---|---|---|
+| D-7-15 | `verifyAuditSegments` returns `infos` next to `warnings`. One `audit-pruned` seal that ends at the head (`lastSeq = head.firstSeq - 1`, `lastHash = head.firstPrev`) is enough; the walk back stops at the first missing older seal and says `[info]` `older-prunes-aged-out`. `machine audit verify` prints infos as `[info]` lines | fixes 1.2: a daily prune ages the older seals out |
+| D-7-16 | "Usual" sweep = at most `AUDIT_USUAL_SWEEP_ARCHIVES = 2` archives and `AUDIT_USUAL_SWEEP_SPAN_DAYS = 7` days of history (first `oldestTs` to last `newestTs`). More: `planAgePrune` returns `unusual`, a text for the daemon `[warn]` naming the folder, the range, the clock hint and `machine log --all`. The plan is still applied (Q-S2 and a long stop are legitimate); the warn is the alarm. Both constants are guesses, [?] not measured | Q-R1 |
+| D-7-17 | `planAgePrune(archives, { nowMs, newestEntryMs, days, archiveDir, via })` in `auditSegments.ts`: oldest contiguous prefix with `newestTs < now - days` (exactly 90 days is kept), newest archive never a candidate, unreadable `newestTs` stops the run and warns with its path, a gap between the run and the next archive (or inside the run) deletes NOTHING and warns (restore it, `machine audit verify`). Returns `warnings`, `unusual`, `seal` (`via` given), `files` | D-7-4, D-7-5, D-7-11 |
+| D-7-18 | An archive that vanishes after listing: Activity, totals and `auditLinesNewestFirst` already ended the history (ENOENT at open); totals now skip a vanished archive instead of the false "sidecar missing, recounted" note; `listArchives` skips a file deleted between readdir and stat; `verifyAuditFiles` skips it and says an `[info]` "pruned during the read" (no re-list needed: skipping the vanished prefix equals a re-list; a vanished archive in the MIDDLE still shows as a junction gap). Any other read error throws a message naming the file | D-7-8, D-7-9 |
+| D-7-19 | Stats store `last-use.json` (`lastUseStore.ts`, pure part `machine-core/src/lastUse.ts`): key `lastUseKey` as in 3.2; `throughSeq` `-1` for an empty journal; opening = read, catch up from `throughSeq` (archives wholly below it are not read), flush now; rebuild when the file is missing (first start, [warn] only when the journal has entries), corrupt, another version, or its `throughSeq` is ahead of the journal head. Every rebuild says path, count, whether `incompleteBefore` was set, and "no use is lost". Flush: on record when 60 s passed, else an unref'd timer, and at shutdown; a failed write warns once per cause and keeps the data in memory. Cap 2000 keys and 400 days drop the oldest key and set `incompleteBefore` to its time (the page then says "no use known since", never "never") | spec 3.3, 3.4 |
+| D-7-20 | The daemon opens the store after the audit log and records through a sink wrapped around the audit log given to the peer service: on an `accepted` line it calls `recordAccepted(entry, audit.lastSeq())` after the append succeeded. An open failure is a `[warn]`, the daemon starts without stats | display data, 3.3 |
+| D-7-21 | The Allowed answer reads `last-use.json` from disk (up to 60 s behind the daemon memory) with `lookupLastUses`; candidate sources of the default list = the uuids of this machine and the directory. Missing or unreadable file: a warning with path and fix, no date shown. `lastUse` keeps `scanned: 0, damaged: 0` for the module and gains `since` | 3.5; the module is not updated yet |
+| D-7-22 | KNOWN LIMIT of the hashed key: a use by a peer that is in neither the directory nor an own list is not attributed to a default entry (the journal reader attributed it); a typed template equal to an exact command text of the same shell shares one key | hashing cannot be enumerated; both [?] rare |
 
 ### 1.4 Hard limit of the mechanism
 
 The 90 days apply to ARCHIVES. The active segment (up to 4 MiB, about 10,000 entries) and the newest archive are never deleted, so on a quiet machine entries stay far beyond 90 days (no rotation, no archive, nothing to delete). Making the 90 days strict needs an age-based rotation (cut the active file when its first entry is older than N days) AND a way to open a log whose head is a sealed gap, which `stores.ts:176-179` refuses today. See Q-A1.
 
 ### 1.5 Work packages (build order, TDD, each test first)
+
+Built: A1, A3, A4, A2 (1.6). Not built: A5-A9.
 
 | WP | Content | Tests first |
 |---|---|---|
@@ -68,16 +83,29 @@ The 90 days apply to ARCHIVES. The active segment (up to 4 MiB, about 10,000 ent
 | A8 | Wording and help: `cliHelp.ts:549`, `cliHelpTopics.ts:255`, `auditSegments.ts:411`, page strings (section 4) | existing `cliAuditText.test.ts` pins updated, no `never deletes` left |
 | A9 | Real-daemon check: a daemon with an archive fixture older than 90 days (no load, generated small fixture), `machine audit verify`, `machine log` | manual, listed in the commit as not run until done |
 
-## 2. Questions that need the user (not decided here)
+### 1.6 Built state
 
-| # | Question | Why it matters | Recommendation |
-|---|---|---|---|
-| Q-A1 | Is "90 days" per ENTRY (strict) or per ARCHIVE (section 1.4)? | strict needs age-based rotation plus a sealed-gap open: bigger change and smaller archives; per archive leaves entries of a quiet machine for years | per archive, say it in the help text: "archives older than 90 days" |
-| Q-A2 | Does `machine log` / the Activity page / `machine requests` showing only about 90 days of history (plus the active segment) match the intent? | totals and the history list shrink after a prune (`activityLogs.ts:350-361` sums sidecars of the retained archives) | yes: journal use |
-| Q-A3 | Same 90 days for `wake-audit.log`? | it is a trace of packets sent, same class, no reader found | yes |
-| Q-R1 | Risk acceptance: a wrong clock set far forward makes the daemon delete archives early (D-7-11 cannot detect it) | irreversible loss of evidence; the seal records it | accept; the threat-model row T-81 (g) records it |
-| Q-S1 | Does the page need a use COUNT per allowed command, or only the last use? | nothing shows a count today | last use only (section 3) |
-| Q-S2 | When the daemon is stopped for 90+ days, should it prune at the next start? | it deletes everything older but the newest archive at once | yes, with the notice of D-7-14 |
+| WP | State | Tests |
+|---|---|---|
+| A1 | built (D-7-15) | `auditSegments.test.ts` |
+| A3 | built (D-7-18) | `auditVanish.test.ts` (the `deliveryConfirmed` case could not be tested, see the defect below) |
+| A4 | built, with the guards of Q-R1 (D-7-16, D-7-17) | `auditAgePrune.test.ts` |
+| A2 | built: core fold and lookup, store, daemon wiring, Allowed reader (D-7-19..22) | `lastUse.test.ts`, `lastUseStore.test.ts`, `allowedCommand.test.ts` |
+| A5-A9 | NOT built | |
+
+Defect found, not fixed: `deliveryConfirmed` (`policyRecord.ts:86-95`) parses a whole chained line as the entry, so on a real audit log (lines `{seq,prev,entry,hash}`) it never finds an `admin-policy-signed` line; its test writes an unchained line. Same pre-existing behaviour before and after the prune work.
+
+## 2. Decided 2026-12-24 (coordinator)
+
+| # | Decision |
+|---|---|
+| D4 | The seal names `audit-rotated`, `audit-pruned`, `audit-migrated` and the archive pattern are frozen as is (section 5) |
+| Q-A1 | Retention is per ARCHIVE, stated in the help text ("archives older than 90 days"); the active file and the newest archive are never deleted (1.4) |
+| Q-A2 | About 90 days of history in Activity, `machine log` and `machine requests` is intended |
+| Q-A3 | Same 90 days for `wake-audit.log` (WP A7) |
+| Q-R1 | The far-forward clock risk is accepted, with the guards of D-7-11 (revised) and D-7-16: never delete when the clock is earlier than the newest entry, one contiguous prefix per sweep, a `[warn]` when a sweep removes more than usual |
+| Q-S1 | Last use only, no count |
+| Q-S2 | A daemon prunes at its next start whatever the stop duration; the [warn] of D-7-16 says so |
 
 ## 3. Usage stats: their own small permanent store
 
@@ -173,7 +201,7 @@ Not hits (checked): the words "unforgeable" in `admin-ui.md:28,62`, `document.ts
 
 ## 5. D4: freeze of the seal names and the archive pattern
 
-Still a user decision, but a one-word one: "freeze as is". Reason: `audit-rotated`, `audit-pruned`, `audit-migrated` and `audit.<10 digits>-<10 digits>.log` are written by built code (`stores.ts:248`, `stores.ts:271`, `auditAdmin.ts:51` via `auditSegments.ts:471`, `auditSegments.ts:36`), and the daemon deleting by itself makes `audit-pruned` a name read on every machine for years. Renaming is cheap only before a build that writes them is released. Whether such a build was published is not verifiable from the tree [?]: the coordinator or the user must say it. If it was not published the freeze is still a choice of the owner, not a technical need; recommendation unchanged: freeze. No new name is needed by this spec: the sweep reuses `audit-pruned` with `via: 'daemon'`.
+Decided 2026-12-24: freeze as is (section 2). Reason: `audit-rotated`, `audit-pruned`, `audit-migrated` and `audit.<10 digits>-<10 digits>.log` are written by built code (`stores.ts:248`, `stores.ts:271`, `auditAdmin.ts:51` via `auditSegments.ts:471`, `auditSegments.ts:36`), and the daemon deleting by itself makes `audit-pruned` a name read on every machine for years. Renaming is cheap only before a build that writes them is released. Whether such a build was published is not verifiable from the tree [?]: the coordinator or the user must say it. If it was not published the freeze is still a choice of the owner, not a technical need; recommendation unchanged: freeze. No new name is needed by this spec: the sweep reuses `audit-pruned` with `via: 'daemon'`.
 
 ## 6. Not verified
 

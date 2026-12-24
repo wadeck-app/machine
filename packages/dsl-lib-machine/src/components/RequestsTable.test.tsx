@@ -146,9 +146,9 @@ describe('one table for the whole page', () => {
     expect(heads).toEqual(['', '', 'Type', 'State', 'From -> To', 'Command', 'Asked', 'Actions']);
   });
 
-  it('names the state of each row: Waiting now for a held request, Refused earlier for the others', () => {
+  it('names the state of each row: Waiting for a held request, Refused earlier for the others', () => {
     render(<RequestsTable {...mixed()} />);
-    expect(cellsOf('uname -a')[CELL.state]).toHaveTextContent('Waiting now');
+    expect(cellsOf('uname -a')[CELL.state]).toHaveTextContent('Waiting');
     expect(cellsOf('df -h')[CELL.state]).toHaveTextContent('Refused');
   });
 
@@ -271,9 +271,9 @@ describe('one table for the whole page', () => {
 });
 
 describe('the filters (the filter chips and the search bar of the table)', () => {
-  it('the chip Waiting now keeps the held requests, Refused earlier the others, All every one', async () => {
+  it('the chip Waiting keeps the held requests, Refused earlier the others, All every one', async () => {
     render(<RequestsTable {...mixed()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Waiting now' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Waiting' }));
     expect(commandsInOrder()).toEqual(['uname -a', 'journalctl -n 50']);
     await userEvent.click(screen.getByRole('button', { name: 'Refused' }));
     expect(commandsInOrder()).toEqual(['df -h', 'free -m']);
@@ -297,7 +297,7 @@ describe('the filters (the filter chips and the search bar of the table)', () =>
   it('draws the machine filter of the page first, in the same row', () => {
     render(<RequestsTable {...mixed()} machineFilter={<span data-testid="machine-filter">Machine</span>} />);
     const row = screen.getByTestId('machine-filter').parentElement as HTMLElement;
-    expect(within(row).getByRole('button', { name: 'Waiting now' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Waiting' })).toBeInTheDocument();
     expect(within(row).getByRole('searchbox', { name: 'Search commands' })).toBeInTheDocument();
   });
 });
@@ -578,7 +578,7 @@ describe('the lifetime dropdown of the header', () => {
     expect(pushed).not.toBeNull();
     expect(select.closest('.ml-auto')).toBeNull();
     expect(search.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const chips = screen.getByRole('button', { name: 'Waiting now' });
+    const chips = screen.getByRole('button', { name: 'Waiting' });
     expect(chips.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(chips.closest('.ml-auto')).toBeNull();
   });
@@ -604,7 +604,7 @@ describe('a set of commands is a row of the same table', () => {
     const cells = cellsOf('task remote');
     expect(await hoverTip(within(cells[CELL.type] as HTMLElement).getByText('Batch'))).toBe('A set of commands sent with machine batch-allow');
     expect(variantOf(within(cells[CELL.type] as HTMLElement).getByText('Batch'))).toBe('primary');
-    expect(cells[CELL.state]).toHaveTextContent('Waiting now');
+    expect(cells[CELL.state]).toHaveTextContent('Waiting');
     expect(cells[CELL.who]).toHaveTextContent('laptop -> midgard2');
     expect(cells[CELL.command]).toHaveTextContent('2 commands, task 2026.12.1');
   });
@@ -959,7 +959,7 @@ describe('the status chips are remembered in this browser', () => {
     render(<RequestsTable {...mixed()} initialState="waiting" />);
     expect(screen.getByText('uname -a')).toBeInTheDocument();
     expect(screen.queryByText('df -h')).toBeNull();
-    expect(screen.getByText(/Status filter: the stored filter "bogus" is not one of All, Waiting now, Refused/)).toBeInTheDocument();
+    expect(screen.getByText(/Status filter: the stored filter "bogus" is not one of All, Waiting, Refused/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'All' }));
     expect(window.localStorage.getItem(KEY)).toBe('all');
     expect(screen.queryByText(/Status filter:/)).toBeNull();

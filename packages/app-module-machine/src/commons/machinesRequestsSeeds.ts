@@ -32,7 +32,7 @@ const pending = (peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, c
   ...(lastSeenAgoSeconds !== undefined ? { lastSeenAgoSeconds } : {}),
 });
 
-export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-read-none', 'requests-read-unreachable', 'requests-read-unreachable-nocopy', 'requests-read-old-build', 'requests-read-stale', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-network-mixed', 'requests-network-online', 'requests-bad-placeholder'] as const;
+export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-allow-stale-base', 'requests-allow-install-refused', 'requests-allow-asleep', 'requests-read-none', 'requests-read-unreachable', 'requests-read-unreachable-nocopy', 'requests-read-old-build', 'requests-read-stale', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-network-mixed', 'requests-network-online', 'requests-bad-placeholder'] as const;
 export type RequestsSeedName = (typeof REQUESTS_SEED_NAMES)[number];
 
 const PC_WFOLLONIER = '44444444-4444-4444-8444-444444444444';
@@ -88,6 +88,17 @@ export function requestsSeed(name: RequestsSeedName, startedAtMs: number): Reque
     case 'requests-allow-offline-restarted':
       // Same, but the daemon restarted after the Allow: it holds nothing to send again.
       (byMachine[THINKCENTRE] as RequestsMachineSeed).allowOffline = { retries: 'nothing-retained' };
+      break;
+    case 'requests-allow-stale-base':
+      // The read is fine (version 4), then the target refuses the delivery: it moved to version 7 meanwhile (another admin machine signed).
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).allowFailure = 'stale-base';
+      break;
+    case 'requests-allow-install-refused':
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).allowFailure = 'install-refused';
+      break;
+    case 'requests-allow-asleep':
+      // The target is suspended: a wake packet got no answer. The first retry finds it still asleep, the second delivers.
+      (byMachine[THINKCENTRE] as RequestsMachineSeed).allowOffline = { retries: ['still-offline', 'delivered'], asleep: true };
       break;
     case 'requests-peer-too-old':
       mac.mode = 'too-old';

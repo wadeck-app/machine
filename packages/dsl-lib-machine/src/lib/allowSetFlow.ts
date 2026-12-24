@@ -98,6 +98,12 @@ export function entryLimits(entry: Pick<AllowSetEntry, 'index' | 'id' | 'text' |
 /** The entries the owner still has something to decide on: the ones already in force are not listed in the Requests table (they belong to Allowed and the history). The numbers stay the original ones. */
 export const entriesLeft = (entries: readonly AllowSetEntry[]): AllowSetEntry[] => entries.filter((e) => e.status !== 'already-allowed');
 
+/** `Partly allowed (n of m)` for a set that waits and some of whose entries are already in force (machine-core lifeStatus.ts); undefined when none or all of them are. */
+export function partlyAllowed(entries: readonly AllowSetEntry[]): { done: number; of: number } | undefined {
+  const done = entries.filter((e) => e.status === 'already-allowed').length;
+  return done > 0 && done < entries.length ? { done, of: entries.length } : undefined;
+}
+
 export interface SetSelection {
   /** The ticked entries that can be signed, in the order of the manifest. */
   picked: AllowSetEntry[];

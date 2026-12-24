@@ -443,6 +443,62 @@ describe('head missing and audit-pruned (ROT-6)', () => {
   });
 });
 
+describe('head missing: seals of older prunes aged out (D-7-2, WP A1)', () => {
+  const prunedSeal = (all: string[], firstSeq: number, lastSeq: number, headIndex: number, lastHash?: string) => {
+    const head = JSON.parse(all[headIndex] as string);
+    return buildSealLine(
+      { event: 'audit-pruned', firstSeq, lastSeq, lastHash: lastHash ?? (JSON.parse(all[lastSeq] as string).hash as string), entries: lastSeq - firstSeq + 1, oldestTs: 'a', newestTs: 'b', via: 'daemon' },
+      { seq: head.seq as number, hash: head.hash as string },
+    );
+  };
+
+  it('one covering seal is enough when the seals of the older prunes are gone: no warning, an [info] says why', () => {
+    // entries 0..11 were pruned in three steps; the seals of the two oldest steps lived in archives that were pruned too
+    const all = chain(14).lines;
+    const seal = prunedSeal(all, 8, 11, 13);
+    const r = verifyAuditSegments([{ name: 'audit.log', lines: [...all.slice(12), seal.line] }]);
+    expect(r.ok).toBe(true);
+    expect(r.warnings).toEqual([]);
+    expect(r.infos).toHaveLength(1);
+    expect(r.infos[0]?.kind).toBe('older-prunes-aged-out');
+    expect(r.infos[0]?.message).toMatch(/entries 0\.\.7/);
+  });
+
+  it('a seal that covers the head from entry 0 gives no info', () => {
+    const all = chain(10).lines;
+    const seal = prunedSeal(all, 0, 4, 9);
+    const r = verifyAuditSegments([{ name: 'audit.log', lines: [...all.slice(5), seal.line] }]);
+    expect(r.warnings).toEqual([]);
+    expect(r.infos).toEqual([]);
+  });
+
+  it('a seal with an earlier firstSeq that is itself covered by a retained seal gives no info', () => {
+    const all = chain(14).lines;
+    const s1 = prunedSeal(all, 0, 7, 13);
+    const s2 = buildSealLine({ event: 'audit-pruned', firstSeq: 8, lastSeq: 11, lastHash: JSON.parse(all[11] as string).hash as string, entries: 4, oldestTs: 'a', newestTs: 'b', via: 'daemon' }, { seq: 14, hash: s1.hash });
+    const r = verifyAuditSegments([{ name: 'audit.log', lines: [...all.slice(12), s1.line, s2.line] }]);
+    expect(r.warnings).toEqual([]);
+    expect(r.infos).toEqual([]);
+  });
+
+  it('no covering seal at all is still the warning', () => {
+    const all = chain(14).lines;
+    const other = prunedSeal(all, 2, 7, 13);
+    const r = verifyAuditSegments([{ name: 'audit.log', lines: [...all.slice(12), other.line] }]);
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]?.kind).toBe('head-missing');
+    expect(r.infos).toEqual([]);
+  });
+
+  it('a seal for the right range with a wrong lastHash is still the warning', () => {
+    const all = chain(14).lines;
+    const seal = prunedSeal(all, 8, 11, 13, 'a'.repeat(64));
+    const r = verifyAuditSegments([{ name: 'audit.log', lines: [...all.slice(12), seal.line] }]);
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]?.kind).toBe('head-missing');
+  });
+});
+
 describe('verifyAuditSegments reports sealed-entry mismatch (audit-rotated vs files)', () => {
   it('an audit-rotated entry that disagrees with the archive it names is a problem', () => {
     const all = chain(12).lines;

@@ -47,10 +47,10 @@ describe('layoutRequests: the ask of the caller', () => {
 });
 
 describe('layoutRequests: structure', () => {
-  it('a header with the machine and the counts, WAITING NOW first, then REFUSED, one aligned table row per request', () => {
+  it('a header with the machine and the counts, WAITING first, then REFUSED, one aligned table row per request', () => {
     const lines = layoutRequests(input({ waiting: [held(1, 'hostname')], pending: [group('ls'), group('df -h', { count: 1 })], pendingTotal: 2 }));
-    expect(lines[0]).toBe('thinkcentre (admin mode): 1 waiting now, 2 refused (not allowed)');
-    const waitingAt = lines.findIndex((l) => l.startsWith('WAITING NOW'));
+    expect(lines[0]).toBe('thinkcentre (admin mode): 1 waiting, 2 refused (not allowed)');
+    const waitingAt = lines.findIndex((l) => l.startsWith('WAITING'));
     const refusedAt = lines.findIndex((l) => l.startsWith('REFUSED'));
     expect(waitingAt).toBeGreaterThan(0);
     expect(refusedAt).toBeGreaterThan(waitingAt);
@@ -233,11 +233,11 @@ describe('layoutRequests: notices of other machines (request-notices.md)', () =>
     expect(layoutRequests(input({ notices: [notice(2, 'uptime')] })).join('\n')).not.toContain('accepts stdin');
   });
 
-  it('lists a held notice in WAITING NOW labelled with its machine, with the exact allow command for THAT machine and the not-verified note', () => {
+  it('lists a held notice in WAITING labelled with its machine, with the exact allow command for THAT machine and the not-verified note', () => {
     const lines = layoutRequests(input({ notices: [notice(1, 'uptime')] }));
     const text = lines.join('\n');
     expect(lines[0]).toBe('thinkcentre (admin mode): nothing waiting, no refused request, 1 reported by other machines');
-    expect(text).toMatch(/^WAITING NOW/m);
+    expect(text).toMatch(/^WAITING/m);
     expect(text).toMatch(/MACHINE +ID +FROM +SHELL +LEFT +REPORTED +COMMAND/);
     expect(text).toMatch(/laptop +abcdef11 +midgard2 +sh +5 min +2 min ago +uptime/);
     expect(text).toContain('allow: machine admin allow laptop --shell sh -- uptime');

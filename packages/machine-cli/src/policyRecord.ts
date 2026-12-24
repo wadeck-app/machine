@@ -102,6 +102,28 @@ export function deliveryConfirmed(configDir: string, uuid: string, version: numb
   return { confirmed: false, why: words === '' ? 'the audit log has no line for this version' : `the audit log says delivery ${words}, never acknowledged` };
 }
 
+/** What the newest `admin-policy-signed` audit line of this target and version says of its delivery: the word (`installed`, `acknowledged`, `inbox`, `offline`, `failed`, `handed-over`) and its cause. Undefined: no such line. Throws when the log cannot be read. */
+export function deliveryOf(configDir: string, uuid: string, version: number): { word: string; cause?: string } | undefined {
+  const file = join(configDir, 'audit.log');
+  if (!existsSync(file)) return undefined;
+  for (const line of auditLinesNewestFirst(file, () => undefined)) {
+    if (!line.includes('"admin-policy-signed"')) continue;
+    let entry: Record<string, unknown>;
+    try {
+      // A line of the audit log is `{ seq, prev, entry, hash }`: the event is inside `entry`.
+      const parsed = JSON.parse(line) as Record<string, unknown>;
+      const inner = parsed['entry'];
+      entry = typeof inner === 'object' && inner !== null ? (inner as Record<string, unknown>) : parsed;
+    } catch {
+      continue;
+    }
+    if (entry['event'] !== 'admin-policy-signed' || entry['target'] !== uuid || entry['version'] !== version) continue;
+    const word = typeof entry['delivery'] === 'string' ? entry['delivery'] : 'unknown';
+    return { word, ...(typeof entry['cause'] === 'string' ? { cause: entry['cause'] } : {}) };
+  }
+  return undefined;
+}
+
 function migrateLegacy(configDir: string, uuid: string, signed: SignedPolicy): boolean {
   const confirmed = confirmedFile(configDir, uuid);
   if (existsSync(confirmed)) {
@@ -163,4 +185,22 @@ export function pendingNotice(configDir: string, uuid: string, name: string, adm
 /** The sentence before the passphrase when this machine holds no copy of the policy of a machine: the edit is built on version 0. */
 export function noCopyNotice(name: string): string {
   return `This machine holds no copy of ${name}'s current policy: building on version 0 (empty). If ${name} already has a policy it will refuse this change and tell its version.`;
+}
+
+/**
+ * The target refused the pending policy as stale-base (decision Q3 of allow-flow-ux.md): it can never install, so the "signed, waiting" record is dropped. Only the pending file of THIS
+ * version goes; a pending file of another version (a newer signature) or one nobody can read stays where it is. Returns whether a file was removed. The cache is never touched.
+ */
+export function dropPendingVersion(configDir: string, uuid: string, version: number): boolean {
+  const pending = policyPendingFile(configDir, uuid);
+  if (!existsSync(pending)) return false;
+  let found: number;
+  try {
+    found = (JSON.parse(readFileSync(pending, 'utf8')) as SignedPolicy).body.version;
+  } catch {
+    return false;
+  }
+  if (found !== version) return false;
+  unlinkSync(pending);
+  return true;
 }

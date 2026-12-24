@@ -6,6 +6,7 @@ import {
   compareNoticeRecipients,
   adminPolicySignedEntry,
   describePolicySigned,
+  deliveryFailureSentence,
   DOCUMENT_RETENTION_SECONDS,
   documentId,
   POLICY_DOMAIN,
@@ -24,11 +25,11 @@ import {
   type SignedPolicy,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
-import { policyPendingFile, readPolicyRecord, readPendingPolicy, recordInstalled, recordPending } from './policyRecord.js';
+import { dropPendingVersion, policyPendingFile, readPolicyRecord, readPendingPolicy, recordInstalled, recordPending } from './policyRecord.js';
 import { noCopyNotice, pendingNotice, takeRecordNotices } from './policyRecord.js';
 import { clearCoveredNotices } from './noticesStore.js';
 import { adminRelayError } from './adminRelay.js';
-import { describeAttempt, describeDirect, type DirectCode, type DirectDelivery } from './directDelivery.js';
+import { describeAttempt, describeDirect, staleBaseNext, type DirectCode, type DirectDelivery } from './directDelivery.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
 import { keepPolicyForRetry } from './deliveryRetry.js';
 import { adminRelayAccess, emptyReport } from './distribute.js';
@@ -494,7 +495,18 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     }
     const why = attempt === undefined ? 'no direct delivery is available in this process' : attempt.ok ? 'it did not install it' : attempt.cause;
     trace.cause = why;
-    return { ...fail('relay-error', `the policy is signed (version ${policy.body.version}) and kept pending, NOT in force, but "${target.name}" could not be reached directly (${why}) and this machine has no relay to keep it for later. Run \`machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}\` when "${target.name}" is online; it is safe to run again`), recorded: true };
+    const facts = { machine: target.name, version: policy.body.version, cause: why, command: `machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}` };
+    // The target ANSWERED and refused (T2): not "could not be reached". A refusal for the base can never succeed with this document (T1, decision Q3): its pending copy is dropped.
+    if (attempt !== undefined && !attempt.ok && attempt.code === 'refused') {
+      const text = attempt.refusal?.message ?? attempt.cause;
+      const stale = /this machine is at version (\d+), the document was edited from version (\d+)/.exec(text);
+      if (stale !== null && staleBaseNext(target.name, text) !== '') {
+        dropPendingVersion(configDir, target.uuid, policy.body.version);
+        return { ...fail('stale-base', deliveryFailureSentence({ ...facts, kind: 'stale-base', remoteVersion: Number(stale[1]), baseVersion: Number(stale[2]) })), recorded: true };
+      }
+      return { ...fail('delivery-refused', deliveryFailureSentence({ ...facts, kind: 'refused', reason: attempt.refusal?.reason ?? 'refused', cause: attempt.refusal?.message ?? attempt.cause, command: `machine admin policy refresh ${target.name}` })), recorded: true };
+    }
+    return { ...fail('relay-error', deliveryFailureSentence({ ...facts, kind: 'no-route' })), recorded: true };
   }
   try {
     await relayOf(access).client.putInboxDocument(target.uuid, document as SignedDocument);
@@ -504,7 +516,7 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     if (raw instanceof RelayError && raw.code === 'id_conflict') return { ok: true, target, version: policy.body.version, delivery: 'inbox', alreadyThere: true, ...fallback };
     const message = (adminRelayError(raw) as Error).message;
     trace.cause = message;
-    return { ...fail('relay-error', `the policy is signed (version ${policy.body.version}) and kept pending, NOT in force, but the relay did not store it for "${target.name}": ${message}. Run \`machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}\` to send it again; it is safe to run again`), recorded: true };
+    return { ...fail('relay-error', deliveryFailureSentence({ kind: 'relay-refused', machine: target.name, version: policy.body.version, cause: message, command: `machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}` })), recorded: true };
   }
 }
 

@@ -10,6 +10,7 @@ import { DetailedNotice } from './DetailedNotice.js';
 import { HeldStatusRow } from './HeldStatusRow.js';
 import type { PendingRequestRow } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
+import { FailedDeliveryNotice } from './FailedDeliveryNotice.js';
 import { RowDeliveryNotice } from './RowDeliveryNotice.js';
 import { StdinBadge } from './StdinBadge.js';
 import type { RequestsTableController } from './useRequestsTable.js';
@@ -40,8 +41,12 @@ function HeldProgressNotice({ h, c }: { h: HeldRequestRow; c: RequestsTableContr
   if (rp.kind === 'not-delivered' && entry.record.result !== undefined) {
     return <RowDeliveryNotice api={c.api} result={entry.record.result} onDelivered={() => c.progress.delivered(h.id)} onDismiss={dismiss.onClick} />;
   }
+  // Signed, and the delivery failed (the target refused, the base moved, the relay refused): the cause and the next step are in the row, with the action that can work for that cause.
+  if (rp.kind === 'not-delivered' && rp.delivery !== undefined) {
+    return <FailedDeliveryNotice view={rp.delivery} details={rp.details} onAllowAgain={() => (rowCanAllow ? (c.progress.dismiss(h.id), c.a.refresh(), c.s.setSelected(h)) : c.a.refresh())} onDismiss={dismiss.onClick} />;
+  }
   if (rp.kind === 'failed') {
-    return <DetailedNotice variant="danger" label={rp.line ?? rp.label} details={rp.details.join('\n')} {...(rp.retryable && rowCanAllow ? { action: { label: 'Allow again', onClick: () => c.s.setSelected(h) } } : {})} secondaryAction={dismiss} />;
+    return <DetailedNotice variant="danger" label={rp.line ?? rp.label} {...(rp.cause !== undefined ? { cause: rp.cause } : {})} details={rp.details.join('\n')} {...(rp.retryable && rowCanAllow ? { action: { label: 'Allow again', onClick: () => c.s.setSelected(h) } } : {})} secondaryAction={dismiss} />;
   }
   return null;
 }

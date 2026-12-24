@@ -56,7 +56,15 @@ export function listArchives(layout: AuditLayout): { archives: ArchiveInfo[]; st
       continue;
     }
     const path = join(layout.archiveDir, name);
-    archives.push({ name, path, firstSeq: parsed.firstSeq, lastSeq: parsed.lastSeq, bytes: statSync(path).size });
+    let bytes: number;
+    try {
+      bytes = statSync(path).size;
+    } catch (e) {
+      // Deleted between the listing of the folder and now (the daemon prunes archives past the retention): not an archive any more.
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw e;
+    }
+    archives.push({ name, path, firstSeq: parsed.firstSeq, lastSeq: parsed.lastSeq, bytes });
   }
   archives.sort((a, b) => a.firstSeq - b.firstSeq);
   return { archives, strays };
@@ -371,6 +379,8 @@ export interface AuditFilesResult {
   ok: boolean;
   problems: AuditSegmentProblem[];
   warnings: string[];
+  /** Facts that are not problems (shown as `[info]`). */
+  infos: string[];
   segments: { name: string; ok: boolean; entries: number; firstSeq?: number; lastSeq?: number }[];
   totalEntries: number;
 }
@@ -379,15 +389,30 @@ export interface AuditFilesResult {
  * `machine audit verify` (ROT-7): every retained segment in full, oldest first, then the junctions, the seals against the files and the lost head.
  * Read-only. A stray file of the archive folder is a warning; a segment that does not verify is a failure naming the file and the entry.
  */
-export function verifyAuditFiles(file: string, options: { only?: 'active' | number } = {}): AuditFilesResult {
+export function verifyAuditFiles(file: string, options: { only?: 'active' | number; /** Test seam: called once the archives are listed, before the first is read. */ onListed?: () => void } = {}): AuditFilesResult {
   const layout = auditLayout(file);
   const { archives, strays } = listArchives(layout);
   const warnings = strays.map((s) => `${join(layout.archiveDir, s)} is not an audit segment, a sidecar or the migration record: it is ignored. Move it out of the archive folder if it is not yours`);
   const wanted = options.only === 'active' ? [] : options.only === undefined ? archives : archives.filter((a) => a.firstSeq === options.only);
   if (typeof options.only === 'number' && wanted.length === 0) {
-    return { ok: false, problems: [{ kind: 'name', segment: `${layout.prefix}.${options.only}`, message: `no archive starts at entry seq ${options.only}: machine audit verify lists the segments, the first number of each name is the one to give` }], warnings, segments: [], totalEntries: 0 };
+    return { ok: false, problems: [{ kind: 'name', segment: `${layout.prefix}.${options.only}`, message: `no archive starts at entry seq ${options.only}: machine audit verify lists the segments, the first number of each name is the one to give` }], warnings, infos: [], segments: [], totalEntries: 0 };
   }
-  const inputs = wanted.map((a) => ({ name: a.name, lines: readLines(a.path) }));
+  options.onListed?.();
+  // D-7-8: the daemon deletes archives older than the retention. One deleted after the listing is the end of the history, said as an [info], never a failure.
+  // Any other read error is a failure that names the file.
+  const infos: string[] = [];
+  const inputs: { name: string; lines: string[] }[] = [];
+  for (const a of wanted) {
+    try {
+      inputs.push({ name: a.name, lines: readLines(a.path) });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+        infos.push(`${a.path} was pruned during the read (it is older than the retention): it is not part of this verification. Run \`machine audit verify\` again to verify the archives that remain`);
+        continue;
+      }
+      throw new Error(`cannot read ${a.path}: ${(e as Error).message}`);
+    }
+  }
   const hasActive = existsSync(file);
   if (hasActive && options.only !== undefined && typeof options.only === 'number') {
     // One archive alone: no active file in the set, the junction to its neighbours is not checked.
@@ -399,5 +424,5 @@ export function verifyAuditFiles(file: string, options: { only?: 'active' | numb
   if (hasActive && (options.only === undefined || options.only === 'active')) {
     warnings.push('the chain cannot show a cut at the END of the newest segment (T-27): an entry removed from the tail leaves no trace here');
   }
-  return { ok: set.ok, problems: set.problems, warnings, segments: set.segments, totalEntries: set.totalEntries };
+  return { ok: set.ok, problems: set.problems, warnings, infos: [...infos, ...set.infos.map((i) => i.message)], segments: set.segments, totalEntries: set.totalEntries };
 }

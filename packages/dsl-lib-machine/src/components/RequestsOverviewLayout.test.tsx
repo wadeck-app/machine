@@ -105,7 +105,7 @@ describe('the one table on the page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'All' }));
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(2);
-    const filters = screen.getByRole('button', { name: 'Waiting now' }).closest('div[class*="flex-wrap"]')?.parentElement as HTMLElement;
+    const filters = screen.getByRole('button', { name: 'Waiting' }).closest('div[class*="flex-wrap"]')?.parentElement as HTMLElement;
     expect(within(filters).getByLabelText('Machine')).toBeInTheDocument();
     expect(within(filters).getByRole('searchbox', { name: 'Search commands' })).toBeInTheDocument();
   });

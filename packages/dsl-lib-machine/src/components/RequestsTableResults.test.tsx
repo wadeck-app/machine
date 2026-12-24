@@ -1,3 +1,4 @@
+import { deliveryFailureSentence } from '@wadeck-app/machine-core';
 import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -264,16 +265,31 @@ describe('signed, not delivered: the row stays', () => {
 });
 
 describe('a failed Allow: the row says which step and why', () => {
-  it('a failed signature: State "Not signed", the plain cause on ONE line, Allow again; the technical text only in Details', async () => {
+  it('a failed signature: State "Failed", the plain cause on ONE line, Allow again; the technical text only in Details', async () => {
     renderTable();
     await allow('df -h');
     await fire({ type: 'start' });
     await fire({ type: 'failed', message: 'wrong passphrase: nothing was signed' });
     const row = rowOf('df -h');
-    expect(within(row).getByText('Not signed')).toBeInTheDocument();
-    expect(within(row).getByText('Not signed: wrong passphrase: nothing was signed')).toBeInTheDocument();
+    expect(within(row).getByText('Failed')).toBeInTheDocument();
+    expect(within(row).getByText('Failed: wrong passphrase: nothing was signed')).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Allow again' })).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('a delivery refused as stale-base (T2): State "Not delivered", the cause and the next step IN the row, Reload and allow again, no Retry delivery, no "See Details"', async () => {
+    renderTable();
+    await allow('df -h');
+    await fire({ type: 'start' });
+    await fire({ type: 'signed' });
+    await fire({ type: 'failed', message: deliveryFailureSentence({ kind: 'stale-base', machine: 'thinkcentre', version: 5, cause: 'stale-base', remoteVersion: 7, baseVersion: 4 }) });
+    const row = rowOf('df -h');
+    expect(within(row).getByText('Not delivered')).toBeInTheDocument();
+    expect(within(row).getByText('thinkcentre changed after it was read (it is at version 7): nothing is in force')).toBeInTheDocument();
+    expect(within(row).getByText(/Allow it again: the page reads its policy first/)).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Reload and allow again' })).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Retry delivery' })).toBeNull();
+    expect(within(row).queryByText(/See Details/)).toBeNull();
   });
 
   it('Dismiss of a failure brings the plain waiting row back (the request is still held)', async () => {
@@ -282,17 +298,17 @@ describe('a failed Allow: the row says which step and why', () => {
     await fire({ type: 'start' });
     await fire({ type: 'failed', message: 'wrong passphrase: nothing was signed' });
     await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Dismiss' }));
-    expect(within(rowOf('df -h')).getByText('Waiting now')).toBeInTheDocument();
+    expect(within(rowOf('df -h')).getByText('Waiting')).toBeInTheDocument();
   });
 
-  it('the target refused it after all: State "Not released", the reason in the line, no Allow again', async () => {
+  it('the target refused it after all: State "Denied", the reason in the line, no Allow again', async () => {
     renderTable();
     await allow('df -h');
     await fire({ type: 'start' });
     await fire({ type: 'signed' });
     hold = { state: 'ended', outcome: 'denied' };
     await fire({ type: 'result', result: direct });
-    expect(await within(rowOf('df -h')).findByText('Not released: denied: nothing ran')).toBeInTheDocument();
+    expect(await within(rowOf('df -h')).findByText('Denied: nothing ran')).toBeInTheDocument();
     expect(within(rowOf('df -h')).queryByRole('button', { name: 'Allow again' })).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ type ItemSize = NonNullable<React.ComponentProps<typeof HorizontalStack>['itemSi
 
 const STATE_OPTIONS = [
   { value: 'all', label: 'All' },
-  { value: 'waiting', label: 'Waiting now' },
+  { value: 'waiting', label: 'Waiting' },
   { value: 'refused', label: 'Refused' },
 ];
 

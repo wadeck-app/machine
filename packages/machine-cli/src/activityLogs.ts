@@ -348,6 +348,8 @@ export function openActivityLogs(configDir: string, cache: CountCache, auditFile
       if (auditPresent) received = countLogFile(cache, auditFile, 'audit', (n) => { bytes.cache += n; }, notes, options);
       // ROT-10: an archive never changes, its rows are in its sidecar; a missing or unreadable sidecar is recounted from the archive and said.
       for (const archive of archives) {
+        // Deleted after the listing (the daemon prunes archives past the retention): the end of the history, it counts for nothing.
+        if (!existsSync(archive.path)) continue;
         const sidecar = readSidecar(archive);
         let t: Tally;
         if (sidecar !== undefined) {

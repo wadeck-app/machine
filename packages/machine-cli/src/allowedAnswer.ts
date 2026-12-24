@@ -1,9 +1,7 @@
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { allowedLists, blockedList, lastAcceptedUses, commandAliasView, useKey, ACTIVITY_MAX_COUNT_LINES, type AllowedEntryView, type AllowedListView, type BlockedEntryView, type CommandAliasView, type PolicyMode } from '@wadeck-app/machine-core';
-import { auditLinesNewestFirst } from './activityLogs.js';
-import { historyPruned } from './auditStore.js';
-import { auditLogFile } from './requestsView.js';
+import { allowedLists, blockedList, lookupLastUses, commandAliasView, useKey, type AllowedEntryView, type AllowedListView, type BlockedEntryView, type CommandAliasView, type PolicyMode } from '@wadeck-app/machine-core';
+import { readLastUse } from './lastUseStore.js';
 import { FileUsageStore } from './stores.js';
 import { recordedPolicy, REMOTE_VIEW_LINE } from './allowedView.js';
 import { NotInitializedError } from './errors.js';
@@ -26,10 +24,13 @@ export interface AllowedListUseView extends Omit<AllowedListView, 'entries'> {
 
 /** What the scan of the audit log of THIS machine read; absent on a policy signed here for another machine (its audit log is on that machine). */
 export interface AllowedLastUse {
+  /** Kept for the page of the module (which still prints them): the store reads no lines, so both are 0. */
   scanned: number;
   damaged: number;
-  /** False: the bound stopped the scan, an entry without a date was not used in the lines read, not necessarily never. */
+  /** False: the store does not cover every use (the journal it was built from no longer started at entry 1, or old keys were dropped): an entry without a date may have been used before `since`. */
   complete: boolean;
+  /** Set when `complete` is false: no use before this time is known. */
+  since?: string;
 }
 
 export interface AllowedMachineView {
@@ -116,14 +117,14 @@ export function allowedAnswer(configDir: string, nowSeconds: number): AllowedAns
       let lastUse: AllowedLastUse | undefined;
       let shownLists: AllowedListUseView[] | undefined = lists;
       if (lists !== undefined) {
-        const file = auditLogFile(configDir);
-        try {
-          const uses = lastAcceptedUses(existsSync(file) ? auditLinesNewestFirst(file, () => undefined) : [], lists, ACTIVITY_MAX_COUNT_LINES);
-          // A prune removed the oldest entries: a use before the oldest retained one is unknowable, so the scan is not complete.
-          lastUse = { scanned: uses.scanned, damaged: uses.damaged, complete: uses.complete && !historyPruned(file) };
-          shownLists = lists.map((l) => ({ ...l, entries: l.entries.map((e) => { const at = uses.at.get(useKey(l, e.index)); return at === undefined ? e : { ...e, lastUsedAt: at }; }) }));
-        } catch (e) {
-          warnings.push(`${(e as Error).message}; the last use of the allowed commands is not shown`);
+        // The usage stats (last-use.json, kept by the daemon) outlive the pruning of the audit log. A missing or unreadable file is said, never read as "never used".
+        const store = readLastUse(join(configDir, 'last-use.json'));
+        if (!store.ok) {
+          warnings.push(`${store.message}; the last use of the allowed commands is not shown`);
+        } else {
+          const uses = lookupLastUses(new Map(Object.entries(store.data.uses)), lists, everyone.map((p) => p.uuid));
+          lastUse = { scanned: 0, damaged: 0, complete: store.data.incompleteBefore === null, ...(store.data.incompleteBefore === null ? {} : { since: store.data.incompleteBefore }) };
+          shownLists = lists.map((l) => ({ ...l, entries: l.entries.map((e) => { const at = uses.get(useKey(l, e.index)); return at === undefined ? e : { ...e, lastUsedAt: at }; }) }));
         }
       }
       return {

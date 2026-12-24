@@ -138,12 +138,12 @@ describe('machine requests <machine> (the admin machine asks a peer)', () => {
   it('shows the requests the peer HOLDS (run waits for its owner), with the time left and the commands to allow or deny, and keeps the answer read-only', async () => {
     const waiting = cli(a, ['run', 'laptop', '--address', address, '--shell', SHELL, '--wait', '10s', '--', 'echo', 'held-here'], undefined, { allowLoopbackPeers: true, waitProgressMs: 100 });
     let r = await cli(a, ['requests', 'laptop', '--address', address], prompt);
-    for (let i = 0; i < 100 && !/WAITING NOW/.test(r.out); i++) {
+    for (let i = 0; i < 100 && !/WAITING/.test(r.out); i++) {
       await new Promise((resolve) => setTimeout(resolve, 30));
       r = await cli(a, ['requests', 'laptop', '--address', address], prompt);
     }
     expect(r.code, r.err).toBe(0);
-    expect(r.out.split('\n')[0]).toBe('laptop (admin mode): 1 waiting now, no refused request');
+    expect(r.out.split('\n')[0]).toBe('laptop (admin mode): 1 waiting, no refused request');
     expect(r.out).toMatch(new RegExp(`[0-9a-f]{8} +desktop +\\w+ +\\d+ s +\(now|\d+ s ago) +echo held-here$`, 'm'));
     // Allow is the admin command of THIS machine; the Deny is run on the target (or `machine requests laptop --deny <id>` from here).
     expect(r.out).toContain(`  allow: machine admin allow laptop --shell ${SHELL} -- "echo held-here"`);

@@ -1,5 +1,7 @@
 import React from 'react';
+import { lifeLabel, lifeWord } from '@wadeck-app/machine-core/src/lifeStatus.js';
 import { Badge, HorizontalStack, Icon, IconButton, Text, Tooltip, VerticalStack, type TableColumn } from '@wadeck-app/dsl-ui';
+import { partlyAllowed } from '../lib/allowSetFlow.js';
 import { askedCell, STATE_LABEL, typeBadge } from '../lib/requestsTable.js';
 import { leftText, refusedKey, type TableRow } from '../lib/requestsTableRows.js';
 import { rowActionTips, type RowActionKind } from '../lib/rowActionTips.js';
@@ -31,10 +33,13 @@ function StateCell({ r, c }: { r: TableRow; c: RequestsTableController }) {
   if (r.src.kind === 'set' && r.src.answered) return <Badge label="Allowing" variant="info" tone="subtle" />;
   if (rp !== undefined) return <Badge label={rp.label} variant={rp.variant} tone="subtle" />;
   const left = r.src.kind === 'held' || r.src.kind === 'set' ? r.src.left : undefined;
+  const partly = r.src.kind === 'set' && r.state === 'waiting' ? partlyAllowed(r.src.item.set.entries) : undefined;
   const variant = r.state === 'refused' ? 'default' : r.state === 'answered' ? 'info' : r.expired ? 'danger' : left !== undefined && left <= URGENT_SECONDS ? 'danger' : 'warning';
   return (
     <VerticalStack gap="gap-0.5" align="items-start">
-      <Badge label={r.expired ? 'Expired' : STATE_LABEL[r.state]} variant={variant} tone="subtle" title={r.state === 'refused' && !r.expired ? REFUSED_HINT : undefined} />
+      {/* "Partly allowed (n of m)": the chip keeps the column narrow (the Command column gives way at 1024 px), the count is the line under it and the whole label is its tooltip. */}
+      <Badge label={r.expired ? lifeWord('expired') : partly !== undefined ? lifeWord('partly-allowed') : STATE_LABEL[r.state]} variant={variant} tone="subtle" title={partly !== undefined ? lifeLabel({ state: 'partly-allowed', ...partly }) : r.state === 'refused' && !r.expired ? REFUSED_HINT : undefined} />
+      {partly !== undefined && !r.expired && <Text size="xs" tone="muted" text={`${partly.done} of ${partly.of} allowed`} />}
       {r.state === 'waiting' && left !== undefined && !r.expired && <Text size="xs" tone="muted" text={leftText(left)} />}
     </VerticalStack>
   );

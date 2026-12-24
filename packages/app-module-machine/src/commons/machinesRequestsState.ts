@@ -50,7 +50,12 @@ export interface RequestsMachineSeed {
    * The machine answers the list of its requests but cannot be reached when an Allow is delivered (it went offline meanwhile; no relay keeps the policy). `retries`: what each
    * Retry delivery finds, in order (the last one repeats); `nothing-retained`: the daemon forgot the policy (it restarted), the first retry is the 409.
    */
-  allowOffline?: { retries: Array<'still-offline' | 'delivered'> | 'nothing-retained' };
+  allowOffline?: { retries: Array<'still-offline' | 'delivered'> | 'nothing-retained'; /** The cause is a wake attempt that got no answer: the machine is ASLEEP, not just offline (machine-core offlineKindOf). */ asleep?: true };
+  /**
+   * The Allow is signed and the machine ANSWERS the delivery and refuses (T2, allow-flow-ux.md): `stale-base` (it moved to version 7 after the read), `install-refused` (it refuses the document for
+   * another reason). The sentences are those of machine-core deliveryFailureSentence (the contract test of requestsMock.test.ts reads them back with parseDeliveryFailure).
+   */
+  allowFailure?: 'stale-base' | 'install-refused';
   /**
    * What reading the policy of this machine (`POST /policy-read`, MACH-174) answers; default: `fresh` (version 4, signed by the scenario key), or what the listing mode says (`unreachable`,
    * `too-old` -> `old-build`). `none`: the machine holds no policy (version 0). `stale`: the read is fine and the Allow is then refused (the machine moved on to version 5).
@@ -346,11 +351,20 @@ export function submitAllow(state: RequestsState, body: unknown): RequestsStep<u
   if (seed.policyRead?.mode === 'stale' && (policy as { baseVersion?: unknown }).baseVersion === 4) {
     return { state, answer: err(409, 'stale-base', `the policy of "${target.name}" is at version 5 (installed on this machine), and this one was edited from version 4: reload the page and allow it again. Nothing was stored or sent`) };
   }
+  // The machine answered the delivery and refused (T2): not an offline result, an error answer with the sentence of the daemon (the policy stays pending, or is dropped for a stale base).
+  if (seed.allowFailure !== undefined && target.uuid !== state.machines.admin.uuid) {
+    const signed = typeof (policy as { version?: unknown }).version === 'number' ? (policy as { version: number }).version : 1;
+    // A stale base is refused ONCE: the next Allow reads the target again (it is at its current version) and is accepted. A refusal of the document itself (its clock) repeats until fixed outside.
+    const next = seed.allowFailure === 'stale-base' ? { ...state, byMachine: { ...state.byMachine, [target.uuid]: { ...seed, allowFailure: undefined } } } : state;
+    return seed.allowFailure === 'stale-base'
+      ? { state: next, answer: err(409, 'stale-base', `the policy is signed (version ${signed}) and was refused by "${target.name}" as stale-base: "${target.name}" is at version ${signed + 2}, this one was edited from version ${signed - 1}. Nothing is in force on "${target.name}" and the pending copy was dropped: reload the page and allow it again`) }
+      : { state, answer: err(409, 'delivery-refused', `the policy is signed (version ${signed}) and kept pending, NOT in force: "${target.name}" refused the document (not-yet-valid): the document is not valid yet: the clock of ${target.name} is 4 min behind this machine. Nothing is in force on "${target.name}"; run \`machine admin policy refresh ${target.name}\` to read what it holds`) };
+  }
   const released = seed.held.filter((h) => entries.some((e) => e.shell === h.shell && e.command === h.command)).map((h) => h.id);
   const self = target.uuid === state.machines.admin.uuid;
   // No relay and the machine cannot be reached (the scenario says so): the policy is signed and recorded here, NOT delivered, and the answer says so in the words of the daemon.
   if (!self && (seed.mode === 'unreachable' || seed.allowOffline !== undefined)) {
-    const cause = 'connect ETIMEDOUT';
+    const cause = seed.allowOffline?.asleep === true ? `no answer from "${target.name}" after 60 s and 3 magic packets. Wake-on-LAN gives no acknowledgement, so this cannot say which step failed` : 'connect ETIMEDOUT';
     const retry = `machine admin distribute --policy ~/.machine/policies/${target.uuid}.pending.json`;
     // The daemon keeps the signed policy in memory for Retry delivery, unless it was restarted since (the scenario `nothing-retained`).
     const retained = seed.allowOffline?.retries !== 'nothing-retained';

@@ -1,3 +1,4 @@
+import { deliveryFailureOf, offlineKindOf, type DeliveryFailureView } from '@wadeck-app/machine-core/src/deliveryFailure.js';
 import { deliveryNotice, type AllowResult } from './allowFlow.js';
 
 // How the delivery of a policy reads on the request card: ONE short line per fact, the cause in a smaller line only when the short line cannot carry it,
@@ -54,9 +55,16 @@ export function deliverySummary(result: AllowResult): DeliverySummary {
   return { tone: 'warning', text: `Stored on the relay (${reason})`, cause, explanation: notice.text.replace(/\s*Cause: .*$/s, '') };
 }
 
-/** The ONE plain line of an Allow whose target is offline (the row of the Requests page): no address, port, flag or command; those are in {@link offlineDetails}. */
+/** The row of the delivery-failure table for an offline result: offline, or asleep when the cause says a wake was tried. */
+export function offlineFailure(result: AllowResult): DeliveryFailureView {
+  const cause = result.fallback?.cause ?? '';
+  return deliveryFailureOf({ kind: offlineKindOf(cause), machine: result.target.name, version: result.version, cause });
+}
+
+/** The ONE plain line of an Allow whose target is offline or asleep (the row of the Requests page): no address, port, flag or command; those are in {@link offlineDetails}. `still`: a retry found it the same. */
 export function offlineLine(result: AllowResult, still = false): string {
-  return `${result.target.name} is ${still ? 'still ' : ''}offline: signed, not delivered`;
+  const line = offlineFailure(result).line;
+  return still ? line.replace(' is offline:', ' is still offline:').replace(' did not wake:', ' still did not wake:') : line;
 }
 
 /** What the Details fold of an offline Allow holds, one line each: the cause, the long sentence with the fix, the policy version and the command that lists it. */

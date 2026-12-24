@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildDocument, buildRequestNotice, DOCUMENT_DOMAIN, documentId, generateSigningKeyPair, keyId, nextPolicyBody, signDocument, signNoticeRecipients, signPolicy, verifyInboxDocument, type PolicyBody, type SignedPolicy, type SignedDocument } from '@wadeck-app/machine-core';
+import { buildDocument, buildRequestNotice, DOCUMENT_DOMAIN, documentId, generateSigningKeyPair, keyId, nextPolicyBody, parseDeliveryFailure, signDocument, signNoticeRecipients, signPolicy, verifyInboxDocument, type PolicyBody, type SignedPolicy, type SignedDocument } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { adminKeyFile, unlockAdminKey } from './admin.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
@@ -15,6 +15,7 @@ import { readNoticeSent } from './noticeRecipientsSent.js';
 import { noticesFile, readNotices, recordNotice } from './noticesStore.js';
 import { noticeRecipientsFile, readNoticeRecipients } from './noticeRecipientsStore.js';
 import { acknowledgePending, cli, fakeTiming, ok } from './testing.js';
+import { FileAuditLog } from './stores.js';
 import { createRelayClient, RelayError, type RelayClient } from './relayClient.js';
 
 // The daemon side of the Allow button of the Requests page (decision 76). The BROWSER signs; these tests sign with machine-core (the browser
@@ -584,16 +585,79 @@ describe('the Allow button also sends the list of notice recipients (request-not
       expect(relay.requests.slice(mark).filter((q) => q.method === 'PUT')).toEqual([]);
     });
 
-    it('with no admin relay token, a target that did not answer in time is offline too; one that ANSWERED and refused keeps the relay-error failure', async () => {
+    it('with no admin relay token, a target that did not answer in time is offline too', async () => {
       await twoMachines();
       rmSync(join(a, '_secrets_', 'relay-admin.json'));
       const signed = await browserSigns('laptop', 'echo hello');
       const silent: DirectDelivery = async () => ({ ok: false, code: 'no-answer', cause: 'no ack in 5 s', ms: 5000 });
       expect(await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: silent })).toMatchObject({ ok: true, delivery: 'offline', fallback: { code: 'no-answer' } });
-      const refused: DirectDelivery = async () => ({ ok: false, code: 'refused', cause: 'stale base', ms: 5 });
-      const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: refused });
-      expect(answer).toMatchObject({ ok: false, reason: 'relay-error', recorded: true });
-      expect((answer as { message: string }).message).toMatch(/signed \(version 1\) and kept pending, NOT in force.*stale base.*no relay to keep it/);
+    });
+
+    it('machine requests lists it under SIGNED HERE in the words of the page: Not delivered with the cause, then Installed once the target confirmed (T3)', async () => {
+      await twoMachines();
+      rmSync(join(a, '_secrets_', 'relay-admin.json'));
+      const signed = await browserSigns('laptop', 'echo hello');
+      const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: unreachable([]), audit: (entry) => new FileAuditLog(join(a, 'audit.log')).write(entry as never) });
+      expect(answer).toMatchObject({ ok: true, delivery: 'offline' });
+      const listed = await cli(a, ['requests']);
+      expect(listed.code, listed.err).toBe(0);
+      expect(listed.out).toContain('SIGNED HERE');
+      expect(listed.out).toMatch(/laptop\s+v1\s+Not delivered: connect timed out/);
+      acknowledgePending(a);
+      const after = await cli(a, ['requests']);
+      expect(after.out).toMatch(/laptop\s+v1\s+Installed/);
+    });
+
+    describe('a target that ANSWERED and refused the document (T2: the sentence names what it is, the page reads it back)', () => {
+      it('refused for another reason than the base: kind delivery-refused, the sentence is the one of the table, the policy stays pending', async () => {
+        await twoMachines();
+        rmSync(join(a, '_secrets_', 'relay-admin.json'));
+        const signed = await browserSigns('laptop', 'echo hello');
+        const refused: DirectDelivery = async () => ({ ok: false, code: 'refused', cause: 'laptop refused the document (unverified): altered', ms: 5, refusal: { reason: 'unverified', message: 'cannot verify' } });
+        const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: refused });
+        expect(answer).toMatchObject({ ok: false, reason: 'delivery-refused', recorded: true });
+        const view = parseDeliveryFailure((answer as { message: string }).message);
+        expect(view).toMatchObject({ kind: 'refused', machine: 'laptop', version: 1 });
+        expect(view?.line).not.toMatch(/See Details/);
+        expect(readPendingPolicy(a, readMachine(b).uuid, adminPublicKey())?.body.version).toBe(1);
+      });
+
+      it('refused as stale-base: kind stale-base with both versions, and the pending copy is DROPPED (MACH-208, decision Q3): nothing recorded as signed-and-waiting that can never install', async () => {
+        await twoMachines();
+        rmSync(join(a, '_secrets_', 'relay-admin.json'));
+        const signed = await browserSigns('laptop', 'echo hello');
+        const text = 'policy refused (stale-base): policy changed, reload: this machine is at version 50, the document was edited from version 0';
+        const stale: DirectDelivery = async () => ({ ok: false, code: 'refused', cause: `laptop refused the document (install-refused): ${text}`, ms: 5, refusal: { reason: 'install-refused', message: text } });
+        const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: stale });
+        expect(answer).toMatchObject({ ok: false, reason: 'stale-base', recorded: true });
+        const view = parseDeliveryFailure((answer as { message: string }).message);
+        expect(view).toMatchObject({ kind: 'stale-base', machine: 'laptop', version: 1, remoteVersion: 50 });
+        expect(view?.action.kind).toBe('allow-again');
+        expect(readPendingPolicy(a, readMachine(b).uuid, adminPublicKey())).toBeUndefined();
+        expect(readPolicyRecord(a, readMachine(b).uuid, adminPublicKey())).toBeUndefined();
+      });
+
+      it('a refusal that is not a stale-base never drops the pending copy of ANOTHER version', async () => {
+        await twoMachines();
+        rmSync(join(a, '_secrets_', 'relay-admin.json'));
+        const first = await browserSigns('laptop', 'echo one');
+        const silent: DirectDelivery = async () => ({ ok: false, code: 'no-answer', cause: 'no ack in 5 s', ms: 5000 });
+        await submitPolicy(a, { policy: first.policy, document: first.document }, now(), { direct: silent });
+        expect(readPendingPolicy(a, readMachine(b).uuid, adminPublicKey())?.body.version).toBe(1);
+        const other: DirectDelivery = async () => ({ ok: false, code: 'refused', cause: 'laptop refused the document (unverified): x', ms: 5, refusal: { reason: 'unverified', message: 'x' } });
+        await submitPolicy(a, { policy: first.policy, document: first.document }, now(), { direct: other });
+        expect(readPendingPolicy(a, readMachine(b).uuid, adminPublicKey())?.body.version).toBe(1);
+      });
+
+      it('no route (unknown peer, too old): the sentence is the no-route one with the command that sends the recorded policy', async () => {
+        await twoMachines();
+        rmSync(join(a, '_secrets_', 'relay-admin.json'));
+        const signed = await browserSigns('laptop', 'echo hello');
+        const old: DirectDelivery = async () => ({ ok: false, code: 'peer-too-old', cause: 'laptop runs an older build', ms: 5 });
+        const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: old });
+        expect(answer).toMatchObject({ ok: false, reason: 'relay-error', recorded: true });
+        expect(parseDeliveryFailure((answer as { message: string }).message)).toMatchObject({ kind: 'no-route', machine: 'laptop', command: `machine admin distribute --policy ${policyPendingFile(a, readMachine(b).uuid)}` });
+      });
     });
 
     describe('an offline policy is retained for Retry delivery (#279)', () => {

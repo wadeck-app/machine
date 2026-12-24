@@ -1,3 +1,4 @@
+import { lifeWord } from './lifeStatus.js';
 import { askRisk, askSummary, type CallerAsk } from './callerAsk.js';
 import { describeInput, type InputDeclaration } from './inputDeclaration.js';
 import { declarationFlags } from './stdinInput.js';
@@ -6,7 +7,7 @@ import { allowCommand, describeHistory, type HistoryEntry, type PendingGroup, ty
 import type { PolicyMode } from './policy.js';
 
 // The human layout of `machine requests` (local, `<machine>`, `--all`, `--history`): pure text, no I/O, no clock. A header with the counts, one
-// section per kind (WAITING NOW, REFUSED), each request one aligned table row, at most one line of actions under a section, and a `Notes:` footer of at
+// section per kind (WAITING, REFUSED: the words of lifeStatus.ts, the page prints the same), each request one aligned table row, at most one line of actions under a section, and a `Notes:` footer of at
 // most 3 short lines. No line is wider than REQUESTS_WIDTH and every character is printable ASCII. `--json` is another document and never goes through here.
 
 export const REQUESTS_WIDTH = 100;
@@ -312,14 +313,14 @@ export function layoutRequests(raw: RequestsLayoutInput): string[] {
   const refusedNotices = notices.filter((n) => n.state === 'refused');
   const name = ascii(machine.name);
   const counts = [
-    waiting.length > 0 ? `${waiting.length} waiting now` : 'nothing waiting',
+    waiting.length > 0 ? `${waiting.length} ${lifeWord('waiting').toLowerCase()}` : 'nothing waiting',
     pendingTotal > 0 ? `${pendingTotal} refused (not allowed)` : 'no refused request',
     ...(notices.length > 0 ? [`${notices.length} reported by other machines`] : []),
   ];
   const lines: string[] = [fit(`${name} (${machine.policyMode} mode): ${counts.join(', ')}`)];
 
   if (waiting.length > 0 || heldNotices.length > 0) {
-    lines.push('', `${'Waiting now'.toUpperCase()}  (the caller is connected and waits: answer before the time left runs out)`);
+    lines.push('', `${lifeWord('waiting').toUpperCase()}  (the caller is connected and waits: answer before the time left runs out)`);
     if (waiting.length > 0) {
       lines.push(
         ...table(

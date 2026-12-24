@@ -282,6 +282,11 @@ export class FileAuditLog {
     this.seq += 1;
   }
 
+  /** Seq of the last line written (-1 when the log is empty). */
+  lastSeq(): number {
+    return this.seq - 1;
+  }
+
   /** Hash of the last line: store it elsewhere to detect a log cut off at its end. */
   lastHash(): string {
     return this.prev;
