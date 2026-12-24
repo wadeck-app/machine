@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   applyAck,
   assertOutboxState,
@@ -18,6 +19,8 @@ import { writeFileAtomic } from './fsutil.js';
 // Outbox of app-messages (`<configDir>/app-message-outbox.json`, distributed-mode.md plan step 2). A message waits until the addressee's signed ack or its
 // expiry. The scheduling is pure (machine-core appMessageOutbox.ts); this class loads, writes atomically and writes the audit lines. The file holds the
 // signed message with its payload SEALED (not a secret); audit lines never hold payload (hard rule 8). Not wired into the daemon or carriers yet.
+
+export const appMessageOutboxFile = (configDir: string): string => join(configDir, 'app-message-outbox.json');
 
 export interface OutboxAuditSink {
   write(entry: Record<string, Json>): void;

@@ -26,7 +26,7 @@ describe('app-message handlers', () => {
     const handle = taskInboxHandler(dir, () => 50);
     handle(msg(1));
     handle(msg(1));
-    expect(readAppInbox(dir).messages).toEqual([{ id: msg(1).id, origin: msg(1).origin, topic: 'task', issuedAt: 1, receivedAt: 50, payloadBase64: 'AQID' }]);
+    expect(readAppInbox(dir).messages).toEqual([{ id: msg(1).id, origin: msg(1).origin, topic: 'task', issuedAt: 1, notAfter: msg(1).notAfter, receivedAt: 50, payloadBase64: 'AQID' }]);
   });
 
   it('a corrupt inbox is never replaced by an empty one', () => {

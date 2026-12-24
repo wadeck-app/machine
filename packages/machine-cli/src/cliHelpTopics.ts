@@ -166,6 +166,34 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      no peer or signed document can change it. The running daemon applies a change at its next use.
                                      --reset deletes the setting. Shown by \`machine status\`
 `,
+  'send': `  send <machine> <topic> --stdin | --file <path> [--key <idempotency-key>] [--lifetime <duration>] [--wake] [--address <host:port>] [--json]
+                                     sends ONE application message to ONE machine (the plumbing of the task, queue and flow wrappers; no quorum, no replication).
+                                     The payload is opaque to machine: at most 16 KiB, sealed to the addressee, signed by this machine, never put in an audit line.
+                                     The message is written to the outbox (app-message-outbox.json) BEFORE the first try and leaves it only on the addressee's
+                                     SIGNED acknowledgement, or when it expires (--lifetime 30m, 2h, 7d: 24h by default, 30d at most). The addressee must have a
+                                     handler for the topic and the admin must allow it (machine admin message-rights allow <topic> <origin> <receiver>).
+                                     --key <k>: the same key from this machine is the same message id, so a resend after a crash is a duplicate the addressee
+                                     acknowledges without handling it again; without a key every send is a new message. --wake: when the addressee cannot be
+                                     reached, wake it as machine run --wake does (needs machine peer connect <machine> --wake-mac); it is OFF by default,
+                                     a sleeping machine is said, not woken.
+                                     Exit 0: acknowledged. Exit 1: NOT acknowledged yet (the cause and the Fix are on stderr, the message waits in the outbox: do
+                                     not send it again, machine outbox flush does). Exit 2: usage (nothing was queued). Exit 3: unknown machine.
+                                     --json: one document on stdout for acknowledged and waiting alike: {"id","peer","peerUuid","topic","size","status":"acked"|"waiting",
+                                     "attempts","expiresAt", and "delivery":"handled"|"duplicate" when acked, "reason","message","fix" when waiting}.
+`,
+  'outbox': `  outbox [flush] [--wake] [--json]
+                                     the messages sent from this machine and not acknowledged yet. --json: {"messages":[{"id","peer","peerUuid","topic","size","status":"waiting",
+                                     "attempts","expiresAt","enqueuedAt","lastAttemptAt","nextAttemptAt"}]}; size is the bytes of the signed message.
+                                     flush: sends again what is due (60 s after the last try, then 2 min, 4 min, up to 1 h; a message past its expiry is removed and audited).
+                                     --json: {"results":[<the document of send>],"waiting":<messages still in the outbox>}. Exit 0 when nothing failed, 1 when a message is
+                                     still waiting. --wake is OFF by default, as for send.
+`,
+  'inbox': `  inbox [--topic <topic>] [--json] | ack <id>
+                                     the application messages received from other machines (app-inbox.json; the senders were acknowledged when they were stored).
+                                     --json: {"messages":[{"id","peer","peerUuid","topic","size","status":"received","attempts":0,"expiresAt","issuedAt","receivedAt",
+                                     "payloadBase64"}]}; size is the payload bytes. Read-only and local: no daemon, no network.
+                                     ack <id>: the consumer is done with the message, it is removed from the inbox (exit 1 when the id is not there).
+`,
   'ping': `  ping [<machine>] [--count <n>] [--address <host:port>] [--wake | --no-wake] [--verbose] [--json]
                                      without a machine: relay.json, the relay answers (time, version), the token is accepted and its
                                      access level (machine, machine-admin, full), the local daemon runs, this machine's address record is

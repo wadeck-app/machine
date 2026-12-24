@@ -109,6 +109,13 @@ export interface Parsed {
   until?: string;
   /** `machine run --stdin <file|->`: the payload for the stdin of the command. `machine admin allow` / `machine policy allow --stdin <text|json>`: the format of the input the entry declares (decision 114). */
   stdin?: string;
+  /** `machine send <machine> <topic> --stdin`: the payload is the standard input (a bare flag here; on the other commands `--stdin` takes a value). */
+  sendStdin?: true;
+  /** `machine send`: `--file <path>` (the payload), `--key <idempotency-key>`, `--lifetime <duration>`. `machine inbox --topic <t>`. */
+  file?: string;
+  key?: string;
+  lifetime?: string;
+  topic?: string;
   /** `admin allow` / `policy allow`: `--stdin-max <n>k` (default 64k, at most 512k) and `--stdin-chars <families>` (the whitelist union, mandatory with --stdin). */
   stdinMax?: string;
   stdinChars?: string;

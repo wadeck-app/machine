@@ -14,7 +14,7 @@ import { MAX_PROMPT_TIMEOUT_SECONDS } from './prompt.js';
 const DOCUMENT_SENDING_ADMIN = new Set(['allow', 'allow-set', 'block', 'cmd-alias', 'sign-policy', 'distribute', 'notify-to', 'approve', 'revoke', 'rename', 'alias', 'share-key']);
 
 /** The commands that take no argument, or at most one: a typo is refused instead of silently ignored. */
-const MAX_POSITIONAL: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, network: 3, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, carry: 2, log: 0, install: 1, 'batch-allow': 1 }; // run-log
+const MAX_POSITIONAL: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, network: 3, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, carry: 2, log: 0, install: 1, 'batch-allow': 1, send: 2, outbox: 1, inbox: 2 }; // run-log
 
 /** The fix of `unexpected argument` and of an unknown option: the help of the command when it has one, else the list of commands. */
 export function helpFix(command: string | undefined): string {
@@ -166,12 +166,18 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   if (args.reason !== undefined && args.deny === undefined && !blockCommand && !adminAllowSet && !policySet) {
     return p('--reason only applies to `machine requests --deny`, `machine admin block` and `machine policy block`.', 'machine requests --deny <id> --reason "<text>"', 'the text the caller reads in the refusal or the block');
   }
+  // Direct app-messages (distributed-mode.md step 7): the flags of `send`, `outbox` and `inbox` belong to them alone.
+  const sendFlag: Array<[string, unknown, string]> = [['--file', args.file, 'machine send <machine> <topic> --file <path>'], ['--key', args.key, 'machine send <machine> <topic> --stdin --key <idempotency-key>'], ['--lifetime', args.lifetime, 'machine send <machine> <topic> --stdin --lifetime 2h']];
+  const sendUsed = sendFlag.find(([, v]) => v !== undefined);
+  if (sendUsed !== undefined && command !== 'send') return p(`${sendUsed[0]} only applies to \`machine send\`.`, sendUsed[2], 'a message to ONE machine: the payload is --stdin or --file <path>, --key makes a resend the same message, --lifetime is how long it waits (24h by default, 30d at most)');
+  if (args.topic !== undefined && command !== 'inbox') return p('--topic only applies to `machine inbox`.', `machine inbox --topic ${args.topic}`, 'it lists the messages of one topic');
+  if (args.noWake && (command === 'send' || command === 'outbox')) return p(`--no-wake is not needed on \`machine ${command}\`: it never wakes a machine unless you add --wake.`, `machine ${command === 'send' ? 'send <machine> <topic> --stdin' : 'outbox flush'}`);
   if (args.wake && args.noWake) {
     return p('--wake and --no-wake cannot be combined.', command === 'run' ? 'machine run <machine> --wake -- <command>' : 'machine ping <machine> --wake', '--wake forces the wake of a peer that cannot be reached, --no-wake forbids it');
   }
   // The `admin` commands that hand a signed document to a machine wake it when it sleeps (deliveryWake.ts), like `machine run`.
   const sendsDocument = command === 'admin' && DOCUMENT_SENDING_ADMIN.has(rest[0] ?? '');
-  if ((args.wake || args.noWake) && command !== 'run' && command !== 'ping' && command !== 'batch-allow' && !sendsDocument) {
+  if ((args.wake || args.noWake) && command !== 'run' && command !== 'ping' && command !== 'batch-allow' && command !== 'send' && command !== 'outbox' && !sendsDocument) {
     const flag = args.wake ? '--wake' : '--no-wake';
     return p(`${flag} only applies to \`machine run\`, \`machine batch-allow\`, \`machine ping\` and the \`machine admin\` commands that send a document to a machine (allow, block, revoke, share-key, ...).`, `machine ping <machine> ${flag}`, '`machine wake <machine>` wakes a peer now');
   }

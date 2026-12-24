@@ -46,6 +46,8 @@ export interface InboxMessage {
   origin: string;
   topic: string;
   issuedAt: number;
+  /** Epoch seconds of the expiry the sender signed. Absent in the entries stored before `machine inbox` existed. */
+  notAfter?: number;
   receivedAt: number;
   payloadBase64: string;
 }
@@ -68,6 +70,17 @@ export function readAppInbox(configDir: string): AppInbox {
   }
 }
 
+/** `machine inbox ack <id>`: the consumer is done with the message (the sender was acknowledged long before). False when the id is not in the inbox. */
+export function removeFromAppInbox(configDir: string, id: string): boolean {
+  return withFileLock(appInboxFile(configDir), () => {
+    const inbox = readAppInbox(configDir);
+    const kept = inbox.messages.filter((x) => x.id !== id);
+    if (kept.length === inbox.messages.length) return false;
+    writeFileAtomic(appInboxFile(configDir), `${JSON.stringify({ ...inbox, messages: kept })}\n`, 0o600);
+    return true;
+  });
+}
+
 /** Stores the message in `<configDir>/app-inbox.json` (payload as base64, never interpreted). A full inbox throws: the sender is not acknowledged and keeps the message. */
 export function taskInboxHandler(configDir: string, now: () => number): AppMessageHandler {
   return (m) => {
@@ -77,7 +90,7 @@ export function taskInboxHandler(configDir: string, now: () => number): AppMessa
       if (inbox.messages.length >= APP_INBOX_MAX_MESSAGES) {
         throw new Error(`the app inbox ${appInboxFile(configDir)} is full (${APP_INBOX_MAX_MESSAGES} messages): the message was NOT stored and is not acknowledged. Read and clear the inbox, then the sender's retry is accepted`);
       }
-      inbox.messages.push({ id: m.id, origin: m.origin, topic: m.topic, issuedAt: m.issuedAt, receivedAt: now(), payloadBase64: Buffer.from(m.payload).toString('base64') });
+      inbox.messages.push({ id: m.id, origin: m.origin, topic: m.topic, issuedAt: m.issuedAt, notAfter: m.notAfter, receivedAt: now(), payloadBase64: Buffer.from(m.payload).toString('base64') });
       writeFileAtomic(appInboxFile(configDir), `${JSON.stringify(inbox)}\n`, 0o600);
     });
   };

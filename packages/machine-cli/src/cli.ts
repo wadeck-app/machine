@@ -26,6 +26,7 @@ import { warnLocalAliasLeftover } from './localAliasLeftover.js';
 import { runWake, runWakeInfo } from './cliWake.js';
 import { runNetworkSets } from './cliNetworkSets.js';
 import { runBatchAllow } from './batchAllow.js';
+import { runInbox, runOutbox, runSend } from './cliAppMessage.js';
 import { runAuditCommand } from './cliAudit.js';
 import { runHoldLimits } from './cliHoldLimits.js';
 import { originStatus } from './carryOrigin.js';
@@ -91,6 +92,9 @@ Commands:
   run <machine> -- <command>         run one allowed command on a peer (waits for its owner by default)
   run --explain-pattern "<command>"  offline: the typed template that covers a changing value
   batch-allow <machine> --manifest <file>  ask for a whole set of commands in one request
+  send <machine> <topic> --stdin|--file <f>  send an application message to one machine (kept until it acknowledges)
+  outbox [flush]                     the messages sent and not yet acknowledged; flush sends the due ones again
+  inbox [ack <id>]                   the messages received from other machines; ack removes one once handled
   run-defaults                       what run does when the target does not allow the command yet
   hold-limits                        how many requests this machine holds for its peers
   carry                              keep documents for offline machines (on by default), exclusions
@@ -286,7 +290,14 @@ function parse(argv: string[]): Parsed {
     else if (a === '--status') out.batchStatus = true;
     else if (a === '--withdraw') out.withdraw = valueOf('--withdraw');
     else if (a === '--ttl') out.ttl = valueOf('--ttl');
-    else if (a === '--stdin') out.stdin = valueOf('--stdin');
+    else if (a === '--stdin') {
+      // `machine send <machine> <topic> --stdin` is a bare flag (the payload is the standard input); everywhere else it takes a value.
+      if (own[0] === 'send') out.sendStdin = true;
+      else out.stdin = valueOf('--stdin');
+    } else if (a === '--file') out.file = valueOf('--file');
+    else if (a === '--key') out.key = valueOf('--key');
+    else if (a === '--lifetime') out.lifetime = valueOf('--lifetime');
+    else if (a === '--topic') out.topic = valueOf('--topic');
     else if (a === '--stdin-format') out.stdinFormat = valueOf('--stdin-format');
     else if (a === '--stdin-max') out.stdinMax = valueOf('--stdin-max');
     else if (a === '--stdin-chars') out.stdinChars = valueOf('--stdin-chars');
@@ -434,6 +445,10 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
 
     // Offline and read-only: before the update notice and the leftover warnings, so that its stdout and stderr hold nothing else (a tool reads them in its tests).
     if (command === 'batch-allow') return await runBatchAllow(ctx);
+    // Direct app-messages (distributed-mode.md step 7): the CLI surface the task/queue/flow wrappers call.
+    if (command === 'send') return await runSend(ctx);
+    if (command === 'outbox') return await runOutbox(ctx);
+    if (command === 'inbox') return runInbox(ctx);
 
     // The result of a background update, once, on stderr. Not for `daemon` (it reads the state for its update-loop guard) nor `cli` (the updater and post-update).
     if (command !== 'daemon' && command !== 'cli') printUpdateNotice(configDir, io.cliMeta?.version ?? appVersion(), io.stderr, { blockedShownElsewhere: command === 'status' });
