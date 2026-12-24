@@ -173,3 +173,13 @@ describe('requests-set-proposed-aliases (MACH-232)', () => {
     expect(set.entries[1].proposed).toBeUndefined();
   });
 });
+
+describe('requests-set-flow-13 (MACH-255)', () => {
+  it('one set of 13 commands in one shell, nine of them typed', () => {
+    const { body } = call(routesOf('requests-set-flow-13').routes, 'GET /requests');
+    expect(body.sets).toHaveLength(1);
+    expect(body.sets[0].entries).toHaveLength(13);
+    expect(new Set(body.sets[0].entries.map((e: { shell: string }) => e.shell))).toEqual(new Set(['sh']));
+    expect(body.sets[0].entries.filter((e: { kind: string }) => e.kind === 'typed')).toHaveLength(10);
+  });
+});

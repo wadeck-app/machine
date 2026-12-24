@@ -2,6 +2,7 @@ import type { InputDeclaration } from '@wadeck-app/machine-core';
 import { choiceFromAsk, type CallerAsk } from './callerAsk.js';
 import type { BatchRow } from './batchAllow.js';
 import type { LifetimeChoice } from './lifetimeChoice.js';
+import { readOnlyVerdict } from './quickAllow.js';
 
 // What an Allow signs, named the same way for a single request and for the entries of a set (MACH-211, T4): machine, shell, exact text, what a typed template also matches, the stdin rule,
 // then the lifetime. Pure text: no React, no I/O.
@@ -54,4 +55,42 @@ export function hintedLifetime(asks: ReadonlyArray<CallerAsk | undefined>, chose
   const choice = choiceFromAsk(withLifetime[0] as CallerAsk);
   if (choice === undefined) return { line: `The caller asked for ${words[0]}, which cannot be pre-filled: pick a lifetime below.` };
   return { choice, line: `The caller asked for ${words[0]}: it is pre-filled below. You can change it.` };
+}
+
+// MACH-255: a confirmation proportional to what changes. Above FOLD_ABOVE entries, the recognised read-only exact commands (nothing to read twice) fold behind one control; every
+// entry with a parameter that accepts any value, a stdin rule, or a command that is not recognised as read-only stays listed.
+const FOLD_ABOVE = 5;
+
+const isRoutine = (e: GrantEntry): boolean => !e.widened && e.stdin === undefined && e.expanded === undefined && readOnlyVerdict({ shell: e.shell, command: e.text }).readOnly;
+
+export interface GrantSections {
+  /** Shown at once, in the order of the selection. */
+  listed: GrantEntry[];
+  /** Behind one "Show" control; empty for a small set or when folding would hide fewer than two entries. */
+  folded: GrantEntry[];
+  /** The shell every entry runs in; absent when they differ (each entry then names its own). */
+  shell?: string;
+}
+
+export function grantSections(entries: readonly GrantEntry[]): GrantSections {
+  const shells = [...new Set(entries.map((e) => e.shell))];
+  const shell = shells.length === 1 ? { shell: shells[0] as string } : {};
+  const routine = entries.length > FOLD_ABOVE ? entries.filter(isRoutine) : [];
+  if (routine.length < 2) return { listed: [...entries], folded: [], ...shell };
+  return { listed: entries.filter((e) => !routine.includes(e)), folded: routine, ...shell };
+}
+
+/** The one line the confirmation opens with: how many commands, where, in which shell, and how many of each kind. */
+export function grantSummary(machine: string, entries: readonly GrantEntry[]): string {
+  const shells = [...new Set(entries.map((e) => e.shell))].sort();
+  const readOnly = entries.filter((e) => !e.widened && readOnlyVerdict({ shell: e.shell, command: e.text }).readOnly).length;
+  const wildcard = entries.filter((e) => e.widened).length;
+  const other = entries.length - readOnly - wildcard;
+  const parts = [
+    ...(readOnly > 0 ? [`${readOnly} recognised read-only`] : []),
+    ...(wildcard > 0 ? [`${wildcard} with parameters that accept any value`] : []),
+    ...(other > 0 ? [`${other} exact ${other === 1 ? 'command' : 'commands'} not recognised as read-only`] : []),
+  ];
+  const shellText = shells.length === 1 ? `shell ${shells[0]}` : `shells ${shells.slice(0, -1).join(', ')} and ${shells[shells.length - 1]}`;
+  return `${entries.length} ${entries.length === 1 ? 'command' : 'commands'} on ${machine}, ${shellText}: ${parts.join(', ')}.`;
 }

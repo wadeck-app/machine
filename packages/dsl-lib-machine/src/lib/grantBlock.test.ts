@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { grantEntries, hintedLifetime, setAllowTitle, WIDENING_LINE } from './grantBlock.js';
+import { grantEntries, grantSections, grantSummary, hintedLifetime, setAllowTitle, WIDENING_LINE } from './grantBlock.js';
 
 // MACH-211 (T4): what an Allow signs, named the same way for a single request and for the entries of a set. Pure text, no React.
 
@@ -62,5 +62,44 @@ describe('hintedLifetime: what the callers asked, applied or an explicit choice'
     const r = hintedLifetime([{ times: 20 }], true);
     expect(r.choice).toBeUndefined();
     expect(r.line).toBe('The caller asked for 20 calls. The lifetime below is the one you chose.');
+  });
+});
+
+// MACH-255: a confirmation proportional to what changes.
+describe('grantSections and grantSummary (MACH-255)', () => {
+  const exact = (text: string, shell = 'sh') => ({ shell, text, widened: false });
+  const typed = (text: string, shell = 'sh') => ({ shell, text, widened: true });
+
+  it('a small set is listed whole, nothing folded', () => {
+    const s = grantSections([exact('uname -a'), exact('df -h'), typed('flow show <f:name(dot)>')]);
+    expect(s.folded).toHaveLength(0);
+    expect(s.listed).toHaveLength(3);
+  });
+
+  it('a large set lists the wildcard, stdin and unrecognised entries and folds the recognised read-only exact ones', () => {
+    const entries = [exact('uname -a'), exact('df -h'), exact('uptime'), exact('flow run x'), typed('flow show <f:name(dot)>'), { ...exact('jq .'), stdin: { format: 'json', chars: ['alnum'], maxBytes: 1 } as never }];
+    const s = grantSections(entries);
+    expect(s.folded.map((e) => e.text)).toEqual(['uname -a', 'df -h', 'uptime']);
+    expect(s.listed.map((e) => e.text)).toEqual(['flow run x', 'flow show <f:name(dot)>', 'jq .']);
+  });
+
+  it('a single recognised read-only entry among many is not folded (one entry behind a fold is noise)', () => {
+    const s = grantSections([exact('uname -a'), typed('a <x:int(1,2)>'), typed('b <x:int(1,2)>'), typed('c <x:int(1,2)>'), typed('d <x:int(1,2)>'), typed('e <x:int(1,2)>')]);
+    expect(s.folded).toHaveLength(0);
+  });
+
+  it('the shell is one value when every entry has it, absent when they differ', () => {
+    expect(grantSections([exact('a'), exact('b')]).shell).toBe('sh');
+    expect(grantSections([exact('a'), exact('b', 'cmd')]).shell).toBeUndefined();
+  });
+
+  it('the summary counts the entries by what they allow', () => {
+    const entries = [exact('uname -a'), exact('df -h'), typed('flow show <f:name(dot)>'), typed('flow v <f:name(dot)>'), exact('flow status')];
+    expect(grantSummary('mac-m2', entries)).toBe('5 commands on mac-m2, shell sh: 2 recognised read-only, 2 with parameters that accept any value, 1 exact command not recognised as read-only.');
+  });
+
+  it('the summary of one entry and of mixed shells', () => {
+    expect(grantSummary('m', [exact('uname -a')])).toBe('1 command on m, shell sh: 1 recognised read-only.');
+    expect(grantSummary('m', [exact('uname -a'), exact('dir', 'cmd')])).toBe('2 commands on m, shells cmd and sh: 1 recognised read-only, 1 exact command not recognised as read-only.');
   });
 });

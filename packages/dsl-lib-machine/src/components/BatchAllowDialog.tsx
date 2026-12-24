@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Spinner, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AuditNote } from '../lib/adminFailure.js';
 import type { AllowApi, AllowContext, AllowResult } from '../lib/allowFlow.js';
 import { aliasesOfSelection, entryAsBatchRow } from '../lib/allowSetFlow.js';
@@ -13,7 +13,7 @@ import type { AllowSetItem } from './requestRows.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { GrantList } from './GrantList.js';
-import { grantEntries, hintedLifetime, setAllowTitle } from '../lib/grantBlock.js';
+import { grantEntries, grantSummary, hintedLifetime, setAllowTitle } from '../lib/grantBlock.js';
 import { untilPhrase } from '../lib/allowDialogText.js';
 import type { AllowDialogEvent } from './allowDialogEvent.js';
 import { LabelledStack } from './forks/LabelledStack.js';
@@ -98,7 +98,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
   const title = onlySet !== undefined ? setAllowTitle({ picked: selectionOf(onlySet).picked.length, total: onlySet.set.entries.length, setName: onlySet.set.name, machines: machineNames }) : `Allow ${count} ${count === 1 ? 'request' : 'requests'} on ${machineNames}?`;
 
   if (phase.kind === 'loading') {
-    return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" onConfirm={() => undefined} onCancel={onClose} notes={['Checking the current policies...']} />;
+    return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" onConfirm={() => undefined} onCancel={onClose}>{/* MACH-255: the owner sees at once what the wait is (the PIN, then the policy of each machine is read), and can still cancel. */}<Spinner size="sm" label={`Reading the policy of ${machineNames}...`} /></ConfirmSignModal>;
   }
   if (phase.kind === 'info' || phase.kind === 'failed') {
     return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" error={phase.kind === 'failed' ? phase.message : null} errorNote={phase.kind === 'failed' ? (phase.auditNote ?? null) : null} notes={phase.kind === 'info' ? [phase.message] : []} onConfirm={() => undefined} onCancel={onClose} />;
@@ -166,7 +166,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
   return (
     <ConfirmSignModal
       title={title}
-      summary={onlySet !== undefined ? 'One lifetime for every ticked entry.' : `${count} selected ${count === 1 ? 'request' : 'requests'}, one lifetime for all.`}
+      summary={groups.length === 1 ? grantSummary(machineNames, grantEntries((groups[0] as (typeof groups)[number]).rows.map((r) => ({ ...r, command: r.renewal?.entry ?? r.command })))) : `${count} selected ${count === 1 ? 'request' : 'requests'}, one lifetime for all.`}
       consequence={`Every trusted peer may then run ${exact ? (count === 1 ? 'exactly this command' : 'exactly these commands') : 'these commands and every variant of the generic ones'} on ${machineNames} ${untilPhrase(words)}.`}
       folded={
         <VerticalStack gap="gap-1">
@@ -199,7 +199,6 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
         <GrantList key={g.machine.uuid} machine={g.machine.name} entries={grantEntries(g.rows.map((r) => ({ ...r, command: r.renewal?.entry ?? r.command })))} />
       ))}
       {hints.line !== undefined && <Text size="xs" tone="muted" data={{ testid: 'lifetime-hint' }} text={hints.line} />}
-      {sets.length > 0 && hints.line === undefined && <Text size="xs" tone="muted" text="One lifetime for every entry." />}
       <LifetimePicker choice={choice} onChange={setChoice} busy={busy} label="How long?" quiet />
       {repeatedHint !== undefined && <Text size="xs" tone="muted" text={repeatedHint} />}
     </ConfirmSignModal>

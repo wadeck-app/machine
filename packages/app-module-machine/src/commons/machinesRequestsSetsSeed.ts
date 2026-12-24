@@ -10,7 +10,7 @@ const THINKCENTRE = '22222222-2222-4222-8222-222222222222';
 const MAC_M2 = '33333333-3333-4333-8333-333333333333';
 const DAY = 86400;
 
-export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-after-allow', 'requests-sets-unreadable', 'requests-set-aliases', 'requests-set-proposed-aliases', 'requests-local-peer', 'requests-local-mixed', 'requests-local-self', 'requests-set-expiring'] as const;
+export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-after-allow', 'requests-sets-unreadable', 'requests-set-aliases', 'requests-set-proposed-aliases', 'requests-local-peer', 'requests-local-mixed', 'requests-local-self', 'requests-set-expiring', 'requests-set-flow-13'] as const;
 export type RequestsSetsSeedName = (typeof REQUESTS_SETS_SEED_NAMES)[number];
 
 const JSON_STDIN = { format: 'json' as const, maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] };
@@ -153,6 +153,36 @@ export function requestsSetsSeed(name: RequestsSetsSeedName, startedAtMs: number
       own.held = [];
       own.pending = [];
       own.sets = [taskSet('5e7a0040', { ttlSeconds: 25, askedSecondsAgo: 500 })];
+      break;
+    case 'requests-set-flow-13':
+      // The set the owner reported (MACH-255): 13 commands of "flow remote", the same shell, nine typed ones that accept any value, one that starts a job. Allow shows ONE legend and ONE shell.
+      own.held = [];
+      own.pending = [];
+      own.sets = [
+        {
+          id: '5e7a0055',
+          name: 'flow remote',
+          tool: 'flow 2026.12.4',
+          peerUuid: '55555555-5555-4555-8555-555555555555',
+          peerName: 'yoga6',
+          ttlSeconds: 86_100,
+          entries: [
+            'flow status',
+            'flow history --json',
+            'flow history --json -n <n:int(1,500)>',
+            'flow history --json -n <n:int(1,500)> --offset <o:int(0,100000)>',
+            'flow history --json --status <s:enum(completed|failed|running|queued)>',
+            'flow history --json --flow <f:name(dot)>',
+            'flow history --json -n <n:int(1,500)> --flow <f:name(dot)>',
+            'flow show <f:name(dot)> --json',
+            'flow versions <f:name(dot)>',
+            'flow run <f:name(dot)> -p <p:name(dot)> --json',
+            'flow run <f:name(dot)> -p <p:name(dot)> --wait --timeout <t:duration(1,86400)> --json',
+            'flow show <e:name(dot)>',
+            'flow run "$(npm root -g)/@wadeck-app/flow-cli/sandbox-image/build-sandbox-image.yml" -p flow-probe',
+          ].map((text, i) => ({ id: `flow-${i + 1}`, text, for: '1d' })),
+        },
+      ];
       break;
     case 'requests-sets-unreadable':
       own.sets = [];

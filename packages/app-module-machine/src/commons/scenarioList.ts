@@ -568,6 +568,11 @@ const requestsSets: RequestsSetsScenario[] = [
     label: 'Requests: a set that expires',
     hint: `One set "task remote" ends 25 s after the scenario starts: when its countdown reaches "expired" the row has no live checkbox (disabled, its tooltip says why) and no Allow or Deny. The 10 s refresh of the page then removes it (a real daemon forgets it), so it stays visible for a few seconds only: look right after the countdown ends. ${SIGN}`,
   },
+  {
+    id: 'requests-set-flow-13',
+    label: 'Requests: a set of 13 commands (flow remote)',
+    hint: `The set "flow remote" asked by yoga6: 13 commands, one shell, nine with parameters that accept any value, one that starts a job. Tick the set and press Allow: the dialog shows a busy line while the policy is read, then one summary line, the shell once, the "also matches" legend once and the commands. ${SIGN}`,
+  },
 ];
 
 // The global the page-side signer reads to use a FAKE extension in the real page (dev server only, see dsl-lib-machine lib/signer/signerRoute.ts SCENARIO_GLOBAL). Browser-safe: no import.

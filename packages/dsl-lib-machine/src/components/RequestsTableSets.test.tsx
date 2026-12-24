@@ -23,12 +23,15 @@ let calls: Call[];
 let routes: ReturnType<typeof requestsRoutes>;
 let resolveFails: string | undefined;
 let allowFails: string | undefined;
+// The read of the policy of a machine (GET /allow/<machine>) waits for this promise when a test holds it: the dialog is then seen while it reads.
+let holdReads: Promise<void> | undefined;
 
-function install(): void {
-  routes = requestsRoutes(requestsSetsSeed('requests-set-waiting', Date.now()));
+function install(seed: Parameters<typeof requestsSetsSeed>[0] = 'requests-set-waiting'): void {
+  routes = requestsRoutes(requestsSetsSeed(seed, Date.now()));
   const compiled = compileRoutes(routes);
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
     calls.push({ url, body });
+    if (holdReads !== undefined && url.startsWith(`GET ${P}/allow/`)) await holdReads;
     if (allowFails !== undefined && url === `POST ${P}/allow`) throw new Error(allowFails);
     if (resolveFails !== undefined && url === `POST ${P}/allow-sets/resolve`) throw new Error(resolveFails);
     const [method, path] = url.split(' ') as [string, string];
@@ -48,6 +51,7 @@ beforeEach(() => {
   calls = [];
   resolveFails = undefined;
   allowFails = undefined;
+  holdReads = undefined;
 });
 afterEach(async () => {
   await signingsSettled();
@@ -68,6 +72,11 @@ function propsOf(): RequestsTableProps {
     refused: [],
     sets: sets.map((set) => ({ set, machineRef: 'self', canAllow: true, allowNote: '', fetchedAtMs: Date.now() })),
   };
+}
+
+function propsOf13(): RequestsTableProps {
+  const page = get('/requests');
+  return { ...propsOf(), sets: page.sets.map((set: AllowSet) => ({ set, machineRef: 'self', canAllow: true, allowNote: '', fetchedAtMs: Date.now() })) };
 }
 
 async function unlock(): Promise<void> {
@@ -203,6 +212,29 @@ describe('a set of commands in the batch Allow of the table (real crypto)', () =
     expect(posts('/allow-sets/resolve')[0]?.body).toMatchObject({ id: '5e7a0001', deny: true, reason: 'not today' });
     expect(posts('/allow')).toHaveLength(0);
     await waitFor(() => expect(screen.queryByText('task remote')).toBeNull());
+  });
+});
+
+describe('MACH-255: the confirmation of a set of 13 commands is proportional to what changes', () => {
+  it('shows a busy line at once, then one summary, ONE shell, ONE legend, and the Sign button', async () => {
+    install('requests-set-flow-13');
+    let release: () => void = () => undefined;
+    holdReads = new Promise<void>((resolve) => (release = resolve));
+    render(<RequestsTable {...propsOf13()} />);
+    await userEvent.click(within(rowOf('flow remote')).getAllByRole('checkbox')[0] as HTMLElement);
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Allow: Once' }));
+    // Synchronous: no await between the click and this read, the policy has not been read yet.
+    const dialog = screen.getByRole('dialog', { name: /^Allow 13 of 13 entries of "flow remote" on / });
+    expect(within(dialog).getByText(/Reading the policy of /)).toBeVisible();
+    expect(within(dialog).queryByTestId('grant-list')).toBeNull();
+    release();
+    // The dialog is a new element once the policy is read (it asks, it no longer only informs): read it again.
+    const grant = await screen.findByTestId('grant-list', undefined, { timeout: 10_000 });
+    expect(within(grant).getAllByText(/Also matches other commands of the same form/)).toHaveLength(1);
+    expect(within(grant).getAllByText('Shell: sh')).toHaveLength(1);
+    expect(screen.queryByText(/Reading the policy of /)).toBeNull();
+    expect(screen.getByText(/^13 commands on .*, shell sh: .*10 with parameters that accept any value/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sign and allow' })).toBeInTheDocument();
   });
 });
 
