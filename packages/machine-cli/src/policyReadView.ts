@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { assertPolicyBody, type PolicyReadData, type SignedPolicy } from '@wadeck-app/machine-core';
+import { POLICY_OP_LEVEL, assertPolicyBody, retainedOps, type PolicyReadData, type SignedPolicy } from '@wadeck-app/machine-core';
 import { readAdminPin } from './admin.js';
 import { activePolicyState } from './network.js';
-import type { PolicyReadDeps } from './peerService.js';
+import { opsStoreStateOf } from './opStatusView.js';
+import type { PolicyReadDeps, PolicyReadOpsSource } from './peerService.js';
 import { policyFiles } from './policyMode.js';
-import { nodeStoreCtx, readStoreLine, storeInvolved } from './policyStore.js';
+import { issueResetToken, nodeStoreCtx, readStoreLine, storeInvolved } from './policyStore.js';
 
 // What the daemon answers to a `policy-read` (policy-read-from-target.md): the policy line in force, read from the files the daemon itself enforces.
 // The signature is not checked here (the daemon verified it at install); the ADMIN verifies the document again (`verifyFetchedBase`).
@@ -16,7 +17,7 @@ export function readPolicyForRead(configDir: string): Omit<PolicyReadData, 'id' 
   const { mode, version, highestSeen } = activePolicyState(configDir);
   // The owner's list stays the owner's (less disclosure), and the admin cannot adopt a document signed by a local key.
   if (mode === 'local') return { mode, version, highestSeen };
-  // A target in store mode answers from the store: the effective base (the retained restrictions travel with the policy-read frames of package 5, not built), the floor
+  // A target in store mode answers from the store: the effective base (the retained restrictions travel in the v 2 read, `readPolicyOpsSource`), the floor
   // max(store, mirror). A damaged, rolled-back or deleted store is the loader's error, with its fix: never a silent version 0.
   const line = storeInvolved(configDir) ? readStoreLine(nodeStoreCtx(configDir, Math.floor(Date.now() / 1000))) : undefined;
   if (line?.kind === 'refused') throw new Error(`policy store ${line.code}: ${line.message}`);
@@ -42,6 +43,33 @@ export function readPolicyForRead(configDir: string): Omit<PolicyReadData, 'id' 
   return { mode, version, highestSeen, document: current.signed };
 }
 
+/**
+ * What a v 2 `policy-read` reads (policy-deltas-candidate.md 2.3, 3.2): the policy line plus, for a store, the retained signed ops and the generation they come from,
+ * ONE loader pass so that the document and the ops are of the same generation. A store that cannot be used is answered, not thrown: cause, floor and fix, and for a
+ * damaged one the reset token (written to `policy-store.reset.json`, replacing a pending one: decision 34). Local mode: the plain line.
+ */
+export function readPolicyOpsSource(configDir: string): PolicyReadOpsSource {
+  const { mode, version, highestSeen } = activePolicyState(configDir);
+  if (mode === 'local') return { kind: 'plain', line: { mode, version, highestSeen } };
+  const line = storeInvolved(configDir) ? readStoreLine(nodeStoreCtx(configDir, Math.floor(Date.now() / 1000))) : undefined;
+  if (line?.kind === 'refused') {
+    const state = opsStoreStateOf(line);
+    if (state === 'ok' || state === 'old-layout') throw new Error(`policy store ${line.code}: unexpected state`);
+    const token = line.code === 'store-damaged' ? issueResetToken(nodeStoreCtx(configDir, Math.floor(Date.now() / 1000))) : undefined;
+    const reset = token?.state === 'issued' ? { token: token.token, fileDigest: token.fileDigest, resetBase: token.resetBase } : undefined;
+    return { kind: 'unusable', state, opsLevel: POLICY_OP_LEVEL, floor: line.floor, message: line.message, ...(reset === undefined ? {} : { reset }) };
+  }
+  if (line?.kind === 'store') {
+    return {
+      kind: 'page',
+      line: { mode, version: line.store.version, highestSeen: line.floor, ...(line.store.base === null ? {} : { document: line.store.base }) },
+      ops: { state: 'ok', opsLevel: POLICY_OP_LEVEL, gen: line.gen, retained: retainedOps(line.store) },
+    };
+  }
+  // Old layout: today's files, today's checks; no generation holds an op.
+  return { kind: 'page', line: readPolicyForRead(configDir), ops: { state: 'old-layout', opsLevel: POLICY_OP_LEVEL, gen: 0, retained: [] } };
+}
+
 export function makePolicyReadDeps(configDir: string, log: (line: string) => void): PolicyReadDeps {
   return {
     adminPublicKey: () => {
@@ -54,5 +82,6 @@ export function makePolicyReadDeps(configDir: string, log: (line: string) => voi
       }
     },
     read: () => readPolicyForRead(configDir),
+    readOps: () => readPolicyOpsSource(configDir),
   };
 }

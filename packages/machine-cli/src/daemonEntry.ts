@@ -30,6 +30,7 @@ import { policyFingerprint } from './policyMode.js';
 import { reconcileAtStart } from './policyStore.js';
 import { makeRequestsListDeps } from './requestsView.js';
 import { makePolicyReadDeps } from './policyReadView.js';
+import { makeOpStatusDeps } from './opStatusView.js';
 import { createRequestNotifier, type RequestNotifier } from './requestNotifier.js';
 import { createDocumentApplier } from './documentApply.js';
 import { recordNoticeEndOutcome } from './noticeEnds.js';
@@ -283,6 +284,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         // The read-only `requests-list` exchange (decision 74): signed by the admin, answered from this machine's audit.log.
         requests: makeRequestsListDeps(configDir, now, log),
         policyRead: makePolicyReadDeps(configDir, log),
+        // The unsigned, display-only `op-status` (policy-deltas-candidate.md 3.2): the status rows of the store. It grants nothing.
+        opStatus: makeOpStatusDeps(configDir),
         // The outcome of every hold is kept, so the Requests page can tell the person that the command was released (or why not) after an Allow.
         holds: { table: holds, onChange: () => inbox?.holdChanged(), onEnded: (id, outcome, failure) => recordNoticeEndOutcome(configDir, { machine: self.uuid, id, outcome, at: now(), ...(failure !== undefined ? { failure } : {}) }, now()) },
         notices: makeNoticeStoreDeps(configDir),

@@ -30,6 +30,8 @@ export interface StoreFixture {
   uuid: string;
   adminPublicKey: string;
   adminKeyId: string;
+  /** The test admin private key (PKCS8): signs the reads and requests of a test admin machine. */
+  adminPrivateKeyPkcs8: Uint8Array;
   policy(version: number, defaults: PolicyEntry[], over?: Partial<PolicyBody>): SignedPolicy;
   op(items: OpItem[], over?: { id?: string; now?: number }): SignedPolicyOp;
   /** The sealed, admin-signed document envelope of a payload for THIS machine (what the relay inbox or `deliver-document` carries). */
@@ -48,6 +50,7 @@ export function makeStoreFixture(prefix = 'machine-store-'): StoreFixture {
     uuid: machine.uuid,
     adminPublicKey: admin.publicKey,
     adminKeyId,
+    adminPrivateKeyPkcs8: admin.privateKeyPkcs8,
     policy(version, defaults, over = {}) {
       const b = { target: machine.uuid, version, baseVersion: version - 1, adminKeyId, issuedAt: NOW, notBefore: NOW - 60, notAfter: NOW + 3600, defaults, peers: {}, ...over } as PolicyBody;
       return signPolicy({ ...b, v: policyBodyVersion([b.defaults, ...Object.values(b.peers)], b.deny, b.aliases, { reads: b.reads, resets: b.resets }) }, admin.privateKeyPkcs8);

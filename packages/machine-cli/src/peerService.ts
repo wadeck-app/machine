@@ -43,10 +43,20 @@ import {
   buildRequestsListAnswer,
   verifyRequestsList,
   MAX_POLICY_READS_PER_MINUTE,
+  MAX_OP_STATUS_PER_MINUTE,
+  POLICY_OP_LEVEL,
+  buildOpStatusAnswer,
   buildPolicyReadAnswer,
+  buildPolicyReadPage,
+  buildPolicyReadUnusable,
+  parseOpStatusRequest,
   verifyPolicyRead,
+  type OpStatusAnswer,
+  type OpStatusView,
+  type OpsStoreState,
   type PolicyReadAnswer,
   type PolicyReadData,
+  type SignedPolicyOp,
   parseRevocationHello,
   shouldSendRevocations,
   type RequestsListAnswer,
@@ -100,6 +110,8 @@ export const DEFAULT_MAX_REFUSALS_PER_SESSION = 20;
  * because it is the main traffic.
  */
 export const MAX_RUNS_PER_PEER_PER_MINUTE = 60;
+/** Later pages of one read of the restrictions (cursor above 0): a full store of 256 ops is a handful of pages. */
+export const MAX_POLICY_READ_PAGES_PER_MINUTE = 60;
 /** Client-side deadline: the server's command timeout plus a margin for the network and the output. */
 export const DEFAULT_ANSWER_TIMEOUT_MS = DEFAULT_TIMEOUT_MS + 30_000;
 /** How often a held request looks at the policy, the owner's Deny, the peer registration and the deadline. */
@@ -203,13 +215,29 @@ export interface PeerServiceDeps {
   allowSets?: AllowSetDeps;
   /** The read-only `policy-read` frame (policy-read-from-target.md): the admin reads the signed policy this machine enforces now. Absent: it is an unknown message, as with an older build. */
   policyRead?: PolicyReadDeps;
+  /** The unsigned, display-only `op-status` frame (policy-deltas-candidate.md 3.2): what became of the restriction ops the sender signed. Absent: it is an unknown message, as with an older build. */
+  opStatus?: OpStatusDeps;
 }
+
+export interface OpStatusDeps {
+  /** What the store holds about ops. Throws, naming the file and the fix, when it cannot be read at all. */
+  read: () => OpStatusView;
+}
+
+/** What a v 2 `policy-read` (restrictions) reads from the store of this machine: one consistent view, paged by the service. */
+export type PolicyReadOpsSource =
+  /** Local mode (or no store question): the plain answer, no restrictions section. */
+  | { kind: 'plain'; line: Omit<PolicyReadData, 'id' | 'now' | 'ops'> }
+  | { kind: 'page'; line: Omit<PolicyReadData, 'id' | 'now' | 'ops'>; ops: { state: Extract<OpsStoreState, 'ok' | 'old-layout'>; opsLevel: number; gen: number; retained: SignedPolicyOp[] } }
+  | { kind: 'unusable'; state: Exclude<OpsStoreState, 'ok' | 'old-layout'>; opsLevel: number; floor: number; message: string; reset?: { token: string; fileDigest: string; resetBase: number } };
 
 export interface PolicyReadDeps {
   /** The pinned admin public key; undefined when this machine is not enrolled. */
   adminPublicKey: () => string | undefined;
   /** The policy line in force (mode, counters, signed document). Throws, with the file and the fix, when the store is inconsistent or unreadable. */
   read: () => Omit<PolicyReadData, 'id' | 'now'>;
+  /** The restrictions read (request v 2). Absent: a v 2 request is refused `ops-read-unavailable`. */
+  readOps?: () => PolicyReadOpsSource;
 }
 
 export interface AllowSetDeps {
@@ -304,7 +332,7 @@ type Announce = (outcome: NoticeOutcome, failure?: HoldFailure) => void;
 type HoldOutcome = { kind: 'decision'; decision: AllowedDecision; announce: Announce } | { kind: 'answer'; answer: PeerAnswer } | { kind: 'dropped' };
 
 /** What the service sends: the answer of a `run`, or the answer of a `requests-list` (read-only, decision 74).*/
-type ServiceAnswer = PeerAnswer | RequestsListAnswer | PolicyReadAnswer | AllowSetAck | AllowSetResolveAck | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
+type ServiceAnswer = PeerAnswer | RequestsListAnswer | PolicyReadAnswer | OpStatusAnswer | AllowSetAck | AllowSetResolveAck | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
 
 
 interface SyncState {
@@ -594,6 +622,8 @@ class PeerService {
   }
 
   private readonly policyReadLimiter = new PeerRateLimiter(MAX_POLICY_READS_PER_MINUTE, 'policy-read-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
+  /** The later pages of one read of the restrictions (cursor above 0): a full store of 256 ops is several pages, so they do not draw on the limit of the reads. */
+  private readonly policyReadPageLimiter = new PeerRateLimiter(MAX_POLICY_READ_PAGES_PER_MINUTE, 'policy-read-page-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
 
   /** The gates of a `policy-read` request, in the order of `requests-list`: admin signature, target, connection, start time, replay, rate, audit, then the read. */
   private policyRead(session: PeerSession, message: unknown, policyRead: PolicyReadDeps): ServiceAnswer {
@@ -609,21 +639,77 @@ class PeerService {
     if (body.issuedAt < this.startedAt) return this.refuse(session, body.id, 'predates-start', 'request refused: it was issued before this machine\'s daemon started; send it again');
     const fresh = this.replay.accept(session.peerId, body.nonce, body.expiresAt, now);
     if (!fresh.ok) return this.refuse(session, body.id, fresh.reason, fresh.message);
-    if (this.policyReadLimiter.hit(session.peerId)) return this.refuse(session, body.id, 'rate-limited', `too many policy reads from this peer (limit ${MAX_POLICY_READS_PER_MINUTE} per minute): retry in a minute`);
+    const ops = body.v === 2;
+    if (ops && policyRead.readOps === undefined) {
+      return this.refuse(session, body.id, 'ops-read-unavailable', `${this.deps.self.name} does not serve the restrictions read: read its policy without them, or update the daemon of that machine (machine cli update)`);
+    }
+    const page = ops && (body.cursor ?? 0) > 0;
+    if (page) {
+      if (this.policyReadPageLimiter.hit(session.peerId)) return this.refuse(session, body.id, 'rate-limited', `too many policy read pages from this peer (limit ${MAX_POLICY_READ_PAGES_PER_MINUTE} per minute): retry in a minute`);
+    } else if (this.policyReadLimiter.hit(session.peerId)) {
+      return this.refuse(session, body.id, 'rate-limited', `too many policy reads from this peer (limit ${MAX_POLICY_READS_PER_MINUTE} per minute): retry in a minute`);
+    }
     // No audit, no disclosure: the exchange is recorded BEFORE the policy is read. The allow list itself is not copied in the log.
     try {
-      this.recordStrict({ event: 'policy-read', source: session.peerId, id: body.id });
+      this.recordStrict({ event: 'policy-read', source: session.peerId, id: body.id, ...(ops ? { ops: true, cursor: body.cursor ?? 0 } : {}) });
     } catch (e) {
       this.problem(`cannot write the audit log (${(e as Error).message}): policy reads are refused until it works again`);
       return this.refuse(session, body.id, 'audit-unavailable', 'this machine cannot write its audit log; nothing was sent. Fix the disk or permissions of the machine\'s audit log');
     }
+    const maxBytes = (this.deps.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES) - 1024;
     try {
-      return buildPolicyReadAnswer({ id: body.id, now, ...policyRead.read() }, (this.deps.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES) - 1024);
+      if (ops && policyRead.readOps !== undefined) {
+        const source = policyRead.readOps();
+        if (source.kind === 'plain') return buildPolicyReadAnswer({ id: body.id, now, ...source.line }, maxBytes);
+        if (source.kind === 'unusable') {
+          const { kind: _kind, ...rest } = source;
+          this.problem(`policy store ${source.state}: ${safe(source.message, 400)}`);
+          return buildPolicyReadUnusable({ id: body.id, now, mode: 'admin', ...rest }, maxBytes);
+        }
+        return buildPolicyReadPage({ id: body.id, now, maxBytes, line: source.line, ops: source.ops, cursor: body.cursor ?? 0 });
+      }
+      return buildPolicyReadAnswer({ id: body.id, now, ...policyRead.read() }, maxBytes);
     } catch (e) {
       const text = safe((e as Error).message, 400);
       this.problem(`cannot read the policy for a policy-read (${text})`);
       return this.refuse(session, body.id, 'policy-store-inconsistent', `${this.deps.self.name} cannot read its own policy: ${text}`);
     }
+  }
+
+  private readonly opStatusLimiter = new PeerRateLimiter(MAX_OP_STATUS_PER_MINUTE, 'op-status-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
+
+  /**
+   * `op-status` (policy-deltas-candidate.md 3.2): unsigned and DISPLAY ONLY. The connection is authenticated and the op id (128 random bits) is the capability: the
+   * answer holds nothing but the state of the ids the sender names. Gates, in the order of `requests-peek`: rate, shape, replay, audit, then the read.
+   */
+  private opStatus(session: PeerSession, message: unknown, opStatus: OpStatusDeps): ServiceAnswer {
+    const now = this.deps.now();
+    const claimedId = (message as { id?: unknown }).id;
+    const id = typeof claimedId === 'string' ? claimedId : undefined;
+    if (this.opStatusLimiter.hit(session.peerId)) {
+      return this.refuse(session, id, 'rate-limited', `too many op-status questions from this peer (limit ${MAX_OP_STATUS_PER_MINUTE} per minute): retry in a minute`);
+    }
+    const parsed = parseOpStatusRequest(message);
+    if (!parsed.ok) return this.refuse(session, id, 'bad-op-status', `${parsed.message}: the peer runs an incompatible version`);
+    const { request } = parsed;
+    const fresh = this.replay.accept(session.peerId, `op-status:${request.id}`, now + REQUESTS_LIST_MAX_LIFETIME_SECONDS, now);
+    if (!fresh.ok) return this.refuse(session, request.id, fresh.reason, fresh.message);
+    // The ids are the sender's own capability: the log counts them, it never copies them.
+    try {
+      this.recordStrict({ event: 'op-status', source: session.peerId, id: request.id, count: request.ids.length });
+    } catch (e) {
+      this.problem(`cannot write the audit log (${(e as Error).message}): op-status is refused until it works again`);
+      return this.refuse(session, request.id, 'audit-unavailable', 'this machine cannot write its audit log; nothing was sent. Fix the disk or permissions of the machine\'s audit log');
+    }
+    let view: OpStatusView;
+    try {
+      view = opStatus.read();
+    } catch (e) {
+      const text = safe((e as Error).message, 400);
+      this.problem(`cannot read the restriction status for an op-status (${text})`);
+      return this.refuse(session, request.id, 'op-status-unreadable', `${this.deps.self.name} cannot read its policy store: ${text}`);
+    }
+    return buildOpStatusAnswer({ id: request.id, now, opsLevel: POLICY_OP_LEVEL, view, ids: request.ids });
   }
 
   private readonly peekLimiter =new PeerRateLimiter(MAX_REQUESTS_PEEKS_PER_MINUTE, 'requests-peek-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
@@ -1317,6 +1403,10 @@ class PeerService {
     // `policy-read` (policy-read-from-target.md): read-only, admin-signed. Without `deps.policyRead` it is an unknown message, exactly as for an older build.
     if (deps.policyRead && kind === 'policy-read') {
       return this.policyRead(session, message, deps.policyRead);
+    }
+    // `op-status` (policy-deltas-candidate.md 3.2): read-only, unsigned, display only. Without `deps.opStatus` it is an unknown message, exactly as for an older build.
+    if (deps.opStatus && kind === 'op-status') {
+      return this.opStatus(session, message, deps.opStatus);
     }
     // `requests-peek` (D-requests-peek): read-only, unsigned, for a machine of the signed notice-recipients list. Without `deps.requests.recipients` it is an unknown message.
     if (deps.requests?.recipients && kind === 'requests-peek') {

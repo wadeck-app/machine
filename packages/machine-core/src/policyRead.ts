@@ -1,7 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { signingInput } from './canonical.js';
 import { decodeBase64urlStrict, tryKeyId, verifyBytes } from './keys.js';
+import { OPS_STORE_STATES, type OpsStoreState } from './opStatus.js';
 import { assertPolicyBody, POLICY_MAX_VERSION, UPDATE_HINT, verifyPolicySignature, type PolicyMode, type SignedPolicy } from './policy.js';
+import type { SignedPolicyOp } from './policyOp.js';
 import { isUuid } from './reference.js';
 import { signDocument } from './signed.js';
 
@@ -25,7 +27,8 @@ export const MAX_POLICY_READS_PER_MINUTE = 12;
 export const POLICY_READ_MAX_DOCUMENT_BYTES = 96 * 1024;
 
 export interface PolicyReadBody {
-  v: 1;
+  /** 1: the policy line only (7 keys). 2: also the retained restrictions, one page from `cursor` (8 keys). An older target refuses v 2 as `malformed`. */
+  v: 1 | 2;
   id: string;
   nonce: string;
   /** UUID of the machine that sends the frame (the admin machine): it must be the one authenticated on the connection. */
@@ -33,22 +36,28 @@ export interface PolicyReadBody {
   target: string;
   issuedAt: number;
   expiresAt: number;
+  /** v 2 only: index of the first retained op of the page asked (0: the first page, which also carries the document). */
+  cursor?: number;
 }
+
+/** Most pages a reader will walk (a full store of 256 ops fits in a handful); a cursor above it is malformed. */
+export const POLICY_READ_MAX_CURSOR = 4096;
 
 export interface SignedPolicyRead {
   body: PolicyReadBody;
   signature: string;
 }
 
-export function newPolicyRead(input: { source: string; target: string; now: number; lifetimeSeconds?: number }): PolicyReadBody {
+export function newPolicyRead(input: { source: string; target: string; now: number; lifetimeSeconds?: number; ops?: { cursor: number } }): PolicyReadBody {
   return {
-    v: 1,
+    v: input.ops === undefined ? 1 : 2,
     id: randomUUID(),
     nonce: randomBytes(16).toString('base64url'),
     source: input.source,
     target: input.target,
     issuedAt: input.now,
     expiresAt: input.now + (input.lifetimeSeconds ?? POLICY_READ_LIFETIME_SECONDS),
+    ...(input.ops === undefined ? {} : { cursor: input.ops.cursor }),
   };
 }
 
@@ -73,7 +82,7 @@ function wellFormed(signed: unknown): signed is SignedPolicyRead {
   const { body, signature } = signed as { body?: unknown; signature?: unknown };
   if (typeof signature !== 'string' || typeof body !== 'object' || body === null) return false;
   const b = body as Record<string, unknown>;
-  if (b['v'] !== 1) return false;
+  if (b['v'] !== 1 && b['v'] !== 2) return false;
   for (const key of ['id', 'source', 'target']) if (typeof b[key] !== 'string' || !isUuid(b[key] as string)) return false;
   if (typeof b['nonce'] !== 'string') return false;
   try {
@@ -82,6 +91,10 @@ function wellFormed(signed: unknown): signed is SignedPolicyRead {
     return false;
   }
   if (!Number.isSafeInteger(b['issuedAt']) || !Number.isSafeInteger(b['expiresAt']) || (b['expiresAt'] as number) <= (b['issuedAt'] as number)) return false;
+  if (b['v'] === 2) {
+    if (!Number.isSafeInteger(b['cursor']) || (b['cursor'] as number) < 0 || (b['cursor'] as number) > POLICY_READ_MAX_CURSOR) return false;
+    return Object.keys(b).length === 8;
+  }
   return Object.keys(b).length === 7;
 }
 
@@ -107,6 +120,32 @@ export function verifyPolicyRead(signed: unknown, ctx: VerifyPolicyReadContext):
   return { ok: true, body };
 }
 
+/**
+ * The restrictions part of a v 2 answer (policy-deltas-candidate.md 2.3, 3.2). `state` is the loader's verdict: `old-layout` (never admitted an op) and `ok` carry the
+ * retained signed ops (one page); every other state is unusable (`message` = cause and fix) and, for `damaged`, may carry the reset token.
+ */
+export interface PolicyReadOps {
+  state: OpsStoreState;
+  /** The op level this build admits (`POLICY_OP_LEVEL`): the capability the sender records. */
+  opsLevel: number;
+  /** The generation the page was read from (0: old layout): every page of one read must carry the same one. */
+  gen: number;
+  /** Retained ops in the store, all pages. */
+  total: number;
+  /** Index of the first op of this page. */
+  cursor: number;
+  /** This page, ascending by op id. Verified again by the reader (`verifyFetchedOps`). */
+  retained: SignedPolicyOp[];
+  /** Cursor of the next page; absent on the last. */
+  next?: number;
+  /** Unusable states: the rollback floor. */
+  floor?: number;
+  /** Unusable states: what is wrong and what to do, printable text of the target. */
+  message?: string;
+  /** `damaged` only: the token of a signed reset, bound to that file. */
+  reset?: { token: string; fileDigest: string; resetBase: number };
+}
+
 export interface PolicyReadData {
   id: string;
   /** Epoch seconds on the answering machine. */
@@ -119,6 +158,8 @@ export interface PolicyReadData {
   highestSeen: number;
   /** Only when `mode` is `admin` and `version > 0`: the signed policy as the daemon enforces it now. */
   document?: SignedPolicy;
+  /** Only in the answer to a v 2 request of an admin line. */
+  ops?: PolicyReadOps;
 }
 
 export interface PolicyReadAnswer extends PolicyReadData {
@@ -127,8 +168,8 @@ export interface PolicyReadAnswer extends PolicyReadData {
 
 /** The answer frame. A document is never cut: when it does not fit `maxBytes` (the frame cap of the channel) this throws, naming the size. */
 export function buildPolicyReadAnswer(data: PolicyReadData, maxBytes: number): PolicyReadAnswer {
-  const { document, ...rest } = data;
-  const answer: PolicyReadAnswer = { type: 'policy-read', ...rest, ...(document === undefined ? {} : { document }) };
+  const { document, ops, ...rest } = data;
+  const answer: PolicyReadAnswer = { type: 'policy-read', ...rest, ...(document === undefined ? {} : { document }), ...(ops === undefined ? {} : { ops }) };
   const size = Buffer.byteLength(JSON.stringify(answer));
   if (size > maxBytes) throw new Error(`the policy does not fit the frame limit of ${maxBytes} bytes (the answer is ${size} bytes): remove entries from the policy of this machine`);
   return answer;
@@ -138,17 +179,77 @@ export type ParsedPolicyReadAnswer = { ok: true; answer: PolicyReadAnswer } | { 
 
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const ANSWER_KEYS = ['type', 'id', 'now', 'mode', 'version', 'highestSeen', 'document'];
+const OPS_KEYS = ['state', 'opsLevel', 'gen', 'total', 'cursor', 'retained', 'next', 'floor', 'message', 'reset'];
+const PLAIN = /^[\x20-\x7e]*$/;
+
+/** The `ops` section of a v 2 answer, strictly. Returns the reason in words when it is not valid. */
+function parseOpsSection(raw: unknown, hasDocument: boolean): { ok: true; ops: PolicyReadOps } | { ok: false; why: string } {
+  const no = (why: string): { ok: false; why: string } => ({ ok: false, why: `ops: ${why}` });
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return no('not an object');
+  const o = raw as Record<string, unknown>;
+  for (const key of Object.keys(o)) if (!OPS_KEYS.includes(key)) return no(`unknown field "${key.slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}"`);
+  if (typeof o['state'] !== 'string' || !(OPS_STORE_STATES as readonly string[]).includes(o['state'])) return no('state');
+  const state = o['state'] as OpsStoreState;
+  if (!isCount(o['opsLevel']) || !isCount(o['gen']) || !isCount(o['total']) || !isCount(o['cursor']) || o['cursor'] > POLICY_READ_MAX_CURSOR) return no('counters');
+  if (!Array.isArray(o['retained'])) return no('retained');
+  const retained = o['retained'] as unknown[];
+  let previous = '';
+  for (const op of retained) {
+    if (typeof op !== 'object' || op === null || Array.isArray(op) || Object.keys(op).length !== 2) return no('an op is not a { body, signature } object');
+    const { body, signature } = op as { body?: unknown; signature?: unknown };
+    const id = typeof body === 'object' && body !== null ? (body as { id?: unknown }).id : undefined;
+    if (typeof signature !== 'string' || typeof id !== 'string') return no('an op has no id or signature');
+    if (id <= previous) return no('the ops are not in ascending id order');
+    previous = id;
+  }
+  const usable = state === 'ok' || state === 'old-layout';
+  if (!usable) {
+    if (retained.length !== 0 || o['total'] !== 0 || o['cursor'] !== 0 || o['next'] !== undefined) return no(`state "${state}" carries no ops`);
+    if (typeof o['message'] !== 'string' || o['message'].length === 0 || o['message'].length > 1000 || !PLAIN.test(o['message'])) return no('message');
+    if (!isCount(o['floor'])) return no('floor');
+    if (hasDocument) return no('a document with an unusable store');
+  } else if (o['message'] !== undefined || o['floor'] !== undefined) return no('a message or a floor with a usable store');
+  if (state === 'old-layout' && (retained.length !== 0 || o['total'] !== 0 || o['gen'] !== 0 || o['cursor'] !== 0)) return no('the old layout holds no restriction');
+  let reset: PolicyReadOps['reset'];
+  if (o['reset'] !== undefined) {
+    const r = o['reset'] as Record<string, unknown> | null;
+    if (state !== 'damaged') return no('a reset token without a damaged store');
+    if (typeof r !== 'object' || r === null || Object.keys(r).length !== 3 || typeof r['token'] !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(r['token']) || typeof r['fileDigest'] !== 'string' || !/^[0-9a-f]{64}$/.test(r['fileDigest']) || !isCount(r['resetBase'])) return no('reset token');
+    reset = { token: r['token'], fileDigest: r['fileDigest'], resetBase: r['resetBase'] };
+  }
+  if (usable) {
+    if ((o['cursor'] as number) + retained.length > (o['total'] as number)) return no('the page goes beyond the total');
+    const end = (o['cursor'] as number) + retained.length;
+    if (end < (o['total'] as number)) {
+      if (o['next'] !== end || retained.length === 0) return no('the next page does not continue this one');
+    } else if (o['next'] !== undefined) return no('a next page after the last');
+  }
+  const ops: PolicyReadOps = {
+    state,
+    opsLevel: o['opsLevel'],
+    gen: o['gen'],
+    total: o['total'],
+    cursor: o['cursor'],
+    retained: retained as SignedPolicyOp[],
+    ...(o['next'] === undefined ? {} : { next: o['next'] as number }),
+    ...(o['floor'] === undefined ? {} : { floor: o['floor'] as number }),
+    ...(o['message'] === undefined ? {} : { message: o['message'] as string }),
+    ...(reset === undefined ? {} : { reset }),
+  };
+  return { ok: true, ops };
+}
 
 /**
  * What the admin machine reads from a target: validated strictly (an unknown field, a wrong type or a document over the cap is an incompatible
  * version, never ignored). The document is NOT verified here: `verifyFetchedBase` does (signature, target, version).
  */
-export function parsePolicyReadAnswer(raw: unknown, expectedId: string): ParsedPolicyReadAnswer {
+export function parsePolicyReadAnswer(raw: unknown, expectedId: string, options: { ops?: boolean } = {}): ParsedPolicyReadAnswer {
   const bad = (why: string): ParsedPolicyReadAnswer => ({ ok: false, message: `the peer answered with a malformed policy (${why}): it runs an incompatible version` });
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return bad('not an object');
   const a = raw as Record<string, unknown>;
   if (a['type'] !== 'policy-read' || a['id'] !== expectedId) return bad('it answers another request');
-  for (const key of Object.keys(a)) if (!ANSWER_KEYS.includes(key)) return bad(`unknown field "${key.slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}"`);
+  const allowed = options.ops === true ? [...ANSWER_KEYS, 'ops'] : ANSWER_KEYS;
+  for (const key of Object.keys(a)) if (!allowed.includes(key)) return bad(`unknown field "${key.slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}"`);
   if (a['mode'] !== 'admin' && a['mode'] !== 'local') return bad('mode');
   if (!isCount(a['now']) || !isCount(a['version']) || !isCount(a['highestSeen'])) return bad('counters');
   let document: SignedPolicy | undefined;
@@ -164,7 +265,15 @@ export function parsePolicyReadAnswer(raw: unknown, expectedId: string): ParsedP
     }
     document = d as SignedPolicy;
   }
-  return { ok: true, answer: { type: 'policy-read', id: expectedId, now: a['now'], mode: a['mode'], version: a['version'], highestSeen: a['highestSeen'], ...(document === undefined ? {} : { document }) } };
+  let ops: PolicyReadOps | undefined;
+  if (options.ops === true && a['mode'] === 'admin') {
+    if (a['ops'] === undefined) return bad('no restrictions section in the answer to an extended read');
+    const parsed = parseOpsSection(a['ops'], document !== undefined);
+    if (!parsed.ok) return bad(parsed.why);
+    ops = parsed.ops;
+    if (document !== undefined && ops.cursor !== 0) return bad('ops: a document on a later page');
+  } else if (a['ops'] !== undefined) return bad('restrictions for a machine that manages its own list');
+  return { ok: true, answer: { type: 'policy-read', id: expectedId, now: a['now'], mode: a['mode'], version: a['version'], highestSeen: a['highestSeen'], ...(document === undefined ? {} : { document }), ...(ops === undefined ? {} : { ops }) } };
 }
 
 export interface FetchedBaseContext {
@@ -178,7 +287,7 @@ export interface FetchedBaseContext {
   cache?: { version: number; readAt?: number };
 }
 
-export type FetchedBaseFailure = 'mode-local' | 'inconsistent' | 'wrong-target' | 'wrong-admin-key' | 'bad-signature' | 'unsupported-body-version' | 'invalid-document' | 'restored-target';
+export type FetchedBaseFailure = 'store-unusable' | 'mode-local' | 'inconsistent' | 'wrong-target' | 'wrong-admin-key' | 'bad-signature' | 'unsupported-body-version' | 'invalid-document' | 'restored-target';
 export type FetchedBase = { ok: true; version: number; highestSeen: number; base: SignedPolicy | undefined; warnings: string[] } | { ok: false; reason: FetchedBaseFailure; cause: string; fix: string; message: string };
 
 const failure = (reason: FetchedBaseFailure, cause: string, fix: string): FetchedBase => ({ ok: false, reason, cause, fix, message: `${cause}: ${fix}` });
@@ -192,6 +301,10 @@ export function verifyFetchedBase(answer: PolicyReadAnswer, ctx: FetchedBaseCont
   const name = ctx.targetName;
   if (answer.mode === 'local') {
     return failure('mode-local', `"${name}" manages its own allow list (policy mode local): an admin signature would be refused there`, `run \`machine policy allow -- <command>\` on that machine, or \`machine policy delegate\` there to give the list back to the admin first. Nothing was signed`);
+  }
+  if (answer.ops !== undefined && answer.ops.state !== 'ok' && answer.ops.state !== 'old-layout') {
+    const reset = answer.ops.state === 'damaged' && answer.ops.reset !== undefined ? ' It issued a reset token: a signed reset repairs it.' : '';
+    return failure('store-unusable', `the policy store of ${name} is ${answer.ops.state} (${answer.ops.message ?? 'no detail'}): no policy is in force there and a change cannot be built on it`, `repair it as the message says, then retry.${reset} Nothing was signed`);
   }
   let base: SignedPolicy | undefined;
   if (answer.version === 0) {
