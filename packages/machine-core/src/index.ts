@@ -571,6 +571,7 @@ export {
 } from './wake.js';
 export { runWakeSequence, type SentStep, type WakeEvent, type WakeOutcome, type WakeSequenceDeps, type WakeSequenceOptions } from './wakeSequence.js';
 export { platformOfShell, resolveTargetShell, type TargetShellInput, type TargetShellResult } from './targetShell.js';
+export { findMsysRewrites, msysRewriteLines, type MsysRewrite } from './msysPathRewrite.js';
 export { DEFAULT_NETWORK, NETWORK_NAME_MAX, addNetworkCommand, connectionsFileName, knownNetworks, networkNameProblem, networkOfFileName, unknownNetworkMessage } from './connectionNetworks.js';
 export { CONNECTION_TYPES, parseConnections, resolveRunShell, type RunShellSource, serializeConnections, type Connections, type ConnectionType, type PeerConnection, type WakeConfig } from './connections.js';
 export {
