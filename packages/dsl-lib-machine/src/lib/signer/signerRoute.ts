@@ -24,14 +24,17 @@ export interface ScenarioSigner {
   outdated?: boolean;
   /** The fake is installed but not paired with this page: the Pair button shows (MACH-242 scenario of a machine in policy mode local). */
   unpaired?: boolean;
+  /** The fake is the CURRENT build with the whole list but its status carries no `clockBound` (an extension older than MACH-240): the page must call it outdated. */
+  noClockBound?: boolean;
 }
 
 /** The build the fake reports in an `outdated` scenario. */
 export const OUTDATED_SCENARIO_VERSION = '2026.12.18-300-aaaaaaaa';
 
 /** What the fake extension of a scenario reports and signs, from the scenario in force now. */
-export function scenarioBehavior(s: ScenarioSigner): Pick<FakeBehavior, 'extVersion' | 'domains' | 'signs'> & Partial<Pick<FakeBehavior, 'paired'>> {
-  const build = s.outdated === true ? { extVersion: OUTDATED_SCENARIO_VERSION, domains: undefined, signs: [...DOMAINS_BEFORE_THE_LIST] } : { extVersion: FAKE_EXTENSION_VERSION, domains: [...SIGNER_DOMAINS], signs: undefined };
+export function scenarioBehavior(s: ScenarioSigner): Pick<FakeBehavior, 'extVersion' | 'domains' | 'signs' | 'clockBound'> & Partial<Pick<FakeBehavior, 'paired'>> {
+  const clockBound = s.noClockBound !== true;
+  const build = s.outdated === true ? { extVersion: OUTDATED_SCENARIO_VERSION, domains: undefined, signs: [...DOMAINS_BEFORE_THE_LIST], clockBound } : { extVersion: FAKE_EXTENSION_VERSION, domains: [...SIGNER_DOMAINS], signs: undefined, clockBound };
   return s.unpaired === true ? { ...build, paired: false } : build;
 }
 

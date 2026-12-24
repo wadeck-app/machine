@@ -253,6 +253,17 @@ describe('requests scenarios', () => {
     expect(call(routes, 'POST /requests/remote', { body: { machine: THINK } }).body.pending).toEqual([]);
   });
 
+  it('requests-expiring: one held request ends within the minute (the page counts it down to expired: its box is disabled with the reason), one waits long', () => {
+    const { routes, now } = make('requests-expiring');
+    const rows = call(routes, 'GET /requests').body.waiting;
+    expect(rows.map((w: { secondsLeft: number }) => w.secondsLeft).sort((a: number, b: number) => a - b)[0]).toBeLessThanOrEqual(30);
+    expect(rows.some((w: { secondsLeft: number }) => w.secondsLeft >= 300)).toBe(true);
+    expect(call(routes, 'GET /requests').body.pending).toEqual([]);
+    // The mock lists no request whose time ran out: the expired state is the page's own countdown.
+    now.ms += 60_000;
+    expect(call(routes, 'GET /requests').body.waiting.every((w: { secondsLeft: number }) => w.secondsLeft > 0)).toBe(true);
+  });
+
   it('requests-many-rows: 60 refused rows of this machine and held requests on every machine (the table scrolls, the sort and the filters have work to do)', () => {
     const { routes } = make('requests-many-rows');
     const own = call(routes, 'GET /requests').body;

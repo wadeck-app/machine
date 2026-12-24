@@ -10,7 +10,7 @@ const THINKCENTRE = '22222222-2222-4222-8222-222222222222';
 const MAC_M2 = '33333333-3333-4333-8333-333333333333';
 const DAY = 86400;
 
-export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-after-allow', 'requests-sets-unreadable', 'requests-set-aliases', 'requests-set-proposed-aliases', 'requests-local-peer', 'requests-local-mixed', 'requests-local-self'] as const;
+export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-after-allow', 'requests-sets-unreadable', 'requests-set-aliases', 'requests-set-proposed-aliases', 'requests-local-peer', 'requests-local-mixed', 'requests-local-self', 'requests-set-expiring'] as const;
 export type RequestsSetsSeedName = (typeof REQUESTS_SETS_SEED_NAMES)[number];
 
 const JSON_STDIN = { format: 'json' as const, maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] };
@@ -147,6 +147,12 @@ export function requestsSetsSeed(name: RequestsSetsSeedName, startedAtMs: number
       own.held = [own.held[0] as NonNullable<typeof own.held[0]>];
       own.pending = [];
       own.sets = [taskSet('5e7a0021')];
+      break;
+    case 'requests-set-expiring':
+      // One set ends 25 s after the scenario starts: the page counts it down to "expired" (the mock lists no set whose time ran out). Nothing else is listed.
+      own.held = [];
+      own.pending = [];
+      own.sets = [taskSet('5e7a0040', { ttlSeconds: 25, askedSecondsAgo: 500 })];
       break;
     case 'requests-sets-unreadable':
       own.sets = [];

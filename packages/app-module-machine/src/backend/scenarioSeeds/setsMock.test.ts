@@ -105,6 +105,17 @@ describe('requests-set-partly-renew', () => {
   });
 });
 
+describe('requests-set-expiring', () => {
+  it('one set ends within the minute (the page counts it down to expired: its box is disabled with the reason), nothing else is listed', () => {
+    const { body } = call(routesOf('requests-set-expiring').routes, 'GET /requests');
+    expect(body.sets).toHaveLength(1);
+    expect(body.sets[0].secondsLeft).toBeGreaterThan(0);
+    expect(body.sets[0].secondsLeft).toBeLessThanOrEqual(30);
+    expect(body.waiting).toEqual([]);
+    expect(body.pending).toEqual([]);
+  });
+});
+
 describe('requests-set-resolved', () => {
   it('a Deny ends the set, a mark of declined entries keeps it, an Allow that signs every entry left makes it leave the list', () => {
     const { routes } = routesOf('requests-set-resolved');

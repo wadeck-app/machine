@@ -396,7 +396,7 @@ const requests: RequestsScenario[] = [
   {
     id: 'requests-allow-offline',
     label: 'Requests: Allow to an offline machine, Retry delivery',
-    hint: `Allow a request of thinkcentre: the policy is signed and recorded here but thinkcentre cannot be reached: its row says Not delivered with one line "thinkcentre is offline: signed, not delivered", Retry delivery and a Details fold. The first two retries find it still offline (the line says so, the button stays), the third delivers it: a toast and the row leaves. ${SIGN}`,
+    hint: `Allow a request of thinkcentre: the policy is signed and recorded here but thinkcentre cannot be reached: its row says Not delivered with one line "thinkcentre is offline: signed, not delivered", Retry delivery and a Details fold. The first two retries find it still offline (the line says so, the button stays), the third delivers it: a toast and the row leaves. While it reads Not delivered the row is answered: its checkbox is disabled (tooltip says why) and it has no Allow or Deny. ${SIGN}`,
   },
   {
     id: 'requests-allow-offline-restarted',
@@ -493,6 +493,11 @@ const requests: RequestsScenario[] = [
     label: 'Requests: a command the policy cannot hold',
     hint: `Allow the request of mac-m2 for "git <name>" (the passphrase signs it): the derivation refuses it (an angle bracket must belong to a complete typed word). The failure is recorded in the audit log: the dialog or the card says so. ${SIGN}`,
   },
+  {
+    id: 'requests-expiring',
+    label: 'Requests: a held request that expires',
+    hint: `Two held requests: "uname -a" ends 25 s after the scenario starts, "systemctl status nginx" waits long. When the countdown reaches "expired" the row has no live checkbox (disabled, its tooltip says why) and no Allow or Deny; the other stays selectable. The 10 s refresh of the page then removes it (a real daemon forgets it), so it stays visible for a few seconds only: look right after the countdown ends. ${SIGN}`,
+  },
 ];
 
 interface RequestsSetsScenario {
@@ -558,12 +563,17 @@ const requestsSets: RequestsSetsScenario[] = [
     label: 'Requests: this machine in policy mode local',
     hint: 'This machine (midgard2) manages its own allow list (policy mode local, MACH-161): one held request and one set on its own page. ' + SIGN,
   },
+  {
+    id: 'requests-set-expiring',
+    label: 'Requests: a set that expires',
+    hint: `One set "task remote" ends 25 s after the scenario starts: when its countdown reaches "expired" the row has no live checkbox (disabled, its tooltip says why) and no Allow or Deny. The 10 s refresh of the page then removes it (a real daemon forgets it), so it stays visible for a few seconds only: look right after the countdown ends. ${SIGN}`,
+  },
 ];
 
 // The global the page-side signer reads to use a FAKE extension in the real page (dev server only, see dsl-lib-machine lib/signer/signerRoute.ts SCENARIO_GLOBAL). Browser-safe: no import.
 const SIGNER_SCENARIO_GLOBAL = '__MACHINE_SIGNER_SCENARIO__';
 const clearSignerScenario = (): void => void Reflect.deleteProperty(globalThis, SIGNER_SCENARIO_GLOBAL);
-const setSignerScenario = (value: { mode: 'absent' | 'present'; passphrase?: string; outdated?: boolean }): void => void Reflect.set(globalThis, SIGNER_SCENARIO_GLOBAL, value);
+const setSignerScenario = (value: { mode: 'absent' | 'present'; passphrase?: string; outdated?: boolean; noClockBound?: boolean }): void => void Reflect.set(globalThis, SIGNER_SCENARIO_GLOBAL, value);
 
 // The builds of the fake extension (dsl-lib-machine lib/signer fakePort.ts FAKE_EXTENSION_VERSION and signerRoute.ts OUTDATED_SCENARIO_VERSION: the literals are repeated here, this folder imports nothing).
 const SCENARIO_CURRENT_BUILD = '2026.12.19-415-06297457';
@@ -600,6 +610,16 @@ const signerScenarios: readonly ScenarioDef[] = [
     create: () => {
       setSignerScenario({ mode: 'present', passphrase: SCENARIO_PASSPHRASE, outdated: true });
       return { routes: { ...requestsRoutes(requestsSeed('requests-two-peers', Date.now())), ...extensionInstallRoutes({ installed: SCENARIO_OLD_BUILD, expected: SCENARIO_CURRENT_BUILD, canRefresh: true }) } };
+    },
+  },
+  {
+    id: 'signer-extension-no-clockbound',
+    label: 'Signer extension: current build without the date check',
+    hint: `The paired fake extension reports the current build and every domain, but its status carries no date check (an extension older than the clock bound, MACH-240): press Allow on a row, the dialog shows "Your signer extension is out of date" with the sentence "This build is older than the page: it cannot protect you from a wrong date, so this page will not sign anything dated with it (the machine command line still works)", no clickable Sign, and the steps (Update, Reload, Check again). No passphrase is asked: nothing is signed. ${RELOAD_HINT}`,
+    pages: ['/requests'],
+    create: () => {
+      setSignerScenario({ mode: 'present', passphrase: SCENARIO_PASSPHRASE, noClockBound: true });
+      return { routes: { ...requestsRoutes(requestsSeed('requests-two-peers', Date.now())), ...extensionInstallRoutes({ installed: SCENARIO_CURRENT_BUILD, expected: SCENARIO_CURRENT_BUILD, canRefresh: true }) } };
     },
   },
   {

@@ -32,7 +32,7 @@ const pending = (peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, c
   ...(lastSeenAgoSeconds !== undefined ? { lastSeenAgoSeconds } : {}),
 });
 
-export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-allow-stale-base', 'requests-allow-install-refused', 'requests-allow-asleep', 'requests-read-none', 'requests-read-unreachable', 'requests-read-unreachable-nocopy', 'requests-read-old-build', 'requests-read-stale', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-network-mixed', 'requests-network-online', 'requests-bad-placeholder'] as const;
+export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-allow-stale-base', 'requests-allow-install-refused', 'requests-allow-asleep', 'requests-read-none', 'requests-read-unreachable', 'requests-read-unreachable-nocopy', 'requests-read-old-build', 'requests-read-stale', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-network-mixed', 'requests-network-online', 'requests-bad-placeholder', 'requests-expiring'] as const;
 export type RequestsSeedName = (typeof REQUESTS_SEED_NAMES)[number];
 
 const PC_WFOLLONIER = '44444444-4444-4444-8444-444444444444';
@@ -166,6 +166,13 @@ export function requestsSeed(name: RequestsSeedName, startedAtMs: number): Reque
       // A command whose second word is an angle bracket that is not a complete placeholder (<label:type>): the policy cannot hold it, the Allow derivation refuses it (decision 125).
       mac.held = [held('req-mac-bad', 'midgard2', 'git <name>', 1560, 40)];
       break;
+    case 'requests-expiring': {
+      // One request ends 25 s after the scenario starts: the page counts it down to "expired" (the mock lists nothing whose time ran out, so the state is the page's own countdown), next to one that waits long.
+      const own = byMachine[MIDGARD2] as RequestsMachineSeed;
+      own.held = [held('req-self-ends', 'thinkcentre', 'uname -a', 25, 500), held('req-self-waits', 'mac-m2', 'systemctl status nginx', 1500, 30)];
+      own.pending = [];
+      break;
+    }
   }
   const machines = machinesSeed('two-trusted-peers');
   const nowSeconds = Math.floor(startedAtMs / 1000);
