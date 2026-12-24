@@ -42,7 +42,8 @@ describe('the durations of the user survive a restart', () => {
     expect(await s.core.removeCustomMinutes(45)).toMatchObject({ ok: true, message: expect.stringContaining('back to') });
     const view = await s.make().view();
     expect(view.customMinutes).toEqual([]);
-    expect(view.keep).toBe('5');
+    // The extension default (EXTENSION_DEFAULT_KEEP, MACH-199) replaces the removed duration.
+    expect(view.keep).toBe('60');
   });
 });
 
@@ -98,7 +99,7 @@ describe('unpair', () => {
 
   it('a request on screen is declined, not left hanging', async () => {
     const kit = await fakeKeyKit();
-    const s = await boot(pairedState(kit), kit);
+    const s = await boot(pairedState(kit, { keep: '5' }), kit);
     const reply = s.core.handleExternal(page, { v: 1, type: 'setKeepUnlocked', keep: '60' });
     await settle();
     for (let i = 0; i < 100 && (await s.core.view()).pending === null; i++) await settle();

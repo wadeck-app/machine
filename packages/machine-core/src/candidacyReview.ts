@@ -72,7 +72,7 @@ export interface CandidacyReview {
 
 /** What the admin reads before signing for a candidate that chose to manage its own allow list (decisions 68, 135). `name` must be sanitized by the caller. */
 export const localModeApprovalNotice = (name: string): string =>
-  `"${name}" will manage its own allow list (policy mode local). Policies you sign for it will be refused there, and you will not be able to allow commands for it from here: its owner allows them on that machine (\`machine policy allow\`).`;
+  `"${name}" will manage its own allow list (policy mode local). Policies you sign for it will be refused there, and you will not be able to allow commands for it from here: its owner allows them on that machine (\`machine policy allow\`; \`machine requests --full\` there lists what waits).`;
 
 export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyReview {
   const o = asObject(raw);
