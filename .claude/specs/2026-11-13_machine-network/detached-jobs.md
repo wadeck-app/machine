@@ -1,5 +1,7 @@
 # Detached jobs, `machine update`, `machine sleep`
 
+**CANCELLED 2026-12-24 (user, relayed): "machine run --detach: j'ai jamais voulu ça, annule-la".** Decision 89 is void: no `--detach`, no `machine job`, no `jobs/` store, no policy `v: 3` `detach`. Kept only as history. The user's D1 wish (top-level remote verbs `machine update <machine>` / `machine sleep <machine>`) has no mechanism now; it is not specified until the user re-decides. Long commands stay out of scope (60 s limit, `run` waits for no one).
+
 **Status:** v0.1, 2026-11-22, SPEC ONLY, nothing built. Decision 89 (user decisions of 2026-11-22 recorded below), threat model T-53 to T-62 (all Planned). Phase 0 (spikes on real boxes) must pass before phase 2: several facts the design rests on are unverified (see "Open questions").
 **Problem:** a command that restarts the daemon (`machine cli update`) or freezes the box (suspend) kills the answer channel of `machine run`; the caller gets a connection error whatever the outcome.
 **Reads:** `threat-model.md` (hard rules 3, 4, 7, 8, 9), `typed-parameters.md` (policy v2 precedent), `hold-for-approval.md`, `install.md`, `run-log.md`.

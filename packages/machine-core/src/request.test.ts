@@ -27,7 +27,7 @@ describe('newRequest', () => {
 });
 
 describe('verifyRequest', () => {
-  // The caller's ask (decision 96): an optional key of the SIGNED body, like the planned detach of detached-jobs.md; an older target refuses a 10-key body as malformed (fail closed).
+  // The caller's ask (decision 96): an optional key of the SIGNED body, like the cancelled detach of detached-jobs.md; an older target refuses a 10-key body as malformed (fail closed).
   const askSigned = (ask: unknown) => {
     const source = generateSigningKeyPair();
     const body = { ...newRequest({ source: SOURCE, target: TARGET, shell: 'cmd', command: 'ipconfig', now: NOW }), ask } as unknown as RequestBody;
