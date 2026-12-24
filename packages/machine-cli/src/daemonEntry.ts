@@ -45,6 +45,8 @@ import { makeReachabilityProbe } from './reachabilityWiring.js';
 import type { ReachabilityProbe } from './reachabilityProbe.js';
 import { makeCarryConnect, makeNoticeConnect, makeNoticeRecipients, makeNoticeStoreDeps } from './noticeWiring.js';
 import { makeAllowSetStore } from './allowSetsStore.js';
+import { makeAppMessageDeps } from './appMessageDeps.js';
+import { AppMessageHandlers, taskInboxHandler } from './appMessageHandlers.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
 
 /** Default loopback port of the local API (orch 47900, queue 47910-47911); the kit walks up when it is taken. */
@@ -367,9 +369,22 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
           ...(options.interfaces ? { provider: options.interfaces } : {}),
         }),
     });
+    // Direct app-messages (distributed-mode.md step 6): handlers are registered by code, here only the `task` stub that keeps the message in app-inbox.json.
+    const appHandlers = new AppMessageHandlers();
+    appHandlers.register('task', taskInboxHandler(configDir, now));
+    // A corrupt app-message-handled.json throws here, naming the file: the daemon does not start with an empty set of handled ids.
+    const appMessages = makeAppMessageDeps({
+      configDir,
+      now,
+      adminPublicKey: () => readAdminPin(configDir).adminPublicKey,
+      directory: { find: (uuid) => network().directory.find(uuid) },
+      handlers: appHandlers,
+      nameOf: (uuid) => (uuid === self.uuid ? self.name : (network().directory.find(uuid)?.name ?? uuid)),
+    });
     listener = await startPeerListener(
       {
         self,
+        appMessages,
         onUnknownPeer: (info) => introduction?.onUnknownPeer(info),
         onRegisteredKnock: (info) => introduction?.onRegisteredKnock(info),
         directory: { lookup: (key) => network().directory.lookup(key) },

@@ -1,4 +1,14 @@
 import {
+  APP_MESSAGE_ANSWER_TYPE,
+  APP_MESSAGE_FRAME_TYPE,
+  APP_MESSAGE_MAX_BYTES,
+  MAX_APP_MESSAGES_PER_MINUTE,
+  rightFor,
+  type AppMessageAnswer,
+  type MessageRightsBody,
+  type RightResult,
+  signAppMessageAck,
+  verifyAppMessage,
   DEFAULT_TARGET_WAIT_CAP_SECONDS,
   MAX_ALLOW_SET_FRAMES_PER_MINUTE,
   MAX_ALLOW_SET_FRAME_BYTES,
@@ -99,6 +109,7 @@ import type { MachineIdentity } from './identity.js';
 import { MAX_CATCHUPS_PER_MINUTE, RATE_LIMITED_MESSAGE, UNAVAILABLE_FRAME_MESSAGE, listsOfFrame, type RevocationSyncDeps } from './revocationSync.js';
 import { MAX_FUTURE_SECONDS } from './network.js';
 import { PeerRateLimiter } from './peerRateLimiter.js';
+import type { AppMessageDeps } from './appMessageDeps.js';
 import { noPolicyMessage } from './noPolicy.js';
 import type { RequestNotifier } from './requestNotifier.js';
 import type { AllowSetStore } from './allowSetsStore.js';
@@ -225,6 +236,8 @@ export interface PeerServiceDeps {
   carry?: CarryDeps;
   /** The `allow-set-request` and `allow-set-withdraw` frames (allow-set-request.md): sets of commands a caller asks for. A set GRANTS NOTHING. Absent: they are unknown messages, as with an older build. */
   allowSets?: AllowSetDeps;
+  /** The `app-message` frame (distributed-mode.md plan step 6): a direct message from a registered machine to a handler of this build. Absent: it is an unknown message, as with an older build. */
+  appMessages?: AppMessageDeps;
   /** The read-only `policy-read` frame (policy-read-from-target.md): the admin reads the signed policy this machine enforces now. Absent: it is an unknown message, as with an older build. */
   policyRead?: PolicyReadDeps;
   /**
@@ -365,7 +378,7 @@ type Announce = (outcome: NoticeOutcome, failure?: HoldFailure) => void;
 type HoldOutcome = { kind: 'decision'; decision: AllowedDecision; announce: Announce } | { kind: 'answer'; answer: PeerAnswer } | { kind: 'dropped' };
 
 /** What the service sends: the answer of a `run`, or the answer of a `requests-list` (read-only, decision 74).*/
-type ServiceAnswer = PeerAnswer | ReturnType<typeof buildCarryStored> | ReturnType<typeof buildCarryDoc> | ReturnType<typeof carryHaveFor> | RequestsListAnswer | PolicyReadAnswer | OpStatusAnswer | AllowSetAck | AllowSetResolveAck | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
+type ServiceAnswer = PeerAnswer | ReturnType<typeof buildCarryStored> | ReturnType<typeof buildCarryDoc> | ReturnType<typeof carryHaveFor> | RequestsListAnswer | PolicyReadAnswer | OpStatusAnswer | AllowSetAck | AllowSetResolveAck | AppMessageAnswer | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
 
 
 interface SyncState {
@@ -625,6 +638,110 @@ class PeerService {
   private refuse(session: PeerSession, id: string | undefined, reason: string, message: string, detail: Record<string, Json> = {}, allowedShells?: string[]): PeerAnswer {
     this.recordQuiet({ event: 'refused', source: session.peerId, reason, ...(id ? { id } : {}), ...detail });
     return { type: 'refused', ...(id ? { id } : {}), reason, message, ...(allowedShells !== undefined ? { allowedShells } : {}) };
+  }
+
+  private readonly appMessageLimiter = new PeerRateLimiter(MAX_APP_MESSAGES_PER_MINUTE, 'app-message-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
+
+  /**
+   * `app-message` (distributed-mode.md plan step 6): a DIRECT message from the authenticated peer to a handler registered in this build. Gates in order: rate,
+   * size, shape, registered sender, origin = authenticated peer, rights manifest, envelope (signature, addressee, window, seal, right), handler exists, then
+   * dedupe record-first + handler. Only `handled` and `duplicate` are acknowledged (signed); `in-doubt` (P-4 b) and `not-allowed` are not. A message grants
+   * nothing and runs nothing but the registered handler. Audit lines hold id, topic, size, outcome: never the payload (hard rule 8).
+   */
+  private async appMessageFrame(session: PeerSession, message: unknown, app: AppMessageDeps): Promise<ServiceAnswer> {
+    const { deps } = this;
+    const now = deps.now();
+    const signed = (message as { message?: unknown }).message;
+    const claimed = (signed as { body?: { id?: unknown; origin?: unknown; topic?: unknown } } | null)?.body;
+    const id = typeof claimed?.id === 'string' ? safe(claimed.id, 80) : undefined;
+    if (this.appMessageLimiter.hit(session.peerId)) {
+      return { type: 'refused', ...(id ? { id } : {}), reason: 'rate-limited', message: `too many app-messages from this machine (limit ${MAX_APP_MESSAGES_PER_MINUTE} per minute): nothing was looked at; send it again in a minute` };
+    }
+    let size: number;
+    try {
+      size = Buffer.byteLength(JSON.stringify(message));
+    } catch {
+      return this.refuse(session, id, 'bad-app-message', 'the frame cannot be read: the peer runs an incompatible version');
+    }
+    if (size > APP_MESSAGE_MAX_BYTES + 1024) {
+      return this.refuse(session, id, 'app-message-too-large', `the frame is ${size} bytes, this machine reads at most ${APP_MESSAGE_MAX_BYTES} bytes of message: send a reference (an id) instead of the data`);
+    }
+    const extra = Object.keys(message as object).filter((key) => key !== 'type' && key !== 'message');
+    if (extra.length > 0) {
+      return this.refuse(session, id, 'bad-app-message', `the frame has an unknown field "${safe(extra[0] as string, 40)}": the peer runs an incompatible version`);
+    }
+    if (this.deps.directory.lookup(session.peerPublicKey) === undefined) {
+      return this.refuse(session, id, 'peer-revoked', 'this machine no longer trusts you: your registration was revoked or removed');
+    }
+    if (claimed?.origin !== session.peerId) {
+      return this.refuse(session, id, 'source-mismatch', 'app-message refused: it names another origin than the machine authenticated on this connection (only a message sent by its origin, directly, is accepted)');
+    }
+    const topic = typeof claimed.topic === 'string' ? safe(claimed.topic, 64) : '?';
+    let manifest: MessageRightsBody | undefined;
+    try {
+      manifest = app.rights();
+    } catch (e) {
+      this.problem(`app-message: ${(e as Error).message}`);
+      return this.refuse(session, id, 'rights-unreadable', `this machine cannot read its message rights, nothing was handled: ${safe((e as Error).message, 400)}`);
+    }
+    let denied: Extract<RightResult, { ok: false }> | undefined;
+    const verified = verifyAppMessage(signed, {
+      selfUuid: deps.self.uuid,
+      identityPrivateKeyPkcs8: deps.self.identity.privateKeyPkcs8,
+      now,
+      resolveOrigin: app.resolveOrigin,
+      isAllowed: (origin, t) => {
+        const r = rightFor(manifest, origin, t, deps.self.uuid, app.nameOf !== undefined ? { nameOf: app.nameOf } : {});
+        if (!r.ok) denied = r;
+        return r.ok;
+      },
+    });
+    const record = (outcome: string, extraFields: Record<string, Json> = {}): void => this.recordQuiet({ event: 'app-message', source: session.peerId, ...(id ? { id } : {}), topic, size, outcome, ...extraFields });
+    if (!verified.ok) {
+      if (verified.reason === 'not-allowed' && denied !== undefined) {
+        record('not-allowed');
+        return { type: APP_MESSAGE_ANSWER_TYPE, id: id ?? '?', status: 'not-allowed', cause: denied.cause, fix: denied.fix };
+      }
+      return this.refuse(session, id, verified.reason, verified.message);
+    }
+    const handler = app.handlers.get(verified.topic);
+    if (handler === undefined) {
+      record('no-handler');
+      const known = app.handlers.topics();
+      return { type: 'refused', id: verified.id, reason: 'no-handler', message: `this machine has no handler for the topic ${verified.topic} (handlers here: ${known.length > 0 ? known.join(', ') : 'none'}): the message was not recorded and is not acknowledged, the sender keeps it. The tool that handles this topic must be installed or updated on this machine (\`machine cli update\`)` };
+    }
+    let handlerError: Error | undefined;
+    let outcome;
+    try {
+      outcome = await app.dedupe.consume(verified.id, verified.notAfter, async () => {
+        try {
+          await handler({ id: verified.id, origin: verified.origin, topic: verified.topic, issuedAt: verified.issuedAt, notAfter: verified.notAfter, payload: verified.payload });
+        } catch (e) {
+          handlerError = e as Error;
+          throw e;
+        }
+      });
+    } catch (e) {
+      const text = safe((e as Error).message, 400);
+      if (handlerError !== undefined) {
+        record('handler-failed');
+        return { type: 'refused', id: verified.id, reason: 'handler-failed', message: `the handler of the topic ${verified.topic} failed (${text}): the message is not acknowledged and its id is released, the sender's retry runs the handler again` };
+      }
+      this.problem(`app-message: ${(e as Error).message}`);
+      record('dedupe-unavailable');
+      return { type: 'refused', id: verified.id, reason: 'dedupe-unavailable', message: `this machine cannot record handled messages, so it handled nothing and acknowledges nothing: ${text}` };
+    }
+    record(outcome.outcome);
+    if (outcome.outcome === 'in-doubt') {
+      return {
+        type: APP_MESSAGE_ANSWER_TYPE,
+        id: verified.id,
+        status: 'in-doubt',
+        message: `this machine recorded message ${verified.id} but never finished handling it (the daemon stopped in the middle, or the handler never returned): it will NOT run it again and does not acknowledge it. The owner of this machine sees it with \`machine status\` and decides; the message stays in your outbox until it expires.`,
+      };
+    }
+    const ack = signAppMessageAck({ messageId: verified.id, origin: verified.origin, by: deps.self.uuid, at: now }, deps.self.identity.privateKeyPkcs8);
+    return { type: APP_MESSAGE_ANSWER_TYPE, id: verified.id, status: outcome.outcome === 'handled' ? 'handled' : 'duplicate', ack };
   }
 
   private readonly listLimiter = new PeerRateLimiter(MAX_REQUESTS_LISTS_PER_MINUTE, 'requests-list-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
@@ -1516,6 +1633,9 @@ class PeerService {
     }
     if (deps.allowSets && kind === 'allow-set-resolve') {
       return this.allowSetResolveFrame(session, message, deps.allowSets);
+    }
+    if (deps.appMessages && kind === APP_MESSAGE_FRAME_TYPE) {
+      return this.appMessageFrame(session, message, deps.appMessages);
     }
     if (deps.documents && kind === 'deliver-document') {
       return this.deliverFrame(session, message, deps.documents);
