@@ -48,6 +48,6 @@ export function checkExtensionCoverage(status: StatusReply | undefined, needed: 
   const parts: string[] = [];
   if (missing.length > 0) parts.push(`it cannot sign: ${missing.map(domainWords).join(', ')}`);
   if (noMany) parts.push('it cannot sign several documents with one confirmation');
-  if (noClock) parts.push('it does not check the dates of what it signs against its clock, so a wrong date (a write dated far ahead would win over every later one) would be signed');
+  if (noClock) parts.push('it cannot protect you from a wrong date, so this page will not sign anything dated with it (the machine command line still works)');
   return { kind: 'outdated', actual: status?.extVersion, needed, missing, detail: `This build is older than the page: ${parts.join('; ')}.` };
 }

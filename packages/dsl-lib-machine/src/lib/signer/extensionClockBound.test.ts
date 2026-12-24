@@ -19,9 +19,10 @@ describe('an extension without the clock bound is detected before a click', () =
     const c = checkExtensionCoverage(status({ clockBound: undefined }), BUILD);
     expect(c).toMatchObject({ kind: 'outdated', actual: BUILD, needed: BUILD, missing: [] });
     const detail = c.kind === 'outdated' ? c.detail : '';
-    expect(detail).toMatch(/does not check the dates/);
-    expect(detail).toMatch(/clock/);
-    expect(detail).not.toMatch(/clockBound|clock-ahead/);
+    expect(detail).toMatch(/cannot protect you from a wrong date/);
+    expect(detail).toMatch(/will not sign/);
+    expect(detail).toMatch(/command line still works/);
+    expect(detail).not.toMatch(/clockBound|clock-ahead|clock|issuedAt/i);
   });
 
   it('clockBound false is the same as absent (only the extension saying true counts)', () => {
@@ -41,7 +42,7 @@ describe('an extension without the clock bound is detected before a click', () =
   it('a build that predates the domain list is outdated for its missing domains AND says nothing twice about the clock', () => {
     const c = checkExtensionCoverage(status({ domains: undefined, clockBound: undefined }), BUILD);
     expect(c.kind === 'outdated' && c.missing).toEqual(SIGNER_DOMAINS.filter((d) => !DOMAINS_BEFORE_THE_LIST.includes(d)));
-    expect(c.kind === 'outdated' && c.detail.match(/clock/g)?.length).toBe(1);
+    expect(c.kind === 'outdated' && c.detail.match(/wrong date/g)?.length).toBe(1);
   });
 
   it('the fake extension reports the bound by default and an old one does not', async () => {
