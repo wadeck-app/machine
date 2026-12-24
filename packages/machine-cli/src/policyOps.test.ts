@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildPolicyOp, signPolicyOp, type SignedPolicyOp } from '@wadeck-app/machine-core';
+import { buildPolicyOp, documentId, signPolicyOp, type SignedPolicyOp } from '@wadeck-app/machine-core';
+import { originFile, recordOriginCopy } from './carryOrigin.js';
 import { unlockAdminKey, readAdminPin } from './admin.js';
 import type { DistributionReport } from './distribute.js';
 import { readMachine } from './identity.js';
@@ -195,5 +196,36 @@ describe('help of the restriction commands', () => {
     expect(reset.out).toMatch(/DROPS/);
     const refresh = await cli(a, ['admin', 'policy', '--help'], async () => pass);
     expect(refresh.out).toMatch(/policy refresh <machine>/);
+  });
+});
+
+describe('machine admin policy ops: carriers (carriers.md WP-12)', () => {
+  const heldBy = (op: SignedPolicyOp, names: string[], at = now): void => {
+    const document = { body: { v: 2, kind: 'policy-op', to: uuid, id: documentId(`v2:policy-op:${uuid}:${op.body.id}`), issuedAt: at, expiresAt: at + 86_400 }, signature: 'x' } as never;
+    recordOriginCopy(a, { document, toName: 'laptop', holders: names.map((name, i) => ({ uuid: `${i}`, name, at })) }, at);
+  };
+
+  it('a restriction other machines say they hold: the line names them as a claim and says it is not applied until the machine answers', async () => {
+    const x = block('reboot');
+    heldBy(x, ['thinkcentre', 'yoga6']);
+    const r = await query(fakePeer(opStatusReply({ states: {} })));
+    expect(r.rows[0]?.heldBy).toEqual(['thinkcentre', 'yoga6']);
+    const text = opsListLines('laptop', r, now).join('\n');
+    expect(text).toContain('held by thinkcentre, yoga6 (reported by them): laptop applies it when it is back; "applied" needs laptop to say so');
+  });
+
+  it('an applied restriction has no held line', async () => {
+    const x = block('reboot');
+    heldBy(x, ['thinkcentre']);
+    const r = await query(fakePeer(opStatusReply({ states: { [x.body.id]: 'admitted' } })));
+    expect(opsListLines('laptop', r, now).join('\n')).not.toContain('held by thinkcentre');
+  });
+
+  it('a damaged origin file is a [warn] with the file, the list still works', async () => {
+    block('reboot');
+    writeFileSync(originFile(a), '{ nope');
+    const r = await query(fakePeer(opStatusReply()));
+    expect(r.rows).toHaveLength(1);
+    expect(opsListLines('laptop', r, now).join('\n')).toMatch(/\[warn\].*carry-origin\.json.*not valid JSON/);
   });
 });

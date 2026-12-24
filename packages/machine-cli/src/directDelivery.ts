@@ -1,4 +1,6 @@
 import { buildDeliverDocument, clockSkewProblem, parseDeliverAck, peerClock, printable, type DeliverOutcome, type SignedDocument } from '@wadeck-app/machine-core';
+import { registerCarry } from './carryOrigin.js';
+import { carryFanOutFor } from './carryOriginWiring.js';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
 import { makeNoticeConnect } from './noticeWiring.js';
@@ -171,6 +173,8 @@ export interface DirectOptions {
   now?: () => number;
   /** The wake of the CLI command that sends (deliveryWake.ts); absent for the daemon and the page, which never wake. */
   wake?: DirectDeliveryDeps['wake'];
+  /** `false`: a document nobody took is NOT handed to the carriers (default: it is, carriers.md WP-11; the hand-over is in `put` of distribute.ts). */
+  carry?: false;
 }
 
 /** The real thing for a config directory: the trusted peers of this machine, the pinned addresses or the signed address record, the mutual-TLS channel. */
@@ -178,7 +182,7 @@ export function directDeliveryFor(configDir: string, options: DirectOptions = {}
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   // Read at the first delivery: a machine without identity says so as the cause of the fallback instead of failing the command that asked.
   let connect: ReturnType<typeof makeNoticeConnect> | undefined;
-  return createDirectDelivery({
+  const delivery = createDirectDelivery({
     now,
     ...(options.wake !== undefined ? { wake: options.wake } : {}),
     peerOf: (uuid) => loadNetwork(configDir, now()).directory.find(uuid),
@@ -209,4 +213,7 @@ export function directDeliveryFor(configDir: string, options: DirectOptions = {}
       }
     },
   });
+  // The carriers of the same configuration directory: `put` hands them what this delivery could not (carriers.md WP-11).
+  if (options.carry !== false) registerCarry(delivery, carryFanOutFor(configDir, { now, ...(options.allowLocal === true ? { allowLocal: true } : {}) }));
+  return delivery;
 }

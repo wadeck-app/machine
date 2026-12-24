@@ -91,6 +91,29 @@ export function keepForRetry(
   store.set(key, { ...entry, settled: machines.filter((m) => m.state !== 'failed' && m.state !== 'offline') });
 }
 
+/**
+ * A policy the target ACKNOWLEDGED is in force: the stored refused notices it now allows are cleared, but only when it is still the latest policy recorded here (`mayClearWith`).
+ * ONE function for the direct acknowledgement (`retryDelivery`) and the signed acknowledgement that reaches a carrier (carryRuntime.ts). Returns the warnings (never throws).
+ */
+export function clearNoticesAfterPolicyAck(configDir: string, target: Recipient, policy: PolicyBody, adminPublicKey: string, now: number): string[] {
+  const warnings: string[] = [];
+  let recorded: PolicyBody | undefined;
+  try {
+    // The latest policy SIGNED here: the pending one, else the cache.
+    recorded = (readPendingPolicy(configDir, target.uuid, adminPublicKey) ?? readPolicyRecord(configDir, target.uuid, adminPublicKey))?.body;
+  } catch (e) {
+    return [`the stored request notices of "${target.name}" were not cleaned after the policy (${(e as Error).message})`];
+  }
+  const may = mayClearWith(policy, recorded);
+  if (!may.ok) return [may.reason];
+  // The retained document is the pending file of this machine (same version): acknowledged, it becomes the cache.
+  const pending = readPendingPolicy(configDir, target.uuid, adminPublicKey);
+  if (pending !== undefined && pending.body.version === policy.version) recordInstalled(configDir, pending);
+  const cleared = clearCoveredNotices(configDir, policy, now);
+  if (!cleared.ok) warnings.push(`${cleared.message}; dismiss them on the Requests page or delete notices.json`);
+  return warnings;
+}
+
 /** The target ANSWERED and said no (or could not read the document): the relay inbox holds a copy, but the machine will not install it until it is fixed or updated. */
 const REFUSAL_CODES = new Set<DirectCode>(['refused', 'peer-too-old', 'unexpected-answer']);
 
@@ -105,7 +128,7 @@ export async function deliverItem(sender: DeliveryContext, report: DistributionR
   const go =
     item.kind === 'notice-recipients'
       ? await putNoticeDocument(sender, report, item.to, item.noticeList, () => item.document)
-      : await put(sender, report, item.to, item.kind, () => item.document);
+      : await put(sender, report, item.to, item.kind, () => item.document, item.kind === 'policy' ? { kind: 'policy', policy: item.policy } : undefined);
   const refused = (report.fallbacks ?? []).slice(fallbacksBefore).some((f) => REFUSAL_CODES.has(f.code));
   return { go, stored: report.failures.length === before && (report.offline?.length ?? 0) === offlineBefore, refused };
 }
@@ -185,24 +208,7 @@ export async function retryDelivery(
   const noticeWarnings: string[] = [];
   for (const item of entry.items) {
     if (item.kind !== 'policy' || !(report.direct ?? []).some((d) => d.kind === 'policy' && d.toUuid === item.to.uuid && d.handedOver !== true)) continue;
-    let recorded: PolicyBody | undefined;
-    try {
-      // The latest policy SIGNED here: the pending one, else the cache.
-      recorded = (readPendingPolicy(configDir, item.to.uuid, pin.adminPublicKey) ?? readPolicyRecord(configDir, item.to.uuid, pin.adminPublicKey))?.body;
-    } catch (e) {
-      noticeWarnings.push(`the stored request notices of "${item.to.name}" were not cleaned after the policy (${(e as Error).message})`);
-      continue;
-    }
-    const may = mayClearWith(item.policy, recorded);
-    if (!may.ok) {
-      noticeWarnings.push(may.reason);
-      continue;
-    }
-    // The retained document is the pending file of this machine (same version): acknowledged, it becomes the cache.
-    const pending = readPendingPolicy(configDir, item.to.uuid, pin.adminPublicKey);
-    if (pending !== undefined && pending.body.version === item.policy.version) recordInstalled(configDir, pending);
-    const cleared = clearCoveredNotices(configDir, item.policy, now);
-    if (!cleared.ok) noticeWarnings.push(`${cleared.message}; dismiss them on the Requests page or delete notices.json`);
+    noticeWarnings.push(...clearNoticesAfterPolicyAck(configDir, item.to, item.policy, pin.adminPublicKey, now));
   }
   // The removal of the revoked machine follows the documents, as in the first run: only when the relay is usable.
   let removal: Recipient | undefined;

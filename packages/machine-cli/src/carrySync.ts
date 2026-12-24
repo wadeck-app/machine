@@ -1,5 +1,6 @@
 import {
   buildCarryAckFrame,
+  buildCarryPut,
   buildCarryWant,
   carryHaveFor,
   classifyCarryRefusal,
@@ -17,6 +18,7 @@ import {
   type SignedDocument,
 } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
+import type { CarryPutResult } from './carryOrigin.js';
 import { recordOwnAck, withSelfKey } from './carryOwn.js';
 import type { EffectiveCarrySettings } from './carrySettings.js';
 import type { ApplyResult } from './documentApply.js';
@@ -331,6 +333,45 @@ async function exchange(deps: CarrySyncDeps, peer: PeerToReach, session: PeerSes
   if (r.acked.length > 0) deps.onChanged();
   for (const id of delivered) {
     if (after.has(id)) r.problems.push(`${peer.name} installed document ${id} but sent no verifiable signed ack: this copy is kept until the ack arrives or the document expires`);
+  }
+}
+
+export type PutToCarrierDeps = Pick<CarrySyncDeps, 'self' | 'peerOf' | 'connect' | 'revocation' | 'peerTrusted' | 'stepTimeoutMs' | 'catchUpTimeoutMs'>;
+
+/**
+ * The origin gives ONE document to ONE carrier (carriers.md WP-11): connection, the revocation hello (a carrier refuses a frame before it), `carry-put`, and the
+ * `carry-stored` answer. Never throws; every outcome has its cause and fix. No wake path (D-C18). `stored` and `duplicate` mean the carrier SAID it holds the
+ * document: a claim, not proof of delivery.
+ */
+export async function putToCarrier(deps: PutToCarrierDeps, uuid: string, document: SignedDocument): Promise<CarryPutResult> {
+  const peer = deps.peerOf(uuid);
+  if (peer === undefined) return { status: 'failed', message: `this machine does not trust ${uuid} as a peer, so it cannot keep documents for it` };
+  let session: PeerSession;
+  try {
+    session = await deps.connect(peer);
+  } catch (e) {
+    return { status: 'failed', unreachable: true, message: printable((e as Error).message, 300) };
+  }
+  const step = deps.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS;
+  const tooOld = `${peer.name} runs a build without carriers: run \`machine cli update\` on ${peer.name}`;
+  try {
+    const report = await catchUpRevocations(session, { ...deps.revocation, peerId: peer.peerId, peerLabel: peer.name, peerTrusted: () => deps.peerTrusted(peer.peerId) }, deps.catchUpTimeoutMs !== undefined ? { timeoutMs: deps.catchUpTimeoutMs } : {});
+    if (!report.peerSupportsCatchUp) return { status: 'failed', message: tooOld };
+    session.send(buildCarryPut(document));
+    const answer = await within(session.next(), step, `carry-stored answer from ${peer.name}`);
+    if (typeOf(answer) === 'refused') {
+      const reason = printable(String(field(answer, 'reason') ?? 'refused'), 40);
+      if (reason === 'unknown-message') return { status: 'failed', message: tooOld };
+      return { status: 'refused', reason, message: printable(String(field(answer, 'message') ?? 'no detail'), 300) };
+    }
+    const stored = parseCarryStored(answer);
+    if (!stored.ok || stored.id !== document.body.id) return { status: 'failed', message: `${peer.name} answered the carry-put with something unusable: it runs an incompatible version, run \`machine cli update\` on both machines` };
+    if (stored.status === 'refused') return { status: 'refused', reason: stored.reason, message: stored.message };
+    return { status: stored.status };
+  } catch (e) {
+    return { status: 'failed', message: printable((e as Error).message, 400) };
+  } finally {
+    session.close();
   }
 }
 

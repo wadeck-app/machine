@@ -26,6 +26,8 @@ export interface DeliveryMachine {
   cause?: string;
   /** ONE next action; `nothing to do` when there is none. Commands are in backticks. */
   next: string;
+  /** The machines that SAID they hold a document for it, then `this machine` (carriers.md WP-12). A claim: the target applies it when it comes back and signs an acknowledgement. Absent when nobody holds one. */
+  heldBy?: string[];
 }
 
 const MAX_CAUSE = 200;
@@ -63,9 +65,15 @@ export function deliveryMachines(report: DistributionReport, recipients: Recipie
         next: `${to.name} cannot be reached. It gets the documents when you press Retry delivery, or run \`${retry}\`, while it is online`,
       };
     }
+    const names = [...new Set((report.held ?? []).filter((h) => h.toUuid === to.uuid).flatMap((h) => h.by))];
+    const heldBy = names.length > 0 ? { heldBy: [...names, 'this machine'] } : {};
     const fallback = (report.fallbacks ?? []).find((f) => f.toUuid === to.uuid);
     if (fallback !== undefined) {
-      return { ...base, state: 'inbox', ...inboxAfterDirect(fallback.code, to.name, retry), ...(CAUSE_CODES.has(fallback.code) && fallback.cause.trim() !== '' ? { cause: causeOf(fallback.cause) } : {}) };
+      return { ...base, state: 'inbox', ...inboxAfterDirect(fallback.code, to.name, retry), ...(CAUSE_CODES.has(fallback.code) && fallback.cause.trim() !== '' ? { cause: causeOf(fallback.cause) } : {}), ...heldBy };
+    }
+    // No relay and no direct answer, but other machines said they hold it: not applied until the target signs an acknowledgement (a claim is not proof).
+    if (names.length > 0) {
+      return { ...base, state: 'offline', code: 'unreachable', reason: `held by ${[...names, 'this machine'].join(', ')} (reported by them): not applied until it signs an acknowledgement`, next: `${to.name} applies it when it is back, nothing to do (Retry delivery or \`${retry}\` also sends it again)`, ...heldBy };
     }
     const tookDirectly = (report.direct ?? []).some((d) => d.toUuid === to.uuid) || (report.noticeDirectNames ?? []).includes(to.name);
     if (tookDirectly) {

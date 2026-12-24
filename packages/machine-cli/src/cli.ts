@@ -28,6 +28,7 @@ import { runNetworkSets } from './cliNetworkSets.js';
 import { runBatchAllow } from './batchAllow.js';
 import { runAuditCommand } from './cliAudit.js';
 import { runHoldLimits } from './cliHoldLimits.js';
+import { originStatus } from './carryOrigin.js';
 import { carryDocument, carryStatusLine, runCarry } from './cliCarry.js';
 import { CarrySettingsError, readCarrySettings } from './carrySettings.js';
 import { discoveryStatusInfo, runDiscovery } from './cliDiscovery.js';
@@ -577,6 +578,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
             return { line: `[warn] ${e.message}`, document: { error: e.message } };
           }
         })();
+        // The documents signed on this machine that no machine acknowledged yet (carriers.md WP-12): `held by` is what the holders SAID, `applied` is a signature of the target.
+        const signedHere = originStatus(configDir, Math.floor((io.now?.() ?? new Date()).getTime() / 1000));
         const notices = noticeRecipientsStatus(configDir, { uuid: r.uuid, name: r.name }, Math.floor((io.now?.() ?? new Date()).getTime() / 1000));
         // The items installed on this machine by `machine install` (read-only, no sudo): one line, nothing when none is installed.
         const installedItems = await installedItemsForStatus(io, configDir);
@@ -618,7 +621,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           peersBehind: (r.peersBehind ?? []).map((p) => ({ name: p.name, seen: p.revocationVersionSeen, ago: relativeText(p.seenAt, Math.floor((io.now?.() ?? new Date()).getTime() / 1000)) })),
         };
         // The screen shows the state rows and the warnings; every healthy fact (admin key copy, discovery, audit, run settings, installed items, config folder) goes to the log (--verbose shows it).
-        const moduleLines = partitionStatusLines([...('warn' in waiting ? [waiting.warn] : []), ...(adminCopy === undefined ? [] : [adminCopy.text]), discoveryInfo.line, ...(notices === undefined ? [] : [notices.line]), ...pendingCopies, ...auditView.lines, appCore.warn ? `[warn] ${appCore.line}` : appCore.line, ...runLines.text, carryView.line, ...installedItems.lines]);
+        const moduleLines = partitionStatusLines([...('warn' in waiting ? [waiting.warn] : []), ...(adminCopy === undefined ? [] : [adminCopy.text]), discoveryInfo.line, ...(notices === undefined ? [] : [notices.line]), ...pendingCopies, ...auditView.lines, appCore.warn ? `[warn] ${appCore.line}` : appCore.line, ...runLines.text, carryView.line, ...signedHere.lines, ...installedItems.lines]);
         for (const d of [...statusDetails(headInput), ...moduleLines.hidden]) out.detail(d);
         const nowSeconds = Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
         const lines = [
@@ -629,7 +632,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           ...reenrolledBlock(r.reenrolled ?? [], nowSeconds),
           ...reachLines.map((l) => `  ${l}`),
         ];
-        emit({ ...r, requestsWaiting: 'count' in waiting ? waiting.count : null, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, discovery: discoveryInfo.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, carry: carryView.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
+        emit({ ...r, requestsWaiting: 'count' in waiting ? waiting.count : null, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, discovery: discoveryInfo.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, carry: carryView.document, ...(signedHere.rows.length > 0 ? { documentsSigned: signedHere.rows.map((d) => ({ id: d.id, to: d.to, machine: d.toName, kind: d.kind, state: d.state, heldBy: d.heldBy, expiresAt: d.expiresAt })) } : {}), appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
         return EXIT.ok;
       }
       case 'list': {

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
-import { clockSkewProblem, describeOpState, OP_STATUS_MAX_IDS, type OpStateText, type OpsStoreState, type SignedPolicyOp } from '@wadeck-app/machine-core';
+import { clockSkewProblem, describeOpState, documentId, OP_STATUS_MAX_IDS, type OpStateText, type OpsStoreState, type SignedPolicyOp } from '@wadeck-app/machine-core';
 import { adminKeyFile, type Prompt } from './admin.js';
+import { readOrigin } from './carryOrigin.js';
 import { adminMachineUuid, adminRelayAccess, distributePolicyOp, formatForCli, type DistributionReport } from './distribute.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { currentDeliveryWake } from './deliveryWake.js';
@@ -31,6 +32,8 @@ export interface OpRow {
   state: string;
   text: OpStateText;
   summary: string;
+  /** Machines that SAID they hold the document of this restriction (carriers.md WP-12): a claim, not a proof that it is applied. */
+  heldBy: string[];
 }
 
 export interface PolicyOpsResult {
@@ -39,6 +42,8 @@ export interface PolicyOpsResult {
   resent?: { count: number; failed: boolean; out: string; err: string };
   /** `--resend` found nothing to send. */
   nothingToResend?: true;
+  /** The origin copy file of this machine could not be read: the `held by` lines are missing (the list itself is complete). */
+  originProblem?: string;
 }
 
 export interface PolicyOpsInput {
@@ -109,15 +114,24 @@ export async function runPolicyOpsQuery(configDir: string, i: PolicyOpsInput): P
     }
   }
 
+  // Which machines said they hold the document of each restriction (carry-origin.json); a damaged file is said, the list is not stopped by it.
+  const heldById = new Map<string, string[]>();
+  let originProblem: string | undefined;
+  try {
+    for (const e of readOrigin(configDir, now)) if (e.meta.kind === 'policy-op' && e.meta.to === target.uuid && e.applied === undefined) heldById.set(e.meta.id, e.holders.map((h) => h.name));
+  } catch (e) {
+    originProblem = (e as Error).message;
+  }
+
   const rows: OpRow[] = ops.map((op) => {
     const state = status.asked ? (states.get(op.body.id) ?? 'unknown') : 'not-asked';
     const ctx = { name: target.name, now, notAfter: op.body.notAfter };
     const text: OpStateText =
       state === 'not-asked' && now <= op.body.notAfter ? { label: 'waiting', cause: `state not known: ${target.name} was not asked`, fix: '', final: false } : describeOpState(state === 'not-asked' ? 'unknown' : state, ctx);
-    return { op, state, text, summary: opSummary(op) };
+    return { op, state, text, summary: opSummary(op), heldBy: heldById.get(documentId(`v2:policy-op:${target.uuid}:${op.body.id}`)) ?? [] };
   });
 
-  const result: PolicyOpsResult = { rows, status };
+  const result: PolicyOpsResult = { rows, status, ...(originProblem !== undefined ? { originProblem } : {}) };
   if (!i.resend) return result;
 
   // Never what is final, never an expired op: a new one is signed for that. When the machine could not be asked, every op still inside its window goes (a repeat is harmless).
@@ -155,8 +169,10 @@ export function opsListLines(name: string, r: PolicyOpsResult, now: number): str
     if (row.text.label !== 'applied' && row.text.label !== 'lifted') {
       lines.push(`      ${row.text.cause}`);
       if (row.text.fix !== '') lines.push(`      Fix: ${row.text.fix}`);
+      if (row.heldBy.length > 0) lines.push(`      held by ${row.heldBy.join(', ')} (reported by them): ${name} applies it when it is back; "applied" needs ${name} to say so`);
     }
   }
+  if (r.originProblem !== undefined) lines.push(`[warn] ${r.originProblem}: the "held by" lines are missing`);
   const s = r.status;
   if (!s.asked) {
     lines.push(s.reason === 'unreachable' ? `[warn] ${name} cannot be reached (${s.error}): the state of the restrictions above is not known. ${unreachableFix(name)}` : `[warn] ${s.error}`);
@@ -197,7 +213,7 @@ export async function runPolicyOps(ctx: CommandContext, prompt: Prompt): Promise
     uuid: target.uuid,
     asked: result.status.asked,
     ...(result.status.asked ? { opsLevel: result.status.opsLevel, store: result.status.store, retainedCount: result.status.retainedCount } : {}),
-    ops: result.rows.map((r) => ({ id: r.op.body.id, summary: r.summary, state: r.state, label: r.text.label, cause: r.text.cause, fix: r.text.fix, notAfter: r.op.body.notAfter })),
+    ops: result.rows.map((r) => ({ id: r.op.body.id, summary: r.summary, state: r.state, heldBy: r.heldBy, label: r.text.label, cause: r.text.cause, fix: r.text.fix, notAfter: r.op.body.notAfter })),
     ...(result.resent === undefined ? {} : { resent: result.resent.count }),
   };
   emit(json, `${lines.join('\n')}\n${result.resent?.out ?? ''}`);

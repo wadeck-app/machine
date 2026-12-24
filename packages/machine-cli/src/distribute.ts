@@ -24,6 +24,7 @@ import {
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { adminRelayError } from './adminRelay.js';
+import { carryOf, carryOutcomeOf, type CarryFanOut, type OriginSidecar } from './carryOrigin.js';
 import type { DirectCode, DirectDelivery, DirectRefusal } from './directDelivery.js';
 import { NotInitializedError } from './errors.js';
 import { isNoRelayClient, noRelayClient } from './noRelayClient.js';
@@ -73,6 +74,11 @@ export interface DistributionReport {
   offline?: Array<{ toUuid: string; toName: string; kind: DocumentKind; cause: string }>;
   /** Problems that do not fail the distribution (the record of what was sent could not be written): printed as `[warn]`. */
   warnings?: string[];
+  /**
+   * Documents handed to the carriers after the direct delivery did not take them (carriers.md WP-11). `by` are the machines that ANSWERED `carry-stored`: a claim, never proof of
+   * delivery ("applied" needs the signed acknowledgement of the target). This machine keeps its own copy in addition. `note`: cause and fix when no other machine holds it.
+   */
+  held?: Array<{ toUuid: string; toName: string; kind: DocumentKind; id: string; by: string[]; refusals: Array<{ name: string; cause: string }>; note?: string }>;
 }
 
 export interface Sender {
@@ -95,13 +101,18 @@ export interface Sender {
   direct?: DirectDelivery;
   /** Called once, BEFORE the first delivery, with the names of the machines that will be tried: the caller prints a progress line at once (a delivery can take seconds). Absent: silent as before. */
   onPlan?: (names: string[]) => void;
+  /**
+   * Hands a document the addressee did not take to the other trusted machines and keeps this machine's copy (carriers.md WP-11). Absent: the one registered by `directDeliveryFor` for
+   * this `direct` (every real command), else none (tests with a fake `direct`). Never throws.
+   */
+  carry?: CarryFanOut;
 }
 
 /**
  * What delivering an ALREADY BUILT document needs: the relay client, the optional peer channel and the clock. The admin private key is not part of it, so the
  * daemon (which never holds an unlocked key) can deliver documents the page signed, through the very same `put`.
  */
-export type DeliveryContext = Pick<Sender, 'client' | 'direct' | 'now' | 'configDir' | 'adminUuid'>;
+export type DeliveryContext = Pick<Sender, 'client' | 'direct' | 'now' | 'configDir' | 'adminUuid' | 'carry'>;
 
 // The config directory a client was made for (see `adminRelayAccess`): lets `distributePolicy` find the registration of its target
 // without the caller repeating the directory.
@@ -140,8 +151,37 @@ export function adminMachineUuid(configDir: string): string | null {
 /** The machines whose clock skew was already told, per distribution report. */
 const skewTold = new WeakMap<DistributionReport, Set<string>>();
 
+type CarryHandOver = Awaited<ReturnType<CarryFanOut['handOver']>>;
+
+/** The one hand-over to the carriers: asks the fan-out, records what it said in the report. A failure is a warning with its cause, never silent and never a failure of the distribution. */
+async function handToCarriers(sender: DeliveryContext, report: DistributionReport, to: Recipient, kind: DocumentKind, document: SignedDocument, attempt: Extract<Awaited<ReturnType<DirectDelivery>>, { ok: false }>, origin: OriginSidecar | undefined): Promise<CarryHandOver | undefined> {
+  const carry = sender.carry ?? carryOf(sender.direct);
+  if (carry === undefined) return undefined;
+  const outcome = carryOutcomeOf(attempt);
+  if (outcome === undefined) return undefined;
+  let handed: CarryHandOver;
+  try {
+    handed = await carry.handOver({ to, document, outcome, ...(origin !== undefined ? { sidecar: origin } : {}) });
+  } catch (e) {
+    (report.warnings ??= []).push(`could not hand the ${kind} document of ${to.name} to the other machines (${(e as Error).message}): only the relay, if there is one, keeps it`);
+    return undefined;
+  }
+  if (!handed.carried) return handed;
+  (report.held ??= []).push({
+    toUuid: to.uuid,
+    toName: to.name,
+    kind,
+    id: document.body.id,
+    by: handed.holders.map((h) => h.name),
+    refusals: handed.refusals.map((r) => ({ name: r.name, cause: r.cause })),
+    ...(handed.noPeer && handed.message !== '' ? { note: handed.message } : {}),
+  });
+  if (handed.problem !== undefined) (report.warnings ??= []).push(`this machine could not keep its own copy of the ${kind} document for ${to.name}: ${handed.problem}`);
+  return handed;
+}
+
 /** Build and send one document. Returns false when the rest must not be attempted (the relay cannot be used at all). */
-export async function put(sender: DeliveryContext, report: DistributionReport, to: Recipient, kind: DocumentKind, build: () => SignedDocument): Promise<boolean> {
+export async function put(sender: DeliveryContext, report: DistributionReport, to: Recipient, kind: DocumentKind, build: () => SignedDocument, origin?: OriginSidecar): Promise<boolean> {
   let document: SignedDocument;
   try {
     document = build();
@@ -149,6 +189,8 @@ export async function put(sender: DeliveryContext, report: DistributionReport, t
     report.failures.push({ toUuid: to.uuid, toName: to.name, kind, id: undefined, message: (e as Error).message });
     return true;
   }
+  // What the carriers said about this document (set after a failed direct delivery).
+  let handedOver: CarryHandOver | undefined;
   // Direct delivery first: the very same document, sealed to the addressee. Only an acknowledged installation counts; anything else is a fallback.
   if (sender.direct !== undefined) {
     let attempt: Awaited<ReturnType<DirectDelivery>>;
@@ -176,6 +218,8 @@ export async function put(sender: DeliveryContext, report: DistributionReport, t
       return true;
     }
     (report.fallbacks ??= []).push({ toUuid: to.uuid, toName: to.name, kind, code: attempt.code, cause: attempt.cause, ms: attempt.ms, ...(attempt.refusal !== undefined ? { refusal: attempt.refusal } : {}) });
+    // THE place where a document nobody took is handed to the carriers (carriers.md WP-11): every distribution path ends here. The relay inbox below is tried as before.
+    handedOver = await handToCarriers(sender, report, to, kind, document, attempt, origin);
   }
   try {
     await sender.client.putInboxDocument(to.uuid, document);
@@ -199,6 +243,8 @@ export async function put(sender: DeliveryContext, report: DistributionReport, t
       const tried = [...report.fallbacks].reverse().find((f) => f.toUuid === to.uuid && f.kind === kind);
       if (tried !== undefined && (tried.code === 'unreachable' || tried.code === 'no-answer')) {
         report.fallbacks.splice(report.fallbacks.lastIndexOf(tried), 1);
+        // Another machine said it holds it: not offline, it is reported as held (a claim). Nobody else holds it: today's line, this machine keeps its copy.
+        if (handedOver !== undefined && handedOver.holders.length > 0) return true;
         (report.offline ??= []).push({ toUuid: to.uuid, toName: to.name, kind, cause: tried.cause });
         return true;
       }
@@ -442,7 +488,7 @@ export async function distributePolicy(signed: SignedPolicy, sender: Sender): Pr
       },
       sender.adminPrivateKeyPkcs8,
     );
-  });
+  }, { kind: 'policy', policy: signed.body });
   // A policy that could not be sent (too large, expired) sends nothing else: the owner fixes it first.
   if (!report.aborted && report.failures.length === 0) {
     await sendNoticeRecipients(sender, report, [to]);
@@ -588,7 +634,7 @@ export async function putNoticeRecipients(sender: Sender, report: DistributionRe
  */
 export async function putNoticeDocument(sender: DeliveryContext, report: DistributionReport, to: Recipient, signed: SignedNoticeRecipients, build: () => SignedDocument): Promise<boolean> {
   const before = report.noticeLists ?? 0;
-  const next = await put(sender, report, to, 'notice-recipients', build);
+  const next = await put(sender, report, to, 'notice-recipients', build, { kind: 'notice-recipients', noticeList: signed });
   // What this machine sent, for `machine admin notify-to --list` and the Machines page; display only, a failure to write it is a warning.
   const recordDir = sender.configDir ?? clientConfigDir.get(sender.client);
   if (recordDir !== undefined) {
@@ -725,7 +771,7 @@ function predatesDenyList(causes: string[], deny: DenyContext): string {
   return `[warn] ${deny.machine} may predate the deny list: run \`machine cli update\` ON ${deny.machine}; the block is NOT in force there until then (its previous list still applies)\n`;
 }
 
-type MachineState = 'delivered' | 'handed-over' | 'stored' | 'offline' | 'failed';
+type MachineState = 'delivered' | 'handed-over' | 'stored' | 'held' | 'offline' | 'failed';
 
 interface MachineRow {
   name: string;
@@ -735,7 +781,7 @@ interface MachineRow {
 }
 
 // A machine that has several documents has several states: the one that needs the most attention wins.
-const RANK: Record<MachineState, number> = { delivered: 0, 'handed-over': 1, stored: 2, offline: 3, failed: 4 };
+const RANK: Record<MachineState, number> = { delivered: 0, 'handed-over': 1, stored: 2, held: 3, offline: 4, failed: 5 };
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
@@ -766,6 +812,17 @@ export function formatDistribution(report: DistributionReport, what: string, ret
     set(f.toName, 'stored', reachable ? 'waiting: not reachable, the relay holds it until it returns' : `waiting: stored by the relay, not taken directly: ${oneLine(f.cause)}`);
   }
   for (const n of report.noticeNames ?? []) set(n, 'stored', 'waiting: stored by the relay, it reads it at its next inbox check');
+  // Carriers (WP-11, WP-12): the machines that SAID they hold it. A claim: `applied` needs the signed acknowledgement of the target, so the text says "reported by them".
+  const heldNames = new Map<string, { by: Set<string>; relay: boolean }>();
+  for (const h of report.held ?? []) {
+    detail.push(`carriers: ${h.toName}: ${h.kind} document ${h.id} ${h.by.length > 0 ? `held by ${h.by.join(', ')} (carry-stored)` : 'held by this machine only'}${h.refusals.length > 0 ? `; not taken by ${h.refusals.map((r) => `${r.name} (${oneLine(r.cause)})`).join(', ')}` : ''}${h.note !== undefined ? `; ${oneLine(h.note)}` : ''}`);
+    if (h.by.length === 0) continue;
+    const known = heldNames.get(h.toName) ?? { by: new Set<string>(), relay: false };
+    for (const n of h.by) known.by.add(n);
+    known.relay ||= (report.fallbacks ?? []).some((f) => f.toUuid === h.toUuid) && !report.failures.some((f) => f.toUuid === h.toUuid);
+    heldNames.set(h.toName, known);
+  }
+  for (const [name, h] of heldNames) set(name, 'held', `held by ${[...h.by, 'this machine'].join(', ')}${h.relay ? ' and the relay' : ''} (reported by them)`);
   for (const o of report.offline ?? []) {
     detail.push(`${o.toName}: ${oneLine(o.cause)}`);
     set(o.toName, 'offline', 'waiting: offline, not told yet');
@@ -793,9 +850,13 @@ export function formatDistribution(report: DistributionReport, what: string, ret
   // The admin cannot know the build of a target: what an older one does is kept for --verbose (distribution.md, "Rollout of sealed documents"); a refusal by an older build names it on its row.
   if (report.delivered > 0) detail.push(SEALED_NOTICE);
 
+  // One carrier only: say how to widen it (the admin sees what a loss of that machine would mean).
+  for (const [name, h] of heldNames) {
+    if (h.by.size === 1 && !h.relay && rows.get(name)?.state === 'held') out += `[warn] ${name} is held by 1 other machine only (${[...h.by][0]}): run \`machine admin distribute ${name}\` when another machine is online\n`;
+  }
   const offline = ordered.filter((r) => r.state === 'offline').map((r) => r.name);
   if (offline.length > 0) {
-    detail.push('no relay inbox is available (no relay is configured, or this machine has no admin relay token: `machine admin login`) and the machines above could not be reached directly, so nothing holds the document for them (carriers are not built yet)');
+    detail.push('no relay inbox is available (no relay is configured, or this machine has no admin relay token: `machine admin login`) and the machines above could not be reached directly, and no other machine took the document, so only this machine keeps a copy (see the "held" lines for the machines another machine holds it for)');
     out += `[warn] ${what} stands; not told yet: ${offline.join(', ')}\n`;
     // One Fix line per command: when something failed it is the one below.
     if (!failed) {

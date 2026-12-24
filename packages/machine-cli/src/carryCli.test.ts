@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { recordOriginCopy } from './carryOrigin.js';
 import { carrySettingsFile, readCarrySettings, effectiveCarrySettings } from './carrySettings.js';
 import { makeStoreFixture } from './policyStoreFixture.js';
 import { cli } from './testing.js';
@@ -101,6 +102,28 @@ describe('machine carry', () => {
       await cli(fx.dir, ['carry', 'off']);
       const off = await cli(fx.dir, ['status', '--json']);
       expect(JSON.parse(off.out)).toMatchObject({ carry: { hold: false, exclude: [] } });
+    } finally {
+      rmSync(fx.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('machine status lists the documents signed here that no machine acknowledged (held by = a claim) and says so in the JSON', async () => {
+    const fx = makeStoreFixture('machine-carry-cli-');
+    try {
+      const at = Math.floor(Date.now() / 1000);
+      const document = { body: { v: 2, kind: 'policy', to: '22222222-2222-4222-8222-222222222222', id: 'doc-1', issuedAt: at, expiresAt: at + 86_400 }, signature: 'x' } as never;
+      recordOriginCopy(fx.dir, { document, toName: 'mac-m2', holders: [{ uuid: '33333333-3333-4333-8333-333333333333', name: 'thinkcentre', at }] }, at);
+      const r = await cli(fx.dir, ['status', '--verbose']);
+      expect(r.out + r.err).toContain('carry: for mac-m2: policy held by thinkcentre (reported by them), not applied yet');
+      const json = JSON.parse((await cli(fx.dir, ['status', '--json'])).out);
+      expect(json.documentsSigned).toEqual([expect.objectContaining({ machine: 'mac-m2', kind: 'policy', state: 'held', heldBy: ['thinkcentre'] })]);
+      // Nothing signed here: no key at all.
+      const none = makeStoreFixture('machine-carry-cli-');
+      try {
+        expect(JSON.parse((await cli(none.dir, ['status', '--json'])).out)).not.toHaveProperty('documentsSigned');
+      } finally {
+        rmSync(none.dir, { recursive: true, force: true });
+      }
     } finally {
       rmSync(fx.dir, { recursive: true, force: true });
     }

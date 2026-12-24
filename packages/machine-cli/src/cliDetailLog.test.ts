@@ -10,7 +10,7 @@ import { cliRaw, ok, provision } from './testing.js';
 // is driven here with a fake CliLog (no daemon, no port, no relay: a target is simply not reachable, so it is "offline"). They are NOT on stdout without --verbose.
 
 const NO_INBOX =
-  'no relay inbox is available (no relay is configured, or this machine has no admin relay token: `machine admin login`) and the machines above could not be reached directly, so nothing holds the document for them (carriers are not built yet)';
+  'no relay inbox is available (no relay is configured, or this machine has no admin relay token: `machine admin login`) and the machines above could not be reached directly, and no other machine took the document, so only this machine keeps a copy (see the "held" lines for the machines another machine holds it for)';
 const SHELL = process.platform === 'win32' ? 'cmd' : 'sh';
 const yes = async () => 'y';
 

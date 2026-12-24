@@ -1,5 +1,8 @@
 import { CarryBackoff, CarryScheduler, type CarryStore, type RevocationEntry, type SignedDocument } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
+import { markOriginApplied, originFile, readOrigin, type OriginEntry } from './carryOrigin.js';
+import { clearNoticesAfterPolicyAck } from './deliveryRetry.js';
+import { recordNoticeSent } from './noticeRecipientsSent.js';
 import { openCarryStore, type CarryFileFs, type CarryFileTimer } from './carryFile.js';
 import { readCarryContact, recordCarryContact, type CarryContact } from './carryContact.js';
 import { runCarryRound, type CarrySyncDeps } from './carrySync.js';
@@ -43,6 +46,11 @@ export interface CarryRuntimeOptions {
   connect: (peer: PeerToReach) => Promise<PeerSession>;
   /** A string that changes when the network interfaces change (see `interfaceSignature`). */
   interfaces: () => string;
+  /**
+   * A document signed on this machine got the verified signed ack of its addressee (carriers.md D-C38): what its sidecar says is done now (notices cleared, the list marked stored).
+   * Returns warnings (printed with `[warn]`). Default: the real thing (`clearNoticesAfterPolicyAck`, `recordNoticeSent`).
+   */
+  onOriginApplied?: (entry: OriginEntry) => string[];
 }
 
 export interface CarryRuntime {
@@ -53,6 +61,11 @@ export interface CarryRuntime {
   /** Resolves when runs may be served (Q3). */
   barrier(): Promise<void>;
   idle(): Promise<void>;
+  /**
+   * Moves the copies the signing process kept in carry-origin.json into the store (this machine is a carrier of its own documents) and closes the entries the addressee
+   * acknowledged. Also done at open and after every dial. Never throws.
+   */
+  adoptOrigin(): void;
   flush(): void;
   stop(): void;
 }
@@ -76,6 +89,75 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
   let settingsProblem: string | undefined;
   let release: () => void = () => undefined;
   const startedGate = new Promise<void>((resolve) => (release = resolve));
+
+  const told = new Set<string>();
+  const warnOnce = (key: string, line: string): void => {
+    if (told.has(key)) return;
+    told.add(key);
+    o.log(line);
+  };
+  let adoptedCount = 0;
+
+  const originApplied =
+    o.onOriginApplied ??
+    ((entry: OriginEntry): string[] => {
+      const { sidecar, meta } = entry;
+      if (sidecar === undefined) return [];
+      if (sidecar.kind === 'policy') {
+        const key = o.adminPublicKey();
+        return key === undefined ? [] : clearNoticesAfterPolicyAck(o.configDir, { uuid: meta.to, name: meta.toName }, sidecar.policy, key, o.now());
+      }
+      try {
+        recordNoticeSent(o.configDir, meta.to, { serial: sidecar.noticeList.body.serial, at: o.now(), stored: true });
+        return [];
+      } catch (e) {
+        return [`the list of notice recipients for ${meta.toName} was acknowledged but the record of it could not be written (${(e as Error).message})`];
+      }
+    });
+
+  const adopt = (trigger: boolean): void => {
+    if (deps === undefined || stopped) return;
+    try {
+      let entries: OriginEntry[];
+      try {
+        entries = readOrigin(o.configDir, o.now());
+      } catch (e) {
+        warnOnce(`origin:${(e as Error).message}`, `[warn] carry: ${(e as Error).message}`);
+        return;
+      }
+      const live = entries.filter((e) => e.applied === undefined && e.document !== undefined);
+      if (live.length === 0) return;
+      if (!holdSwitch().hold) {
+        warnOnce('origin-hold', `[warn] carry: ${originFile(o.configDir)} holds ${live.length} document(s) signed on this machine for offline machines, but this machine keeps no documents (the switch is off): run \`machine carry on\` so that they are handed over`);
+        return;
+      }
+      const adminPublicKey = o.adminPublicKey();
+      if (adminPublicKey === undefined) return;
+      const closed: string[] = [];
+      let fresh = 0;
+      for (const e of live) {
+        const r = deps.store.put(e.document, { adminPublicKey, now: o.now() });
+        if (r.status === 'stored') {
+          fresh += 1;
+          deps.onChanged?.();
+          if (trigger) scheduler?.documentStored(e.meta.to);
+        } else if (r.status === 'refused') {
+          // An ack of the addressee (verified when the store took it): the document is applied there. Anything else is said once, and the copy stays.
+          if (r.reason === 'acked') closed.push(e.meta.id);
+          else if (r.reason !== 'expired') warnOnce(`origin:${e.meta.id}:${r.reason}`, `[warn] carry: the copy of the ${e.meta.kind} document for ${e.meta.toName} signed here was not kept (${r.reason}): ${r.message}`);
+        }
+      }
+      if (fresh > 0) {
+        adoptedCount += fresh;
+        o.log(`carry: ${fresh} document${fresh === 1 ? '' : 's'} signed on this machine ${fresh === 1 ? 'is' : 'are'} now held for ${fresh === 1 ? 'its addressee' : 'their addressees'} (${adoptedCount} since start)`);
+      }
+      if (closed.length > 0) {
+        for (const entry of markOriginApplied(o.configDir, closed, o.now())) for (const w of originApplied(entry)) o.log(`[warn] carry: ${w}`);
+      }
+    } catch (e) {
+      warnOnce(`origin-error:${(e as Error).message}`, `[warn] carry: the documents signed on this machine could not be adopted (${(e as Error).message}): they stay in ${originFile(o.configDir)}`);
+    }
+  };
 
   const contact: CarryContact = readCarryContact(o.configDir, warn);
   const identityKeyOf = (uuid: string): string | undefined => o.network().directory.find(uuid)?.identityPublicKey;
@@ -161,7 +243,10 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
       peers: () => o.network().directory.machines().filter((m) => m.uuid !== o.self.uuid).map((m) => ({ uuid: m.uuid })),
       isDialable: isTrusted,
       dial: async (uuid) => {
+        adopt(false);
         const r = await runCarryRound(sync, uuid);
+        // The ack that closed a copy during the round (or one that arrived while it ran) closes the entry of this machine too.
+        adopt(false);
         return { reached: r.reached, ...(r.deferred ? { deferred: r.deferred } : {}), acked: r.acked };
       },
       networkSignature: o.interfaces,
@@ -171,6 +256,7 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
       log: o.log,
     });
     o.log(`carry: this machine keeps documents for other machines (${store.count()} held now) and hands them over when a peer comes back: at start, after a sleep, on a network change, or when a document for a peer is stored here (\`machine carry\` shows the switches)`);
+    adopt(false);
     return true;
   };
 
@@ -193,6 +279,7 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
 
   return {
     deps: () => deps,
+    adoptOrigin: () => adopt(started),
     start: () => {
       if (started) return;
       started = true;
