@@ -1,6 +1,6 @@
 # Allow flow: UX map and audit (MACH-176)
 
-**Status:** review v0.1, 2026-12-23. Spec + audit only, no code changed. Tasks below are proposals: none created yet.
+**Status:** review v0.2, 2026-12-24. Spec + audit only, no code changed. Tasks T1-T13 created (table below); Q1-Q3, Q8, Q9 decided; Q4-Q7 wait for the user (gated tasks).
 **Scope:** a caller needs a command (or a set) allowed on a target; the owner decides; the target installs; the caller learns the result. Entry points: single request, batch/set. Policy modes: admin, local. Surfaces: CLI, Requests page.
 Related: `requests.md`, `allow-set-request.md`, `request-notices.md`, `policy-mode-exposure.md`, `app-module-parity.md` (P2.7), `policy-read-from-target.md` (written by another agent: the stale-base cause is specified there).
 
@@ -155,7 +155,7 @@ Missing scenarios (gaps, each needed to walk a state of the vocabulary):
 9. A Not delivered row loses the lifetime and keeps a selection checkbox; the Deny icon on a Refused row only hides (same icon as a real Deny).
 10. Help and tooltip texts name commands the installed CLI lacks (`admin notify-to`, `policy allow-set`); `batch-allow --help` keeps "NOT BUILT: the Requests page card of a set".
 
-## Prioritized tasks (proposals, not created)
+## Prioritized tasks
 
 | # | Title | What | Why | Files | Test |
 |---|---|---|---|---|---|
@@ -175,14 +175,32 @@ Missing scenarios (gaps, each needed to walk a state of the vocabulary):
 
 Order: T1, T2, T11 (scenarios first for 1, 2), T3, T4, T5, T6, T7, T8, T9, T13, T12, T10.
 
+Created 2026-12-24 (title prefix `[allow-flow T<n>]`):
+
+| T | Key | Status | Gate |
+|---|---|---|---|
+| T1 | MACH-208 | backlog | |
+| T2 | MACH-209 | backlog | |
+| T3 | MACH-210 | backlog | |
+| T4 | MACH-211 | waiting-user | Q4 |
+| T5 | MACH-212 | waiting-user | Q5, Q7 |
+| T6 | MACH-213 | waiting-user | Q5 |
+| T7 | MACH-214 | backlog | |
+| T8 | MACH-215 | backlog | |
+| T9 | MACH-216 | backlog | |
+| T10 | MACH-217 | backlog | |
+| T11 | MACH-218 | backlog | |
+| T12 | MACH-219 | backlog | |
+| T13 | MACH-220 | backlog | |
+
 ## Open questions
 
-1. Status words: keep `Not delivered` or rename to `Signed, not delivered`? Options: (a) vocabulary above; (b) keep today's. Recommendation: (a), one table in `machine-core`.
-2. Stale-base: when the admin machine holds no copy of the target policy, should it (a) fetch it before signing (needs the read path of `policy-read-from-target.md`), (b) refuse before the passphrase with a button "Read the policy of <machine>", (c) keep signing from 0? Recommendation: (a), fallback (b); never (c).
-3. Pending record before the target answers: keep "pending" as today or only record on acknowledgement? Recommendation: keep pending (Retry needs it) but label it, and drop it on a stale-base refusal.
-4. Lifetime: one selector (global "Allow for") or per dialog only? Recommendation: dialog only, pre-filled from the caller hint, default shown in words.
-5. Local-mode page: until P2.7, (a) disabled button + visible copy block, (b) hide the row, (c) keep tooltip. Recommendation: (a).
-6. Owner notification beyond the sidebar badge (browser notification, tray): in scope or not? Recommendation: out of scope for this pass, note in `out-of-scope.md` if confirmed.
-7. Deny icon on a Refused row: rename to Hide with another icon, or keep. Recommendation: rename.
-8. Sidebar badge counts entries of sets or rows? Recommendation: rows, confirm what the real backend returns first.
-9. Server-side `npm install` button for the signer extension and "page action for notice recipients" (left over in 07302c0): inside T7/T9 or separate. Recommendation: separate after T1-T6.
+1. **Status words.** Decided 2026-12-24: rename to the vocabulary above, one table in `machine-core`, same words in the page and `machine requests` (T3).
+2. **Stale-base.** Decided 2026-12-24: closed by the hybrid/fetch-before-sign decision. Single Allow, batch, allow-set and Allowed edit read the target policy first; when unreadable, an explicit "sign on the last verified copy" choice; never sign from 0 (T1).
+3. **Pending record.** Decided 2026-12-24: keep it, label it "pending, not yet confirmed by the target", drop it on a stale-base refusal (T1).
+4. Open (gate T4; the coordinator brings it to the user). Lifetime: one selector (global "Allow for") or per dialog only? Recommendation: dialog only, pre-filled from the caller hint, default shown in words.
+5. Open (gates T5, T6). Local-mode page: until P2.7, (a) disabled button + visible copy block, (b) hide the row, (c) keep tooltip. Recommendation: (a).
+6. Open (no task; out of scope unless confirmed). Owner notification beyond the sidebar badge (browser notification, tray): in scope or not? Recommendation: out of scope for this pass, note in `out-of-scope.md` if confirmed.
+7. Open (gate T5). Deny icon on a Refused row: rename to Hide with another icon, or keep. Recommendation: rename.
+8. **Sidebar badge.** Decided 2026-12-24: it counts rows; confirm what the real backend returns before any change (T8).
+9. **Extension npm install button / notice-recipients page action.** Decided 2026-12-24: separate tasks after T1-T6: server-side npm install button (MACH-173), notice-recipients page action (MACH-172 part 3). An extension update button now exists (MACH-203).
