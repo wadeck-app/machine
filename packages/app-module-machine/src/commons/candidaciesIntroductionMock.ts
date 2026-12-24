@@ -1,4 +1,4 @@
-import { adminKey, advanceClock, approveCandidacy, approveContext, distribute, keepApprovalCode, rebase, retryDelivery, type CandidaciesState, type Step } from './candidaciesState.js';
+import { adminIdentity, adminKey, advanceClock, approveCandidacy, approveContext, distribute, keepApprovalCode, rebase, retryDelivery, type CandidaciesState, type Step } from './candidaciesState.js';
 import { MODULE_PREFIX, type MockRoutes } from './mockRoutes.js';
 import type { ApprovalCodeRequest, ApproveRequest, DistributeAnswer, DistributeRequest } from './routeContracts.js';
 
@@ -235,6 +235,7 @@ export function introductionRoutes(seed: IntroductionSeedName, clock: () => numb
       return { status: 200, body: { ok: true, id, message: `${who} rejected: the candidate is told now, and the window is closed` }, delayMs: WRITE_MS };
     },
     [key('GET /admin-key')]: () => step((s) => adminKey(s), READ_MS),
+    [key('GET /admin-identity')]: () => step((s) => adminIdentity(s), READ_MS),
     [key('GET /approve-context/:uuid')]: (req) => step((s) => approveContext(s, req.params['uuid'] ?? ''), READ_MS),
     [key('POST /approval-codes')]: (req) => step((s) => keepApprovalCode(s, req.body as ApprovalCodeRequest), READ_MS),
     [key('POST /approve-distribute')]: (req) => step((s) => distribute(s, req.body as DistributeRequest), WRITE_MS),

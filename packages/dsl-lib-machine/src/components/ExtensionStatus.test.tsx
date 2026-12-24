@@ -80,7 +80,7 @@ describe('ExtensionStatus', () => {
   });
 
   // The popup tells the human to press Pair on the page: the button is on the always-visible line and proposes the pinned key without any dialog.
-  it('extension present and not paired: Pair on the line proposes the pinned admin key (self found in /machines), then the badge says Paired', async () => {
+  it('extension present and not paired: Pair on the line proposes the pinned admin key (GET /admin-identity), then the badge says Paired', async () => {
     const fake = await createFakeExtensionPort();
     fake.behavior.paired = false;
     signerRoute.setPort(fake);
@@ -89,9 +89,8 @@ describe('ExtensionStatus', () => {
       elevate: async () => {},
       fetcher: async (url: string) => {
         asked.push(url);
-        if (url === 'GET /api/modules/machine/machines') return { machines: [{ uuid: 'peer-1', name: 'peer', self: false }, { uuid: 'self-1', name: 'desk', self: true }] };
         if (url === 'GET /api/modules/machine/admin-key') return { file: fake.keyFile };
-        if (url === 'GET /api/modules/machine/allow/self-1') return { ok: true, target: { uuid: 'self-1', name: 'desk' }, toSelf: true, policyMode: 'admin', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey, current: null, source: 'x', delivery: 'install' };
+        if (url === 'GET /api/modules/machine/admin-identity') return { adminKeyId: fake.keyId, adminPublicKey: fake.publicKey };
         throw new Error(`unexpected ${url}`);
       },
     });
@@ -105,7 +104,33 @@ describe('ExtensionStatus', () => {
     expect(status).not.toHaveTextContent('not paired');
     expect(status).not.toHaveTextContent('Once paired');
     expect(fake.received.filter((m) => (m as { type: string }).type === 'pair')).toEqual([{ v: 1, type: 'pair', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey, keyFile: fake.keyFile }]);
-    expect(asked.filter((u) => !u.endsWith('/extension-install'))).toEqual(['GET /api/modules/machine/machines', 'GET /api/modules/machine/allow/self-1', 'GET /api/modules/machine/admin-key']);
+    expect(asked.filter((u) => !u.endsWith('/extension-install'))).toEqual(['GET /api/modules/machine/admin-identity', 'GET /api/modules/machine/admin-key']);
+  });
+
+  // MACH-242: a machine in policy mode local refuses the Allow context ("manages its own allow list ... nothing was signed"): pairing has nothing to do with it and must not ask it.
+  it('pairing on a machine in policy mode local works and never asks the Allow context nor says anything about an allow list', async () => {
+    const fake = await createFakeExtensionPort();
+    fake.behavior.paired = false;
+    signerRoute.setPort(fake);
+    const asked: string[] = [];
+    Reflect.set(globalThis, APP_CORE_SHELL_GLOBAL, {
+      elevate: async () => {},
+      fetcher: async (url: string) => {
+        asked.push(url);
+        if (url.includes('/allow/')) throw new Error('"desk" manages its own allow list (policy mode local): an admin signature would be refused there. Nothing was signed');
+        if (url === 'GET /api/modules/machine/machines') return { machines: [{ uuid: 'self-1', name: 'desk', self: true }] };
+        if (url === 'GET /api/modules/machine/admin-identity') return { adminKeyId: fake.keyId, adminPublicKey: fake.publicKey };
+        if (url === 'GET /api/modules/machine/admin-key') return { file: fake.keyFile };
+        throw new Error(`unexpected ${url}`);
+      },
+    });
+    draw();
+    const status = await screen.findByTestId('extension-status');
+    await userEvent.click(await screen.findByRole('button', { name: 'Pair' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Pair' })).toBeNull());
+    expect(status.textContent).not.toMatch(/allow list|nothing was signed|manages its own/i);
+    expect(asked.some((u) => u.includes('/allow/'))).toBe(false);
+    expect(fake.received.filter((m) => (m as { type: string }).type === 'pair')).toHaveLength(1);
   });
 
   it('the key file cannot be read: the line says so, no pair message is sent, the button stays', async () => {
@@ -115,8 +140,7 @@ describe('ExtensionStatus', () => {
     Reflect.set(globalThis, APP_CORE_SHELL_GLOBAL, {
       elevate: async () => {},
       fetcher: async (url: string) => {
-        if (url === 'GET /api/modules/machine/machines') return { machines: [{ uuid: 'self-1', name: 'desk', self: true }] };
-        if (url === 'GET /api/modules/machine/allow/self-1') return { ok: true, target: { uuid: 'self-1', name: 'desk' }, toSelf: true, policyMode: 'admin', adminKeyId: fake.keyId, adminPublicKey: fake.publicKey, current: null, source: 'x', delivery: 'install' };
+        if (url === 'GET /api/modules/machine/admin-identity') return { adminKeyId: fake.keyId, adminPublicKey: fake.publicKey };
         throw new Error('this machine holds no admin key file');
       },
     });

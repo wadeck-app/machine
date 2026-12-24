@@ -33,6 +33,7 @@ describe('the routes of the Candidacies page', () => {
     expect(Object.keys(make('one-pending')).sort()).toEqual(
       [
         'GET /candidacies',
+        'GET /admin-identity',
         'GET /admin-key',
         'GET /approve-context/:uuid',
         'POST /candidacies/:id/approve',

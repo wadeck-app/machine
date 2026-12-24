@@ -10,6 +10,11 @@ describe('scenarioBehavior', () => {
     expect(scenarioBehavior({ mode: 'present' })).toEqual({ extVersion: FAKE_EXTENSION_VERSION, domains: [...SIGNER_DOMAINS], signs: undefined });
   });
 
+  it('unpaired: the fake is installed but not paired with the page (the Pair button of the Machine page)', () => {
+    expect(scenarioBehavior({ mode: 'present', unpaired: true })).toMatchObject({ paired: false, extVersion: FAKE_EXTENSION_VERSION });
+    expect(scenarioBehavior({ mode: 'present' })).not.toHaveProperty('paired');
+  });
+
   it('outdated: no list (a build older than the field), it signs only the old domains, an older version', () => {
     expect(scenarioBehavior({ mode: 'present', outdated: true })).toEqual({ extVersion: OUTDATED_SCENARIO_VERSION, domains: undefined, signs: [...DOMAINS_BEFORE_THE_LIST] });
   });

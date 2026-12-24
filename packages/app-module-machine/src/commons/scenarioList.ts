@@ -1,4 +1,5 @@
 import { MODULE_PREFIX, type MockRoutes } from './mockRoutes.js';
+import { signerPairLocalScenario } from './signerPairLocalScenario.js';
 import { activitySeveralSeed } from './activitySeveralSeed.js';
 import { candidaciesRoutes } from './candidaciesMock.js';
 import { introductionRoutes, type IntroductionSeedName } from './candidaciesIntroductionMock.js';
@@ -538,9 +539,19 @@ const requestsSets: RequestsSetsScenario[] = [
     hint: 'The set "flow remote" has entries that use <@flow> and <@sbx> (and one that does not): the page shows the tag of an alias. ' + SIGN,
   },
   {
+    id: 'requests-set-proposed-aliases',
+    label: 'Requests: a set that proposes 4 command aliases',
+    hint: 'The set "sbx on mac-m2" defines <@git>, <@node>, <@npm> and <@sbx>; only <@sbx> is used by an entry. Open the row: everything is ticked (the Whole set box is whole), the three unused aliases say so with the command that defines them from a terminal. Untick one box: the Whole set box and the row say "n of m ticked". Tick the box of the row: everything inside is ticked. ' + SIGN,
+  },
+  {
     id: 'requests-local-peer',
     label: 'Requests: a peer in policy mode local',
     hint: 'thinkcentre manages its own allow list (policy mode local, MACH-161): one held request and one set "task remote" asked there (listed with no unlock). Shows what the page offers for a machine that only its own local passphrase can allow. ' + SIGN,
+  },
+  {
+    id: 'requests-local-mixed',
+    label: 'Requests: a machine in policy mode local, refused + waiting + set',
+    hint: 'thinkcentre manages its own allow list (MACH-233, T5): a REFUSED request from yoga6 (cmd "machine status", 3 h ago), a WAITING request and a WAITING set. Allow is disabled on each with the reason written on the row and a copy block with the command to run there; the refused row has Hide (not Deny). Choose thinkcentre in the machine filter. ' + SIGN,
   },
   {
     id: 'requests-local-self',
@@ -560,6 +571,7 @@ const SCENARIO_OLD_BUILD = '2026.12.18-300-aaaaaaaa';
 const RELOAD_HINT = 'The Reload click of chrome://extensions is played by the dock: pick "Signer extension: present (fake)" (the page keeps what it last read), then press Check again.';
 
 const signerScenarios: readonly ScenarioDef[] = [
+  signerPairLocalScenario(SCENARIO_PASSPHRASE),
   {
     id: 'signer-extension-absent',
     label: 'Signer extension: absent',
@@ -583,7 +595,7 @@ const signerScenarios: readonly ScenarioDef[] = [
   {
     id: 'signer-extension-outdated',
     label: 'Signer extension: older than the page',
-    hint: `The paired fake extension is an older build (it does not sign "reading the policy of a machine"): press Allow on a row, the dialog shows "Your signer extension is out of date", no clickable Sign, and the steps: Update the extension (the folder here is a mock: nothing is written), open chrome://extensions, Reload, Check again. ${RELOAD_HINT}`,
+    hint: `The paired fake extension is an older build (it does not sign "reading the policy of a machine"): press Allow on a row, the dialog shows "Your signer extension is out of date", no clickable Sign, and the steps: Update the extension (the folder here is a mock: nothing is written), copy the chrome://extensions address from the copy block of the banner and paste it in a Chrome tab, Reload, Check again. ${RELOAD_HINT}`,
     pages: ['/requests'],
     create: () => {
       setSignerScenario({ mode: 'present', passphrase: SCENARIO_PASSPHRASE, outdated: true });

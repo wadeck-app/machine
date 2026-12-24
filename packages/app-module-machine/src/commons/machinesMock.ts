@@ -1,6 +1,6 @@
 import { aliasesApply, aliasesContext, renameApply, renameContext, type AliasesRequest, type RenameRequest } from './machinesActionsState.js';
 import { noticeRecipientsApply, noticeRecipientsContext, type NoticeRecipientsRequest } from './noticeRecipientsState.js';
-import { listMachines, machinesAdminKey, retryDelivery, revokeApply, revokeContext, type MachinesState, type MachinesStep, type RevokeRequest } from './machinesState.js';
+import { listMachines, machinesAdminIdentity, machinesAdminKey, retryDelivery, revokeApply, revokeContext, type MachinesState, type MachinesStep, type RevokeRequest } from './machinesState.js';
 import { adminActionFailedAnswer } from './adminActionFailedMock.js';
 import { MODULE_PREFIX, type MockRoutes } from './mockRoutes.js';
 
@@ -23,6 +23,7 @@ export function machinesRoutes(seed: MachinesState): MockRoutes {
   return {
     [key('GET /machines')]: () => run((s) => listMachines(s), READ_MS),
     [key('GET /admin-key')]: () => run((s) => machinesAdminKey(s), READ_MS),
+    [key('GET /admin-identity')]: () => run((s) => machinesAdminIdentity(s), READ_MS),
     [key('GET /revoke-context/:uuid')]: (req) => run((s) => revokeContext(s, req.params['uuid'] ?? ''), READ_MS),
     [key('POST /revoke')]: (req) => run((s) => revokeApply(s, req.body as RevokeRequest), WRITE_MS),
     [key('GET /rename-context/:uuid')]: (req) => run((s) => renameContext(s, req.params['uuid'] ?? ''), READ_MS),

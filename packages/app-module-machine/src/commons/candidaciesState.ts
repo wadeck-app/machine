@@ -260,6 +260,11 @@ export function adminKey(state: CandidaciesState): Step<AdminKeyAnswer> {
   return { state, answer: ok({ file: state.adminKeyFile }) };
 }
 
+/** `GET /admin-identity` (pairing the signer extension): the pinned admin key. */
+export function adminIdentity(state: CandidaciesState): Step<{ adminKeyId: string; adminPublicKey: string }> {
+  return { state, answer: ok({ adminKeyId: state.admin.keyId, adminPublicKey: state.admin.publicKey }) };
+}
+
 /** `GET /approve-context/:uuid`. */
 export function approveContext(state: CandidaciesState, uuid: string): Step<ApproveContextAnswer> {
   if (!UUID.test(uuid)) return { state, answer: fail(400, 'bad_request', 'expected the uuid of the candidacy in the path: /approve-context/<uuid>') };

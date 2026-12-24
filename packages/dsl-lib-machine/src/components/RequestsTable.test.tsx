@@ -258,7 +258,7 @@ describe('one table for the whole page', () => {
     const row = rowOf('df -h');
     expect(within(row).getByRole('button', { name: 'Allow' })).toBeDisabled();
     expect(within(row).getByText('machine admin allow midgard2 --shell sh -- df -h')).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'Deny' })).toBeEnabled();
+    expect(within(row).getByRole('button', { name: 'Hide' })).toBeEnabled();
   });
 
   it('an expired request cannot be answered, its State says Expired', () => {
@@ -302,10 +302,10 @@ describe('the filters (the filter chips and the search bar of the table)', () =>
   });
 });
 
-describe('Deny of a request refused earlier hides it (nothing is signed or sent)', () => {
+describe('Hide of a request refused earlier hides it (nothing is signed or sent)', () => {
   it('removes the row, keeps it hidden after a reload, and says how many are hidden', async () => {
     const { unmount } = render(<RequestsTable {...mixed()} />);
-    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Deny' }));
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Hide' }));
     expect(screen.queryByText('df -h')).toBeNull();
     expect(screen.getByRole('button', { name: 'Show hidden (1)' })).toBeInTheDocument();
     expect(calls).toEqual([]);
@@ -319,7 +319,7 @@ describe('Deny of a request refused earlier hides it (nothing is signed or sent)
 
   it('Show hidden brings the rows back and forgets the choice', async () => {
     render(<RequestsTable {...mixed()} />);
-    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Deny' }));
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Hide' }));
     await userEvent.click(screen.getByRole('button', { name: 'Show hidden (1)' }));
     expect(screen.getByText('df -h')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Show hidden/ })).toBeNull();
@@ -328,7 +328,7 @@ describe('Deny of a request refused earlier hides it (nothing is signed or sent)
 
   it('a request refused AGAIN after it was hidden is shown again', async () => {
     const { unmount } = render(<RequestsTable {...mixed()} />);
-    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Deny' }));
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Hide' }));
     unmount();
     render(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('df -h', 5)] }] })} />);
     expect(screen.getByText('df -h')).toBeInTheDocument();
@@ -339,7 +339,7 @@ describe('Deny of a request refused earlier hides it (nothing is signed or sent)
       throw new Error('quota');
     });
     render(<RequestsTable {...mixed()} />);
-    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Deny' }));
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Hide' }));
     expect(screen.queryByText('df -h')).toBeNull();
     expect(screen.getByText(/quota.*this page only.*site data/)).toBeInTheDocument();
   });
@@ -355,13 +355,13 @@ describe('Dismiss of a refused notice row (#359)', () => {
     expect(within(rowOf('df -h')).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
     expect(within(rowOf('free -m')).queryByRole('button', { name: 'Dismiss' })).toBeNull();
     expect(within(rowOf('df -h')).queryByRole('button', { name: 'Deny' })).toBeNull();
-    expect(within(rowOf('free -m')).getByRole('button', { name: 'Deny' })).toBeInTheDocument();
+    expect(within(rowOf('free -m')).getByRole('button', { name: 'Hide' })).toBeInTheDocument();
   });
 
-  it('Dismiss and Deny look the same (same icon button, same variant) and each tooltip says what it does, not only its name (MACH-111)', async () => {
+  it('Dismiss and Hide look the same (same icon button, same variant) and each tooltip says what it does, not only its name (MACH-111)', async () => {
     render(<RequestsTable {...withNotice()} />);
     const dismiss = within(rowOf('df -h')).getByRole('button', { name: 'Dismiss' });
-    const deny = within(rowOf('free -m')).getByRole('button', { name: 'Deny' });
+    const deny = within(rowOf('free -m')).getByRole('button', { name: 'Hide' });
     expect(dismiss.getAttribute('data-dsl-button')).toBe(deny.getAttribute('data-dsl-button'));
     expect(await hoverTip(dismiss)).toBe('Remove this report from this machine. Local only: nothing is signed or sent, nobody is answered.');
     expect(await hoverTip(deny)).toBe('Hide this row in this browser. Nothing is signed or sent: nobody waits for an answer.');
@@ -373,13 +373,20 @@ describe('Dismiss of a refused notice row (#359)', () => {
     expect(await hoverTip(within(rowOf('uname -a')).getByRole('button', { name: 'Allow' }))).toBe(note);
   });
 
-  it('MACH-161: a set of a machine that cannot approve it prints no admin command, only the note', async () => {
-    const note = 'midgard2 manages its own allow list (policy mode local): this set cannot be approved there yet';
+  it('MACH-161, T5: a set of a machine that manages its own allow list prints no admin command: one plain reason and the two commands to run there, each in a copy block', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const note = 'midgard2 manages its own allow list (policy mode local): long jargon note';
     render(<RequestsTable {...props({ sets: [{ ...SET_ITEM, canAllow: false, allowNote: note, noAdminCommand: true }] })} />);
     await userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
     const card = await screen.findByTestId('set-card');
-    expect(card).toHaveTextContent(note);
+    expect(card).toHaveTextContent('midgard2 manages its own allow list: approve this set on that machine.');
+    expect(card).not.toHaveTextContent('policy mode local');
     expect(card).not.toHaveTextContent('machine admin allow-set');
+    expect(within(card).getByText('machine policy allow-set set-1 --all-entries')).toBeVisible();
+    expect(within(card).getByText('machine policy deny-set set-1')).toBeVisible();
+    await userEvent.click(within(card).getByRole('button', { name: 'Copy approve command' }));
+    expect(writeText).toHaveBeenCalledWith('machine policy allow-set set-1 --all-entries');
   });
 
   it('posts the machine and the id to dismiss-notice, with no passphrase, and the row leaves', async () => {
@@ -407,7 +414,7 @@ describe('a refresh that adds rows between the press and the click (#360, #363)'
   it('a Deny pressed on a row, released after a refresh added rows above it, denies that row and no other', async () => {
     const base = [refused('df -h', 300), refused('free -m', 600)];
     const { rerender } = render(<RequestsTable {...props({ refused: [{ ...OWN, rows: base }] })} />);
-    const deny = within(rowOf('free -m')).getByRole('button', { name: 'Deny' });
+    const deny = within(rowOf('free -m')).getByRole('button', { name: 'Hide' });
     // Two newer refusals arrive above (the table sorts newest first) while the pointer is already pressed on that button.
     fireEvent.pointerDown(deny);
     rerender(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('uptime', 5), refused('whoami', 10), ...base] }] })} />);
@@ -420,7 +427,7 @@ describe('a refresh that adds rows between the press and the click (#360, #363)'
     const base = [refused('df -h', 300), refused('free -m', 600)];
     const { rerender } = render(<RequestsTable {...props({ refused: [{ ...OWN, rows: base }] })} />);
     rerender(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('uptime', 5), ...base] }] })} />);
-    await userEvent.click(within(rowOf('free -m')).getByRole('button', { name: 'Deny' }));
+    await userEvent.click(within(rowOf('free -m')).getByRole('button', { name: 'Hide' }));
     expect(screen.queryByText('free -m')).toBeNull();
     expect(screen.queryByText('uptime')).not.toBeNull();
     expect(screen.queryByText('df -h')).not.toBeNull();
@@ -692,7 +699,7 @@ describe('the empty states', () => {
 
   it('says that every refused request is hidden, with how to bring them back, when only hidden ones are left', async () => {
     render(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('df -h', 300)] }] })} />);
-    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Deny' }));
+    await userEvent.click(within(rowOf('df -h')).getByRole('button', { name: 'Hide' }));
     expect(screen.getByText('Every refused request is hidden (1): Show hidden brings them back')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Show hidden (1)' }));
     expect(screen.getByText('df -h')).toBeInTheDocument();
@@ -989,5 +996,152 @@ describe('the status chips are remembered in this browser', () => {
     getItem.mockRestore();
     setItem.mockRestore();
     warn.mockRestore();
+  });
+});
+
+describe('MACH-212 (T5): a request of a machine that manages its own allow list offers nothing that cannot work', () => {
+  const PC = '44444444-4444-4444-8444-444444444444';
+  const PC_MACHINE = { uuid: PC, name: 'pc-wfollonier' };
+  const NOTE = 'pc-wfollonier manages its own allow list (policy mode local): an admin signature would be refused. Run the command shown in each row on pc-wfollonier.';
+  const PC_ALLOW = { available: false, machine: PC_MACHINE, note: NOTE, setNote: 'long jargon set note' };
+  const CMD = 'machine policy allow --shell cmd -- "machine status"';
+  const REASON = 'pc-wfollonier manages its own allow list: approve it on that machine.';
+  const local = (): RequestsTableProps =>
+    props({
+      allow: PC_ALLOW,
+      refused: [{ machine: PC_MACHINE, allow: PC_ALLOW, rows: [refused('machine status', 10_800, { shell: 'cmd', canAllow: false, nextCommand: CMD, nextWhere: 'Run it on pc-wfollonier: it manages its own allow list and asks its local passphrase.' })] }],
+      held: [held('h1', 'machine version', 20, { shell: 'cmd', canAllow: false, allowOffNote: NOTE, nextCommand: 'machine policy allow --shell cmd -- "machine version"', nextWhere: 'Run it on pc-wfollonier: it manages its own allow list and asks its local passphrase.', targetName: 'pc-wfollonier' })],
+    });
+
+  it('a refused row: Allow is disabled, the plain reason is written on the row (not a tooltip), the exact command is in a copy block, and the row button is Hide (not Deny)', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<RequestsTable {...local()} />);
+    const row = rowOf('machine status');
+    expect(within(row).getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(within(row).getByText(REASON)).toBeVisible();
+    expect(within(row).getByText(CMD)).toBeVisible();
+    expect(within(row).queryByRole('button', { name: 'Deny' })).toBeNull();
+    expect(within(row).getByRole('button', { name: 'Hide' })).toBeEnabled();
+    await userEvent.click(within(row).getByRole('button', { name: 'Copy' }));
+    expect(writeText).toHaveBeenCalledWith(CMD);
+  });
+
+  it('a waiting row: Allow is disabled with the same reason and copy block; Deny stays (a caller waits for the answer)', async () => {
+    render(<RequestsTable {...local()} />);
+    const row = rowOf('machine version');
+    expect(within(row).getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(within(row).getByText(REASON)).toBeVisible();
+    expect(within(row).getByText('machine policy allow --shell cmd -- "machine version"')).toBeVisible();
+    expect(within(row).getByRole('button', { name: 'Deny' })).toBeEnabled();
+  });
+
+  it('a row that CAN be allowed shows no reason and no copy block', () => {
+    render(<RequestsTable {...mixed()} />);
+    expect(within(rowOf('df -h')).queryByTestId('blocked-allow')).toBeNull();
+    expect(within(rowOf('df -h')).getByRole('button', { name: 'Allow' })).toBeEnabled();
+  });
+
+  it('a refused row of a machine without an admin key says what the backend says and prints the admin command in a copy block', () => {
+    const noKey = { available: false, machine: OWN.machine, note: 'This machine holds no admin key.' };
+    render(<RequestsTable {...props({ allow: noKey, refused: [{ machine: OWN.machine, allow: noKey, rows: [refused('df -h', 300, { canAllow: false, nextWhere: 'Run it on the admin machine.' })] }] })} />);
+    const row = rowOf('df -h');
+    expect(within(row).getByText('Run it on the admin machine.')).toBeVisible();
+    expect(within(row).getByText('machine admin allow midgard2 --shell sh -- df -h')).toBeVisible();
+  });
+});
+
+describe('MACH-232: the set and what it holds are ONE tick', () => {
+  const WITH_ALIASES: AllowSet = {
+    ...SET,
+    id: 'set-2',
+    entries: [
+      { index: 1, id: 'a', shell: 'sh', text: '<@sbx> list', kind: 'exact', hintText: 'no hint', status: 'new', pickable: true, selected: true, proposed: ['sbx'] },
+      { index: 2, id: 'b', shell: 'sh', text: 'df -h', kind: 'exact', hintText: 'no hint', status: 'new', pickable: true, selected: true },
+      { index: 3, id: 'c', shell: 'sh', text: 'uptime', kind: 'exact', hintText: 'no hint', status: 'renew', pickable: true, selected: false },
+    ],
+    proposedAliases: [
+      { name: 'sbx', text: 'sbx --json', usedBy: [1], pickable: true },
+      { name: 'npm', text: 'npm', usedBy: [], pickable: true },
+    ],
+  };
+  const withSet = (over: Partial<RequestsTableProps> = {}) => props({ sets: [{ ...SET_ITEM, set: WITH_ALIASES }], ...over });
+  const open = async () => userEvent.click(within(rowOf('task remote')).getByRole('button', { name: 'Expand row' }));
+  const boxes = () => {
+    const card = screen.getByTestId('set-card');
+    return { entry: (n: number) => within(card).getByRole('checkbox', { name: `Select entry ${n}` }), alias: (name: string) => within(card).getByRole('checkbox', { name: `Select alias <@${name}>` }), whole: () => within(card).getByRole('checkbox', { name: 'Whole set' }) };
+  };
+
+  it('every alias the set proposes is ticked when the row opens, the unused one too, with its reason and the command that defines it', async () => {
+    render(<RequestsTable {...withSet()} />);
+    await open();
+    expect(boxes().alias('npm')).toBeChecked();
+    expect(boxes().alias('sbx')).toBeChecked();
+    expect(within(screen.getByTestId('proposed-alias-npm')).getByText('machine admin cmd-alias set midgard2 npm "npm"')).toBeVisible();
+  });
+
+  it('opens on a PARTIAL state (entry 3 is a renewal, unticked): the Whole set box is indeterminate and a plain line says how many', async () => {
+    render(<RequestsTable {...withSet()} />);
+    await open();
+    expect(boxes().whole()).toBePartiallyChecked();
+    expect(within(screen.getByTestId('set-card')).getByText('4 of 5 ticked: Allow signs only these. Tick the set to sign everything.')).toBeVisible();
+    expect(within(rowOf('task remote')).getByText('4 of 5 ticked')).toBeVisible();
+  });
+
+  it('ticking the box of the set ROW, then opening it: EVERYTHING inside is ticked (entries and aliases)', async () => {
+    render(<RequestsTable {...withSet()} />);
+    await tick('task remote');
+    await open();
+    for (const n of [1, 2, 3]) expect(boxes().entry(n)).toBeChecked();
+    expect(boxes().alias('sbx')).toBeChecked();
+    expect(boxes().alias('npm')).toBeChecked();
+    expect(boxes().whole()).toBeChecked();
+    expect(boxes().whole()).not.toBePartiallyChecked();
+    expect(within(rowOf('task remote')).queryByText(/ticked$/)).toBeNull();
+  });
+
+  it('unticking the box of the set row clears everything inside', async () => {
+    render(<RequestsTable {...withSet()} />);
+    await tick('task remote');
+    await tick('task remote');
+    await open();
+    for (const n of [1, 2, 3]) expect(boxes().entry(n)).not.toBeChecked();
+    expect(boxes().alias('sbx')).not.toBeChecked();
+    expect(boxes().alias('npm')).not.toBeChecked();
+    expect(boxes().whole()).not.toBeChecked();
+    expect(boxes().whole()).not.toBePartiallyChecked();
+    expect(within(rowOf('task remote')).getByRole('button', { name: 'Allow' })).toBeDisabled();
+  });
+
+  it('the Whole set box inside the open row does the same, and the box of the row follows when every child is ticked or none is', async () => {
+    render(<RequestsTable {...withSet()} />);
+    await open();
+    await userEvent.click(boxes().whole());
+    for (const n of [1, 2, 3]) expect(boxes().entry(n)).toBeChecked();
+    expect(within(rowOf('task remote')).getByRole('checkbox', { name: /Select row/ })).toBeChecked();
+    await userEvent.click(boxes().whole());
+    for (const n of [1, 2, 3]) expect(boxes().entry(n)).not.toBeChecked();
+    expect(within(rowOf('task remote')).getByRole('checkbox', { name: /Select row/ })).not.toBeChecked();
+  });
+
+  it('unticking one child of a whole set makes it partial; ticking it back makes it whole', async () => {
+    render(<RequestsTable {...withSet()} />);
+    await tick('task remote');
+    await open();
+    await userEvent.click(boxes().alias('npm'));
+    expect(boxes().whole()).toBePartiallyChecked();
+    await userEvent.click(boxes().alias('npm'));
+    expect(boxes().whole()).toBeChecked();
+  });
+
+  it('the select-all box of the whole table ticks everything in every set, and clearing it clears them', async () => {
+    render(<RequestsTable {...withSet({ held: [held('h1', 'uname -a', 20)] })} />);
+    await userEvent.click(within(screen.getByRole('table')).getAllByRole('checkbox')[0] as HTMLElement);
+    await open();
+    for (const n of [1, 2, 3]) expect(boxes().entry(n)).toBeChecked();
+    expect(boxes().alias('npm')).toBeChecked();
+    await userEvent.click(within(screen.getByRole('table')).getAllByRole('checkbox')[0] as HTMLElement);
+    for (const n of [1, 2, 3]) expect(boxes().entry(n)).not.toBeChecked();
+    expect(boxes().alias('npm')).not.toBeChecked();
   });
 });

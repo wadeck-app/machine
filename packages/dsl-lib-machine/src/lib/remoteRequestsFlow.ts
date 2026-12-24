@@ -114,7 +114,7 @@ async function fetchRemoteRequestsNow(api: AllowApi, input: FetchRemoteInput): P
   } else {
     // Passphrase null: the key held in this page (decision 92). Otherwise unlocked here, kept for the chosen idle time or locked before anything goes to the network.
     // Setting ON: one `requests-list` per peer, all in ONE sign-many message: one click in the extension window (never a timer's).
-    const identity = signerRoute.enabled() ? await readAdminIdentity(api, input.selfUuid) : { adminKeyId: '', adminPublicKey: '' };
+    const identity = signerRoute.enabled() ? await readAdminIdentity(api) : { adminKeyId: '', adminPublicKey: '' };
     await withSignerOrKey(api, input.passphrase, identity, signAll);
   }
   input.onSigned?.();

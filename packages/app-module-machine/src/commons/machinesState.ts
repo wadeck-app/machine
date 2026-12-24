@@ -199,6 +199,11 @@ export function machinesAdminKey(state: MachinesState): MachinesStep<{ file: str
   return { state, answer: ok({ file: state.adminKeyFile }) };
 }
 
+/** `GET /admin-identity` (pairing the signer extension): the pinned admin key, whatever the policy mode of this machine (MACH-242). */
+export function machinesAdminIdentity(state: MachinesState): MachinesStep<{ adminKeyId: string; adminPublicKey: string }> {
+  return { state, answer: ok({ adminKeyId: state.admin.keyId, adminPublicKey: state.admin.publicKey }) };
+}
+
 /** Why a machine this one does not trust cannot be revoked: already revoked here, or not a peer at all (daemon `untrusted`). */
 function untrusted<T>(state: MachinesState, uuid: string, nothing: string): MachinesStep<T> {
   const entry = state.revoked.find((e) => e.uuid === uuid);

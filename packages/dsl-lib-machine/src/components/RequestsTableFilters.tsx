@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { ButtonAction, FilterChips, SearchBar, useDataTableSelection, HorizontalStack } from '@wadeck-app/dsl-ui';
 import type { StateFilter } from '../lib/requestsTable.js';
+import { SetTickSync } from './SetTickSync.js';
 import { AllowLifetimeSelect } from './AllowLifetimeSelect.js';
 import type { RequestsTableController } from './useRequestsTable.js';
 
@@ -33,6 +34,7 @@ export function RequestsTableFilters({ c, machineFilter }: { c: RequestsTableCon
     // the search first, then the lifetime, which is also their keyboard order (search, duration, then the rows).
     [<SearchBar key="search" size="sm" value={c.s.query} onChange={c.s.setQuery} debounceMs={0} placeholder="Search commands" ariaLabel="Search commands" />, 'end'],
     [c.rows.some((r) => r.canAllow) && <AllowLifetimeSelect key="lifetime" value={c.lifetime.id} onChange={c.lifetime.choose} />, undefined],
+    [<SetTickSync key="set-ticks" c={c} />, undefined],
     [<SelectionHandle key="handle" onReady={(clear) => (c.s.clearSelection.current = clear)} />, undefined],
   ];
   const children = parts.flatMap(([node, size]) => React.Children.toArray(node).map((child) => ({ child, size })));

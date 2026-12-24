@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { adminKeyFile, unlockAdminKey } from './admin.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
-import { adminKeyText, allowContext, submitPolicy, type SubmitOptions } from './policyWeb.js';
+import { adminIdentity, adminKeyText, allowContext, submitPolicy, type SubmitOptions } from './policyWeb.js';
 import { policyPendingFile, readPendingPolicy, readPolicyRecord, recordPending } from './adminAllow.js';
 import { adminRelayAccess } from './distribute.js';
 import { keepForRetry, retainedDelivery, retryDelivery } from './deliveryRetry.js';
@@ -124,6 +124,25 @@ describe('adminKeyText: the encrypted admin key file for the page', () => {
     const answer = adminKeyText(a);
     expect(answer).toMatchObject({ ok: false, reason: 'key-file-invalid' });
     expect((answer as { message: string }).message).toMatch(/admin\.key\.json.*Copy the admin key file again from another machine/s);
+  });
+});
+
+// MACH-242: pairing the signer extension needs the pinned admin key only; it must not depend on the policy mode (allowContext refuses a machine in mode local).
+describe('adminIdentity: the pinned admin key, for pairing the signer extension', () => {
+  it('answers the pinned key id and public key, also on a machine in policy mode local', async () => {
+    await twoMachines();
+    const admin = adminIdentity(a);
+    expect(admin).toMatchObject({ ok: true });
+    makeLocal();
+    expect(adminIdentity(a)).toEqual(admin);
+    expect(JSON.stringify(admin)).not.toMatch(/allow list|nothing was signed/i);
+  });
+
+  it('a machine without the admin key says so and points to the machine that holds it', async () => {
+    await ok(b, ['init', '--name', 'laptop']);
+    const answer = adminIdentity(b);
+    expect(answer).toMatchObject({ ok: false, reason: 'no-admin-key' });
+    expect((answer as { message: string }).message).toMatch(/holds the admin key/);
   });
 });
 

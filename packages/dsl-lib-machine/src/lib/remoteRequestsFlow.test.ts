@@ -277,7 +277,7 @@ describe('with the signer extension (signOnlyWithExtension ON)', () => {
   const withIdentity = (api: ReturnType<typeof stubApi>) => {
     const get = api.get.bind(api);
     api.get = async (path: string) =>
-      path.startsWith('/allow/') ? { ok: true, target: { uuid: SELF, name: 'desktop' }, toSelf: true, delivery: 'install', current: null, adminKeyId: keyId(admin.publicKey), adminPublicKey: admin.publicKey } : get(path);
+      path === '/admin-identity' ? { adminKeyId: keyId(admin.publicKey), adminPublicKey: admin.publicKey } : get(path);
     return api;
   };
 

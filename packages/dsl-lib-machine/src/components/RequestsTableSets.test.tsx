@@ -90,7 +90,7 @@ describe('a set of commands in the batch Allow of the table (real crypto)', () =
     expect(within(row).queryByRole('button', { name: 'Review' })).toBeNull();
   });
 
-  it('Allow of a ticked set and a ticked single request signs ONE policy for both, with the default-ticked entries only, then marks the unticked one declined', async () => {
+  it('Allow of a ticked set and a ticked single request signs ONE policy for both, with EVERY entry of the set (ticking a set ticks all, MACH-232), and declines none', async () => {
     install();
     await unlock();
     render(<RequestsTable {...propsOf()} />);
@@ -98,18 +98,17 @@ describe('a set of commands in the batch Allow of the table (real crypto)', () =
     await userEvent.click(within(rowOf('task remote')).getAllByRole('checkbox')[0] as HTMLElement);
     await userEvent.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Allow: Once' }));
     const dialog = await screen.findByRole('dialog');
-    // The dialog only READS what is ticked in the open row (the proposed ones ticked, the renewal not): it has no entry to tick.
-    expect(await within(dialog).findByText(/Set "task remote" from .*: 4 of 5 entries ticked/)).toBeInTheDocument();
+    // The dialog only READS what is ticked in the open row (ticking the row ticked everything, the renewal too): it has no entry to tick.
+    expect(await within(dialog).findByText(/Set "task remote" from .*: 5 of 5 entries ticked/)).toBeInTheDocument();
     expect(within(dialog).queryAllByTestId('set-entry')).toHaveLength(0);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sign and allow' }));
-    await waitFor(() => expect(posts('/allow-sets/resolve')).toHaveLength(1), { timeout: 20_000 });
-    expect(posts('/allow')).toHaveLength(1);
+    await waitFor(() => expect(posts('/allow')).toHaveLength(1), { timeout: 20_000 });
+    expect(posts('/allow-sets/resolve')).toHaveLength(0);
     const body = (posts('/allow')[0] as Call).body as { policy: { body: { defaults: Array<{ command?: string; template?: string }> } } };
     const commands = body.policy.body.defaults.map((d) => d.command ?? d.template ?? '');
     expect(commands).toContain('uname -a');
     expect(commands).toContain('task list --json');
     expect(commands.some((c) => c.includes('<'))).toBe(true);
-    expect(posts('/allow-sets/resolve')[0]?.body).toMatchObject({ declined: [5] });
     await waitFor(() => expect(screen.queryByText('task remote')).toBeNull());
   }, 40_000);
 

@@ -21,7 +21,7 @@ import { revokeApply, revokeContext, type RevokeApplyAnswer } from './revokeFrom
 import { renameApply, renameContext, type RenameApplyAnswer } from './renameFromPage.js';
 import { aliasesApply, aliasesContext, type AliasesApplyAnswer } from './aliasesFromPage.js';
 import { noticeRecipientsApply, noticeRecipientsContext, type NoticeRecipientsApplyAnswer } from './noticeRecipientsFromPage.js';
-import { adminKeyText, allowContext, submitPolicy, type SubmitAnswer } from './policyWeb.js';
+import { adminIdentity, adminKeyText, allowContext, submitPolicy, type SubmitAnswer } from './policyWeb.js';
 import { denyRemoteCommand, type DenyOnPeerResult } from './denyRemote.js';
 import { allowSetLocalCommand, type LocalSetsAnswer } from './allowSetLocal.js';
 import { allowSetResolveRemoteCommand, type ResolveOnPeerResult } from './allowSetResolveSend.js';
@@ -404,6 +404,10 @@ export function makeCommands(configDir: string, version: string | (() => string)
      */
     adminKeyFile(): ReturnType<typeof adminKeyText> {
       return adminKeyText(configDir);
+    },
+
+    adminIdentity(): ReturnType<typeof adminIdentity> {
+      return adminIdentity(configDir);
     },
 
     allowContext(payload?: unknown): ReturnType<typeof allowContext> {

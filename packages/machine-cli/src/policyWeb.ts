@@ -173,6 +173,20 @@ function baseOf(configDir: string, target: { uuid: string; name: string }, toSel
   }
 }
 
+/**
+ * The admin key this machine pinned (id and public key: public data), for pairing the signer extension (MACH-242). Independent of the policy mode: pairing signs nothing,
+ * so a machine that manages its own allow list (mode local) pairs like any other; `allowContext` refuses that machine because it is about signing a policy.
+ */
+export function adminIdentity(configDir: string): { ok: true; adminKeyId: string; adminPublicKey: string } | Failure {
+  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  try {
+    const pin = readAdminPin(configDir);
+    return { ok: true, adminKeyId: pin.adminKeyId, adminPublicKey: pin.adminPublicKey };
+  } catch (e) {
+    return fail('admin-pin-invalid', (e as Error).message);
+  }
+}
+
 const modeProblem = (target: { name: string }): Failure =>
   fail('mode-local', `"${target.name}" manages its own allow list (policy mode local): an admin signature would be refused there. Run \`machine policy allow -- <command>\` on that machine (\`machine requests --full\` there lists what waits), or \`machine policy delegate\` there to give the list back to the admin first. Nothing was signed`);
 

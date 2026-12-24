@@ -22,14 +22,17 @@ export interface ScenarioSigner {
   passphrase?: string;
   /** The fake is an extension OLDER than the page (no domain list, signs only the old domains). Read at every call: flip it to false and press Check again to play the Reload click. */
   outdated?: boolean;
+  /** The fake is installed but not paired with this page: the Pair button shows (MACH-242 scenario of a machine in policy mode local). */
+  unpaired?: boolean;
 }
 
 /** The build the fake reports in an `outdated` scenario. */
 export const OUTDATED_SCENARIO_VERSION = '2026.12.18-300-aaaaaaaa';
 
 /** What the fake extension of a scenario reports and signs, from the scenario in force now. */
-export function scenarioBehavior(s: ScenarioSigner): Pick<FakeBehavior, 'extVersion' | 'domains' | 'signs'> {
-  return s.outdated === true ? { extVersion: OUTDATED_SCENARIO_VERSION, domains: undefined, signs: [...DOMAINS_BEFORE_THE_LIST] } : { extVersion: FAKE_EXTENSION_VERSION, domains: [...SIGNER_DOMAINS], signs: undefined };
+export function scenarioBehavior(s: ScenarioSigner): Pick<FakeBehavior, 'extVersion' | 'domains' | 'signs'> & Partial<Pick<FakeBehavior, 'paired'>> {
+  const build = s.outdated === true ? { extVersion: OUTDATED_SCENARIO_VERSION, domains: undefined, signs: [...DOMAINS_BEFORE_THE_LIST] } : { extVersion: FAKE_EXTENSION_VERSION, domains: [...SIGNER_DOMAINS], signs: undefined };
+  return s.unpaired === true ? { ...build, paired: false } : build;
 }
 
 export interface RouteSnapshot {
@@ -120,7 +123,9 @@ function scenarioPort(s: ScenarioSigner): ExtensionPort {
     // The scenario can change under a cached port (the `outdated` flip): the behavior is set from the scenario in force at every call.
     const init = async (): Promise<FakeExtension> => {
       const fake = await create();
-      Object.assign(fake.behavior, scenarioBehavior(scenario() ?? s));
+      // `paired` is the state of the pairing, set once when the fake is made: re-applying it here would undo a Pair at the next call.
+      const { paired: _initial, ...flips } = scenarioBehavior(scenario() ?? s);
+      Object.assign(fake.behavior, flips);
       return fake;
     };
     const create = (): Promise<FakeExtension> => {

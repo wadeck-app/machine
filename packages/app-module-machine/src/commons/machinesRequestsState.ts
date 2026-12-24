@@ -133,7 +133,9 @@ const AGO = (s: number): string => (s < 5 ? 'now' : s < 60 ? `${s} s ago` : s < 
 
 const isLocal = (seed: RequestsMachineSeed): boolean => seed.policyMode === 'local';
 // The wording of the real backend (requests.ts nextWhere / machine-core allowCommand).
-const allowCommandOf = (seed: RequestsMachineSeed, name: string, shell: string, command: string): string => (isLocal(seed) ? `machine policy allow --shell ${shell} -- ${command}` : `machine admin allow ${name} --shell ${shell} -- ${command}`);
+// Copy of machine-core `shellQuote` (browser-safe file: no import of the barrel), so the command reads as the real one.
+const quoted = (c: string): string => (/^[A-Za-z0-9_\-./:=@%+,]+$/.test(c) ? c : !/["$`\\]/.test(c) ? `"${c}"` : !c.includes("'") ? `'${c}'` : `"${c.replace(/(["$`\\])/g, "\\$1")}"`);
+const allowCommandOf = (seed: RequestsMachineSeed, name: string, shell: string, command: string): string => (isLocal(seed) ? `machine policy allow --shell ${shell} -- ${quoted(command)}` : `machine admin allow ${name} --shell ${shell} -- ${quoted(command)}`);
 const nextWhereOf = (seed: RequestsMachineSeed, name: string): string => (isLocal(seed) ? `Run it on ${name}: it manages its own allow list and asks its local passphrase.` : 'Run it on the admin machine (the one that holds the admin key): it allows the command for every peer.');
 const LOCAL_NOTE = (name: string): string => `${name} manages its own allow list (policy mode local): an admin signature would be refused. Run the command shown in each row on ${name} (\`machine policy allow\`, it asks the local passphrase).`;
 

@@ -86,14 +86,15 @@ function actionsColumn(c: RequestsTableController): TableColumn<TableRow> {
     nowrap: true,
     render: (r) => {
       const tips = rowActionTips(kindOf(r));
-      const button = (label: string, icon: 'check' | 'x', variant: 'primary' | 'danger-outline', action: string, tip: string, off?: string) => (
+      const button = (label: string, icon: 'check' | 'x' | 'archive', variant: 'primary' | 'danger-outline', action: string, tip: string, off?: string) => (
         <IconButton key={action} icon={<Icon name={icon} size="sm" />} aria-label={label} variant={variant} size="icon-xs" disabled={off !== undefined} tooltip={off ?? tip} onClick={() => c.a.onAction(action, r)} />
       );
       return (
         <HorizontalStack align="items-center" justify="justify-end" gap="gap-1">
           {r.showAllow && button('Allow', 'check', 'primary', 'allow', tips.allow, r.allowable ? undefined : r.allowOff !== '' ? r.allowOff : ALLOW_OFF)}
           {r.showDismiss && tips.dismiss !== undefined && button('Dismiss', 'x', 'danger-outline', 'dismiss', tips.dismiss)}
-          {r.showDeny && tips.deny !== undefined && button('Deny', 'x', 'danger-outline', 'deny', tips.deny, r.denyable ? undefined : DENY_OFF)}
+          {/* A refused row has nobody to refuse: its button HIDES the row (T5, Q7), named and drawn as such so it is never read as a refusal. The action id stays 'deny'. */}
+          {r.showDeny && tips.deny !== undefined && (r.src.kind === 'refused' ? button('Hide', 'archive', 'danger-outline', 'deny', tips.deny) : button('Deny', 'x', 'danger-outline', 'deny', tips.deny, r.denyable ? undefined : DENY_OFF))}
         </HorizontalStack>
       );
     },

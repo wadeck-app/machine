@@ -5,6 +5,7 @@ import { entriesLeft } from '../lib/allowSetFlow.js';
 import { timesCaption, MAX_INLINE_BADGES } from '../lib/requestsTable.js';
 import { refusedKey, type TableRow } from '../lib/requestsTableRows.js';
 import { rowProgressOf, toastText } from '../lib/rowProgress.js';
+import { BlockedAllowNote } from './BlockedAllowNote.js';
 import { CommandCell } from './CommandCell.js';
 import { DetailedNotice } from './DetailedNotice.js';
 import { HeldStatusRow } from './HeldStatusRow.js';
@@ -72,7 +73,7 @@ function RefusedRowBody({ r, c }: { r: TableRow; c: RequestsTableController }) {
       )}
       {kept === undefined && refusedBadges(p)}
       {p.commandTruncated === true && <Text tone="muted" size="xs" text="Truncated: only the first part of the command was reported." />}
-      {!r.canAllow && <Text mono size="xs" tone="muted" text={p.nextCommand} />}
+      {!r.canAllow && <BlockedAllowNote machine={src.group.machine.name} nextCommand={p.nextCommand} nextWhere={p.nextWhere} />}
     </CommandCell>
   );
 }
@@ -82,7 +83,14 @@ function CommandBody({ r, c }: { r: TableRow; c: RequestsTableController }) {
   if (src.kind === 'set') {
     const item = src.item;
     const left = entriesLeft(item.set.entries);
-    return <CommandCell text={item.set.name} set={{ count: left.length, total: item.set.entries.length, ...(item.set.tool !== undefined ? { tool: item.set.tool } : {}), stdinCount: left.filter((e) => e.stdin !== undefined).length }} />;
+    const st = c.setTicks.stateOf(item);
+    // A set ticked only in part says so on its row (the open row says which): the box of the row cannot be half ticked, so this line is the partial state.
+    const partial = r.state === 'waiting' && item.canAllow && !r.expired && st.state === 'some';
+    return (
+      <CommandCell text={item.set.name} set={{ count: left.length, total: item.set.entries.length, ...(item.set.tool !== undefined ? { tool: item.set.tool } : {}), stdinCount: left.filter((e) => e.stdin !== undefined).length }}>
+        {partial && <Text size="xs" tone="muted" data={{ testid: 'set-row-partial' }} text={`${st.ticked} of ${st.total} ticked`} />}
+      </CommandCell>
+    );
   }
   if (src.kind === 'held') {
     const h = src.row;
@@ -93,7 +101,7 @@ function CommandBody({ r, c }: { r: TableRow; c: RequestsTableController }) {
         ) : (
           <>
             <HeldStatusRow compact row={h} choiceFlags={[]} />
-            {!r.canAllow && <Text mono size="xs" tone="muted" text={h.nextCommand} />}
+            {!r.canAllow && <BlockedAllowNote machine={r.to} nextCommand={h.nextCommand} nextWhere={h.nextWhere} />}
           </>
         )}
       </CommandCell>

@@ -35,6 +35,8 @@ export interface SetSeed {
   /** Entries the owner declined before the scenario starts (1-based). */
   declined?: number[];
   statusNote?: string;
+  /** The command aliases the manifest defines (`<@name>`): the page lists each as a row, ticked by default, with the entries that use it. */
+  aliases?: Array<{ name: string; text: string }>;
 }
 
 /** What changes while a scenario runs. */
@@ -110,7 +112,11 @@ export function setRowsOf(seeds: readonly SetSeed[], machine: { uuid: string; na
   return seeds
     .filter((s) => !decided(s, machine.uuid, state) && s.ttlSeconds - elapsed > 0)
     .map((s) => {
-      const entries = rowEntries(s, machine.uuid, state);
+      const defined = new Set((s.aliases ?? []).map((a) => a.name));
+      const entries = rowEntries(s, machine.uuid, state).map((e) => {
+        const proposed = [...new Set([...e.text.matchAll(/<@([a-z][a-z0-9_-]*)>/g)].map((m) => m[1] as string))].filter((n) => defined.has(n));
+        return { ...e, ...(proposed.length === 0 ? {} : { proposed }) } as typeof e & { proposed?: string[] };
+      });
       const look = entries.filter((e) => e.pickable && e.status !== 'new');
       return {
         id: s.id,
@@ -124,6 +130,7 @@ export function setRowsOf(seeds: readonly SetSeed[], machine: { uuid: string; na
         askedSecondsAgo: (s.askedSecondsAgo ?? 300) + elapsed,
         machine,
         entries,
+        ...(s.aliases === undefined ? {} : { proposedAliases: s.aliases.map((a) => ({ name: a.name, text: a.text, usedBy: entries.filter((e) => e.proposed?.includes(a.name) === true).map((e) => e.index), pickable: true })) }),
         lookNote:
           look.length === 0
             ? ''

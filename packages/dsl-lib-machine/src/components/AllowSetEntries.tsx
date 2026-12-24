@@ -1,5 +1,5 @@
 import React from 'react';
-import { Badge, type BadgeVariant, InfoTip, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Badge, type BadgeVariant, CodeBlock, InfoTip, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { AliasUseText } from './AliasTag.js';
 import { aliasNamesOf } from '../lib/aliasUse.js';
 import { AllowSetRow } from './AllowSetRow.js';
@@ -35,6 +35,8 @@ export interface AllowSetEntriesProps {
   frozen?: boolean;
   onToggle: (index: number, on: boolean) => void;
   onToggleAlias?: (name: string, on: boolean) => void;
+  /** The standalone terminal command that defines an alias no entry uses (shown in a copy block under it). Absent: no block. */
+  aliasCommand?: (alias: ProposedAlias) => string;
 }
 
 const NO_TICKS: AliasTicks = { signed: new Set(), lockedBy: new Map() };
@@ -55,7 +57,7 @@ function definedNote(e: AllowSetEntry): string {
   return names.length === 0 ? '' : ` (${names.map((n) => `<@${n}>`).join(', ')} already defined)`;
 }
 
-export function AllowSetEntries({ entries, ticked, aliases = [], aliasTicks = NO_TICKS, canAllow, frozen = false, onToggle, onToggleAlias }: AllowSetEntriesProps) {
+export function AllowSetEntries({ entries, ticked, aliases = [], aliasTicks = NO_TICKS, canAllow, frozen = false, onToggle, onToggleAlias, aliasCommand }: AllowSetEntriesProps) {
   const shown = entriesLeft(entries);
   const hidden = entries.length - shown.length;
   const hiddenIndexes = new Set(entries.filter((e) => e.status === 'already-allowed').map((e) => e.index));
@@ -94,6 +96,9 @@ export function AllowSetEntries({ entries, ticked, aliases = [], aliasTicks = NO
                 <>
                   <Text size="xs" tone="muted" text={usedByText(a.usedBy, hiddenIndexes)} />
                   {!a.pickable && a.note !== undefined && <Text size="xs" tone="muted" text={a.note} />}
+                  {/* An alias nothing uses (MACH-232): said in plain words, with the standalone command that defines it from a terminal. */}
+                  {a.pickable && a.usedBy.length === 0 && <Text size="xs" tone="muted" text="No entry of this set uses it: it is signed on its own, nothing runs with it yet." />}
+                  {a.pickable && a.usedBy.length === 0 && aliasCommand !== undefined && <CodeBlock text={aliasCommand(a)} wrap copyPlacement="end" copyLabel="Copy" ariaLabel={`Define <@${a.name}> from a terminal`} />}
                 </>
               }
             />

@@ -1,4 +1,5 @@
 import {
+  adminIdentity,
   adminKey,
   advanceClock,
   approveCandidacy,
@@ -67,6 +68,7 @@ export function candidaciesRoutes(seed: CandidaciesState, clock: () => number, o
   return {
     [key('GET /candidacies')]: () => run((s) => listCandidacies(s), READ_MS),
     [key('GET /admin-key')]: () => run((s) => adminKey(s), READ_MS),
+    [key('GET /admin-identity')]: () => run((s) => adminIdentity(s), READ_MS),
     [key('GET /approve-context/:uuid')]: (req) => run((s) => approveContext(s, req.params['uuid'] ?? ''), READ_MS),
     [key('POST /candidacies/:id/approve')]: (req) => run((s) => approveCandidacy(s, req.params['id'] ?? '', req.body as ApproveRequest), SLOW_MS),
     [key('POST /candidacies/:id/reject')]: (req) => run((s) => rejectCandidacy(s, req.params['id'] ?? '', nameOf(req.body)), WRITE_MS),

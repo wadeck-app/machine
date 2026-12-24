@@ -620,6 +620,9 @@ export default function register(ctx: ModuleContextLike): void {
 
   ctx.registerRoute('GET', '/admin-key', (req, reply) => viaDaemon(req, reply, 'adminKeyFile', undefined, undefined, (answer) => ({ file: (answer as { file: string }).file })), SENSITIVE);
 
+  // Pairing the signer extension: the pinned admin key only, whatever the policy mode (MACH-242: the Allow context refuses a machine in mode local, pairing signs nothing).
+  ctx.registerRoute('GET', '/admin-identity', (req, reply) => viaDaemon(req, reply, 'adminIdentity', undefined, undefined, (answer) => ({ adminKeyId: (answer as { adminKeyId: string }).adminKeyId, adminPublicKey: (answer as { adminPublicKey: string }).adminPublicKey })), SENSITIVE);
+
   ctx.registerRoute('GET', '/allow/:machine', (req, reply) => {
     const machine = typeof req === 'object' && req !== null ? (req as { params?: { machine?: unknown } }).params?.machine : undefined;
     if (typeof machine !== 'string' || machine.length === 0) return reply.code(400).send(errorBody(400, 'bad_request', 'expected the machine (name, alias or uuid) in the path: /allow/<machine>'));

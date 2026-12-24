@@ -507,10 +507,13 @@ export async function withKeyOnce<T>(api: AllowApi, passphrase: string | null, c
   }
 }
 
-/** The admin key this machine pinned (id and public key), read from the policy context of a machine: what an action that has no context of its own proposes to the extension. */
-export async function readAdminIdentity(api: AllowApi, machineUuid: string): Promise<Pick<AllowContext, 'adminKeyId' | 'adminPublicKey'>> {
-  const context = asContext(await api.get(`/allow/${encodeURIComponent(machineUuid)}`));
-  return { adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey };
+/** The admin key this machine pinned (id and public key): what an action that has no context of its own proposes to the extension. Not the Allow context, which refuses a machine in policy mode local (MACH-242). */
+export async function readAdminIdentity(api: AllowApi): Promise<Pick<AllowContext, 'adminKeyId' | 'adminPublicKey'>> {
+  const answer = await api.get('/admin-identity');
+  if (!isObject(answer) || typeof answer['adminKeyId'] !== 'string' || typeof answer['adminPublicKey'] !== 'string') {
+    throw unexpected('the admin key of this machine (GET /admin-identity)');
+  }
+  return { adminKeyId: answer['adminKeyId'], adminPublicKey: answer['adminPublicKey'] };
 }
 
 export type AllowPost = { policy: SignedPolicy; document?: unknown; noticeRecipients?: { signed: SignedNoticeRecipients; document: unknown } };

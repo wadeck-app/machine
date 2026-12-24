@@ -75,7 +75,7 @@ const SIGNED_POLICY = { body: { v: 1, target: SELF, version: 1, baseVersion: 0 }
 const SIGNED_DOCUMENT = { body: { v: 1, kind: 'policy' }, signature: 'sig' };
 
 describe('registration: every route of the Allow flow is sensitive (app-core PIN) and needs the module header', () => {
-  it.each(['GET /admin-key', 'GET /allow/:machine', 'POST /allow'])('%s is declared effect sensitive', (key) => {
+  it.each(['GET /admin-key', 'GET /admin-identity', 'GET /allow/:machine', 'POST /allow'])('%s is declared effect sensitive', (key) => {
     const route = routes().get(key);
     expect(route, `${key} is not registered`).toBeDefined();
     expect(route?.options).toEqual({ effect: 'sensitive' });
@@ -83,6 +83,7 @@ describe('registration: every route of the Allow flow is sensitive (app-core PIN
 
   it.each([
     ['GET /admin-key', {}],
+    ['GET /admin-identity', {}],
     ['GET /allow/:machine', { params: { machine: SELF } }],
     ['POST /allow', { body: { policy: SIGNED_POLICY } }],
   ] as const)('%s without the module header is refused 403 and the daemon is never asked', async (key, req) => {
@@ -119,6 +120,14 @@ describe('GET /admin-key', () => {
     const out = await call(routes(), 'GET /admin-key', { headers: HEADER });
     expect(out.status).toBe(502);
     expect(out.body.error).toMatch(/machine cli update/);
+  });
+});
+
+describe('GET /admin-identity (pairing the signer extension)', () => {
+  it('returns the pinned key the daemon answered, nothing else', async () => {
+    await withDaemon({ adminIdentity: { ok: true, adminKeyId: 'k1', adminPublicKey: 'p1', extra: 'x' } });
+    const out = await call(routes(), 'GET /admin-identity', { headers: HEADER });
+    expect(out).toEqual({ status: 200, body: { adminKeyId: 'k1', adminPublicKey: 'p1' } });
   });
 });
 

@@ -126,3 +126,23 @@ describe('AllowSetEntries: an entry that uses a proposed alias', () => {
     expect(screen.queryByText('Proposed alias')).toBeNull();
   });
 });
+
+describe('MACH-232: an alias no entry uses says so in plain words and gives the standalone command', () => {
+  const cmd = (a: ProposedAlias): string => `machine admin cmd-alias set desktop ${a.name} "${a.text}"`;
+
+  it('shows the reason and the exact command, with real values, in a copy block; an alias that an entry uses shows none', () => {
+    const { container } = render(<AllowSetEntries entries={entries} ticked={new Set([1])} aliases={aliases} aliasTicks={aliasTicks({ entries, proposedAliases: aliases }, new Set([1]), new Set())} canAllow onToggle={() => undefined} aliasCommand={cmd} />);
+    const solo = screen.getByTestId('proposed-alias-solo');
+    expect(solo).toHaveTextContent('No entry of this set uses it: it is signed on its own, nothing runs with it yet.');
+    expect(within(solo).getByText('machine admin cmd-alias set desktop solo "/bin/solo"')).toBeVisible();
+    expect(within(solo).getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    expect(within(screen.getByTestId('proposed-alias-flow')).queryByRole('button', { name: 'Copy' })).toBeNull();
+    expect(container.querySelectorAll('a')).toHaveLength(0);
+  });
+
+  it('without a command builder (nothing to run) the reason stays, no block', () => {
+    render(<Harness />);
+    expect(screen.getByTestId('proposed-alias-solo')).toHaveTextContent('No entry of this set uses it');
+    expect(within(screen.getByTestId('proposed-alias-solo')).queryByRole('button', { name: 'Copy' })).toBeNull();
+  });
+});

@@ -10,7 +10,7 @@ const THINKCENTRE = '22222222-2222-4222-8222-222222222222';
 const MAC_M2 = '33333333-3333-4333-8333-333333333333';
 const DAY = 86400;
 
-export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-after-allow', 'requests-sets-unreadable', 'requests-set-aliases', 'requests-local-peer', 'requests-local-self'] as const;
+export const REQUESTS_SETS_SEED_NAMES = ['requests-set-waiting', 'requests-set-partly-renew', 'requests-set-resolved', 'requests-set-error', 'requests-after-allow', 'requests-sets-unreadable', 'requests-set-aliases', 'requests-set-proposed-aliases', 'requests-local-peer', 'requests-local-mixed', 'requests-local-self'] as const;
 export type RequestsSetsSeedName = (typeof REQUESTS_SETS_SEED_NAMES)[number];
 
 const JSON_STDIN = { format: 'json' as const, maxBytes: 65536, chars: ['letters', 'digits', 'space', 'json'] };
@@ -103,12 +103,41 @@ export function requestsSetsSeed(name: RequestsSetsSeedName, startedAtMs: number
         }),
       ];
       break;
+    case 'requests-set-proposed-aliases':
+      // The set the owner reported (MACH-232): the manifest defines 4 aliases, only <@sbx> is used by an entry; git, node and npm are used by none. Everything is ticked by default; the unused three say why and give the command that defines them.
+      own.sets = [
+        taskSet('5e7a0030', {
+          name: 'sbx on mac-m2',
+          peerUuid: MAC_M2,
+          peerName: 'mac-m2',
+          aliases: [
+            { name: 'git', text: 'git' },
+            { name: 'node', text: 'node' },
+            { name: 'npm', text: 'npm' },
+            { name: 'sbx', text: 'sbx --json' },
+          ],
+          entries: [
+            { id: 'sbx-list', text: '<@sbx> list --json', for: '30d' },
+            { id: 'task-list', text: 'task list --json', for: '30d' },
+          ],
+        }),
+      ];
+      break;
     case 'requests-local-peer':
       // thinkcentre manages its own allow list (policy mode local): one held request and one set there, nothing else.
       own.held = [];
       own.pending = [];
       think.policyMode = 'local';
       think.pending = [];
+      think.held = [think.held[0] as NonNullable<typeof think.held[0]>];
+      think.sets = [taskSet('5e7a0020', { peerUuid: MAC_M2, peerName: 'mac-m2' })];
+      break;
+    case 'requests-local-mixed':
+      // The state the owner saw (MACH-233): a machine in policy mode local (thinkcentre) with a REFUSED request (shell cmd, "machine status", 3 h ago), a WAITING request and a WAITING set. Nothing can be signed from the page.
+      own.held = [];
+      own.pending = [];
+      think.policyMode = 'local';
+      think.pending = [{ peerUuid: '55555555-5555-4555-8555-555555555555', peerName: 'yoga6', shell: 'cmd', command: 'machine status', count: 1, lastSeenAgoSeconds: 3 * 3600 }];
       think.held = [think.held[0] as NonNullable<typeof think.held[0]>];
       think.sets = [taskSet('5e7a0020', { peerUuid: MAC_M2, peerName: 'mac-m2' })];
       break;

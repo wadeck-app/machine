@@ -54,6 +54,7 @@ describe('the approval routes of Add a machine on mock data', () => {
         'GET /introduction/candidates',
         'POST /introduction/candidates/:id/approve',
         'POST /introduction/candidates/:id/reject',
+        'GET /admin-identity',
         'GET /admin-key',
         'GET /approve-context/:uuid',
         'POST /approval-codes',

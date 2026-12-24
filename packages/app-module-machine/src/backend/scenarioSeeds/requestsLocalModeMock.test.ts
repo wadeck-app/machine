@@ -46,3 +46,18 @@ describe('requests-local-self', () => {
     expect(MIDGARD2).toBeTruthy();
   });
 });
+
+describe('requests-local-mixed (MACH-233, T5): the state the owner saw', () => {
+  const call2 = () => call(requestsRoutes(requestsSetsSeed('requests-local-mixed', START), () => START), 'POST /requests/remote', { machine: THINK }).body;
+
+  it('a machine in policy mode local with a REFUSED single request (shell cmd, "machine status", about 3 h ago), a WAITING single request and a WAITING set', () => {
+    const body = call2();
+    expect(body.policyMode).toBe('local');
+    expect(body.allow.available).toBe(false);
+    expect(body.pending).toHaveLength(1);
+    expect(body.pending[0]).toMatchObject({ peerText: 'yoga6', shell: 'cmd', command: 'machine status', nextCommand: 'machine policy allow --shell cmd -- "machine status"' });
+    expect(body.pending[0].lastSeenText).toBe('3 h ago');
+    expect(body.waiting).toHaveLength(1);
+    expect(body.sets).toHaveLength(1);
+  });
+});

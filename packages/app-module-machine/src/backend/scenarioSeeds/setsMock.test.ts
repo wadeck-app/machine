@@ -149,3 +149,16 @@ describe('requests-sets-unreadable', () => {
     expect(body.setsError).toMatch(/older than this page/);
   });
 });
+
+describe('requests-set-proposed-aliases (MACH-232)', () => {
+  it('a set whose manifest defines 4 aliases, one used by an entry and three used by none: the entries name the alias they use and each alias lists its entries', () => {
+    const { body } = call(routesOf('requests-set-proposed-aliases').routes, 'GET /requests');
+    const set = body.sets[0];
+    expect(set.name).toBe('sbx on mac-m2');
+    expect(set.proposedAliases.map((a: { name: string }) => a.name)).toEqual(['git', 'node', 'npm', 'sbx']);
+    expect(set.proposedAliases.find((a: { name: string }) => a.name === 'sbx')).toMatchObject({ usedBy: [1], pickable: true });
+    for (const n of ['git', 'node', 'npm']) expect(set.proposedAliases.find((a: { name: string }) => a.name === n)).toMatchObject({ usedBy: [], pickable: true });
+    expect(set.entries[0]).toMatchObject({ text: '<@sbx> list --json', proposed: ['sbx'] });
+    expect(set.entries[1].proposed).toBeUndefined();
+  });
+});
