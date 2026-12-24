@@ -142,6 +142,7 @@ import { CandidaciesTable } from '../components/CandidaciesTable.js'
 import { ExtensionStatus } from '../components/ExtensionStatus.js'
 import { FinalCodeDisplay } from '../components/FinalCodeDisplay.js'
 import { MachinesTable } from '../components/MachinesTable.js'
+import { NetworksPanel } from '../components/NetworksPanel.js'
 import { NoticeRecipientsPanel } from '../components/NoticeRecipientsPanel.js'
 import { PageInfoTip } from '../components/PageInfoTip.js'
 import { PassphraseSigner } from '../components/PassphraseSigner.js'
@@ -2782,6 +2783,12 @@ export const MachinesTableEntry: ComponentRegistryEntry = {
 	},
 }
 
+export const NetworksPanelEntry: ComponentRegistryEntry = {
+	name: 'NetworksPanel', category: 'composite', tags: ["networks","network","switch","active","pinned","addresses","connections"],
+	nodeSchema: null as never,
+	render: () => <NetworksPanel />,
+}
+
 export const NoticeRecipientsPanelEntry: ComponentRegistryEntry = {
 	name: 'NoticeRecipientsPanel', category: 'composite', tags: ["machines","notices","recipients","admin"],
 	nodeSchema: null as never,
@@ -2974,6 +2981,7 @@ export const allEntries: ComponentRegistryEntry[] = [
 	ExtensionStatusEntry,
 	FinalCodeDisplayEntry,
 	MachinesTableEntry,
+	NetworksPanelEntry,
 	NoticeRecipientsPanelEntry,
 	PageInfoTipEntry,
 	PassphraseSignerEntry,
@@ -3170,6 +3178,7 @@ CandidaciesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["appr
 ExtensionStatusEntry.knownKeys = [];
 FinalCodeDisplayEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["adminPublicKey","candidatePublicKey","onConfirm","random"] : [];
 MachinesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["emptyMessage","onRefresh","rows","sourceErrors"] : [];
+NetworksPanelEntry.knownKeys = [];
 NoticeRecipientsPanelEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["onRefresh","rows","text"] : [];
 PageInfoTipEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","text"] : [];
 PassphraseSignerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["keyFileUrl","onSigned","onUnlocked","registration","unlockSeconds"] : [];

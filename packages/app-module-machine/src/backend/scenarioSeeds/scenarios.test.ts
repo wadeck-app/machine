@@ -7,6 +7,7 @@ import { INTRODUCTION_SEED_NAMES } from '../../commons/candidaciesIntroductionMo
 import { ALLOWED_SEED_NAMES, REQUESTS_SEED_NAMES } from '../../commons/machinesRequestsSeeds.js';
 import { REQUESTS_SETS_SEED_NAMES } from '../../commons/machinesRequestsSetsSeed.js';
 import { MACHINES_SEED_NAMES } from '../../commons/machinesSeeds.js';
+import { NETWORKS_SEED_NAMES } from '../../commons/networksMock.js';
 import { SCENARIOS as scenarios, SCENARIO_PASSPHRASE } from '../../commons/scenarioList.js';
 import { expectNoRealData } from './privacyScan.testUtil.js';
 import { KEYS } from './seedBuilders.testUtil.js';
@@ -84,9 +85,10 @@ describe('the list of scenarios', () => {
     expect(onPage('/candidacies').map((s) => s.id)).toEqual(CANDIDACY_SEEDS);
     expect(onPage('/').map((s) => s.id)).toEqual([...MACHINES_SEED_NAMES]);
     expect(onPage('/requests').map((s) => s.id)).toEqual([...REQUESTS_SEED_NAMES, 'requests-long-command', 'requests-history', 'requests-notices', ...REQUESTS_SETS_SEED_NAMES, 'signer-extension-absent', 'signer-extension-present']);
-    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length + REQUESTS_SEED_NAMES.length + REQUESTS_SETS_SEED_NAMES.length + 6 + ALLOWED_SEED_NAMES.length);
+    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length + REQUESTS_SEED_NAMES.length + REQUESTS_SETS_SEED_NAMES.length + 6 + ALLOWED_SEED_NAMES.length + NETWORKS_SEED_NAMES.length);
     expect(onPage('/allowed').map((s) => s.id)).toEqual([...ALLOWED_SEED_NAMES]);
     expect(onPage('/activity').map((s) => s.id)).toEqual(['activity-several']);
+    expect(onPage('/networks').map((s) => s.id)).toEqual([...NETWORKS_SEED_NAMES]);
   });
 
   it('every scenario names its page (none is offered on a page it does not fit), has unique ids, a label and a one-line hint', () => {

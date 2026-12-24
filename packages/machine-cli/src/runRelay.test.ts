@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -255,6 +255,20 @@ describe('machine list with a relay', () => {
     // Not a warning and not an error: the Fix line is a plain note.
     
     expect(r.err).toBe('');
+  });
+
+  it('a peer pinned only in another network is "not on this network (pinned in: home)", with the Fix that names the switch (MACH-197)', async () => {
+    joinRelay(a, relay.addMachineToken());
+    const uuid = readMachine(b).uuid;
+    writeFileSync(join(a, 'connections-home.json'), JSON.stringify({ v: 1, peers: { [uuid]: { type: 'direct', addresses: [{ host: '192.0.2.20', port: 7000 }] } } }));
+    writeFileSync(join(a, 'connections-vissigen.json'), JSON.stringify({ v: 1, peers: {} }));
+    writeFileSync(join(a, 'active-network.json'), JSON.stringify({ v: 1, network: 'vissigen' }));
+    const r = await cli(a, ['list']);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/^laptop \([0-9a-f]{8}\)  not on this network \(pinned in: home\)$/m);
+    expect(r.out).toContain('Fix: laptop is not on the active network "vissigen": switch with `machine network use home`, or pin it here with `machine peer connect laptop --address <host:port>`');
+    expect(r.out).not.toContain('unknown address');
+    expect(r.out).not.toMatch(/offline|startup enable/);
   });
 
   it('a refused record is a warning for that peer, exit 0', async () => {

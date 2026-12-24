@@ -249,6 +249,60 @@ export interface RouteContracts {
   'POST /admin-action-failed': { request: { body: AdminActionFailedRequest }; answer: OkAnswer };
   // Not the Candidacies page: the Allow flow of the Requests page, listed here because its mock answer is guarded against the real one in routeContracts.test.ts.
   'POST /policy-read': { request: { body: PolicyReadRequest }; answer: PolicyReadAnswerWire };
+  'GET /networks': { request: Record<string, never>; answer: NetworksAnswer };
+  'POST /networks/switch': { request: { body: SwitchNetworkRequest }; answer: SwitchNetworkAnswer };
 }
 
 export type RouteKey = keyof RouteContracts;
+
+/** One peer pinned in a network (`GET /networks`; backend `networks.ts` NetworkPeer plus the name the daemon knows, else the uuid). */
+export interface NetworkPeerWire {
+  uuid: string;
+  name: string;
+  addresses: string[];
+}
+
+export interface NetworkWire {
+  name: string;
+  /** Base name of the file (`connections-home.json`). */
+  file: string;
+  active: boolean;
+  exists: boolean;
+  /** The file cannot be read (the cause and the fix); the network is listed anyway. */
+  problem?: string;
+  peers: NetworkPeerWire[];
+}
+
+export interface NetworkReachabilityWire {
+  uuid: string;
+  name: string;
+  state: string;
+  text: string;
+  /** Epoch seconds of the last check by the daemon. */
+  checkedAt?: number;
+}
+
+/** `GET /networks`: the networks of this machine, the reachability the daemon knows now (or why it does not say), and the two things done in the CLI. */
+export interface NetworksAnswer {
+  active: string;
+  networks: NetworkWire[];
+  reachability: { known: boolean; peers: NetworkReachabilityWire[]; note?: string };
+  commands: { copy: string; pin: string };
+  /** Epoch seconds, the clock of the module. */
+  now: number;
+}
+
+/** `POST /networks/switch`: `from` is the network the page showed as active (a stale page is refused with 409). */
+export interface SwitchNetworkRequest {
+  network: string;
+  from: string;
+}
+
+export interface SwitchNetworkAnswer {
+  ok: true;
+  active: string;
+  was: string;
+  changed: boolean;
+  /** Epoch seconds: a reachability checked before it was made with the old addresses. */
+  switchedAt: number;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listPeerLine, listSelfLine, unknownAddressFix } from './listLines.js';
+import { listPeerLine, listSelfLine, notOnNetworkFix, unknownAddressFix } from './listLines.js';
 
 // The words of `machine list`: one line per machine. Pure: no relay, no daemon, no file.
 
@@ -77,5 +77,36 @@ describe('unknownAddressFix', () => {
   it('one Fix line naming the machines', () => {
     expect(unknownAddressFix(['laptop', 'box'])).toBe('Fix: no address for laptop, box: run `machine startup enable` on each (its daemon then shares its address), or `machine peer connect <machine> --address <host:port>`');
     expect(unknownAddressFix(['laptop'])).toBe('Fix: no address for laptop: run `machine startup enable` on it (its daemon then shares its address), or `machine peer connect laptop --address <host:port>`');
+  });
+});
+
+describe('a machine pinned only in another network (MACH-197)', () => {
+  it('says it is not on this network and where it is pinned, instead of unknown address and offline', () => {
+    expect(listPeerLine({ ...peer, otherNetworks: ['home'], presence: { online: false, lastSeenAt: null } as never }, NOW)).toBe('laptop (3f2a9c1e)  not on this network (pinned in: home)');
+  });
+
+  it('lists every network that pins it', () => {
+    expect(listPeerLine({ ...peer, otherNetworks: ['home', 'lab'] }, NOW)).toBe('laptop (3f2a9c1e)  not on this network (pinned in: home, lab)');
+  });
+
+  it('keeps showing an address that is known (a pinned one here, or the relay record): the machine is reachable on this network', () => {
+    expect(listPeerLine({ ...peer, otherNetworks: ['home'], pinned: [{ host: '10.0.0.5', port: 7000 }] }, NOW)).toBe('laptop (3f2a9c1e)  10.0.0.5:7000');
+    expect(listPeerLine({ ...peer, otherNetworks: ['home'], relay: { source: 'relay', addresses: [{ host: '192.168.1.20', port: 47921 }], online: true } }, NOW)).toBe('laptop (3f2a9c1e)  192.168.1.20:47921  online');
+  });
+});
+
+describe('notOnNetworkFix', () => {
+  it('nothing when no machine is concerned', () => {
+    expect(notOnNetworkFix('vissigen', [])).toBeUndefined();
+  });
+  it('one machine pinned in one network: the exact two ways out', () => {
+    expect(notOnNetworkFix('vissigen', [{ name: 'midgard2', networks: ['home'] }])).toBe(
+      'Fix: midgard2 is not on the active network "vissigen": switch with `machine network use home`, or pin it here with `machine peer connect midgard2 --address <host:port>`',
+    );
+  });
+  it('several machines: names the networks each is in and the command with a placeholder', () => {
+    expect(notOnNetworkFix('vissigen', [{ name: 'a', networks: ['home'] }, { name: 'b', networks: ['lab', 'home'] }])).toBe(
+      'Fix: a (pinned in: home), b (pinned in: lab, home) are not on the active network "vissigen": switch with `machine network use <name>`, or pin them here with `machine peer connect <machine> --address <host:port>`',
+    );
   });
 });

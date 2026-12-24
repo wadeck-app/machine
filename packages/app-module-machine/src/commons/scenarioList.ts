@@ -4,6 +4,7 @@ import { candidaciesRoutes } from './candidaciesMock.js';
 import { introductionRoutes, type IntroductionSeedName } from './candidaciesIntroductionMock.js';
 import type { CandidaciesState } from './candidaciesState.js';
 import { machinesRoutes } from './machinesMock.js';
+import { networksRoutes, type NetworksSeedName } from './networksMock.js';
 import { allowedRoutes } from './machinesAllowedMock.js';
 import { requestsRoutes } from './machinesRequestsMock.js';
 import { allowedSeed, requestsSeed, type AllowedSeedName, type RequestsSeedName } from './machinesRequestsSeeds.js';
@@ -560,6 +561,14 @@ const signerScenarios: readonly ScenarioDef[] = [
   },
 ];
 
+// The Networks page (MACH-197): the named networks of this machine and the switch of the active one.
+const networkScenarios: ReadonlyArray<{ id: NetworksSeedName; label: string; hint: string }> = [
+  { id: 'networks-two', label: 'Networks: vissigen (active) and home', hint: 'vissigen is active (laptop and nas pinned), home pins laptop and midgard2, default has no file. midgard2 is pinned only in home: with vissigen active it reads "not on this network (pinned in: home)" with its fix. Switch to home: the page says before the click what changes (nas loses its pin), then shows the result and the reachability, first Checking, then the state measured with the new addresses.' },
+  { id: 'networks-default-only', label: 'Networks: only default', hint: 'Only the network "default" exists (one pinned peer): nothing to switch to, the page says so and shows the command that creates a network.' },
+  { id: 'networks-no-pins', label: 'Networks: a network with no pin', hint: 'default is active with a pinned peer, lab has a file and pins nothing: lab says so with the command that pins a peer, and its Switch says every machine is then reached with the address of the relay.' },
+  { id: 'networks-damaged', label: 'Networks: a damaged file, daemon down', hint: 'connections-broken.json cannot be read (its cause and fix are shown, no Switch on it) and the daemon does not answer (reachability is not shown, with the reason).' },
+];
+
 const ALL_SCENARIOS: readonly ScenarioDef[] = [
   ...candidacies.map((s) => ({
     id: s.id,
@@ -630,6 +639,13 @@ const ALL_SCENARIOS: readonly ScenarioDef[] = [
       },
     }),
   },
+  ...networkScenarios.map((s) => ({
+    id: s.id,
+    label: s.label,
+    hint: s.hint,
+    pages: ['/networks'],
+    create: () => ({ routes: networksRoutes(s.id) }),
+  })),
   ...requestsSets.map((s) => ({
     id: s.id,
     label: s.label,

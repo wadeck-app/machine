@@ -14,6 +14,8 @@ import type { DeliveryMachine } from '../../../../machine-cli/src/deliveryMachin
 import type { RetryDeliveryAnswer } from '../../../../machine-cli/src/deliveryRetry.js';
 import type { PolicyReadPageAnswer } from '../../../../machine-cli/src/policyReadViaDaemon.js';
 import type { RecordedApproval } from '../approvalCodes.js';
+import type { NetworkPeer, NetworkRow, SwitchResult } from '../networks.js';
+import type { ReachabilityPeer } from '../networksRoute.js';
 import type { CandidacyListView, SealedApprovalBody } from '../candidacies.js';
 import type { TimelineStepRow as RealTimelineStepRow } from '../candidacyTimeline.js';
 import type { ErrorBody as RealErrorBody } from '../errorBody.js';
@@ -29,6 +31,10 @@ import type {
   RetryDeliveryAnswerWire,
   RetryDeliveryRequest,
   ErrorBody,
+  NetworkPeerWire,
+  NetworkReachabilityWire,
+  NetworkWire,
+  SwitchNetworkAnswer,
   PolicyReadAnswerWire,
   SignedRegistrationWire,
   TimelineStepRow,
@@ -76,6 +82,11 @@ export type Checks = [
   Is<Into<Omit<Extract<RealAliasesApplyAnswer, { ok: true }>, 'report'>, Omit<AliasesApplyAnswer, 'report'>>>,
   // MACH-174: what the daemon answers to the page for a read of a policy is what the scenarios (and the page) parse.
   Is<Into<Extract<PolicyReadPageAnswer, { ok: true }>, PolicyReadAnswerWire>>,
+  // MACH-197: the networks the backend reads and the switch it answers are what the page and the scenarios carry (the peer name comes from the daemon, hence the Omit).
+  Is<Same<Omit<NetworkWire, 'peers'>, Omit<NetworkRow, 'peers'>>>,
+  Is<Same<Omit<NetworkPeerWire, 'name'>, NetworkPeer>>,
+  Is<Same<NetworkReachabilityWire, ReachabilityPeer>>,
+  Is<Same<SwitchNetworkAnswer, { ok: true } & SwitchResult & { switchedAt: number }>>,
 ];
 
 describe('route contracts', () => {

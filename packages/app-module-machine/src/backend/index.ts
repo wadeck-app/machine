@@ -21,6 +21,7 @@ import { remoteRequestsPage, requestsPage, RequestsAnswerError } from './request
 import { loadSets, remoteSets } from './allowSets.js';
 import { registerAllowSetResolveRoute } from './allowSetResolve.js';
 import { registerActivityRoute } from './activityRoute.js'; // run-log
+import { registerNetworksRoutes } from './networksRoute.js'; // MACH-197
 import { registerAllowedRoute } from './allowedRoute.js';
 import { registerExtensionInstallRoute } from './extensionInstallRoute.js';
 import { registerDaemonStartRoute } from './daemonStartRoute.js';
@@ -672,6 +673,8 @@ export default function register(ctx: ModuleContextLike): void {
 
   // run-log: the Activity page (the commands this machine sent and received), a plain read route in its own file
   registerActivityRoute(ctx, configDir); // run-log
+  // The Networks page (MACH-197): the named networks of this machine and the switch of the active one
+  registerNetworksRoutes(ctx, configDir);
   // The Allowed page (what every machine allows), a plain read route in its own file
   registerAllowedRoute(ctx, configDir);
   // Where to build and load the signer extension (the install steps of the pages), a plain read route in its own file

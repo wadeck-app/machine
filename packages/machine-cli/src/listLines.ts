@@ -18,6 +18,8 @@ export interface ListPeerRow {
   presence?: DialPresence | undefined;
   /** The addresses pinned by `machine peer connect --address`: they win. */
   pinned?: AddressEntry[] | undefined;
+  /** The other networks that pin an address for this machine (MACH-197): only read when it has no address on the active one. */
+  otherNetworks?: string[] | undefined;
 }
 
 const head = (m: { name: string; uuid: string; aliases: string[] }): string => `${m.name} (${m.uuid.slice(0, 8)})${m.aliases.length > 0 ? `  aliases: ${m.aliases.join(', ')}` : ''}`;
@@ -43,6 +45,8 @@ function stateText(row: ListPeerRow, now: number): string | undefined {
 }
 
 export function listPeerLine(row: ListPeerRow, now: number): string {
+  // No address on the active network, but another network pins one: it is not offline or unknown, it is elsewhere (its state would be a guess).
+  if (addressText(row) === undefined && (row.otherNetworks?.length ?? 0) > 0) return [head(row), `not on this network (pinned in: ${(row.otherNetworks as string[]).join(', ')})`].join('  ');
   const state = stateText(row, now);
   return [head(row), addressText(row) ?? 'unknown address', ...(state === undefined ? [] : [state])].join('  ');
 }
@@ -52,4 +56,16 @@ export function unknownAddressFix(names: string[]): string | undefined {
   if (names.length === 0) return undefined;
   const one = names.length === 1;
   return `Fix: no address for ${names.join(', ')}: run \`machine startup enable\` on ${one ? 'it' : 'each'} (its daemon then shares its address), or \`machine peer connect ${one ? (names[0] as string) : '<machine>'} --address <host:port>\``;
+}
+
+/** The Fix line for machines pinned only in another network: switch to it, or pin the machine on the active one. */
+export function notOnNetworkFix(active: string, rows: Array<{ name: string; networks: string[] }>): string | undefined {
+  const [first, ...more] = rows;
+  if (first === undefined) return undefined;
+  if (more.length === 0) {
+    const only = first.networks.length === 1 ? first.networks[0] : undefined;
+    return `Fix: ${first.name} is not on the active network "${active}": switch with \`machine network use ${only ?? '<name>'}\`, or pin it here with \`machine peer connect ${first.name} --address <host:port>\``;
+  }
+  const who = rows.map((r) => `${r.name} (pinned in: ${r.networks.join(', ')})`).join(', ');
+  return `Fix: ${who} are not on the active network "${active}": switch with \`machine network use <name>\`, or pin them here with \`machine peer connect <machine> --address <host:port>\``;
 }

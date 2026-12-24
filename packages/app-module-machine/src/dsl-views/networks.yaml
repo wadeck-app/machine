@@ -1,0 +1,16 @@
+# The named networks of THIS machine (`machine network list|use|copy`, MACH-163): the active one, every network with its pinned peers and addresses, and a Switch on the
+# others. Read-only except the Switch (it writes active-network.json, like `machine network use`). machine:NetworksPanel reads GET /api/modules/machine/networks itself.
+$type: PageContent
+sections:
+  - $type: PageHeader
+    title: Networks
+    # The header is drawn in the breadcrumb row of the shell ("Machine > Networks").
+    placement: trail
+  # What the page is for: under the breadcrumb row, so the page name is never cut by it.
+  - $type: VerticalStack
+    items:
+      - $type: Text
+        text: Where this machine finds each peer. A network holds pinned addresses; the active one is used by every command and by the daemon.
+        tone: muted
+        size: sm
+  - $type: machine:NetworksPanel

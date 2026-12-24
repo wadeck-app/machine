@@ -54,6 +54,16 @@
     {
       "kind": "page",
       "slot": "nav",
+      "label": "Networks",
+      "path": "/networks",
+      "view": {
+        "type": "path",
+        "value": "./src/dsl-views/networks.yaml"
+      }
+    },
+    {
+      "kind": "page",
+      "slot": "nav",
       "label": "Candidacies",
       "path": "/candidacies",
       "count": { "route": "/candidacies", "field": "count" },

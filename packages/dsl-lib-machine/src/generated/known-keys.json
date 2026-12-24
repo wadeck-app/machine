@@ -193,6 +193,32 @@
       "SourceFailureNotice"
     ]
   },
+  "NetworksPanel": {
+    "knownKeys": [],
+    "category": "composite",
+    "tags": [
+      "networks",
+      "network",
+      "switch",
+      "active",
+      "pinned",
+      "addresses",
+      "connections"
+    ],
+    "uses": [
+      "Badge",
+      "Card",
+      "CodeBlock",
+      "HorizontalStack",
+      "NetworkCard",
+      "Notice",
+      "RefreshButton",
+      "ResultRows",
+      "SourceFailureNotice",
+      "Text",
+      "VerticalStack"
+    ]
+  },
   "NoticeRecipientsPanel": {
     "knownKeys": [
       "onRefresh",

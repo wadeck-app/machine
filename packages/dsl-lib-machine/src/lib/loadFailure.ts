@@ -40,6 +40,7 @@ export const SOURCE_ROUTES: Record<string, string> = {
   requests: 'GET /api/modules/machine/requests',
   allowed: 'GET /api/modules/machine/allowed',
   activity: 'GET /api/modules/machine/activity',
+  networks: 'GET /api/modules/machine/networks',
 };
 
 /** What each source holds, as the object of "Could not load ...". */
@@ -49,6 +50,7 @@ export const SOURCE_SUBJECTS: Record<string, string> = {
   requests: 'the requests',
   allowed: 'the allow lists',
   activity: 'the activity',
+  networks: 'the networks',
 };
 
 /** The longest fix kept in the headline when the message holds no command. */

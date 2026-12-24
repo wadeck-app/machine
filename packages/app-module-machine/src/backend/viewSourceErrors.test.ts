@@ -40,9 +40,9 @@ const PAGES = [
 ];
 
 describe('every view of the module is covered by this test', () => {
-  it('the views folder holds exactly the views listed here and the Activity view (which reads its route itself)', () => {
+  it('the views folder holds exactly the views listed here and the Activity and Networks views (which read their route themselves)', () => {
     const files = readdirSync(fileURLToPath(new URL('../dsl-views/', import.meta.url))).filter((f) => f.endsWith('.yaml')).sort();
-    expect(files).toEqual([...PAGES.map((p) => p.yaml), 'activity.yaml'].sort());
+    expect(files).toEqual([...PAGES.map((p) => p.yaml), 'activity.yaml', 'networks.yaml'].sort());
   });
 });
 
@@ -84,5 +84,19 @@ describe('activity page: no $sources, the component reads its own route and tell
     const component = read(`${COMPONENTS}ActivityLog.tsx`);
     expect(component).toContain('<SourceFailureNotice source="activity"');
     expect(component).toContain(SOURCE_ROUTES['activity']!.replace('GET ', '').replace('/api/modules/machine', ''));
+  });
+});
+
+describe('networks page: no $sources, the component reads its own route and tells its failure with the same notice', () => {
+  const view = read('../dsl-views/networks.yaml');
+
+  it('declares no source (a source added here must join PAGES above, with its notice)', () => {
+    expect(sourcesOf(view)).toEqual([]);
+  });
+
+  it('the component names its route and its source in the notice', () => {
+    const component = read(`${COMPONENTS}NetworksPanel.tsx`);
+    expect(component).toContain('<SourceFailureNotice source="networks"');
+    expect(component).toContain(SOURCE_ROUTES['networks']!.replace('GET ', '').replace('/api/modules/machine', ''));
   });
 });
