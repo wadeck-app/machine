@@ -1,0 +1,216 @@
+name: Cross-OS (advisory)
+
+# ADVISORY: Windows and macOS checks. This workflow never blocks anything: the main workflow (publish.yml, ubuntu only) tests, builds and
+# publishes alone. A failure here, or a runner that never comes (job `cancelled`), is information, not a gate.
+#   - push to main, pull request, manual dispatch: the tests on Windows and macOS.
+#   - end of a successful publish (workflow_run): the packed smoke on macOS, then the install and update checks from the registry on
+#     Windows and macOS.
+on:
+    push:
+        branches: [main]
+    pull_request:
+    workflow_dispatch:
+    workflow_run:
+        workflows: ['CI / Publish']
+        types: [completed]
+        branches: [main]
+
+permissions:
+    contents: read
+    packages: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.workflow_run.head_sha || github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    # Windows is the developer platform and macOS a published target.
+    tests:
+        if: ${{ github.event_name != 'workflow_run' }}
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-latest, macos-latest]
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 20
+        defaults:
+            run:
+                # windows-latest defaults to PowerShell; Git Bash ships on the runner.
+                shell: bash
+        steps:
+            - uses: actions/checkout@v5
+
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: '24'
+                  registry-url: 'https://npm.pkg.github.com'
+                  scope: '@wadeck-app'
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci --prefer-offline
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Typecheck
+              run: npm run typecheck
+
+            # The log is kept to put its end in an annotation: the job logs are not readable without admin rights
+            - name: Test
+              run: |
+                  set -o pipefail
+                  npm test 2>&1 | tee "${{ runner.temp }}/tests.log"
+
+            - name: Annotate the failure of the tests
+              if: failure()
+              run: node packages/machine-cli/ci/scripts/annotate-failure.mjs "tests (${{ matrix.os }})" "${{ runner.temp }}/tests.log"
+
+    # The package tested and published by the main run (its artifact, one day of retention), packed and installed on Apple silicon.
+    packed-smoke-macos:
+        if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' }}
+        runs-on: macos-latest
+        timeout-minutes: 15
+        permissions:
+            contents: read
+            actions: read
+        steps:
+            - uses: actions/checkout@v5
+              with:
+                  ref: ${{ github.event.workflow_run.head_sha }}
+
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: '24'
+
+            - name: Download the package of the main run
+              uses: actions/download-artifact@v4
+              with:
+                  name: machine-cli-package
+                  path: dist-packages
+                  run-id: ${{ github.event.workflow_run.id }}
+                  github-token: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Download the published version
+              uses: actions/download-artifact@v4
+              with:
+                  name: published-version
+                  path: published-version
+                  run-id: ${{ github.event.workflow_run.id }}
+                  github-token: ${{ secrets.GITHUB_TOKEN }}
+
+            # upload/download-artifact drop file modes: the shim (the `machine` bin) must be executable again before it is packed.
+            - name: Make the shim executable again (lost by the artifact transfer)
+              run: chmod +x dist-packages/machine-cli-dist/bin/machine.js
+
+            - name: Smoke test the packed CLI
+              run: bash packages/machine-cli/ci/scripts/smoke-packed.sh dist-packages machine "$(cat published-version/version.txt)"
+
+    # What was just published is installed from the registry, then the real update path runs (previous version updates itself, rolls back,
+    # updates again). Same scripts as the Linux jobs of the main workflow.
+    verify-install:
+        if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' }}
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-latest, macos-latest]
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 20
+        permissions:
+            contents: read
+            packages: read
+            actions: read
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - uses: actions/checkout@v5
+              with:
+                  ref: ${{ github.event.workflow_run.head_sha }}
+
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: '24'
+                  registry-url: 'https://npm.pkg.github.com'
+                  scope: '@wadeck-app'
+
+            - name: Download the published version
+              uses: actions/download-artifact@v4
+              with:
+                  name: published-version
+                  path: published-version
+                  run-id: ${{ github.event.workflow_run.id }}
+                  github-token: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Install dependencies (the shared verify-install script comes from node_modules)
+              run: npm ci --prefer-offline
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Install the published version and check it works (install, --version, self-check, daemon, app-module)
+              run: |
+                  set -o pipefail
+                  bash node_modules/@wadeck-app/shared-cli/ci/verify/verify-install.sh "$(cat published-version/version.txt)" 2>&1 | tee "${{ runner.temp }}/verify-install.log"
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  VERIFY_PACKAGE: "@wadeck-app/machine-cli"
+                  VERIFY_BIN: machine
+                  VERIFY_CONFIG_DIR_VAR: MACHINE_CONFIG_DIR
+                  VERIFY_HOOKS: packages/machine-cli/ci/scripts/verify-hooks.sh
+
+            - name: Annotate the failure of the install check
+              if: failure()
+              run: node packages/machine-cli/ci/scripts/annotate-failure.mjs "verify-install (${{ matrix.os }})" "${{ runner.temp }}/verify-install.log"
+
+    verify-update:
+        if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' }}
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-latest, macos-latest]
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 20
+        permissions:
+            contents: read
+            packages: read
+            actions: read
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - uses: actions/checkout@v5
+              with:
+                  ref: ${{ github.event.workflow_run.head_sha }}
+
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: '24'
+                  registry-url: 'https://npm.pkg.github.com'
+                  scope: '@wadeck-app'
+
+            - name: Download the published version
+              uses: actions/download-artifact@v4
+              with:
+                  name: published-version
+                  path: published-version
+                  run-id: ${{ github.event.workflow_run.id }}
+                  github-token: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Install dependencies (the shared verify-update script comes from node_modules)
+              run: npm ci --prefer-offline
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Update from the previous published version, roll back, update again
+              run: |
+                  set -o pipefail
+                  bash node_modules/@wadeck-app/shared-cli/ci/verify/verify-update.sh "$(cat published-version/version.txt)" 2>&1 | tee "${{ runner.temp }}/verify-update.log"
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  VERIFY_PACKAGE: "@wadeck-app/machine-cli"
+                  VERIFY_BIN: machine
+                  VERIFY_CONFIG_DIR_VAR: MACHINE_CONFIG_DIR
+                  VERIFY_HOOKS: packages/machine-cli/ci/scripts/verify-hooks.sh
+
+            - name: Annotate the failure of the update check
+              if: failure()
+              run: node packages/machine-cli/ci/scripts/annotate-failure.mjs "verify-update (${{ matrix.os }})" "${{ runner.temp }}/verify-update.log"
