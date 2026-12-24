@@ -395,7 +395,7 @@ Checked: unit tests (`networkState.test.ts`, `NetworkStrip.test.tsx`, `RequestsO
 
 Layout A: the button is next to the title of "History of this machine". Layout B: inside the "Recent activity" fold, Show cleared beside it.
 
-- `Clear history` (next to the title of "History of this machine") is a VIEW filter, never a deletion: the audit log is hash-chained and its archives are never deleted; the Activity page and `machine log` are untouched.
+- `Clear history` (next to the title of "History of this machine") is a VIEW filter, never a deletion: the audit log is hash-chained (tamper-evident, not signed) and the daemon deletes its archives older than 90 days (`2026-12-24_audit-retention-and-usage-stats.md`), but this button deletes nothing; the Activity page and `machine log` are untouched.
 - It stores a marker in the browser `localStorage` (`machine:requests:historyClearedBefore:<machine uuid>`, epoch seconds of the newest row shown, not a secret). Rows at or before it are hidden; newer rows show. Rows carry `at` (epoch seconds) from the route for this.
 - Hidden rows: muted `Show cleared (N)` restores them (removes the marker); the empty table says `History cleared: N entries hidden. The audit log is untouched.`
 - Never silent: an unreadable or non-numeric marker, or a storage that refuses the write, is a warning line with the consequence and the fix (allow site data); a refused write still hides the rows for this page.

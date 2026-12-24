@@ -1,5 +1,7 @@
 # Audit rotation: open points (MACH-7, todo #99)
 
+**UPDATE 2026-12-24:** D2b is DECIDED by the user: the audit journal is cleaned automatically after 90 days by the daemon (seal first, no stop-the-daemon); usage stats are a separate small store. Mechanism, stats store, wording fixes, work packages: `2026-12-24_audit-retention-and-usage-stats.md` (D-7-2 to D-7-14). D2b below is closed; its "Recommendation: Never" and "IRREVERSIBLE: the user decides" are historical. D4 stays open as a one-word freeze (section 5 of that file). D1, D2a, D3 stay as decided in D-7-1.
+
 Memo, 2026-12-23. Read-only study; nothing was run. Spec of record: `audit-rotation.md` (decision 129, ROT-1..14, T-81). Cites are `file:line` of the working tree read today. "Inference" marks what was not read in code.
 
 ## 1. Current behavior (built)
