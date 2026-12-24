@@ -64,7 +64,7 @@ export function editRights(input: { source: 'installed' | 'signed-here'; mode: P
     return { canEdit: false, editNote: '' };
   }
   if (input.source === 'installed' && input.mode === 'local') {
-    return { canEdit: false, editNote: 'This machine manages its own list (policy mode local): no admin signature is used here. Change it from a terminal on this machine with `machine policy allow`; `machine policy delegate` gives the list back to the admin first.' };
+    return { canEdit: false, editNote: 'This machine manages its own list (policy mode local): no admin signature is used here. Change it from a terminal on this machine with `machine policy allow` (`machine requests --full` there lists what waits); `machine policy delegate` gives the list back to the admin first.' };
   }
   if (!input.hasAdminKey) {
     return { canEdit: false, editNote: 'This machine does not hold the admin key (policy mode admin): only the admin machine signs this list. Change it from a terminal on the admin machine with `machine admin allow`.' };

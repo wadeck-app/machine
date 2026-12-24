@@ -367,13 +367,13 @@ const GROUPS: GroupHelp[] = [
   {
     name: 'policy',
     summary: 'the policy of THIS machine (what peers may run here)',
-    bare: 'prints this help (`machine policy allow --list` shows what is allowed here, `machine status` the policy version and mode)',
+    bare: 'prints this help. What is waiting for your approval: `machine requests --full` (it prints the allow command of each); `machine policy allow --list` shows what is allowed here, `machine status` the policy version and mode',
     subs: [
       { name: 'install', usage: 'install <signed.json>', text: 'install a policy for this machine (file mode): signed by the admin in mode admin, by the local policy key in mode local', options: ['<signed.json>   written by `machine admin sign-policy --out` or `machine admin allow --out`'], examples: ['machine policy install signed.json'] },
       {
         name: 'allow',
         usage: 'allow [--shell <s>] [--peer <machine>] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] -- <command> | allow --remove (-- <command> | --index <n>) | allow --list',
-        text: 'mode local: allow ONE command (exact, or a typed template with <label:type> placeholders, see `machine admin allow --help`) on THIS machine (signed with the local policy key, asks the local passphrase), withdraw it, or list what is allowed (read-only, any mode)',
+        text: 'mode local: allow ONE command (exact, or a typed template with <label:type> placeholders, see `machine admin allow --help`) on THIS machine (signed with the local policy key, asks the local passphrase), withdraw it, or list what is allowed (read-only, any mode). What is waiting for your approval: `machine requests --full` (it prints the allow command of each); `machine policy allow` alone shows that list',
         options: [
           '--shell   the shell of the command (default: this machine platform, said)',
           '--peer <machine>   edit the own list of that registered peer (it then replaces the default list for that peer; a new list copies only the PERMANENT default entries and names the ones left out)',

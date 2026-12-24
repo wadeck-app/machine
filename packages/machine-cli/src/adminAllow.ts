@@ -202,7 +202,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   }
 
   if (toSelf && network.policyMode === 'local') {
-    throw new Error(`this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use \`machine policy allow -- <command>\` on this machine, or \`machine policy delegate\` to give the list back to the admin first. Nothing was signed`);
+    throw new Error(`this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use \`machine policy allow -- <command>\` on this machine (\`machine requests --full\` lists what waits), or \`machine policy delegate\` to give the list back to the admin first. Nothing was signed`);
   }
   guardAdminTarget({ configDir, target, toSelf, command: 'machine admin allow', local: '`machine policy allow -- <command>` for one command, `machine policy allow-set <set-id> --entries <numbers>` for a set', now: o.now(), warn: o.warn ?? o.say });
   const command = o.mode === 'prune' ? '' : (o.command as string);

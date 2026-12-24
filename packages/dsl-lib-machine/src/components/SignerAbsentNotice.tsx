@@ -38,7 +38,7 @@ export function SignerAbsentNotice({ detection, extensionFolder, origin = window
           <ButtonAction label="Check again" variant="secondary" size="sm" disabled={checking} onClick={onCheckAgain} />
         </LabelledStack>
         <LabelledStack as="p" direction="block">
-          <Text tone="muted" size="sm" text="Without the extension, use the command line, which needs none: machine admin allow <machine> -- <command>." />
+          <Text tone="muted" size="sm" text="Without the extension, use the command line, which needs none: machine admin allow <machine> -- <command> (`machine requests <machine> --full` lists what waits, with the command of each)." />
         </LabelledStack>
       </VerticalStack>
     </VerticalStack>

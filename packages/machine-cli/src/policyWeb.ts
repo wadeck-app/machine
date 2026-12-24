@@ -173,7 +173,7 @@ function baseOf(configDir: string, target: { uuid: string; name: string }, toSel
 }
 
 const modeProblem = (target: { name: string }): Failure =>
-  fail('mode-local', `"${target.name}" manages its own allow list (policy mode local): an admin signature would be refused there. Run \`machine policy allow -- <command>\` on that machine, or \`machine policy delegate\` there to give the list back to the admin first. Nothing was signed`);
+  fail('mode-local', `"${target.name}" manages its own allow list (policy mode local): an admin signature would be refused there. Run \`machine policy allow -- <command>\` on that machine (\`machine requests --full\` there lists what waits), or \`machine policy delegate\` there to give the list back to the admin first. Nothing was signed`);
 
 function readMode(configDir: string): PolicyMode | Failure {
   try {

@@ -86,3 +86,17 @@ describe('status: the lines of the other modules', () => {
     expect([...head, ...(head.includes('') ? [] : ['']), ...extra].length).toBeLessThanOrEqual(8);
   });
 });
+
+describe('status: waiting requests (MACH-198)', () => {
+  it('a Requests row names the count and the command that lists them, in both modes', () => {
+    for (const policyMode of ['admin', 'local'] as const) {
+      const lines = statusHead({ ...base, policyMode, requestsWaiting: 3 });
+      expect(lines).toContain('  Requests     3 requests waiting: machine requests --full');
+    }
+    expect(statusHead({ ...base, requestsWaiting: 1 })).toContain('  Requests     1 request waiting: machine requests --full');
+  });
+  it('no row when nothing waits', () => {
+    expect(statusHead({ ...base, requestsWaiting: 0 }).join('\n')).not.toContain('Requests');
+    expect(statusHead(base)).toHaveLength(5);
+  });
+});

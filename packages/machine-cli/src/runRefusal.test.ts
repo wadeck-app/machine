@@ -14,13 +14,14 @@ describe('run: the refusal screen', () => {
         '',
         '  If laptop manages its own allow list, on laptop instead:',
         '    machine policy allow --shell sh -- "echo x"',
+        '  on laptop, `machine requests --full` lists everything that waits, with the allow command of each',
       ].join('\n'),
     );
   });
 
   it('the notes (hold limits, warnings, pending policy, list line) follow, each on its own line after a blank line', () => {
     expect(runRefusalText({ peerName: 'laptop', why: 'x', allow: { shell: 'sh', quoted: 'ls', reason: 'not-listed', message: 'm' }, notes: ['[warn] a', 'b'] })).toBe(
-      ['refused by laptop (not-listed)', '  m', '', '  To allow it, on the admin machine:', '    machine admin allow laptop --shell sh -- ls', '', '  If laptop manages its own allow list, on laptop instead:', '    machine policy allow --shell sh -- ls', '', '[warn] a', 'b'].join('\n'),
+      ['refused by laptop (not-listed)', '  m', '', '  To allow it, on the admin machine:', '    machine admin allow laptop --shell sh -- ls', '', '  If laptop manages its own allow list, on laptop instead:', '    machine policy allow --shell sh -- ls', '  on laptop, `machine requests --full` lists everything that waits, with the allow command of each', '', '[warn] a', 'b'].join('\n'),
     );
   });
 
@@ -52,7 +53,7 @@ describe('run: the short refusal (cause, one fix, details in the log)', () => {
         '',
       ].join('\n'),
     );
-    expect(p.details).toEqual(['if laptop manages its own allow list, run on laptop: machine policy allow --shell sh -- "echo x"']);
+    expect(p.details).toEqual(['if laptop manages its own allow list, run on laptop: machine policy allow --shell sh -- "echo x"; on laptop, `machine requests --full` lists everything that waits, with the allow command of each']);
     expect(p.code).toBe(255);
   });
 
@@ -89,5 +90,13 @@ describe('run: the short refusal (cause, one fix, details in the log)', () => {
   it('line budget: a refusal is at most 3 lines on the terminal, whatever the notes', () => {
     const p = printed(runRefusalShort({ peerName: 'laptop', why: `not-listed: ${ALLOW.message}`, allow: ALLOW, advice: 'a', notes: ['n1', 'n2', 'n3'] }));
     expect(p.stderr.split('\n').filter((l) => l !== '').length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('run: the refusal names the pending list (MACH-198)', () => {
+  const allow = { shell: 'sh', quoted: '"echo x"', reason: 'not-listed', message: 'm' };
+  it('the local-mode variant says where the rest of the waiting requests are', () => {
+    expect(runRefusalText({ peerName: 'laptop', why: 'x', allow, notes: [] })).toContain('machine requests --full');
+    expect(runRefusalShort({ peerName: 'laptop', why: 'x', allow, notes: [] }).detail.join('\n')).toContain('machine requests --full');
   });
 });

@@ -1,4 +1,5 @@
 import { nextLines } from './nextBlock.js';
+import { seeWaiting } from './pendingHint.js';
 
 // The text of a refused `machine run`: the reason on one line, the fix as commands on their own lines, then the notes.
 
@@ -23,6 +24,7 @@ export function runRefusalText(o: RunRefusalInput): string {
         ...nextLines([`machine admin allow ${o.peerName} --shell ${o.allow.shell} -- ${o.allow.quoted}`], 'To allow it, on the admin machine:'),
         '',
         ...nextLines([`machine policy allow --shell ${o.allow.shell} -- ${o.allow.quoted}`], `If ${o.peerName} manages its own allow list, on ${o.peerName} instead:`),
+        `  ${seeWaiting(o.peerName)}`,
       ];
   return [...head, ...(o.notes.length === 0 ? [] : ['', ...o.notes])].join('\n');
 }
@@ -59,7 +61,7 @@ export function runRefusalShort(o: RunRefusalShortInput): RunRefusalShort {
     return { cause, fix: o.advice ?? (o.otherShell === true ? shellFix : `nothing was run: ask the owner of ${o.peerName}, or change the command, then run it again`), detail: o.notes };
   }
   const exact = `machine admin allow ${o.peerName} --shell ${o.allow.shell} -- ${o.allow.quoted}`;
-  const own = `if ${o.peerName} manages its own allow list, run on ${o.peerName}: machine policy allow --shell ${o.allow.shell} -- ${o.allow.quoted}`;
+  const own = `if ${o.peerName} manages its own allow list, run on ${o.peerName}: machine policy allow --shell ${o.allow.shell} -- ${o.allow.quoted}; ${seeWaiting(o.peerName)}`;
   return {
     cause,
     fix: `on the admin machine run: ${o.patternAllow ?? exact}`,

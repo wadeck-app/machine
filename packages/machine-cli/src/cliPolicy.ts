@@ -1,4 +1,6 @@
-import { nextLines } from './nextBlock.js';
+import { nextBlock, nextLines } from './nextBlock.js';
+import { runRequests } from './cliRequests.js';
+import { REQUESTS_FULL } from './pendingHint.js';
 import { InputDeclarationError, SHELLS, type Shell } from '@wadeck-app/machine-core';
 import { inputOf } from './allowText.js';
 import type { Prompt } from './admin.js';
@@ -36,7 +38,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
         emit(
           mode.mode === 'local' ? { policyMode: 'local', localPolicyKeyId: mode.localKeyId, since: mode.since } : { policyMode: 'admin' },
           mode.mode === 'local'
-            ? `policy mode: local (this machine manages its own allow list, policy key ${mode.localKeyId})\nedit it with \`machine policy allow\`, give it back with \`machine policy delegate\`\n`
+            ? `policy mode: local (this machine manages its own allow list, policy key ${mode.localKeyId})\nwhat waits for your approval: \`machine requests --full\`; edit the list with \`machine policy allow\`, give it back with \`machine policy delegate\`\n`
             : 'policy mode: admin (the allow list is signed by the admin)\ntake it over with `machine policy local enable`\n',
         );
         return EXIT.ok;
@@ -153,6 +155,14 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     if (args.list) {
       if (words.length > 0 || args.peer !== undefined) return bad(problem('--list takes no command and no --peer.', 'machine policy allow --list', usage));
     } else if (index === undefined) {
+      if (words.length === 0 && !args.remove && args.peer === undefined) {
+        // MACH-198 (D-198-1): no command, no --list/--remove: do not just fail, show what waits (the same listing as `machine requests`) and the next step.
+        const code = await runRequests({ ...ctx, rest: [] });
+        if (code === EXIT.ok && !args.json) {
+          ctx.io.stdout(nextBlock([['machine policy allow --shell <shell> -- <command>', `allow one of them: \`${REQUESTS_FULL}\` prints the exact command of each`], ['machine policy allow --list', 'what is allowed here']]));
+        }
+        return code;
+      }
       if (words.length === 0) return bad(problem('`machine policy allow` needs a command.', 'machine policy allow -- <command>', usage));
       if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
         return bad(quotingProblem('machine policy allow', 'allowed'));

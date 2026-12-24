@@ -196,6 +196,8 @@ machine policy local enable           # switch to mode local (--hint <text> sets
 machine policy allow -- ipconfig      # allow ONE exact command on THIS machine (--shell cmd|ps|bash|sh)
 machine policy allow --peer desktop -- uptime   # the own list of one registered peer
 machine policy allow --list           # read-only, works in both modes
+machine policy allow                  # no command: lists what waits for your approval (= machine requests), then the next step
+machine requests --full               # what waits, with the exact allow command of each row
 machine policy allow --remove -- ipconfig
 machine policy delegate               # give the list back to the admin
 ```
@@ -436,7 +438,7 @@ machine startup disable     # stop starting at login, and end the running daemon
 | `refused by <machine>: no-policy: no policy is installed on this machine yet` | The target has no policy yet. Right after `machine admin allow` the policy is still in the relay inbox of the target: its daemon reads it within about a minute (10 s for the first 5 minutes after its daemon starts) | Retry shortly. `machine run` says `a policy (version N) ... was signed here ... it is not installed yet` when it knows one is on its way. Still refused after a few minutes: is the daemon running there (`machine list`, `machine startup enable` on the target)? Is the target in mode local (`machine status` there)? Otherwise `machine admin allow <machine> -- <command>` on the admin machine |
 | Refused during authentication | Not registered there, revoked, clocks apart, or pair secret mismatch | `machine status` on both machines, check the clocks, approve again if revoked |
 | `policy changed, reload: this machine is at version N, the document was edited from version M` | The target holds a policy signed from another machine | Read its version with `machine status` there, then sign a draft whose `baseVersion` is that version (section 3) |
-| `policy refused (wrong-mode): this machine manages its own allow list` | The target is in policy mode local: it refuses admin-signed policies | On the target, `machine policy allow -- <command>`, or `machine policy delegate` to give the list back to the admin |
+| `policy refused (wrong-mode): this machine manages its own allow list` | The target is in policy mode local: it refuses admin-signed policies | On the target, `machine requests --full` lists what waits, `machine policy allow -- <command>` allows one, or `machine policy delegate` to give the list back to the admin |
 | `"<command>" (shell sh) is not allowed for this peer` | The entry does not exist, or exists for another shell | `machine admin allow <machine> --list`, then allow the exact string with the right `--shell` |
 | The admin token is refused (invalid or revoked, HTTP 401) | Token revoked in the relay console | `machine admin login --force` and confirm in the console (the old token is forgotten, not revoked: revoke it in the console) |
 | `too_many_machines` at `admin approve` | The relay limit per token (10 by default) | `machine admin forget-relay-record <machine>` for machines that are gone |

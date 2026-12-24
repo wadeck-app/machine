@@ -21,7 +21,7 @@ export const PENDING_NOTE_MAX_AGE_SECONDS = 900;
 /** The refusal sent by the TARGET when it has no policy. It knows its own name and its mode (decision 68). */
 export function noPolicyMessage(mode: 'admin' | 'local', selfName: string): string {
   if (mode === 'local') {
-    return 'no policy is installed on this machine yet: it manages its own allow list (policy mode local) and every command is refused until its owner allows one. Run `machine policy allow -- <command>` on this machine';
+    return 'no policy is installed on this machine yet: it manages its own allow list (policy mode local) and every command is refused until its owner allows one. Run `machine requests --full` on this machine to see what waits (it prints the allow command of each), or `machine policy allow -- <command>`';
   }
   return `no policy is installed on this machine yet. If the admin just ran \`machine admin allow ${selfName}\`, the policy arrives directly when this machine is reachable, or through the relay inbox (next poll within 60 s, or 5 s while it holds a request): retry shortly. Otherwise run \`machine admin allow ${selfName} -- <command>\` on the admin machine`;
 }

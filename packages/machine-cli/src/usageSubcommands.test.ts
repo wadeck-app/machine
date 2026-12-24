@@ -101,7 +101,6 @@ const CASES: Array<[string[], string, string]> = [
   [['policy', 'delegate', 'x'], 'unexpected argument "x" for `machine policy delegate`.', 'machine policy delegate'],
   [['policy', 'block'], '`machine policy block` needs a command.', 'machine policy block -- <command>'],
   [['policy', 'block', '--remove', '--index', '2', '--', 'echo'], '--index replaces the command: give one or the other.', 'machine policy block --remove --index 2'],
-  [['policy', 'allow'], '`machine policy allow` needs a command.', 'machine policy allow -- <command>'],
   [['policy', 'allow', '--list', '--remove'], '--list and --remove cannot be combined.', 'machine policy allow --list'],
   [['policy', 'allow', '--list', '--', 'echo'], '--list takes no command and no --peer.', 'machine policy allow --list'],
   [['policy', 'allow', '--remove', '--index', '2', '--', 'echo'], '--index replaces the command: give one or the other.', 'machine policy allow --remove --index 2'],

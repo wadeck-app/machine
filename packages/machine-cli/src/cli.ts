@@ -7,7 +7,8 @@ import { adminKeyCopyStatus, pendingCopyLines } from './adminKeyCopy.js';
 import { relativeText, whenText } from './humanTime.js';
 import { addRelayView, derivePresence } from './listPresence.js';
 import { NO_RECORD_PROBLEM } from './peerAddresses.js';
-import { listPeerLine, listSelfLine, unknownAddressFix } from './listLines.js';
+import { otherNetworkPins } from './listNetworkPins.js';
+import { listPeerLine, listSelfLine, notOnNetworkFix, unknownAddressFix } from './listLines.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
 import type { ReachabilityEntry } from './reachabilityProbe.js';
 import type { ReenrolledMachine, RevokedMachine } from './network.js';
@@ -34,6 +35,7 @@ import { getAppCoreConfigDir } from './appCoreRegistration.js';
 import { appCoreStatusView } from './appCoreStatus.js';
 import { noticeRecipientsStatus } from './noticeRecipientsStatus.js';
 import { runRequests } from './cliRequests.js';
+import { waitingRequests } from './pendingHint.js';
 import { runActivityLog } from './cliActivity.js'; // run-log
 import { runActivityFollow } from './cliFollow.js'; // run-log
 import { EXIT, UsageError, type CliIo, type CommandContext, type Parsed, type UsageProblem } from './cliTypes.js';
@@ -575,6 +577,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         const adminCopy = adminKeyCopyStatus(configDir);
         const pendingCopies = pendingCopyLines(configDir);
         const discoveryInfo = await discoveryStatusInfo(ctx);
+        // MACH-198: what waits for the owner, with the command that lists it (both policy modes).
+        const waiting = waitingRequests(configDir, Math.floor((io.now?.() ?? new Date()).getTime() / 1000));
         const headInput: StatusHeadInput = {
           name: r.name,
           uuid: r.uuid,
@@ -591,11 +595,12 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           localPolicyKeyId: r.localPolicyKeyId,
           revocationVersion: r.revocationVersion,
           problems: r.problems ?? [],
+          requestsWaiting: 'count' in waiting ? waiting.count : undefined,
           // The seen record is what the peer announced BEFORE the exchange of that handshake (revocationSync.ts: recorded at the hello, lists sent after): a snapshot, not its state now.
           peersBehind: (r.peersBehind ?? []).map((p) => ({ name: p.name, seen: p.revocationVersionSeen, ago: relativeText(p.seenAt, Math.floor((io.now?.() ?? new Date()).getTime() / 1000)) })),
         };
         // The screen shows the state rows and the warnings; every healthy fact (admin key copy, discovery, audit, run settings, installed items, config folder) goes to the log (--verbose shows it).
-        const moduleLines = partitionStatusLines([...(adminCopy === undefined ? [] : [adminCopy.text]), discoveryInfo.line, ...(notices === undefined ? [] : [notices.line]), ...pendingCopies, ...auditView.lines, appCore.warn ? `[warn] ${appCore.line}` : appCore.line, ...runLines.text, ...installedItems.lines]);
+        const moduleLines = partitionStatusLines([...('warn' in waiting ? [waiting.warn] : []), ...(adminCopy === undefined ? [] : [adminCopy.text]), discoveryInfo.line, ...(notices === undefined ? [] : [notices.line]), ...pendingCopies, ...auditView.lines, appCore.warn ? `[warn] ${appCore.line}` : appCore.line, ...runLines.text, ...installedItems.lines]);
         for (const d of [...statusDetails(headInput), ...moduleLines.hidden]) out.detail(d);
         const nowSeconds = Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
         const lines = [
@@ -606,7 +611,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           ...reenrolledBlock(r.reenrolled ?? [], nowSeconds),
           ...reachLines.map((l) => `  ${l}`),
         ];
-        emit({ ...r, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, discovery: discoveryInfo.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
+        emit({ ...r, requestsWaiting: 'count' in waiting ? waiting.count : null, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, discovery: discoveryInfo.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
         return EXIT.ok;
       }
       case 'list': {
@@ -635,7 +640,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           if (!(e instanceof ConnectionsError)) throw e;
           out.warn(e.message);
         }
-        const rows = view.peers.map((p) => ({ name: p.name, uuid: p.uuid, aliases: p.aliases, relay: p.relay, presence: presenceOf.get(p.uuid), pinned: pinned[p.uuid]?.addresses }));
+        // MACH-197: a machine with no address here but pinned in another network is elsewhere, not offline.
+        const elsewhere = otherNetworkPins(configDir);
+        const rows = view.peers.map((p) => ({ name: p.name, uuid: p.uuid, aliases: p.aliases, relay: p.relay, presence: presenceOf.get(p.uuid), pinned: pinned[p.uuid]?.addresses, otherNetworks: elsewhere?.byPeer.get(p.uuid) }));
         // The facts the lines do not carry go to the log (--verbose shows them): full uuids, revocation versions, record problems, the direct probe.
         out.detail(`list: this machine ${r.self.uuid}`);
         for (const p of view.peers) {
@@ -644,7 +651,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           // A missing record is normal (the daemon of that machine has not published yet): the line says `unknown address` and the Fix says what to do. Any other problem (a refused record) is a security signal: always a warning.
           if (p.relay?.problem !== undefined && !p.relay.problem.startsWith(NO_RECORD_PROBLEM)) out.warn(`${p.name}: ${p.relay.problem}`, `check the relay, or pin the address: \`machine peer connect ${p.name} --address <host:port>\``);
         }
-        const fix = unknownAddressFix(rows.filter((row) => row.pinned?.[0] === undefined && (row.relay?.addresses.length ?? 0) === 0).map((row) => row.name));
+        const noAddress = rows.filter((row) => row.pinned?.[0] === undefined && (row.relay?.addresses.length ?? 0) === 0);
+        const away = noAddress.filter((row) => (row.otherNetworks?.length ?? 0) > 0);
+        const fix = [unknownAddressFix(noAddress.filter((row) => !away.includes(row)).map((row) => row.name)), notOnNetworkFix(elsewhere?.active ?? '', away.map((row) => ({ name: row.name, networks: row.otherNetworks as string[] })))].filter((line): line is string => line !== undefined).join('\n') || undefined;
         const lines = [listSelfLine(r.self, r.policyMode), ...rows.map((row) => listPeerLine(row, nowSeconds)), ...(fix === undefined ? [] : [fix])];
         if (r.revocationWarning !== undefined) io.stderr(`[warn] ${r.revocationWarning}
 `);

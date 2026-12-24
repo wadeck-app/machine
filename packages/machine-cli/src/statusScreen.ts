@@ -1,6 +1,7 @@
 // The head of `machine status`: the state rows first (daemon, enrolled, allow list, version), then the problems with their fix. Healthy facts (config folder,
 // revocation version, discovery, audit, run settings...) are not on the screen: they go to the log, `--verbose` shows them. Pure: no I/O.
 import { problemLine } from './problemLine.js';
+import { requestsWaitingText } from './pendingHint.js';
 
 
 export interface StatusHeadInput {
@@ -23,6 +24,8 @@ export interface StatusHeadInput {
   problems: string[];
   /** The peers that announced another revocation list at their last handshake; `ago` is already worded ("1 min ago"). */
   peersBehind: Array<{ name: string; seen: number; ago: string }>;
+  /** Requests held or refused and not allowed now (MACH-198): the row says how to list them. Absent or 0: no row. */
+  requestsWaiting?: number | undefined;
 }
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -32,6 +35,7 @@ export function statusHead(o: StatusHeadInput): string[] {
     ['Daemon', o.daemon.running ? `running (peer port ${o.daemon.peerPort}, pid ${o.daemon.pid})` : 'NOT running: `machine startup enable` (at login) or `machine daemon` (now)'],
     ['Enrolled', o.enrolled ? `yes, ${plural(o.peers, 'peer')}, ${o.policyVersion === undefined ? 'no policy (every command is refused)' : `policy version ${o.policyVersion}`}` : (o.note ?? 'not enrolled')],
     ['Allow list', o.policyMode === 'local' ? `local (policy key ${o.localPolicyKeyId ?? 'unknown: policy-mode.json is damaged'})` : 'admin'],
+    ...((o.requestsWaiting ?? 0) > 0 ? [['Requests', requestsWaitingText(o.requestsWaiting as number)] as [string, string]] : []),
     ['Version', o.version],
   ];
   const width = Math.max(...rows.map(([label]) => label.length));
