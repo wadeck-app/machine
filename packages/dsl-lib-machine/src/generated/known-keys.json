@@ -316,6 +316,7 @@
     "uses": [
       "CompactMultiSelect",
       "NetworkStrip",
+      "PeerFailureLines",
       "RemoteUnlockModal",
       "RequestsControls",
       "RequestsHistory",

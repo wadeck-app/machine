@@ -573,6 +573,6 @@ describe('the blocked update notice', () => {
   it('a development build shows nothing', async () => {
     await run(['init', '--name', 'desktop']);
     blocked();
-    expect((await run(['status'], { version: '0.1.0' })).out).not.toMatch(/not installed/);
+    expect((await run(['status'], { version: '0.1.0' })).out).not.toMatch(/The update to v/);
   });
 });
