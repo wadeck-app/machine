@@ -153,9 +153,9 @@ Kept from v0: D-C1 (origin + answering peers, at most 8 peers), D-C2 (`carry.jso
 | D-C23 | Status vocabulary `sent`, `held by`, `delivered`, `applied`, `refused`, `expired`; warning when a restriction or revocation has no ack after 24 h and again 10 days before expiry | The user asked for sent/held/delivered/applied |
 | D-C24 | Held/refused reasons come from live `op-status`/`policy-read`, not from acks | Acks stay final-only; reasons are display only |
 
-## 8. Open for the user
+## 8. Product decisions (Q1 by the user; Q2-Q4 by the coordinator, to be confirmed by the user)
 
-Product choices, risks to you, or load on your machines. Each with a recommendation.
+Each question keeps its options and recommendation for the record.
 
 **Q1. Who holds documents, and how often do machines call each other?**
 Load: a small file (at most 4 MiB), a timer, and a handshake with each trusted peer every 10 minutes ONLY while the machine holds something for someone, plus at start, resume and when a peer appears. Privacy: a holder learns who is offline, which kinds, and when a machine came back.
@@ -166,7 +166,7 @@ Load: a small file (at most 4 MiB), a timer, and a handshake with each trusted p
 | C. A: on, but rounds only on events (start, resume, announce), no 10-minute timer | Less traffic | Lower battery cost | A machine that stays up and meets a returning peer only through the timer would not give the document until an event |
 Recommendation: A, with the timer only while something is held, the switch visible in `machine status`. Not measured on a real machine (no benchmark without your approval).
 
-### Decided by the coordinator (2026-12-24, not yet confirmed by the user)
+### Q2-Q4: decided by the coordinator (2026-12-24, not yet confirmed by the user)
 
 | Q | Decision | Consequence in this design |
 |---|---|---|
@@ -174,7 +174,7 @@ Recommendation: A, with the timer only while something is held, the switch visib
 | Q3. Start window of a returning machine | Option B: runs wait up to 5 s at start or resume for the first round, only when a known peer was reachable last time | Barrier in the scheduler (WP-10). Still to check: how the daemon accepts runs at start (section 11) |
 | Q4. Holders waking machines | Option A: never (D-C18), matches "wake off by default" | No wake path in the carry code; a test asserts it |
 
-Q1 stays open: it is asked to the user. Do not build the default (hold and dial on every trusted peer) until it is answered.
+Q1 is decided by the user (2026-12-24, relayed by the coordinator): option A, every trusted peer holds and carries sealed documents by default (his base request: an offline machine receives its documents via another peer). Local `carry-hold` off switch, `carry-exclude` at the origin, the 10-minute timer only while something is held. The default is now to build.
 
 ## 9. Existing design details (built or kept)
 
