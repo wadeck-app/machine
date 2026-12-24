@@ -833,28 +833,33 @@ describe('a candidacy id that starts with "--"', () => {
     await login();
   });
 
-  it('is taken as the id when it names a pending candidacy (and is approved)', async () => {
-    await candidatePosts();
+  // Fixed ids (never derived from the random one: a random id that itself starts with "--" made `set(dashed)` then `delete(real)` remove the very entry, 1 in 4096). One of them has "-" and "_" right after the "--".
+  const DASHED_IDS = ['--Dashed0123456789abcdef', '---_-_x0123456789abcdef'];
+  // The candidate's real (random) entry is re-keyed under the fixed id: delete first, then set.
+  const rekey = (dashed: string): void => {
     const real = [...relay.candidacies.keys()].at(-1) as string;
-    const dashed = `--${real.slice(2)}`;
-    const entry = relay.candidacies.get(real) as Record<string, unknown>;
+    expect(real, 'the random id never equals a fixed one').not.toBe(dashed);
+    const entry = relay.candidacies.get(real) as Record<string, unknown> & { status: string };
     relay.candidacies.delete(real);
-    relay.candidacies.set(dashed, entry as never);
+    relay.candidacies.set(dashed, entry);
+  };
+
+  it.each(DASHED_IDS)('%s is taken as the id when it names a pending candidacy (and is approved)', async (dashed) => {
+    await candidatePosts();
+    rekey(dashed);
     const r = await approve([dashed]);
     expect(r.code, r.err).toBe(0);
     expect(decisions()).toHaveLength(1);
     expect(decisions()[0]?.path).toContain(encodeURIComponent(dashed));
   });
 
-  it('a prefix that starts with "--" works too, and --reject with such an id', async () => {
+  it.each(DASHED_IDS)('a prefix of %s that starts with "--" works too, and --reject with such an id', async (dashed) => {
     await candidatePosts();
-    const real = [...relay.candidacies.keys()].at(-1) as string;
-    const dashed = `--${real.slice(2)}`;
-    relay.candidacies.set(dashed, relay.candidacies.get(real) as never);
-    relay.candidacies.delete(real);
+    rekey(dashed);
     const r = await cli(adminDir, ['admin', 'approve', dashed.slice(0, 8), '--reject', '--relay', relay.url], async () => admin.passphrase, { ask: yes });
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/rejected/);
+    expect(decisions()).toHaveLength(1);
   });
 
   it('an unknown "--word" is still an unknown option (a typo is not taken for an id), saying that no candidacy matches either', async () => {
