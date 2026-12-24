@@ -1,7 +1,7 @@
 # Distributed mode: one base mechanism in `machine`, tools plug in
 
-**Status:** DRAFT (MACH-171, 2026-12-24). Design only, nothing built, no decision taken. Evidence marks: [V] re-read in code or docs by the author; [U] unverified (word of an owner, or not found).
-**PARTIAL:** the delivery algorithm (fan-out, forwarding, retry) is NOT designed here: the user fixed that it is decided after the real-network benchmark (QUEUE-17, comment `4t82uu`). This file settles what does not depend on it: contract, ownership, claim, chain.
+**Status:** DRAFT (MACH-171, 2026-12-24). Design only, nothing built. D-1 DECIDED by the user (2026-12-24): replicated state + quorum claim. Sections 6 to 9 are a proposal: technical choices are marked TECH (the author decides, reversible), product questions PRODUCT (the user decides, section 8). Evidence marks: [V] re-read in code or docs by the author; [U] unverified (word of an owner, or not found).
+**PARTIAL:** the delivery algorithm for events (fan-out, forwarding) is NOT designed here: decided after the real-network benchmark (QUEUE-17, comment `4t82uu`). Replicated state and claim do not need it: at 3 to 5 machines they use direct pairwise sync (section 6.4).
 
 ## 0. Constraints already decided by the user (MACH-171 comments, 2026-12-23/24)
 
@@ -15,6 +15,7 @@
 | K6 | Catch-up of machines that were offline is wanted (carriers extended to application messages, or another route) | `p1icpn` |
 | K7 | Relay design and its real benchmark belong to MACH-171; queue keeps only dedupe on its event id, run-once and the envelope | `l2j52o`, `t3y01l` |
 | K8 | End goal (`_coordinator/.claude/docs/work-cluster-goal.md`): a coordinator PC (yoga6 or pc-wfollonier) creates tasks, workers (thinkcentre, mac-m2, others) take them by availability and run them by following a flow; acceptance = a real run across two machines | coordinator message 2026-12-24 |
+| K9 | D-1: through the command-distribution protocol of `machine` (the "wrapper plugin"), task/flow/queue share a machine's state with the others of the network; an assigned or claimed task is valid once the network has validated it (quorum). No single authority. `task serve` pull model = interim only | user, relayed 2026-12-24 |
 
 ## 1. Problem and what exists
 
@@ -56,7 +57,7 @@ Fact that shapes everything: no daemon-to-daemon contact exists on its own today
 
 ## 3. Adapter contract (proposed)
 
-A wrapper (queue, task, flow, agent-manager) is a thin package that owns its own data and semantics and calls `machine` for transport. Proposed verbs, all through the entry point chosen in D-1:
+A wrapper (queue, task, flow, agent-manager) is a thin package that owns its own data and semantics and calls `machine` for transport. Proposed verbs, all through the entry point of D-6 (not decided). State verbs (`state.put/get/watch`, `claim`) are added in section 6:
 
 | Verb | Meaning | Delivery owner |
 |---|---|---|
@@ -76,7 +77,7 @@ Today every `remote` wrapper spawns the `machine` CLI (`machineRunner.ts`, task 
 | Tool | Replicated / distributed | Local | Wrapper owns | Evidence |
 |---|---|---|---|---|
 | queue | events chosen by config (fan-out), envelope `{origin event id, name, payload}` | subscribers, DLQ, history; dedupe on its own event id stays as second guard | `relay` config, receive command, interest list | `relay-mode-design.md` |
-| task | NOT replicated in the recommended design: one authority per project, workers reach it by request/response (`remote` strategy over `machine run`); only a notice "task available" is distributed | task store, revisions, leases | claim, lease, conflict (`409/412 stale`) | task `CLAUDE.md:102-112,178` |
+| task | REPLICATED (D-1): spec, cancel, claim, result are keys of the `task` namespace (section 6.2); the `remote` strategy over `machine run` is interim only | local task store stays the working copy; wrapper maps keys to its records | meaning of fields, mapping of a spec to a local flow by NAME | task `CLAUDE.md:102-112,178` |
 | flow | run requests and results as directed messages; workspaces are allocated on the machine that runs the daemon with absolute paths, so a flow runs wholly on the worker | daemon, sandbox, workspace | worker role, `remote` grammar | factory plan row 5 [U: flow repo not on this disk] |
 | agent-manager | NOT replicated: live view by `ask`, reply by `send`; stale rows marked | registry, sessions | `RemoteTransport` replaced by the adapter | `cross-machine-agents.md` option B |
 | factory | dispatcher stays single on one machine; work unit `{taskId, sha, kind, args}` -> `{verdict, evidence}` | claims, task status, merge | executor choice | factory plan 2026-11-21 section 4 |
@@ -91,63 +92,148 @@ States: exists = verified (named test or real run); built = code and tests exist
 | 2 | Allow entries for the tools on each worker, one set per machine | built | `machine batch-allow` [V help, agent-manager doc]; real use on mac-m2 by queue test approval prepared (`2026-12-24_remote-real-test-approval.md`); pc-wfollonier local-mode step (MACH-168) | `register-rights` unifies queue + task + flow in one manifest |
 | 3 | Worker reachable, asleep worker woken | built | `wakeConnect.ts:167`; decision 62 hardware UNVERIFIED; WoL "about 8 s" is queue-owner's word [U] | K5 registration (D-5) |
 | 4 | Worker says it is available (presence + capacity) | missing | presence only (`relayClient.ts:646`); no capacity field | block "availability advert" (D-4) |
-| 5 | Task reaches the worker (read the backlog) | built | task `remote` over `machine run` + `task serve --stdio` (`CLAUDE.md:102-112`); live check not done (`storage-remote.md:87`) | `ask` with per-peer status; no replication needed under D-1 option A |
+| 5 | Task reaches the worker (read the backlog) | built | task `remote` over `machine run` + `task serve --stdio` (`CLAUDE.md:102-112`); live check not done (`storage-remote.md:87`) | replicated `task` namespace (6.2); the `remote` read is interim |
 | 6 | Worker is told "a task is available" (hint, not correctness) | built, one real push | queue `remote` action; real push yoga6 -> mac-m2 passed 2026-12-24 (`docs/remote.md:66`) | `send`/`publish` with machine id (exactly-once) |
-| 7 | ONE worker claims | built, local/fake only | `task claim`, lease, `task next --as` (`CLAUDE.md:178`); not verified over a real peer; github claim is last-write-wins (factory plan) | D-1 (claim semantics) |
+| 7 | ONE worker claims | built, local/fake only | `task claim`, lease, `task next --as` (`CLAUDE.md:178`); not verified over a real peer; github claim is last-write-wins (factory plan) | quorum claim (6.3), P-1 quorum size (section 8) |
 | 8 | Worker runs the flow in its own sandbox | partly | sbx on mac-m2 verified (FLOW-73, 17/17, graphical session needed); flow daemon + factory repo on mac-m2 MISSING (factory plan rows 5, 6, 8) | outside machine; flow-owner |
-| 9 | Result written back and the coordinator notified | missing | factory plan rows 10, 11; result write = task update over `remote` (built, see 5) | `send` back + `ask` |
+| 9 | Result written back and the coordinator notified | missing | factory plan rows 10, 11; result write = task update over `remote` (built, see 5) | result key of the winning epoch (6.2), replicated back |
 | 10 | Exactly-once consumption of the hint on each machine | missing | queue states no idempotence (`remote.md:30`) | machine id + dedupe (D-2) |
 | 11 | Real run across two machines (acceptance) | missing | none | whole chain |
 
 Flow plans: the flow repo is not under `C:/Workspace_Tooling` (listed folders: agent-fleet, agent-manager, app-core, factory, machine, orchestrator, project, queue, task ...); no flow plan mentioning machine/distributed was found. Marked unknown, not assumed.
 
-Reading: under claim option A (D-1) the chain needs from machine only `ask` with per-peer status, `send` with machine id + dedupe, the capacity advert and rights unification; it needs NO replication of tasks and NO fan-out algorithm, hence it does not wait for QUEUE-17.
+Reading: under D-1 the chain needs from machine the replicated key store, the quorum claim, `send` with machine id + dedupe (hints), the capacity advert and rights unification. It needs NO fan-out algorithm (direct pairwise sync at 3 to 5 machines), hence it does not wait for QUEUE-17.
 
-## 6. First decision
+## 6. D-1 DECIDED (user, 2026-12-24): replicated state, quorum claim
 
-### D-1. Claim semantics: who decides that ONE worker owns a task
+Option family C of the earlier analysis (replicated tasks, distributed claim). Superseded and kept as history: the earlier recommendation A (one authority per task project, claim by request/response to it, hints only) and the alternatives B (coordinator assigns) and D (forge as authority). They are not rejected on merit; the user chose no single authority (P-6 in spirit).
 
-**Context.** The goal is a coordinator that creates tasks and several workers that take them. Exactly-once delivery (K2) guarantees each MACHINE consumes a message once; it does not guarantee that only ONE machine acts on a task. Two idle workers that both see "task available" will both start unless something designates one. Every other open design point depends on this answer: if tasks are replicated and claimed by consensus, the base needs multi-writer state, ordering and conflict rules; if one place decides, the base only needs request/response and notification. The three alternatives I considered first were claim semantics, the entry point (CLI verb, daemon API, library) and who owns the id; the entry point and the id only matter once we know whether the unit of distribution is a replicated event or a request to one authority, and the algorithm is deliberately postponed (QUEUE-17), so claim semantics is the one that fixes the unit and is independent of the benchmark.
+### 6.1 Generic building blocks (common to every option) [TECH]
 
-**Facts.** task already implements claim with server-decided time and a lease, over any storage, including `remote` through `machine run ... task serve --stdio` [V `CLAUDE.md:102-112,178`]; not verified over a real peer. A GitHub claim is last-write-wins (factory plan). factory decided one control plane and stateless work units (factory plan 2026-11-21 section 4). Scenario 2 of the user ("A creates/reads/updates tasks replicated across the network, any agent picks one up") is multi-writer shared state [comment `2duwh8`].
+| Block | Choice | Reason |
+|---|---|---|
+| Message kind | NEW envelope family `machine/app-message/v1`, not a new admin document kind | Carriers' documents are signed by the admin key (`carry.ts:90`); the admin key needs the human's passphrase and P-5 forbids agents from using it |
+| Signer | The ORIGIN MACHINE's identity key (the key that already authenticates it on the peer channel) | Verifiable by any machine holding the registration; revoked origin refused (grow-only revocation list) |
+| Sealing | Sealed to the addressee when it travels through the relay inbox or a carrier (rule 11); one sealed copy per addressee (3 to 5 machines). Over the peer channel it is already encrypted (rule 6) | Rules 6, 11 |
+| Authorization | Signature proves WHO; the RIGHT to send topic X to this machine comes only from the receiver's admin-signed manifest (`register-rights`). A message never creates, widens or implies a right | Rules 3, 4; P-5 |
+| Delivery to the wrapper | Receiver runs the wrapper's registered local handler; no remote command, no new execution path | Rule 3 |
+| Id | `machine` assigns `<originUuid>:<random 128 bit>` at the entry point; a caller idempotency key, if given, is hashed into the id (same key from the same origin = same id) | K2; random, so no counter to lose on restore (finding of `replication-algorithm.md`, strategy B) |
+| Dedupe | Persistent set of consumed ids, kept until `expiresAt` + 2 skews (window at most 30 days); checked at consumption, before the handler | K2 |
+| Offline outbox | Sender keeps a message until the addressee's signed ack or expiry; carriers (online third machines) hold sealed copies as for documents. Retries ride the existing contact triggers (a daemon never dials by itself, `carriers-contact-triggers.md`) | K6 |
+| Async result | `send` returns the id at once; the answer is a message with `inReplyTo`. `machine run` stays the synchronous path | Scope of `machine run` (60 s) |
+| Audit | Id, topic, size, origin, outcome; never the payload | Rule 8 |
+
+State writes (6.2) and votes (6.3) are not outbox messages: state travels by pairwise sync (6.4) and votes are live requests (a vote for an offline machine is meaningless).
+
+### 6.2 Replicated task state on the convergent per-key model [TECH]
+
+Same fold as `convergent-policy-model.md`: write `{key, put|remove, at, wid}`, greatest `(at, restriction first, wid)` per key wins, `remove` is a tombstone kept 31 days, admission looks at the write alone (signature, origin registered and not revoked, `at` at most 120 s ahead, window at most 30 days), never at the store. Differences: the signer is the origin machine key, not the admin; the namespace is `task`; one extra admission rule for claims (6.3), also a function of the write alone.
+
+| Key | Written by | Content | Effective value |
+|---|---|---|---|
+| `task/<tid>/spec` | creator (any machine allowed to) | title, flow NAME, args, priority; max 16 KiB | latest put |
+| `task/<tid>/cancel` | any allowed machine | reason | present = cancelled |
+| `task/<tid>/claim` | the claimant | `{epoch, worker, leaseUntil, grants[]}` (6.3) | winning claim: highest `epoch`, then lowest `(at, wid)` among ADMISSIBLE claims |
+| `task/<tid>/result/<epoch>` | the worker of that epoch | verdict, evidence ref; max 16 KiB | counts only for the winning epoch; other epochs are shown as orphan, never applied |
+
+Status is DERIVED by the fold, never written (an old "running" can never overwrite a "done"): `cancelled` if cancel; `done` if the winning epoch has a result; `claimed` if a winning claim has `leaseUntil` in the future; else `open`. Task id: random 128 bit, or the hash of the idempotency key (K3: the same external event entering by two machines writes the same key with the same content, which merges to one task; D-3 mostly disappears for tasks). `task/<tid>/*` of a done or cancelled task is forgotten 31 days after the last write; winners of open tasks are never forgotten.
+
+The generic store and fold live in `machine-core` (pure). The `task` admission rule (claim proof) lives there too, not in the wrapper: it is crypto and rights code (P-7, hard rules). The wrapper owns only key semantics and the mapping spec -> local flow.
+
+### 6.3 Quorum claim [TECH unless marked]
+
+**Meaning of "validated by the network".** A claim is admissible only if it carries `K` signed grants from `K` distinct, non-revoked machines of the network list. Anyone can re-check the proof, so no machine trusts the claimant's word. Claimant's own grant counts.
+
+**Flow.** (1) The claimant picks `epoch = highest known epoch + 1` and sends a live `claim-request {tid, epoch, claimant, leaseUntil}` to every reachable machine. (2) A voter grants only if: the claimant is registered and holds the `task` right on this voter (otherwise it answers `not-allowed` with the allow command to run, P-2); the task is open or its lease expired (+ 120 s); and it has not granted this `(tid, epoch)` to another claimant. The grant is persisted BEFORE it is sent, and is signed over `(tid, epoch, claimant, voter, leaseUntil)`. (3) With `K` grants the claimant writes the claim key; sync spreads it. (4) Fewer than `K` reachable: `no-quorum`, said with the reachable and asleep machines and the wake command. An offline machine is ABSENT: it is neither a yes nor a no, and it counts for nothing, except in the denominator of strict majority (P-1).
+
+**Assignment.** "Assigned" is an invitation: the coordinator sends a directed message "claim t"; the worker runs the same claim. The worker's own grant is its acceptance. No second protocol.
+
+**Quorum size.** Options in P-1 (PRODUCT). TECH constraint: `K` is a number in the admin-signed network settings, read by the fold; changing it widens or narrows who can claim, so it is a signed change (rule 4).
+
+**Lease [TECH].** `L` = 10 min, renewed every 3 min by the worker with a newer put of the same claim (same epoch, same worker, no new quorum needed: voters refuse any other grant for that epoch, and for the next epoch until `leaseUntil` + 120 s has passed). The worker treats its own lease as lost at `leaseUntil` - 120 s; voters regrant at `leaseUntil` + 120 s: the 240 s gap absorbs the decided skew bound (not re-asked). A worker that sleeps or dies loses the task after at most `L` + 120 s; a flow longer than that must keep renewing.
+
+**Two simultaneous claims, same epoch.** Possible when `K` is below a strict majority (two disjoint voter sets). Both are admissible; the fold keeps the lowest `(at, wid)`, same on every machine, whatever the arrival order. The loser sees it at its next sync (at most one lease renewal period) and applies P-3.
+
+**Partition bound (double work).** With a strict majority of all machines no double claim exists (two majorities intersect, and a voter grants once per epoch). Below it, double work lasts at most until the two sides sync, and is bounded by: (a) fencing: a result carries its epoch and counts only for the winning epoch, so a stale worker cannot overwrite; (b) idempotent work units: the wrapper names the flow run by `(tid, epoch)`; (c) the lease: an isolated worker stops at `leaseUntil` - 120 s unless it renews, and renewal needs a reachable voter.
+
+**Clocks.** Trusted and reliable, 120 s skew rule (decided, not re-asked). Leases and `at` use the same wall clock as the policy model; no new assumption.
+
+**Claim by a machine not in the allow list.** Refused by each voter at grant time with `not-allowed` naming the allow command. A claim that nevertheless arrives with enough grants (grants given by voters whose allow set differs) is admissible: admission cannot read the local allow set without breaking convergence (policy model rule 7). Machines whose allow sets differ show different states for the writes they refused; `machine status` must say so (P-2).
+
+### 6.4 State sync and catch-up (answers D-7 for state) [TECH]
+
+Pairwise anti-entropy over the peer channel: on contact each side sends a summary `key -> (at, wid)` (small at home scale) and then the writes the other lacks; every new local write is pushed to the awake peers at once (full mesh, 3 to 5 machines; no fan-out algorithm). A machine asleep for more than 30 days still converges, because state is compared, not replayed from messages. Carriers and the outbox serve only directed messages (hints, replies). Cost to measure in the plan: summary size with the 64 KiB frame, per-origin write rate cap, key count cap.
+
+## 7. Options that remained open, with a recommendation
+
+| Question | Options | Recommendation | Kind |
+|---|---|---|---|
+| Where does the fold live | (a) generic store + `task` admission in `machine-core`; (b) wrappers implement their own fold over opaque messages | (a): one tested implementation of crypto-adjacent code, wrappers stay thin (K1) | TECH |
+| Signer of writes | (a) origin machine key; (b) admin key; (c) a new per-tool key | (a): no new secret, no passphrase on agents (b), no new key to protect (c) | TECH |
+| Votes stored and spread as state | (a) live request/response, proof inside the claim; (b) votes as replicated keys | (a): votes are only useful live, (b) grows state with every attempt | TECH |
+| Status stored vs derived | derived | derived: a stored status can be overwritten by an older write | TECH |
+| Entry point (D-6), availability advert (D-4), listener registration (D-5) | unchanged from the earlier list | after P-1 to P-3 | TECH |
+
+## 8. Product decisions for the user, in order
+
+### P-1. How many machines must agree before a task is yours
+
+**Context.** The network has 4 machines today (yoga6, pc-wfollonier, thinkcentre, mac-m2) and some are often asleep. When a worker takes a task, other machines must confirm it, so that two workers do not both run the same task. The number that must confirm decides two things at once: how often a task can be run twice by mistake, and whether work can start when only two machines are awake. A machine that is asleep cannot confirm: it counts as absent, not as a refusal. Waking machines on purpose is off by default, as you decided.
 
 **Options.**
 
-| Option | What it does | Pro | Con | Security |
-|---|---|---|---|---|
-| A. Single authority per task project | Tasks stay on the coordinator; a worker claims by request/response to it (`ask`, `task claim` with lease and revision); "task available" is a hint (`send`/`publish`), workers also poll when awake | Uses built code; atomic by construction; no ordering or conflict rules; works with an offline worker (it asks when awake); needs no fan-out algorithm | Coordinator offline = nothing to claim (acceptable: it creates the work); authority is a master for that project (not for machine; P-6 concerns administration); scenario 2 "tasks replicated" is not served | A worker holds one allow entry on the coordinator (T-03 blast radius: any peer with the entry can claim or read); no new right class; hard rule 3 intact |
-| B. Coordinator assigns | Workers advertise availability; the coordinator picks one and sends a directed message; no claim | Simple claim (nobody races); easy to audit | The coordinator "picks a machine" (the user wants workers to take); stale availability sends work to a sleeping or busy box; needs capacity advert and an ack before it is safe | Directed message needs a message right on the worker |
-| C. Replicated tasks, distributed claim | Tasks replicated to every machine; a claim is a multi-writer write resolved by a deterministic rule (lowest id wins, or lease + clock) | Serves scenario 2; coordinator may be offline | Highest cost: conflict rule, clocks (T-52 skew), partitions double-run a task; needs the algorithm that is not yet decided; no existing code | A forged or replayed claim steals work; needs signed claims (new signer, hard rule 4 review) |
-| D. Adopt the forge as authority | The GitHub/GitLab issue is the task; claim = assignee write with the revision (existing strategies) | Exists, no machine involvement, factory already uses it | Last-write-wins on GitHub (no atomic claim); needs a token on every worker (not decided with the user); not available offline | Token on each worker widens the secret surface |
+| Option | Rule | Pro | Con |
+|---|---|---|---|
+| 1. Strict majority of all registered machines | 3 of 4, 3 of 5, 2 of 3 | A task is never claimed twice (two majorities always share a machine). Simplest guarantee to explain | With 4 machines and only yoga6 + mac-m2 awake, nothing can be claimed: the coordinator and one worker are not enough. Each machine added raises the bar. The first real two-machine run cannot pass until a third machine is awake |
+| 2. Fixed small quorum of 2 | The worker plus any one other machine | Works with exactly two machines awake (the real run you want). Easy to explain. Number can be raised later (signed setting) | If the network is cut in two halves that are both awake (rare: a relay link between them is normal), each half can give a task to a different worker: double work. Bounded: the result of the loser is discarded, the loser stops within about 10 minutes |
+| 3. Majority of a voting group you name | e.g. the 3 machines usually on; others are workers only, they ask the group | Never claimed twice, and availability is predictable | One more signed list to maintain (admin passphrase); a worker outside the group needs 2 of the group awake; the choice of who votes is yours to revisit each time machines change |
+| 4. Majority of the machines reachable right now | (rejected) | None that holds | In a cut network each half believes it is the whole network: it is option 2 without the bound, and indistinguishable from a quiet network |
 
-**Recommendation: A.** It is the only option built end to end in the sibling (task claim + `remote` over `machine`), it does not depend on the undecided algorithm, it makes the first real two-machine run possible with existing code plus `ask` and `send`, and it keeps the exactly-once block (D-2) needed only for hints, where a duplicate is harmless. Ordering of the follow-ups: D-2 (who owns the id: machine, at the entry point, K2), D-3 (idempotency key, K3), D-4 (availability advert), D-5 (listener registration and wake), D-6 (entry point), D-7 (extend carriers to messages). Scenario 2 (replicated tasks) is parked, not rejected: option C can be raised again after QUEUE-17.
+**Checked against the threat model.** Options 1 to 3 keep hard rule 4 (the number and the voting group are signed by the admin; a message can never change them) and P-5 (only the human sets them). All options rely on trusted machines (user premise P1): one hostile machine with a valid key can always claim an open task and starve it, whatever the number; a revoked machine's grants and claims are refused. Option 2 widens nothing but, with a stolen key, one extra colluding or tricked machine is enough to claim. Fencing means a wrong claim cannot overwrite a result of the winning epoch.
 
-**Unblocks:** chain links 5, 7, 9, 11; fixes the unit of distribution (a message or a request, never replicated task state) for D-2 and D-6.
+**Recommendation: option 2 now** (K = 2, a signed number), because it is the only one that lets the yoga6 + mac-m2 run pass with the machines you actually keep awake, the double-work window needs a split network in which both halves are awake, and the cost of that window is bounded and visible. Move to option 1 or 3 if double runs are ever seen; the claim format does not change (only `K`).
 
-## 7. Next decisions (not raised yet)
+### P-2. Which machines hold the content of tasks (asked after P-1)
 
-| Id | Question | Why after D-1 |
-|---|---|---|
-| D-2 | Machine id: assigned at the entry point, persistent dedupe set with TTL (7 d like queue, longer than any sleep) at consumption | Needs the unit (message) |
-| D-3 | Same external event through two machines: optional caller-supplied idempotency key mapped to one machine id; options: key in the envelope, first-writer-wins registry on a home machine, none (tool dedupes) | Needs D-2 |
-| D-4 | Availability advert: field in the signed address record or a dedicated ask; freshness bound | Needs D-1 option |
-| D-5 | Active-listener registration: who stores it, who wakes (any holder, K5) | Needs D-2 |
-| D-6 | Entry point: CLI verb (matches the 4 existing wrappers), loopback daemon API, or library | Reversible, packaging |
-| D-7 | Catch-up of the offline: extend carriers to application messages (new kind and signer) or pull from an awake peer | Needs the algorithm (QUEUE-17) |
+Replication puts every task spec and result on every machine of the network, including the work laptop. Options: all machines; only machines the human marks as task machines; tasks marked private stay on their creator. Recommendation and context to be written when P-1 is answered.
 
-## 8. Threat model check (threat-model.md, hard rules)
+### P-3. A worker loses its task (asked after P-2)
 
-- Rule 3 (command only if allowed): preserved if a message is delivered by running an allowed handler, not a new execution path. A message kind with its own right is a new class and needs a threat-model revision (section 9 phase 2 gate lists queue origin prefix, cli subscribers, flow peer-controlled `flowRef`, task shared token).
-- Rule 4 (widening needs a signature): a subscription or a manifest widens rights only through the admin-signed allow set; machine must never grant a message right from a message.
-- Rule 8 (no secret or payload in the audit): the audit records message id, topic, size, never the payload.
-- Rule 11: application messages that transit a carrier must be sealed to the addressee like documents.
-- P-1, P-4, P-5: a handful of machines; only the human widens rights.
+When a lease is lost or a lower claim wins, the running flow can: stop at once; finish and be discarded; finish and be kept as an orphan result for a human to read. Recommendation and context to be written when P-2 is answered.
 
-## 9. Not verified
+## 9. Plan
+
+Effort share is a relative estimate by the author, not measured. Each step is test first; the first failing test is named. Order is dependency order.
+
+| # | Step | First failing test | % |
+|---|---|---|---|
+| 1 | `app-message` envelope: build, sign (origin key), seal, verify, refuse unsealed or revoked origin | `appMessage.test.ts` "refuses a message that is not sealed to its addressee" | 8 |
+| 2 | Id at entry, persistent dedupe at consumption, outbox with signed ack and expiry | `appMessageDedupe.test.ts` "the same id delivered twice runs the handler once, also after a store restart" | 10 |
+| 3 | Replicated key store: signed writes, fold, tombstones 31 d, admission, summary + diff for sync | `replicatedStore.test.ts` "every arrival order and duplicate gives one state" (properties reused from `convergentPolicyModel.test.ts`) | 15 |
+| 4 | Quorum claim in `machine-core`: grant, persisted grant before send, proof-carrying claim, epoch, lease, tie-break, fencing, derived status | `taskClaim.test.ts` "two claimants of the same epoch with disjoint voters: both admissible, the lowest (at, wid) wins in every order"; then "a claim with fewer than K distinct grants is refused" | 22 |
+| 5 | Rights: topic right in the manifest (`register-rights`), `not-allowed` naming the allow command, `K` in signed network settings | `messageRights.test.ts` "an origin without the task right is refused and the error names the command to allow it" | 8 |
+| 6 | Wire: sync, `claim-request`, `grant` frames on the peer channel; push on write; outbox on contact; two in-process daemons | `twoDaemons.test.ts` "a write made while B is offline reaches B on its first contact" | 15 |
+| 7 | CLI surface for wrappers (JSON): `machine state put/get/watch`, `machine claim`, `machine send`, status text | `claimCli.test.ts` "no quorum prints `1 of 2 reachable`, the asleep machine and the wake command, exit non-zero" | 10 |
+| 8 | Real run, with the task-owner wrapper over steps 1 to 7 (outside machine) | acceptance script, not a unit test | 12 |
+
+**Real run yoga6 + mac-m2 becomes possible after step 7** on the machine side, provided the task wrapper calls the step 7 verbs (task-owner, not part of these percentages beyond step 8), P-1 is answered with `K` = 2, and the flow side exists (links 8 to 9 of section 5, outside machine). What the run would load, in plain words: both daemons with the peer link and the new frames on, the rights set for the `task` topic approved on both, `K` = 2, a task created on yoga6, mac-m2 woken or already awake, taking the task (yoga6 confirms), running the flow stub in its sandbox, renewing its lease, writing the result back; then mac-m2 killed mid-run to see the lease lapse and the task become claimable again at epoch 2, and mac-m2 started while yoga6 is asleep to see it refuse with `no-quorum` and say why. Steps 1 to 4 can run without a second machine (in-process); 6 is the first with two real daemons.
+
+## 10. Threat model check (threat-model.md, hard rules)
+
+- Rule 3: a message only invokes a handler registered in the admin-signed manifest. A task spec is peer-controlled input: it names a flow, never carries a script, path or command (phase 2 gate, flow row: peer-controlled `flowRef`, `--cwd`, `--inputs`); the worker maps the name to its OWN flow catalog. To be re-checked by the flow owner before step 8.
+- Rule 4: replicating state grants no right. A message never changes the manifest, `K` or the voting group; those are admin-signed. New threat rows to allocate: forged or replayed grant (signed over the exact tuple and lease; replay of a lapsed grant is refused by expiry), double claim in a split network (bounded, P-1), stale-result overwrite (fenced), task content flooding (caps: 16 KiB per key, key count, per-origin write rate), task content visible on every machine (P-2).
+- Rule 8: audit has ids, topic, size, outcome, never spec or result content.
+- Rule 11: through the relay or a carrier every message is sealed per addressee; state sync runs on the encrypted peer channel. Rule 1: no new listener, new frames on the peer one.
+- P-1, P-4, P-5, P-6: handful of machines; only the human widens rights or sets `K`; no master (any machine creates and claims).
+
+## 11. Not verified
 
 - Flow repo and its plans: not found on this disk; link 8 beyond sbx is from the factory plan only.
 - `task claim` and the `remote` strategy over a real peer: live check still to do (task docs). `queue wait` on mac-m2: refused in the first real run, not re-run.
 - Whether a child process sees `MACHINE_CALLER_ID` in practice (queue-owner flagged it [U]).
 - Wake timing on real hardware (decision 62, 97); "about 8 s" is a report.
-- The real-network benchmark (QUEUE-17) has not run; simulation numbers are queue's, not re-checked.
+- The real-network benchmark (QUEUE-17) has not run.
+- The quorum design (6.3) is argued, not model-checked: no simulation of grants, leases and partitions exists yet; step 4 must include a seeded property test over arrivals, sleeps and splits before anything else is built on it.
+- Whether the machine identity key is available to sign from the daemon without a passphrase, and whether registrations of all machines are present on every machine (S-1 pairing gap, `replication-algorithm.md` F1, F7): not checked in code.
+- The 120 s skew and 30 days window caps for whole policies are themselves not verified in code (`convergent-policy-model.md` section 12).
 - Nothing in this file was run; no peer was contacted.
