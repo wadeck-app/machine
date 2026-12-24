@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ButtonAction, Card, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
@@ -43,9 +43,10 @@ export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onE
   const flags = rowAllowFlags({ saferMode, unlocked, lifetimeId, ...(row.ask !== undefined ? { ask: row.ask } : {}) });
   const [confirmed, setConfirmed] = useState(flags.length === 0);
   // The card opens below the table (a long one puts it under the fold): bring it into view, whatever the way to sign (a locked key focuses its field, the key held or the extension has none).
-  const top = useRef<HTMLDivElement>(null);
+  // The card has no ref (no markup here): the title carries a test id and the page finds it.
   useEffect(() => {
-    if (typeof top.current?.scrollIntoView === 'function') top.current.scrollIntoView({ block: 'nearest' });
+    const title = document.querySelector('[data-testid="allow-card-title"]');
+    if (typeof title?.scrollIntoView === 'function') title.scrollIntoView({ block: 'nearest' });
   }, []);
   const label = ALLOW_LIFETIME_OPTIONS.find((o) => o.value === lifetimeId)?.label ?? lifetimeId;
   const repeatedHint = repeatedAskHint(row.countText, lifetimeId);
@@ -54,10 +55,9 @@ export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onE
   const askLine = hintedLifetime([row.ask], true).line;
   const shown = oneLine.length > MAX_SHOWN ? `${oneLine.slice(0, MAX_SHOWN)}...` : oneLine;
   return (
-    <div ref={top}>
     <Card padding="sm">
       <VerticalStack gap="gap-2">
-        <Text size="sm" text={`Allow ${shown} on ${machine.name} for ${label}`} />
+        <Text size="sm" data={{ testid: 'allow-card-title' }} text={`Allow ${shown} on ${machine.name} for ${label}`} />
         <GrantList machine={machine.name} entries={grantEntries([{ shell: row.shell, command: row.renewal?.entry ?? row.command, ...(row.typed === true ? { typed: true } : {}), ...(row.inputDecl !== undefined ? { input: row.inputDecl } : {}) }])} />
         {askLine !== undefined && <Text size="xs" tone="muted" data={{ testid: 'lifetime-hint' }} text={askLine} />}
         {/* The header dropdown "Allow for" stays switchable: the hint follows its value. */}
@@ -77,6 +77,5 @@ export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onE
         )}
       </VerticalStack>
     </Card>
-    </div>
   );
 }
