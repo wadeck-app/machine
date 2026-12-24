@@ -742,7 +742,8 @@ class PeerService {
       this.problem(`cannot read the restriction status for an op-status (${text})`);
       return this.refuse(session, request.id, 'op-status-unreadable', `${this.deps.self.name} cannot read its policy store: ${text}`);
     }
-    return buildOpStatusAnswer({ id: request.id, now, opsLevel: POLICY_OP_LEVEL, view, ids: request.ids });
+    // writes: this build admits format 2 ops (allow writes): the sender learns it from this answer (D-237-1).
+    return buildOpStatusAnswer({ id: request.id, now, opsLevel: POLICY_OP_LEVEL, view, ids: request.ids, writes: true });
   }
 
   private readonly peekLimiter =new PeerRateLimiter(MAX_REQUESTS_PEEKS_PER_MINUTE, 'requests-peek-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));

@@ -13,6 +13,7 @@ import { NotInitializedError } from './errors.js';
 import { clockText, relativeText } from './humanTime.js';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
+import { listOps } from './opOutbox.js';
 import { networkAliasMap } from './aliasesStore.js';
 import { arityProblem, problem, usageFail } from './usageFail.js';
 
@@ -21,6 +22,12 @@ import { arityProblem, problem, usageFail } from './usageFail.js';
 // compromised peer must not learn the allow list of the others). This machine: the installed policy and its mode.
 
 const epochSecondsOf = (ctx: CommandContext): number => Math.floor((ctx.io.now?.() ?? new Date()).getTime() / 1000);
+
+/** The allows signed HERE as ops for a machine (MACH-239): not part of a signed policy, so listed apart, with the date that orders them. The state is the machine's to report. */
+function signedAllowLines(configDir: string, uuid: string, name: string, now: number): string[] {
+  const rows = listOps(configDir, uuid).filter((op) => op.body.v === 2).flatMap((op) => op.body.items.filter((i) => i.action === 'put' && i.list !== 'deny').map((i) => `  ${i.shell}  ${JSON.stringify(i.text)}  (signed ${clockText(op.body.issuedAt, now)}, op ${op.body.id.slice(0, 8)})`));
+  return rows.length === 0 ? [] : [`Allows signed here as ops for "${name}" (no read of it; the latest write on a command wins on the machine; \`machine admin policy ops ${name}\` asks what it reports):`, ...rows];
+}
 
 const USAGE = 'usage: machine allowed <machine>   (name, alias, uuid or unique uuid prefix; read-only)';
 
@@ -82,11 +89,11 @@ export function runAllowed(ctx: CommandContext): number {
       return EXIT.ok;
     }
     if (record === undefined) {
-      io.stdout(`No policy was signed on this machine for "${target.name}": nothing is known here about what it allows (only policies signed on this machine are on record).\n${REMOTE_VIEW_LINE(target.name)}\n`);
+      io.stdout(`No policy was signed on this machine for "${target.name}": nothing is known here about what it allows (only policies signed on this machine are on record).\n${[...signedAllowLines(configDir, target.uuid, target.name, now), REMOTE_VIEW_LINE(target.name)].join("\n")}\n`);
       return EXIT.ok;
     }
     const { body } = record;
-    io.stdout(`${[`Allowed on "${target.name}" per the policy signed here (version ${body.version}, signed ${clockText(body.issuedAt, now)} (${relativeText(body.issuedAt, now)})):`, ...peerBlocks(body, nameOf, now), REMOTE_VIEW_LINE(target.name)].join('\n')}\n`);
+    io.stdout(`${[`Allowed on "${target.name}" per the policy signed here (version ${body.version}, signed ${clockText(body.issuedAt, now)} (${relativeText(body.issuedAt, now)})):`, ...peerBlocks(body, nameOf, now), ...signedAllowLines(configDir, target.uuid, target.name, now), REMOTE_VIEW_LINE(target.name)].join('\n')}\n`);
     return EXIT.ok;
   } catch (e) {
     if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);

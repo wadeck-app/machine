@@ -87,7 +87,7 @@ export function deliveryConfirmed(configDir: string, uuid: string, version: numb
       if (!line.includes('"admin-policy-signed"')) continue;
       let entry: Record<string, unknown>;
       try {
-        entry = JSON.parse(line) as Record<string, unknown>;
+        entry = auditEntryOf(line);
       } catch {
         continue;
       }
@@ -110,10 +110,7 @@ export function deliveryOf(configDir: string, uuid: string, version: number): { 
     if (!line.includes('"admin-policy-signed"')) continue;
     let entry: Record<string, unknown>;
     try {
-      // A line of the audit log is `{ seq, prev, entry, hash }`: the event is inside `entry`.
-      const parsed = JSON.parse(line) as Record<string, unknown>;
-      const inner = parsed['entry'];
-      entry = typeof inner === 'object' && inner !== null ? (inner as Record<string, unknown>) : parsed;
+      entry = auditEntryOf(line);
     } catch {
       continue;
     }
@@ -122,6 +119,13 @@ export function deliveryOf(configDir: string, uuid: string, version: number): { 
     return { word, ...(typeof entry['cause'] === 'string' ? { cause: entry['cause'] } : {}) };
   }
   return undefined;
+}
+
+/** The entry of one line of the audit log. A real line is `{ seq, prev, entry, hash }` (appendAudit): the event is inside `entry`. Throws on any other shape (a line without `entry` was not written by the audit log). */
+function auditEntryOf(line: string): Record<string, unknown> {
+  const inner = (JSON.parse(line) as { entry?: unknown }).entry;
+  if (typeof inner !== 'object' || inner === null || Array.isArray(inner)) throw new Error('not a chained audit line');
+  return inner as Record<string, unknown>;
 }
 
 function migrateLegacy(configDir: string, uuid: string, signed: SignedPolicy): boolean {

@@ -14,7 +14,7 @@ import { readMachine } from './identity.js';
 import { installRevocation, loadNetwork, recordRevocationSeen, revocationState, type Network } from './network.js';
 import { HandledIds } from './handledIds.js';
 import { startInboxLoop, type InboxLoop, type InboxTimer } from './inboxLoop.js';
-import { HoldTable, keyId } from '@wadeck-app/machine-core';
+import { AUDIT_RETENTION_DAYS, HoldTable, keyId } from '@wadeck-app/machine-core';
 import { networkInterfaces } from 'node:os';
 import { createCategoryReader } from './discoveryCategories.js';
 import { createDiscoveryService, realDiscoverySocket, type DiscoveryService, type DiscoverySocketFactory } from './discoveryService.js';
@@ -31,6 +31,7 @@ import { registerOnStart, type RegisterOnStartOptions } from './appCoreRegistrat
 import { isReleaseVersion } from '@wadeck-app/shared-cli/ReleaseVersion';
 import { fileURLToPath } from 'node:url';
 import { FileAuditLog, FileUsageStore } from './stores.js';
+import { sweepWakeAudit, wakeAuditFile } from './wakeAudit.js';
 import { LastUseStore } from './lastUseStore.js';
 import { policyFingerprint } from './policyMode.js';
 import { reconcileAtStart } from './policyStore.js';
@@ -85,6 +86,8 @@ export interface DaemonStart {
    * NOT DONE: the origin fan-out at signing (WP-11) and the admin report (WP-12). The fields are tests only: file system, timer, connection, interface signature.
    */
   carry?: { fs?: CarryFileFs; timer?: CarryFileTimer; connect?: (peer: PeerToReach) => Promise<PeerSession>; interfaces?: () => string };
+  /** Tests only: the clock of the audit retention (the sweep of archives older than 90 days of audit.log and wake-audit.log). Default: the system clock. */
+  auditNow?: () => Date;
   /** Tests only: the update manager, the bundle path and the periodic timer of the update check. */
   updates?: DaemonUpdates;
   /** Tests only: the executor of allowed commands and its limits (default: machine-exec with the limits of peerService.ts). */
@@ -212,7 +215,30 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   try {
     // The audit log refuses to open when it was tampered with: the daemon does not start on a broken log.
     // It rotates and migrates itself (audit-rotation.md): each such event is a line of the daemon log, and what is wrong in the OLD archives is a [warn] here, never silent.
-    const audit = new FileAuditLog(join(configDir, 'audit.log'), { onNotice: (line) => log(line) });
+    // It also deletes the archives older than 90 days (retention, D-7-2): after a rotation, every 24 h from its write path (no timer) and once at start below.
+    const audit = new FileAuditLog(join(configDir, 'audit.log'), {
+      onNotice: (line) => log(line),
+      ...(options.auditNow === undefined ? {} : { now: options.auditNow }),
+      retention: {
+        warn: (text) => log(`[warn] ${text}`),
+        // An archive is deleted only when the usage stats are durable: a failed write of last-use.json skips the sweep (it would lose the last use of a command).
+        beforeSweep: (headSeq) => {
+          if (lastUse === undefined) return undefined;
+          if (!lastUse.flush()) throw new Error(`${join(configDir, 'last-use.json')} could not be written (see the earlier warning), so no archive is deleted until it can: the last use of the allowed commands would be lost`);
+          return headSeq;
+        },
+        // wake-audit.log has the same retention (Q-A3), under its own lock; its failure never touches the audit log or a command.
+        afterSweep: (nowMs, atStart) => {
+          try {
+            const r = sweepWakeAudit(configDir, { nowMs, allowUnusual: atStart, onNotice: (line) => log(`wake ${line}`) });
+            if (r === undefined) return;
+            for (const w of [...r.warnings, ...(r.refused === undefined ? [] : [r.refused]), ...(r.unusual === null || r.refused !== undefined ? [] : [r.unusual])]) log(`[warn] wake-audit.log: ${w}`);
+          } catch (e) {
+            log(`[warn] the retention of ${wakeAuditFile(configDir)} failed (${(e as Error).message}): its archives older than ${AUDIT_RETENTION_DAYS} days are kept and no command is affected; it is retried at the next rotation, start or 24 h.`);
+          }
+        },
+      },
+    });
     for (const warning of audit.warnings) log(warning.startsWith('[warn]') ? warning : `[warn] ${warning}`);
     auditLog = audit;
     try {
@@ -220,6 +246,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     } catch (e) {
       log(`[warn] the usage stats of the Allowed page could not be opened (${(e as Error).message}): the last use of the allowed commands is not shown. Fix the cause named above, then restart the daemon (\`machine stop\`, \`machine daemon\`); no command is affected`);
     }
+    // Q-S2: the archives past the retention are deleted at EVERY start, whatever the stop duration (an unusual amount is applied and warned). After the usage stats caught up, so no entry that is not folded in yet is deleted. Never throws.
+    audit.sweepAtStart();
     // The peer service writes the audit line of an accepted request through this sink: the same line feeds the usage stats, after it is durable.
     const peerAudit = {
       write: (entry: Record<string, Json>): void => {

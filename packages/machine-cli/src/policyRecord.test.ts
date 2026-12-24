@@ -9,6 +9,7 @@ import { staleBaseNext } from './directDelivery.js';
 import type { DistributionReport } from './distribute.js';
 import { readMachine } from './identity.js';
 import { noCopyNotice, pendingNotice, policyPendingFile, policyRecordFile, readPendingPolicy, readPolicyRecord, recordInstalled, takeRecordNotices } from './policyRecord.js';
+import { FileAuditLog } from './stores.js';
 import { provision, targetHoldingCache } from './testing.js';
 
 // MACH-174, work package 1 (policy-read-from-target.md): a policy signed here is PENDING until the target acknowledges it; only an acknowledged (or locally installed)
@@ -195,7 +196,9 @@ describe('a record written by the old code (signed, never confirmed)', () => {
     rmSync(join(a, 'policies', `${uuid}.confirmed.json`), { force: true });
     rmSync(policyPendingFile(a, uuid), { force: true });
     writeFileSync(policyRecordFile(a, uuid), `${JSON.stringify(signed, null, 2)}\n`);
-    if (delivery !== undefined) writeFileSync(join(a, 'audit.log'), `${JSON.stringify({ ts: '2026-12-23T10:00:00.000Z', event: 'admin-policy-signed', via: 'cli', target: uuid, targetName: 'laptop', version, baseVersion: version - 1, added: 1, removed: 0, delivery })}\n`);
+    // A REAL chained line ({ seq, prev, entry, hash }), as the audit log writes it.
+    rmSync(join(a, 'audit.log'), { force: true });
+    if (delivery !== undefined) new FileAuditLog(join(a, 'audit.log'), { onNotice: () => undefined }).write({ ts: '2026-12-23T10:00:00.000Z', event: 'admin-policy-signed', via: 'cli', target: uuid, targetName: 'laptop', version, baseVersion: version - 1, added: 1, removed: 0, delivery });
     else rmSync(join(a, 'audit.log'), { force: true });
   }
   const pk = (): string => readAdminPin(a).adminPublicKey;

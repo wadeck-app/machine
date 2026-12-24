@@ -6,6 +6,7 @@ import { blockedList, checkPolicySize, commandAliasView, commandForHint, type Bl
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { tryRestrictionOp } from './adminRestrictionOp.js';
+import { tryAllowOp } from './adminAllowOp.js';
 import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { blockedSection } from './blockText.js';
@@ -237,6 +238,30 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   const shell: Shell = o.mode === 'allow' ? chooseTargetShell(configDir, { verb: 'allow', reference: o.reference, shell: o.shell, say: o.say, warn: o.warn }, target, toSelf) : (o.shell ?? 'sh');
   // A text or a lifetime that is wrong whatever the policy says is refused BEFORE the read and the passphrase (a text with <@name> needs the aliases of the policy: checked after).
   if (o.mode === 'allow' && !(o.command as string).includes('<@')) buildAllowEntry(o.command as string, shell, o.lifetime ?? {}, o.now(), o.input, []);
+  // An allow to a target KNOWN to take allows (MACH-239) is ONE signed op with no read (the date of signing orders it against every other write of that command); anything an op
+  // cannot carry, or a target not known to take allows, goes on as a whole policy, with the cause and the fix said on the screen.
+  if (o.mode === 'allow' && !toSelf) {
+    const hasAlias = command.includes('<@');
+    const attempt = await tryAllowOp(configDir, {
+      reference: o.reference,
+      target,
+      adminKeyId: pin.adminKeyId,
+      entry: hasAlias ? undefined : buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, []),
+      unsupported: o.renew === true ? '--renew replaces an entry that only a read of the machine shows' : o.out !== undefined ? '--out writes a whole signed policy to a file' : hasAlias ? 'the text names a command alias (<@name>): its expansion is in the policy of the machine, so it cannot be signed without reading it' : undefined,
+      prompt: o.prompt,
+      ask: o.ask,
+      say: o.say,
+      warn: o.warn,
+      detail: o.detail,
+      inputAdded: o.inputAdded,
+      now: o.now,
+      client: o.client,
+      withSession: o.withSession,
+      distributeOp: o.distributeOp,
+    });
+    if (attempt.kind === 'signed-op') return attempt;
+    unreachable = attempt.unreachable;
+  }
   // ANOTHER machine: the base is the policy read from it (one unlock, also used to sign below), or, by an explicit choice, the last verified copy.
   let prepared: PreparedBase | undefined;
   if (!toSelf) {

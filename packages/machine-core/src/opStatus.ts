@@ -19,7 +19,7 @@ export const OPS_STORE_STATES = ['old-layout', 'ok', 'damaged', 'missing', 'roll
 export type OpsStoreState = (typeof OPS_STORE_STATES)[number];
 
 /** `refused:<reason>` and `deferred:<reason>` carry a closed reason of the target (a bounded token, never a free text). */
-export type OpState = 'admitted' | 'lifted' | 'unknown' | `refused:${string}` | `deferred:${string}`;
+export type OpState = 'admitted' | 'lifted' | 'shadowed' | 'unknown' | `refused:${string}` | `deferred:${string}`;
 export interface OpStatusEntry {
   id: string;
   state: OpState;
@@ -32,6 +32,8 @@ export interface OpStatusView {
   covered: string[];
   admissions: Array<{ id: string; outcome: 'admitted' | 'refused'; reason?: string }>;
   deferred: Array<{ id: string; reason: string }>;
+  /** MACH-239: the status of the format 2 ops (allow writes), independent of the restriction store: `admitted` (one write is in force), `shadowed` (a later write wins), `refused:<reason>`, `deferred:<reason>`. */
+  writes?: Array<{ id: string; state: OpState }>;
 }
 
 export interface OpStatusRequest {
@@ -73,7 +75,10 @@ export function deriveOpStatus(view: OpStatusView, ids: readonly string[]): OpSt
   const covered = new Set(view.covered);
   const rows = new Map(view.admissions.map((r) => [r.id, r] as const));
   const held = new Map(view.deferred.map((d) => [d.id, d] as const));
+  const writes = new Map((view.writes ?? []).map((w) => [w.id, w.state] as const));
   return ids.map((id): OpStatusEntry => {
+    const write = writes.get(id);
+    if (write !== undefined) return { id, state: write };
     if (!usable) return { id, state: 'unknown' };
     if (retained.has(id)) return { id, state: 'admitted' };
     if (covered.has(id)) return { id, state: 'lifted' };
@@ -96,9 +101,11 @@ export interface OpStatusAnswer {
   store: OpsStoreState;
   retainedCount: number;
   results: OpStatusEntry[];
+  /** MACH-239 (D-237-1): present, and `true`, only when this build admits format 2 ops (allow writes). The op level stays 1. */
+  writes?: true;
 }
 
-export function buildOpStatusAnswer(input: { id: string; now: number; opsLevel: number; view: OpStatusView; ids: readonly string[] }): OpStatusAnswer {
+export function buildOpStatusAnswer(input: { id: string; now: number; opsLevel: number; view: OpStatusView; ids: readonly string[]; writes?: boolean }): OpStatusAnswer {
   return {
     type: OP_STATUS_TYPE,
     id: input.id,
@@ -107,14 +114,15 @@ export function buildOpStatusAnswer(input: { id: string; now: number; opsLevel: 
     store: input.view.store,
     retainedCount: input.view.store === 'ok' ? input.view.retained.length : 0,
     results: deriveOpStatus(input.view, input.ids),
+    ...(input.writes === true ? { writes: true as const } : {}),
   };
 }
 
 export type ParsedOpStatusAnswer = { ok: true; answer: OpStatusAnswer } | { ok: false; message: string };
 
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
-const STATE_PATTERN = /^(?:admitted|lifted|unknown|(?:refused|deferred):[a-z][a-z0-9-]{0,39})$/;
-const ANSWER_KEYS = ['type', 'id', 'now', 'opsLevel', 'store', 'retainedCount', 'results'];
+const STATE_PATTERN = /^(?:admitted|lifted|shadowed|unknown|(?:refused|deferred):[a-z][a-z0-9-]{0,39})$/;
+const ANSWER_KEYS = ['type', 'id', 'now', 'opsLevel', 'store', 'retainedCount', 'results', 'writes'];
 
 /** Strict, like every frame: an unknown field, a free text in a state or an answer about other ids is an incompatible version, never ignored. */
 export function parseOpStatusAnswer(raw: unknown, expectedId: string, askedIds: readonly string[]): ParsedOpStatusAnswer {
@@ -134,5 +142,6 @@ export function parseOpStatusAnswer(raw: unknown, expectedId: string, askedIds: 
     if (Object.keys(rest).length > 0 || id !== askedIds[i] || typeof state !== 'string' || !STATE_PATTERN.test(state)) return bad('result');
     entries.push({ id: id as string, state: state as OpState });
   }
-  return { ok: true, answer: { type: OP_STATUS_TYPE, id: expectedId, now: a['now'], opsLevel: a['opsLevel'], store: a['store'] as OpsStoreState, retainedCount: a['retainedCount'], results: entries } };
+  if ('writes' in a && a['writes'] !== true) return bad('writes must be true when present');
+  return { ok: true, answer: { type: OP_STATUS_TYPE, id: expectedId, now: a['now'], opsLevel: a['opsLevel'], store: a['store'] as OpsStoreState, retainedCount: a['retainedCount'], results: entries, ...(a['writes'] === true ? { writes: true as const } : {}) } };
 }

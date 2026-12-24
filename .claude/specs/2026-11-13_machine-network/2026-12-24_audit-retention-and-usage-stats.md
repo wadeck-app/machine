@@ -1,6 +1,6 @@
 # Audit journal retention (90 days) and usage stats
 
-**Status:** A1-A4 built 2026-12-24 (see 1.6); A5-A9 NOT built: nothing deletes an archive yet. `file:line` is the working tree of 2026-12-24 (paths under `packages/`). `[I]` = inferred from code read, `[?]` = not verified. Supersedes ROT-6 and Q1 of `audit-rotation.md` and D2b of `audit-rotation-open-points.md`.
+**Status:** A1-A7 built 2026-12-24 (see 1.6); A8, A9 NOT built; the sweep is untested on a real daemon (A9). `file:line` is the working tree of 2026-12-24 (paths under `packages/`). `[I]` = inferred from code read, `[?]` = not verified. Supersedes ROT-6 and Q1 of `audit-rotation.md` and D2b of `audit-rotation-open-points.md`.
 
 ## 0. Decision of the user (2026-12-24, via the coordinator)
 
@@ -69,7 +69,7 @@ The 90 days apply to ARCHIVES. The active segment (up to 4 MiB, about 10,000 ent
 
 ### 1.5 Work packages (build order, TDD, each test first)
 
-Built: A1, A3, A4, A2 (1.6). Not built: A5-A9.
+Built: A1-A7 (1.6). Not built: A8 (wording), A9 (real-daemon check).
 
 | WP | Content | Tests first |
 |---|---|---|
@@ -91,9 +91,12 @@ Built: A1, A3, A4, A2 (1.6). Not built: A5-A9.
 | A3 | built (D-7-18) | `auditVanish.test.ts` (the `deliveryConfirmed` case could not be tested, see the defect below) |
 | A4 | built, with the guards of Q-R1 (D-7-16, D-7-17) | `auditAgePrune.test.ts` |
 | A2 | built: core fold and lookup, store, daemon wiring, Allowed reader (D-7-19..22) | `lastUse.test.ts`, `lastUseStore.test.ts`, `allowedCommand.test.ts` |
-| A5-A9 | NOT built | |
+| A5 | built: `FileAuditLog.pruneOlderThan` (seal, then delete oldest first, a failed delete stops the run, finish from a sealed range, orphan sidecars, `statsThroughSeq` guard, unusual plan refused unless `allowUnusual`) | `auditSweep.test.ts` |
+| A6 | built: `retention` option (rotation, 24 h in `write`, `sweepAtStart`), warn once per text per day, rotation notice, `machine status` line + `auditLog.pastRetention`, daemon wiring | `auditRetention.test.ts`, `daemonRetention.test.ts`, `auditStatus.test.ts` |
+| A7 | built: `sweepWakeAudit` under `<file>.lock`, run from the daemon after each audit sweep | `wakeRetention.test.ts` |
+| A8, A9 | NOT built | |
 
-Defect found, not fixed: `deliveryConfirmed` (`policyRecord.ts:86-95`) parses a whole chained line as the entry, so on a real audit log (lines `{seq,prev,entry,hash}`) it never finds an `admin-policy-signed` line; its test writes an unchained line. Same pre-existing behaviour before and after the prune work.
+Defect fixed 2026-12-24 (`auditEntryOf` in `policyRecord.ts`, `deliveryConfirmed.test.ts` uses real chained lines; the `policyRecord.test.ts` fixture too): `deliveryConfirmed` parsed a whole chained line as the entry, so on a real audit log (lines `{seq,prev,entry,hash}`) it never found an `admin-policy-signed` line; its test wrote an unchained line.
 
 ## 2. Decided 2026-12-24 (coordinator)
 

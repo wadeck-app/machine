@@ -66,12 +66,12 @@ export function sortedOps<T extends { body: PolicyOpBody }>(ops: readonly T[]): 
 }
 
 /** The canonical form that decides what a duplicate deny entry is: the one the policy reader uses (expansion first, then the typed or exact canonical form). */
-function denyKey(entry: DenyEntry, aliases: readonly CommandAlias[]): string {
+export function denyKey(entry: DenyEntry, aliases: readonly CommandAlias[]): string {
   const line = entryExpansion(entry, aliases)?.text ?? (entry.template !== undefined ? entry.template : (entry.command as string));
   return entry.template !== undefined ? canonicalEntry(entry.shell, { kind: 'typed', template: parseTemplate(line, entry.shell) }) : canonicalEntry(entry.shell, { kind: 'exact', command: line });
 }
 
-const denyEntryOf = (shell: Shell, line: string): DenyEntry => (placeholderShape(line) !== undefined ? { shell, template: line } : { shell, command: line });
+export const denyEntryOf = (shell: Shell, line: string): DenyEntry => (placeholderShape(line) !== undefined ? { shell, template: line } : { shell, command: line });
 
 /** The remove item reaches the entry: same shell, and the same text as signed OR the same expansion (current aliases) as the reviewed `expanded`. */
 const equivalent = (entry: PolicyEntry, item: OpItem, aliases: readonly CommandAlias[]): boolean =>

@@ -39,7 +39,7 @@ export function listOps(configDir: string, target: string): SignedPolicyOp[] {
     }
     try {
       if (typeof raw !== 'object' || raw === null || typeof (raw as { signature?: unknown }).signature !== 'string') throw new Error('no signature');
-      assertPolicyOpBody((raw as { body: unknown }).body);
+      assertPolicyOpBody((raw as { body: unknown }).body, { allowWrites: true });
     } catch (e) {
       throw new Error(`${file} is not a valid restriction (${(e as Error).message}): ${fix}`);
     }

@@ -13,6 +13,7 @@ import {
   machineNameProblem,
   mergeRevocations,
   registrationValidTo,
+  retainedOps,
   revocationDigest,
   verifyRevocation,
   signRegistration,
@@ -34,6 +35,7 @@ import { readMachine, readNameSerial } from './identity.js';
 import { SECRETS_DIRNAME } from './paths.js';
 import { policyFiles, readPolicyMode, storeGenerationNames, type ModeInfo } from './policyMode.js';
 import { effectivePolicy, installPolicyInStore, lineProblems, nodeStoreCtx, readStoreLine, withSleepBudget } from './policyStore.js';
+import { applyConvergentWrites, type PolicyLayers } from './policyWrites.js';
 
 // What this machine knows about the network: the pinned admin key, the registrations of its peers with their pair
 // secrets, the revocations and the policy in force. Every piece is admin-signed and re-verified when loaded.
@@ -622,18 +624,38 @@ function loadPolicy(configDir: string, info: ModeInfo, adminPublicKey: string, p
 
 /** The policy in force: the generation store when this admin-line target holds one (retained restrictions folded on the base), else the old layout (loadPolicy). */
 function loadPolicyInForce(configDir: string, info: ModeInfo, adminPublicKey: string, selfUuid: string, now: number, problems: string[]): PolicyBody | undefined {
+  const layers = readPolicyLayers(configDir, info, adminPublicKey, selfUuid, now, problems);
+  // The allow writes (MACH-239) exist on the admin line only: a machine that manages its own list takes no op.
+  if (info.mode !== 'admin') return layers.restricted;
+  return applyConvergentWrites(configDir, layers, { adminPublicKey, selfUuid, now }, problems);
+}
+
+/** The first two layers of the effective list (policyWrites.ts `PolicyLayers`): the base whole policy and the retained restrictions folded on it. Failures are appended to `problems`. */
+export function readPolicyLayers(configDir: string, info: ModeInfo, adminPublicKey: string, selfUuid: string, now: number, problems: string[]): PolicyLayers {
   if (info.mode === 'admin') {
     const ctx = nodeStoreCtx(configDir, now, { targetUuid: selfUuid, adminPublicKey });
     const line = readStoreLine(ctx);
     problems.push(...lineProblems(line));
-    if (line.kind === 'refused') return undefined;
+    if (line.kind === 'refused') return { base: null, retained: [], restricted: undefined, blocked: true };
     if (line.kind === 'store') {
       const effective = effectivePolicy(ctx, line);
       problems.push(...effective.problems);
-      return effective.policy;
+      return { base: line.store.base?.body ?? null, retained: retainedOps(line.store), restricted: effective.policy, blocked: effective.problems.length > 0 };
     }
   }
-  return loadPolicy(configDir, info, adminPublicKey, problems);
+  const before = problems.length;
+  const policy = loadPolicy(configDir, info, adminPublicKey, problems);
+  return { base: policy ?? null, retained: [], restricted: policy, blocked: problems.length > before };
+}
+
+/** The layers of THIS machine now (admin line), for the admission of an allow write. Throws nothing: a layer that cannot be read is `blocked`, with its cause in `problems`. */
+export function currentPolicyLayers(configDir: string, now: number): { layers: PolicyLayers; who: { adminPublicKey: string; selfUuid: string; now: number }; mode: PolicyMode; problems: string[] } {
+  const problems: string[] = [];
+  const info = modeForLoad(configDir, problems);
+  const mode: PolicyMode = info === 'damaged' ? 'local' : info.mode;
+  const who = { adminPublicKey: readAdminPin(configDir).adminPublicKey, selfUuid: readMachine(configDir).uuid, now };
+  if (info === 'damaged') return { layers: { base: null, retained: [], restricted: undefined, blocked: true }, who, mode, problems };
+  return { layers: readPolicyLayers(configDir, info, who.adminPublicKey, who.selfUuid, now, problems), who, mode, problems };
 }
 
 export function loadNetwork(configDir: string, now: number): Network {

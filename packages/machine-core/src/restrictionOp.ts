@@ -44,7 +44,7 @@ export interface OpStateContext {
 
 export interface OpStateText {
   /** `applied`, `lifted`, `waiting`, `held`, `refused`, `expired`: one word the list can sort and colour. */
-  label: 'applied' | 'lifted' | 'waiting' | 'held' | 'refused' | 'expired';
+  label: 'applied' | 'lifted' | 'shadowed' | 'waiting' | 'held' | 'refused' | 'expired';
   /** What happened, with the reason token as the target gave it. */
   cause: string;
   /** What to do; empty when nothing is to be done. */
@@ -81,6 +81,8 @@ const REFUSED: Record<string, (name: string) => string> = {
   malformed: UPDATE,
   'invalid-admin-key': () => 'compare `machine admin key status` on both machines',
   'id-conflict': () => 'an op with this id and other content was already admitted: sign the restriction again (a new id)',
+  'clock-ahead': () => 'the clock of the signing machine is more than 2 minutes ahead of this machine: fix the time sync of the signing machine (and check this one), then sign it again',
+  'window-too-long': () => 'sign it again with a window of at most 30 days',
   'fold-invalid': (n) => `the restriction is not valid for the policy of ${n}: sign it again after \`machine admin policy refresh ${n}\``,
 };
 
@@ -89,6 +91,9 @@ export function describeOpState(state: string, ctx: OpStateContext): OpStateText
   const late = ctx.now > ctx.notAfter;
   if (state === 'admitted') return { label: 'applied', cause: `${ctx.name} reports it applied`, fix: '', final: true };
   if (state === 'lifted') return { label: 'lifted', cause: `${ctx.name} reports that a later whole policy named it and lifted it`, fix: '', final: true };
+  if (state === 'shadowed') {
+    return { label: 'shadowed', cause: `${ctx.name} admitted it, but a later write on the same command wins: it is not in force`, fix: 'if the command should be allowed, sign it again (a new op is dated now and wins over the older write); if the later write is the intent, nothing to do', final: true };
+  }
   if (state === 'unknown') {
     return late
       ? { label: 'expired', cause: `${ctx.name} never admitted it before it expired`, fix: 'sign it again (a new op with a new window)', final: true }

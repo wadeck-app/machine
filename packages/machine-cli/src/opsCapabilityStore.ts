@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { emptyOpsCapability, parseOpsCapability, queryOpsCapability, recordOpsCapability, type OpsCapabilityQuery, type OpsCapabilityRecord, type OpsCapabilitySource } from '@wadeck-app/machine-core';
+import { emptyOpsCapability, parseOpsCapability, queryOpsCapability, queryWritesCapability, recordOpsCapability, type OpsCapabilityQuery, type OpsCapabilityRecord, type OpsCapabilitySource } from '@wadeck-app/machine-core';
 import { writeFileAtomic } from './fsutil.js';
 
 // The capability record of THIS machine about its targets (machine-core opsCapability.ts, policy-deltas-candidate.md section 7): one small file, no secret. It is learned from
@@ -31,7 +31,8 @@ export function readOpsCapability(configDir: string): OpsCapabilityRecord {
 }
 
 /** Records what a target answered (`level` of its build). The record is replaced atomically; an answer older than the one held is ignored by the core. */
-export function noteOpsLevel(configDir: string, input: { target: string; level: number; source: OpsCapabilitySource; now: number }): void {
+/** `writes`: true/false when the answer said whether the target takes allow writes (D-237-1); omitted when it did not say (the recorded value stays). */
+export function noteOpsLevel(configDir: string, input: { target: string; level: number; source: OpsCapabilitySource; now: number; writes?: boolean }): void {
   const next = recordOpsCapability(readOpsCapability(configDir), input);
   writeFileAtomic(opsCapabilityFile(configDir), `${JSON.stringify(next, null, 2)}\n`, 0o644);
 }
@@ -39,4 +40,9 @@ export function noteOpsLevel(configDir: string, input: { target: string; level: 
 /** Can this target take a restriction op? Unknown is not capable. Throws when the record is damaged. */
 export function opsCapabilityOf(configDir: string, target: string, name: string, need?: number): OpsCapabilityQuery {
   return queryOpsCapability(readOpsCapability(configDir), target, { name, ...(need === undefined ? {} : { need }) });
+}
+
+/** Can this target take an allow as a format 2 op (MACH-239)? Unknown is not capable. Throws when the record is damaged. */
+export function writesCapabilityOf(configDir: string, target: string, name: string): OpsCapabilityQuery {
+  return queryWritesCapability(readOpsCapability(configDir), target, { name });
 }

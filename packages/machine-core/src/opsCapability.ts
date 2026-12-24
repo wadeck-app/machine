@@ -16,6 +16,8 @@ export interface OpsCapabilityEntry {
   source: OpsCapabilitySource;
   /** Epoch seconds, on THIS machine, when it was learned. */
   at: number;
+  /** MACH-239 (D-237-1): the target said it admits format 2 ops (allow writes). Absent: not known to. Separate from `level`, which stays the restriction level. */
+  writes?: true;
 }
 export interface OpsCapabilityRecord {
   v: 1;
@@ -25,12 +27,14 @@ export interface OpsCapabilityRecord {
 export const emptyOpsCapability = (): OpsCapabilityRecord => ({ v: 1, targets: {} });
 
 /** A newer answer replaces an older one, a lower level too (a downgrade that was seen); an OLDER answer (a late retry) never replaces a newer one. */
-export function recordOpsCapability(record: OpsCapabilityRecord, input: { target: string; level: number; source: OpsCapabilitySource; now: number }): OpsCapabilityRecord {
+/** `writes`: true = the target said it takes allow writes; false = it said it does not (drops a recorded one); undefined = not said, the recorded value stays. */
+export function recordOpsCapability(record: OpsCapabilityRecord, input: { target: string; level: number; source: OpsCapabilitySource; now: number; writes?: boolean }): OpsCapabilityRecord {
   if (!isUuid(input.target)) throw new Error(`ops capability: "${String(input.target).slice(0, 40)}" is not a machine uuid`);
   if (!Number.isSafeInteger(input.level) || input.level < 0) throw new Error(`ops capability: level must be a non-negative integer (got ${String(input.level)})`);
   const known = record.targets[input.target];
   if (known !== undefined && known.at > input.now) return { v: 1, targets: { ...record.targets } };
-  return { v: 1, targets: { ...record.targets, [input.target]: { level: input.level, source: input.source, at: input.now } } };
+  const writes = input.writes === undefined ? known?.writes === true : input.writes;
+  return { v: 1, targets: { ...record.targets, [input.target]: { level: input.level, source: input.source, at: input.now, ...(writes && input.level > 0 ? { writes: true as const } : {}) } } };
 }
 
 export interface OpsCapabilityQuery {
@@ -80,11 +84,35 @@ export function parseOpsCapability(raw: unknown): ParsedOpsCapability {
     if (!isUuid(uuid)) return bad(`"${uuid.slice(0, 40)}" is not a machine uuid`);
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return bad(`entry of ${uuid} is not an object`);
     const e = value as Record<string, unknown>;
-    if (Object.keys(e).length !== 3) return bad(`entry of ${uuid} has unexpected fields`);
+    if (Object.keys(e).some((k) => !['level', 'source', 'at', 'writes'].includes(k)) || Object.keys(e).length < 3) return bad(`entry of ${uuid} has unexpected fields`);
+    if ('writes' in e && e['writes'] !== true) return bad(`entry of ${uuid}: bad writes`);
     if (!Number.isSafeInteger(e['level']) || (e['level'] as number) < 0) return bad(`entry of ${uuid}: bad level`);
     if (typeof e['source'] !== 'string' || !(OPS_CAPABILITY_SOURCES as readonly string[]).includes(e['source'])) return bad(`entry of ${uuid}: bad source`);
     if (!Number.isSafeInteger(e['at']) || (e['at'] as number) < 0) return bad(`entry of ${uuid}: bad time`);
-    out[uuid] = { level: e['level'] as number, source: e['source'] as OpsCapabilitySource, at: e['at'] as number };
+    out[uuid] = { level: e['level'] as number, source: e['source'] as OpsCapabilitySource, at: e['at'] as number, ...(e['writes'] === true ? { writes: true as const } : {}) };
   }
   return { ok: true, record: { v: 1, targets: out } };
+}
+
+/**
+ * MACH-239 (D-237-1): can this target take an allow as a format 2 op? Positive knowledge only, like `queryOpsCapability`: the target must have SAID `writes`
+ * (an `op-status` answer, or an acknowledged format 2 op). The op level is not involved: it stays the restriction level.
+ */
+export function queryWritesCapability(record: OpsCapabilityRecord, target: string, options: { name: string }): OpsCapabilityQuery {
+  const name = options.name;
+  const entry = record.targets[target];
+  if (entry === undefined) {
+    return {
+      capable: false,
+      known: false,
+      message: `${name} is not known to take allows without a read (nothing recorded on this machine): run \`machine admin policy refresh ${name}\` to ask it; until then an allow goes as a whole policy built on a read of ${name}`,
+    };
+  }
+  const base = { known: true, level: entry.level, at: entry.at, source: entry.source };
+  if (entry.writes === true && entry.level > 0) return { ...base, capable: true, message: `${name} takes allows without a read (learned from ${entry.source})` };
+  return {
+    ...base,
+    capable: false,
+    message: `${name} did not say it takes allows without a read (an older build, or not asked since it was updated): update ${name} with \`machine cli update\`, then \`machine admin policy refresh ${name}\`; until then an allow goes as a whole policy built on a read of ${name}`,
+  };
 }

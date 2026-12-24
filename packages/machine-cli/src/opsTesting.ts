@@ -37,11 +37,11 @@ export function fakePeer(reply: (frame: any) => unknown, online = true): FakePee
 
 /** The answer of a target to an `op-status` question: `states` maps an op id to its state, any other id is `unknown`. */
 export const opStatusReply =
-  (o: { opsLevel?: number; store?: string; retainedCount?: number; now?: number; states?: Record<string, string> } = {}) =>
+  (o: { opsLevel?: number; store?: string; retainedCount?: number; now?: number; states?: Record<string, string>; writes?: boolean } = {}) =>
   (frame: any): unknown =>
     frame.type !== 'op-status'
       ? { type: 'refused', reason: 'unknown-message', message: 'x' }
-      : { type: 'op-status', id: frame.id, now: o.now ?? 1_800_000_000, opsLevel: o.opsLevel ?? 1, store: o.store ?? 'old-layout', retainedCount: o.retainedCount ?? 0, results: frame.ids.map((id: string) => ({ id, state: o.states?.[id] ?? 'unknown' })) };
+      : { type: 'op-status', id: frame.id, now: o.now ?? 1_800_000_000, opsLevel: o.opsLevel ?? 1, store: o.store ?? 'old-layout', retainedCount: o.retainedCount ?? 0, results: frame.ids.map((id: string) => ({ id, state: o.states?.[id] ?? 'unknown' })), ...(o.writes === true ? { writes: true } : {}) };
 
 /** What an older build answers to a frame it does not know. */
 export const olderBuildReply = (): unknown => ({ type: 'refused', reason: 'unknown-message', message: 'unknown message type' });

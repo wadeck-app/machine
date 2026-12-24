@@ -1,10 +1,12 @@
-import { StoreError, adminKeyCopyShortCode, canonicalize, isRevoked, openPairSecret, verifyInboxDocument, type Json, type StoreCaps, type VerifiedDocument } from '@wadeck-app/machine-core';
+import { POLICY_OP_ALLOW_VERSION, StoreError, adminKeyCopyShortCode, canonicalize, isRevoked, openPairSecret, verifyInboxDocument, type Json, type StoreCaps, type VerifiedDocument } from '@wadeck-app/machine-core';
 import { DEFERRED_REASONS, DeferredError, type DeferredReason } from './deferredError.js';
 import { admitOpToStore, nodeStoreCtx, withSleepBudget, type StoreCtx } from './policyStore.js';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { addPendingCopy, keyFileState, readPendingStore } from './adminKeyPending.js';
 import type { MachineIdentity } from './identity.js';
-import { importPeer, installPolicy, installRevocation, loadNetwork } from './network.js';
+import { currentPolicyLayers, importPeer, installPolicy, installRevocation, loadNetwork } from './network.js';
+import { baseHolds, composeCheck, writeAdmitCtx } from './policyWrites.js';
+import { admitWriteOp, type WriteOpAdmission } from './writeAdmit.js';
 import { installAliases } from './aliasesStore.js';
 import { installNoticeRecipients } from './noticeRecipientsStore.js';
 import { installSelfRegistration } from './selfRegistration.js';
@@ -147,8 +149,47 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
     return undefined;
   };
 
+  /**
+   * A format 2 op (allow writes, MACH-239): admitted through the convergent fold into the per-key write store (writeAdmit.ts), never through the restriction
+   * store. The layers it will be composed with are read first, so that a state that cannot be composed (deny list over its cap) is deferred and writes nothing.
+   */
+  const admitWrites = (verified: Extract<VerifiedDocument, { kind: 'policy-op' }>, kind: string, id: string): ApplyResult => {
+    const now = o.now();
+    let admission: WriteOpAdmission;
+    try {
+      const { layers, who, mode, problems } = currentPolicyLayers(o.configDir, now);
+      const base = writeAdmitCtx(o.configDir, who);
+      // A refusing base layer is not a reason to lose the op: it is deferred by the store line below or admitted; the loader says what is wrong with the base.
+      for (const p of problems.filter((x) => x.startsWith('[fail]'))) o.log?.(p);
+      admission = admitWriteOp(
+        {
+          ...base,
+          env: withSleepBudget(base.env, o.storeWaitMs ?? STORE_WAIT_MS),
+          mode,
+          baseHolds: (key) => baseHolds(layers.base, key),
+          check: composeCheck(layers, who),
+        },
+        verified.op,
+      );
+    } catch (e) {
+      return fromThrown(e, kind, id) ?? { status: 'error', kind, id, message: (e as Error).message };
+    }
+    for (const w of admission.warnings) o.log?.(w.startsWith('[warn]') ? w : `[warn] ${w}`);
+    if (admission.status === 'admitted') {
+      const lost = admission.items.filter((i) => i.outcome !== 'won').length;
+      // Ids and counts only: never the command text.
+      o.audit?.({ event: 'policy-op-admitted', id, gen: admission.gen ?? 0, items: admission.items.length, writes: true, shadowed: lost });
+      o.onInstalled?.();
+      return { status: 'installed', kind, id };
+    }
+    if (admission.status === 'duplicate') return { status: 'already-installed', kind, id };
+    if (admission.status === 'refused') return { status: 'refused', reason: admission.reason, kind, id, message: admission.message };
+    return { status: 'deferred', reason: admission.reason, kind, id, message: admission.message };
+  };
+
   /** One restriction op: verified by the envelope, admitted through the generation store (single writer rule, spec 2.7, 2.9). Acknowledged only after the read-back of the commit. */
   const admit = (verified: Extract<VerifiedDocument, { kind: 'policy-op' }>, kind: string, id: string): ApplyResult => {
+    if (verified.op.body.v === POLICY_OP_ALLOW_VERSION) return admitWrites(verified, kind, id);
     const now = o.now();
     let admission: ReturnType<typeof admitOpToStore>;
     try {

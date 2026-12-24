@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { archiveName } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { generateJournal, JOURNAL_END } from './auditJournalFixture.js';
 import { auditLayout } from './auditStore.js';
 import { FileAuditLog } from './stores.js';
 import { cli, provision } from './testing.js';
@@ -73,5 +74,34 @@ describe('machine status: the audit log line', () => {
     const doc = JSON.parse(r.out) as { auditLog: { activeBytes: number; archives: number; archiveBytes: number; warnings: string[] } };
     expect(doc.auditLog).toMatchObject({ activeBytes: 5 * 1024 * 1024, archives: 0, archiveBytes: 0 });
     expect(doc.auditLog.warnings).toHaveLength(1);
+  });
+});
+
+describe('machine status: archives past the retention (A6)', { timeout: 120_000 }, () => {
+  const day = 86_400_000;
+  it('warns with the count, the folder and who deletes them when archives older than 90 days are still there; says nothing otherwise', async () => {
+    rmSync(join(a, 'audit.log'), { force: true });
+    generateJournal(a, 'long');
+    const layout = auditLayout(join(a, 'audit.log'));
+    const quiet = await cli(a, ['status', '--verbose'], undefined, { now: () => new Date(JOURNAL_END - 31 * day) });
+    expect(quiet.code, quiet.err).toBe(0);
+    expect(auditLines(quiet.err + quiet.out).filter((l) => /older than 90 days/.test(l))).toEqual([]);
+    const late = await cli(a, ['status', '--verbose'], undefined, { now: () => new Date(JOURNAL_END) });
+    expect(late.code, late.err).toBe(0);
+    const warn = auditLines(late.err + late.out).filter((l) => /older than 90 days/.test(l));
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toMatch(/^\[warn\] audit: \d+ archives older than 90 days are still in /);
+    expect(warn[0]).toContain(layout.archiveDir);
+    expect(warn[0]).toMatch(/daemon deletes them/);
+    expect(warn[0]).toMatch(/machine daemon/);
+  });
+
+  it('puts the count in --json under auditLog.pastRetention', async () => {
+    rmSync(join(a, 'audit.log'), { force: true });
+    generateJournal(a, 'long');
+    const r = await cli(a, ['status', '--json'], undefined, { now: () => new Date(JOURNAL_END) });
+    expect(r.code, r.err).toBe(0);
+    const doc = JSON.parse(r.out) as { auditLog: { pastRetention: number } };
+    expect(doc.auditLog.pastRetention).toBeGreaterThan(2);
   });
 });

@@ -59,6 +59,8 @@ export function makeStoreFixture(prefix = 'machine-store-'): StoreFixture {
       return signPolicyOp(
         buildPolicyOp({ target: machine.uuid, adminKeyId, signer: machine.uuid, now: over.now ?? NOW, items, id: over.id ?? `${String(++counter).padStart(22, '0')}` }),
         admin.privateKeyPkcs8,
+        // A format 1 op is signed exactly as before; a format 2 op (allow writes, MACH-239) needs the flag.
+        { allowWrites: true },
       );
     },
     document(kind, payload, over = {}) {

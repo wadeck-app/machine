@@ -1,25 +1,13 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { planPrune, type PruneCandidate, type PrunePlan } from '@wadeck-app/machine-core';
-import { auditLayout, listArchives, parseEdge, readFirstLine, readLastLine, readLines, type AuditLayout } from './auditStore.js';
+import { planPrune, type PrunePlan } from '@wadeck-app/machine-core';
+import { auditLayout, pruneCandidates, readLines } from './auditStore.js';
 import { withFileLock } from './fsutil.js';
 import { FileAuditLog, type AuditLogOptions } from './stores.js';
 
 // `machine audit prune` (ROT-6): the oldest archives are deleted by a person, never by the daemon, and the deletion is chained in the log BEFORE the files go.
 
-/** The archives as prune candidates: the ends of each are read (two small reads), never the whole file. */
-export function pruneCandidates(layout: AuditLayout): PruneCandidate[] {
-  const out: PruneCandidate[] = [];
-  for (const a of listArchives(layout).archives) {
-    const first = parseEdge(readFirstLine(a.path));
-    const last = parseEdge(readLastLine(a.path));
-    if (first === null || last === null || first.seq !== a.firstSeq || last.seq !== a.lastSeq) {
-      throw new Error(`${a.path} cannot be pruned: its first or last entry is not an audit entry matching its name (entries #${a.firstSeq + 1}..#${a.lastSeq + 1}). Run machine audit verify, keep a copy of the file, restore it from a backup, then prune again`);
-    }
-    out.push({ name: a.name, firstSeq: a.firstSeq, lastSeq: a.lastSeq, lastHash: last.hash, entries: a.lastSeq - a.firstSeq + 1, bytes: a.bytes, oldestTs: first.ts ?? 'unknown', newestTs: last.ts ?? 'unknown' });
-  }
-  return out;
-}
+export { pruneCandidates };
 
 export function planAuditPrune(file: string, keep: number, via: string): PrunePlan {
   return planPrune(pruneCandidates(auditLayout(file)), keep, via);

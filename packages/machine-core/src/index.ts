@@ -953,4 +953,7 @@ export { LIFE_STATES, lifeLabel, lifeWord, type LifeDetail, type LifeState } fro
 export { layoutSignedHere, type SignedHereRow } from './signedHere.js';
 export { RETENTION_SECONDS, SKEW_SECONDS, WINDOW_MAX_SECONDS, admitDocument, advanceHorizon, canonicalState, checkAdmission, compareWrites, emptyFoldState, isAllowed, mergeStates, type FoldAdmitResult, type FoldBase, type FoldDoc, type FoldKind, type FoldState, type FoldWrite, type Refusal, type RefusalReason, type ShadowReport } from './convergentFold.js';
 export { POLICY_OP_ALLOW_VERSION, checkPolicyOpAdmission, isWideningItem, opItemKey, policyOpWrites, type PolicyOpReadOptions } from './policyOp.js';
+export { planWriteOp, type WriteOpRefusal, type WritePlan, type WritePlanContext } from './writeOpAdmission.js';
+export { composePolicy, type ComposeResult, type WriteEffect, type WriteState } from './effectiveWrites.js';
 export { PEER_RUN_LIMIT_SECONDS, PEER_RUN_WAY_OUT, runStoppedByLimitText } from './peerRunLimit.js';
+export { queryWritesCapability } from './opsCapability.js';

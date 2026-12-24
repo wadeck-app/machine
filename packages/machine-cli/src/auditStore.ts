@@ -2,6 +2,7 @@ import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, rea
 import { createHash } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import {
+  AUDIT_RETENTION_DAYS,
   AUDIT_SEGMENT_MAX_BYTES,
   retentionWarning,
   archiveSidecarName,
@@ -13,6 +14,7 @@ import {
   verifyAuditSegments,
   type AuditSegmentProblem,
   type MigrationPiece,
+  type PruneCandidate,
 } from '@wadeck-app/machine-core';
 import { writeFileAtomic } from './fsutil.js';
 
@@ -68,6 +70,20 @@ export function listArchives(layout: AuditLayout): { archives: ArchiveInfo[]; st
   }
   archives.sort((a, b) => a.firstSeq - b.firstSeq);
   return { archives, strays };
+}
+
+/** The archives as prune candidates: the ends of each are read (two small reads), never the whole file. */
+export function pruneCandidates(layout: AuditLayout): PruneCandidate[] {
+  const out: PruneCandidate[] = [];
+  for (const a of listArchives(layout).archives) {
+    const first = parseEdge(readFirstLine(a.path));
+    const last = parseEdge(readLastLine(a.path));
+    if (first === null || last === null || first.seq !== a.firstSeq || last.seq !== a.lastSeq) {
+      throw new Error(`${a.path} cannot be pruned: its first or last entry is not an audit entry matching its name (entries #${a.firstSeq + 1}..#${a.lastSeq + 1}). Run machine audit verify, keep a copy of the file, restore it from a backup, then prune again`);
+    }
+    out.push({ name: a.name, firstSeq: a.firstSeq, lastSeq: a.lastSeq, lastHash: last.hash, entries: a.lastSeq - a.firstSeq + 1, bytes: a.bytes, oldestTs: first.ts ?? 'unknown', newestTs: last.ts ?? 'unknown' });
+  }
+  return out;
 }
 
 /** True when the oldest retained segment does not start at entry 1: a use of an entry before it is unknowable (a prune, or a deletion by hand). */
@@ -346,7 +362,7 @@ export function migrateFiles(layout: AuditLayout, plan: MigrationPlanSummary, no
 export interface AuditStatusView {
   /** The line of `machine status`, then the warning line when one applies (at most two lines). */
   lines: string[];
-  document: { activeBytes: number; archives: number; archiveBytes: number; warnings: string[] };
+  document: { activeBytes: number; archives: number; archiveBytes: number; pastRetention: number; warnings: string[] };
 }
 
 const sizeText = (bytes: number): string => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MiB` : `${(bytes / 1024).toFixed(1)} KiB`);
@@ -356,8 +372,9 @@ const sizeText = (bytes: number): string => (bytes >= 1024 * 1024 ? `${(bytes / 
  * however big it is). A warning names the exact command: `machine audit prune --keep 20` above 20 archives, `machine audit migrate` for an
  * oversized log that was never cut into segments.
  */
-export function auditStatusView(file: string): AuditStatusView {
-  const { archives } = listArchives(auditLayout(file));
+export function auditStatusView(file: string, nowMs: number): AuditStatusView {
+  const layout = auditLayout(file);
+  const { archives } = listArchives(layout);
   const archiveBytes = archives.reduce((sum, a) => sum + a.bytes, 0);
   const activeBytes = existsSync(file) ? statSync(file).size : 0;
   const warnings: string[] = [];
@@ -366,7 +383,11 @@ export function auditStatusView(file: string): AuditStatusView {
   if (activeBytes > AUDIT_SEGMENT_MAX_BYTES && archives.length === 0) {
     warnings.push(`[warn] audit log is ${sizeText(activeBytes)}, above ${sizeText(AUDIT_SEGMENT_MAX_BYTES)} and not cut into segments: every start and every read pays for its whole size. Stop the daemon (\`machine stop\`), run \`machine audit migrate\` (add --dry-run to see the plan first; no line is rewritten), then start it again. The daemon also migrates it by itself at its next start`);
   }
-  const document = { activeBytes, archives: archives.length, archiveBytes, warnings: warnings.map((w) => w.replace(/^\[warn\] /, '')) };
+  const past = pastRetentionArchives(archives, nowMs, AUDIT_RETENTION_DAYS);
+  if (past.length > 0) {
+    warnings.push(`[warn] audit: ${past.length} archive${past.length === 1 ? '' : 's'} older than ${AUDIT_RETENTION_DAYS} days ${past.length === 1 ? 'is' : 'are'} still in ${layout.archiveDir} (the oldest ends ${past[0]?.ts}): the daemon deletes ${past.length === 1 ? 'it' : 'them'} at its next start, after a rotation or within 24 h of activity. If the daemon is not running, start it (\`machine daemon\`); if ${past.length === 1 ? 'it stays' : 'they stay'} while it runs, its log names the file and the cause (a file in use on Windows, for example)`);
+  }
+  const document = { activeBytes, archives: archives.length, archiveBytes, pastRetention: past.length, warnings: warnings.map((w) => w.replace(/^\[warn\] /, '')) };
   if (!existsSync(file) && archives.length === 0) {
     return { lines: ['audit log: none yet (it is created by the first request the daemon handles)'], document };
   }
@@ -425,4 +446,23 @@ export function verifyAuditFiles(file: string, options: { only?: 'active' | numb
     warnings.push('the chain cannot show a cut at the END of the newest segment (T-27): an entry removed from the tail leaves no trace here');
   }
   return { ok: set.ok, problems: set.problems, warnings, infos: [...infos, ...set.infos.map((i) => i.message)], segments: set.segments, totalEntries: set.totalEntries };
+}
+
+/**
+ * The archives (never the newest: it is never deleted) whose last entry is older than `days`, oldest first, with that time. Only the last line of each
+ * is read. An archive whose last line cannot be read is not counted (the daemon sweep warns about it with its path).
+ */
+export function pastRetentionArchives(archives: readonly ArchiveInfo[], nowMs: number, days: number): { name: string; ts: string }[] {
+  const out: { name: string; ts: string }[] = [];
+  for (const a of archives.slice(0, -1)) {
+    let ts: string | undefined;
+    try {
+      ts = parseEdge(readLastLine(a.path))?.ts;
+    } catch {
+      continue;
+    }
+    const ms = ts === undefined ? Number.NaN : Date.parse(ts);
+    if (Number.isFinite(ms) && ms < nowMs - days * 86_400_000) out.push({ name: a.name, ts: ts as string });
+  }
+  return out;
 }

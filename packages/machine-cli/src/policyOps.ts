@@ -66,6 +66,7 @@ export function opSummary(op: SignedPolicyOp): string {
   const first = items[0];
   if (first === undefined) return 'nothing';
   const same = items.every((i) => i.action === first.action && i.list === first.list && i.text === first.text);
+  if (items.every((i) => i.action === 'put' && i.list !== 'deny')) return items.length === 1 ? `allow ${first.shell}  ${JSON.stringify(first.text)}` : `${items.length} allows (first: ${first.shell}  ${JSON.stringify(first.text)})`;
   if (same && first.action === 'put') return items.length === 1 ? `block ${first.shell}  ${JSON.stringify(first.text)}` : `block ${JSON.stringify(first.text)} (${items.map((i) => i.shell).join(', ')})`;
   if (same && first.list === 'defaults') return items.length === 4 ? `remove ${JSON.stringify(first.text)} (every shell)` : `remove ${items.map((i) => i.shell).join(', ')}  ${JSON.stringify(first.text)}`;
   return `${items.length} items (first: ${first.action} ${first.shell}  ${JSON.stringify(first.text)})`;
@@ -108,7 +109,7 @@ export async function runPolicyOpsQuery(configDir: string, i: PolicyOpsInput): P
     const a = asked.value.answer;
     status = { asked: true, opsLevel: a.opsLevel, store: a.store, retainedCount: a.retainedCount, peerNow: a.now };
     try {
-      noteOpsLevel(configDir, { target: target.uuid, level: a.opsLevel, source: 'op-status', now });
+      noteOpsLevel(configDir, { target: target.uuid, level: a.opsLevel, source: 'op-status', now, writes: a.writes === true });
     } catch (e) {
       i.say(`[warn] what ${target.name} supports could not be remembered: ${(e as Error).message}\n`);
     }

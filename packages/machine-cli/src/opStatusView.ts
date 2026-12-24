@@ -1,4 +1,10 @@
-import { retainedOps, type OpStatusView, type OpsStoreState } from '@wadeck-app/machine-core';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { retainedOps, type OpState, type OpStatusView, type OpsStoreState } from '@wadeck-app/machine-core';
+import { readAdminPin } from './admin.js';
+import { readMachine } from './identity.js';
+import { writeAdmitCtx } from './policyWrites.js';
+import { WRITE_OPS_STATUS_NAME, writeOpStates } from './writeAdmit.js';
 import type { OpStatusDeps } from './peerService.js';
 import { nodeStoreCtx, readStoreLine, storeInvolved, type StoreLine, type StoreRefusalCode } from './policyStore.js';
 
@@ -22,7 +28,21 @@ export function opsStoreStateOf(line: StoreLine): OpsStoreState {
 
 const rowsOf = (value: unknown): Array<Record<string, unknown>> => (Array.isArray(value) ? value.filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null && !Array.isArray(r)) : []);
 
+/** The status of the format 2 ops (allow writes): from their own rows and the write store, independent of the restriction store. Absent when this machine never took one. */
+function writeRows(configDir: string): OpStatusView['writes'] {
+  if (!existsSync(join(configDir, WRITE_OPS_STATUS_NAME))) return undefined;
+  const now = Math.floor(Date.now() / 1000);
+  const states = writeOpStates(writeAdmitCtx(configDir, { adminPublicKey: readAdminPin(configDir).adminPublicKey, selfUuid: readMachine(configDir).uuid, now }));
+  return [...states].map(([id, state]) => ({ id, state: state as OpState }));
+}
+
 export function readOpStatusView(configDir: string): OpStatusView {
+  const writes = writeRows(configDir);
+  const view = readRestrictionView(configDir);
+  return writes === undefined ? view : { ...view, writes };
+}
+
+function readRestrictionView(configDir: string): OpStatusView {
   // Nothing was ever stored here: answers without an admin key or an identity, as a bare directory must keep working.
   if (!storeInvolved(configDir)) return { store: 'old-layout', retained: [], covered: [], admissions: [], deferred: [] };
   const line = readStoreLine(nodeStoreCtx(configDir, Math.floor(Date.now() / 1000)));

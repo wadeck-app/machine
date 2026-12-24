@@ -1,16 +1,22 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import {
   AUDIT_KEEP_TAIL_LINES,
+  AUDIT_RETENTION_DAYS,
   AUDIT_SEGMENT_MAX_BYTES,
+  AUDIT_USUAL_SWEEP_ARCHIVES,
+  AUDIT_USUAL_SWEEP_SPAN_DAYS,
   GENESIS_HASH,
   appendAudit,
   buildSealLine,
+  parseArchiveName,
+  planAgePrune,
   retentionWarning,
   verifyAuditChain,
   verifyJunction,
   verifySegment,
   type Json,
+  type PruneCandidate,
   type SealFields,
 } from '@wadeck-app/machine-core';
 import {
@@ -21,6 +27,7 @@ import {
   migrateFiles,
   migrationFile,
   parseEdge,
+  pruneCandidates,
   planMigrationOfFile,
   readFirstLine,
   readLastLine,
@@ -83,6 +90,91 @@ export interface AuditLogOptions {
   /** Tests only: called before step n (1..5) of a migration; throwing simulates a crash there. */
   migrationStepHook?: MigrationStepHook;
   now?: () => Date;
+  /**
+   * Retention of the archives (D-7-2, D-7-6): when set, the log sweeps the archives older than 90 days after a rotation and at most once per 24 h from
+   * `write` (no timer), and `sweepAtStart()` does it at once. Unset (the CLI, the wake log writers, tests): nothing is ever deleted by this log.
+   */
+  retention?: RetentionOptions;
+}
+
+export interface RetentionOptions {
+  /** Default 90 (`AUDIT_RETENTION_DAYS`). */
+  days?: number;
+  /** A `[warn]` of the daemon log (the text has no `[warn]` prefix). Told at most once per text and per day. Never silent. */
+  warn: (text: string) => void;
+  /**
+   * Called before each sweep with the seq of the last entry. Returns the seq up to which the usage stats are durable (an archive above it is kept), or
+   * undefined when there are no usage stats. Throwing skips the sweep and is a `[warn]`.
+   */
+  beforeSweep?: (headSeq: number) => number | undefined;
+  /** Called after each sweep that ran (a failure of it is a `[warn]` and never reaches `write`): the daemon sweeps `wake-audit.log` here. */
+  afterSweep?: (nowMs: number, atStart: boolean) => void;
+  /** Default 24 h. Tests only. */
+  intervalMs?: number;
+  /** Tests only: the delete of a file. */
+  unlink?: (path: string) => void;
+}
+
+export interface AgeSweepOptions {
+  /** The clock (epoch ms). Never read from the system here. */
+  nowMs: number;
+  /** Default `AUDIT_RETENTION_DAYS`. */
+  days?: number;
+  /** Written in the seal. Default `daemon`. */
+  via?: string;
+  /** Apply a plan that removes more than usual (D-7-16). Default false: the plan is refused and told. The daemon start sets it (Q-S2). */
+  allowUnusual?: boolean;
+  /** An archive whose last entry is above this seq is not deleted (the usage stats are not durable up to it, spec 3.3). */
+  statsThroughSeq?: number;
+  /** Tests only: called after the seal is written and before the first file is deleted; throwing simulates a crash there. */
+  afterSeal?: () => void;
+  /** Tests only: the delete of a file (a failure is an injected EBUSY). */
+  unlink?: (path: string) => void;
+}
+
+export interface AgeSweepResult {
+  /** Archives deleted (their sidecars are not counted). */
+  deleted: number;
+  sealWritten: boolean;
+  /** Every reason something that could be deleted was not, with the path and the next step. */
+  warnings: string[];
+  /** The alarm text of a sweep that removed (or would remove, once confirmed) more than usual. */
+  unusual: string | null;
+  /** Set when an unusual plan was NOT applied: nothing was sealed or deleted. */
+  refused?: string;
+  /** Files that could not be deleted (path, cause, next step); the seal is already written, the next sweep retries. */
+  failed: string[];
+}
+
+const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/** The ranges of the `audit-pruned` entries in these lines (the active file): what a previous sweep already decided to delete. A line that is not an entry with that event is ignored. */
+function sealedRanges(lines: readonly string[]): { firstSeq: number; lastSeq: number }[] {
+  const out: { firstSeq: number; lastSeq: number }[] = [];
+  for (const line of lines) {
+    if (!line.includes('"audit-pruned"')) continue;
+    try {
+      const e = (JSON.parse(line) as { entry?: { event?: unknown; firstSeq?: unknown; lastSeq?: unknown } }).entry;
+      if (e?.event === 'audit-pruned' && typeof e.firstSeq === 'number' && typeof e.lastSeq === 'number') out.push({ firstSeq: e.firstSeq, lastSeq: e.lastSeq });
+    } catch {
+      // A damaged line is the business of the verification, not of the sweep.
+    }
+  }
+  return out;
+}
+
+/** The time (epoch ms) of the newest entry that has one (a seal has none); 0 when no line has a readable time. */
+function newestEntryMsOf(lines: readonly string[]): number {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const ts = (JSON.parse(lines[i] as string) as { entry?: { ts?: unknown } }).entry?.ts;
+      const ms = typeof ts === 'string' ? Date.parse(ts) : Number.NaN;
+      if (Number.isFinite(ms)) return ms;
+    } catch {
+      // keep looking further back
+    }
+  }
+  return 0;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -104,6 +196,11 @@ export class FileAuditLog {
   private readonly rotationHook: RotationStepHook;
   /** Problems found at open that do not stop the log (a broken junction between OLD archives, too many archives): the daemon prints them. */
   readonly warnings: string[] = [];
+  private readonly clock: () => Date;
+  private readonly retention: RetentionOptions | undefined;
+  private lastSweepAt: number | undefined;
+  /** Warning text to the day it was last told: once per cause per day. */
+  private readonly warnedOn = new Map<string, string>();
 
   constructor(private readonly file: string, options: AuditLogOptions = {}) {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -113,6 +210,8 @@ export class FileAuditLog {
     this.notice = options.onNotice ?? ((text) => process.stderr.write(`[machine] ${text}\n`));
     this.rotationHook = options.rotationStepHook ?? (() => undefined);
     const now = options.now ?? (() => new Date());
+    this.clock = now;
+    if (options.retention !== undefined) this.retention = options.retention;
     cleanLeftovers(this.layout);
     this.migrateIfNeeded(options, now);
     this.openChain();
@@ -253,24 +352,30 @@ export class FileAuditLog {
 
   write(entry: Record<string, Json>): void {
     const incoming = Buffer.byteLength(appendAudit({ prevHash: this.prev, seq: this.seq, entry }).line) + 1;
-    this.rotateIfNeeded(incoming);
+    const rotated = this.rotateIfNeeded(incoming);
     // The rotation appends its own entry: the line is chained after it, so it is built after.
     const { line, hash } = appendAudit({ prevHash: this.prev, seq: this.seq, entry });
     appendFileSync(this.file, `${line}\n`, { mode: 0o600 });
     this.prev = hash;
     this.seq += 1;
+    // D-7-6: after the line is durable. A failure of the sweep never reaches the caller: "no audit, no execution" is about the line, not the cleanup.
+    if (this.retention !== undefined) {
+      const due = rotated || this.lastSweepAt === undefined || this.clock().getTime() - this.lastSweepAt >= (this.retention.intervalMs ?? SWEEP_INTERVAL_MS);
+      if (due) this.sweepFromTrigger(false);
+    }
   }
 
-  /** ROT-1: cut the active segment before the line that would take it above the limit. Under its own lock (the writers outside the daemon already hold `<file>.lock`). */
-  private rotateIfNeeded(incomingBytes: number): void {
+  /** ROT-1: cut the active segment before the line that would take it above the limit. Under its own lock (the writers outside the daemon already hold `<file>.lock`). Returns whether it rotated. */
+  private rotateIfNeeded(incomingBytes: number): boolean {
     const size = existsSync(this.file) ? statSync(this.file).size : 0;
-    if (size + incomingBytes <= this.segmentMaxBytes) return;
+    if (size + incomingBytes <= this.segmentMaxBytes) return false;
     withFileLock(`${this.file}.rotate`, () => {
       const result = rotateFiles(this.layout, readLines(this.file), { keepTailLines: this.keepTailLines, hook: this.rotationHook });
       this.rotationHook(6);
       this.writeSeal({ event: 'audit-rotated', archive: result.archiveName, firstSeq: result.firstSeq, lastSeq: result.lastSeq, lastHash: result.lastHash, entries: result.entries, bytes: result.bytes });
-      this.notice(`audit: rotated ${basename(this.file)}: ${result.entries} entries (#${result.firstSeq + 1}..#${result.lastSeq + 1}) archived in ${result.archiveName}; the newest ${this.keepTailLines} stay in the active file (nothing is deleted)`);
+      this.notice(`audit: rotated ${basename(this.file)}: ${result.entries} entries (#${result.firstSeq + 1}..#${result.lastSeq + 1}) archived in ${result.archiveName}; the newest ${this.keepTailLines} stay in the active file (archives older than ${AUDIT_RETENTION_DAYS} days are deleted by the daemon)`);
     });
+    return true;
   }
 
   /** A chained seal entry (`audit-rotated`, `audit-pruned`, `audit-migrated`) after the last line written. */
@@ -280,6 +385,154 @@ export class FileAuditLog {
     appendFileSync(this.file, `${line}\n`, { mode: 0o600 });
     this.prev = hash;
     this.seq += 1;
+  }
+
+  // ---------------------------------------------------------------- retention (D-7-2 .. D-7-14)
+
+  /** Daemon start (Q-S2: the sweep runs whatever the stop duration, so an unusual plan is applied and told). Call after the usage stats caught up. Never throws. */
+  sweepAtStart(): AgeSweepResult | undefined {
+    if (this.retention === undefined) throw new Error(`${this.file} was opened without the \`retention\` option: it deletes nothing. Pass \`retention\` when opening the log of the daemon`);
+    return this.sweepFromTrigger(true);
+  }
+
+  private warnOnce(text: string): void {
+    const day = this.clock().toISOString().slice(0, 10);
+    if (this.warnedOn.get(text) === day) return;
+    this.warnedOn.set(text, day);
+    this.retention?.warn(text);
+  }
+
+  private sweepFromTrigger(atStart: boolean): AgeSweepResult | undefined {
+    const retention = this.retention as RetentionOptions;
+    const days = retention.days ?? AUDIT_RETENTION_DAYS;
+    const nowMs = this.clock().getTime();
+    // Set first: a sweep that fails is retried at the next trigger (a rotation, 24 h, a start), not by every write.
+    this.lastSweepAt = nowMs;
+    let result: AgeSweepResult | undefined;
+    try {
+      const statsThroughSeq = retention.beforeSweep?.(this.lastSeq());
+      result = this.pruneOlderThan({
+        nowMs,
+        days,
+        allowUnusual: atStart,
+        ...(statsThroughSeq === undefined ? {} : { statsThroughSeq }),
+        ...(retention.unlink === undefined ? {} : { unlink: retention.unlink }),
+      });
+      for (const w of result.warnings) this.warnOnce(w);
+      if (result.refused !== undefined) this.warnOnce(result.refused);
+      else if (result.unusual !== null) this.warnOnce(result.unusual);
+    } catch (e) {
+      this.warnOnce(`audit: the sweep of the archives older than ${days} days failed (${(e as Error).message}): nothing is deleted until it succeeds and the log itself is not affected. It is retried at the next rotation, the next start and every 24 h; \`machine audit verify\` checks ${this.layout.archiveDir}`);
+    }
+    try {
+      retention.afterSweep?.(nowMs, atStart);
+    } catch (e) {
+      this.warnOnce(`audit: the sweep that follows the audit sweep failed (${(e as Error).message}): it is retried at the next trigger and no command is affected`);
+    }
+    return result;
+  }
+
+  /**
+   * The age based prune of the daemon (D-7-3): the `audit-pruned` seal is chained from THIS log's head FIRST, then the archives are deleted, oldest first
+   * (one failure stops the run: what stays is always a suffix, never a hole). A crash or a failed delete leaves a seal and files: the next call finishes
+   * the deletion of every archive inside a sealed range without a second seal (D-7-7). Never the newest archive nor the active file; nothing at all when
+   * the clock is earlier than the newest entry. Never throws for a delete that fails; the result says what was kept and why.
+   */
+  pruneOlderThan(options: AgeSweepOptions): AgeSweepResult {
+    const layout = this.layout;
+    const days = options.days ?? AUDIT_RETENTION_DAYS;
+    const unlink = options.unlink ?? unlinkSync;
+    const result: AgeSweepResult = { deleted: 0, sealWritten: false, warnings: [], unusual: null, failed: [] };
+    const active = existsSync(this.file) ? readLines(this.file) : [];
+
+    // 1. Finish what a seal of the active file already decided (crash, failed delete), then the sidecars whose archive is gone.
+    const sealed = sealedRanges(active);
+    const listed = listArchives(layout).archives;
+    const newest = listed[listed.length - 1];
+    const covered = listed.filter((a) => a !== newest && sealed.some((s) => a.firstSeq >= s.firstSeq && a.lastSeq <= s.lastSeq));
+    this.deleteArchives(covered, unlink, result, (n) => `finished deleting ${n} archive${n === 1 ? '' : 's'} that an audit-pruned entry already records`);
+    this.removeOrphanSidecars(unlink, result);
+    if (result.failed.length > 0) return result;
+
+    // 2. The plan by age.
+    const plan = planAgePrune(pruneCandidates(layout), { nowMs: options.nowMs, newestEntryMs: newestEntryMsOf(active), days, archiveDir: layout.archiveDir, via: options.via ?? 'daemon' });
+    if (!plan.ok) {
+      result.refused = plan.message;
+      return result;
+    }
+    result.warnings.push(...plan.warnings);
+    if (plan.seal === null) return result;
+    const first = plan.delete[0] as PruneCandidate;
+    const last = plan.delete[plan.delete.length - 1] as PruneCandidate;
+    const range = `${plan.delete.length} archive${plan.delete.length === 1 ? '' : 's'} (#${first.firstSeq + 1}..#${last.lastSeq + 1}, ${first.oldestTs} .. ${last.newestTs}) in ${layout.archiveDir}`;
+    const above = options.statsThroughSeq;
+    if (above !== undefined && plan.delete.some((a) => a.lastSeq > above)) {
+      result.warnings.push(`${range} are past ${days} days but were kept: the usage stats (last-use.json) are durable only up to entry #${above + 1}, so deleting them could lose a last use. Nothing was sealed or deleted; the sweep runs again at the next rotation, start or 24 h, once last-use.json is written (see the earlier warning about it)`);
+      return result;
+    }
+    result.unusual = plan.unusual;
+    if (plan.unusual !== null && options.allowUnusual !== true) {
+      result.refused = `the sweep would remove ${range}, more than usual (at most ${AUDIT_USUAL_SWEEP_ARCHIVES} archives and ${AUDIT_USUAL_SWEEP_SPAN_DAYS} days of history): nothing was sealed or deleted, all ${plan.keep.length + plan.delete.length} archives are kept. It is normal after the daemon was stopped for a long time; otherwise the system clock may be set too far ahead (check the date). To apply it: \`machine stop\` then \`machine daemon\` (a start deletes whatever is past ${days} days and records it as an audit-pruned entry), or with the daemon stopped \`machine audit prune --keep ${plan.keep.length}\``;
+      return result;
+    }
+
+    // 3. The seal first (chained from the live head), then the files.
+    this.writeSeal(plan.seal);
+    result.sealWritten = true;
+    options.afterSeal?.();
+    const sealSeq = this.seq;
+    this.deleteArchives(plan.delete.map((c) => ({ name: c.name, path: join(layout.archiveDir, c.name) })), unlink, result, (n) => `pruned ${n} archive${n === 1 ? '' : 's'} (#${first.firstSeq + 1}..#${last.lastSeq + 1}, ${first.oldestTs} .. ${last.newestTs}), recorded in entry #${sealSeq}`);
+    return result;
+  }
+
+  /** Deletes the archives oldest first with their sidecars. The first archive that cannot be deleted stops the run (the rest stays a suffix); a sidecar that cannot be deleted does not. */
+  private deleteArchives(list: readonly { name: string; path: string }[], unlink: (path: string) => void, result: AgeSweepResult, what: (deleted: number) => string): void {
+    if (list.length === 0) return;
+    let deleted = 0;
+    const fail = (path: string, e: unknown, note: string): void => {
+      const text = `could not delete ${path} (${(e as Error).message}): the audit-pruned entry is already recorded, so nothing is lost and ${note}. If it persists, close what holds the file open (antivirus, backup, indexer, an editor) or delete it by hand, then run \`machine audit verify\``;
+      result.failed.push(text);
+      result.warnings.push(text);
+    };
+    for (const a of list) {
+      try {
+        unlink(a.path);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+          fail(a.path, e, `this archive and the newer ones past the retention stay (so the log keeps no hole); the next sweep (next rotation, start or 24 h) retries`);
+          break;
+        }
+      }
+      deleted += 1;
+      result.deleted += 1;
+      const side = `${a.path}.meta.json`;
+      try {
+        unlink(side);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') fail(side, e, 'only its counts are left; the next sweep removes it');
+      }
+    }
+    this.notice(`audit: ${what(deleted)}${result.failed.length > 0 ? `; ${result.failed.length} file(s) could not be deleted (see the warning)` : ''}`);
+  }
+
+  /** A sidecar whose archive is gone (a delete that stopped between the two files) is removed. */
+  private removeOrphanSidecars(unlink: (path: string) => void, result: AgeSweepResult): void {
+    const dir = this.layout.archiveDir;
+    if (!existsSync(dir)) return;
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.meta.json')) continue;
+      const base = name.slice(0, -'.meta.json'.length);
+      if (!parseArchiveName(base, this.layout.prefix).ok || existsSync(join(dir, base))) continue;
+      const path = join(dir, name);
+      try {
+        unlink(path);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        const text = `could not delete ${path} (${(e as Error).message}): its archive is already gone, only its counts are left; the next sweep retries`;
+        result.failed.push(text);
+        result.warnings.push(text);
+      }
+    }
   }
 
   /** Seq of the last line written (-1 when the log is empty). */

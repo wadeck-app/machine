@@ -588,10 +588,10 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         // The audit log: sizes only (stat and the folder listing), a warning with the exact fix when it needs `machine audit prune` or `migrate`. Unreadable: a warning, status stays readable.
         const auditView = ((): ReturnType<typeof auditStatusView> => {
           try {
-            return auditStatusView(auditLogFile(configDir));
+            return auditStatusView(auditLogFile(configDir), (io.now?.() ?? new Date()).getTime());
           } catch (e) {
             const message = `[warn] the audit log cannot be inspected: ${(e as Error).message}. Fix the permissions of ${configDir}, then run \`machine audit verify\``;
-            return { lines: [message], document: { activeBytes: 0, archives: 0, archiveBytes: 0, warnings: [message] } };
+            return { lines: [message], document: { activeBytes: 0, archives: 0, archiveBytes: 0, pastRetention: 0, warnings: [message] } };
           }
         })();
         // Whether this machine holds the encrypted admin key (never its content). Local files only.
