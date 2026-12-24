@@ -125,7 +125,7 @@ const GROUPS: GroupHelp[] = [
           'stdin raw bytes   the daemon judges the RAW bytes: JSON unicode escapes inside strings (backslash-u sequences, for NUL or a bidi control) are NOT interpreted, the command that receives the payload decodes them and must validate its fields; zero-width and private-use characters are not refused by utf8-text',
           '--out <file>   write the signed policy to a file instead of sending it',
           '--list   show what is allowed on the machine, numbered (no command)',
-          '--remove   withdraw the command (by its text, --shell narrows it) or --index <n>, the number shown by --list or `machine allowed`',
+          '--remove   withdraw the command (by its text, --shell narrows it) or --index <n>, the number shown by --list or `machine allowed`. For a machine known to hold restrictions, a removal by text is ONE signed increment sent WITHOUT reading the machine (every shell when --shell is absent; it needs no base version and reaches a sleeping machine); --index, --out and a text with <@alias> need the list, so they go as a whole policy built on a read (said). `machine admin policy ops <machine>` shows what became of it',
           '--prune-expired   sign the policy WITHOUT its expired entries and nothing else (no command; y/N and passphrase as for an allow); every allow already drops them before the 16 KiB size check and says how many',
         ],
         examples: [
@@ -150,6 +150,31 @@ const GROUPS: GroupHelp[] = [
           'refused   a machine in policy mode local (`machine policy delegate` there gives the list back), a machine on an older build (`machine cli update` on it), a policy signed by another admin key, a machine restored from an older copy',
         ],
         examples: ['machine admin policy refresh laptop'],
+      },
+      {
+        name: 'policy ops',
+        usage: 'policy ops <machine> [--resend]',
+        text: 'what became of the RESTRICTIONS signed here for a machine (`admin allow --remove`, `admin block` sent as signed increments): the state each one reached on the machine, with the cause and the fix',
+        options: [
+          '<machine>   name, alias, uuid or unique uuid prefix of a trusted machine',
+          'what happens   the machine is asked with the unsigned op-status question (no passphrase, no read of its policy); the state is what the machine REPORTS, not verified, and never grants a right. A machine that cannot be reached still shows the list, with the state not known',
+          'states   applied (in force), lifted (a later whole policy named it), waiting (not received yet), held (kept by the machine, the reason and the fix are shown), refused (final), expired (the window of 3 days passed: sign it again, a new restriction)',
+          '--resend   send again the restrictions the machine does not hold (waiting or held, inside their window); one passphrase, only when something is sent; safe to repeat (the document id is the id of the restriction)',
+          'when   a restriction goes as an increment only to a machine KNOWN to hold them (learned from op-status, a policy refresh or an acknowledged restriction); otherwise it goes as a whole policy built on a read, and the command says so',
+        ],
+        examples: ['machine admin policy ops laptop', 'machine admin policy ops laptop --resend'],
+      },
+      {
+        name: 'policy reset',
+        usage: 'policy reset <machine>',
+        text: 'repair the restriction store of a machine that cannot read it (damaged file): signs ONE policy that replaces the store. It DROPS every restriction retained there without reading it, so it asks first',
+        options: [
+          '<machine>   name, alias, uuid or unique uuid prefix of a trusted machine; an unreachable machine is named BEFORE the passphrase',
+          'what happens   the machine is asked (extended read, signed with the admin key) and issues a token bound to the damaged file; the reset policy carries the token on the reset base and is built on the last verified copy held here (empty when there is none, said), then y/N and the passphrase',
+          'not repaired here   a store that is missing, rolled back or unreadable has no token: the cause of the machine is shown and nothing is signed (recovery is a whole policy on the floor version, not built in the CLI yet)',
+          'afterwards   `machine admin policy ops <machine>` lists the restrictions signed here: sign again the ones you still want',
+        ],
+        examples: ['machine admin policy reset laptop'],
       },
       {
         name: 'allow-set',
@@ -180,7 +205,8 @@ const GROUPS: GroupHelp[] = [
           '--shell   the shell of the command, part of the entry (default: as for allow, never guessed for another machine); a block is per shell: the same text under another shell stays allowed (the review names it)',
           'template   the same <label:type> placeholders as `admin allow`; a typed block matches only the values its types accept, a value outside them is NOT blocked. Prefer ONE typed block to several exact ones: the signed document holds 16 KiB and at most 50 blocks',
           '--reason <text>   why (printable ASCII, 1 to 120 characters, no secret): the caller who is refused and the audit log of the machine read it',
-          '--out <file>   write the signed policy to a file instead of sending it',
+          '--out <file>   write the signed policy to a file instead of sending it (a whole policy, never an increment)',
+          'increment   for a machine known to hold restrictions, a block is ONE signed increment sent WITHOUT reading the machine (it reaches a sleeping machine); --reason, --out and a text with <@alias> go as a whole policy built on a read, said. `machine admin policy ops <machine>` shows what became of it',
           '--remove   withdraw a block by its text (--shell narrows it) or --index <n>, the number `machine admin allow <machine> --list` shows under "Blocked". Removing WIDENS what the machine can run: it needs your signature like every change that widens',
           'review   before the passphrase: the difference, the allow entries the block now refuses, the same text allowed under another shell, the size of the signed document (a warning from 80 percent of 16 KiB)',
           'a block has no --times, --for, --until (an expiring block would be lifted by the clock without your signature), no --stdin and no --peer (it applies to every peer)',
@@ -642,7 +668,11 @@ export function helpRequest(positional: string[], helpFlag: boolean): HelpAnswer
   if (first === 'help') return second === undefined ? { kind: 'global' } : topic(second, third);
   if (find(first) !== undefined) {
     if (second === 'help') return topic(first, third);
-    if (helpFlag) return topic(first, second);
+    if (helpFlag) {
+      // `machine admin policy ops --help`: a subcommand of two words has its own text.
+      const two = second !== undefined && third !== undefined ? find(first)?.subs.find((x) => x.name === `${second} ${third}`) : undefined;
+      return topic(first, two !== undefined ? `${second} ${third}` : second);
+    }
   }
   // `machine ping --help`: the text of that command (a command that is not a group has a topic).
   if (helpFlag && first !== undefined && Object.hasOwn(HELP_TOPICS, first) && second === undefined) return { kind: 'text', text: HELP_TOPICS[first] as string };

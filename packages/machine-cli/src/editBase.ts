@@ -56,6 +56,8 @@ export interface PrepareInput {
   pair?: Unlocked;
   /** The caller already reached the target with that key: no probe. */
   reached?: boolean;
+  /** The caller already tried to reach the target and could not (the connection error): no second probe, the explicit choice is offered at once. */
+  knownUnreachable?: string;
 }
 
 const yes = (answer: string): boolean => /^\s*(y|yes)\s*$/i.test(answer);
@@ -68,7 +70,9 @@ export async function prepareEditBase(configDir: string, source: EditBaseSource,
   const unlock = async (): Promise<Unlocked> => (pair ??= await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say)));
 
   let why: { reason: 'unreachable' | 'peer-too-old'; text: string } | undefined;
-  if (o.reached !== true) {
+  if (o.knownUnreachable !== undefined) {
+    why = { reason: 'unreachable', text: `${target.name} cannot be reached (${o.knownUnreachable})` };
+  } else if (o.reached !== true) {
     const probe = await withSession(async () => undefined);
     if (!probe.ok) why = { reason: 'unreachable', text: `${target.name} cannot be reached (${probe.error})` };
   }

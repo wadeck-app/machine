@@ -19,6 +19,7 @@ import {
   type SignedDocument,
   type SignedNoticeRecipients,
   type SignedPolicy,
+  type SignedPolicyOp,
   type SignedRegistration,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
@@ -446,6 +447,36 @@ export async function distributePolicy(signed: SignedPolicy, sender: Sender): Pr
   if (!report.aborted && report.failures.length === 0) {
     await sendNoticeRecipients(sender, report, [to]);
   }
+  return report;
+}
+
+/**
+ * A signed restriction op (policy-deltas-candidate.md 2): ONE document of kind `policy-op` to its target, direct first, then the relay inbox. The document id derives from the
+ * op id, so sending again is the same document (the relay answers `id_conflict`, counted as already there). The list of notice recipients does NOT ride an op: it rides policies.
+ */
+export async function distributePolicyOp(signed: SignedPolicyOp, sender: Sender): Promise<DistributionReport> {
+  const report = emptyReport();
+  report.machines = 1;
+  const to = { uuid: signed.body.target, name: nameOfRecipient(sender, signed.body.target) };
+  await put(sender, report, to, 'policy-op', () => {
+    const issuedAt = signed.body.issuedAt;
+    const expiresAt = Math.min(issuedAt + DOCUMENT_RETENTION_SECONDS, signed.body.notAfter);
+    if (expiresAt <= sender.now()) {
+      throw new Error(`the restriction could be applied until ${new Date(signed.body.notAfter * 1000).toISOString()}, which has passed: sign it again (a new restriction with a new window)`);
+    }
+    return buildDocument(
+      {
+        kind: 'policy-op',
+        to: to.uuid,
+        id: documentId(`v2:policy-op:${to.uuid}:${signed.body.id}`),
+        issuedAt,
+        expiresAt,
+        payload: signed as unknown as Json,
+        recipientIdentityPublicKey: recipientKeyOf(sender, to.uuid),
+      },
+      sender.adminPrivateKeyPkcs8,
+    );
+  });
   return report;
 }
 

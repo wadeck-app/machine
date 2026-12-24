@@ -930,3 +930,4 @@ export {
   type StoreFs,
   type StoreHealth,
 } from './policyGenerations.js';
+export { buildResetBody, describeOpState, restrictionItems, type OpStateContext, type OpStateText, type RestrictionItems, type RestrictionRequest, type ResetContext as RestrictionResetContext } from './restrictionOp.js';

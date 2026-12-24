@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { signPolicy, verifyPolicyRead, type SignedPolicy } from '@wadeck-app/machine-core';
+import { buildPolicyOp, signPolicy, signPolicyOp, verifyPolicyRead, type SignedPolicy } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAdminPin, unlockAdminKey } from './admin.js';
 import { readMachine } from './identity.js';
 import { refreshLines, refreshPolicyOf, unreachableFix, type SessionRunner } from './policyRefresh.js';
 import { policiesDir, policyRecordFile, readPolicyRecord, takeRecordNotices } from './policyRecord.js';
+import { readOpsCapability } from './opsCapabilityStore.js';
 import { cli, provision } from './testing.js';
 
 // `machine admin policy refresh <machine>` (MACH-174): probe BEFORE the passphrase, ONE unlock, a signed policy-read, the verified policy replaces the copy. The
@@ -66,7 +67,8 @@ function peer(reply: (frame: any) => unknown, online = true): Peer {
   };
   return state;
 }
-const answerOf = (over: Record<string, unknown>) => (frame: any) => ({ type: 'policy-read', id: frame.request.body.id, now, mode: 'admin', version: 0, highestSeen: 0, ...over });
+const answerOf = (over: Record<string, unknown>) => (frame: any) => ({ type: 'policy-read', id: frame.request.body.id, now, mode: 'admin', version: 0, highestSeen: 0, ...(frame.request.body.v === 2 && over['mode'] !== 'local' ? { ops: OPS_OLD_LAYOUT } : {}), ...over });
+const OPS_OLD_LAYOUT = { state: 'old-layout', opsLevel: 1, gen: 0, total: 0, cursor: 0, retained: [] };
 
 function refresh(p: Peer, prompts: string[] = [], dir = a) {
   return refreshPolicyOf(dir, {
@@ -157,5 +159,49 @@ describe('machine admin policy refresh (command line)', () => {
     const self = await cli(a, ['admin', 'policy', 'refresh', 'desktop']);
     expect(self.err).toMatch(/that is this machine[\s\S]*machine allowed/);
     expect(existsSync(policyRecordFile(a, uuid))).toBe(true);
+  });
+});
+
+describe('machine admin policy refresh: restrictions and capability (decision 49)', () => {
+  it('reads with the extended request, records the op level the machine answered as learned from policy-read, and says how many restrictions it holds', async () => {
+    const p = peer(answerOf({ version: 3, highestSeen: 3, document: atVersion(3), ops: { state: 'ok', opsLevel: 1, gen: 2, total: 0, cursor: 0, retained: [] } }));
+    const r = await refresh(p);
+    expect(r.kind).toBe('refreshed');
+    expect(p.frames[0].request.body.v).toBe(2);
+    expect(readOpsCapability(a).targets[uuid]).toMatchObject({ level: 1, source: 'policy-read' });
+  });
+
+  it('an older build refuses the extended request: said as a warning, the plain read follows, and NOTHING is recorded', async () => {
+    const p = peer((frame: any) => (frame.request.body.v === 2 ? { type: 'refused', reason: 'malformed', message: 'x' } : answerOf({ version: 3, highestSeen: 3, document: atVersion(3) })(frame)));
+    const r = await refresh(p);
+    expect(r.kind).toBe('refreshed');
+    expect(r.kind === 'refreshed' && r.outcome.warnings.join('\n')).toMatch(/older build.*without its restrictions/s);
+    expect(p.frames.map((f) => f.request.body.v)).toEqual([2, 1]);
+    expect(readOpsCapability(a).targets).toEqual({});
+  });
+
+  it('an unusable store is refused as before and the level it answered is still recorded (it did answer)', async () => {
+    const p = peer(answerOf({ ops: { state: 'damaged', opsLevel: 1, gen: 0, total: 0, cursor: 0, retained: [], floor: 4, message: 'file damaged' } }));
+    const r = await refresh(p);
+    expect(r).toMatchObject({ kind: 'failed', reason: 'store-unusable' });
+    expect(readOpsCapability(a).targets[uuid]).toMatchObject({ level: 1 });
+  });
+});
+
+describe('machine admin policy refresh: retained restrictions', () => {
+  it('verifies the restrictions of the answer and says how many sit on top of the policy', async () => {
+    const op = signPolicyOp(buildPolicyOp({ target: uuid, adminKeyId: readAdminPin(a).adminKeyId, signer: selfUuid, now, items: [{ list: 'deny', shell: 'sh', text: 'reboot', action: 'put', expanded: 'reboot' }] }), privateKey);
+    const p = peer(answerOf({ version: 3, highestSeen: 3, document: atVersion(3), ops: { state: 'ok', opsLevel: 1, gen: 2, total: 1, cursor: 0, retained: [op] } }));
+    const r = await refresh(p);
+    expect(r.kind === 'refreshed' && refreshLines('laptop', r.outcome, now, r.ops).join('\n')).toMatch(/laptop holds 1 restriction on top of that policy.*machine admin policy ops laptop/s);
+  });
+
+  it('a restriction that does not verify is refused, nothing replaces the copy, and the fix names the key check', async () => {
+    const other = (await import('@wadeck-app/machine-core')).generateSigningKeyPair();
+    const op = signPolicyOp(buildPolicyOp({ target: uuid, adminKeyId: readAdminPin(a).adminKeyId, signer: selfUuid, now, items: [{ list: 'deny', shell: 'sh', text: 'reboot', action: 'put', expanded: 'reboot' }] }), other.privateKeyPkcs8);
+    const p = peer(answerOf({ version: 3, highestSeen: 3, document: atVersion(3), ops: { state: 'ok', opsLevel: 1, gen: 2, total: 1, cursor: 0, retained: [op] } }));
+    const r = await refresh(p);
+    expect(r).toMatchObject({ kind: 'failed', reason: 'ops-invalid' });
+    expect(readPolicyRecord(a, uuid, readAdminPin(a).adminPublicKey)?.body.version).toBe(1);
   });
 });

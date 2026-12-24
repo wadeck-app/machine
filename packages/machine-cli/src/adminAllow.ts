@@ -5,13 +5,14 @@ import { prepareEditBase, type PreparedBase, type SessionRunner } from './editBa
 import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { tryRestrictionOp } from './adminRestrictionOp.js';
 import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { blockedSection } from './blockText.js';
 import { aliasListLines } from './cmdAliasText.js';
 import { buildAllowEntry, entryLine, expansionLines, expandedText, inputSummary, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
-import { adminRelayAccess, type distributePolicy } from './distribute.js';
+import { adminRelayAccess, type distributePolicy, type distributePolicyOp } from './distribute.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
 import { exportMachineInfo, installPolicy, loadNetwork } from './network.js';
 import { clockText, relativeText } from './humanTime.js';
@@ -60,6 +61,8 @@ export interface AllowOptions {
   audit?: PolicyAuditWriter;
   /** Tests only: replaces the delivery of the signed policy. */
   distribute?: typeof distributePolicy;
+  /** Tests only: replaces the delivery of a signed restriction op. */
+  distributeOp?: typeof distributePolicyOp;
   /** Reads the policy of ANOTHER machine (connection, wake included): required for a target that is not this machine (`withPeerSession` of the command). */
   withSession?: SessionRunner;
 }
@@ -67,6 +70,7 @@ export interface AllowOptions {
 export type AllowResult =
   | { kind: 'listed'; uuid: string; version: number; blocked?: BlockedEntryView[] }
   | { kind: 'unchanged'; reason: 'already-allowed' | 'not-allowed' | 'bad-index' | 'ambiguous' | 'nothing-expired' }
+  | { kind: 'signed-op'; uuid: string; name: string; opId: string; delivery: 'inbox' | 'direct' | 'offline'; failed: boolean; out: string }
   | { kind: 'signed'; uuid: string; name: string; version: number; delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline'; failed: boolean; out: string; /** The audit line of this signed policy could not be written (MACH-149): the policy IS signed and sent. */ auditWarning?: string };
 
 /**
@@ -206,6 +210,29 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   }
   guardAdminTarget({ configDir, target, toSelf, command: 'machine admin allow', local: '`machine policy allow -- <command>` for one command, `machine policy allow-set <set-id> --entries <numbers>` for a set', now: o.now(), warn: o.warn ?? o.say });
   const command = o.mode === 'prune' ? '' : (o.command as string);
+  // A removal is a RESTRICTION: for a target known to hold ops it is one signed op with no read (hybrid decision); anything an op cannot carry goes on as a whole policy, said.
+  let unreachable: string | undefined;
+  if (o.mode === 'remove' && !toSelf) {
+    const attempt = await tryRestrictionOp(configDir, {
+      reference: o.reference,
+      target,
+      adminKeyId: pin.adminKeyId,
+      request: { kind: 'remove', command: o.command ?? '', shell: o.shell },
+      unsupported: o.index !== undefined ? '--index names an entry by its number in the list of the machine, which only a read of it gives' : o.out !== undefined ? '--out writes a whole signed policy to a file' : undefined,
+      verb: 'Remove',
+      prompt: o.prompt,
+      ask: o.ask,
+      say: o.say,
+      warn: o.warn,
+      detail: o.detail,
+      now: o.now,
+      client: o.client,
+      withSession: o.withSession,
+      distributeOp: o.distributeOp,
+    });
+    if (attempt.kind === 'signed-op') return attempt;
+    unreachable = attempt.unreachable;
+  }
   // Only an added entry has a shell to choose; `remove` takes every shell unless --shell narrows it. The placeholder below is never read for `remove`, `list`, `prune`.
   const shell: Shell = o.mode === 'allow' ? chooseTargetShell(configDir, { verb: 'allow', reference: o.reference, shell: o.shell, say: o.say, warn: o.warn }, target, toSelf) : (o.shell ?? 'sh');
   // A text or a lifetime that is wrong whatever the policy says is refused BEFORE the read and the passphrase (a text with <@name> needs the aliases of the policy: checked after).
@@ -213,7 +240,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   // ANOTHER machine: the base is the policy read from it (one unlock, also used to sign below), or, by an explicit choice, the last verified copy.
   let prepared: PreparedBase | undefined;
   if (!toSelf) {
-    prepared = await prepareEditBase(configDir, { pin, target }, { withSession: o.withSession, prompt: o.prompt, ask: o.ask, say: o.say, detail: o.detail, now: o.now });
+    prepared = await prepareEditBase(configDir, { pin, target }, { withSession: o.withSession, prompt: o.prompt, ask: o.ask, say: o.say, detail: o.detail, now: o.now, ...(unreachable !== undefined ? { knownUnreachable: unreachable } : {}) });
     ({ current, source, notes } = prepared);
   }
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.

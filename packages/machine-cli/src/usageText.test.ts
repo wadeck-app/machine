@@ -48,7 +48,7 @@ const CASES: Array<[string[], string, string]> = [
   [['list', '--log'], '--log only applies to `machine join`.', 'machine join --log'],
   [['list', '--close'], '--close only applies to `machine admin invite`.', 'machine admin invite --close'],
   [['list', '--to', 'a'], '--to only applies to `machine admin share-key`.', 'machine admin share-key --to <machine>'],
-  [['list', '--resend'], '--resend only applies to `machine admin share-key`.', 'machine admin share-key --to <machine> --resend'],
+  [['list', '--resend'], '--resend only applies to `machine admin share-key` and `machine admin policy ops`.', 'machine admin share-key --to <machine> --resend'],
   [['list', '--list'], '--list does not apply to `machine list`.', 'machine admin allow <machine> --list'],
   [['list', '--remove'], '--remove does not apply to `machine list`.', 'machine admin allow <machine> --remove -- <command>'],
   [['list', '--entries', '1'], '--entries only applies to `machine admin allow-set`.', 'machine admin allow-set <machine> <set-id> --entries 1'],

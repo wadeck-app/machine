@@ -259,7 +259,8 @@ export function fakeTarget(reply: (frame: any) => unknown, online = true): FakeT
       const session = {
         send: (frame: unknown) => {
           state.frames.push(frame);
-          pending = reply(frame);
+          // A build that predates a message refuses it as `unknown-message` (the probe of restrictions, `op-status`, reaches such a build): never a crash of the double.
+          pending = (frame as { type?: unknown }).type === 'policy-read' ? reply(frame) : { type: 'refused', reason: 'unknown-message', message: 'unknown message type' };
         },
         next: async () => pending,
       } as unknown as PeerSession;

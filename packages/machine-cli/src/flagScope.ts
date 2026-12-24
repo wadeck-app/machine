@@ -50,8 +50,9 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   if (args.via !== undefined && command !== 'join') return p('--via only applies to `machine join`.', 'machine join --via <host:port>', 'it enrolls through a machine of the network: `machine help join`');
   if (args.log && command !== 'join') return p('--log only applies to `machine join`.', 'machine join --log', '`machine log` is the activity log of this machine, `machine join --log` the last lines of the join diagnostic log');
   if (args.closeWindow === true && !(command === 'admin' && rest[0] === 'invite')) return p('--close only applies to `machine admin invite`.', 'machine admin invite --close', 'it closes the introduction window of this machine');
-  if ((args.to !== undefined || args.resend) && !(command === 'admin' && rest[0] === 'share-key')) {
-    return p(`${args.to !== undefined ? '--to' : '--resend'} only applies to \`machine admin share-key\`.`, `machine admin share-key --to <machine>${args.to === undefined ? ' --resend' : ''}`);
+  const policyOps = command === 'admin' && rest[0] === 'policy' && rest[1] === 'ops';
+  if ((args.to !== undefined || args.resend) && !(command === 'admin' && rest[0] === 'share-key') && !(policyOps && args.to === undefined)) {
+    return p(`${args.to !== undefined ? '--to' : '--resend'} only applies to \`machine admin share-key\`${args.to === undefined ? ' and `machine admin policy ops`' : ''}.`, `machine admin share-key --to <machine>${args.to === undefined ? ' --resend' : ''}`);
   }
   if ((args.list || args.remove) && !(command === 'admin' && (rest[0] === 'allow' || (rest[0] === 'notify-to' && args.list && !args.remove))) && !policyAllow && !(blockCommand && args.remove && !args.list) && !(peerConnect && args.remove && !args.list) && !(command === 'install' && args.remove && !args.list)) {
     const flag = args.list ? '--list' : '--remove';

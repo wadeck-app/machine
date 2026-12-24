@@ -3,13 +3,14 @@ import type { BlockedEntryView, DenyEdit, DenyEntry, Shell } from '@wadeck-app/m
 import { blockedList, nextDenyBody, signPolicy } from '@wadeck-app/machine-core';
 import type { Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { tryRestrictionOp } from './adminRestrictionOp.js';
 import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { adminEditBase, chooseTargetShell, policyPendingFile } from './adminAllow.js';
 import { prepareEditBase, type PreparedBase, type SessionRunner } from './editBase.js';
 import { expansionLines } from './allowText.js';
 import { blockLine, buildBlockEntry, overlapLines, sizeLines, typedBlockSummary } from './blockText.js';
-import { adminRelayAccess, type distributePolicy } from './distribute.js';
+import { adminRelayAccess, type distributePolicy, type distributePolicyOp } from './distribute.js';
 import { clockText, relativeText } from './humanTime.js';
 import { installPolicy } from './network.js';
 import { PromptTimeoutError } from './prompt.js';
@@ -46,12 +47,15 @@ export interface BlockOptions {
   audit?: PolicyAuditWriter;
   /** Tests only: replaces the delivery of the signed policy. */
   distribute?: typeof distributePolicy;
+  /** Tests only: replaces the delivery of a signed restriction op. */
+  distributeOp?: typeof distributePolicyOp;
   /** Reads the policy of ANOTHER machine (connection, wake included): required for a target that is not this machine. */
   withSession?: SessionRunner;
 }
 
 export type BlockResult =
   | { kind: 'unchanged'; reason: 'already-blocked' | 'not-blocked' | 'bad-index' | 'ambiguous' }
+  | { kind: 'signed-op'; uuid: string; name: string; opId: string; delivery: 'inbox' | 'direct' | 'offline'; failed: boolean; out: string }
   | { kind: 'signed'; uuid: string; name: string; version: number; blocked: BlockedEntryView[]; delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline'; failed: boolean; out: string; /** The audit line of this signed policy could not be written (MACH-149): the policy IS signed and sent. */ auditWarning?: string };
 
 /** What `--remove` and a repeated block say when nothing changed: the cause and the fix. `where` is the machine as named in the sentence, `list` the command that shows the numbers. */
@@ -87,10 +91,33 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   if (o.mode === 'block' && !command.includes('<@')) {
     nextDenyBody(undefined, { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name }, { kind: 'block', entry: buildBlockEntry(command, shell, o.reason, []) });
   }
+  // A block is a RESTRICTION: for a target known to hold ops it is one signed op with no read (hybrid decision); anything an op cannot carry goes on as a whole policy, said.
+  let unreachable: string | undefined;
+  if (o.mode === 'block' && !toSelf) {
+    const attempt = await tryRestrictionOp(configDir, {
+      reference: o.reference,
+      target,
+      adminKeyId: pin.adminKeyId,
+      request: { kind: 'block', command, shell },
+      unsupported: o.reason !== undefined ? '--reason is carried only by a whole policy (an op has no field for it)' : o.out !== undefined ? '--out writes a whole signed policy to a file' : undefined,
+      verb: 'Block',
+      prompt: o.prompt,
+      ask: o.ask,
+      say: o.say,
+      warn: o.warn,
+      detail: o.detail,
+      now: o.now,
+      client: o.client,
+      withSession: o.withSession,
+      distributeOp: o.distributeOp,
+    });
+    if (attempt.kind === 'signed-op') return attempt;
+    unreachable = attempt.unreachable;
+  }
   // ANOTHER machine: the base is the policy read from it (one unlock, also used to sign below), or, by an explicit choice, the last verified copy.
   let prepared: PreparedBase | undefined;
   if (!toSelf) {
-    prepared = await prepareEditBase(configDir, { pin, target }, { withSession: o.withSession, prompt: o.prompt, ask: o.ask, say: o.say, detail: o.detail, now: o.now });
+    prepared = await prepareEditBase(configDir, { pin, target }, { withSession: o.withSession, prompt: o.prompt, ask: o.ask, say: o.say, detail: o.detail, now: o.now, ...(unreachable !== undefined ? { knownUnreachable: unreachable } : {}) });
     ({ current, source, notes } = prepared);
   }
   // The entry is built (and every refusal of its text or reason said) before anything else happens.

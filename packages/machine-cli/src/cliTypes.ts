@@ -87,7 +87,7 @@ export const EXIT = { ok: 0, failure: 1, usage: 2, reference: 3, peer: 255 } as 
  * "Already allowed/blocked" and "not allowed/not blocked" stay 0: the list is as the person wants it (idempotent).
  */
 export function editExit(r: { kind: string; reason?: string; failed?: boolean }): number {
-  if (r.kind === 'signed') return r.failed === true ? EXIT.failure : EXIT.ok;
+  if (r.kind === 'signed' || r.kind === 'signed-op') return r.failed === true ? EXIT.failure : EXIT.ok;
   return r.kind === 'unchanged' && (r.reason === 'bad-index' || r.reason === 'ambiguous') ? EXIT.failure : EXIT.ok;
 }
 
