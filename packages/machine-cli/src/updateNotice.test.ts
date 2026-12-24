@@ -1,5 +1,8 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { APPLYING_STALE_MS, isPidAlive, updateNotice } from './updateNotice.js';
+import { APPLYING_STALE_MS, blockedUpdateNotice, isPidAlive, updateNotice } from './updateNotice.js';
 
 // Port of orch's update-notice tests. update-state.json can hold 'applying' (journaled before npm runs): an interrupted
 // install must say so instead of being dropped in silence.
@@ -100,5 +103,41 @@ describe('printing the notice never deletes update-state.json', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// MACH-247: an update that failed and is waiting for its retry is never silent.
+describe('blockedUpdateNotice', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'blocked-notice-'));
+  const write = (rec: unknown): void => writeFileSync(join(dir, 'update-blocked.json'), JSON.stringify(rec));
+  const MIN = 60_000;
+
+  it('is null without a record', () => {
+    expect(blockedUpdateNotice(join(dir, 'nothing-here'), '2026.12.24-565', 0)).toBeNull();
+  });
+
+  it('is a warning with the cause, the next retry and the one command', () => {
+    write({ version: '2026.12.24-566', error: 'failed (staged health test timed out)', timestamp: 0, attempts: 1, retryable: true });
+    const n = blockedUpdateNotice(dir, '2026.12.24-565', 10 * MIN);
+    expect(n?.level).toBe('warn');
+    expect(n?.text).toContain('2026.12.24-566');
+    expect(n?.text).toContain('staged health test timed out');
+    expect(n?.text).toContain('retry in 20 min');
+    expect(n?.text).toContain('machine cli update');
+  });
+
+  it('says plainly that there is no automatic retry for a rollback', () => {
+    write({ version: '2026.12.24-566', error: 'was rolled back (x)', timestamp: 0, retryable: false });
+    expect(blockedUpdateNotice(dir, '2026.12.24-565', 0)?.text).toMatch(/not retried automatically.*machine cli update/s);
+  });
+
+  it('is null once this version (or a newer one) runs', () => {
+    write({ version: '2026.12.24-566', error: 'failed (x)', timestamp: 0, attempts: 1, retryable: true });
+    expect(blockedUpdateNotice(dir, '2026.12.24-566', 0)).toBeNull();
+  });
+
+  it('says so, instead of nothing, when the record cannot be read', () => {
+    writeFileSync(join(dir, 'update-blocked.json'), '{not json');
+    expect(blockedUpdateNotice(dir, '2026.12.24-565', 0)?.level).toBe('warn');
   });
 });

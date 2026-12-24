@@ -284,3 +284,12 @@ describe('the restart after an automatic update (POST /restartForUpdate)', () =>
     expect(existsSync(join(dir, 'daemon.port.json'))).toBe(false);
   });
 });
+
+describe('an update that failed and waits for its retry (MACH-247)', () => {
+  it('is an error in the daemon log at start, with the cause and the command to run', async () => {
+    writeFileSync(join(dir, 'update-blocked.json'), JSON.stringify({ version: RELEASE, error: 'failed (staged health test timed out)', timestamp: Date.now(), attempts: 1, retryable: true }));
+    const f = fakes();
+    await start(OLDER, f);
+    expect(f.logs.some((l) => l.startsWith('ERROR') && l.includes('staged health test timed out') && l.includes('machine cli update'))).toBe(true);
+  });
+});

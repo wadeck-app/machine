@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { durationText, isRetryable, retryDelayMs } from './updater/retryBackoff.js';
 import { createUpdateRecords } from './updater/updateRecords.js';
 
 // What `machine` and the daemon say about update-state.json. Pure, so the wording is testable (port of orch's update-notice).
@@ -110,5 +111,24 @@ export function postUpdatePendingNotice(configDir: string): UpdateNotice | null 
     };
   } catch (e) {
     return { level: 'warn', text: (e as Error).message };
+  }
+}
+
+/**
+ * The update that failed (or was rolled back) and is not installed: the daemon runs the old build until it is retried, so this is said at every
+ * command, in `machine status` and in the daemon log, with the cause, when the next automatic retry is and the one command that does it now.
+ * Null when there is none, or when the running version is the one that failed. An unreadable record is a warning too, never silence.
+ */
+export function blockedUpdateNotice(configDir: string, runningVersion: string, now: number): UpdateNotice | null {
+  try {
+    const blocked = createUpdateRecords(configDir).readBlocked();
+    if (blocked === null || blocked.version === runningVersion) return null;
+    const head = `The update to v${blocked.version} is not installed: the last attempt ${blocked.error}; this machine still runs v${runningVersion}.`;
+    if (!isRetryable(blocked)) return { level: 'warn', text: `${head} It is not retried automatically: run \`machine cli update\` to install it.` };
+    const remaining = blocked.timestamp + retryDelayMs(blocked.attempts ?? 1) - now;
+    const next = remaining <= 0 ? 'the next background check retries it' : `automatic retry in ${durationText(remaining)}`;
+    return { level: 'warn', text: `${head} ${next[0]?.toUpperCase()}${next.slice(1)}; to install it now, run \`machine cli update\`.` };
+  } catch (e) {
+    return { level: 'warn', text: `${(e as Error).message}` };
   }
 }

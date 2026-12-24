@@ -19,7 +19,7 @@ import { spawnPostUpdate } from './updater/spawnPostUpdate.js';
 import { UPDATER_BUNDLE_NAME } from './updateScheduling.js';
 import { writeFileAtomic } from './fsutil.js';
 import { forgetLastUpdate, prepareRollback, recordUpdateFromState } from './rollbackRecord.js';
-import { noticeKey, NOTICE_SEEN_FILE, postUpdatePendingNotice, readUpdateStateReadOnly, updateNotice } from './updateNotice.js';
+import { blockedUpdateNotice, noticeKey, NOTICE_SEEN_FILE, postUpdatePendingNotice, readUpdateStateReadOnly, updateNotice } from './updateNotice.js';
 import { POST_UPDATE_PENDING_FILE } from './updater/updateRecords.js';
 import { appVersion } from './version.js';
 
@@ -52,10 +52,13 @@ export interface CliMetaDeps {
  * daemon's update-loop guard (which clears it at its start). A terminal state is shown once, through a marker file; 'applying' is the
  * updater's journal and is shown every time (its next run repairs it). A development build shows nothing: the state belongs to the install.
  */
-export function printUpdateNotice(configDir: string, version: string, stderr: (text: string) => void): void {
+export function printUpdateNotice(configDir: string, version: string, stderr: (text: string) => void, opts: { blockedShownElsewhere?: boolean } = {}): void {
   if (!isReleaseVersion(version)) return;
   const pending = postUpdatePendingNotice(configDir);
   if (pending) stderr(`[machine] ${pending.text}\n`);
+  // An update that failed and waits for its retry: said at every command (the status screen has its own line), until it is installed.
+  const blocked = opts.blockedShownElsewhere === true ? null : blockedUpdateNotice(configDir, version, Date.now());
+  if (blocked) stderr(`[machine] ${blocked.text}\n`);
   const state = readUpdateStateReadOnly(configDir);
   const notice = updateNotice(state);
   if (state === null || notice === null) return;

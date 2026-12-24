@@ -539,3 +539,40 @@ describe('machine cli post-update: automatic or asked by a person', () => {
     expect(calls).toEqual(['quit']);
   });
 });
+
+// MACH-247: a failed update that waits for its retry is never silent.
+describe('the blocked update notice', () => {
+  const blocked = (over: Record<string, unknown> = {}) =>
+    writeFileSync(join(dir, 'update-blocked.json'), JSON.stringify({ version: RELEASE, error: 'failed (staged health test timed out)', timestamp: Date.now(), attempts: 1, retryable: true, ...over }));
+  const OLD = '2026.11.14-590-aaaaaaaa';
+
+  it('`machine status` shows a [warn] line on stdout with the cause and `machine cli update`, at every call', async () => {
+    await run(['init', '--name', 'desktop']);
+    blocked();
+    for (let i = 0; i < 2; i++) {
+      const r = await run(['status'], { version: OLD });
+      expect(r.out).toMatch(/\[warn\] The update to v2026\.11\.14-592-bbbbbbbb is not installed: .*staged health test timed out.*machine cli update/s);
+    }
+  });
+
+  it('another command shows it on stderr, every time', async () => {
+    await run(['init', '--name', 'desktop']);
+    blocked();
+    expect((await run(['list'], { version: OLD })).err).toMatch(/\[machine\] The update to v.*not installed.*machine cli update/s);
+    expect((await run(['list'], { version: OLD })).err).toMatch(/not installed/);
+  });
+
+  it('`status --json` carries it as a field and keeps stdout one document', async () => {
+    await run(['init', '--name', 'desktop']);
+    blocked();
+    const r = await run(['status', '--json'], { version: OLD });
+    const doc = JSON.parse(r.out) as { updateBlocked?: { level: string; text: string } };
+    expect(doc.updateBlocked?.text).toMatch(/machine cli update/);
+  });
+
+  it('a development build shows nothing', async () => {
+    await run(['init', '--name', 'desktop']);
+    blocked();
+    expect((await run(['status'], { version: '0.1.0' })).out).not.toMatch(/not installed/);
+  });
+});

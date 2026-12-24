@@ -33,6 +33,10 @@ export interface BlockedUpdate {
   timestamp: number;
   /** The skip was already logged: said once, not every 30 minutes. */
   skipLogged?: boolean;
+  /** A failed install (not a rollback) is tried again by a background run after a backoff (retryBackoff.ts). Absent in a record of an older updater. */
+  retryable?: boolean;
+  /** How many installs of this version failed in a row (1 when absent). */
+  attempts?: number;
 }
 
 export interface UpdateRecords {

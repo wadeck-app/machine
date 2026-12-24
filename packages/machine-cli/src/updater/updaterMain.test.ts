@@ -322,3 +322,70 @@ describe('an update that failed or was rolled back', () => {
     expect(t.store.blocked).toBeNull();
   });
 });
+
+// MACH-247: ONE failed install (a health test that timed out) used to lock the version for 24 h, and nobody was told.
+describe('a failed (not rolled-back) update is retried with a backoff', () => {
+  const MIN = 60_000;
+  const failedState = { status: 'failed', currentVersion: CURRENT, targetVersion: TARGET, error: 'staged health test timed out', timestamp: 2_000 };
+
+  it('records the first failure as retryable with attempt 1 and says when it retries and how to do it now', async () => {
+    const t = make({ readState: () => failedState });
+    await updaterMain(t.deps);
+    expect(t.store.blocked).toMatchObject({ version: TARGET, attempts: 1, retryable: true });
+    expect(t.logs.join('\n')).toMatch(/error: .*will be retried automatically in 30 min.*machine cli update/s);
+  });
+
+  it('a rollback is not retried automatically (it installed and broke)', async () => {
+    const t = make({ readState: () => ({ ...failedState, status: 'rolled-back' }) });
+    await updaterMain(t.deps);
+    expect(t.store.blocked).toMatchObject({ retryable: false });
+  });
+
+  it('defers until the delay of the attempt has passed, with the remaining time', async () => {
+    const t = make({ now: () => 10 * MIN });
+    t.store.blocked = { version: TARGET, error: 'failed (x)', timestamp: 0, attempts: 1, retryable: true };
+    await updaterMain(t.deps);
+    expect(t.runs.decisions).toEqual([{ defer: true, retryIn: 20 * MIN }]);
+  });
+
+  it.each([
+    [1, 30 * MIN],
+    [2, 2 * 60 * MIN],
+    [3, 6 * 60 * MIN],
+    [4, 24 * 60 * MIN],
+    [9, 24 * 60 * MIN],
+  ])('after %i failed attempt(s) the next try is due %i ms later, and then it is applied', async (attempts, delay) => {
+    const t = make({ now: () => delay });
+    t.store.blocked = { version: TARGET, error: 'failed (x)', timestamp: 0, attempts, retryable: true };
+    await updaterMain(t.deps);
+    expect(t.runs.decisions).toEqual(['apply-now']);
+    const early = make({ now: () => delay - 1 });
+    early.store.blocked = { version: TARGET, error: 'failed (x)', timestamp: 0, attempts, retryable: true };
+    await updaterMain(early.deps);
+    expect(early.runs.decisions).toEqual([{ defer: true, retryIn: 1 }]);
+  });
+
+  it('a second failure of the same version counts attempt 2', async () => {
+    const t = make({ readState: () => failedState });
+    t.store.blocked = { version: TARGET, error: 'failed (x)', timestamp: 0, attempts: 1, retryable: true };
+    await updaterMain(t.deps);
+    expect(t.store.blocked).toMatchObject({ attempts: 2, retryable: true });
+    expect(t.logs.join('\n')).toMatch(/in 2 h/);
+  });
+
+  it('a record of the old shape whose error says "failed (" is retryable too', async () => {
+    const t = make({ now: () => 31 * MIN });
+    t.store.blocked = { version: TARGET, error: 'failed (staged health test timed out)', timestamp: 0 };
+    await updaterMain(t.deps);
+    expect(t.runs.decisions).toEqual(['apply-now']);
+  });
+});
+
+describe('the health test of a staged update (MACH-247)', () => {
+  it('is machine\'s own (no registry call from a temp HOME), not the default of shared-updater', async () => {
+    const { machineHealthCheck } = await import('./healthCheck.js');
+    const t = make();
+    await updaterMain(t.deps);
+    expect((t.runs.cfg as { healthCheck?: unknown }).healthCheck).toBe(machineHealthCheck);
+  });
+});

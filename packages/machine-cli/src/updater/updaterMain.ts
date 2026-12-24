@@ -1,6 +1,8 @@
 import type { UpdaterConfig } from '@wadeck-app/shared-updater';
 import { devBuildRefusalMessage, isReleaseVersion } from '@wadeck-app/shared-cli/ReleaseVersion';
 import { armSelfCheck, type SelfCheckTarget } from './selfCheckTarget.js';
+import { machineHealthCheck } from './healthCheck.js';
+import { durationText, isRetryable, retryDelayMs } from './retryBackoff.js';
 import type { UpdateRecords } from './updateRecords.js';
 
 // The logic of the updater entry (entry.ts), with every side effect injected so that tests never run npm, touch the install
@@ -97,6 +99,8 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
       configDir,
       currentVersion,
       strategy: 'without-daemon',
+      // Not shared-updater's default (`cli version`, which asks the registry from a temp HOME without the user's npm configuration): healthCheck.ts.
+      healthCheck: machineHealthCheck,
       // The daemon owns its own cadence (startup + every 30 minutes): the time gate would skip every other spawn.
       ...(env.MACHINE_UPDATER_FROM_DAEMON === '1' ? { skipThrottle: true } : {}),
       // Whether a remote execution is running is not known to this process: see the open question in the plan (busy signal).
@@ -105,6 +109,16 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
         // An explicit update (`machine cli update` sets UPDATER_FORCE) is a person asking: it goes through. A background run does not install again
         // the version whose last install failed or was rolled back (npm install -g, then a restore, every 30 minutes).
         if (forced || blocked === null || blocked.version !== newVersion) return 'apply-now' as const;
+        // A failed install (a health test that timed out, a network error) is tried again after a backoff; a rollback is not (it installed and broke).
+        if (isRetryable(blocked)) {
+          const remaining = blocked.timestamp + retryDelayMs(blocked.attempts ?? 1) - deps.now();
+          if (remaining <= 0) return 'apply-now' as const;
+          if (blocked.skipLogged !== true) {
+            deps.log('warn', `${pkgName} v${newVersion} is waiting for its retry: the last attempt ${blocked.error}. Next automatic retry in ${durationText(remaining)}; to install it now, run: machine cli update`);
+            markSkipLogged(deps, blocked);
+          }
+          return { defer: true as const, retryIn: remaining };
+        }
         if (blocked.skipLogged !== true) {
           deps.log('error', `${pkgName} v${newVersion} is not installed automatically: the last attempt ${blocked.error}. It is not retried until a newer version is published; to install it anyway, run: machine cli update`);
           try {
@@ -128,9 +142,17 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
   if (state.status === 'failed' || state.status === 'rolled-back') {
     if (state.targetVersion !== undefined) {
       const error = state.error ?? 'no reason recorded';
-      deps.log('error', `${pkgName} update to v${state.targetVersion} ${state.status}: ${error}. It will not be retried automatically; to try it again, run: machine cli update`);
+      const retryable = state.status === 'failed';
+      const before = readBlocked(deps);
+      const attempts = retryable && before !== null && before.version === state.targetVersion ? (before.attempts ?? 1) + 1 : 1;
+      deps.log(
+        'error',
+        retryable
+          ? `${pkgName} update to v${state.targetVersion} ${state.status}: ${error}. It will be retried automatically in ${durationText(retryDelayMs(attempts))}; to try it now, run: machine cli update`
+          : `${pkgName} update to v${state.targetVersion} ${state.status}: ${error}. It will not be retried automatically; to try it again, run: machine cli update`,
+      );
       try {
-        deps.records.writeBlocked({ version: state.targetVersion, error: `${state.status === 'failed' ? 'failed' : 'was rolled back'} (${error})`, timestamp: deps.now() });
+        deps.records.writeBlocked({ version: state.targetVersion, error: `${state.status === 'failed' ? 'failed' : 'was rolled back'} (${error})`, timestamp: deps.now(), retryable, attempts });
       } catch (e) {
         deps.log('error', `${pkgName} cannot record the failed update, so it will be retried automatically: ${message(e)}`);
       }
@@ -179,6 +201,14 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
     deps.log('warn', `${pkgName} cannot clear the post-update record: ${message(e)}`);
   }
   return 0;
+}
+
+function markSkipLogged(deps: UpdaterMainDeps, blocked: NonNullable<ReturnType<UpdateRecords['readBlocked']>>): void {
+  try {
+    deps.records.writeBlocked({ ...blocked, skipLogged: true });
+  } catch (e) {
+    deps.log('error', `${deps.pkgName} cannot update the record of the blocked update: ${message(e)}`);
+  }
 }
 
 function readBlocked(deps: UpdaterMainDeps): ReturnType<UpdateRecords['readBlocked']> {
