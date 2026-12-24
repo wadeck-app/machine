@@ -79,7 +79,7 @@ const CASES: Array<[string[], string, string]> = [
   [['log', '--history'], '--history does not apply to `machine log`.', 'machine requests --history'],
   [['list', '--wait', '5m'], '--wait only applies to `machine run`, `machine run-defaults` and `machine batch-allow`.', 'machine run <machine> --wait 5m -- <command>'],
   [['list', '--on-refusal', 'fail'], '--on-refusal only applies to `machine run` and `machine run-defaults`.', 'machine run-defaults --on-refusal fail'],
-  [['list', '--reset'], '--reset only applies to `machine run-defaults` and `machine hold-limits`.', 'machine run-defaults --reset'],
+  [['list', '--reset'], '--reset only applies to `machine run-defaults`, `machine hold-limits` and `machine carry`.', 'machine run-defaults --reset'],
   [['list', '--per-peer', '3'], '--per-peer only applies to `machine hold-limits`.', 'machine hold-limits --per-peer 3'],
   [['run-defaults', '--no-wait'], '--no-wait is a flag of one `machine run`.', 'machine run-defaults --on-refusal fail'],
   [['list', '--no-wait'], '--no-wait only applies to `machine run`, `machine join`, `machine admin approve` and `machine admin invite`.', 'machine run <machine> --no-wait -- <command>'],
