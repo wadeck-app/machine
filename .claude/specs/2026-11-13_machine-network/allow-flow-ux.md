@@ -198,9 +198,9 @@ Created 2026-12-24 (title prefix `[allow-flow T<n>]`):
 1. **Status words.** Decided 2026-12-24: rename to the vocabulary above, one table in `machine-core`, same words in the page and `machine requests` (T3).
 2. **Stale-base.** Decided 2026-12-24: closed by the hybrid/fetch-before-sign decision. Single Allow, batch, allow-set and Allowed edit read the target policy first; when unreadable, an explicit "sign on the last verified copy" choice; never sign from 0 (T1).
 3. **Pending record.** Decided 2026-12-24: keep it, label it "pending, not yet confirmed by the target", drop it on a stale-base refusal (T1).
-4. Open (gate T4; the coordinator brings it to the user). Lifetime: one selector (global "Allow for") or per dialog only? Recommendation: dialog only, pre-filled from the caller hint, default shown in words.
-5. Open (gates T5, T6). Local-mode page: until P2.7, (a) disabled button + visible copy block, (b) hide the row, (c) keep tooltip. Recommendation: (a).
-6. Open (no task; out of scope unless confirmed). Owner notification beyond the sidebar badge (browser notification, tray): in scope or not? Recommendation: out of scope for this pass, note in `out-of-scope.md` if confirmed.
-7. Open (gate T5). Deny icon on a Refused row: rename to Hide with another icon, or keep. Recommendation: rename.
+4. Decided 2026-12-24 (coordinator, reversible; T4 built on it). Lifetime: dialog only, pre-filled from the caller hint, the default shown in words.
+5. Decided 2026-12-24 (T5, T6 built on it). Local-mode page: a disabled button plus a visible copy block with the exact command, with the reason in plain words, until P2.7.
+6. Decided 2026-12-24: out of scope for this pass (no owner notification beyond the sidebar badge); listed in `out-of-scope.md`.
+7. Decided 2026-12-24 (T5 built on it). Deny icon on a Refused row: rename to Hide with another icon, plain-language label and reason.
 8. **Sidebar badge.** Decided 2026-12-24: it counts rows; confirm what the real backend returns before any change (T8).
 9. **Extension npm install button / notice-recipients page action.** Decided 2026-12-24: separate tasks after T1-T6: server-side npm install button (MACH-173), notice-recipients page action (MACH-172 part 3). An extension update button now exists (MACH-203).
