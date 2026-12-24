@@ -46,6 +46,7 @@ import {
   type UnlockedAdminKey,
 } from '@wadeck-app/machine-webcrypto';
 import type { PolicyBody } from '@wadeck-app/machine-core';
+import { checkBodyClock } from './clockBound.js';
 import { checkSender, isOriginPaired, type SenderLike } from './originGate.js';
 import { inspectKeyFile } from './pairKeyFile.js';
 import { EMPTY_STATE, MAX_BASELINES, StoredStateError, parseStoredState, type StoredState } from './storedState.js';
@@ -387,6 +388,9 @@ export function createSignerCore(deps: SignerCoreDeps) {
         if (message.adminKeyId !== st.keyId) {
           return fail('wrong-key', `the page asks to sign with admin key ${message.adminKeyId}, this extension is paired with ${st.keyId ?? 'no key'}: the signer holds one admin key; use the page of the machine that owns it`);
         }
+        // The signed timestamps are bounded against THIS clock before anything is shown (convergent-policy-model.md section 7).
+        const stale = checkBodyClock(message.domain, message.body, Math.floor(clock.now() / 1000));
+        if (stale !== null) return fail(stale.code, stale.message);
         const busy = cannotOpen(origin);
         if (busy !== null) return busy;
         // The baseline is chosen from the parsed body and the extension's own storage: nothing the page sends can name one.
@@ -400,6 +404,12 @@ export function createSignerCore(deps: SignerCoreDeps) {
       case 'sign-many': {
         if (message.adminKeyId !== st.keyId || st.publicKey === null) {
           return fail('wrong-key', `the page asks to sign with admin key ${message.adminKeyId}, this extension is paired with ${st.keyId ?? 'no key'}: the signer holds one admin key; use the page of the machine that owns it`);
+        }
+        const nowSeconds = Math.floor(clock.now() / 1000);
+        for (const [index, item] of message.items.entries()) {
+          if (item.kind !== 'sign') continue;
+          const stale = checkBodyClock(item.domain, item.body, nowSeconds);
+          if (stale !== null) return fail(stale.code, `item ${index}: ${stale.message}`);
         }
         const busy = cannotOpen(origin);
         if (busy !== null) return busy;
